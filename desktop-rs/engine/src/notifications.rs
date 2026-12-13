@@ -18,7 +18,17 @@ use crate::{Change, Engine};
 use clarp_core::notify_events::{AlertOrder, ReadTarget};
 use std::collections::HashMap;
 
+mod cursors;
+mod reconnect;
+mod pending;
+mod decisions;
+mod delivery;
+mod reads;
+mod routes;
+pub use routes::ClickState;
+
 const SETTINGS_TAG: &str = "notification-settings";
+const SETTINGS_WRITE_TAG: &str = "notification-settings-write";
 const UNDO_TAG: &str = "notify-undo:";
 /// The Host feature that holds an answer so it can be taken back.
 const UNDO_FEATURE: &str = "decision_undo";
@@ -35,15 +45,46 @@ const SETTINGS_PATH: &str = "/notification-settings";
 #[derive(PartialEq, Eq, Hash)]
 struct UnreadSource {
     host: String,
+    agent_id: String,
     decision: String,
     epoch: Option<String>,
 }
 
+// Keep the legacy tuples for unscoped Hosts. An added owner must never
+// turn into a wildcard when an older desktop reads the same cache.
+fn with_owner(mut row: Value, owner: &str) -> Value {
+    if !owner.is_empty()
+        && let Some(parts) = row.as_array_mut()
+    {
+        parts.push(json!(owner));
+    }
+    row
+}
+
+fn split_owner(mut row: Value, legacy_len: usize) -> Option<(String, Value)> {
+    let fields = row.as_array_mut()?;
+    let owner = match fields.len() {
+        n if n == legacy_len => String::new(),
+        n if n == legacy_len + 1 => fields.pop()?.as_str()?.to_owned(),
+        _ => return None,
+    };
+    Some((owner, row))
+}
+
 #[derive(Default)]
 pub(crate) struct Notifications {
+    cursors: cursors::Book,
+    routes: routes::Routes,
+    generation: u64,
+    refresh: Option<u64>,
+    probing: bool,
+    attempts: u32,
+    action_targets: bool,
     storage_host: String,
-    // One high-water mark per Host, chat and process generation.
-    boundaries: HashMap<(String, String, String), (u64, u64)>,
+    // A same-credential reconnect can deliver queued alerts before server-info.
+    identified_scope: Option<u64>,
+    // One high-water mark per Host, session, process generation and owner.
+    boundaries: HashMap<(String, String, String, String), (u64, u64)>,
     // Unread contributors per chat. Keep only the maximum within each
     // Host/decision/generation; unordered alerts survive chat reads.
     unread: HashMap<String, HashMap<UnreadSource, Option<(u64, u64)>>>,
@@ -53,15 +94,24 @@ pub(crate) struct Notifications {
     settings: Option<Settings>,
     /// The last notification ids that popped up (or were dropped).
     recent: Recent,
+    // Session and decision, separately from the per-chat reply counter.
+    decisions: decisions::Notices,
+    pending: std::collections::VecDeque<pending::Pending>,
     /// The Host lists `decision_undo`.
     undo: bool,
     /// Questions that popped up, newest last, to show again after Undo.
     questions: Vec<Popup>,
+    /// Only the currently displayed question may be replaced by Undo
+    /// feedback. Replies and new questions retire that permission.
+    last_question: HashMap<String, String>,
     /// Failed turns that popped up, newest last, for their button.
     failures: Vec<Popup>,
     /// Answers sent from a popup, by decision id: the answer's words, and
     /// the revision Undo names once the Host has held it.
     answers: std::collections::HashMap<String, (String, Option<i64>)>,
+    /// A successful answer can beat the new stream's Host verification.
+    /// Keep only its revision and the original Host deadline.
+    pending_undo: HashMap<String, (i64, i64)>,
 }
 
 /// One desktop popup: who, what, and what its buttons do.
@@ -148,7 +198,7 @@ impl Engine {
 
     fn post_notification_settings(&mut self, body: Value) {
         self.changes.push(Change::NotificationSettings);
-        self.api.post_json(SETTINGS_TAG, SETTINGS_PATH, body, None);
+        self.api.post_json(SETTINGS_WRITE_TAG, SETTINGS_PATH, body, None);
     }
 
     /// Asks the Host to mark the chat read; its receipt supplies the boundary.
@@ -158,12 +208,48 @@ impl Engine {
 
     /// A popup action addresses the Host that originally displayed the alert.
     pub fn mark_popup_read(&mut self, session: &str, host: &str) {
-        on_peer!(self.peer_mut(session), |engine, local| engine.mark_popup_read(local, host));
-        if !self.notifications.offered || session.is_empty() || self.server_id.is_empty() || (!host.is_empty() && host != self.server_id) {
+        on_peer!(self.peer_mut(session), |engine, local| engine
+            .mark_popup_read(local, host));
+        let agent = self
+            .roster
+            .find(session)
+            .map(|row| row.agent_id.clone())
+            .unwrap_or_default();
+        self.mark_notification_read(session, host, &agent);
+    }
+
+    /// On a delayed button press, use the identity captured at display
+    /// time. Another agent can now own the same session name.
+    pub fn mark_notification_read(&mut self, session: &str, host: &str, agent: &str) {
+        on_peer!(self.peer_mut(session), |engine, local| engine
+            .mark_notification_read(local, host, agent));
+        if !self.server_info_loaded
+            || self.notification_features_stale()
+            || session.is_empty()
+            || self.server_id.is_empty()
+            || (!host.is_empty() && host != self.server_id)
+            || (!agent.is_empty()
+                && self
+                    .roster
+                    .find(session)
+                    .is_some_and(|r| r.agent_id != agent))
+        {
             return;
         }
-        let tag = format!("chat-read:{}", json!([self.server_id, session]));
-        self.api.post_json(&tag, "/chat-read", json!({"session": session}), None);
+        let mut body = json!({"session": session});
+        let guard = if self.has_chat_cursors() {
+            if agent.is_empty() {
+                return;
+            }
+            body["if_agent_id"] = json!(agent);
+            agent
+        } else if self.notifications.offered {
+            ""
+        } else {
+            return;
+        };
+        let tag = format!("chat-read:{}", json!([self.server_id, session, guard]));
+        self.api.post_json(&tag, "/chat-read", body, None);
     }
 
     /// Answers a question from a popup's button, at the newest revision the
@@ -171,8 +257,15 @@ impl Engine {
     /// the caller opens the chat at it instead.
     pub fn answer_from_notification(&mut self, decision_id: &str, response_type: &str, option: &str) -> bool {
         on_peer!(self.owner_mut(decision_id), |engine, _local| engine.answer_from_notification(decision_id, response_type, option));
+        self.answer_local_notification(decision_id, None, response_type, option)
+    }
+
+    fn answer_local_notification(&mut self, decision_id: &str, displayed: Option<i64>, response_type: &str, option: &str) -> bool {
         if response_type == ANSWERED {
-            return option == UNDO && self.undo_from_notification(decision_id);
+            let held = self.notifications.answers.get(decision_id).and_then(|(_, revision)| *revision);
+            return (displayed.is_none() || displayed == held)
+                && option == UNDO
+                && self.undo_from_notification(decision_id);
         }
         let undo_ms = self.notifications.undo.then_some(UNDO_MS);
         let words = self
@@ -188,6 +281,9 @@ impl Engine {
         let listed = self.attention_items().iter().filter_map(Value::as_object).find(|item| json::string(item, "decision_id") == decision_id).map(|item| json::integer(item, "revision"));
         let pushed = self.notifications.questions.iter().rev().find(|q| q.notification.decision_id == decision_id).and_then(|q| q.notification.revision);
         let Some(revision) = listed.max(pushed).filter(|r| *r > 0) else { return false };
+        if displayed.is_some_and(|shown| shown != revision) {
+            return false;
+        }
         match response_type {
             "approval" => {
                 let choice = match option {
@@ -228,7 +324,11 @@ impl Engine {
         let Some(failure) = popup.notification.failure.as_ref().filter(|f| f.retries()) else { return false };
         let error = failure.turn_error(message_id, &popup.body);
         let Some(action) = error.actions.first().cloned() else { return false };
-        self.turn_retry(session, &error, &action);
+        if !self.notification_target_matches(session, &popup.notification.host, &popup.notification.agent_id) {
+            return false;
+        }
+        let owner = self.notifications.action_targets.then_some(popup.notification.agent_id.as_str());
+        self.turn_retry_for(session, &error, &action, owner);
         true
     }
 
@@ -252,19 +352,60 @@ impl Engine {
     /// chat's popup says what was answered and offers Undo. Looks only:
     /// Updates handles the reply too.
     pub(crate) fn notification_answer_json(&mut self, tag: &str, object: &Object) {
-        let Some(decision_id) = Self::answered_decision(tag) else { return };
-        let Some((words, _)) = self.notifications.answers.get(decision_id).cloned() else { return };
-        let decision = object.get("artifact").and_then(|a| a.get("decision")).and_then(Value::as_object);
+        let Some(decision_id) = Self::answered_decision(tag) else {
+            return;
+        };
+        if !self.notifications.answers.contains_key(decision_id) {
+            return;
+        }
+        let decision = object
+            .get("artifact")
+            .and_then(|a| a.get("decision"))
+            .and_then(Value::as_object);
         let held = decision.filter(|d| d.get("undoable").and_then(Value::as_bool) == Some(true));
-        let (Some(held), Some(question)) = (held, self.question(decision_id)) else {
+        let Some(held) = held.filter(|d| {
+            d.get("decision_id")
+                .and_then(Value::as_str)
+                .is_none_or(|id| id == decision_id)
+        }) else {
             self.notifications.answers.remove(decision_id);
             return;
         };
         let revision = json::integer(held, "revision");
+        let until = held.get("undo_until").and_then(Value::as_i64);
+        if self.notification_features_stale() {
+            if let Some(until) = until {
+                self.notifications
+                    .pending_undo
+                    .insert(decision_id.into(), (revision, until));
+            } else {
+                self.notifications.answers.remove(decision_id);
+            }
+            return;
+        }
+        self.offer_undo(decision_id, revision, until);
+    }
+
+    fn offer_undo(&mut self, decision_id: &str, revision: i64, until: Option<i64>) {
+        let Some((words, _)) = self.notifications.answers.get(decision_id).cloned() else {
+            return;
+        };
+        let Some(question) = self.question(decision_id) else {
+            self.notifications.answers.remove(decision_id);
+            return;
+        };
+        let now = chrono::Utc::now()
+            .timestamp_millis()
+            .saturating_add(self.host_clock_offset_ms(&question.session));
+        if revision <= 0 || until.is_some_and(|end| end <= now) || !self.can_redisplay(&question) {
+            self.notifications.answers.remove(decision_id);
+            return;
+        }
         self.notifications.answers.insert(decision_id.to_owned(), (words.clone(), Some(revision)));
         let mut notification = question.notification.clone();
         notification.event = ANSWERED.into();
         notification.response_type = ANSWERED.into();
+        notification.revision = Some(revision);
         notification.notification_id.clear();
         notification.options = vec![Choice { id: UNDO.into(), label: notify_events::text("notify.action.undo") }];
         let body = notify_events::you_answered(&words);
@@ -273,7 +414,18 @@ impl Engine {
 
     /// A question that popped up is on this card.
     pub(crate) fn question_popup_on(&self, artifact_id: &str) -> bool {
-        !artifact_id.is_empty() && self.notifications.questions.iter().any(|q| q.notification.artifact_id == artifact_id)
+        let scope = self.api.scope();
+        !artifact_id.is_empty()
+            && (self
+                .notifications
+                .questions
+                .iter()
+                .any(|q| q.notification.artifact_id == artifact_id)
+                || self
+                    .notifications
+                    .pending
+                    .iter()
+                    .any(|pending| pending.scope == scope && pending.question_on(artifact_id)))
     }
 
     /// The card of a question that popped up was read again (Updates reads
@@ -290,6 +442,17 @@ impl Engine {
             return;
         }
         let said = json::string(decision, "decision_id");
+        let scope = self.api.scope();
+        let queued: Vec<_> = self
+            .notifications
+            .pending
+            .iter()
+            .filter(|p| p.scope == scope)
+            .filter_map(|p| p.closed(artifact_id, &said))
+            .collect();
+        for (session, id) in queued {
+            self.apply_read(&session, self.notification_host().to_owned(), ReadTarget::Decision(id));
+        }
         let ended: Vec<Popup> = self
             .notifications
             .questions
@@ -309,16 +472,35 @@ impl Engine {
         self.notifications.questions.iter().rev().find(|q| q.notification.decision_id == decision_id).cloned()
     }
 
+    fn can_redisplay(&self, popup: &Popup) -> bool {
+        let owner = &popup.notification;
+        self.notifications.last_question.get(&popup.session) == Some(&owner.decision_id)
+            && self.notification_target_matches(&popup.session, &owner.host, &owner.agent_id)
+    }
+
     fn undo_answered(&mut self, decision_id: &str, object: &Object) {
         self.notifications.answers.remove(decision_id);
         if object.get("undone").and_then(Value::as_bool) != Some(true) {
             return;
         }
-        // Pending again: the question as it popped up, its answers back.
-        if let Some(mut question) = self.question(decision_id) {
-            question.notification.notification_id.clear();
-            question.selected = false;
-            self.changes.push(Change::Notification(question));
+        // The undo creates a new pending revision. The original buttons
+        // must stay stale, including before the attention refresh arrives.
+        if let Some(decision) = object.get("artifact").and_then(|a| a.get("decision")).and_then(Value::as_object)
+            && json::string(decision, "decision_id") == decision_id
+            && json::string(decision, "status") == "pending"
+            && let Some(revision) = decision.get("revision").and_then(Value::as_i64)
+            && revision > 0
+            && let Some(question) = self.notifications.questions.iter_mut().rev()
+                .find(|q| q.notification.decision_id == decision_id)
+            && question.notification.revision.is_none_or(|previous| revision > previous)
+        {
+            question.notification.revision = Some(revision);
+            let mut popup = question.clone();
+            if self.can_redisplay(&popup) {
+                popup.notification.notification_id.clear();
+                popup.selected = false;
+                self.changes.push(Change::Notification(popup));
+            }
         }
         self.load_updates();
     }
@@ -326,6 +508,10 @@ impl Engine {
     fn undo_too_late(&mut self, decision_id: &str) {
         self.notifications.answers.remove(decision_id);
         let Some(mut question) = self.question(decision_id) else { return };
+        if !self.can_redisplay(&question) {
+            return;
+        }
+        self.notifications.last_question.remove(&question.session);
         question.notification.options.clear();
         question.notification.decision_id.clear();
         question.notification.event = ANSWERED.into();
@@ -348,6 +534,13 @@ impl Engine {
 
     /// `/server-info` answered: whether the Host keeps settings per event.
     pub(crate) fn notifications_server_info(&mut self, info: &Object) {
+        self.notifications.identified_scope = Some(self.api.scope());
+        self.notifications.refresh = None;
+        self.notifications.probing = false;
+        self.notifications.attempts = 0;
+        self.notifications.action_targets = info.get("capabilities")
+            .and_then(|c| c.get("features")).and_then(Value::as_array)
+            .is_some_and(|features| features.iter().any(|v| v == "notification_action_target"));
         self.restore_notification_reads();
         let offered = self.module_enabled(clarp_core::modules::ClarpModule::Notifications)
             && info
@@ -357,6 +550,35 @@ impl Engine {
                 .is_some_and(|features| features.iter().any(|f| f.as_str() == Some(notify_events::FEATURE)));
         let was = (self.notifications.offered, self.notifications.settings.is_some());
         self.notifications.offered = offered;
+        let cursors = info
+            .get("capabilities")
+            .and_then(|c| c.get("features"))
+            .and_then(Value::as_array)
+            .is_some_and(|f| f.iter().any(|v| v == cursors::FEATURE));
+        self.configure_chat_cursors(cursors);
+        // The first stream can open successfully on a newer Host than
+        // the initial HTTP handshake reached. A legacy focus can read
+        // unseen work, so verify legacy semantics on the live connection.
+        if !self.connected() && !cursors {
+            self.invalidate_notification_features();
+        }
+        self.resume_notifications(None);
+        if !self.notification_features_stale() {
+            for (decision, (revision, until)) in
+                std::mem::take(&mut self.notifications.pending_undo)
+            {
+                self.offer_undo(&decision, revision, Some(until));
+            }
+        }
+        if !self.notification_features_stale()
+            && let Some((session, explicit)) = self.notifications.cursors.pending_selection.take()
+            && session == self.selected
+        {
+            if explicit && !cursors {
+                self.clear_local_unread(&session);
+            }
+            self.focus_chat(&session, explicit);
+        }
         self.notifications.undo = info
             .get("capabilities")
             .and_then(|c| c.get("features"))
@@ -372,81 +594,17 @@ impl Engine {
         }
     }
 
-    fn notification_cache(&self) -> Option<clarp_core::transcript_cache::TranscriptCache> {
-        let cache = self.transcript_cache.as_ref()?;
-        Some(clarp_core::transcript_cache::TranscriptCache::new(cache.root().join("notification-reads")))
-    }
-
-    // /server-info identifies the stream before it starts. Use its stable Host
-    // identity both for the primary and for the same Host opened as a peer.
-    fn restore_notification_reads(&mut self) {
-        if self.notifications.storage_host == self.server_id {
-            return;
-        }
-        self.notifications.storage_host = self.server_id.clone();
-        self.notifications.boundaries.clear();
-        self.notifications.unread.clear();
-        let Some(cache) = self.notification_cache() else { return };
-        let saved = cache.load(&self.server_id, "reads");
-        let boundaries = saved.get("boundaries").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
-        for row in boundaries {
-            if let Ok((host, session, epoch, position)) = serde_json::from_value(row.clone()) {
-                self.notifications.boundaries.insert((host, session, epoch), position);
-            }
-        }
-        let unread = saved.get("unread").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
-        for row in unread {
-            if let Ok((session, host, decision, epoch, position)) = serde_json::from_value(row.clone()) {
-                self.notifications.unread.entry(session).or_default().insert(UnreadSource { host, decision, epoch }, position);
-            }
-        }
-        self.restore_notification_badges();
-    }
-
-    fn save_notification_reads(&self) {
-        let Some(cache) = self.notification_cache() else { return };
-        let state = &self.notifications;
-        if state.storage_host.is_empty() {
-            return;
-        }
-        let boundaries: Vec<_> = state.boundaries.iter().map(|((host, session, epoch), pos)| (host, session, epoch, pos)).collect();
-        let unread: Vec<_> = state.unread.iter().flat_map(|(session, entries)| {
-            entries.iter().map(move |(source, pos)| (session, &source.host, &source.decision, &source.epoch, pos))
-        }).collect();
-        let mut snapshot = Object::new();
-        snapshot.insert("boundaries".into(), json!(boundaries));
-        snapshot.insert("unread".into(), json!(unread));
-        if let Err(error) = cache.save(&state.storage_host, "reads", &snapshot) {
-            eprintln!("Engine: saving notification reads: {error}");
-        }
-    }
-
-    pub(crate) fn forget_notification_reads(&mut self, extra_hosts: &[String]) {
-        if let Some(cache) = self.notification_cache() {
-            if !self.notifications.storage_host.is_empty() {
-                cache.remove(&self.notifications.storage_host, "reads");
-            }
-            for host in extra_hosts {
-                if !host.is_empty() && host != &self.notifications.storage_host {
-                    cache.remove(host, "reads");
-                }
-            }
-        }
-        self.notifications = Notifications::default();
-    }
-
-    pub(crate) fn restore_notification_badges(&mut self) {
-        for session in self.notifications.unread.keys() {
-            self.roster.mark_unread(session);
-        }
-        if self.roster.take_changed() {
-            self.changes.push(Change::Roster);
-        }
-    }
-
     /// Replies for the notification routes; true when it was one.
     pub(crate) fn notifications_json(&mut self, tag: &str, object: &Object) -> bool {
-        if tag == SETTINGS_TAG {
+        if let Some(suffix) = tag.strip_prefix(routes::TAG) {
+            self.finish_owner_lookup(suffix, Ok(object));
+            return true;
+        }
+        if let Some(generation) = tag.strip_prefix(reconnect::TAG) {
+            self.accept_notification_features(generation, object);
+            return true;
+        }
+        if matches!(tag, SETTINGS_TAG | SETTINGS_WRITE_TAG) {
             self.take_notification_settings(object);
             return true;
         }
@@ -454,11 +612,21 @@ impl Engine {
             self.undo_answered(decision_id, object);
             return true;
         }
+        if let Some(scope) = tag.strip_prefix(cursors::READ_TAG) {
+            self.visible_read_response(scope, object);
+            return true;
+        }
         if let Some(scope) = tag.strip_prefix("chat-read:") {
-            if let Ok((host, session)) = serde_json::from_str::<(String, String)>(scope)
+            if let Ok((host, session, guard)) =
+                serde_json::from_str::<(String, String, String)>(scope)
                 && host == self.server_id
                 && object.get("ok").and_then(Value::as_bool) == Some(true)
                 && object.get("session").and_then(Value::as_str) == Some(session.as_str())
+                && (guard.is_empty()
+                    || (json::string(object, "agent_id") == guard
+                        && !object.contains_key("decision_id")
+                        && self.accepts_cursor_events()
+                        && object.contains_key("chat_cursor")))
             {
                 self.chat_read_event(&session, object);
             }
@@ -467,8 +635,21 @@ impl Engine {
         false
     }
 
-    pub(crate) fn notifications_failure(&mut self, tag: &str, detail: &str) -> bool {
+    pub(crate) fn notifications_failure(&mut self, tag: &str, detail: &str, status: u16) -> bool {
+        if let Some(suffix) = tag.strip_prefix(routes::TAG) {
+            self.finish_owner_lookup(suffix, Err(status));
+            return true;
+        }
+        if let Some(generation) = tag.strip_prefix(reconnect::TAG) {
+            self.failed_notification_features(generation);
+            return true;
+        }
         if tag == SETTINGS_TAG {
+            // A background read can fail as the stream drops. The next
+            // handshake refreshes it. Never retry a failed refresh in a loop.
+            return true;
+        }
+        if tag == SETTINGS_WRITE_TAG {
             // The Host kept what it had: read it again and say why.
             eprintln!("Engine: notification settings failed: {detail}");
             if self.notifications.offered && self.module_enabled(clarp_core::modules::ClarpModule::Notifications) {
@@ -480,6 +661,10 @@ impl Engine {
         if let Some(decision_id) = tag.strip_prefix(UNDO_TAG) {
             eprintln!("Engine: undo of {decision_id} failed: {detail}");
             self.undo_too_late(decision_id);
+            return true;
+        }
+        if let Some(scope) = tag.strip_prefix(cursors::READ_TAG) {
+            self.visible_read_failed(scope, status);
             return true;
         }
         if let Some(session) = tag.strip_prefix("chat-read:") {
@@ -509,165 +694,5 @@ impl Engine {
             Some(document) => self.take_notification_settings(document),
             None => self.take_notification_settings(event),
         }
-    }
-
-    /// SSE and HTTP belong to the authenticated connection. An optional
-    /// identity claim can confirm that scope, but cannot choose another one.
-    fn notification_host_matches(&self, event: &Object) -> bool {
-        !self.server_id.is_empty()
-            && event.get("server_instance_id").is_none_or(|id| id.as_str() == Some(self.server_id.as_str()))
-    }
-
-    /// Clears local unread state for a chat the user just opened on this Host
-    /// (including stale entries from earlier Host epochs or positionless
-    /// notifications that an authoritative boundary cannot match).
-    pub(crate) fn clear_local_unread(&mut self, session: &str) {
-        if session.is_empty() {
-            return;
-        }
-        let mut changed = self.notifications.unread.remove(session).is_some();
-        if self.roster.find(session).is_some_and(|a| a.unread) {
-            self.mutate_roster(|r| r.clear_unread(session));
-            changed = true;
-        }
-        if changed {
-            self.save_notification_reads();
-        }
-    }
-
-    pub(crate) fn chat_read_event(&mut self, session: &str, event: &Object) {
-        let host = self.server_id.clone();
-        if !self.notifications.offered || session.is_empty() || !self.notification_host_matches(event) {
-            return;
-        }
-        let decision = json::string(event, "decision_id");
-        let target = if !decision.is_empty() {
-            ReadTarget::Decision(decision)
-        } else {
-            let Some(order) = AlertOrder::parse(event, "read_through_ms", "read_through_seq") else { return };
-            ReadTarget::Through(order)
-        };
-        self.apply_read(session, host, target);
-    }
-
-    fn apply_read(&mut self, session: &str, host: String, target: ReadTarget) {
-        if host.is_empty() {
-            return;
-        }
-        if let ReadTarget::Through(order) = &target {
-            let scope = (host.clone(), session.into(), order.epoch.clone());
-            if self.notifications.boundaries.get(&scope).is_some_and(|saved| *saved >= order.position) {
-                return;
-            }
-            self.notifications.boundaries.insert(scope, order.position);
-        }
-        if let Some(unread) = self.notifications.unread.get_mut(session) {
-            unread.retain(|source, position| {
-                source.host != host || match &target {
-                    ReadTarget::Decision(id) => source.decision != *id,
-                    ReadTarget::Through(end) => source.epoch.as_ref() != Some(&end.epoch) || !position.is_some_and(|p| p <= end.position),
-                }
-            });
-            if unread.is_empty() {
-                self.notifications.unread.remove(session);
-                self.mutate_roster(|r| r.clear_unread(session));
-            }
-        }
-        self.save_notification_reads();
-        self.changes.push(Change::NotificationRead(session.into(), host, target));
-    }
-
-    pub(crate) fn notification_event(&mut self, event: &Object) {
-        let mut incoming = Incoming::parse(event);
-        if self.notification_host_matches(event) {
-            incoming.host = self.server_id.clone();
-        }
-        if !self.notifications.offered || incoming.host.is_empty() {
-            incoming.order = None;
-        }
-        let session = incoming.session.clone();
-        if let Some(order) = &incoming.order {
-            let scope = (incoming.host.clone(), session.clone(), order.epoch.clone());
-            if self.notifications.boundaries.get(&scope).is_some_and(|end| order.position <= *end) {
-                return;
-            }
-        }
-        let selected = session == self.selected;
-        if !selected && incoming.unread != Some(false) && !session.is_empty() && !self.roster.find(&session).is_some_and(|a| a.quiet) {
-            let key = UnreadSource {
-                host: incoming.host.clone(),
-                decision: incoming.decision_id.clone(),
-                epoch: incoming.order.as_ref().map(|o| o.epoch.clone()),
-            };
-            let position = incoming.order.as_ref().map(|o| o.position);
-            let entries = self.notifications.unread.entry(session.clone()).or_default();
-            let changed = match entries.get_mut(&key) {
-                Some(latest) => {
-                    let next = (*latest).max(position);
-                    let moved = next != *latest;
-                    *latest = next;
-                    moved
-                }
-                None => {
-                    entries.insert(key, position);
-                    true
-                }
-            };
-            if changed {
-                self.save_notification_reads();
-            }
-            self.mutate_roster(|r| r.apply_notification_event(event));
-        }
-        let quiet = self.roster.find(&session).is_some_and(|a| a.quiet);
-        if event.get("type").and_then(Value::as_str) == Some("chat-unread") || !incoming.alerts(quiet) || (selected && !self.notifications.offered) {
-            return;
-        }
-        if !self.notifications.recent.first_time(&incoming.notification_id) {
-            return;
-        }
-        // Words are made here, as the popup is shown: in the app's language now.
-        let title = [incoming.title_text(), incoming.persona.clone()].into_iter().find(|t| !t.is_empty()).unwrap_or_else(|| session.clone());
-        let mut body = incoming
-            .body_text()
-            .or_else(|| event.get("preview_parts").and_then(Value::as_object).and_then(clarp_core::chat_preview::line))
-            .unwrap_or_else(|| clarp_core::decision_receipt::preview_line(&incoming.preview));
-        // An approval's answers in the card's own words, where Updates lists it.
-        if incoming.response_type == "approval" {
-            let listed = self.attention_items().iter().filter_map(Value::as_object).find(|i| json::string(i, "decision_id") == incoming.decision_id).cloned();
-            for choice in incoming.options.iter_mut() {
-                let said = listed.as_ref().map(|i| json::string(i, if choice.id == "accepted" { "yes_label" } else { "no_label" })).unwrap_or_default();
-                if !said.is_empty() && (choice.label == notify_events::text("notify.action.yes") || choice.label == notify_events::text("notify.action.no")) {
-                    choice.label = said;
-                }
-            }
-        }
-        // A failed turn says what its card says, in the app's language.
-        if let Some(failure) = &incoming.failure {
-            let now = chrono::Utc::now().timestamp_millis();
-            let sentence = failure.turn_error(&incoming.message_id, &body).sentence_in(clarp_core::turn_error_text::app_language(), now);
-            if !sentence.is_empty() {
-                body = sentence;
-            }
-        }
-        if body.is_empty() {
-            let key = format!("notify.body.{}", incoming.event);
-            let words = notify_events::text(&key);
-            body = if words == key { notify_events::text("notify.body.done") } else { words };
-        }
-        let popup = Popup { title, body, session, notification: incoming, selected };
-        if popup.notification.failure.is_some() {
-            let failures = &mut self.notifications.failures;
-            failures.push(popup.clone());
-            let extra = failures.len().saturating_sub(QUESTIONS_KEPT);
-            failures.drain(..extra);
-        }
-        if !popup.notification.decision_id.is_empty() {
-            let questions = &mut self.notifications.questions;
-            questions.retain(|q| q.session != popup.session || q.notification.host != popup.notification.host || q.notification.decision_id != popup.notification.decision_id);
-            questions.push(popup.clone());
-            let extra = questions.len().saturating_sub(QUESTIONS_KEPT);
-            questions.drain(..extra);
-        }
-        self.changes.push(Change::Notification(popup));
     }
 }

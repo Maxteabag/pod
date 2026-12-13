@@ -22,12 +22,14 @@ macro_rules! on_peer {
 
 mod avatars;
 pub use avatars::PortraitFiles;
+mod branches;
 mod peers;
 pub mod blocks;
 mod composer;
 mod managed_edge;
 mod connection;
 mod chat_view;
+pub mod chat_history;
 mod coordination;
 mod dashboards;
 pub mod lanes;
@@ -50,7 +52,7 @@ mod stories;
 mod turn_retry;
 pub use turn_retry::RetryState;
 mod notifications;
-pub use notifications::Popup;
+pub use notifications::{ClickState, Popup};
 pub mod search;
 mod panels;
 pub mod profile;
@@ -214,7 +216,7 @@ pub enum Change {
 enum Message {
     Reply(ReplyScope, ApiReply),
     Edge(managed_edge::Update),
-    Sse(SseSignal),
+    Sse(u64, u64, SseSignal),
     Credential { base: String, token: String, generation: u64 },
     SnapshotDue(u64),
     PortraitRetry(String),
@@ -254,6 +256,8 @@ enum Message {
     LogRetryDue { session: String, token: u64 },
     /// A catch-up round's `/live` is read again (the round's generation).
     LiveRetryDue { session: String, generation: u64 },
+    ChatReadRetryDue(String),
+    NotificationFeaturesDue(u64),
     /// A Host out of reach is probed again (`host_down`).
     HostProbeDue { url: String, generation: u64 },
     HostProbed { url: String, generation: u64, probe: clarp_net::probe::Probe },
@@ -425,7 +429,6 @@ pub struct Engine {
     archived_dirty: bool,
     archived_generation: u64,
     archived_next_cursor: Option<String>,
-    archived_raw: Vec<Value>,
     rooms: Vec<Value>,
     rooms_in_flight: bool,
     rooms_dirty: bool,
@@ -460,14 +463,16 @@ pub struct Engine {
     /// Chats shown from their cached copy: once caught up, the Host's tail
     /// checks their order (`Conversation::adopt_tail_order`).
     order_check: HashSet<String>,
-    // Chats just opened from a cached copy, until their first delta: one
-    // over a page behind is replaced by the latest page, not walked forward.
-    catching_up: HashSet<String>,
+    // Last request number before each cached visit. A response that was
+    // already on the wire cannot make that visit ready to acknowledge.
+    catching_up: HashMap<String, u64>,
     pending_log_mode: HashMap<String, String>,
     coordination: coordination::Coordination,
     lanes: lanes::Lanes,
     transits: transit::Transits,
     chat_view: chat_view::ChatView,
+    branches: branches::Branches,
+    history: chat_history::History,
     /// One agent's change patched or read alone (issue 841).
     roster_rows: roster_rows::RosterRows,
     transcript_cache: Option<clarp_core::transcript_cache::TranscriptCache>,
@@ -613,8 +618,11 @@ impl Engine {
             reply_post(Message::Reply(scope, reply))
         });
         let sse_post = post(sender.clone(), wake.clone());
+        // Stream events already advanced their cursor at enqueue time.
+        // A reconnect with the same credentials must still consume them.
+        let endpoint = api.clone();
         let sse = SseClient::new(runtime.handle().clone(), clarp_core::endpoint::SseTiming::default(), move |signal| {
-            sse_post(Message::Sse(signal))
+            sse_post(Message::Sse(endpoint.media_generation(), endpoint.scope(), signal))
         });
         let muted = config.settings.boolean("audio/muted", true);
         let workspace_store = config.workspace_store.clone();
@@ -678,7 +686,6 @@ impl Engine {
             archived_dirty: false,
             archived_generation: 0,
             archived_next_cursor: None,
-            archived_raw: Vec::new(),
             rooms: Vec::new(),
             rooms_in_flight: false,
             rooms_dirty: false,
@@ -704,12 +711,14 @@ impl Engine {
             freshness: Default::default(),
             log_in_flight: HashSet::new(),
             order_check: HashSet::new(),
-            catching_up: HashSet::new(),
+            catching_up: HashMap::new(),
             pending_log_mode: HashMap::new(),
             coordination: coordination::Coordination::default(),
             lanes: lanes::Lanes::default(),
             transits: transit::Transits::default(),
             chat_view: chat_view::ChatView::default(),
+            branches: branches::Branches::default(),
+            history: chat_history::History::default(),
             roster_rows: roster_rows::RosterRows::default(),
             transcript_cache: config.transcript_cache.clone().map(clarp_core::transcript_cache::TranscriptCache::new),
             transcript_scope: Default::default(),

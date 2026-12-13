@@ -8,6 +8,8 @@ pub(in crate::e2e) fn scroll_check(out: String) {
     let (out1, out2, out3, out4, out5) = (out.clone(), out.clone(), out.clone(), out.clone(), out.clone());
     const LONG: usize = 400;
     let streams: usize = 5;
+    let before_wheel = Rc::new(std::cell::Cell::new(0));
+    let check_wheel = before_wheel.clone();
     let stages: Vec<Stage> = vec![
         ("live", Box::new(|app, _, _| {
             if app.engine.borrow().connection_state() != "live" {
@@ -85,24 +87,14 @@ pub(in crate::e2e) fn scroll_check(out: String) {
         // 3. The owner's bug: an agent works while the reader is just above
         // the end (the latest rows partly on screen).
         reader_holds(s(), "an agent works just above the reader's place", agent_turn("scroll", 1)),
-        // 4. The wheel scrolls up into the history and stops following.
+        // 4. The list estimates the height of offscreen rows from those
+        // now drawn. Its total offset can get more negative while the
+        // reader is moving up. Measure the actual rows for each notch.
+        wheel_steps(s(), "wheel up into history", 240.0, 6, None),
         ("wheel up", Box::new({
             let state = s();
             move |_, _, _| {
                 let mut st = state.borrow_mut();
-                if st.step == 0 {
-                    st.offset = report().offset;
-                }
-                st.step += 1;
-                if st.step <= 6 {
-                    wheel(240.0);
-                    return false;
-                }
-                if st.step < 12 {
-                    return false;
-                }
-                let moved = report().offset - st.offset;
-                check(moved > 400.0, &format!("the wheel scrolls up ({:.1} → {:.1}, {moved:.1}px)", st.offset, report().offset));
                 check(!report().follows && !report().at_end, &format!("a reader who wheeled up stops following (follows {}, at end {})", report().follows, report().at_end));
                 st.anchor = geometry().anchor();
                 st.step = 0;
@@ -292,11 +284,16 @@ pub(in crate::e2e) fn scroll_check(out: String) {
                 st.since = None;
                 st.step += 1;
                 let next = st.step;
-                if next <= streams {
+                // Include another code block and paragraph. At a wide
+                // measure five updates can still fit in a single viewport.
+                if next <= streams + 2 {
                     upsert("scroll", json!([{"id": "stream-2", "role": "assistant", "text": streamed(next - 1)}]));
                     return false;
                 }
-                check(st.still == 1, &format!("a reply {:.0}px tall in a {:.0}px view stops being followed at its first line", row_height("stream-2"), { let g = geometry(); g.bottom - g.top }));
+                let g = geometry();
+                let height = row_height("stream-2");
+                let viewport = g.bottom - g.top;
+                check(height > viewport && st.still == 1, &format!("a reply {height:.0}px tall in a {viewport:.0}px view stops being followed at its first line"));
                 shot(&out4, "scroll-03-stopped-at-first-line");
                 st.step = 0;
                 st.still = 0;
@@ -746,6 +743,33 @@ pub(in crate::e2e) fn scroll_check(out: String) {
             let (top, placed) = at_top("convo-long-b");
             check(top && !report().follows && !report().at_end, &format!("a reply that fills its row in place stops at its first line (follows {}, at end {}): {placed}", report().follows, report().at_end));
             check(news(), "and the jump-to-latest dot says there is more below");
+            app_now().to_latest();
+            true
+        })),
+        ("another long reply arrives", Box::new(|_, _, _| {
+            if !report().at_end || !report().follows { return false; }
+            upsert("convo", json!([
+                {"id": "convo-ask-c", "role": "user", "text": "Which ferry?", "origin": "user", "trace_id": "convo-tc", "view": "conversation", "timestamp": "2026-11-25T09:03:00Z"},
+                {"id": "convo-long-c", "role": "assistant", "text": LOREM.repeat(80), "phase": "final", "trace_id": "convo-tc", "view": "conversation", "session_rows": 0, "timestamp": "2026-11-25T09:03:32Z"}
+            ]));
+            true
+        })),
+        ("reader moves as soon as the reply stops", Box::new(move |_, _, _| {
+            if report().follows || report().at_end || geometry().find("convo-long-c").is_none() {
+                return false;
+            }
+            before_wheel.set(crate::scroll_journal::logged().len());
+            wheel(-240.0);
+            true
+        })),
+        ("the wheel wins over reply placement", Box::new(move |_, _, elapsed| {
+            if elapsed < Duration::from_millis(1200) { return false; }
+            check(crate::scroll_journal::logged().iter().skip(check_wheel.get()).any(|s| s == "reply-released"),
+                  "the wheel interrupted an active reply placement");
+            let geo = geometry();
+            let first = geo.find("convo-long-c").map(|(y, _)| y - geo.top);
+            check(first.is_some_and(|y| y < -100.0) && !report().follows && !report().at_end && news(),
+                  &format!("a deliberate scroll into the new reply stays put, first line {first:?}"));
             true
         })),
     ];

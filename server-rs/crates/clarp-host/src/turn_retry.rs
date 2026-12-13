@@ -114,6 +114,14 @@ async fn retry(
     let Some(member) = app.fleet.directory().named(session).cloned() else {
         return ApiError::new(StatusCode::NOT_FOUND, "no such agent").into_response();
     };
+    match crate::notify_settings::action_owner(&asked) {
+        Err(why) => return why.into_response(),
+        Ok(Some(id)) if id != member.record.agent_id => {
+            return ApiError::new(StatusCode::CONFLICT, "notification_target_changed")
+                .into_response();
+        }
+        _ => {}
+    }
     let message = match member.agent.row(message_id.to_string()).await {
         Ok(Some(version)) => match version.entry {
             Entry::Message(message) => message,
@@ -167,13 +175,23 @@ async fn retry(
     }
     if compact {
         // The conversation is made shorter first; the message waits behind it.
-        let asked = json!({"session": member.record.session}).to_string();
+        let asked =
+            json!({"session": member.record.session, "if_agent_id": member.record.agent_id})
+                .to_string();
         let answer = crate::compact::compact(State(app.clone()), Bytes::from(asked)).await;
         if !answer.status().is_success() {
             return answer;
         }
     }
-    match send_again(&app, &member.record.session, &message.id, &message.text).await {
+    match send_again(
+        &app,
+        &member.record.session,
+        &member.record.agent_id,
+        &message.id,
+        &message.text,
+    )
+    .await
+    {
         Ok(()) => Json(json!({
             "ok": true,
             "status": if compact { "compacting" } else { "queued" },
@@ -188,11 +206,13 @@ async fn retry(
 async fn send_again(
     app: &App,
     session: &str,
+    agent_id: &str,
     message_id: &str,
     text: &str,
 ) -> Result<(), ApiError> {
     let request = SendRequest {
         session: session.to_string(),
+        if_agent_id: Some(agent_id.to_owned()),
         text: text.to_string(),
         client_msg_id: Some(again_id(message_id)),
         queue_if_busy: Some(true),
@@ -265,6 +285,7 @@ pub async fn run_due(app: &App) {
         if let Err(why) = send_again(
             app,
             &member.record.session,
+            &planned.agent_id,
             &planned.message_id,
             &planned.text,
         )

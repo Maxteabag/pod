@@ -64,6 +64,15 @@ impl Routes {
         }
     }
 
+    /// A renewed installation no longer confirms the locally stored
+    /// token. Keep the authorized grant without either raw-address path.
+    pub fn grant_only(mut self) -> Self {
+        self.enabled = self.grants;
+        self.base = None;
+        self.fallback = false;
+        self
+    }
+
     pub fn enabled(&self) -> bool {
         self.enabled
     }

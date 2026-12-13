@@ -124,7 +124,13 @@ impl Withheld {
                     *value = self.blanked(fields);
                     return true;
                 }
-                let mut changed = false;
+                // A readable branch can point to a source whose individual
+                // message IDs this reader must not learn.
+                let mut changed = fields.get("branch_from").and_then(Value::as_object)
+                    .is_some_and(|origin| self.names_one(origin));
+                if changed {
+                    fields.remove("branch_from");
+                }
                 for child in fields.values_mut() {
                     changed |= self.walk(child);
                 }
@@ -173,7 +179,7 @@ impl Withheld {
             {
                 continue;
             }
-            if CARRIED.contains(&key.as_str()) {
+            if key == "branch_from" || CARRIED.contains(&key.as_str()) {
                 continue;
             }
             kept.insert(key.clone(), self.blank(key, value));

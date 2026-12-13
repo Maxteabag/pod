@@ -2,15 +2,11 @@
 //!
 //! All protocol state transitions, tool schemas, and client-secret payload/URL construction live
 //! in [`clarp_oracle::elevenlabs`] and [`clarp_oracle::voice`]. This module only handles HTTP
-//! ticket minting, WebSocket dialing, and elapsed-time measurement.
+//! ticket minting and WebSocket dialing.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use clarp_kernel::oracle::{VoiceEffect as Effect, conversation::Hook};
-use clarp_oracle::{
-    ElevenEffect, ElevenHook, ElevenSession, build_elevenlabs_client_secret_body,
-    derive_elevenlabs_urls,
-};
+use clarp_oracle::{build_elevenlabs_client_secret_body, derive_elevenlabs_urls};
 use serde_json::Value;
 
 use crate::calls::{Voice, dial_at};
@@ -77,51 +73,4 @@ pub(super) async fn connect(
         }
     };
     dial_at(&urls.socket_url, &ticket).await
-}
-
-fn convert_effects(effects: Vec<ElevenEffect>) -> Vec<Effect> {
-    effects
-        .into_iter()
-        .map(|effect| match effect {
-            ElevenEffect::Send(value) => Effect::Send(value),
-            ElevenEffect::Audio(value) => Effect::Audio(value),
-            ElevenEffect::Event(value) => Effect::Event(value),
-        })
-        .collect()
-}
-
-pub(super) struct Session {
-    inner: ElevenSession,
-    opened: Instant,
-}
-
-impl Session {
-    pub(super) fn new(model: String, voice: String, direct: bool) -> Self {
-        Self {
-            inner: ElevenSession::new(model, voice, direct),
-            opened: Instant::now(),
-        }
-    }
-
-    pub(super) fn model(&self) -> &str {
-        &self.inner.model
-    }
-
-    pub(super) fn send(&mut self, event: &Value) -> Vec<Effect> {
-        convert_effects(self.inner.send(event))
-    }
-
-    pub(super) fn hook(&mut self, hook: Hook) -> Vec<Effect> {
-        let converted = match hook {
-            Hook::LocalInterrupt => ElevenHook::LocalInterrupt,
-            Hook::DelegationRouting(id) => ElevenHook::DelegationRouting(id),
-            Hook::DelegationFinished(id) => ElevenHook::DelegationFinished(id),
-        };
-        convert_effects(self.inner.hook(converted))
-    }
-
-    pub(super) fn receive(&mut self, event: &Value) -> Vec<Effect> {
-        let elapsed_ms = i64::try_from(self.opened.elapsed().as_millis()).unwrap_or(i64::MAX);
-        convert_effects(self.inner.receive(event, elapsed_ms))
-    }
 }

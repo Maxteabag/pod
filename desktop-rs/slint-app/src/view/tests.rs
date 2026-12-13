@@ -414,6 +414,7 @@ fn sync_rows_updates_streaming_tail_block_in_place_without_replacing_outer_row()
         &mut shown,
         fresh,
         vec![row2],
+        false,
         |id| nested_notified.push(id.to_owned()),
     );
     assert_eq!((removed, inserted, updated), (0, 0, 1));
@@ -423,5 +424,14 @@ fn sync_rows_updates_streaming_tail_block_in_place_without_replacing_outer_row()
         original_blocks.row_data(0).unwrap().text.as_str(),
         "Hello world streaming"
     );
+
+    // A preference can change the display even with the same source revision.
+    let mut restyled = model.row_data(0).unwrap();
+    restyled.stamp = "12:34".into();
+    let same = shown.clone();
+    let changed = super::sync_rows(&model, &mut shown, same, vec![restyled], true, |_| {});
+    assert_eq!(changed, (0, 0, 1));
+    assert_eq!(model.row_data(0).unwrap().stamp.as_str(), "12:34");
+    assert_eq!(model.row_data(0).unwrap().blocks, original_blocks);
 }
 

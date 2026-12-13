@@ -146,6 +146,7 @@ const NARRATED_ROWS: usize = 40;
 pub(crate) struct StashedChat {
     rows: RowCache,
     heights: crate::scroll_book::SavedHeights,
+    identity: Option<(String, String, String)>,
 }
 
 // A hidden clock has no format dependency.
@@ -154,6 +155,9 @@ type PresentationKey = (i32, bool, Option<(bool, &'static str)>, bool, (bool, bo
 pub struct PaneState {
     pub id: String,
     pub session: String,
+    // A roster can already name the replacement while this pane still
+    // contains rows for the original agent.
+    presented_chat: Option<(String, String, String)>,
     pub messages: Rc<VecModel<MessageRow>>,
     shown: Vec<Shown>,
     /// Built rows reused while their source is unchanged.
@@ -181,6 +185,7 @@ pub struct PaneState {
     stopped: i32,
     /// Message search's mark (chat, row id) and its reveal request.
     marked: (String, String),
+    branch_mark: Option<clarp_core::branches::Source>,
     reveal_request: i32,
     reveal_index: i32,
     /// The `@` being typed and the agents it may name.
@@ -189,7 +194,7 @@ pub struct PaneState {
     pub mention_dismissed: Option<usize>,
     /// One more than where the cursor goes with the next `draft_set`.
     draft_cursor: i32,
-    /// What `scroll_amount` counts: px (""), "pages" or a "row" to go to.
+    /// Pixels, pages, a row to go to or a reading row to preserve on reflow.
     scroll_kind: &'static str,
     view: PaneView,
     /// Each reply's artifact cards, updated in place: a card is never
@@ -219,6 +224,12 @@ pub struct PaneState {
 }
 
 impl PaneState {
+    fn presented_identity(&self) -> Option<(&str, &str, &str)> {
+        self.presented_chat
+            .as_ref()
+            .map(|(host, agent, log)| (host.as_str(), agent.as_str(), log.as_str()))
+    }
+
     pub(crate) fn card_models(&self) -> impl Iterator<Item = &VecModel<crate::ArtifactItem>> {
         self.cards.values().map(Rc::as_ref)
     }
@@ -252,6 +263,7 @@ impl PaneState {
         Self {
             id: id.to_owned(),
             session: String::new(),
+            presented_chat: None,
             view: PaneView {
                 id: id.into(),
                 messages: ModelRc::from(messages.clone()),
@@ -279,6 +291,7 @@ impl PaneState {
             seek_down: false,
             stopped: 0,
             marked: (String::new(), String::new()),
+            branch_mark: None,
             reveal_request: 0,
             reveal_index: 0,
             mention: None,
@@ -488,6 +501,24 @@ fn same_height_live_tick(prev: &MessageRow, next: &MessageRow) -> bool {
 }
 
 impl crate::App {
+    /// Pane state follows the split tree. Slint keeps existing elements in
+    /// place for scroll and editor focus, so a second split on the left
+    /// appends its element even though the layout puts it in the middle.
+    fn rendered_pane(&self, hint: usize, id: &str) -> Option<(usize, PaneView)> {
+        if let Some(row) = self.panes.row_data(hint)
+            && row.id == id
+        {
+            return Some((hint, row));
+        }
+        self.panes.iter().enumerate().find(|(_, row)| row.id == id)
+    }
+
+    fn publish_pane(&self, hint: usize, view: PaneView) {
+        if let Some((slot, _)) = self.rendered_pane(hint, view.id.as_str()) {
+            self.panes.set_row_data(slot, view);
+        }
+    }
+
     /// Recording, live transcript preview, transcribing and playback, for every pane.
     pub fn voice_state(&self) {
         let (recording_session, playing) = crate::platform::audio::with(|audio| {
@@ -527,7 +558,7 @@ impl crate::App {
             pane.view.playing = playing;
             let view = self.pane_view(pane);
             pane.view = view.clone();
-            self.panes.set_row_data(index, view);
+            self.publish_pane(index, view);
         }
     }
 }

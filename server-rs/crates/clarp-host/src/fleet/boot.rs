@@ -284,6 +284,9 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
             DEVICES,
             JOBS,
             PUSH,
+            super::chat_cursor::TABLE,
+            super::reminders::TABLE,
+            super::reminders::CLEARS,
             PERSONAS,
             LOOKS,
             PEERS,
@@ -432,6 +435,17 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
     {
         jobs.insert(job_id, String::from_utf8_lossy(&stored).into_owned());
     }
+    let cursors = Arc::new(
+        read!(super::chat_cursor::Stored, super::chat_cursor::TABLE)
+            .read.into_iter().filter(|(id, _)| !deleted.contains(id)).collect::<HashMap<_, _>>()
+    );
+    let mut pending = read!(crate::pusher::Reminder, super::reminders::TABLE).read;
+    let chat_boot = super::chat_cursor::next_boot(
+        cursors.values(),
+        pending.iter().map(|(_, reminder)| &reminder.issued),
+    );
+    pending.extend(read!(crate::pusher::Reminder, super::reminders::CLEARS).read);
+    let reminders = super::reminders::Reminders::open(pending, &works, &members);
     let mut push = PushBook::new();
     for (_, row) in read!(PushRow, PUSH).read {
         push.apply(&[row]);
@@ -466,6 +480,7 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         focus: focus.clone(),
         devices: devices.clone(),
         push: Arc::new(push.clone()),
+        cursors: cursors.clone(),
         legacy_peers: legacy_peers.clone(),
         settings: Arc::new(settings.clone()),
         coordination: crate::hidden_coordination::Roster::of(
@@ -480,6 +495,7 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
     if let Err(why) = works.hub.queue_roster(&read) {
         works.log.unkept("queue roster", why);
     }
+    works.hub.chat_events.attach(&tx)?;
     let log = works.log.clone();
     let delegation_view = delegation_desk.for_worker();
     let left_out = works.left_out.clone();
@@ -512,6 +528,9 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         jobs,
         computer_jobs,
         push,
+        cursors,
+        chat_boot,
+        reminders,
         legacy_peers,
         settings,
         book,
@@ -521,9 +540,10 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         _alive: alive,
     };
     fleet.retry_handoffs();
+    let decisions = super::decision_index::Pending::open(&fleet, &tx)?;
     std::thread::Builder::new()
         .name("fleet".to_string())
-        .spawn(move || fleet.run(&rx))
+        .spawn(move || fleet.run(&rx, decisions))
         .map_err(|error| format!("the fleet's thread could not be started: {error}"))?;
     Ok((
         FleetHandle {

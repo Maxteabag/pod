@@ -118,7 +118,7 @@ impl App {
                 pane.view.live_stop_key = key.into();
                 let view = self.pane_view(pane);
                 pane.view = view.clone();
-                self.panes.set_row_data(index, view);
+                self.publish_pane(index, view);
             }
         }
         drop(panes);
@@ -191,15 +191,18 @@ impl App {
                         let stashed = StashedChat {
                             rows: std::mem::take(&mut pane.rows),
                             heights: pane.book.take_saved(),
+                            identity: pane.presented_chat.take(),
                         };
                         self.chat_stash.borrow_mut().insert(previous, stashed);
                     } else {
                         pane.rows.clear();
                         pane.book.clear();
                     }
+                    pane.presented_chat = None;
                     if let Some(restored) = self.chat_stash.borrow_mut().remove(&session) {
                         pane.rows = restored.rows;
                         pane.book.restore_saved(restored.heights);
+                        pane.presented_chat = restored.identity;
                     }
                     pane.shown.clear();
                     pane.tail = None;
@@ -285,8 +288,11 @@ impl App {
             // depend on changed (the theme, voice and the rest do not).
             // The roster brings the Host's chat view (#702).
             let preference = changes.iter().any(|c| matches!(c, Change::Preferences | Change::Roster)) && pane.presented_with != Some(presentation);
+            let identity_changed = changes.iter().any(|c| matches!(c, Change::Roster))
+                && self.engine.borrow().transcript_identity(&session) != pane.presented_identity();
             let rebound_images = pane.has_images && !pane.rows.images_current(&self.engine.borrow(), &session);
             let full_conv = fresh
+                || identity_changed
                 || rebound_images
                 || preference
                 || pane.dirty_messages
@@ -326,10 +332,6 @@ impl App {
                 }
                 self.messages(pane);
                 sync_pictures |= had_images || pane.has_images;
-                let engine = self.engine.borrow();
-                let chat = engine.conversation(&session);
-                pane.view.loading_messages = chat.is_some_and(|c| c.loading());
-                pane.view.messages_failed = chat.is_some_and(|c| !c.loading() && !c.error().is_empty());
             }
             // A portrait made since: the header's avatar takes it.
             if avatar_only {
@@ -346,6 +348,34 @@ impl App {
                 pane.view = view;
             }
             if composer || everything || changes.contains(&Change::HostDown) { crate::host_down_view::pane(&self.engine.borrow(), &mut pane.view, &session); }
+            if full_conv || live_only || composer || changes.contains(&Change::Connection) {
+                let engine = self.engine.borrow();
+                pane.view.branch_ready = engine.branch_ready(&session);
+                pane.view.history_offered = engine.history_offered(&session);
+                // A fork can be waiting for its first viewport read before
+                // it even has a chat model. Use the ordinary loading and
+                // retry UI throughout, never an empty chat suggestion.
+                let chat = engine.conversation(&session);
+                let waiting = pane.messages.row_count() == 0
+                    && engine.roster().find(&session).is_some_and(|agent| agent.branch_from.is_some())
+                    && engine.log_waiting(&session);
+                pane.view.loading_messages = waiting || chat.is_some_and(|c| c.loading());
+                pane.view.messages_failed = !pane.view.loading_messages && chat.is_some_and(|c| c.history_failed());
+                // A search ring created by a jump is tied to the same row
+                // as the persistent fork marker. A new chat or reused ID
+                // must not inherit the highlight or its keyboard action.
+                if let Some(mark) = &pane.branch_mark
+                    && (pane.marked.0 != session
+                        || !engine.showing_branch_point(&pane.id, &session, mark)
+                        || engine.conversation(&session).is_none_or(|chat| {
+                            chat.conversation_id() != mark.conversation_id
+                                || clarp_core::branches::exact(chat.rows(), &mark.message_id, mark.message_revision).is_none()
+                        }))
+                {
+                    pane.branch_mark = None;
+                    pane.marked = Default::default();
+                }
+            }
             pane.view = self.pane_view(pane);
         }
         let running = panes.iter().any(|p| p.view.shown && crate::live_view::ticking(&self.engine.borrow(), &p.session));
@@ -368,6 +398,7 @@ impl App {
         while self.panes.row_count() > count {
             self.panes.remove(count);
         }
+        crate::chat_menu::sync_history(self, window);
         if sync_pictures {
             self.sync_pictures(window);
         } else if changes.contains(&Change::Media) {

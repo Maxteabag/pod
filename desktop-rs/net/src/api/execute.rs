@@ -8,7 +8,7 @@ use serde_json::Value;
 use url::Url;
 
 use super::{
-    ApiClient, ApiReply, Body, CachedJson, EtagCache, JSON_ACCEPT, JsonRead, auth_headers_with_value,
+    ApiClient, ApiReply, Body, CachedJson, EtagCache, JSON_ACCEPT, JsonMode, JsonRead, auth_headers_with_value,
     http_status_text, queue_chip_error, request_error, traffic_route,
 };
 
@@ -77,8 +77,9 @@ impl ApiClient {
         generation: u64,
         mut read: JsonRead,
         timeout: Option<Duration>,
-        tag_only: bool,
+        mode: JsonMode,
     ) -> ApiReply {
+        let tag_only = mode == JsonMode::TagOnly;
         let cache_key = url.as_str();
         let route = traffic_route(&url);
         let mut retried_miss = false;
@@ -105,7 +106,7 @@ impl ApiClient {
             };
             let status = response.status();
             let etag = response.headers().get(ETAG).cloned();
-            if status == StatusCode::NOT_MODIFIED {
+            if status == StatusCode::NOT_MODIFIED && mode != JsonMode::Fresh {
                 self.record_traffic(route, 0);
                 let hit = if tag_only {
                     self.current_cache(generation, &self.conditional_etags)
@@ -154,7 +155,9 @@ impl ApiClient {
                                 let size = etag.as_ref().map_or(0, |tag| tag.as_bytes().len());
                                 cache.store_json(cache_key, read.issued, etag, (), size);
                             }
-                        } else if let Some(mut cache) = self.current_cache(generation, &self.json_etag) {
+                        } else if mode != JsonMode::Fresh
+                            && let Some(mut cache) = self.current_cache(generation, &self.json_etag)
+                        {
                             cache.store_json(cache_key, read.issued, etag, object.clone(), body.len());
                         }
                         ApiReply::Json { tag: tag.to_owned(), object }

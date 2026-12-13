@@ -22,6 +22,7 @@ const MAX_JOB_DETAILS_ENTRIES: usize = 32;
 const MAX_STATUS_ENTRIES: usize = 256;
 
 mod artifact_media;
+mod refresh;
 
 // i18n-screen: updates
 
@@ -426,44 +427,78 @@ impl Engine {
         self.api.take_traffic()
     }
 
+    // Peer items have a qualified session and an unqualified agent id.
+    // Look up the owner on its own Host. Legacy items omit this field.
+    fn matches_item_owner(&self, session: &str, item: &Value) -> bool {
+        let Some(owner) = item.get("agent_id").filter(|id| !id.is_null()) else {
+            return true;
+        };
+        let Some(owner) = owner.as_str() else {
+            return false;
+        };
+        if owner.is_empty() {
+            return true;
+        }
+        on_peer!(self.peer_ref(session), |engine, local| engine
+            .matches_item_owner(local, item));
+        self.roster
+            .find(session)
+            .or_else(|| self.verified_route(session))
+            .or_else(|| self.archived.find(session))
+            .is_some_and(|row| row.agent_id == owner)
+    }
+
+    /// The Updates list and roster refresh independently. A stale question
+    /// cannot light up a replacement chat or direct Ctrl+J there.
+    pub fn pending_attention_sessions(&self) -> impl Iterator<Item = &str> {
+        let roster = self.roster();
+        self.attention_items().iter().filter_map(move |item| {
+            let session = item.get("session")?.as_str()?;
+            roster.find(session)?;
+            self.matches_item_owner(session, item).then_some(session)
+        })
+    }
+
     /// The next chat that wants the user after the selected one: unread,
     /// waiting, or holding a pending attention item. Empty when none.
     pub fn next_attention_session(&self) -> String {
-        let pending: Vec<String> = self
-            .attention_items()
-            .iter()
-            .filter_map(|item| item.get("session").and_then(Value::as_str))
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .collect();
-        self.roster().next_attention_session(&self.selected, &pending).unwrap_or_default()
+        self.attention_queue()
+            .into_iter()
+            .next()
+            .unwrap_or_default()
     }
 
     /// The agents Ctrl+J will visit, in order (the explorer numbers them).
     pub fn attention_queue(&self) -> Vec<String> {
         let pending: Vec<String> = self
-            .attention_items()
-            .iter()
-            .filter_map(|item| item.get("session").and_then(Value::as_str))
-            .filter(|s| !s.is_empty())
+            .pending_attention_sessions()
             .map(str::to_owned)
             .collect();
         self.roster().attention_queue(&self.selected, &pending)
     }
 
+    fn session_artifacts<'a>(&'a self, session: &'a str) -> impl Iterator<Item = &'a Value> {
+        let matches = self.chat_artifacts_match_log(session);
+        self.update_artifacts().iter().filter(move |item| {
+            matches
+                && item.get("session").and_then(Value::as_str) == Some(session)
+                && self.matches_item_owner(session, item)
+        })
+    }
+
     /// The artifacts one agent produced (profile panel).
     pub fn artifacts_for_session(&self, session: &str) -> Vec<Value> {
-        self.update_artifacts().iter().filter(|a| a.get("session").and_then(Value::as_str) == Some(session)).cloned().collect()
+        self.session_artifacts(session).cloned().collect()
     }
 
     /// Count of artifacts with non-empty `artifact_id` belonging to `session`,
     /// without cloning `serde_json::Value` rows.
     pub fn artifact_count_for_session(&self, session: &str) -> usize {
-        self.update_artifacts()
-            .iter()
+        self.session_artifacts(session)
             .filter(|a| {
-                a.get("session").and_then(Value::as_str) == Some(session)
-                    && a.get("artifact_id").and_then(Value::as_str).is_some_and(|id| !id.is_empty())
+                a.get("artifact_id")
+                    .and_then(Value::as_str)
+                    .is_some_and(|id| !id.is_empty())
             })
             .count()
     }
@@ -471,10 +506,8 @@ impl Engine {
     /// Visits every artifact belonging to `session` by reference without
     /// cloning `serde_json::Value` rows.
     pub fn for_each_session_artifact(&self, session: &str, mut visit: impl FnMut(&Value)) {
-        for artifact in self.update_artifacts() {
-            if artifact.get("session").and_then(Value::as_str) == Some(session) {
-                visit(artifact);
-            }
+        for artifact in self.session_artifacts(session) {
+            visit(artifact);
         }
     }
 
@@ -657,170 +690,6 @@ impl Engine {
             if !self.native_canvas.as_ref().is_some_and(|c| c.id == id && c.loading()) {
                 self.fetch_local_artifact(&id);
             }
-        }
-    }
-
-    /// The user asked (opened Updates, Refresh, an action's reply): all
-    /// three lists reload now, past any interval.
-    pub fn load_updates(&mut self) {
-        self.peers_load_updates(true);
-        self.updates.error.clear();
-        for feed in Feed::ALL {
-            self.request_list(feed, true);
-        }
-        self.changes.push(Change::Updates);
-    }
-
-    /// Loads or refreshes the cross-agent artifacts feed for the global
-    /// Artifacts Library surface (even if the optional Updates module is off).
-    pub fn load_artifacts_library(&mut self) {
-        if self.needs_artifacts_and_attention_feed() {
-            self.load_updates();
-            return;
-        }
-        self.request_library();
-    }
-
-    fn request_library(&mut self) {
-        self.updates.error.clear();
-        let ready = self.artifact_identity_ready();
-        let state = self.updates.feed(Feed::Artifacts);
-        if !ready || state.pending {
-            state.owed = state.owed.max(Owed::User);
-            return;
-        }
-        self.start_list(Feed::Artifacts, Instant::now());
-    }
-
-    /// The open surface's timer: each list reloads when its interval allows.
-    /// Skips while disconnected or in an outage so periodic timers never spin
-    /// redundant list fetches against an unreachable Host.
-    pub fn poll_updates(&mut self) {
-        self.peers_load_updates(false);
-        if !self.connected || self.outage_active() {
-            return;
-        }
-        for feed in Feed::ALL {
-            self.request_list(feed, false);
-        }
-    }
-
-    /// The user opened the processes: the job list now, not the others.
-    pub fn load_background_jobs(&mut self) {
-        self.request_list(Feed::Jobs, true);
-    }
-
-    /// The least time between event-driven reloads (tests shorten it).
-    pub fn set_update_intervals(&mut self, intervals: Intervals) {
-        self.updates.intervals = intervals;
-    }
-
-    /// Reads one artifact (`GET /artifacts/<id>`) into the list: an event
-    /// named it, or (with a summary list) its content is needed to open it.
-    pub fn fetch_artifact(&mut self, artifact_id: &str) {
-        on_peer!(self.artifact_peer_mut(artifact_id), |engine, _local| engine.fetch_local_artifact(artifact_id));
-        self.fetch_local_artifact(artifact_id);
-    }
-
-    fn has_native_row(&self, id: &str) -> bool {
-        self.updates.artifacts.iter().any(|a| a["artifact_id"] == id && a["type"] == "native_ui")
-    }
-
-    /// An event and its trailing read belong to the connection that received it.
-    pub(crate) fn fetch_local_artifact(&mut self, artifact_id: &str) {
-        let checking_discard = self.updates.discards.get(artifact_id).is_some_and(|d| d.tag.is_none());
-        if artifact_id.is_empty() || !self.artifact_identity_ready()
-            || (!checking_discard && !self.needs_artifacts_and_attention_feed()
-                && !self.watches_media(artifact_id) && !self.holds_publication_artifact(artifact_id)
-                && !self.has_native_row(artifact_id))
-        {
-            return;
-        }
-        // A summary list's big form: its next list says what changed.
-        if !checking_discard && self.artifact_summary_defers(artifact_id) {
-            self.request_list(Feed::Artifacts, false);
-            return;
-        }
-        if let Some(read) = self.updates.items_pending.get_mut(artifact_id) {
-            read.again = true;
-            return;
-        }
-        let tag = self.updates.next_artifact_tag("artifact-item", artifact_id);
-        let path = update_feeds::artifact_item_path(artifact_id, !self.updates.plain_artifacts);
-        self.api.get_with_timeout(&tag, &path, UPDATES_TIMEOUT);
-        self.updates.items_pending.insert(artifact_id.to_owned(), ItemRead { tag, again: false });
-    }
-
-    /// `user`: now, past the interval; otherwise an event's, at most once
-    /// per interval with one trailing reload.
-    pub(super) fn request_list(&mut self, feed: Feed, user: bool) {
-        if matches!(feed, Feed::Attention | Feed::Artifacts) && !self.needs_artifacts_and_attention_feed() {
-            // An automatic poll must not cancel a queued manual library refresh.
-            let state = self.updates.feed(feed);
-            if feed != Feed::Artifacts || state.owed != Owed::User {
-                state.owed = Owed::Nothing;
-            }
-            return;
-        }
-        let interval = self.updates.interval(feed);
-        let state = self.updates.feed(feed);
-        if state.pending {
-            state.owed = state.owed.max(if user { Owed::User } else { Owed::Event });
-            return;
-        }
-        let now = Instant::now();
-        if !user {
-            let throttle = state.throttle.get_or_insert_with(|| Throttle::new(interval));
-            throttle.set_interval(interval);
-            match throttle.request(now) {
-                Gate::Now => {}
-                Gate::After(delay) => return self.after(delay, Message::UpdatesFeedDue(feed)),
-                Gate::Armed => return,
-            }
-        }
-        self.start_list(feed, now);
-    }
-
-    pub(super) fn start_list(&mut self, feed: Feed, now: Instant) {
-        let interval = self.updates.interval(feed);
-        if !self.artifact_identity_ready() {
-            return;
-        }
-        let epoch = self.updates.host_epoch;
-        let state = self.updates.feed(feed);
-        let resumed = !state.pending && state.owed != Owed::Nothing;
-        state.pending = true;
-        state.owed = Owed::Nothing;
-        state.generation += 1;
-        state.throttle.get_or_insert_with(|| Throttle::new(interval)).started(now);
-        let tag = format!("updates:{}:{}:{epoch}", feed.name(), state.generation);
-        let path = match feed {
-            Feed::Attention => "/attention".to_owned(),
-            Feed::Jobs => "/background-jobs".to_owned(),
-            Feed::Artifacts => {
-                self.updates.item_overrides.clear();
-                let plain = update_feeds::artifact_list_path(!self.updates.plain_artifacts);
-                self.artifact_list_path(&tag, &plain)
-            }
-        };
-        self.changes.push(Change::Updates);
-        if feed == Feed::Artifacts {
-            // A retired reply can have populated the validator without
-            // its rows ever reaching this engine.
-            if resumed {
-                self.api.clear_conditional_etag(&path);
-            }
-            self.api.get_if_modified_with_timeout(&tag, &path, UPDATES_TIMEOUT);
-        } else {
-            self.api.get_with_timeout(&tag, &path, UPDATES_TIMEOUT);
-        }
-    }
-
-    /// A list's trailing reload is due.
-    pub(crate) fn updates_feed_due(&mut self, feed: Feed) {
-        let owed = self.updates.feed(feed).throttle.as_mut().is_some_and(Throttle::fire);
-        if owed && self.connected {
-            self.request_list(feed, false);
         }
     }
 }

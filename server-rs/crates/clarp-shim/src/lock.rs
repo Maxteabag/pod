@@ -4,7 +4,6 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::io;
 use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use nix::fcntl::{FcntlArg, FdFlag, fcntl};
@@ -102,7 +101,8 @@ impl Lock<'_> {
             .map_err(|e| format!("cannot inherit {}: {e}", self.path))?;
         // The kernel releases the lock on the last close, including if exec fails and we exit.
         std::mem::forget(file);
-        let error = Command::new(self.program).args(self.args).exec();
+        // The Host already assigned this tool its environment and input.
+        let error = crate::assigned_tool(self.program, false).args(self.args).exec();
         Err(format!("{}: {error}", self.program))
     }
 }

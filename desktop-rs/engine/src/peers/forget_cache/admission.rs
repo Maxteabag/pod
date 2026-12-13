@@ -21,7 +21,7 @@ fn enqueue(peer: &Engine, tag: String, object: Object) {
 }
 
 fn stream_connected(peer: &Engine) {
-    peer.sender.send(Message::Sse(clarp_net::SseSignal::Connected(true))).unwrap();
+    peer.sender.send(Message::Sse(peer.api.media_generation(), peer.api.scope(), clarp_net::SseSignal::Connected(true))).unwrap();
 }
 
 #[test]

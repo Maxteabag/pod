@@ -6,12 +6,55 @@ use std::sync::atomic::Ordering;
 
 use clarp_core::features::FeatureDataRequirement;
 use clarp_engine::Change;
+use slint::ComponentHandle;
 
 use crate::{
     App, AppWindow, PUMP_SCHEDULED, artifacts_view, perf, platform, playback, window,
 };
 
 use super::refresh::change_names;
+
+/// A selected chat in a hidden window, a covered pane or another surface
+/// cannot acknowledge a reply. Keyboard focus alone is insufficient.
+fn visible_chat(app: &App, window: &AppWindow, session: &str) -> bool {
+    platform::desktop::window_focused()
+        && window.global::<crate::ChatLook>().get_window_shown()
+        && window.get_surface() == "chats"
+        && !window.get_switcher_open()
+        && app.overlay.borrow().is_empty()
+        && !window.global::<crate::ArtifactPanelBridge>().get_fullscreen()
+        && !session.is_empty()
+        && app.displays_chat(session)
+}
+
+/// Recheck after layout. A tall reply may stop following the end when
+/// measured, and the reader can change panes before this callback runs.
+pub(crate) fn check_visible_read() {
+    thread_local! {
+        static PENDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    if PENDING.with(|flag| flag.replace(true)) {
+        return;
+    }
+    slint::Timer::single_shot(std::time::Duration::ZERO, || {
+        PENDING.with(|flag| flag.set(false));
+        with_window(|app, window| {
+            let session = {
+                let engine = app.engine.borrow();
+                if !engine.selected_chat_unread() {
+                    return;
+                }
+                engine.selected_session().to_owned()
+            };
+            if visible_chat(app, window, &session)
+                && !crate::search_view::seeking_message(&session)
+                && app.active_report().reading_the_end()
+            {
+                app.engine.borrow_mut().read_visible_chat(&session);
+            }
+        });
+    });
+}
 
 impl App {
     /// Engine changes the voice follows: clips to play, the Host, mute,
@@ -91,10 +134,17 @@ impl App {
                 clarp_core::prefs::flag(engine.settings(), "notifysound"),
             )
         };
-        if !on || (popup.selected && platform::desktop::window_focused()) {
+        if !on || (popup.selected && self.window.upgrade().is_some_and(|w| visible_chat(self, &w, &popup.session))) {
             return;
         }
         let incoming = &popup.notification;
+        // Device-only focus mode affects popups and their sounds. The engine
+        // still tracks every receipt, unread boundary and pending decision.
+        if self.engine.borrow().settings().boolean(clarp_presenter::fleet_brief::DECISIONS_ONLY, false)
+            && !clarp_presenter::fleet_brief::decision_popup(incoming)
+        {
+            return;
+        }
         // The cached portrait's `file://` address, as the desktop takes it.
         let image = self.engine.borrow_mut().avatar_source(&popup.session);
         platform::desktop::notify(platform::desktop::Note {
@@ -104,12 +154,14 @@ impl App {
                 .unwrap_or_else(|| popup.title.clone()),
             body: popup.body.clone(),
             session: popup.session.clone(),
+            agent_id: incoming.agent_id.clone(),
             message_id: incoming.message_id.clone(),
             host: incoming.host.clone(),
             order: incoming.order.clone(),
             sound: incoming.sound(sound),
             image,
             decision_id: incoming.decision_id.clone(),
+            revision: incoming.revision,
             response_type: incoming.response_type.clone(),
             choices: if let Some(failure) = incoming
                 .failure
@@ -208,6 +260,7 @@ pub fn pump() {
             ),
         );
     }
+    platform::desktop::resume_notification_clicks();
 }
 
 /// Runs `act` with the app and its window, when both are there.
@@ -231,4 +284,5 @@ pub fn pump_now(app: &Rc<App>) {
     changes.extend(sessions.into_iter().map(Change::Conversation));
     app.refresh(&changes);
     perf::woke(started, || format!("command: {}", change_names(&changes)));
+    platform::desktop::resume_notification_clicks();
 }

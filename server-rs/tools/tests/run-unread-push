@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Isolated integration fixture. The VM supplies a local Python 3.12+ image.
+# Usage: run-unread-push /path/to/clarp-host image [--desktop /path/to/chat_cursor-...] [OPTIONS]
+set -euo pipefail
+umask 077
+root="$(dirname "$(realpath -e "$0")")"
+host=$(realpath -e "${1:?clarp-host executable}")
+shim="$(dirname "$host")/clarp-shim"
+[[ -x $host && -x $shim && $(basename "$host") = clarp-host ]]
+docker=(docker --host unix:///var/run/docker.sock)
+image=$("${docker[@]}" image inspect --format '{{.Id}}' "${2:?local Python image}")
+[[ $image =~ ^sha256:[[:xdigit:]]{64}$ ]]
+shift 2
+ro=()
+for file in "$host" "$shim" "$root/unread_push_loopback.py" "$root/unread_push_clients.py" "$root/unread_push_delays.py" "$root/unread_push_fcm.py"; do
+    [[ -f $file && ! -L $file ]]
+    ro+=(--mount "type=bind,src=$file,dst=/fixture/$(basename "$file"),readonly")
+    sha256sum "$file"
+done
+args=()
+if [[ ${1:-} = --desktop ]]; then
+    test_driver=$(realpath -e "$2")
+    [[ -x $test_driver && $(basename "$test_driver") =~ ^chat_cursor-[[:xdigit:]]+$ ]]
+    sha256sum "$test_driver"
+    ro+=(--mount "type=bind,src=$test_driver,dst=/fixture/desktop,readonly")
+    args+=(--desktop /fixture/desktop)
+    shift 2
+fi
+if [[ ${1:-} = --mobile ]]; then
+    client=$(realpath -e "$2")
+    [[ -x $client && $(basename "$client") = unread-ios ]]
+    [[ ${args[0]:-} = --desktop || ${3:-} = --worker ]]
+    sha256sum "$client"
+    ro+=(--mount "type=bind,src=$client,dst=/fixture/unread-ios,readonly")
+    args+=(--mobile /fixture/unread-ios)
+    shift 2
+fi
+if [[ ${1:-} = --worker ]]; then
+    worker=$(realpath -e "$2")
+    if [[ ${args[2]:-} != --mobile ]]; then
+        [[ ${#args[@]} = 0 || ${args[0]:-} = --mobile ]]
+        [[ ${3:-} = --race && ${4:-} =~ ^(choices|grouping|connector-card)$ ]]
+    fi
+    [[ -f $worker/scripts/push-lab/paired-peer.mjs ]]
+    [[ -f $worker/package.json && -d $worker/migrations && -d $worker/node_modules ]]
+    for part in package.json wrangler.jsonc tsconfig.json src test scripts/push-lab scripts/voice-lab migrations node_modules; do
+        entry=$(realpath -e "$worker/$part")
+        ro+=(--mount "type=bind,src=$entry,dst=/worker/$part,readonly")
+    done
+    args+=(--worker /worker)
+    shift 2
+fi
+# No command-line override may introduce a network endpoint or a real credential.
+while (( $# )); do
+    case "$1" in
+        --race) [[ $2 =~ ^(archive|archive-click|claims|epochs|helpers|handoff|portrait|choices|grouping|android-clear|deleted-clear|replaced-read|pairing|actions|covered|exchange|cold-card|connector-card|connector-reply|card-clear|card-before|card-after|card-expiry|card-undo|card-recover|card-list|card-lifetime|card-disconnect|generations|atomic-read|clear-restart)$ ]]; args+=("$1" "$2"); shift 2 ;;
+        --seed|--rounds|--soak-until) [[ $2 =~ ^[[:digit:]]+$ ]]; args+=("$1" "$2"); shift 2 ;;
+        --baseline|--reminders|--provider-backoff|--fcm|--mixed-push|--queue-restart|--multi-host) args+=("$1"); shift ;;
+        *) echo "Unexpected argument" >&2; exit 2 ;;
+    esac
+done
+uid=$(id -u)
+[[ $uid -ne 0 ]]
+"${docker[@]}" run --rm --init --network none --pull=never --read-only \
+    --name "unread-push-$uid-$(cat /proc/sys/kernel/random/uuid)" \
+    --tmpfs /tmp:rw,exec,mode=1777 --cap-drop ALL --security-opt no-new-privileges \
+    --user "$uid:$(id -g)" --ulimit nofile=65536:65536 --workdir /tmp "${ro[@]}" \
+    --entrypoint /usr/bin/env "$image" -i HOME=/tmp PATH=/usr/local/bin:/usr/bin:/bin \
+    python3 -I -B -u /fixture/unread_push_loopback.py /fixture/clarp-host "${args[@]}"

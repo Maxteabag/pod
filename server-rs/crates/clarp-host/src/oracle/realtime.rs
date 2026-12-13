@@ -1,0 +1,242 @@
+//! Shared Oracle relay operations for the two Realtime WebSocket protocols.
+//! Each provider keeps its own handshake, transcription and response state.
+use std::collections::HashMap;
+use std::time::Duration;
+
+use clarp_kernel::oracle::{
+    VoiceEffect as Effect,
+    conversation::{Hook, audible},
+};
+use clarp_oracle::{ElevenEffect, ElevenHook, ElevenSession, realtime};
+use serde_json::Value;
+use tokio::time::Instant;
+
+const PROVIDER_WAIT: Duration = Duration::from_secs(20);
+
+// Allocate the selected protocol state once at setup. A smaller provider
+// need not reserve space for the other provider's response history.
+enum Provider {
+    ElevenLabs(Box<ElevenSession>),
+    OpenAI(Box<realtime::Session>),
+}
+
+struct Deadline {
+    since: Instant,
+    current: bool,
+}
+
+pub(super) struct Session {
+    provider: Provider,
+    opened: Instant,
+    waits: HashMap<realtime::ProviderWait, Deadline>,
+    // Readouts wait for a terminal. A lost terminal must not block them
+    // indefinitely on an otherwise live socket.
+    last_output_progress: Option<Instant>,
+    // Last published input sequence and whether its item is still bound.
+    input: (usize, bool),
+}
+
+fn convert_effects(effects: Vec<ElevenEffect>) -> Vec<Effect> {
+    effects
+        .into_iter()
+        .map(|effect| match effect {
+            ElevenEffect::Send(value) => Effect::Send(value),
+            ElevenEffect::Audio(value) => Effect::Audio(value),
+            ElevenEffect::Event(value) => Effect::Event(value),
+        })
+        .collect()
+}
+
+impl Session {
+    pub(super) fn eleven(model: &str, voice: &str, direct: bool) -> Self {
+        Self {
+            provider: Provider::ElevenLabs(Box::new(ElevenSession::new(
+                model.into(),
+                voice.into(),
+                direct,
+            ))),
+            opened: Instant::now(),
+            waits: HashMap::new(),
+            last_output_progress: None,
+            input: (0, false),
+        }
+    }
+
+    pub(super) fn openai(direct: bool, language: Option<&str>) -> Self {
+        Self {
+            provider: Provider::OpenAI(Box::new(
+                realtime::Session::new(direct, language).with_question_audio(|audio| {
+                    clarp_kernel::python::b64decode(audio).is_some_and(|pcm| audible(&pcm))
+                }),
+            )),
+            opened: Instant::now(),
+            waits: HashMap::new(),
+            last_output_progress: None,
+            input: (0, false),
+        }
+    }
+
+    pub(super) fn model(&self) -> &str {
+        match &self.provider {
+            Provider::ElevenLabs(session) => &session.model,
+            Provider::OpenAI(_) => realtime::MODEL,
+        }
+    }
+
+    /// Recheck after draining input behind a cue. An onset and the whole
+    /// answer can precede the first change of transcript revision.
+    pub(super) fn ready_for_readouts(&self) -> bool {
+        match &self.provider {
+            Provider::ElevenLabs(_) => true,
+            Provider::OpenAI(session) => session.ready_for_readouts() && !self.expired(),
+        }
+    }
+
+    pub(super) fn expired(&self) -> bool {
+        self.expired_at(Instant::now())
+    }
+
+    fn expired_at(&self, now: Instant) -> bool {
+        self.deadline().is_some_and(|at| now >= at)
+    }
+
+    /// Bound the driver's next wait or transfer by the oldest obligation.
+    /// New traffic cannot renew the budget for an earlier transition.
+    pub(super) fn deadline(&self) -> Option<Instant> {
+        let Provider::OpenAI(session) = &self.provider else {
+            return None;
+        };
+        let since = if session.handshaking() {
+            Some(self.opened)
+        } else {
+            self.awaiting_since()
+                .into_iter()
+                .chain(self.last_output_progress)
+                .min()
+        };
+        since.map(|at| at + PROVIDER_WAIT)
+    }
+
+    fn awaiting_since(&self) -> Option<Instant> {
+        self.waits.values().map(|deadline| deadline.since).min()
+    }
+
+    /// Keep each original start time until that exact wait settles. A new
+    /// request in the same batch as the previous answer gets its full budget.
+    fn observe_wait(&mut self, now: Instant, effects: &[ElevenEffect]) {
+        let Provider::OpenAI(session) = &self.provider else {
+            return;
+        };
+        // Only a delta the adapter accepted for this response is progress.
+        // PCM uploads, duplicate events and unrelated completions do not
+        // renew the budget. A cancellation has its own fixed deadline.
+        if !session.streaming() {
+            self.last_output_progress = None;
+        } else if self.last_output_progress.is_none()
+            || effects.iter().any(|effect| {
+                let ElevenEffect::Event(event) = effect else {
+                    return false;
+                };
+                matches!(
+                    event["type"].as_str(),
+                    Some("session.output_audio.delta" | "session.output_transcript.delta")
+                )
+            })
+        {
+            self.last_output_progress = Some(now);
+        }
+        for wait in session.provider_waits() {
+            self.waits
+                .entry(wait)
+                .or_insert(Deadline {
+                    since: now,
+                    current: false,
+                })
+                .current = true;
+        }
+        // At most one response, one input and the bounded outstanding clears.
+        self.waits
+            .retain(|_, deadline| std::mem::take(&mut deadline.current));
+    }
+
+    pub(super) fn send(&mut self, event: &Value) -> Vec<Effect> {
+        self.update(Instant::now(), |provider| match provider {
+            Provider::ElevenLabs(session) => session.send(event),
+            Provider::OpenAI(session) => session.send(event),
+        })
+    }
+
+    pub(super) fn hook(&mut self, hook: Hook) -> Vec<Effect> {
+        let converted = match hook {
+            Hook::LocalInterrupt => ElevenHook::LocalInterrupt,
+            Hook::DelegationRouting(id) => ElevenHook::DelegationRouting(id),
+            Hook::DelegationFinished(id) => ElevenHook::DelegationFinished(id),
+        };
+        self.update(Instant::now(), |provider| match provider {
+            Provider::ElevenLabs(session) => session.hook(converted),
+            Provider::OpenAI(session) => session.hook(converted),
+        })
+    }
+
+    pub(super) fn receive(&mut self, event: &Value) -> Vec<Effect> {
+        self.receive_at(event, Instant::now())
+    }
+
+    fn receive_at(&mut self, event: &Value, now: Instant) -> Vec<Effect> {
+        let elapsed_ms = i64::try_from(now.saturating_duration_since(self.opened).as_millis())
+            .unwrap_or(i64::MAX);
+        self.update(now, |provider| match provider {
+            Provider::ElevenLabs(session) => session.receive(event, elapsed_ms),
+            Provider::OpenAI(session) => session.receive(event, elapsed_ms),
+        })
+    }
+
+    fn update(
+        &mut self,
+        now: Instant,
+        apply: impl FnOnce(&mut Provider) -> Vec<ElevenEffect>,
+    ) -> Vec<Effect> {
+        // A socket frame or a local cut can win the select against its
+        // timer. Check before either can remove or replace the old wait.
+        let effects = if self.expired_at(now)
+            && let Provider::OpenAI(session) = &mut self.provider
+        {
+            session.timed_out()
+        } else {
+            apply(&mut self.provider)
+        };
+        self.observe_wait(now, &effects);
+        let mut effects = convert_effects(effects);
+        let Provider::OpenAI(session) = &self.provider else {
+            return effects;
+        };
+        let item = session.input_item();
+        // The first onset cuts a queued read even when both item IDs are
+        // null. Local suspension can revoke a binding without another onset.
+        // Publish either cut before any new words or delegation.
+        let input = (session.input_sequence(), item.is_some());
+        if self.input != input {
+            self.input = input;
+            effects.insert(
+                0,
+                Effect::Event(serde_json::json!({
+                    "type":"oracle_v2.realtime_input", "item_id":item
+                })),
+            );
+        }
+        for effect in &mut effects {
+            if let Effect::Event(value) = effect
+                && matches!(
+                    value["type"].as_str(),
+                    Some("session.input_transcript.delta" | "session.delegation.created")
+                )
+            {
+                value["source_item"] = serde_json::json!(item);
+            }
+        }
+        effects
+    }
+}
+
+#[cfg(test)]
+mod tests;

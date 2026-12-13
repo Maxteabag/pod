@@ -87,9 +87,11 @@ class Socket:
             op, size = header
             assert op & 128 and bool(size & 128) != self.client
             size &= 127
+            # Only the header tag selects an extended length. A 16-bit
+            # length can itself be 127 bytes, including a short transcript.
+            assert size != 127
             if size == 126:
                 size = struct.unpack("!H", self.reader.read(2))[0]
-            assert size != 127
             mask = b"" if self.client else self.reader.read(4)
             raw = self.reader.read(size)
             if mask:
@@ -158,6 +160,8 @@ class Proxy(Worker):
         self.send_header("Upgrade", "websocket")
         self.send_header("Connection", "Upgrade")
         self.send_header("Sec-WebSocket-Accept", accept(self.headers["Sec-WebSocket-Key"]))
+        for model in getattr(f, "reported_models", []):
+            self.send_header("x-pod-live-model", model)
         self.end_headers()
         self.close_connection = True
         peer = Socket(self.connection, self.rfile, False)
@@ -367,7 +371,8 @@ def talk(org):
 
 
 def rejected(org, status):
-    with launch(org, personal=True) as (host, f):
+    personal = '[oracle]\ngemini_model = "gemini-personal-override"\n'
+    with launch(org, personal=True, suffix=personal) as (host, f):
         claim(host, f)
         select(host, "org" if org else "audio-central")
         f.reject = status
@@ -375,8 +380,10 @@ def rejected(org, status):
             pass
         assert f.dials == 1 and not f.inputs
         if status == 401 and not org:
-            assert not host.request("/oracle/status")["v2"]["available"]
-            assert "gemini" not in host.request(PICKER)["available"]
+            state = host.request("/oracle/status")["v2"]
+            choice = host.request(PICKER)
+            assert not state["available"] and "gemini" not in choice["available"]
+            assert choice["gemini"]["model"] == state["model"] == "gemini"
             with dial(host, f, 403):
                 pass
             assert f.dials == 1
@@ -509,9 +516,12 @@ def denied_policy(policy):
 def byok():
     with launch(personal=True) as (host, f):
         f.byok = True
+        f.reported_models = ["gemini-3.8-live"]
         choice = host.request(PICKER, {"provider": "gemini"})
         assert choice["provider"] == "gemini" and "source" not in choice["gemini"]
-        with dial(host, f) as phone:
+        with dial(host, f, ready=False) as phone:
+            started = phone.expect("session.started")["session"]
+            assert started["provider"] == "gemini" and started["model"] == choice["gemini"]["model"]
             phone.send({"type": "session.input_audio.append", "audio": encoded(TONE)})
             assert phone.expect("session.output_audio.delta")["delta"] == encoded(TONE)
             phone.send({"type": "session.close"})
@@ -623,8 +633,33 @@ def history(org):
     print("PASS", "Org" if org else "Worker", "Oracle profile includes prior history")
 
 
+def managed_model(org):
+    with launch(org) as (host, f):
+        if not org:
+            claim(host, f)
+        select(host, "org" if org else "audio-central")
+        assert host.request(PICKER)["gemini"]["model"] == "gemini"
+        for reports, expected in [
+            ([], "gemini"),
+            (["gemini-4-live"], "gemini-4-live"),
+            (["gemini-live-2.5-flash-native-audio"], "gemini-live-2.5-flash-native-audio"),
+            (["gemini-4-live", "gemini-3.8-live"], "gemini"),
+        ]:
+            f.reported_models = reports
+            before = f.dials
+            with dial(host, f, ready=False) as phone:
+                started = phone.expect("session.started")["session"]
+                assert started["provider"] == "gemini" and started["model"] == expected
+                phone.send({"type": "session.close"})
+                phone.expect("session.closed")
+                assert f.closed.wait(3)
+            assert f.dials == before + 1
+    print("PASS", "Org" if org else "Worker", "managed model follows each confirmed connection")
+
+
 def profiles():
     for org in (True, False):
+        managed_model(org)
         for mode in ("delegate", "explicit", "missing_ack", "split", "wrong_version",
                      "no_setup", "early_tool", "stall"):
             profile(org, mode)

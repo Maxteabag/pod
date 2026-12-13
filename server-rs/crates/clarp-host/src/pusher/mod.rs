@@ -35,6 +35,10 @@ use serde_json::Value;
 
 mod android_lanes;
 mod delivery;
+mod retry;
+mod reminders;
+pub(crate) use reminders::Reminder;
+use retry::Dispatch;
 use delivery::{Targets, called, deliver, live_rings};
 #[cfg(test)]
 use delivery::payload;
@@ -211,6 +215,8 @@ pub struct Requested {
     pub escalated: bool,
     /// When it was handed over, by the Host's clock: a chat opened after it saw it.
     pub order: Order,
+    /// Original issue boundary when a restart assigned a new delivery order.
+    pub(crate) issued: Option<crate::fleet::chat_cursor::Stamp>,
 }
 
 /// A ring of an agent as it is now, and what happened to it: `ring` for the incoming call,
@@ -257,7 +263,7 @@ fn allocate_order(last: &std::sync::Mutex<Order>, sample: impl FnOnce() -> i64) 
     last.advance(sample())
 }
 
-fn order_epoch() -> &'static str {
+pub(crate) fn order_epoch() -> &'static str {
     static EPOCH: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| crate::ids::hex(16));
     &EPOCH
 }
@@ -274,30 +280,33 @@ pub(crate) fn stamp_order_boundary(order: Order, v: &mut Value) {
 #[derive(Clone)]
 pub struct Pusher {
     live: mpsc::Sender<Rung>,
-    tx: mpsc::Sender<Job>,
+    tx: mpsc::Sender<Dispatch>,
     badge_wake: watch::Sender<()>,
 }
 
 impl Pusher {
     pub fn turn_done(&self, told: TurnDone) {
-        let _ = self.tx.send(Job::Turn(told, None));
+        let _ = self.tx.send(Dispatch::First(Job::Turn(told, None)));
     }
 
     /// The same, for one who is told what became of the push (`alert`): when every phone
     /// was tried. A pusher that is gone answers nothing.
     pub fn turn_done_and_told(&self, done: TurnDone) -> tokio::sync::oneshot::Receiver<Rang> {
         let (told, answer) = tokio::sync::oneshot::channel();
-        let _ = self.tx.send(Job::Turn(done, Some(told)));
+        let _ = self.tx.send(Dispatch::First(Job::Turn(done, Some(told))));
         answer
     }
 
     pub fn requested(&self, asked: Requested) {
-        let _ = self.tx.send(Job::Request(asked));
+        let _ = self.tx.send(Dispatch::First(Job::Request(asked)));
     }
 
-    /// A chat was read, or a request in it ended: the phones take its notifications down.
-    pub fn read(&self, read: Read) {
-        let _ = self.tx.send(Job::Read(read));
+    /// Update the in-process suppression boundary without sending a
+    /// second copy of the clear already queued by the fleet writer.
+    pub(crate) fn observe_read(&self, read: Read) {
+        if retry::current_epoch(&read) {
+            let _ = self.tx.send(Dispatch::ReadBoundary(read));
+        }
     }
 
     /// The phone's local unread list may count this chat differently now.
@@ -315,7 +324,7 @@ impl Pusher {
     /// An agent calling is the one interruption its user asked for.
     pub fn rung(&self, rung: Rung) {
         self.android_ring(&rung);
-        let _ = self.tx.send(Job::Ring(Box::new(rung), None));
+        let _ = self.tx.send(Dispatch::First(Job::Ring(Box::new(rung), None)));
     }
 
     /// The same, for the one who placed the ring and is told what became of its push. The
@@ -323,7 +332,7 @@ impl Pusher {
     pub fn rung_and_told(&self, rung: Rung) -> tokio::sync::oneshot::Receiver<Rang> {
         let (told, answer) = tokio::sync::oneshot::channel();
         self.android_ring(&rung);
-        let _ = self.tx.send(Job::Ring(Box::new(rung), Some(told)));
+        let _ = self.tx.send(Dispatch::First(Job::Ring(Box::new(rung), Some(told))));
         answer
     }
 }
@@ -331,9 +340,9 @@ impl Pusher {
 /// What is handed to the pusher before its thread runs: kept, and sent once it does.
 pub struct Waiting {
     live: mpsc::Receiver<Rung>,
-    rx: mpsc::Receiver<Job>,
+    rx: mpsc::Receiver<Dispatch>,
     badge_wake: watch::Receiver<()>,
-    badge_jobs: mpsc::Sender<Job>,
+    badge_jobs: mpsc::Sender<Dispatch>,
 }
 
 /// A pusher, and what waits for its thread.
@@ -391,20 +400,51 @@ impl Waiting {
             .name("android-live-rings".into())
             .spawn(move || live_rings(self.live, &android))
             .map_err(|e| e.to_string())?;
+        let works = Arc::new(works);
+        let (apple, apple_jobs) = mpsc::channel();
+        let router = works.clone();
+        let timers = escalations.clone();
+        std::thread::Builder::new()
+            .name("push-dispatch".to_string())
+            .spawn(move || android_lanes::route(router, self.rx, apple, timers))
+            .map_err(|e| e.to_string())?;
         std::thread::Builder::new()
             .name("pusher".to_string())
             .spawn(move || {
-                let mut lanes = android_lanes::Lanes::default();
                 let mut reads = Reads::default();
                 let mut rings = RingAlerts::default();
-                let works = Arc::new(works);
-                for job in self.rx {
+                for dispatch in apple_jobs {
+                    let dispatch = match dispatch {
+                        Dispatch::Due(key) => {
+                            let Some(next) = reminders::claim(&works, key) else { continue };
+                            next
+                        }
+                        ready => ready,
+                    };
+                    let job = match dispatch {
+                        Dispatch::Again(job, ticket) => {
+                            if !retry::relevant(&job, &reads, &works) {
+                                continue;
+                            }
+                            deliver(&works, &job, Targets::Apple(&escalations, Some(&ticket)));
+                            continue;
+                        }
+                        Dispatch::ReadBoundary(read) => {
+                            reads.due(&read);
+                            continue;
+                        }
+                        Dispatch::First(job) => job,
+                        Dispatch::Due(_)
+                        | Dispatch::Expiring(_)
+                        | Dispatch::AndroidReady(_)
+                        | Dispatch::AndroidDue { .. } => continue,
+                    };
                     if let Job::Request(asked) = &job {
                         let now = works.clock.now_ms();
                         if asked.escalated {
                             // Its chat was opened since, or it was answered, changed or ran
                             // out: the desk had it, and the phones are not told.
-                            if reads.opened_since(&asked.session, asked.order)
+                            if reads.opened_since(&asked.session, &asked.agent_id, asked.order)
                                 || !still_waits(&works, asked, now)
                             {
                                 continue;
@@ -412,18 +452,23 @@ impl Waiting {
                         } else if desk_present(&works) {
                             // Held back for the desk, where it is shown: the phones are told
                             // later if nobody opens its chat ([`ESCALATE_AFTER`]).
-                            escalate_later(&works, &escalations, asked);
+                            escalate_later(&works, &escalations, asked, None);
                             continue;
                         }
                     }
                     if matches!(job, Job::BadgeWake) {
-                        deliver(&works, &job, Targets::Apple);
+                        deliver(&works, &job, Targets::Apple(&escalations, None));
                         continue;
                     }
                     match &job {
-                        Job::Read(read) if !reads.due(read) => continue,
+                        // A receipt through the last reply of an earlier Host
+                        // cannot cover a question in this process.
+                        Job::Read(read) if retry::current_epoch(read) && !reads.due(read) => {
+                            continue;
+                        }
                         _ => {}
                     }
+                    let independent = android_lanes::independent(&job);
                     let (job, told) = match job {
                         Job::Ring(rung, told) => (Job::Ring(rung, None), told),
                         Job::Turn(done, told) => (Job::Turn(done, None), told),
@@ -459,20 +504,17 @@ impl Waiting {
                         _ => true,
                     };
                     if alerted {
-                        let android: Vec<_> = works
-                            .fleet
-                            .directory()
-                            .push
-                            .active()
-                            .filter(|r| r.provider == "fcm")
-                            .map(|r| (r.token.clone(), r.principal.clone()))
-                            .collect();
-                        let fcm = works.android.configured();
-                        let mut count = deliver(&works, &job, Targets::Apple);
-                        count.enabled |= fcm;
+                        let android = if independent {
+                            Vec::new()
+                        } else {
+                            android_lanes::targets(&works)
+                        };
+                        let mut count = deliver(&works, &job, Targets::Apple(&escalations, None));
+                        count.enabled |= works.android.configured();
                         rang.alert = Some(count);
-                        if !android.is_empty() && fcm {
-                            lanes.submit(works.clone(), job, android, rang, told);
+                        if !android.is_empty() {
+                            let pending = android_lanes::Pending::counted(job, android, rang, told);
+                            let _ = escalations.send(Dispatch::AndroidReady(Box::new(pending)));
                             continue;
                         }
                     }
@@ -498,15 +540,29 @@ fn desk_present(works: &Works) -> bool {
 
 /// Hands a request the desk holds back to the pusher again after [`ESCALATE_AFTER`], by a
 /// timer of the Host's runtime. What it finds then decides: see the pusher's loop.
-fn escalate_later(works: &Works, jobs: &mpsc::Sender<Job>, asked: &Requested) {
+fn escalate_later(
+    works: &Works,
+    jobs: &mpsc::Sender<Dispatch>,
+    asked: &Requested,
+    target: Option<retry::Ticket>,
+) {
     let later = Requested {
         escalated: true,
         ..asked.clone()
     };
+    let reminder = Reminder::new(&later, works.clock.now_ms(), ESCALATE_AFTER, target.clone());
+    match works.runtime.block_on(works.fleet.defer_delivery(reminder, asked.order)) {
+        Ok(()) => return,
+        Err(why) => works.fleet.unkept("push-reminder", &why.0),
+    }
     let jobs = jobs.clone();
     works.runtime.spawn(async move {
         tokio::time::sleep(ESCALATE_AFTER).await;
-        let _ = jobs.send(Job::Request(later));
+        let job = Job::Request(later);
+        let _ = jobs.send(match target {
+            Some(ticket) => Dispatch::Again(job, ticket),
+            None => Dispatch::First(job),
+        });
     });
 }
 
@@ -514,21 +570,19 @@ fn escalate_later(works: &Works, jobs: &mpsc::Sender<Job>, asked: &Requested) {
 /// revision it was asked at, and has not run out.
 fn still_waits(works: &Works, asked: &Requested, now_ms: i64) -> bool {
     let directory = works.fleet.directory();
-    let mut everyone = directory.members.iter().chain(directory.janitors.iter());
-    everyone.any(|member| {
-        let view = member.agent.view();
-        view.books
-            .artifacts
-            .of_decision(&asked.decision_id)
-            .and_then(|artifact| artifact.decision.as_ref())
-            .is_some_and(|decision| {
-                waits(
-                    (&decision.status, decision.revision, decision.expires_at),
-                    asked.revision,
-                    now_ms,
-                )
-            })
-    })
+    directory.by_id(&asked.agent_id)
+        .filter(|member| member.record.session == asked.session)
+        .is_some_and(|member| {
+            member.agent.view().books.artifacts.of_decision(&asked.decision_id)
+                .and_then(|artifact| artifact.decision.as_ref())
+                .is_some_and(|decision| {
+                    waits(
+                        (&decision.status, decision.revision, decision.expires_at),
+                        asked.revision,
+                        now_ms,
+                    )
+                })
+        })
 }
 
 /// The rule of [`still_waits`]: pending, at the same revision, and not past its end.
@@ -547,7 +601,7 @@ fn calls_on(works: &Works, agent_id: &str) -> bool {
 
 /// The wake reloads the whole roster, so one pending wake covers every chat. Give quick
 /// transitions a moment to join and keep a trailing wake when the background budget is spent.
-async fn badge_wakes(mut changes: watch::Receiver<()>, jobs: mpsc::Sender<Job>) {
+async fn badge_wakes(mut changes: watch::Receiver<()>, jobs: mpsc::Sender<Dispatch>) {
     let origin = Instant::now();
     let mut policy = BadgeWakePolicy::default();
     while changes.changed().await.is_ok() {
@@ -555,7 +609,7 @@ async fn badge_wakes(mut changes: watch::Receiver<()>, jobs: mpsc::Sender<Job>) 
         let due_ms = policy.next_due_ms(now_ms);
         tokio::time::sleep_until(origin + Duration::from_millis(due_ms)).await;
         drop(changes.borrow_and_update());
-        if jobs.send(Job::BadgeWake).is_err() {
+        if jobs.send(Dispatch::First(Job::BadgeWake)).is_err() {
             break;
         }
         policy.record_sent(origin.elapsed().as_millis() as u64);

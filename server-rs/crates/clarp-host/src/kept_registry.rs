@@ -41,6 +41,7 @@ pub static REGISTRY: &[&[crate::kept::Kind]] = &[
     crate::turn_identity::KEPT,
     crate::vocabulary::store::KEPT,
     crate::library::events::KEPT,
+    crate::library::DECISION_OWNERS,
 ];
 
 /// Every kind the Host keeps.

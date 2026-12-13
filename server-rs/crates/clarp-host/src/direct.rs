@@ -147,7 +147,7 @@ pub struct Direct {
 
 /// What one try came to: the service's answer, or how it failed.
 enum Tried {
-    Answered(u16, String, String),
+    Answered(u16, String, String, Duration),
     /// Nothing went out: the connection was gone before.
     Closed,
     Failed(String),
@@ -225,6 +225,17 @@ impl Direct {
         (device_token, environment): (&str, &str),
         push: &Push<'_>,
     ) -> Result<(u16, Value, String), Unsent> {
+        self.push_with_wait(key, (device_token, environment), push)
+            .await
+            .map(|(status, reason, id, _)| (status, reason, id))
+    }
+
+    pub(crate) async fn push_with_wait(
+        &self,
+        key: &Key,
+        (device_token, environment): (&str, &str),
+        push: &Push<'_>,
+    ) -> Result<(u16, Value, String, Duration), Unsent> {
         let environment = match environment {
             "" => key.environment.as_str(),
             said => said,
@@ -253,9 +264,9 @@ impl Direct {
             };
             new_line = false;
             let (came, answer) = match tried {
-                Tried::Answered(status, body, named) => {
-                    let answer = rules::answered(status, &body, &named);
-                    (Came::Answered(status), Ok(answer))
+                Tried::Answered(status, body, named, wait) => {
+                    let (status, reason, id) = rules::answered(status, &body, &named);
+                    (Came::Answered(status), Ok((status, reason, id, wait)))
                 }
                 Tried::Closed => (
                     Came::Closed,
@@ -271,7 +282,7 @@ impl Direct {
             }
             let reason = answer
                 .as_ref()
-                .map_or("", |(_, reason, _)| reason.as_str().unwrap_or(""));
+                .map_or("", |(_, reason, _, _)| reason.as_str().unwrap_or(""));
             match tries.after(came, reason) {
                 Next::Done => return answer,
                 Next::AgainOverANewConnection => new_line = true,
@@ -361,6 +372,12 @@ async fn ask(line: SendRequest<Bytes>, base: &str, request: rules::Request) -> T
         return failed();
     };
     let status = answer.status().as_u16();
+    let wait = answer
+        .headers()
+        .get("retry-after")
+        .and_then(|value| value.to_str().ok())
+        .map(|header| crate::relay::header_delay(header, std::time::SystemTime::now()))
+        .unwrap_or_default();
     let named = answer.headers().get("apns-id");
     let named = named.and_then(|value| value.to_str().ok()).unwrap_or("");
     let named = named.to_string();
@@ -375,13 +392,55 @@ async fn ask(line: SendRequest<Bytes>, base: &str, request: rules::Request) -> T
             said.extend_from_slice(&piece);
         }
     }
-    Tried::Answered(status, String::from_utf8_lossy(&said).into_owned(), named)
+    Tried::Answered(
+        status,
+        String::from_utf8_lossy(&said).into_owned(),
+        named,
+        wait,
+    )
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn read_the_retry_after_header_on_an_in_memory_provider_connection() {
+        let (client, peer) = tokio::io::duplex(32 * 1024);
+        let server = tokio::spawn(async move {
+            let mut connection = h2::server::handshake(peer).await.unwrap();
+            while let Some(Ok((request, mut reply))) = connection.accept().await {
+                tokio::spawn(async move {
+                    let mut data = request.into_body();
+                    while let Some(piece) = data.data().await {
+                        let _ = piece.unwrap();
+                    }
+                    let response = http::Response::builder()
+                        .status(429)
+                        .header("retry-after", "72")
+                        .body(())
+                        .unwrap();
+                    reply.send_response(response, true).unwrap();
+                });
+            }
+        });
+        let (line, connection) = h2::client::handshake(client).await.unwrap();
+        let client = tokio::spawn(connection);
+        let request = rules::Request {
+            path: "/3/device/fixture".into(),
+            headers: vec![],
+            body: "{}".into(),
+        };
+        let tried = tokio::time::timeout(PUSH_WITHIN, ask(line, "https://peer.test", request))
+            .await
+            .unwrap();
+        client.abort();
+        server.abort();
+        assert!(
+            matches!(tried, Tried::Answered(429, _, _, wait) if wait == Duration::from_secs(72))
+        );
+    }
 
     /// A key of a test's own in a file, as the push service's are written.
     fn key_file(name: &str) -> (PathBuf, Vec<u8>) {

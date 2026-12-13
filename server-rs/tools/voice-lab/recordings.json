@@ -1,0 +1,223 @@
+{
+  "fleursRevision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+  "speech": {
+    "nb_no": {
+      "tsv": "d137ed2b39d3294ee72423b08352ff6184123bd25477050b8e0b953aab8e29d4",
+      "archive": "96fa705a6b30bc24548855f8dd1a2d722feb6bc78b9dfb2750dc075dc83a1ff4"
+    },
+    "en_us": {
+      "tsv": "74c046239374deeb60fa63f258f907388093a32bcaa3140965f70ef05c79f7ca",
+      "archive": "d9c2e37b41aacd41bc283554a0a82b5476b36887049774ecb2819dcaaa55a356"
+    }
+  },
+  "ambient": {
+    "cabin": {
+      "source": "https://zenodo.org/records/1227121/files/TCAR_16k.zip?download=1",
+      "sha256": "6b48e45f273ea8d401b5ec97d22c864169684b0ad231bef4a1758922aa5daedc",
+      "samples": "370a852fc9f924ef239cf473529451bed62f2d72176a47a546d9c83cd2181d13",
+      "credit": "Joachim Thiemann, Nobutaka Ito and Emmanuel Vincent — DEMAND, TCAR ch01",
+      "license": "CC BY-SA 3.0",
+      "page": "https://zenodo.org/records/1227121"
+    },
+    "window": {
+      "source": "https://cdn.freesound.org/previews/685/685077_1661766-hq.mp3",
+      "sha256": "cbc650d3099c123c1932bcfbdcc87c132aeafc8c1815907dbf0d3b653366b068",
+      "samples": "4372ca9b1c5a1ea5fb4197b3612ec8b5fa8e5f901c59e826ddf3c7eb5ca3c044",
+      "credit": "Félix Blume — Freesound 685077",
+      "license": "CC0",
+      "page": "https://freesound.org/people/felix.blume/sounds/685077/"
+    },
+    "highwind": {
+      "source": "https://cdn.freesound.org/previews/439/439242_6456158-hq.mp3",
+      "sha256": "b98ea7b76187583fd5ebcb3322ed0531de770175209202ca038d37fd71edf734",
+      "samples": "f1f6beef62b85fa2aa629be7aaad47c6a9832fad70c15f8a6f6abf899f9848de",
+      "credit": "FunWithSound — Freesound 439242",
+      "license": "CC0",
+      "page": "https://freesound.org/people/FunWithSound/sounds/439242/"
+    },
+    "mountain": {
+      "source": "https://cdn.freesound.org/previews/636/636913_6913649-hq.mp3",
+      "sha256": "d6fda69810a6b208a657dbdc3c24a9e71d9f351716cb5f85e87e4f036e421d1a",
+      "samples": "efe20ce4b233e21ea51f354b2a1e6bea4f68ddbc8c73c9b8ea33ce38eed97dde",
+      "credit": "alessandrozangrossi — Freesound 636913",
+      "license": "CC0",
+      "page": "https://freesound.org/people/alessandrozangrossi/sounds/636913/"
+    },
+    "highway": {
+      "source": "https://cdn.freesound.org/previews/403/403667_6491199-hq.mp3",
+      "sha256": "8864a8726a3eb23a4fc16218a9c80511b5e3db7beaa7bbb9bcc1de7336754914",
+      "samples": "b0ed2b587123eef62ad2b556c708bdb2f8f02da7711da0fb468bcceb3dfe5dc1",
+      "credit": "peqdavid5 — Freesound 403667",
+      "license": "CC0",
+      "page": "https://freesound.org/people/peqdavid5/sounds/403667/"
+    },
+    "van": {
+      "source": "https://cdn.freesound.org/previews/646/646276_6598647-hq.mp3",
+      "sha256": "618fa0f7285f0a945b46aaf56f2b7d44d419f518b2eeb9cece839fe60bc5894d",
+      "samples": "b782d4bfdbb4fa1f6e5c0603d2d2c9dd6c00a2f4119c01fa2f54778000085087",
+      "credit": "AlexanderChe — Freesound 646276",
+      "license": "CC0",
+      "page": "https://freesound.org/people/AlexanderChe/sounds/646276/"
+    },
+    "wipers": {
+      "source": "https://cdn.freesound.org/previews/614/614174_1130120-hq.mp3",
+      "sha256": "91ab4a873b31821cfa1b473e0d090861e3a6bf4eca67442130d1b10239639661",
+      "samples": "e88a568632297ae0bb8a0150bbacc0b752ea7b9375fc68c010c1c237aa2140e0",
+      "credit": "videofueralle — Freesound 614174",
+      "license": "CC0",
+      "page": "https://freesound.org/people/videofueralle/sounds/614174/"
+    },
+    "street": {
+      "source": "https://cdn.freesound.org/previews/72/72830_995351-hq.mp3",
+      "sha256": "07f0f8ad0be7df14d605673079ac18d1dcce799a05a501314ebb5258f8a037c7",
+      "samples": "b902ee182195b7c7e8f698e26a9ac7a013542c6a5cc646d66ca953f2a16fa822",
+      "credit": "audible-edge — Freesound 72830",
+      "license": "CC0",
+      "page": "https://freesound.org/people/audible-edge/sounds/72830/"
+    },
+    "desert": {
+      "source": "https://cdn.freesound.org/previews/685/685073_1661766-hq.mp3",
+      "sha256": "a4279bd07afd2a8781b4618d7e9438ae1a468d0aff556ed21b869fa65e725868",
+      "samples": "6df3425fd7db20fbe3a58ff218a2998bbd50540c64cd14e9f2f9d31249095309",
+      "credit": "Félix Blume — Freesound 685073",
+      "license": "CC0",
+      "page": "https://freesound.org/people/felix.blume/sounds/685073/"
+    },
+    "series": {
+      "source": "https://cdn.freesound.org/previews/569/569613_2731292-hq.mp3",
+      "sha256": "25cf778f99010d0f28953740eed6606f4cb30942d06ec9ee4ae4b5aa7e9adae2",
+      "samples": "dc871a312178f76642e8139d703cea898151c4d6bcac62687b5c405b255893a7",
+      "credit": "wanaki — Freesound 569613",
+      "license": "CC0",
+      "page": "https://freesound.org/people/wanaki/sounds/569613/"
+    },
+    "honk": {
+      "source": "https://cdn.freesound.org/previews/349/349922_2866779-hq.mp3",
+      "sha256": "9c273b1dbabd7286e84ee3814c4219b3a36ad714714a1307371307a8eb56f5ba",
+      "samples": "51e9b18854dd692d5e4a8472279d72ba8d63b094526726ca442aa2d032c4ad23",
+      "credit": "DeVern — Freesound 349922",
+      "license": "CC0",
+      "page": "https://freesound.org/people/DeVern/sounds/349922/"
+    },
+    "twice": {
+      "source": "https://cdn.freesound.org/previews/66/66586_62484-hq.mp3",
+      "sha256": "84551eb300052f315e06cec798c47d3f673de3ff860d24822b23005632dc43b9",
+      "samples": "c0c27761311987270be03a247097443446dc3e21a685d62ee16de8583de34a21",
+      "credit": "zerolagtime — Freesound 66586",
+      "license": "CC0",
+      "page": "https://freesound.org/people/zerolagtime/sounds/66586/"
+    },
+    "airflow": {
+      "source": "https://cdn.freesound.org/previews/411/411882_7919598-hq.mp3",
+      "sha256": "21643ec3b7562338a1d2661ee96355d5ece0e52040e922d52437fe51a79b9580",
+      "samples": "813df42742e770459a871e8ff5a281bb243aa4c701709524a7cbdf823a247ca0",
+      "credit": "Yin_Yang_Jake007 — Freesound 411882",
+      "license": "CC0",
+      "page": "https://freesound.org/people/Yin_Yang_Jake007/sounds/411882/"
+    },
+    "wetroad": {
+      "source": "https://cdn.freesound.org/previews/795/795866_12816528-hq.mp3",
+      "sha256": "a3325691f305687c98a47b1f14c8711b97cd927d350fcb7e5d3f933cd37d5fa1",
+      "samples": "92e713b2455a7b333e1aa2cb38540bd6be6636fc1890c1f6ed349323a87e0505",
+      "credit": "bmacphail — Freesound 795866",
+      "license": "CC0",
+      "page": "https://freesound.org/people/bmacphail/sounds/795866/"
+    },
+    "gravel": {
+      "source": "https://cdn.freesound.org/previews/318/318884_4344116-hq.mp3",
+      "sha256": "dd2bf801b9d4cfc77cdae114cb27971f3dbfebc19f24be2fe0f2250d7d443d6c",
+      "samples": "48fced5f01531a0dcb48cbce8e8c6629fdc399e2c736d2655e4f51984a06579d",
+      "credit": "dmacara — Freesound 318884",
+      "license": "CC0",
+      "page": "https://freesound.org/people/dmacara/sounds/318884/"
+    },
+    "potholes": {
+      "source": "https://cdn.freesound.org/previews/808/808203_11459876-hq.mp3",
+      "sha256": "1ab2dbaa13e1106117a4cae13d037f75926b31be744225150acd5fbf456a7ef7",
+      "samples": "17af54fab43e40d6bfd02ce06490441e85575b7b6cfb122201ee12a465ef0386",
+      "credit": "IanGW — Freesound 808203",
+      "license": "CC0",
+      "page": "https://freesound.org/people/IanGW/sounds/808203/"
+    },
+    "indicator": {
+      "source": "https://cdn.freesound.org/previews/149/149429_221578-hq.mp3",
+      "sha256": "0afac60c3cad4dab3d07f060df1419347fdc9bd4a1a83cdf5b3c15002e6012d3",
+      "samples": "dbe622a06cd89ceabf31ad72d64b5ebd03cf007b34609a2b06d1082338f9885a",
+      "credit": "conleec — Freesound 149429",
+      "license": "CC0",
+      "page": "https://freesound.org/people/conleec/sounds/149429/"
+    },
+    "depart": {
+      "source": "https://cdn.freesound.org/previews/521/521559_3562198-hq.mp3",
+      "sha256": "440269cdd57700daa71229a5c7fe728cc36c1a470afeb184dff09fb3e9c9cced",
+      "samples": "5557e090a8f556354e063accbf9ee937e39a09ea55235e38fce00d51f71007c4",
+      "credit": "gecop — Freesound 521559",
+      "license": "CC0",
+      "page": "https://freesound.org/people/gecop/sounds/521559/"
+    },
+    "raincity": {
+      "source": "https://cdn.freesound.org/previews/614/614175_1130120-hq.mp3",
+      "sha256": "c11e5c4e128c02ea5e2cdd8092051da2a0dbdd6a2c41e2aa5d2591bc28fc3b50",
+      "samples": "7033f2c837afdada417844a0d4464022fcb86d300dd55ad5e84154c0b6e543d3",
+      "credit": "videofueralle — Freesound 614175",
+      "license": "CC0",
+      "page": "https://freesound.org/people/videofueralle/sounds/614175/"
+    },
+    "underpass": {
+      "source": "https://cdn.freesound.org/previews/656/656749_13145737-hq.mp3",
+      "sha256": "6cbc8ec24ab0bac776fae8c9636714ff19fbb33f905495b3868929ca0d72bb34",
+      "samples": "337da18858c495903f29f00e63fc771c1c367d65006ff46c10f42887f43018bc",
+      "credit": "StephanBrenn — Freesound 656749",
+      "license": "CC0",
+      "page": "https://freesound.org/people/StephanBrenn/sounds/656749/"
+    }
+  },
+  "additionalSpeech": {
+    "nb_no": {
+      "tsv": "21fbcf2d668089bcfefce013c18740f83d4ab8e1de9e2c5dc67d47a41f9956bd",
+      "archive": "9e9d84da6f39eb79701cc086c0a3531bd171a266b09fc25b69f9ccd02c076bbb"
+    },
+    "en_us": {
+      "tsv": "9d57ee7e91e9d4c92edb39f6bbea668ef8dc2a3ff96eb510d5580b2ad05d17ec",
+      "archive": "2658fda72f199e12676ecac9415094667a4e14e149b146e568ea00b2a2f0954c"
+    }
+  },
+  "driveSpeech": {
+    "nb_no": {
+      "tsv": "b35cca4e431aad2643277e8c4dec4298c2866751eeae9d77321b6bc217196c84",
+      "archive": "045e84d5f0fca36cb1e594556ee23590ef84491aa256d400f970898ac744a50f",
+      "bytes": 1961209525
+    },
+    "en_us": {
+      "tsv": "3ccfc83672cc03a835143e325abb38b4163e3a21725bc1a7d1165bc309b95852",
+      "archive": "5f4491948c2bd29ac00f4b8afae2378f0a1dcdde4041b5cd284a80dff01fa9f5",
+      "bytes": 1380572241
+    }
+  },
+  "transferAmbient": {
+    "cooling": {
+      "source": "https://cdn.freesound.org/previews/431/431817_5340249-hq.mp3",
+      "sha256": "61515f2b3eb6ed43ffb12b6a88d069ec90f20eadb5bd5f48db6e744640175b2e",
+      "samples": "f4e3f65389f89a0144997169a29fff83fe7b942b2e0fb090dac28c381669dd6c",
+      "credit": "Audy_Leonard — Freesound 431817",
+      "license": "CC0",
+      "page": "https://freesound.org/people/Audy_Leonard/sounds/431817/"
+    },
+    "windscreen": {
+      "source": "https://cdn.freesound.org/previews/750/750219_15094574-hq.mp3",
+      "sha256": "68c7ec38f6da0afb8c94417231de97ff04badeaba80230c9ccd67149a1d7a237",
+      "samples": "92778c75ab760052371b510230dc048782d6deaaf3b91cc5b028b8c1606ff1e9",
+      "credit": "DanielHren — Freesound 750219",
+      "license": "CC0",
+      "page": "https://freesound.org/people/DanielHren/sounds/750219/"
+    },
+    "secondwindow": {
+      "source": "https://cdn.freesound.org/previews/685/685078_1661766-hq.mp3",
+      "sha256": "495011d29577af34dd37f2d858847c9061fc753a0303c74c59f10be130bf641d",
+      "samples": "87e065a020f563e888d4d33acf145d4adc799f615d1bb18cfd2631f7f7d1a0b7",
+      "credit": "felix.blume — Freesound 685078",
+      "license": "CC0",
+      "page": "https://freesound.org/people/felix.blume/sounds/685078/"
+    }
+  }
+}

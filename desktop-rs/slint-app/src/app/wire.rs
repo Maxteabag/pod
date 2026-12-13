@@ -36,10 +36,36 @@ pub(crate) fn wire_window(state: &Rc<App>, window: &AppWindow) {
 }
 
 fn wire_sidebar(window: &AppWindow) {
+    window.on_brief_decisions_open(|| with_window(|app, window| updates_view::open(app, window)));
+    window.on_brief_quiet_toggle(|| with_window(|app, window| {
+        let quiet = !window.get_brief_quiet();
+        app.engine.borrow_mut().settings_mut().set(clarp_presenter::fleet_brief::DECISIONS_ONLY, quiet);
+        window.set_brief_quiet(quiet);
+    }));
+    window.on_brief_copy(|| with_window(|app, window| {
+        let text = {
+            let engine = app.engine.borrow();
+            let brief = clarp_presenter::fleet_brief::Brief::read(engine.roster(), engine.attention_items());
+            let stale = engine.roster_freshness().is_stale() || !engine.updates_error().is_empty() || engine.updates_loading();
+            brief.copy_text(engine.roster(), &chrono::Local::now().format("%Y-%m-%d %H:%M %Z").to_string(), stale)
+        };
+        if let Err(error) = platform::clipboard::copy(&text) {
+            // i18n: copying a fleet summary to the clipboard failed
+            app.engine.borrow_mut().report_error(&clarp_core::tr!("Could not copy the brief. {}", error));
+            pump_now(app);
+        } else {
+            window.set_brief_copied(true);
+        }
+    }));
     window.on_fold_toggled(|session| with_window(|app, _| app.fold(&session, None)));
     window.on_done_helpers_toggled(|parent| {
         with_window(|app, _| {
             if app.sidebar.borrow_mut().toggle_done_helpers(&parent) {
+                // A finished-only family has no active-helper chevron.
+                // Opening its footer must open the owning branch as well.
+                if let Some(agent) = app.engine.borrow().roster().find_by_agent_id(&parent) {
+                    app.unfolded.borrow_mut().insert(agent.session.clone());
+                }
                 app.refresh(&[Change::Roster]);
             }
         })
@@ -412,6 +438,9 @@ fn wire_scroll_and_focus(window: &AppWindow) {
                 top,
             };
             let changed = app.reported(&pane, report);
+            if changed && report.reading_the_end() {
+                super::events::check_visible_read();
+            }
             let cancelled = link_hints::active()
                 && link_hints::reported(&window, &pane, offset, &app.active_id());
             if changed || cancelled || !app.artifact_cursor.borrow().is_empty() {

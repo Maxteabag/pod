@@ -457,6 +457,9 @@ pub(super) fn sidebar_check(out: String) {
             }
             check(pane.model.is_empty() && pane.effort.is_empty(), "the header then says the model is not reported and the effort is the default");
             if let Some(app) = crate::app() {
+                // The folding check left the keyboard in the list. Its
+                // width stays frozen until the composer takes focus.
+                app.focus_composer();
                 crate::commands::run(&app, window, "toggle-compact");
             }
             true

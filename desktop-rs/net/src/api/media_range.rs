@@ -41,6 +41,8 @@ impl ApiClient {
     pub fn retire_media(&self) {
         let mut endpoint = self.endpoint.write().expect("endpoint lock");
         endpoint.base = None;
+        endpoint.last_focus = None;
+        self.scope.fetch_add(1, Ordering::SeqCst);
         endpoint.auth_header = None;
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.cancel_byte_reads();

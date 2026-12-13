@@ -6,6 +6,7 @@ fn msg(id: &str, role: &str, text: &str, ts: i64) -> SessionMessage {
         role: role.to_string(),
         text: text.to_string(),
         timestamp_ms: ts,
+        audience: None,
         origin: role.to_string(),
     }
 }

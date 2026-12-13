@@ -393,6 +393,7 @@ dependencies = [
  "futures-util",
  "h2",
  "http",
+ "httpdate",
  "image",
  "jiff",
  "nix",

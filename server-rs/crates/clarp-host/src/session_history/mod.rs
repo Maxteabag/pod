@@ -8,6 +8,7 @@
 //! restore a previous session losslessly (archiving the current live session first), or delete an
 //! archived entry.
 
+pub(crate) mod branches;
 mod routes;
 
 pub use routes::routes;
@@ -53,6 +54,21 @@ pub struct SessionMessage {
     pub text: String,
     pub timestamp_ms: i64,
     pub origin: String,
+    /// A relay may be from an agent and still meant for the user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audience: Option<String>,
+}
+
+impl SessionMessage {
+    /// Titles and independent branches should describe the reader's chat,
+    /// even when its full session also carries private helper instructions.
+    fn is_chat_text(&self) -> bool {
+        matches!(self.role.as_str(), "user" | "assistant")
+            && matches!(self.origin.as_str(), "user" | "assistant")
+            && self.audience.as_deref() != Some(clarp_kernel::coordination::AGENTS)
+            && !clarp_kernel::artifacts::forms::is_answer_row(&self.id)
+            && !self.text.trim().is_empty()
+    }
 }
 
 /// Summary metadata for one archived session, returned in list & detail responses and stored in
@@ -77,6 +93,9 @@ pub struct SessionHistoryEntry {
 /// Full archived session persisted under `<agent_dir>/session-history/<history_id>.json`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 struct SessionSnapshot {
+    /// Origin belongs to this saved conversation, not every chat of the agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    branch_from: Option<branches::Source>,
     entry: SessionHistoryEntry,
     messages: Vec<SessionMessage>,
 }
@@ -289,8 +308,8 @@ fn truncate_chars(text: &str, max_chars: usize) -> String {
 fn derive_title(messages: &[SessionMessage]) -> String {
     let candidate = messages
         .iter()
-        .find(|m| m.role == "user" && !m.text.trim().is_empty())
-        .or_else(|| messages.iter().find(|m| !m.text.trim().is_empty()));
+        .find(|m| m.role == "user" && m.is_chat_text())
+        .or_else(|| messages.iter().find(|m| m.is_chat_text()));
     let Some(msg) = candidate else {
         return "Session".to_string();
     };
@@ -312,8 +331,8 @@ fn derive_preview(messages: &[SessionMessage]) -> String {
     let candidate = messages
         .iter()
         .rev()
-        .find(|m| m.role == "user" && !m.text.trim().is_empty())
-        .or_else(|| messages.iter().rev().find(|m| !m.text.trim().is_empty()));
+        .find(|m| m.role == "user" && m.is_chat_text())
+        .or_else(|| messages.iter().rev().find(|m| m.is_chat_text()));
     let Some(msg) = candidate else {
         return String::new();
     };
@@ -321,102 +340,8 @@ fn derive_preview(messages: &[SessionMessage]) -> String {
     truncate_chars(&cleaned, PREVIEW_MAX_CHARS)
 }
 
-fn versioned_to_message(row: &Versioned) -> Option<SessionMessage> {
-    match &row.entry {
-        Entry::Message(message) => {
-            if matches!(
-                &message.origin,
-                Origin::Trigger { name } if name == COMPACTION || name == TRANSIT_SUMMARY
-            ) {
-                return None;
-            }
-            let text = markup::strip_hidden_blocks(&message.text);
-            if text.trim().is_empty() {
-                return None;
-            }
-            let origin = match &message.origin {
-                Origin::Trigger { .. } => "system",
-                _ => "user",
-            };
-            Some(SessionMessage {
-                id: message.id.clone(),
-                role: "user".to_string(),
-                text,
-                timestamp_ms: row.ts_ms,
-                origin: origin.to_string(),
-            })
-        }
-        Entry::Reply(reply) => {
-            if matches!(&reply.origin, Origin::Trigger { name } if name == TRANSIT_SUMMARY) {
-                return None;
-            }
-            let text = markup::strip_hidden_blocks(&reply.text);
-            if text.trim().is_empty() {
-                return None;
-            }
-            Some(SessionMessage {
-                id: reply.id.clone(),
-                role: "assistant".to_string(),
-                text,
-                timestamp_ms: row.ts_ms,
-                origin: "assistant".to_string(),
-            })
-        }
-        Entry::Note(note) => {
-            if note.text.trim().is_empty() {
-                return None;
-            }
-            Some(SessionMessage {
-                id: note.id.clone(),
-                role: "assistant".to_string(),
-                text: note.text.clone(),
-                timestamp_ms: row.ts_ms,
-                origin: "assistant".to_string(),
-            })
-        }
-        Entry::Notice(notice) => {
-            if notice.text.trim().is_empty() {
-                return None;
-            }
-            Some(SessionMessage {
-                id: notice.id.clone(),
-                role: "system".to_string(),
-                text: notice.text.clone(),
-                timestamp_ms: row.ts_ms,
-                origin: "system".to_string(),
-            })
-        }
-        Entry::Imported(imported) => {
-            let text = imported.row["text"].as_str().unwrap_or_default();
-            if text.trim().is_empty() {
-                return None;
-            }
-            if imported.row["tool_name"]
-                .as_str()
-                .is_some_and(|name| !name.is_empty())
-            {
-                return None;
-            }
-            let raw_role = imported.row["role"].as_str();
-            let raw_origin = imported.row["origin"].as_str();
-            let (role, origin) = match raw_role {
-                Some("user") => ("user", "user"),
-                Some("system") => ("system", "system"),
-                Some("assistant") if raw_origin == Some("system") => ("system", "system"),
-                Some("assistant") => ("assistant", "assistant"),
-                _ => return None,
-            };
-            Some(SessionMessage {
-                id: imported.id.clone(),
-                role: role.to_string(),
-                text: text.to_string(),
-                timestamp_ms: row.ts_ms,
-                origin: origin.to_string(),
-            })
-        }
-        Entry::Tool(_) | Entry::TurnEnd(_) | Entry::Commentary(_) => None,
-    }
-}
+mod archive_rows;
+use archive_rows::versioned_to_message;
 
 async fn extract_messages(agent: &AgentHandle) -> Result<Vec<SessionMessage>, ApiError> {
     let mut reversed: Vec<SessionMessage> = Vec::new();
@@ -590,11 +515,17 @@ fn build_compacted_notice_row(summary: &str, now_ms: i64) -> ImportedRow {
 }
 
 fn session_message_to_imported_row(msg: &SessionMessage) -> ImportedRow {
-    let (role, origin, phase) = match msg.role.as_str() {
-        "user" => ("user", "user", Value::Null),
-        "assistant" => ("assistant", "assistant", json!("final")),
-        _ => ("system", "system", Value::Null),
+    let (role, phase) = match msg.role.as_str() {
+        "user" => ("user", Value::Null),
+        "assistant" => ("assistant", json!("final")),
+        _ => ("system", Value::Null),
     };
+    let origin = msg.origin.as_str();
+    let kind = clarp_kernel::turn::message_automation_kind(origin, &msg.id);
+    let audience = msg
+        .audience
+        .as_deref()
+        .unwrap_or(clarp_kernel::coordination::USER);
     let row = json!({
         "id": msg.id,
         "role": role,
@@ -607,15 +538,15 @@ fn session_message_to_imported_row(msg: &SessionMessage) -> ImportedRow {
         "tool_name": null,
         "tools": [],
         "display_cells": [],
-        "automated": false,
-        "automation_kind": "",
+        "automated": !kind.is_empty() || origin == "automation",
+        "automation_kind": kind,
         "sender_agent_id": "",
         "sender_name": "",
         "sender_session": "",
         "reply_to_agent_id": "",
         "reply_to_name": "",
         "reply_to_session": "",
-        "audience": clarp_kernel::coordination::USER,
+        "audience": audience,
     });
     ImportedRow {
         id: msg.id.clone(),

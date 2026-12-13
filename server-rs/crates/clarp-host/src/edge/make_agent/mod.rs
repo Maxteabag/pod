@@ -28,7 +28,7 @@ pub(super) const MADE_FIELDS: [&str; 20] = [
 ];
 
 /// Why an agent was not made, or not started again, as an app is told.
-pub(super) fn not_made(why: NotMade) -> (StatusCode, Value) {
+pub(crate) fn not_made(why: NotMade) -> (StatusCode, Value) {
     match why {
         NotMade::Refused(why) => (StatusCode::BAD_REQUEST, json!({ "error": why })),
         NotMade::Occupied { owner, session } => {

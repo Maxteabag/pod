@@ -18,12 +18,21 @@ impl FleetReader {
 impl FleetHandle {
     async fn read_committed<T: Send + 'static>(
         &self,
+        kind: &'static str,
         read: impl FnOnce(
             &dyn clarp_ports::kv::KeyValue,
         ) -> Result<Option<T>, clarp_ports::kv::StoreError>
         + Send
         + 'static,
     ) -> Option<Result<T, Unavailable>> {
+        // Playback acknowledgements return after enqueueing. While those rows
+        // are pending, use the ordered fleet read behind them. Other tables
+        // and settled timelines can still use the independent WAL reader.
+        if kind == crate::fleet::VOICE_EVENTS
+            && self.epochs.pending_voice.load(Ordering::Acquire) != 0
+        {
+            return None;
+        }
         let reader = self.kept_reader.as_ref()?.clone();
         if reader.alive.upgrade().is_none() {
             return Some(Err(Unavailable::new("the fleet is closed".to_string())));
@@ -46,7 +55,7 @@ impl FleetHandle {
         let table = shelf(kind);
         let left = self.left_out.clone();
         let log = self.log.clone();
-        self.read_committed(move |store| {
+        self.read_committed(kind, move |store| {
             let declared = crate::kept::kind(&table).copied();
             let fits = as_type.unwrap_or_else(|| declared.map_or(crate::kept::any, |k| k.fits));
             let entries = declared.and_then(|k| k.entries);
@@ -149,7 +158,9 @@ impl FleetHandle {
             return Ok(None);
         };
         if let Some(read) = self
-            .read_committed(move |store| store.get(&shelf("opening_by_turn"), &key).map(Some))
+            .read_committed("opening_by_turn", move |store| {
+                store.get(&shelf("opening_by_turn"), &key).map(Some)
+            })
             .await
         {
             return read;
@@ -172,7 +183,7 @@ impl FleetHandle {
         let lookup = key.clone();
         let left = self.left_out.clone();
         if let Some(read) = self
-            .read_committed(move |store| {
+            .read_committed(kind, move |store| {
                 let found = store.get(&table, &lookup)?;
                 Ok(Some(found.filter(|_| !left.is_left_out(&table, &lookup))))
             })
@@ -190,7 +201,7 @@ impl FleetHandle {
         let table = shelf(kind);
         let left = self.left_out.clone();
         if let Some(read) = self
-            .read_committed(move |store| {
+            .read_committed(kind, move |store| {
                 let found = store.list(&table)?;
                 Ok(Some(
                     found
@@ -275,7 +286,7 @@ impl FleetHandle {
         let left = self.left_out.clone();
         let log = self.log.clone();
         if let Some(read) = self
-            .read_committed(move |store| {
+            .read_committed(kind, move |store| {
                 let Some(stored) = store.get(&table, &lookup)? else {
                     if left.is_left_out(&table, &crate::kept::copy_name(&lookup, 1)) {
                         return Ok(Some(crate::kept::Found::Unfit));
@@ -363,8 +374,12 @@ impl FleetHandle {
     }
 
     /// Says what became of a push to a token. Does not wait.
-    pub fn pushed(&self, token: String, outcome: Pushed) {
-        let _ = self.tx.send(Ask::Pushed { token, outcome });
+    pub fn pushed(&self, row: &devices::PushRow, outcome: Pushed) {
+        let _ = self.tx.send(Ask::Pushed {
+            token: row.token.clone(),
+            generation: row.registration,
+            outcome,
+        });
     }
 
     pub(crate) async fn active_computer_jobs(&self) -> Result<usize, Unavailable> {
@@ -567,6 +582,12 @@ mod wal_reads_tests {
         });
         tokio::time::sleep(Duration::from_millis(150)).await;
 
+        // Hold the fleet writer ahead of two playback messages. A WAL scan
+        // alone would return the preceding timeline until the commit completes.
+        for name in ["play_start", "play_end"] {
+            fleet.record_voice(serde_json::json!({"event": name, "trace_id": "held"}));
+        }
+
         let t0 = Instant::now();
         let got_one = fleet.kept("opening_by_turn", "k1".into()).await.unwrap();
         let got_all = fleet.kept_all("opening_by_turn").await.unwrap();
@@ -589,6 +610,14 @@ mod wal_reads_tests {
         assert_eq!(got_listed, vec![("k1".into(), br#"{"v":1}"#.to_vec())]);
         assert_eq!(got_rows.read.len(), 1);
         assert_eq!(got_book, Some(br#"{"v":1}"#.to_vec()));
+
+        let playback = fleet.kept_listed(crate::fleet::VOICE_EVENTS).await.unwrap();
+        let names: Vec<_> = playback
+            .iter()
+            .map(|(_, row)| serde_json::from_slice::<serde_json::Value>(row).unwrap()["event"].clone())
+            .collect();
+        assert_eq!(names, ["play_start", "play_end"]);
+        assert_eq!(fleet.epochs.pending_voice.load(Ordering::Acquire), 0);
 
         let write_elapsed = write_task.await.unwrap();
         assert!(

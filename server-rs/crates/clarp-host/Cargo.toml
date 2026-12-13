@@ -55,6 +55,7 @@ h2.workspace = true
 url.workspace = true
 qrcode = { version = "=0.14.1", default-features = false }
 http.workspace = true
+httpdate.workspace = true
 jiff = { workspace = true, features = ["tz-system"] }
 nix = { workspace = true, features = ["feature", "fs"] }
 pty-process.workspace = true

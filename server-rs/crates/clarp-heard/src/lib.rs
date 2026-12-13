@@ -9,6 +9,7 @@ pub mod discovery;
 pub mod framing;
 pub mod routing;
 pub mod settings;
+pub mod vad;
 
 pub use catalog::{
     IntegrationProtocol, Platform, ServiceCategory, SttServiceSpec, TOP_25_STT_SERVICES,

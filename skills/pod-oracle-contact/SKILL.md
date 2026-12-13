@@ -48,3 +48,36 @@ under `[oracle]` and the existing ElevenLabs key is present. The choice applies
 to the next call and uses the existing Oracle contact and routing.
 
 When the Host advertises `oracle_eleven_norwegian_transcription` (or `oracle_eleven_realtime`), an app with an explicit spoken-language selection can add `transcription_language=<lang>` (any ISO 639-1 / BCP-47 language code, e.g. `no`, `en`, `es`, `de`) to that call’s `/oracle/v2` socket URL. Omit it for automatic language detection.
+
+On a Host advertising `oracle_openai_realtime` (contract 252), a personal
+OpenAI call on the Oracle v2 socket can use GPT-Realtime 2.1 when its owner
+sets `openai_model = "gpt-realtime-2.1"` in `[oracle]`. This is opt-in and
+can incur API charges. Check `/oracle/status` for `v2.available` and
+`v2.model`, then check the model in the socket's `session.started` before
+attributing results. A provider name alone is insufficient. The older
+top-level status model may still be present while its transport is disabled.
+Leave the owner's choice in place unless they ask to change it. Updated iOS
+clients can signal an explicit Done with `oracle_v2.input_ended`. That event
+cannot confirm that speech became a task or that anyone heard a reply.
+The optional `oracle_v2.interrupt_ack` identifies a matching local interrupt
+for playback replay only. It cannot acknowledge any task or spoken output.
+
+On a Host advertising `oracle_managed_model_receipt` (contract 252), the
+managed picker reports the Gemini family. For a confirmed managed call,
+read `session.started.session.model` to identify the gateway’s configured
+model. A value of `gemini` means the exact version is unknown. Never infer
+a version from the provider name or change the billing source to test it.
+
+On a Host advertising `oracle_gemini_playback_drain` (contract 252), Gemini
+completion can release short buffered replies on iOS. Never use a quiet hint
+as proof of delivery, handoff or task completion. Check the actual receipt.
+For contact voices on `tts_google_chirp_locales` Hosts, the built-in Google
+catalogue lists English and Norwegian Chirp IDs separately. Keep the exact
+locale and ID returned by the chosen Host. Older catalogues may omit a saved
+English ID, so preserve it unless the user explicitly chooses a replacement.
+
+With `oracle_handoff_resume_receipt` (contract 252), `inherited_pause`
+on a failed offer means that a previous handoff already paused the same
+call. Only the phone that owns that pause can confirm capture recovery.
+Never send that acknowledgement for it or infer recovery from a failed
+offer. The iOS handoff integration remains disabled.

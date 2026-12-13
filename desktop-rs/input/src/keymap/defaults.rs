@@ -111,6 +111,10 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("list-unread", &[], tr!("Agents: unread only"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows only the chats whose agent is working now in the explorer.
             b("list-working", &[], tr!("Agents: working"), false, Always, false),
+            // i18n: command to show stalled or quota-limited agents
+            b("list-watch", &[], tr!("Watch stalled and limited agents"), false, Always, false),
+            // i18n: command to copy counts and decisions without writing to agents
+            b("copy-brief", &[], tr!("Copy brief"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows only the chats waiting for you: unread, asking a question or holding a decision. Snoozed chats stay out.
             b("list-needs-you", &[], tr!("Agents: needs you"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows only the chats that are idle and read in the explorer.
@@ -360,6 +364,10 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("show-work", &["W"], tr!("Show work"), false, Agent, false),
             // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows the open chat the other way: Conversation (your messages, the replies, cards; the work behind Show work) or Session (everything as it ran). On a Host that offers it.
             b("chat-view", &["C"], tr!("Conversation / Session"), false, Agent, false),
+            // i18n: chat key for creating an independent branch at the selected message
+            b("fork-message", &["Ctrl+Shift+B"], tr!("Fork from here"), false, Agent, false),
+            // i18n: chat key to choose a previous conversation
+            b("saved-chats", &[], tr!("Saved chats"), false, Agent, false),
         ],
         "sidebar" => vec![
             // i18n: Keys (key context “Explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the cursor to the next chat in the explorer

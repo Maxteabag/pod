@@ -700,3 +700,48 @@ async fn api_client_list_intentions_with_options_sends_include_uncaptured_query(
     assert!(matches!(next(&mut replies).await, ApiReply::Json { tag, .. } if tag == "int:2"));
     assert_eq!(seen_paths.lock().unwrap().as_slice(), &["/intentions?include_uncaptured=false", "/intentions"]);
 }
+
+#[tokio::test]
+async fn focus_after_reconnect_cannot_overtake_an_older_selection_or_block_a_read() {
+    let (listener, url) = listen().await;
+    let (client, mut replies) = api_client();
+    client.set_endpoint(url, "owner");
+    client.select_chat("restored");
+    let (mut first, _) = listener.accept().await.unwrap();
+    assert!(read_request(&mut first).await.starts_with("POST /select "));
+    client.select_chat("opened");
+    client.get("log", "/log", &[]);
+    let (mut log, _) = listener.accept().await.unwrap();
+    assert!(read_request(&mut log).await.starts_with("GET /log "));
+    log.write_all(json_response("{}").as_bytes()).await.unwrap();
+    assert!(matches!(next(&mut replies).await, ApiReply::Json { tag, .. } if tag == "log"));
+    assert!(timeout(Duration::from_millis(100), listener.accept()).await.is_err());
+    first.write_all(json_response("{}").as_bytes()).await.unwrap();
+    assert!(matches!(next(&mut replies).await, ApiReply::Json { tag, .. } if tag == "select:restored"));
+    let (mut last, _) = listener.accept().await.unwrap();
+    assert!(read_request(&mut last).await.starts_with("POST /select "));
+    last.write_all(json_response("{}").as_bytes()).await.unwrap();
+    assert!(matches!(next(&mut replies).await, ApiReply::Json { tag, .. } if tag == "select:opened"));
+}
+
+#[tokio::test]
+async fn switching_host_drops_an_unsent_selection_and_does_not_delay_the_new_host() {
+    let (old, first_url) = listen().await;
+    let (new, next_url) = listen().await;
+    let (client, mut replies) = api_client();
+    client.set_endpoint(first_url, "first");
+    client.select_chat("restored");
+    let (mut slow, _) = old.accept().await.unwrap();
+    read_request(&mut slow).await;
+    client.select_chat("stale");
+    client.set_endpoint(next_url, "second");
+    client.select_chat("current");
+    let (mut current, _) = timeout(Duration::from_secs(3), new.accept()).await.unwrap().unwrap();
+    let request = read_request(&mut current).await;
+    assert_eq!(header(&request, "authorization"), Some("Bearer second"));
+    current.write_all(json_response("{}").as_bytes()).await.unwrap();
+    assert!(matches!(next(&mut replies).await, ApiReply::Json { tag, .. } if tag == "select:current"));
+    slow.write_all(json_response("{}").as_bytes()).await.unwrap();
+    assert!(timeout(Duration::from_millis(150), old.accept()).await.is_err());
+    assert!(replies.try_recv().is_err());
+}

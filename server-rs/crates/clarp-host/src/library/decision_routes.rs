@@ -1,6 +1,13 @@
 //! HTTP routes, resolution, push notifications, and attention inbox for decisions.
 
 use super::*;
+use crate::fleet::decision_index::{self, Step, TABLE as DECISION_OWNER};
+
+pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
+    DECISION_OWNER,
+    crate::kept::Key::Plain,
+    decision_index::valid,
+)];
 
 pub(super) async fn create_decision(
     State(app): State<App>,
@@ -33,7 +40,16 @@ pub(crate) async fn asked_of(
     let asked = ask_agent(member, Want::Request(Box::new(ask_of(data))))
         .await?
         .artifact;
-    push_request(app, &asked);
+    if let Some(id) = asked["decision"]["decision_id"].as_str()
+        && asked["decision"]["status"] == "pending"
+        && let Err(why) = app
+            .fleet
+            .decision_step(&member.record.agent_id, id, Step::Asked)
+            .await
+    {
+        app.fleet.unkept(DECISION_OWNER, &why.0);
+    }
+    push_request(app, &asked).await;
     Ok(asked)
 }
 
@@ -65,28 +81,46 @@ pub(super) fn ask_of(data: &Map<String, Value>) -> Ask {
 /// Tells the phones of a request that was just made. A request is the one thing an agent
 /// cannot finish without its user, and an agent that asks in the middle of a turn goes on
 /// working: without this the request would sit unseen until the user opened that chat.
-pub(super) fn push_request(app: &App, artifact: &Value) {
+async fn push_request(app: &App, artifact: &Value) {
+    let now = app.clock.now_ms();
+    let Some((mut told, mut asked)) = decision_notice(&app.fleet.directory(), artifact, now) else {
+        return;
+    };
+    asked.order = crate::pusher::observe_order(app.clock.as_ref());
+    crate::pusher::stamp_order_event(asked.order, &mut told);
+    app.hub.publish(told, now);
+    app.pusher.offer_decision(app, asked).await;
+}
+
+/// Build from current settings and privacy both on creation and on recovery.
+/// Only the initial announcement publishes an SSE event.
+pub(crate) fn decision_notice(
+    directory: &Directory,
+    artifact: &Value,
+    now: i64,
+) -> Option<(Value, Requested)> {
     let decision = &artifact["decision"];
     let text = |value: &Value| value.as_str().unwrap_or("").to_string();
     let decision_id = text(&decision["decision_id"]);
     if decision_id.is_empty() || decision["status"].as_str().unwrap_or("pending") != "pending" {
-        return;
+        return None;
     }
     // An agent the user muted pages nobody, also when it asks. The request waits in the
     // inbox like any other. A quiet agent (a janitor: the Quota keeper's card) pages nobody
     // either, as the Python Host's push of a request is suppressed for it (`quiet-agent`).
-    let directory = app.fleet.directory();
     let asker = artifact["agent_id"].as_str().unwrap_or("");
     let muted = directory
         .members
         .iter()
-        .any(|member| member.record.agent_id == asker && member.record.muted);
+        .any(|member| member.record.agent_id == asker
+            && (member.record.muted || member.record.is_helper()
+                || member.record.active_snoozed_until(now).is_some()));
     let quiet = directory
         .janitors
         .iter()
         .any(|janitor| janitor.record.agent_id == asker && janitor.record.is_quiet());
     if muted || quiet {
-        return;
+        return None;
     }
     // A push goes through the phone maker's service: of an agent bound to a model provider of
     // its own it says that it asks, not what.
@@ -130,8 +164,8 @@ pub(super) fn push_request(app: &App, artifact: &Value) {
     // The owner's choice of questions (`needs_you`). Where it is on, the apps are told at
     // once, so a desk shows it while the phones wait (`crate::pusher::ESCALATE_AFTER`).
     let event = clarp_kernel::notify_events::Event::NeedsYou;
-    if !crate::notify_settings::settings(&directory).alerts(event, asker, false, true) {
-        return;
+    if !crate::notify_settings::settings(directory).alerts(event, asker, false, true) {
+        return None;
     }
     let session = text(&artifact["session"]);
     let persona = or(text(&artifact["agent_name"]), "Clarp".to_string());
@@ -165,7 +199,7 @@ pub(super) fn push_request(app: &App, artifact: &Value) {
         "preview": question,
         "cause_message_id": "",
         "source_message_id": "",
-        "done_ts": app.clock.now_ms(),
+        "done_ts": now,
         "badge": false,
         "unread": false,
         "push": true,
@@ -180,12 +214,7 @@ pub(super) fn push_request(app: &App, artifact: &Value) {
         told["body_loc_key"] = serde_json::json!(loc.key);
         told["body_loc_args"] = serde_json::json!(loc.args);
     }
-    let now = app.clock.now_ms();
-    let order = crate::pusher::observe_order(app.clock.as_ref());
-    crate::pusher::stamp_order_event(order, &mut told);
-    app.hub.publish(told, now);
-    app.pusher.requested(Requested {
-        order,
+    let asked = Requested {
         agent_id: asker.to_string(),
         response_type,
         options,
@@ -205,23 +234,14 @@ pub(super) fn push_request(app: &App, artifact: &Value) {
         revision: decision["revision"].as_i64().unwrap_or(1),
         expires_at: decision["expires_at"].as_i64(),
         ..Requested::default()
-    });
+    };
+    Some((told, asked))
 }
 
 /// The two answers of an approval, as a notification's buttons: the card's own words for yes
 /// and no, or Yes and No where it gave none. Their ids are the choices `resolve` takes.
 pub(super) fn approval_options(yes: &str, no: &str) -> Vec<Value> {
     clarp_artifacts::model::approval_options(yes, no)
-}
-
-/// A request ended (answered, dismissed, withdrawn): its notification is taken down on every
-/// phone, wherever it was answered.
-pub(super) fn push_ended(app: &App, member: &crate::fleet::Member, decision_id: &str) {
-    app.pusher.read(crate::pusher::Read {
-        order: Default::default(),
-        session: member.record.session.clone(),
-        decision_id: decision_id.to_string(),
-    });
 }
 
 /// `POST /decisions/<id>/resolve`, `/dismiss` and `/withdraw`.
@@ -278,8 +298,12 @@ pub(crate) async fn decide(
     } else {
         None
     };
+    let reader = is_agent_token.then(|| match &tool_caller {
+        Some(caller) => crate::bound_privacy::Reader::agent(&caller.record),
+        None => crate::bound_privacy::Reader::Unknown,
+    });
     if action == "match" {
-        return spoken(app, &decision_id, data);
+        return spoken(app, &decision_id, data, reader.as_ref()).await;
     }
     let mut want = match action {
         "undo" => {
@@ -396,13 +420,14 @@ pub(crate) async fn decide(
         } => on_behalf_session.clone(),
         _ => None,
     };
-    let fleet = Fleet::holding(app, &decision_id);
-    let Some(member) = fleet.asker(&decision_id) else {
-        return Err(refused(StatusCode::CONFLICT, "decision not found"));
-    };
+    let (owner, view) = decision_holder(app, &decision_id, reader.as_ref()).await?;
+    let member = &owner;
     // Connector decisions take effect immediately, like other Host actions.
     // Resolve by exact ID even after newer cards push this one off the first page.
-    let connector = member.agent.view().books.artifacts.of_decision(&decision_id)
+    let connector = view
+        .books
+        .artifacts
+        .of_decision(&decision_id)
         .is_some_and(|card| card.payload.contains_key("oauth_connector"));
     if connector {
         if matches!(want, Want::Undo { .. }) {
@@ -410,20 +435,12 @@ pub(crate) async fn decide(
         }
         if let Want::Resolve { hold_ms, .. } = &mut want {
             if !principal.is_some_and(|p| p.connector_owner(app)) || turn.is_some() {
-                return Err(refused(StatusCode::FORBIDDEN, "connector approval requires the user"));
+                return Err(refused(
+                    StatusCode::FORBIDDEN,
+                    "connector approval requires the user",
+                ));
             }
             *hold_ms = 0;
-        }
-    }
-    // Authorize the same holder and decision id that the actor will use. A second
-    // lookup could apply privacy to a different request or find no holder at all.
-    if is_agent_token {
-        let reader = match &tool_caller {
-            Some(caller) => crate::bound_privacy::Reader::agent(&caller.record),
-            None => crate::bound_privacy::Reader::Unknown,
-        };
-        if !crate::bound_privacy::may_read(&reader, &member.record) {
-            return Err(crate::bound_privacy::words_refused(&member.record.persona));
         }
     }
     // The message the answer becomes is spoken only where something on this Host could speak
@@ -443,16 +460,49 @@ pub(crate) async fn decide(
     {
         *hold_ms = 0;
     }
-    if matches!(want, Want::Undo { .. }) {
+    // An accepted actor command can outlive the HTTP connection. Its
+    // preparation and completion must have the same lifetime, including
+    // a refusal and its share of the outstanding action count.
+    let app = app.clone();
+    tokio::spawn(async move { finish_action(&app, &owner, decision_id, want, on_behalf).await })
+        .await
+        .map_err(|_| {
+            refused(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "decision action interrupted",
+            )
+        })?
+}
+
+async fn finish_action(
+    app: &App,
+    member: &Member,
+    decision_id: String,
+    want: Want,
+    on_behalf: Option<String>,
+) -> Result<Value, ApiError> {
+    let undo = matches!(want, Want::Undo { .. });
+    let resolving = matches!(want, Want::Resolve { .. });
+    let withdrawing = matches!(want, Want::Withdraw { .. });
+    // Capture the intended recipients before the agent commits. If the
+    // process stops between the two databases, startup checks the agent's
+    // actual decision before sending any of the prepared dismissals.
+    let agent_id = &member.record.agent_id;
+    app.fleet
+        .decision_step(agent_id, &decision_id, Step::BeforeAction)
+        .await?;
+    let result = ask_agent(member, want).await;
+    let indexed = app
+        .fleet
+        .decision_step(agent_id, &decision_id, Step::AfterAction)
+        .await;
+    let done = result?;
+    if undo {
+        indexed?;
         // Too late is a conflict like the others: `{"error": "too_late"}`.
-        let done = ask_agent(member, want).await?;
         return Ok(json!({ "artifact": done.artifact, "undone": done.changed }));
     }
-    let done = ask_agent(member, want).await?;
-    if done.changed {
-        push_ended(app, member, &decision_id);
-    }
-    if action != "resolve" {
+    if !resolving {
         // A card withdrawn or dismissed asks nothing any more: what the Host kept of it goes.
         crate::bound_privacy::let_go(app, &decision_id, done.changed).await;
     } else {
@@ -466,7 +516,10 @@ pub(crate) async fn decide(
         )
         .await;
     }
-    Ok(if action == "withdraw" {
+    // A dismissal failure cannot suppress the effect of an answer that
+    // already committed. A repeat of that answer will be unchanged.
+    indexed?;
+    Ok(if withdrawing {
         json!({ "artifact": done.artifact, "changed": done.changed })
     } else {
         json!({
@@ -477,230 +530,63 @@ pub(crate) async fn decide(
     })
 }
 
-/// `POST /decisions/<id>/match` `{text, commands}`: what a spoken answer to the request means.
-/// Changes nothing.
-pub(super) fn spoken(app: &App, decision_id: &str, data: &Map<String, Value>) -> Result<Value, ApiError> {
+/// A delivered card no longer has a timer to load its agent on restart.
+/// The text match and the eventual action must both see the real book.
+async fn decision_holder(
+    app: &App,
+    decision_id: &str,
+    reader: Option<&crate::bound_privacy::Reader>,
+) -> Result<(Arc<Member>, Arc<View>), ApiError> {
+    let mut fleet = Fleet::holding(app, decision_id);
+    if fleet.asker(decision_id).is_none()
+        && let Some(id) = app.fleet.kept(DECISION_OWNER, decision_id.to_owned()).await?
+        && let Some(owner) = decision_index::owner(&id)
+    {
+        // Open only the indexed agent, without restoring it to the roster.
+        let directory = app.fleet.directory();
+        if let Some(member) = directory.by_id(&owner)
+            && member.agent.books_if_loaded().is_none()
+        {
+            let _ = member.agent.queue().await?;
+        }
+        fleet = Fleet::holding(app, decision_id);
+    }
+    let Some((member, view)) = fleet.asker(decision_id) else {
+        return Err(refused(StatusCode::CONFLICT, "decision not found"));
+    };
+    // Authorize the exact holder whose decision is about to be used.
+    if let Some(reader) = reader
+        && !crate::bound_privacy::may_read(reader, &member.record)
+    {
+        return Err(crate::bound_privacy::words_refused(&member.record.persona));
+    }
+    Ok((member.clone(), view.clone()))
+}
+
+/// Match the supplied words without answering the decision.
+async fn spoken(
+    app: &App,
+    decision_id: &str,
+    data: &Map<String, Value>,
+    reader: Option<&crate::bound_privacy::Reader>,
+) -> Result<Value, ApiError> {
     let Some(text) = data.get("text").and_then(Value::as_str) else {
         return Err(refused(StatusCode::BAD_REQUEST, "text must be a string"));
     };
     let commands = clarp_kernel::artifacts::voice_match::Commands::of(data.get("commands"));
-    let fleet = Fleet::holding(app, decision_id);
-    let decision = fleet.0.iter().find_map(|(_, view)| {
-        let artifact = view.books.artifacts.of_decision(decision_id)?;
-        artifact.decision.clone()
-    });
+    let (_, view) = decision_holder(app, decision_id, reader).await?;
+    let decision = view
+        .books
+        .artifacts
+        .of_decision(decision_id)
+        .and_then(|artifact| artifact.decision.as_ref());
     let Some(decision) = decision else {
         return Err(refused(StatusCode::CONFLICT, "decision not found"));
     };
     Ok(clarp_kernel::artifacts::voice_match::voice_match(
-        &decision, text, &commands,
+        decision, text, &commands,
     ))
 }
 
-pub(super) async fn attention(State(app): State<App>, Query(query): Params) -> Json<Value> {
-    let is = |key: &str, value: &str| query.get(key).is_some_and(|given| given == value);
-    Json(inbox(
-        &app,
-        is("decision_format", "2"),
-        is("include_archived", "1"),
-    ))
-}
-
-/// `GET /attention/inbox?limit=&cursor=&representation=`: a page of Updates, what agents
-/// made that their user may want to look at. A cursor of a list that has changed since is
-/// answered 409: the client begins again.
-pub(super) async fn updates_page(
-    State(app): State<App>,
-    Extension(principal): Extension<Principal>,
-    Query(query): Params,
-    headers: HeaderMap,
-) -> Result<Response, ApiError> {
-    let wrong = || refused(StatusCode::BAD_REQUEST, "invalid attention query");
-    let limit = query
-        .get("limit")
-        .map_or(Ok(100), |given| given.trim().parse::<i64>());
-    let limit = limit.map_err(|_| wrong())?;
-    let cursor = query.get("cursor").map_or("", String::as_str);
-    let representation = representation(&query).map_err(|_| wrong())?;
-    let capable = render_spec::capable(&app, &headers);
-    let limited = matches!(
-        principal,
-        Principal::Device {
-            scope: Scope::Limited,
-            ..
-        }
-    );
-    let owner_reader = crate::edge::is_owner_reader(&principal, &headers);
-    let now_ms = app.clock.now_ms();
-    let cache_state = if owner_reader {
-        let directory = app.fleet.directory();
-        let key = InboxCacheKey {
-            limited,
-            capable,
-            representation: representation.to_owned(),
-            limit,
-            cursor: cursor.to_owned(),
-        };
-        Some((directory, key))
-    } else {
-        None
-    };
-    if let Some((directory, key)) = &cache_state {
-        enum Hit {
-            NotModified(String),
-            Body(String, crate::tagged::ExactDigest, axum::body::Bytes),
-        }
-        let hit = {
-            let entries = app
-                .library_cache
-                .inbox
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            entries.iter().find_map(|entry| {
-                if entry.key != *key
-                    || !weak_arc_eq(&entry.directory, directory)
-                    || !books_match(&entry.books, directory)
-                    || now_ms < entry.cached_at_ms
-                    || now_ms - entry.cached_at_ms >= entry.etag_ttl_ms
-                {
-                    return None;
-                }
-                if crate::edge::if_none_match_hits(&headers, &entry.etag) {
-                    return Some(Hit::NotModified(entry.etag.clone()));
-                }
-                if now_ms - entry.cached_at_ms < entry.ttl_ms {
-                    return Some(Hit::Body(
-                        entry.etag.clone(),
-                        entry.exact_digest,
-                        entry.body.clone(),
-                    ));
-                }
-                None
-            })
-        };
-        if let Some(hit) = hit {
-            return match hit {
-                Hit::NotModified(etag) => Ok(crate::tagged::not_modified(&etag)),
-                Hit::Body(etag, exact_digest, body) => {
-                    Ok(cached_library_response(Some(&etag), exact_digest, body))
-                }
-            };
-        }
-    }
-    let (fleet, miss_books) = if let Some((directory, _)) = &cache_state {
-        let (fleet, books) = Fleet::with_books(directory);
-        (fleet, Some(books))
-    } else {
-        (Fleet::of(&app), None)
-    };
-    let page = select_inbox_page(&fleet, limit, cursor, now_ms).map_err(|err| match err {
-        InboxCursorError::Stale => refused(StatusCode::CONFLICT, updates::STALE),
-        InboxCursorError::Invalid => wrong(),
-    })?;
-    drop(fleet);
-    let selected = load_pages_for_selected(&app, page.items, representation, false).await;
-    let ttl = library_ttl_for_selected(&selected, now_ms);
-    let estimated = estimate_selected_json_bytes(&selected, representation);
-    let representation_owned = representation.to_owned();
-    let next_cursor = page.next_cursor;
-    let snapshot_revision = page.snapshot_revision;
-    let total = page.total;
-    if let (Some((directory, key)), Some(books)) = (cache_state, miss_books) {
-        let built = crate::packed::run_heavy(move || {
-            let envelope = WireInboxEnvelope {
-                artifacts: WireArtifactSlice {
-                    items: &selected,
-                    now_ms,
-                    representation: &representation_owned,
-                    full: false,
-                    capable,
-                },
-                next_cursor: next_cursor.as_deref(),
-                snapshot_revision: &snapshot_revision,
-                total,
-                index_version: updates::INDEX_VERSION,
-            };
-            let mut serialized = Vec::with_capacity(estimated);
-            serde_json::to_writer(&mut serialized, &envelope).ok()?;
-            drop(selected);
-            if serialized.capacity() > serialized.len() + serialized.len() / 8 {
-                serialized.shrink_to_fit();
-            }
-            let caller = crate::tagged::Caller {
-                reader: crate::bound_privacy::Reader::Owner,
-                limited,
-            };
-            let (etag, exact_digest) =
-                crate::tagged::tag_and_exact_ignoring_clock(&caller, &serialized);
-            Some((axum::body::Bytes::from(serialized), etag, exact_digest))
-        })
-        .await
-        .flatten();
-        if let Some((bytes, etag, exact_digest)) = built {
-            if ttl.etag_ms > 0 && bytes.len() <= LIBRARY_CACHE_MAX_BYTES {
-                let mut entries = app
-                    .library_cache
-                    .inbox
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner);
-                entries.retain(|entry| entry.key != key);
-                evict_library_vec(&mut entries, bytes.len(), |entry| entry.body.len());
-                entries.push(CachedInboxEntry {
-                    key,
-                    directory: Arc::downgrade(&directory),
-                    books,
-                    etag: etag.clone(),
-                    exact_digest,
-                    body: bytes.clone(),
-                    cached_at_ms: now_ms,
-                    ttl_ms: ttl.body_ms,
-                    etag_ttl_ms: ttl.etag_ms,
-                });
-            }
-            if crate::edge::if_none_match_hits(&headers, &etag) {
-                return Ok(crate::tagged::not_modified(&etag));
-            }
-            return Ok(cached_library_response(Some(&etag), exact_digest, bytes));
-        }
-        return Err(refused(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "failed to serialize attention inbox",
-        ));
-    }
-    let bytes = crate::packed::run_heavy(move || {
-        let envelope = WireInboxEnvelope {
-            artifacts: WireArtifactSlice {
-                items: &selected,
-                now_ms,
-                representation: &representation_owned,
-                full: false,
-                capable,
-            },
-            next_cursor: next_cursor.as_deref(),
-            snapshot_revision: &snapshot_revision,
-            total,
-            index_version: updates::INDEX_VERSION,
-        };
-        let mut serialized = Vec::with_capacity(estimated);
-        serde_json::to_writer(&mut serialized, &envelope).ok()?;
-        drop(selected);
-        if serialized.capacity() > serialized.len() + serialized.len() / 8 {
-            serialized.shrink_to_fit();
-        }
-        Some(axum::body::Bytes::from(serialized))
-    })
-    .await
-    .flatten()
-    .ok_or_else(|| {
-        refused(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "failed to serialize attention inbox",
-        )
-    })?;
-    Ok(Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, "application/json")
-        .body(axum::body::Body::from(bytes))
-        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()))
-}
-
+mod inbox_routes;
+pub(super) use inbox_routes::{attention, updates_page};

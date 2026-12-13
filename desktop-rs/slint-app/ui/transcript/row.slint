@@ -6,6 +6,7 @@ import { DisplayCellCard } from "../cells.slint";
 import { ArtifactCard, ArtifactBridge } from "../artifacts.slint";
 import { KeyHint } from "../kit/chips.slint";
 import { AgentAvatar } from "../avatar.slint";
+import { TipButton } from "../composer.slint";
 import { MessageRow, MessageBlock, ToolRow, LiveRow, ReceiptRow, PromptRow, ErrorCard, CitationChip } from "models.slint";
 import { Block, BlockBridge } from "blocks.slint";
 import { MessageByline, MessageTime } from "byline.slint";
@@ -23,6 +24,10 @@ export component TranscriptRow inherits HorizontalLayout {
     in property <int> picture-anchor;
     in property <string> backend;
     in property <string> agent-name;
+    in property <bool> branches-offered;
+    in property <bool> branch-ready;
+    in property <bool> branch-cut;
+    callback fork-from(string, string);
     // The chat's width, and its visible band (cards and images report
     // where they are against it).
     in property <length> list-width;
@@ -97,9 +102,14 @@ export component TranscriptRow inherits HorizontalLayout {
     property <bool> align-end: root.outgoing && Design.bubbles;
     property <length> action-size: Grid.u12 * ChatText.scale;
     property <length> action-slot: Grid.u14 * ChatText.scale;
-    property <length> envelope: !root.align-end ? root.lane
+    property <bool> forkable: root.branches-offered && root.message.forkable;
+    property <length> fork-offset: (root.align-end ? 2 * root.action-slot : root.action-slot + Grid.u4);
+    property <length> fork-space: (root.forkable || (root.branches-offered && root.message.work-box != ""))
+        ? Math.max(0px, root.fork-offset - root.gutter) : 0px;
+    property <length> available: Math.max(Grid.pixel, root.lane - root.fork-space);
+    property <length> envelope: !root.align-end ? root.available
         : Math.max(Grid.pixel, Math.min(root.lane * Look.bubble-share,
-            root.lane - (root.has-icons ? Math.max(0px, root.action-slot - root.gutter) : 0px)));
+            root.available - (root.has-icons && !root.forkable ? Math.max(0px, root.action-slot - root.gutter) : 0px)));
     // An agent prompt already identifies its sender. Receipts, opened work
     // and tool-only rows also carry their own labels.
     property <bool> padded: root.outgoing || root.reply-body;
@@ -146,7 +156,7 @@ export component TranscriptRow inherits HorizontalLayout {
     property <length> readout: Design.tactile && root.byline-clock ? root.clock-width + Space.normal * ChatText.scale : 0px;
     property <length> paragraph-gap: Look.paragraph-spacing * Look.zoom * Design.leading / 1.45 * Design.density;
     property <length> half-gap: Look.message-spacing * Look.zoom / 2;
-    padding-left: root.gutter;
+    padding-left: root.gutter + root.fork-space;
     padding-right: root.gutter;
     padding-top: root.half-gap;
     padding-bottom: root.half-gap;
@@ -160,6 +170,7 @@ export component TranscriptRow inherits HorizontalLayout {
         accessible-role: list-item;
         accessible-id: root.measuring ? "" : "row:" + root.message.id;
         outgoing: root.outgoing;
+        property <length> user-slot: root.forkable ? root.action-slot : Grid.u13 * ChatText.scale;
         reply: root.reply-body;
         rule-start: root.left-pad;
         highlighted: root.marked;
@@ -168,6 +179,20 @@ export component TranscriptRow inherits HorizontalLayout {
         max-width: root.envelope;
         min-height: Math.max(root.outgoing && root.has-icons ? root.action-size : 0px,
             root.side-byline || root.log-clock ? root.byline-height + 2 * root.inset : 0px);
+        // The selected branch's cut stays visible independently of search
+        // highlighting. Its marker fits in the existing transcript gutter.
+        if root.branch-cut && !root.measuring: Rectangle {
+            x: root.outgoing ? parent.width + Grid.optical3 : -Grid.optical7;
+            y: Grid.pixel;
+            width: Grid.u2;
+            height: Math.max(Grid.pixel, parent.height - Grid.u1);
+            background: Palette.accent;
+            border-radius: Design.fine;
+            accessible-role: image;
+            accessible-id: "branch-cut:" + root.message.id;
+            // i18n: chat, the last source message included in the selected fork
+            accessible-label: @tr("Fork point");
+        }
         // A right-click on a finished turn's reply opens or folds its work
         // (Conversation view, #702), as a long press does on the phone.
         // Opened work (#727): each row of the box draws its band, the box's
@@ -542,6 +567,26 @@ export component TranscriptRow inherits HorizontalLayout {
                 row-id: root.measuring ? "" : root.message.id;
                 horizontal-alignment: root.align-end ? right : left;
             }
+        }
+        // Keep a reply's trigger next to its first line, outside the text
+        // selection area, even when the reply fills several screens.
+        if root.forkable && !root.measuring: TipButton {
+            enabled: root.branch-ready;
+            x: -root.fork-offset;
+            y: root.outgoing ? (parent.height - self.height) / 2
+                : Math.min(root.inset, (parent.height - self.height) / 2);
+            width: Math.min(Grid.u12 * ChatText.scale, bubble.user-slot);
+            height: Grid.u11 * ChatText.scale;
+            icon-size: Math.min(self.width, Grid.u7 * ChatText.scale);
+            icon: @image-url("../icons/branch.svg");
+            // i18n: copy the conversation through the selected message into a new chat
+            label: @tr("Fork from here");
+            accessible-id: "msg-fork:" + root.message.id;
+            // i18n: distinguish a new agent from switching the current agent's chat
+            tip: root.list-width >= Grid.u210 ? @tr("Fork from here · new agent") : self.label;
+            tip-start: !root.outgoing || bubble.x < root.list-width / 2;
+            tip-below: self.hovered && self.absolute-position.y < root.view-top + Grid.u16;
+            clicked => { root.fork-from(root.message.id, root.message.branch-revision); }
         }
         // Hover-only floating action pill for assistant messages (rendered on top in z-order;
         // zero permanent icon clutter and zero wasted vertical gap between messages;

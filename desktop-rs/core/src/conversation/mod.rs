@@ -87,6 +87,8 @@ pub struct Conversation {
     has_more: bool,
     loading: bool,
     error: String,
+    failed_read: Option<LoadKind>,
+    error_dismissed: bool,
     voice_error: String,
     messages: Vec<Message>,
     by_id: HashMap<String, usize>,
@@ -154,7 +156,11 @@ impl Conversation {
         self.loading
     }
     pub fn error(&self) -> &str {
-        &self.error
+        if self.error_dismissed { "" } else { &self.error }
+    }
+    /// The empty chat must still offer Retry after its banner was dismissed.
+    pub fn history_failed(&self) -> bool {
+        !self.error.is_empty()
     }
     pub fn voice_error(&self) -> &str {
         &self.voice_error
@@ -289,6 +295,8 @@ impl Conversation {
         self.latest_revision = 0;
         self.has_more = false;
         self.error.clear();
+        self.failed_read = None;
+        self.error_dismissed = false;
         self.set_voice_error("");
         self.reset(Vec::new());
         for signal in [
@@ -401,7 +409,11 @@ impl Conversation {
             self.emit(Signal::HasMoreChanged);
         }
         self.set_loading(false);
-        self.set_error("");
+        // A routine update to the tail cannot recover a missing older
+        // page. A replacement resets the window and its cursors together.
+        if replaces || self.failed_read.is_none_or(|failed| failed == kind) {
+            self.set_error("");
+        }
         self.emit(Signal::BatchFinished);
     }
 
@@ -688,8 +700,22 @@ impl Conversation {
     }
 
     pub fn set_error(&mut self, error: &str) {
-        if self.error != error {
+        self.failed_read = None;
+        if self.error_dismissed || self.error != error {
+            self.error_dismissed = false;
             self.error = error.to_owned();
+            self.emit(Signal::ErrorChanged);
+        }
+    }
+
+    pub fn fail_read(&mut self, kind: LoadKind, error: &str) {
+        self.set_error(error);
+        self.failed_read = Some(kind);
+    }
+
+    pub fn dismiss_error(&mut self) {
+        if !self.error.is_empty() && !self.error_dismissed {
+            self.error_dismissed = true;
             self.emit(Signal::ErrorChanged);
         }
     }

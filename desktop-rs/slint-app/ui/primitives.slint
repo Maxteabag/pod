@@ -52,6 +52,8 @@ export component Chip inherits Row {
 }
 
 export component Button inherits Rectangle {
+    // Segmented filters switch to the selected ink and fill on the same frame.
+    in property <bool> instant-selection;
     in property <bool> hovered;
     in property <bool> down;
     in property <bool> primary;
@@ -72,8 +74,8 @@ export component Button inherits Rectangle {
         : root.tinted ? Palette.accent.with-alpha(root.down ? 0.28 : root.hovered ? 0.22 : 0.13)
         : root.down ? Palette.control.darker(0.10) : root.selected ? Palette.accent.with-alpha(0.16)
         : root.hovered ? Palette.hover : root.subtle ? transparent : Palette.control;
-    animate background { duration: ChatLook.reduced-motion ? 0ms : Design.feedback; easing: ease-out; }
-    animate border-color { duration: ChatLook.reduced-motion ? 0ms : Design.feedback; easing: ease-out; }
+    animate background { duration: root.instant-selection || ChatLook.reduced-motion ? 0ms : Design.feedback; easing: ease-out; }
+    animate border-color { duration: root.instant-selection || ChatLook.reduced-motion ? 0ms : Design.feedback; easing: ease-out; }
 }
 
 export component Badge inherits Rectangle {

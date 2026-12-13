@@ -16,8 +16,24 @@ use url::Url;
 
 const LIMIT: usize = 1024 * 1024;
 
+/// A missing or ambiguous label must not redial or change the selected
+/// provider. The gateway supplies only a model ID, never a resource path.
+fn model_name(headers: &http::HeaderMap) -> Option<&str> {
+    let mut values = headers.get_all("x-pod-live-model").into_iter();
+    let value = values.next()?.to_str().ok()?;
+    let id = value.strip_prefix("gemini-")?;
+    (values.next().is_none()
+        && id.split(['.', '-']).all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        }))
+    .then_some(value)
+}
+
 impl Lease {
-    pub(in crate::oracle) async fn connect(&self, app: &App) -> Option<Voice> {
+    pub(in crate::oracle) async fn connect(&self, app: &App) -> Option<(Voice, String)> {
         timeout(Duration::from_secs(10), self.upgrade(app))
             .await
             .ok()?
@@ -27,12 +43,14 @@ impl Lease {
         &self,
         app: &App,
         socket: &mut Voice,
-        frame: Value,
+        prepare: impl Future<Output = Option<Value>>,
     ) -> Option<Value> {
         let setup = async {
             if !self.current(app) {
                 return None;
             }
+            // The author lookups share the handshake deadline and revocation wait.
+            let frame = prepare.await?;
             socket.send(Message::text(frame.to_string())).await.ok()?;
             loop {
                 let ack: Value = match socket.next().await?.ok()? {
@@ -62,7 +80,7 @@ impl Lease {
         }
     }
 
-    async fn upgrade(&self, app: &App) -> Option<Voice> {
+    async fn upgrade(&self, app: &App) -> Option<(Voice, String)> {
         let mut url = Url::parse(&self.origin).ok()?;
         let test = url.scheme() == "http";
         url.set_scheme(if test { "ws" } else { "wss" }).ok()?;
@@ -97,7 +115,10 @@ impl Lease {
             .max_message_size(Some(LIMIT));
         let trust = crate::connector::trust_of_the_web()?;
         match client_async_tls_with_config(request, stream, Some(config), Some(trust)).await {
-            Ok((socket, _)) => Some(socket),
+            Ok((socket, response)) => {
+                let model = model_name(response.headers()).unwrap_or(super::MODEL);
+                Some((socket, model.to_owned()))
+            }
             Err(Error::Http(response)) if response.status() == 401 => {
                 if let Account::Computer(link) = &self.account
                     && link.rejected(app.mouth.central.clone()).await
@@ -108,6 +129,34 @@ impl Lease {
                 None
             }
             _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn report_only_a_single_configured_gemini_model() {
+        let mut headers = http::HeaderMap::new();
+        let name = "x-pod-live-model";
+        assert_eq!(model_name(&headers), None);
+        for model in ["gemini-4-live", "gemini-live-2.5-flash-native-audio"] {
+            headers.insert(name, HeaderValue::from_static(model));
+            assert_eq!(model_name(&headers), Some(model));
+        }
+        headers.append(name, HeaderValue::from_static("gemini-4-live"));
+        assert_eq!(model_name(&headers), None);
+        for invalid in [
+            "gemini-",
+            "gemini-4..live",
+            "other-voice",
+            "projects/example/models/gemini-4-live",
+            "gemini-live, gemini-4-live",
+        ] {
+            headers.insert(name, HeaderValue::from_static(invalid));
+            assert_eq!(model_name(&headers), None);
         }
     }
 }

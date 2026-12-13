@@ -81,6 +81,16 @@ fn images(window: &crate::AppWindow, id: &str) -> Vec<crate::MessageImage> {
         .unwrap_or_default()
 }
 
+/// The two fixture Hosts serve different solid colours under the same
+/// paths. Check the displayed pixels as well as the requested tile size.
+fn host_pixels(image: &crate::MessageImage, expected: (u32, u32), rgba: [u8; 4]) -> bool {
+    let size = image.image.size();
+    (size.width, size.height) == expected && image.image.to_rgba8().is_some_and(|pixels| {
+        let (samples, remainder) = pixels.as_bytes().as_chunks::<4>();
+        !samples.is_empty() && remainder.is_empty() && samples.iter().all(|&pixel| pixel == rgba)
+    })
+}
+
 pub fn all_hosts_check(out: String) {
     let (out_open, out_gone, out_gallery, out_back) = (out.clone(), out.clone(), out.clone(), out.clone());
     let peer_back = std::rc::Rc::new(std::cell::Cell::new(false));
@@ -240,7 +250,7 @@ pub fn all_hosts_check(out: String) {
             if !loaded.first().is_some_and(|image| image.loaded) {
                 return false;
             }
-            check(loaded[0].image.size().width == 280, "the primary chat receives the primary's pixels");
+            check(host_pixels(&loaded[0], (280, 240), [200, 80, 40, 255]), "the primary chat receives the primary's pixels");
             check(peer_requests("GET", PRIMARY_FIRST).is_empty(), "the peer is not asked for the primary's image");
             let primary = app.engine.borrow().base_url().to_owned();
             let body = format!("```clarp-gallery\n![Peer photo](clarp-media://asset/all-hosts-primary-first)\n![Peer absolute]({}{PEER_FIRST})\n```\n\n![Foreign]({primary}/media/all-hosts-cross-origin)", peer_url());
@@ -256,12 +266,10 @@ pub fn all_hosts_check(out: String) {
             if loaded.len() < 3 || !loaded.iter().take(2).all(|image| image.loaded) {
                 return false;
             }
-            check(loaded.len() == 3 && loaded[..2].iter().all(|image| {
-                // The peer's 420 px source appears at the gallery cap.
-                image.image.size().width == 400 && image.image.to_rgba8().is_some_and(|pixels| {
-                    pixels.as_slice().first().is_some_and(|p| p.b > p.r)
-                })
-            }), "the peer's native and same-origin tiles display its own blue pixels");
+            // The 420 px source is decoded at the gallery's 400 px cap.
+            check(loaded.len() == 3 && loaded[..2].iter().all(|image| host_pixels(image, (400, 229), [40, 120, 200, 255])),
+                &format!("the peer's native and same-origin tiles have its own pixels at the gallery cap: {:?}",
+                    loaded[..2].iter().map(|i| (i.image.size().width, i.image.size().height)).collect::<Vec<_>>()));
             let blocks = super::rows(window).into_iter().find(|row| row.id == "peer-warms-image").map(|row| row.blocks);
             let gallery = blocks.as_ref().into_iter().flat_map(|blocks| blocks.iter())
                 .filter(|block| block.gallery && block.kind == "images").collect::<Vec<_>>();
@@ -281,7 +289,7 @@ pub fn all_hosts_check(out: String) {
             if !loaded.first().is_some_and(|image| image.loaded) {
                 return false;
             }
-            check(loaded[0].image.size().width == 280, "the peer's cached image cannot satisfy the primary's request");
+            check(host_pixels(&loaded[0], (280, 240), [200, 80, 40, 255]), "the peer's cached image cannot satisfy the primary's request");
             for path in [PRIMARY_FIRST, PEER_FIRST] {
                 let primary = super::requests("GET", path);
                 let peer = peer_requests("GET", path);
@@ -376,6 +384,446 @@ pub fn all_hosts_check(out: String) {
             check(!engine.all_hosts(), "a later launch leaves it off when it was turned off");
             true
         })),
+    ];
+    run_stages(stages);
+}
+
+/// A real shortcut must carry the qualified Host, even when both lists
+/// contain a chat with exactly the same session and display name.
+pub fn unread_peers(out: String) {
+    const MIKE: &str = "@fake-host-2/mike";
+    fn open_mike(host: &'static str) -> Stage {
+        let mut typed = false;
+        (
+            host,
+            Box::new(move |_, window, elapsed| {
+                if !window.get_switcher_open() || elapsed < Duration::from_millis(200) {
+                    return false;
+                }
+                if !typed {
+                    headless::type_text("mike");
+                    typed = true;
+                    return false;
+                }
+                if window.get_switcher_query() != "mike" {
+                    return false;
+                }
+                let copies: Vec<_> = window
+                    .get_switcher_rows()
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, row)| row.kind == "agent" && row.label == "Mike")
+                    .collect();
+                if copies.len() != 2 {
+                    return false;
+                }
+                let Some((index, _)) = copies.iter().find(|(_, row)| row.detail.contains(host))
+                else {
+                    check(false, &format!("the switcher names {host}"));
+                    return true;
+                };
+                match (window.get_switcher_current() as usize).cmp(index) {
+                    std::cmp::Ordering::Less => headless::press(Key::DownArrow),
+                    std::cmp::Ordering::Greater => headless::press(Key::UpArrow),
+                    std::cmp::Ordering::Equal => {
+                        check(true, &format!("Ctrl+K distinguishes Mike on {host}"));
+                        headless::press(Key::Return);
+                        return true;
+                    }
+                }
+                false
+            }),
+        )
+    }
+    fn pending(owner: &str, label: &str) {
+        check(
+            peer_control(
+                "/__control/attention",
+                &json!({"items":[{
+                    "id":label, "decision_id":label, "session":"mike","agent_id":owner,
+                    "kind":"decision","title":"Review","revision":1
+                }]}),
+            )
+            .is_ok(),
+            "load the peer's question",
+        );
+    }
+    let stages: Vec<Stage> = vec![
+        (
+            "two paired Hosts",
+            Box::new(|app, window, _| {
+                if peer_url().is_empty()
+                    || app.engine.borrow().selected_session() != "rachel"
+                    || !app.engine.borrow().connected()
+                {
+                    return false;
+                }
+                check(
+                    super::control("/__control/attention", &json!({"items":[]})).is_ok(),
+                    "clear unrelated primary questions",
+                );
+                check(
+                    peer_control("/__control/roster-rows", &json!({"active_only":true})).is_ok(),
+                    "the peer keeps archived chats out of active snapshots",
+                );
+                check(
+                    peer_control(
+                        "/__control/add-agent",
+                        &json!({"session":"mike","persona":"Mike"}),
+                    )
+                    .is_ok(),
+                    "the peer also has a Mike",
+                );
+                // The primary's id must not be interpreted as the peer's.
+                pending("a2", "old-peer-card");
+                let primary = app.engine.borrow().base_url().to_owned();
+                app.engine.borrow_mut().settings_mut().set(clarp_core::hosts::KEY,
+                json!([{"url":primary,"name":"Fake Host"},{"url":peer_url(),"name":"Peer Host"}]));
+                check(
+                    crate::look::step_setting(&app_now(), window, "all-hosts", 1),
+                    "show both Hosts",
+                );
+                app.engine.borrow_mut().load_updates();
+                true
+            }),
+        ),
+        (
+            "stale peer question",
+            Box::new(|app, _, _| {
+                let engine = app.engine.borrow();
+                if engine.roster().find(MIKE).is_none()
+                    || engine.attention_items().len() != 1
+                    || engine.attention_items()[0]["id"] != "old-peer-card"
+                {
+                    return false;
+                }
+                check(
+                    engine.pending_attention_sessions().next().is_none(),
+                    "a different Host owns that id",
+                );
+                drop(engine);
+                headless::press_with(&[Key::Control], "j");
+                true
+            }),
+        ),
+        (
+            "old peer skipped",
+            Box::new(|app, _, _| {
+                check(
+                    app.engine.borrow().selected_session() == "rachel",
+                    "Ctrl+J skips the stale peer question",
+                );
+                headless::press_with(&[Key::Control], "k");
+                true
+            }),
+        ),
+        open_mike("Peer Host"),
+        (
+            "local filter on the peer",
+            Box::new(|app, window, _| {
+                if window.get_switcher_open() || app.engine.borrow().selected_session() != MIKE {
+                    return false;
+                }
+                crate::triage::set(app, MIKE, "hour");
+                {
+                    let engine = app.engine.borrow();
+                    check(
+                        crate::triage::is_snoozed(&engine, MIKE)
+                            && !crate::triage::is_snoozed(&engine, "mike"),
+                        "the same name on the primary stays awake",
+                    );
+                }
+                app.engine.borrow_mut().select("rachel");
+                crate::pump_now(&app_now());
+                check(
+                    peer_control(
+                        "/__control/agent",
+                        &json!({"session":"mike","set":{
+                            "agent_id":"replacement","conversation_id":"replacement-log",
+                            "chat_cursor":{"latest":0,"read_through":0}
+                        }}),
+                    )
+                    .is_ok(),
+                    "replace just the peer's Mike",
+                );
+                pending("replacement", "replacement-card");
+                true
+            }),
+        ),
+        (
+            "new peer question",
+            Box::new(|app, _, _| {
+                let engine = app.engine.borrow();
+                if !engine
+                    .roster()
+                    .find(MIKE)
+                    .is_some_and(|agent| agent.agent_id == "@fake-host-2/replacement")
+                    || !engine
+                        .attention_items()
+                        .iter()
+                        .any(|item| item["id"] == "replacement-card")
+                {
+                    return false;
+                }
+                check(
+                    !crate::triage::is_snoozed(&engine, MIKE),
+                    "the old owner's snooze stays with it",
+                );
+                check(
+                    crate::triage::attention_queue(&engine) == [MIKE],
+                    "only the peer's new chat needs attention",
+                );
+                drop(engine);
+                headless::press_with(&[Key::Control], "j");
+                true
+            }),
+        ),
+        (
+            "peer keyboard navigation",
+            Box::new(move |app, _, _| {
+                if app.engine.borrow().selected_session() != MIKE
+                    || peer_requests("POST", "/select")
+                        .iter()
+                        .filter(|r| r["body"] == json!({"session":"mike","read":false}))
+                        .count()
+                        < 2
+                {
+                    return false;
+                }
+                check(
+                    posts("/select")
+                        .iter()
+                        .all(|r| r["body"]["session"] != "mike"),
+                    "keyboard navigation addressed the peer alone",
+                );
+                shot(&out, "peer-keyboard");
+                headless::press_with(&[Key::Control], "k");
+                true
+            }),
+        ),
+        open_mike("Fake Host"),
+        (
+            "primary keyboard navigation",
+            Box::new(|app, window, _| {
+                if window.get_switcher_open()
+                    || app.engine.borrow().selected_session() != "mike"
+                    || !posts("/select")
+                        .iter()
+                        .any(|r| r["body"] == json!({"session":"mike","read":false}))
+                {
+                    return false;
+                }
+                check(
+                    posts("/chat-read").is_empty()
+                        && peer_requests("POST", "/chat-read").is_empty(),
+                    "switching across equal names posts no blanket read",
+                );
+                for (path, payload) in [
+                    ("/__control/older-delay", json!({"seconds":0.6})),
+                    ("/__control/rich", json!({"session":"nova","count":132})),
+                    (
+                        "/__control/agent",
+                        json!({"session":"nova","set":{
+                            "chat_cursor":{"latest":1,"read_through":0},"chat_cursor_message_id":"nova-131"
+                        }}),
+                    ),
+                ] {
+                    check(
+                        peer_control(path, &payload).is_ok(),
+                        &format!("peer accepts {path}"),
+                    );
+                }
+                true
+            }),
+        ),
+        (
+            "peer reply pending",
+            Box::new(|app, _, _| {
+                if app.engine.borrow().latest_chat_position(NOVA) != Some(1) {
+                    return false;
+                }
+                check(
+                    app.engine
+                        .borrow()
+                        .roster()
+                        .find(NOVA)
+                        .is_some_and(|a| a.unread),
+                    "the unselected peer starts unread",
+                );
+                crate::search_view::open_message(&app_now(), NOVA, "nova-1");
+                true
+            }),
+        ),
+        (
+            "older peer result",
+            Box::new(|app, _, elapsed| {
+                if app.active_session() != NOVA
+                    || crate::search_view::seeking_message(NOVA)
+                    || app.active_report().at_end
+                    || elapsed < Duration::from_millis(1300)
+                {
+                    return false;
+                }
+                check(
+                    app.engine.borrow().selected_chat_unread()
+                        && peer_requests("POST", "/chat-read").is_empty(),
+                    "loading the peer tail on the way to a search result kept its new answer unread",
+                );
+                check(
+                    app.engine.borrow().conversation(NOVA).is_some_and(|c| {
+                        c.index_of("nova-1").is_some() && c.index_of("nova-131").is_some()
+                    }),
+                    "both the early search hit and newest answer are loaded",
+                );
+                check(
+                    peer_control(
+                        "/__control/chat-read-receipt",
+                        &json!({
+                            "order_epoch":"peer","read_through_ms":42,"read_through_seq":3,
+                            "chat_cursor":{"latest":1,"read_through":1}
+                        }),
+                    )
+                    .is_ok(),
+                    "prepare the peer receipt",
+                );
+                app.focus_transcript();
+                true
+            }),
+        ),
+        (
+            "keyboard end on peer",
+            Box::new(|app, _, _| {
+                if !app.active_report().transcript_focused {
+                    return false;
+                }
+                headless::press(Key::End);
+                true
+            }),
+        ),
+        (
+            "only the peer was read",
+            Box::new(|app, _, _| {
+                let receipts = peer_requests("POST", "/chat-read");
+                if receipts.is_empty() || app.engine.borrow().selected_chat_unread() {
+                    return false;
+                }
+                check(
+                    receipts.len() == 1
+                        && receipts[0]["body"]
+                            == json!({"session":"nova","agent_id":"p-nova","if_latest":1})
+                        && posts("/chat-read").is_empty(),
+                    "End acknowledged just the peer's displayed reply",
+                );
+                check(peer_control("/__control/turns", &json!({"session":"mike","turns":[
+                    {"id":"archived-peer-reply","role":"assistant","text":"Review this change"}
+                ]})).is_ok(),"the archived chat has its own reply");
+                check(
+                    peer_control(
+                        "/__control/artifacts",
+                        &json!({"session":"mike","artifacts":[{
+                            "artifact_id":"archived-peer-card","type":"decision","status":"ready",
+                            "session":"mike","agent_id":"replacement","title":"Review",
+                            "created_at":999,"updated_at":1000,"decision":{
+                                "decision_id":"archived-request","revision":1,"status":"pending",
+                                "response_type":"approval","question":"Archive lookup"
+                            }
+                        }]}),
+                    )
+                    .is_ok(),
+                    "the peer attaches the question to that conversation",
+                );
+                app.engine.borrow_mut().load_updates();
+                check(peer_control("/__control/event",&json!({
+                "type":"user-notification","event":"needs_you","session":"mike",
+                "agent_id":"replacement","notification_id":"archived-request","decision_id":"archived-request",
+                "artifact_id":"archived-peer-card",
+                "alert":true,"unread":false,"response_type":"approval","revision":1,
+                "preview":"Archive lookup","order_epoch":"peer","event_at_ms":43,"event_seq":4
+            })).is_ok(), "the peer posts a decision before archiving");
+                true
+            }),
+        ),
+        (
+            "archive from another device",
+            Box::new(|_, _, _| {
+                let Some(log) = std::env::var_os("CLARP_TEST_NOTIFY_LOG") else {
+                    return false;
+                };
+                if !std::fs::read_to_string(log)
+                    .unwrap_or_default()
+                    .lines()
+                    .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                    .any(|row| row["session"] == MIKE && row["body"] == "Archive lookup")
+                {
+                    return false;
+                }
+                check(
+                    peer_control(
+                        "/__control/agent",
+                        &json!({"session":"mike","set":{"archived_at":1700000000}}),
+                    )
+                    .is_ok(),
+                    "another device archives Mike while his question is visible",
+                );
+                true
+            }),
+        ),
+        (
+            "peer archive click",
+            Box::new(|app, _, _| {
+                if app.engine.borrow().roster().find(MIKE).is_some() {
+                    return false;
+                }
+                check(
+                    peer_requests("GET", "/agents/archived").is_empty(),
+                    "the archive page has never opened",
+                );
+                crate::platform::desktop::act_on(
+                    MIKE,
+                    "",
+                    "archived-request",
+                    "approval",
+                    "default",
+                );
+                true
+            }),
+        ),
+        (
+            "verified archived route",
+            Box::new(|app, window, _| {
+                if app.engine.borrow().selected_session() != MIKE
+                    || peer_requests("GET", "/agents/mike").is_empty()
+                    || !super::rows(window).iter().any(|row| {
+                        row.id == "archived-peer-reply"
+                            && row
+                                .artifacts
+                                .iter()
+                                .any(|card| card.id == "archived-peer-card")
+                    })
+                {
+                    return false;
+                }
+                check(
+                    app.engine.borrow().transcript_identity(MIKE)
+                        == Some(("fake-host-2", "replacement", "replacement-log")),
+                    "the archived peer displays its own question under its own reply",
+                );
+                check(
+                    app.engine.borrow().notification_target_matches(
+                        MIKE,
+                        "fake-host-2",
+                        "replacement",
+                    ) && app.engine.borrow().roster().find(MIKE).is_none(),
+                    "Open verified the actual archived peer without restoring its active row",
+                );
+                check(
+                    peer_requests("POST", "/chat-read").len() == 1
+                        && posts("/chat-read").is_empty(),
+                    "opening the archived question left both read positions alone",
+                );
+                true
+            }),
+        ),
     ];
     run_stages(stages);
 }

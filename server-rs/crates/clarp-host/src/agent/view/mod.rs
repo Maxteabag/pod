@@ -418,6 +418,7 @@ impl Worker {
             );
         }
         let mut alert_queued = false;
+        let mut notices = Vec::new();
         // A turn ended with an answer: the user is told, once.
         let answered = status
             .last
@@ -456,19 +457,21 @@ impl Worker {
                     clarp_kernel::notify_events::Event::Reply
                 };
                 let directory = hub.queue_directory();
-                let alert = crate::notify_settings::alerts_in(directory.as_deref(), event, &record);
+                let alert = crate::notify_settings::alerts_in(directory.as_deref(), event, &record, now);
                 told["event"] = json!(event.id());
                 told["alert"] = json!(alert);
                 told["message_id"] = told["source_message_id"].clone();
-                let order = crate::pusher::observe_order(self.setup.clock.as_ref());
-                crate::pusher::stamp_order_event(order, &mut told);
+                // A draft can already be on screen with this exact id.
+                // Only the closing revision contains the completed answer.
+                if !reply.entry.id().is_empty() && reply.revision > 0 {
+                    told["chat_cursor_message_revision"] = json!(reply.revision);
+                }
                 let (body_loc, extra) = crate::pusher::preview_keys(&record, &told);
                 // A phone that is not listening is pushed to, when the rule says so. With a
                 // sound when the agent still waits for an answer from the user.
-                if told["push"] == true && alert {
+                let push = (told["push"] == true && alert).then(|| {
                     alert_queued = true;
-                    self.setup.pusher.turn_done(TurnDone {
-                        order,
+                    TurnDone {
                         badge: told["badge"] == true,
                         unread: told["unread"] == true,
                         session: record.session.clone(),
@@ -486,9 +489,9 @@ impl Worker {
                         body_loc,
                         extra,
                         ..TurnDone::default()
-                    });
-                }
-                hub.publish(told, now);
+                    }
+                });
+                notices.push((told, push));
             }
         }
         // A turn that failed, once the Host stopped trying: the user is told, once.
@@ -508,27 +511,40 @@ impl Worker {
                         .and_then(|message| message.trace_id.as_deref())
                         .unwrap_or(""),
                 };
-                wire::failed_notification(&record, ended, &turn)
+                wire::failed_notification(&record, ended, &turn).map(|mut told| {
+                    // Retry needs the user's prompt id. Reading needs the
+                    // distinct notice that explains why the turn failed.
+                    let marker = format!("marker-{}", turn.message_id);
+                    let closing = self.ended.as_ref()
+                        .filter(|end| end.turn == ended.id.0)
+                        .map(|end| end.closes.as_str());
+                    if let Some(row) = [Some(marker.as_str()), closing].into_iter().flatten()
+                        .filter_map(|id| actor.row(id).ok().flatten())
+                        .find(|row| matches!(&row.entry, Entry::Notice(n) if n.turn == Some(ended.id.0)))
+                    {
+                        told["chat_cursor_message_id"] = json!(row.entry.id());
+                        told["chat_cursor_message_revision"] = json!(row.revision);
+                    }
+                    told
+                })
             }
         {
             let event = clarp_kernel::notify_events::Event::Failed;
             let directory = hub.queue_directory();
-            let alert = crate::notify_settings::alerts_in(directory.as_deref(), event, &record);
+            let alert = crate::notify_settings::alerts_in(directory.as_deref(), event, &record, now);
             let mut told = told;
             told["alert"] = json!(alert);
-            if alert {
+            let push = if alert {
                 alert_queued = true;
-                let mut push = crate::pusher::failed(&record, &told);
-                push.order = crate::pusher::observe_order(self.setup.clock.as_ref());
-                crate::pusher::stamp_order_event(push.order, &mut told);
-                self.setup.pusher.turn_done(push);
+                Some(crate::pusher::failed(&record, &told))
             } else {
-                // Switched off, or a muted agent's: the chat is marked unread, and no popup.
+                // A switched-off failure can mark unread without showing a popup.
                 // Apps from before this event pop up any `user-notification` whatever its
                 // `alert` says, and know no `chat-unread`, which they leave alone.
                 told["type"] = json!(crate::notify_settings::CHAT_UNREAD);
-            }
-            hub.publish(told, now);
+                None
+            };
+            notices.push((told, push));
         }
         if !alert_queued
             && (turn_ended
@@ -536,7 +552,7 @@ impl Worker {
                     != status.live.as_ref().is_some_and(working_for_badge))
             && hub.queue_directory().is_some_and(|directory| {
                 badge_chat(&record, &directory)
-                    && directory.push.active().any(|row| {
+                    && directory.push.alert_routes().any(|row| {
                         row.platform == "ios"
                             && row.provider != "fcm"
                             && directory.can_receive(&row.principal)
@@ -568,7 +584,7 @@ impl Worker {
                     let event = clarp_kernel::notify_events::Event::JobDone;
                     let directory = hub.queue_directory();
                     if self.jobs_alerted.insert(key)
-                        && crate::notify_settings::alerts_in(directory.as_deref(), event, &record)
+                        && crate::notify_settings::alerts_in(directory.as_deref(), event, &record, now)
                     {
                         let mut push = crate::pusher::job_done(&record, &done);
                         push.order = crate::pusher::observe_order(self.setup.clock.as_ref());
@@ -588,6 +604,11 @@ impl Worker {
         }
         self.told = Some(status);
         self.publish_view();
+        // The cursor writer can run immediately. Expose the corresponding
+        // transcript head first, including failures with no reply row ID.
+        for (event, push) in notices {
+            hub.chat_events.send(event, push);
+        }
         if changed.status || changed.queue || stall_changed {
             hub.availability_moved(&record.agent_id);
         }

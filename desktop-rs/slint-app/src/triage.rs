@@ -27,9 +27,50 @@ fn stored(engine: &Engine) -> Map<String, Value> {
         .unwrap_or_default()
 }
 
+fn host_for<'a>(engine: &'a Engine, session: &'a str) -> &'a str {
+    clarp_core::all_hosts::split(session).map_or_else(|| engine.server_id(), |(host, _)| host)
+}
+
+/// Older desktop settings recorded just a session name. A newly saved
+/// filter must not follow the same name to another Host or agent.
+fn same_chat(engine: &Engine, session: &str, entry: &Value) -> bool {
+    entry
+        .get("host")
+        .is_none_or(|id| id.as_str() == Some(host_for(engine, session)))
+        && entry.get("agent_id").is_none_or(|id| {
+            engine
+                .roster()
+                .find(session)
+                .is_some_and(|row| id.as_str() == Some(row.agent_id.as_str()))
+        })
+}
+
+fn local_snooze(
+    engine: &Engine,
+    map: &Map<String, Value>,
+    session: &str,
+    preview: &str,
+    now: i64,
+) -> Option<Snooze> {
+    let entry = map.get(session)?;
+    if !same_chat(engine, session, entry) {
+        return None;
+    }
+    let value = snooze_entry(map, session, preview, now)?;
+    if value.until == 0
+        && let Some(previous) = entry.get("latest").and_then(Value::as_u64)
+        && engine
+            .latest_chat_position(session)
+            .is_some_and(|latest| latest > previous)
+    {
+        return None;
+    }
+    Some(value)
+}
+
 pub fn snooze_for_message(engine: &Engine, session: &str, last_message: &str) -> Option<Snooze> {
     let map = engine.settings().get(SETTING)?.as_object()?;
-    snooze_entry(map, session, last_message, now_ms())
+    local_snooze(engine, map, session, last_message, now_ms())
 }
 
 pub fn active_snoozes(engine: &Engine, rows: &[AgentRow]) -> HashMap<String, String> {
@@ -44,7 +85,7 @@ pub fn active_snoozes(engine: &Engine, rows: &[AgentRow]) -> HashMap<String, Str
     let now = now_ms();
     rows.iter()
         .filter_map(|row| {
-            snooze_entry(map, &row.session, &row.last_message, now)
+            local_snooze(engine, map, &row.session, &row.last_message, now)
                 .map(|s| (row.session.clone(), label(&s)))
         })
         .collect()
@@ -52,12 +93,27 @@ pub fn active_snoozes(engine: &Engine, rows: &[AgentRow]) -> HashMap<String, Str
 
 pub fn pending(engine: &Engine) -> HashSet<String> {
     engine
-        .attention_items()
-        .iter()
-        .filter_map(|item| item.get("session").and_then(Value::as_str))
-        .filter(|s| !s.is_empty())
+        .pending_attention_sessions()
         .map(str::to_owned)
         .collect()
+}
+
+pub fn menu_target(engine: &Engine, session: &str) -> String {
+    let Some(agent) = engine.roster().find(session) else {
+        return String::new();
+    };
+    json!([host_for(engine, session), session, agent.agent_id]).to_string()
+}
+
+pub fn pick_snooze(app: &App, session: &str, choice: &str, original: &str) {
+    if original.is_empty() || original != menu_target(&app.engine.borrow(), session) {
+        // i18n: error when a menu still points to a chat that was replaced
+        app.engine.borrow_mut().report_error(&clarp_core::tr!(
+            "Pod could not verify this chat. Open the chat and try again."
+        ));
+        return;
+    }
+    set(app, session, choice);
 }
 
 pub fn open_row_menu(app: &App, window: &crate::AppWindow, session: &str) {
@@ -85,9 +141,26 @@ pub fn open_row_menu(app: &App, window: &crate::AppWindow, session: &str) {
         })
         .collect();
     let menu = window.global::<crate::RowMenu>();
+    menu.set_snooze_target(menu_target(&engine, session).into());
     menu.set_title(title.into());
     menu.set_choices(slint::ModelRc::new(slint::VecModel::from(choices)));
     menu.set_session(session.into());
+}
+
+fn dismiss_row_menu(window: &crate::AppWindow) {
+    use slint::ComponentHandle;
+    let menu = window.global::<crate::RowMenu>();
+    menu.set_session(slint::SharedString::new());
+    menu.set_snooze_target(slint::SharedString::new());
+    // The menu's focus scope goes away on the next layout. Restore the
+    // previous keyboard region only if nothing else took focus meanwhile.
+    slint::Timer::single_shot(std::time::Duration::ZERO, || {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window())
+            && window.global::<crate::RowMenu>().get_session().is_empty()
+        {
+            crate::commands::regain_keyboard(&app, &window);
+        }
+    });
 }
 
 pub fn wire(window: &crate::AppWindow) {
@@ -98,12 +171,17 @@ pub fn wire(window: &crate::AppWindow) {
             open_row_menu(&app, &window, &session);
         }
     });
+    menu.on_dismiss(|| {
+        if let Some(window) = crate::window() {
+            dismiss_row_menu(&window);
+        }
+    });
     menu.on_pick(|session, how| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            window
-                .global::<crate::RowMenu>()
-                .set_session(slint::SharedString::new());
-            set(&app, &session, &how);
+            let menu = window.global::<crate::RowMenu>();
+            let target = menu.get_snooze_target();
+            dismiss_row_menu(&window);
+            pick_snooze(&app, &session, &how, &target);
             crate::pump_now(&app);
         }
     });
@@ -115,18 +193,25 @@ pub fn set(app: &App, session: &str, how: &str) {
     }
     {
         let mut engine = app.engine.borrow_mut();
-        let message = engine
-            .roster()
-            .find(session)
-            .map(|a| a.last_message.clone())
-            .unwrap_or_default();
+        let Some(agent) = engine.roster().find(session) else {
+            return;
+        };
         let mut map = stored(&engine);
         if how == "wake" {
-            map.remove(session);
+            if map
+                .get(session)
+                .is_some_and(|value| same_chat(&engine, session, value))
+            {
+                map.remove(session);
+            }
         } else {
             map.insert(
                 session.to_owned(),
-                json!({"until": until_for(how), "message": message}),
+                json!({
+                    "until": until_for(how), "message": agent.last_message,
+                    "host": host_for(&engine, session), "agent_id": agent.agent_id,
+                    "latest": engine.latest_chat_position(session)
+                }),
             );
         }
         engine.settings_mut().set(SETTING, Value::Object(map));
@@ -166,18 +251,13 @@ pub fn tick(app: &App) {
         let now = now_ms();
         map.iter()
             .filter(|(session, entry)| {
-                let snooze = Snooze {
-                    until: entry.get("until").and_then(Value::as_i64).unwrap_or(0),
-                    message: entry
-                        .get("message")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_owned(),
-                };
-                match roster.find(session) {
-                    Some(agent) => !holds(&snooze, &agent.last_message, now),
-                    None => snooze.until > 0 && now >= snooze.until,
-                }
+                let until = entry.get("until").and_then(Value::as_i64).unwrap_or(0);
+                (until > 0 && now >= until)
+                    || (until == 0
+                        && same_chat(&engine, session, entry)
+                        && roster.find(session).is_some_and(|agent| {
+                            local_snooze(&engine, map, session, &agent.last_message, now).is_none()
+                        }))
             })
             .map(|(session, _)| session.clone())
             .collect::<Vec<_>>()

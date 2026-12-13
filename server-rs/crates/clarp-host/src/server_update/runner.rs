@@ -9,7 +9,7 @@ use std::{
     fs::{self, File},
     io,
     path::PathBuf,
-    process::{Command, Stdio},
+    process::Stdio,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -165,17 +165,17 @@ impl Installation {
             && env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none()
             && env::var_os("XDG_RUNTIME_DIR").is_none();
         let mut command = if cfg!(target_os = "macos") {
-            let mut cmd = Command::new("launchctl");
+            let mut cmd = crate::child::command("launchctl");
             cmd.args(["submit", "-l", &unit, "--", "/usr/bin/env"])
                 .arg(format!("PATH={}", env::var("PATH").unwrap_or_default()))
                 .arg("python3");
             cmd
         } else if direct {
-            let mut cmd = Command::new("setsid");
+            let mut cmd = crate::child::command("setsid");
             cmd.arg("python3");
             cmd
         } else {
-            let mut cmd = Command::new("systemd-run");
+            let mut cmd = crate::child::command("systemd-run");
             cmd.args([
                 "--user",
                 &format!("--unit={unit}"),

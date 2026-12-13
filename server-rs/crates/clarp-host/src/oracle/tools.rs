@@ -29,12 +29,15 @@ const ROUTER_SNIPPET_SIGNS: usize = clarp_oracle::ROUTER_SNIPPET_SIGNS;
 const ROUTER_TAIL_ROWS: usize = clarp_oracle::ROUTER_TAIL_ROWS;
 
 /// What came of a tool.
+#[derive(Clone, Default)]
 pub(super) struct Done {
     /// What it answered; nothing where it refused, or could not do it.
     pub receipt: Option<Value>,
     /// The agent that was told to leave what it was handed: none of that is told as a
     /// result of the call.
     pub left: Option<String>,
+    /// The actual member whose chat was read. Keep this off the voice and live-call wires.
+    pub transcript_agent: Option<String>,
 }
 
 /// An agent of this Host, as the tools of the fleet know one.
@@ -53,9 +56,22 @@ fn known(member: &Member) -> Agent<'_> {
 
 /// The agents of this Host, as the tools of the fleet know them. Its janitors and internal
 /// Oracle agent are apart from its roster, and no user-facing tool resolves or lists them.
-pub(super) fn agents(directory: &Directory) -> Vec<Agent<'_>> {
+fn agents(directory: &Directory) -> Vec<Agent<'_>> {
     let roster = directory.members.iter();
     roster.map(|member| known(member)).collect()
+}
+
+/// An exact user session, never a persona or an agent ID used as an alias.
+pub(super) fn live_contact<'a>(directory: &'a Directory, session: &str) -> Option<&'a Arc<Member>> {
+    directory
+        .by_session(session)
+        .filter(|member| member.record.archived_at_ms.is_none() && !member.record.is_janitor)
+}
+
+pub(super) fn pinned_contact(app: &App, session: &str, id: &str) -> Option<Arc<Member>> {
+    live_contact(&app.fleet.directory(), session)
+        .filter(|member| member.record.agent_id == id)
+        .cloned()
 }
 
 /// Whether a record is a live, top-level user agent eligible for the recency-sorted voice and
@@ -178,13 +194,17 @@ struct Said {
     at_ms: i64,
 }
 
+pub(super) fn permits_transcript(member: &Member) -> bool {
+    member.record.speaks_to_cloud() && !member.record.bound()
+}
+
 /// The newest messages of an agent's own talk, the oldest first: without what a watcher or
 /// the Host's routine began.
 ///
 /// The Oracle's voice is a provider's in the cloud: an agent whose words stay off the cloud
 /// (`cloud_speech` off) is told of with none of them.
 async fn said(member: &Member, most: usize) -> Option<Vec<Said>> {
-    if !member.record.speaks_to_cloud() || member.record.bound() {
+    if !permits_transcript(member) {
         return Some(Vec::new());
     }
     let page = member
@@ -229,24 +249,32 @@ enum Todo {
 }
 
 /// Does what a router wants done with a tool, for the one whose call it is.
-pub(super) async fn execute(
-    app: &App,
-    (principal, contact): (&str, &str),
-    wanted: (&str, &Value, &str),
-) -> Done {
-    let mut left = None;
-    let receipt = answered(app, (principal, contact), wanted, &mut left).await;
-    Done { receipt, left }
+pub(super) async fn execute(app: &App, who: (&str, &str), wanted: (&str, &Value, &str)) -> Done {
+    execute_for_call(app, who, wanted, None).await
 }
 
-/// What a tool answers; `None`: it refused, or could not do it. `left`: the agent a stop
-/// reached, also where the work that was to take the place of what it left was refused.
+pub(super) async fn execute_for_call(
+    app: &App,
+    who: (&str, &str),
+    wanted: (&str, &Value, &str),
+    direct_agent_id: Option<&str>,
+) -> Done {
+    let mut done = Done::default();
+    done.receipt = answered(app, who, wanted, direct_agent_id, &mut done).await;
+    done
+}
+
+/// A refused tool can still have stopped an agent before its replacement failed.
 async fn answered(
     app: &App,
     (principal, contact): (&str, &str),
     wanted: (&str, &Value, &str),
-    left: &mut Option<String>,
+    direct_agent_id: Option<&str>,
+    done: &mut Done,
 ) -> Option<Value> {
+    if direct_agent_id.is_some() && wanted.0 != "investigate_with_oracle" {
+        return None;
+    }
     let todo = if wanted.0 == "list_agents" {
         let directory = app.fleet.directory();
         let agents = agents(&directory);
@@ -259,12 +287,17 @@ async fn answered(
         answer["has_internal_primary"] = json!(true);
         Todo::Answer(answer)
     } else if wanted.0 == "investigate_with_oracle"
-        && (contact.is_empty() || contact == INTERNAL_PRIMARY_SESSION)
+        && (direct_agent_id.is_some() || contact.is_empty() || contact == INTERNAL_PRIMARY_SESSION)
     {
-        let internal = super::ensure_internal_primary(app).await.ok()?;
+        // Plan against the selected member alone. Another agent may now
+        // answer to this session as a persona, even while both are live.
+        let member = match direct_agent_id {
+            Some(id) => pinned_contact(app, contact, id)?,
+            None => super::ensure_internal_primary(app).await.ok()?,
+        };
         let planned = {
-            let target = [known(&internal)];
-            match rules::plan(wanted, principal, &target, INTERNAL_PRIMARY_SESSION).ok()? {
+            let target = [known(&member)];
+            match rules::plan(wanted, principal, &target, &member.record.session).ok()? {
                 Plan::Answer(answer) => Ok(answer),
                 Plan::Hand {
                     operation_id,
@@ -276,7 +309,7 @@ async fn answered(
         };
         match planned {
             Ok(answer) => Todo::Answer(answer),
-            Err((operation_id, request)) => Todo::Hand(internal, operation_id, request),
+            Err((operation_id, request)) => Todo::Hand(member, operation_id, request),
         }
     } else {
         let directory = app.fleet.directory();
@@ -328,10 +361,12 @@ async fn answered(
         }
         Todo::Messages(member) => {
             let rows = said(&member, 2 * rules::MESSAGES_READ).await?;
+            done.transcript_agent = Some(member.record.agent_id.clone());
             Some(rules::messages(&known(&member), &messages(&rows), now_ms))
         }
         Todo::Transcript(member, limit) => {
             let rows = said(&member, 2 * limit).await?;
+            done.transcript_agent = Some(member.record.agent_id.clone());
             let rows = messages(&rows);
             Some(rules::transcript(&known(&member), &rows, limit, now_ms))
         }
@@ -340,17 +375,18 @@ async fn answered(
             delegations::called_off(app, principal, session)
                 .await
                 .ok()?;
-            *left = Some(session.to_string());
+            done.left = Some(session.to_string());
             let Some((operation_id, request)) = follow else {
                 return Some(rules::stopped());
             };
             // What is handed on in the place of what was stopped is not held by the stop.
             member.agent.resume("oracle".to_string()).await.ok()?;
-            handed(app, principal, (&operation_id, session, &request)).await
+            handed(app, principal, (&operation_id, session, &request), None).await
         }
         Todo::Hand(member, operation_id, request) => {
             let session = member.record.session.as_str();
-            handed(app, principal, (&operation_id, session, &request)).await
+            let work = (operation_id.as_str(), session, request.as_str());
+            handed(app, principal, work, direct_agent_id).await
         }
     }
 }
@@ -361,10 +397,91 @@ async fn handed(
     app: &App,
     owner: &str,
     (operation_id, session, request): (&str, &str, &str),
+    direct_agent_id: Option<&str>,
 ) -> Option<Value> {
     let work = (operation_id, session, request);
-    let taken = delegations::handed_internal(app, owner, work).await.ok()?;
+    let taken = delegations::handed_internal(app, owner, work, direct_agent_id)
+        .await
+        .ok()?;
     let status = taken["status"].as_str()?;
     let shown_session = clarp_oracle::shown_handed_session(session, INTERNAL_PRIMARY_SESSION);
     Some(rules::handed(status, operation_id, shown_session))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use futures_util::FutureExt;
+
+    #[tokio::test]
+    async fn direct_dispatch_rechecks_the_agent_id_after_waiting_for_the_book() {
+        let place = crate::unkept::at_the_port::place("oracle-direct-reuse");
+        let app = place.app().await;
+        let create = |name: &str| {
+            let request = serde_json::from_value(json!({
+                "name": name, "session": "alpha", "backend": "scripted"
+            }))
+            .unwrap();
+            app.fleet.create(request)
+        };
+        let original = create("Casey").await.unwrap().unwrap();
+        let who = ("phone", "alpha");
+        let args = json!({"request":"Check the pump."});
+        let wanted = ("investigate_with_oracle", &args, "first");
+        let pin = Some(original.agent_id.as_str());
+
+        // Let the tool plan and ask for the message fate, but hold the book.
+        // The next fate reply fences the first on the same agent's mailbox.
+        let held = app.oracle.delegations.lock().await;
+        let pending = execute_for_call(&app, who, wanted, pin);
+        tokio::pin!(pending);
+        assert!(pending.as_mut().now_or_never().is_none());
+        let member = app.member("alpha").unwrap();
+        assert_eq!(
+            member.agent.fate("barrier".into()).await.unwrap(),
+            clarp_actor::TurnFate::Unknown
+        );
+        assert!(pending.as_mut().now_or_never().is_none());
+
+        assert!(app.fleet.remove("alpha".into()).await.unwrap());
+        let replacement = create("Robin").await.unwrap().unwrap();
+        assert_eq!(replacement.session, original.session);
+        assert_ne!(replacement.agent_id, original.agent_id);
+        drop(held);
+        assert!(pending.await.receipt.is_none());
+        // Further turns of the same call cannot use the replacement either.
+        let next = ("investigate_with_oracle", &args, "second");
+        assert!(
+            execute_for_call(&app, who, next, pin)
+                .await
+                .receipt
+                .is_none()
+        );
+        assert!(delegations::all(&app).await.unwrap().is_empty());
+        // Even if replacement happens after the book check, the actual
+        // receiver must carry the same identity at the dispatch boundary.
+        let stale = clarp_protocol::requests::SendRequest {
+            session: "alpha".into(),
+            text: "Only for Casey".into(),
+            ..Default::default()
+        };
+        assert!(
+            crate::edge::send_oracle_message(
+                &app,
+                stale,
+                crate::edge::OracleDestination::Direct(&original.agent_id)
+            )
+            .await
+            .is_err()
+        );
+        let member = app.member("alpha").unwrap();
+        let rows = member.agent.tail(10, Which::All).await.unwrap();
+        assert!(rows.entries.is_empty());
+
+        // The operator still accepts a persona explicitly picked by the user.
+        let status = json!({"agent":"Robin"});
+        let done = execute(&app, who, ("get_agent_status", &status, "status")).await;
+        assert_eq!(done.receipt.unwrap()["session"], "alpha");
+    }
 }

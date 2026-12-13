@@ -134,8 +134,8 @@ pub(super) fn desktop_check(out: String) {
             send(rachel("pn-2", "reply", true, "Second reply"));
             send(rachel("pn-2", "reply", true, "Second reply again"));
             send(rachel("pn-3", "reply", false, "Turned off"));
-            let mut asked = rachel("decision-d1", "needs_you", true, "Ship it?");
-            asked["decision_id"] = "d1".into();
+            let mut asked = rachel("decision-first", "needs_you", true, "First question?");
+            asked["decision_id"] = "first".into();
             asked["response_type"] = "single_choice".into();
             asked["options"] = serde_json::json!([{"id": "a", "label": "Now"}, {"id": "b", "label": "Tomorrow"}]);
             send(asked);
@@ -153,7 +153,7 @@ pub(super) fn desktop_check(out: String) {
                 return false;
             }
             let bodies: Vec<&str> = shown.iter().filter_map(|n| n["body"].as_str()).collect();
-            check(bodies == ["Echo from Rachel", "Second reply", "Ship it?"], &format!("one popup per id, none the Host turned off, read or on screen: {bodies:?}"));
+            check(bodies == ["Echo from Rachel", "Second reply", "First question?"], &format!("one popup per id, none the Host turned off, read or on screen: {bodies:?}"));
             check(shown[1]["replaces"] == true && shown[1]["message_id"] == "m-pn-2", &format!("a newer reply replaces the chat's popup and opens at its message: {}", shown[1]));
             check(shown[2]["actions"] == serde_json::json!(["default", "choice:a", "choice:b", "mark-read", "mute", "settings"]), &format!("a question's answers are its first buttons: {}", shown[2]["actions"]));
             check(shown[2]["sound"] == false, "no sound while Sound is off");
@@ -169,8 +169,23 @@ pub(super) fn desktop_check(out: String) {
                                     "session": "rachel", "agent_id": "a1", "persona": "Rachel", "preview": "Fourth"}));
             true
         })),
-        ("answer", Box::new(|app, _window, _| {
+        ("another question", Box::new(|_, _window, _| {
             if !popups().iter().any(|n| n["body"] == "Fourth") {
+                return false;
+            }
+            // The first question's popup was closed by the other device.
+            // Only a newly displayed question can receive a click here.
+            send(serde_json::json!({
+                "type":"user-notification", "event":"needs_you", "alert":true, "unread":false,
+                "notification_id":"decision-d1", "session":"rachel", "agent_id":"a1", "persona":"Rachel",
+                "order_epoch":"one", "event_at_ms":1, "event_seq":4,
+                "preview":"Ship it?", "decision_id":"d1", "artifact_id":"q-d1", "revision":3,
+                "response_type":"single_choice", "options":[{"id":"a","label":"Now"},{"id":"b","label":"Tomorrow"}]
+            }));
+            true
+        })),
+        ("answer", Box::new(|app, _window, _| {
+            if !popups().iter().any(|n| n["body"] == "Ship it?") {
                 return false;
             }
             let item = serde_json::json!({"id": "d1", "decision_id": "d1", "artifact_id": "q-d1", "revision": 3, "session": "rachel",
@@ -199,6 +214,32 @@ pub(super) fn desktop_check(out: String) {
             }
             check(posts("/decisions/d1/undo")[0]["body"] == serde_json::json!({"expected_revision": 4}), "Undo names the held answer's revision");
             check(true, "Undo brings the question back as a popup");
+            check(control("/__control/chat-read-feature", &serde_json::json!({"enabled":false,"hold":true})).is_ok(), "hold the renewed notification handshake");
+            check(control("/__control/outage", &serde_json::json!({"seconds":0.05})).is_ok(), "drop the stream without closing the question");
+            true
+        })),
+        ("click during refresh", Box::new(|app, _, _| {
+            if app.engine.borrow().notification_check("rachel", "fake-host-1").is_none() {
+                return false;
+            }
+            crate::platform::desktop::act_on("rachel", "", "d1", "single_choice", "choice:b");
+            true
+        })),
+        ("verify held click", Box::new(|app, _, elapsed| {
+            if elapsed < Duration::from_millis(300) { return false; }
+            check(app.engine.borrow().notification_check("rachel", "fake-host-1").is_some(), "same Host check still pending");
+            check(posts("/decisions/d1/resolve").len() == 1, "the answer waits for the same Host");
+            check(control("/__control/chat-read-feature", &serde_json::json!({"enabled":false})).is_ok(), "release the notification handshake");
+            true
+        })),
+        ("new choice after Undo", Box::new(|_, _, _| {
+            let posted = posts("/decisions/d1/resolve");
+            if posted.len() < 2 {
+                return false;
+            }
+            check(posted.len() == 2 && posted[1]["body"]["answer"]["option_id"] == "b"
+                && posted[1]["body"]["expected_revision"] == 5,
+                "one deferred choice uses the actual pending revision");
             true
         })),
         ("failed", Box::new(|_, _window, _| {
@@ -244,14 +285,19 @@ pub(super) fn desktop_check(out: String) {
                 return false;
             }
             check(true, "a question answered elsewhere closes its popup");
+            send(serde_json::json!({
+                "type":"user-notification", "event":"reply", "alert":true, "unread":true,
+                "notification_id":"pn-mark", "message_id":"m-mark", "order_epoch":"one", "event_at_ms":1,
+                "event_seq":5, "session":"rachel", "agent_id":"a1", "persona":"Rachel", "preview":"Mark this reply"
+            }));
             true
         })),
         ("mark read", Box::new(|app, _window, _| {
-            if popups().len() < 4 {
+            if !popups().iter().any(|p| p["message_id"] == "m-mark") {
                 return false;
             }
             app.engine.borrow_mut().set_agent_notification_event("rachel", "reply", Some(false));
-            crate::platform::desktop::act_on("rachel", "m-pn-4", "", "", "mark-read");
+            crate::platform::desktop::act_on("rachel", "m-mark", "", "", "mark-read");
             true
         })),
         ("marked", Box::new(|app, _window, _| {

@@ -488,6 +488,42 @@ pub const ENTRIES: &[Entry] = &[
         &["hide work", "conversation view", "tool activity", "steps", "what ran", "expand turn"],
     ),
     e(
+        "fork-message",
+        // i18n: command palette action on the current message
+        en::tr!("Fork from here"),
+        "view",
+        // i18n: explains why forking will not start any work
+        en::tr!("Create an agent with recent text through the selected or latest message. It waits for you and shares this folder."),
+        &["branch", "alternative", "copy chat", "split", "parent"],
+    ),
+    e(
+        "saved-chats",
+        // i18n: command palette, switches conversations on the same agent
+        en::tr!("Saved chats"),
+        "view",
+        // i18n: what switching saved chats does
+        en::tr!("Choose a previous conversation or start fresh with this agent."),
+        &["session history", "restore", "switch chat"],
+    ),
+    e(
+        "list-watch",
+        // i18n: command palette, filter the fleet by operational issues
+        en::tr!("Watch stalled and limited agents"),
+        "view",
+        // i18n: the watch filter includes helpers hidden under a parent
+        en::tr!("Show stalls and quota warnings, including folded helpers."),
+        &["watch", "stalled", "quota", "fleet"],
+    ),
+    e(
+        "copy-brief",
+        // i18n: command palette, copy the front desk status
+        en::tr!("Copy brief"),
+        "view",
+        // i18n: clipboard summary leaves message text private
+        en::tr!("Copy fleet counts, decision owners and warnings without chat text."),
+        &["summary", "front desk", "queue", "report"],
+    ),
+    e(
         "chat-view",
         // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Shows the open chat the other way: Conversation (your messages, the replies, cards; the work behind Show work) or Session (everything as it ran). On a Host that offers it.
         en::tr!("Conversation or Session view"),

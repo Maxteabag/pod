@@ -69,6 +69,7 @@ impl App {
             let engine = self.engine.borrow();
             queue_strip::fill_send_choices(&engine, &selected, &window);
         }
+        if plan.selection { self.folded_selection.borrow_mut().clear(); }
         if plan.selection && !selected.is_empty() {
             let mut recent = self.recent.borrow_mut();
             recent.retain(|s| *s != selected);
@@ -396,6 +397,9 @@ impl App {
         self.voice(changes);
         if changes.iter().any(|c| matches!(c, Change::Endpoint)) {
             crate::connectors::reset_host();
+        }
+        if self.engine.borrow().selected_chat_unread() {
+            super::events::check_visible_read();
         }
         if changes.iter().any(|c| matches!(c, Change::Endpoint | Change::Hosts | Change::Publications))
             && !changes.contains(&Change::Updates)

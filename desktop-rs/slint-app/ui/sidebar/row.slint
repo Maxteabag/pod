@@ -43,6 +43,12 @@ export struct ChatRow {
     // shaped run so changing work state preserves kerning and elision.
     letters: [string],
     // Sub-agents under this row, and whether they are folded away.
+    watch: string,
+    needs-decision: bool,
+    // These are conversation links, independent of the helper tree.
+    fork-origin: string,
+    fork-tag: string,
+    fork-count: int,
     fold-count: int,
     folded: bool,
     // An archived agent: Restore instead of opening.
@@ -64,21 +70,27 @@ export struct RowChoice {
 
 export global RowMenu {
     in-out property <string> session;
+    in-out property <string> snooze-target;
     in property <string> title;
     in property <[RowChoice]> choices;
     // Where it opens, in the explorer.
     in-out property <length> x;
     in-out property <length> y;
     callback opened(string);
+    callback dismiss();
     callback pick(string, string);
 }
 
 // A compact single-row segmented filter pill for the sidebar triage bar.
 export component ScopePill inherits Button {
     in property <string> label;
+    // Preserve the complete spoken name even at widths that switch to a glyph.
+    in property <string> full-label: root.label;
     in property <image> icon;
     out property <bool> tight: self.width < measured.preferred-width + Grid.u5;
     in property <bool> icon-only: self.tight;
+    out property <string> hover-words: touch.has-hover && self.icon-only ? self.words : "";
+    in property <bool> show-icon-count;
     measured := ChromeLabel {
         visible: false;
         text: root.words;
@@ -99,15 +111,27 @@ export component ScopePill inherits Button {
     subtle: true;
     hovered: touch.has-hover;
     down: touch.pressed;
-    accessible-label: root.words;
+    instant-selection: true;
+    accessible-label: root.count > 0 ? root.full-label + " " + root.count : root.full-label;
     accessible-checked: root.on;
     accessible-action-default => { root.clicked(); }
-    if root.icon-only: Image {
-        source: root.icon;
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        width: Grid.u7; height: Grid.u7;
-        colorize: root.ink;
+    if root.icon-only: HorizontalLayout {
+        min-width: 0px;
+        alignment: center;
+        spacing: Space.pin;
+        Image {
+            source: root.icon;
+            y: (parent.height - self.height) / 2;
+            width: Grid.u7; height: Grid.u7;
+            colorize: root.ink;
+        }
+        if root.show-icon-count && root.count > 0: ChromeLabel {
+            min-width: 0px;
+            text: root.count;
+            color: root.ink;
+            font-size: ChromeText.note;
+            font-weight: Design.weight;
+        }
     }
     if !root.icon-only: HorizontalLayout {
         padding-left: Space.tight;
@@ -139,16 +163,46 @@ export component ScopePill inherits Button {
     }
 }
 
+component RoomHeading inherits Text {
+    font-size: ChromeText.body;
+    color: Palette.chrome-text;
+    wrap: word-wrap;
+}
+
+component RoomUnreadValue inherits Text {
+    font-size: ChromeText.note;
+    color: Palette.accent-text;
+    vertical-alignment: center;
+    horizontal-alignment: center;
+}
+
+component RoomTotal inherits Text {
+    color: Palette.chrome-text;
+    font-size: ChromeText.detail;
+    vertical-alignment: center;
+}
+
 // One entry row ("Agent conversations", "Archived") that swaps the list.
 export component ListSwitch inherits SelectableRow {
     in property <string> glyph;
     in property <string> label;
     in property <string> count;
     in property <int> unread;
+    in property <string> unread-label;
     callback clicked();
     min-width: 0px;
     clip: true;
-    height: Design.row-height;
+    // Leave both numbers visible when large type would reduce the title to
+    // a single ellipsis. The height stays the same when the last dot clears.
+    property <bool> stacked: root.unread-label != "" && root.width < ChromeText.body * 10;
+    property <length> controls-height: Math.max(Design.row-height, ChromeText.body * 1.6 + Grid.u4);
+    height: root.controls-height + (root.stacked ? heading.preferred-height + Grid.u3 : 0px);
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-description: root.unread > 0
+        // i18n: sidebar, how many agent conversations have unseen messages
+        ? @tr("{n} unread conversation" | "{n} unread conversations" % root.unread) : "";
+    accessible-action-default => { root.clicked(); }
     down: touch.pressed;
     hovered: touch.has-hover;
     border-radius: Design.ruled ? 0px : Look.r-control;
@@ -156,34 +210,52 @@ export component ListSwitch inherits SelectableRow {
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-    HorizontalLayout {
-        min-width: 0px;
-        padding-left: Design.ruled && !Look.keyboard-focus ? Space.inset : Space.room;
-        padding-right: Design.ruled && !Look.keyboard-focus ? Space.inset : Space.room;
-        spacing: Space.room;
-        Text { font-size: ChromeText.body; text: root.glyph; color: Palette.muted; vertical-alignment: center; }
-        Text { font-size: ChromeText.body; text: root.label; color: Palette.chrome-text; vertical-alignment: center; min-width: 0px; horizontal-stretch: 1; overflow: elide; }
-        if root.unread > 0: Rectangle {
-            width: Math.max(Grid.u10, unread-label.preferred-width + Space.small);
-            height: Math.max(Grid.u9, ChromeText.note * Design.ui-leading);
-            y: (parent.height - self.height) / 2;
-            border-radius: Design.fine;
-            background: Palette.accent;
-            unread-label := Text {
-                text: root.unread;
-                color: Palette.accent-text;
-                font-size: ChromeText.note;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-        }
-        if root.count != "" && (root.unread == 0 || root.count != "\{root.unread}"): Text {
-            text: root.count;
-            color: Palette.faint;
-            font-size: ChromeText.detail;
-            vertical-alignment: center;
-        }
+    heading := RoomHeading {
+        visible: root.stacked;
+        text: root.stacked ? root.label : "";
+        x: Grid.u3;
+        y: Grid.u2;
+        width: Math.max(Grid.pixel, root.width - Grid.u6);
+        height: root.stacked ? self.preferred-height : 0px;
     }
+    HorizontalLayout {
+        y: root.height - root.controls-height;
+        height: root.controls-height;
+        min-width: 0px;
+        padding-left: root.stacked ? Grid.u3 : Space.medium;
+        padding-right: root.stacked ? Grid.u3 : Space.medium;
+        spacing: root.stacked ? Grid.u2 : Space.room;
+        Text { font-size: ChromeText.body; text: root.glyph; color: Palette.muted; vertical-alignment: center; }
+        if root.stacked: RoomTotal { text: root.count; }
+        Text {
+            font-size: root.stacked ? ChromeText.detail : ChromeText.body;
+            text: root.stacked ? (root.unread > 0 ? root.unread-label : "") : root.label;
+            color: Palette.chrome-text;
+            vertical-alignment: center;
+            horizontal-alignment: root.stacked ? right : left;
+            min-width: 0px;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        if root.unread > 0: Badge {
+            width: Math.max(Grid.u10, unread-value.preferred-width + Grid.u4);
+            height: Math.max(Grid.u9, unread-value.preferred-height + Grid.u1);
+            y: (parent.height - self.height) / 2;
+            tone: Palette.accent;
+            solid: true;
+            unread-value := RoomUnreadValue { text: root.unread; }
+        }
+        if !root.stacked: Text { text: root.count; color: Palette.faint; font-size: ChromeText.detail; vertical-alignment: center; }
+    }
+}
+
+// The row describes unread state to accessibility clients. In compact
+// mode there is no preview line, so keep its dot beside the name.
+component UnreadDot inherits Rectangle {
+    width: Grid.u4;
+    height: Grid.u4;
+    border-radius: Design.chip;
+    background: Palette.accent;
 }
 
 // Only this backing changes shape. The row's clip, hit target and keyboard
@@ -292,7 +364,7 @@ export component Row inherits Rectangle {
     in property <ChatRow> chat;
     // The keyboard cursor is on this row.
     in property <bool> cursor;
-    // Compact explorer: the avatar and the name only.
+    // Compact explorer omits the preview and timestamp.
     in property <bool> compact;
     in property <bool> elevated;
     in property <bool> working;
@@ -367,6 +439,20 @@ export component Row inherits Rectangle {
     accessible-role: list-item;
     accessible-id: "sidebar-row:" + root.chat.session;
     accessible-action-default => { if (!root.chat.archived) { root.clicked(); } }
+    property <bool> tight-row: root.compact || root.width < Grid.u110;
+    property <bool> issue-below: root.tight-row && (root.chat.watch != "" || root.chat.needs-decision);
+    property <bool> has-branches: root.chat.fork-origin != "" || root.chat.fork-count > 0;
+    // i18n: the count of independent forks from the current conversation in the chat list
+    property <string> forks: root.chat.fork-count > 0 ? @tr("Forks · {}", root.chat.fork-count) : "";
+    property <string> lineage: root.chat.fork-origin == "" ? root.forks
+        : root.chat.fork-tag + " · " + root.chat.fork-origin + (root.forks == "" ? "" : " · " + root.forks);
+    // i18n: a decision card is pending on this agent
+    property <string> issue: root.chat.needs-decision ? @tr("Decision") : root.chat.watch;
+    // i18n: Accessibility description of the unread dot on a chat
+    property <string> unread-description: root.chat.unread ? @tr("Unread messages") : "";
+    accessible-description: root.unread-description
+        + (root.chat.unread && root.has-branches ? " · " : "")
+        + (root.has-branches ? root.chat.session + " · " + root.lineage : "");
     // "Rachel on workstation" when the row names its Host (as on iOS).
     accessible-label: root.chat.host != ""
         // i18n: chat list, accessibility label of a chat row that shows which Host the agent runs on; {0} is the agent's name, {1} the Host machine's name (e.g. "Rachel on workstation")
@@ -381,14 +467,32 @@ export component Row inherits Rectangle {
             }
         }
     }
-    HorizontalLayout {
+    layout := HorizontalLayout {
         min-width: 0px;
         height: root.height;
         padding-left: root.side-pad + root.indent;
         padding-right: root.side-pad;
         spacing: root.column-gap;
+        if !root.tight-row && root.chat.fold-count > 0: Button {
+            width: Grid.u12;
+            height: Math.min(root.top-height, Design.target);
+            y: (root.top-height - self.height) / 2;
+            subtle: true;
+            hovered: fold.has-hover;
+            down: fold.pressed;
+            accessible-id: "fold-helpers:" + root.chat.session;
+            // i18n: expand or collapse helpers under an agent in the chat list
+            accessible-label: root.chat.folded ? @tr("Show helpers") : @tr("Hide helpers");
+            accessible-action-default => { root.fold-toggled(); }
+            Image {
+                width: Grid.optical15; height: Grid.optical15;
+                source: root.chat.folded ? @image-url("../icons/chevron-right.svg") : @image-url("../icons/chevron-down.svg");
+                colorize: fold.has-hover ? Palette.accent : Palette.muted;
+            }
+            fold := TouchArea { mouse-cursor: pointer; clicked => { root.fold-toggled(); } }
+        }
         // A seen Story stays quiet unless the attention queue needs the accent.
-        AgentAvatar {
+        avatar := AgentAvatar {
             accessible-id: "sidebar-avatar:" + root.chat.session;
             size: root.avatar-size;
             y: Math.max(root.ring-room, ((root.compact ? root.height : root.top-height) - self.height) / 2);
@@ -410,13 +514,26 @@ export component Row inherits Rectangle {
             padding-top: root.row-pad;
             padding-bottom: root.row-pad;
             spacing: Design.gap / 2;
-            HorizontalLayout {
+            title-line := HorizontalLayout {
                 min-width: 0px;
-                spacing: root.width < Grid.u90 ? Space.tight : Space.small;
+                spacing: root.tight-row ? Space.pin : Space.small;
+                if !root.tight-row && root.issue != "": ChromeLabel {
+                    min-width: 0px;
+                    max-width: root.width * 0.32;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    text: root.issue;
+                    color: root.chat.needs-decision ? Palette.accent : Palette.warning;
+                    font-size: ChromeText.note;
+                    font-weight: 600;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                    accessible-id: "fleet-issue:" + root.chat.session;
+                }
                 // The attention queue: 1 is where Ctrl+J goes next.
                 if root.attention: Badge {
                     width: Math.max(Grid.u8, number.preferred-width + Grid.u4);
-                    height: Grid.u8;
+                    height: Math.max(Grid.u8, number.preferred-height + Grid.u1);
                     y: (parent.height - self.height) / 2;
                     tone: Palette.accent;
                     solid: root.chat.queue == 1;
@@ -470,6 +587,9 @@ export component Row inherits Rectangle {
                     only: "agents";
                     children: root.chat.running-helpers;
                     clicked => { root.processes(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
+                }
+                if root.compact && root.chat.unread: UnreadDot {
+                    y: (parent.height - self.height) / 2;
                 }
                 // Compact has no preview line: a snoozed row's "z" sits here.
                 if root.compact && root.chat.snoozed != "": Text {
@@ -548,6 +668,43 @@ export component Row inherits Rectangle {
                     accessible-description: root.chat.name;
                 }
             }
+            if root.issue-below: ChromeLabel {
+                min-width: 0px;
+                text: root.issue;
+                color: root.chat.needs-decision ? Palette.accent : Palette.warning;
+                font-size: ChromeText.note;
+                font-weight: Design.weight;
+                accessible-role: text;
+                accessible-label: self.text;
+                accessible-id: "fleet-issue:" + root.chat.session;
+            }
+            // Keep the preview and helper disclosure. Selecting the row
+            // still opens the chat, where the source can be compared.
+            if root.has-branches: HorizontalLayout {
+                min-width: 0px;
+                spacing: Space.tight;
+                height: Math.max(Grid.u7, ChromeText.note * Design.ui-leading);
+                Image {
+                    width: Grid.u7;
+                    height: Grid.u7;
+                    y: (parent.height - self.height) / 2;
+                    source: @image-url("../icons/branch.svg");
+                    colorize: Palette.accent;
+                    accessible-role: none;
+                }
+                ChromeLabel {
+                    min-width: 0px;
+                    horizontal-stretch: 1;
+                    text: root.lineage;
+                    overflow: elide;
+                    color: Palette.accent;
+                    font-size: ChromeText.note;
+                    vertical-alignment: center;
+                    accessible-id: "row-lineage:" + root.chat.session;
+                    accessible-role: text;
+                    accessible-label: root.lineage;
+                }
+            }
             if !root.compact: HorizontalLayout {
                 min-width: 0px;
                 spacing: Space.small;
@@ -569,12 +726,8 @@ export component Row inherits Rectangle {
                     color: Palette.warning;
                     font-size: ChromeText.note;
                 }
-                if root.chat.unread: Rectangle {
-                    width: Grid.u4;
-                    height: Grid.u4;
+                if root.chat.unread: UnreadDot {
                     y: (parent.height - self.height) / 2;
-                    border-radius: Design.chip;
-                    background: Palette.accent;
                 }
             }
             if !root.compact && root.chat.moved != "": Text {
@@ -615,6 +768,7 @@ export component Row inherits Rectangle {
                     color: done-touch.has-hover ? Palette.muted : Palette.faint;
                     font-size: ChromeText.note;
                 }
+                accessible-action-default => { root.done-toggled(root.chat.done-parent); }
                 done-touch := TouchArea {
                     mouse-cursor: pointer;
                     clicked => { root.done-toggled(root.chat.done-parent); }
@@ -637,5 +791,26 @@ export component Row inherits Rectangle {
             }
         }
     }
+    // Overlay the lower corner of the avatar rather than consuming name width.
+    if root.tight-row && root.chat.fold-count > 0: Button {
+        x: layout.x + avatar.x;
+        width: Grid.u10;
+        height: Grid.u10;
+        y: layout.y + avatar.y + avatar.height - self.height + Space.pin;
+        border-radius: Design.chip;
+        hovered: fold-small.has-hover;
+        down: fold-small.pressed;
+        accessible-id: "fold-helpers:" + root.chat.session;
+        // i18n: expand or collapse helpers under an agent in the chat list
+        accessible-label: root.chat.folded ? @tr("Show helpers") : @tr("Hide helpers");
+        accessible-action-default => { root.fold-toggled(); }
+        Image {
+            width: Grid.optical15; height: Grid.optical15;
+            source: root.chat.folded ? @image-url("../icons/chevron-right.svg") : @image-url("../icons/chevron-down.svg");
+            colorize: fold-small.has-hover ? Palette.accent : Palette.muted;
+        }
+        fold-small := TouchArea { mouse-cursor: pointer; clicked => { root.fold-toggled(); } }
+    }
+
 }
 

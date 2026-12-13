@@ -1,7 +1,7 @@
 //! Real lock holders signal readiness after exec and wait for stdin to close.
 #![allow(clippy::unwrap_used)]
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -88,5 +88,27 @@ fn bounded_wait_times_out_or_acquires_after_release() {
     assert!(waiter.try_wait().unwrap().is_none());
     assert!(child.wait().unwrap().success());
     assert!(waiter.wait().unwrap().success());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn locked_tool_keeps_its_assigned_session_and_input() {
+    let dir = std::env::temp_dir().join(format!("shim-context-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut child = lock(&dir, &["--exclusive", "--nonblock"])
+        .env("CLARP_SESSION", "fixture")
+        .args([
+            "/bin/sh",
+            "-c",
+            r#"read -r input && printf '%s/%s' "$CLARP_SESSION" "$input""#,
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(b"first line\n").unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"fixture/first line");
     std::fs::remove_dir_all(dir).unwrap();
 }

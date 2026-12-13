@@ -4,7 +4,7 @@
 //! a session's file and gets None until it is there, and makes the round
 //! portraits it draws from it (`clarp_core::media::round_portrait`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
@@ -37,37 +37,60 @@ pub(crate) struct Avatars {
     rounder: Option<Sender<Round>>,
 }
 
-/// At most one current portrait per session. A late completion for the
-/// previous URL must not supply an image or a failure for the new one.
+/// A Host can serve the same bundled portrait to many rows. Keep one
+/// download and one crop for that URL until the last row changes away.
+#[derive(Debug, PartialEq)]
+struct Download {
+    url: String,
+    sessions: HashSet<String>,
+    /// A new subscriber joined while an attempt was waiting for a socket.
+    /// It should get one attempt even if the original deadline just passed.
+    late: bool,
+}
+
 #[derive(Default)]
 struct Requests {
-    by_tag: HashMap<String, (String, String)>,
-    by_session: HashMap<String, String>,
+    by_tag: HashMap<String, Download>,
+    by_url: HashMap<String, String>,
     // Only descriptor failures enter this map. The timer carries a tag
     // so a later attempt must consult the current connection again.
     pressure: HashMap<String, Instant>,
 }
 
 impl Requests {
-    fn insert(&mut self, tag: String, session: String, url: String) {
-        if let Some(old) = self.by_session.insert(session.clone(), tag.clone()) {
-            self.by_tag.remove(&old);
-            self.pressure.remove(&old);
+    fn join(&mut self, session: &str, url: &str) -> bool {
+        let Some(tag) = self.by_url.get(url) else { return false };
+        let Some(download) = self.by_tag.get_mut(tag) else { return false };
+        if !download.sessions.contains(session) {
+            download.sessions.insert(session.to_owned());
+            download.late |= self.pressure.contains_key(tag);
         }
-        self.by_tag.insert(tag, (session, url));
+        true
     }
 
-    fn remove(&mut self, tag: &str) -> Option<(String, String)> {
-        let (session, url) = self.by_tag.remove(tag)?;
-        self.by_session.remove(&session);
+    fn insert(&mut self, tag: String, session: String, url: String) {
+        debug_assert!(!self.by_url.contains_key(&url));
+        self.by_url.insert(url.clone(), tag.clone());
+        self.by_tag.insert(tag, Download { url, sessions: HashSet::from([session]), late: false });
+    }
+
+    fn remove(&mut self, tag: &str) -> Option<Download> {
+        let download = self.by_tag.remove(tag)?;
+        self.by_url.remove(&download.url);
         self.pressure.remove(tag);
-        Some((session, url))
+        Some(download)
     }
 
-    fn cancel(&mut self, session: &str) -> Option<String> {
-        let tag = self.by_session.remove(session)?;
-        self.by_tag.remove(&tag);
-        self.pressure.remove(&tag);
+    // A shared byte request stays live until its last consumer leaves.
+    fn cancel(&mut self, session: &str, url: &str) -> Option<String> {
+        let tag = self.by_url.get(url)?;
+        let download = self.by_tag.get_mut(tag)?;
+        download.sessions.remove(session);
+        if !download.sessions.is_empty() {
+            return None;
+        }
+        let tag = tag.clone();
+        self.remove(&tag);
         Some(tag)
     }
 }
@@ -86,6 +109,46 @@ impl Avatars {
         self.urls.clear();
         self.sources.clear();
         self.failures.clear();
+    }
+
+    fn forget(&mut self, session: &str) -> Option<String> {
+        self.sources.remove(session);
+        self.failures.remove(session);
+        let old = self.urls.remove(session)?;
+        self.requests.cancel(session, &old)
+    }
+
+    fn failed(&mut self, tag: &str) {
+        let Some(Download { url, sessions, .. }) = self.requests.remove(tag) else { return };
+        for session in sessions {
+            if self.urls.get(&session) == Some(&url) {
+                self.failures.insert(session, url.clone());
+            }
+        }
+    }
+
+    fn ready(&mut self, tag: &str, source: String) -> bool {
+        let Some(Download { url, mut sessions, .. }) = self.requests.remove(tag) else { return false };
+        // Another worker may have retried a URL that failed earlier.
+        // Recover the other rows too, unless they now use another image.
+        self.failures.retain(|session, failed| {
+            if *failed != url {
+                return true;
+            }
+            sessions.insert(session.clone());
+            false
+        });
+        let mut changed = false;
+        for session in sessions {
+            if self.urls.get(&session) == Some(&url) {
+                self.sources.insert(session, source.clone());
+                changed = true;
+            }
+        }
+        if changed {
+            self.revision += 1;
+        }
+        changed
     }
 }
 
@@ -176,7 +239,7 @@ impl Engine {
 
     fn portrait_on_disk(&self, url: &str) -> Option<String> {
         let path = self.portrait_path(url)?;
-        if !path.is_file() {
+        if !path.metadata().is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0) {
             return None;
         }
         url::Url::from_file_path(path).ok().map(|u| u.to_string())
@@ -190,13 +253,10 @@ impl Engine {
         }).unwrap_or_default();
         let avatars = &mut self.avatars;
         if url.is_empty() || avatars.urls.get(session) != Some(&url) {
-            if let Some(tag) = avatars.requests.cancel(session) {
+            if let Some(tag) = avatars.forget(session) {
                 self.api.abandon_bytes(&tag);
             }
-            avatars.sources.remove(session);
-            avatars.failures.remove(session);
             if url.is_empty() {
-                avatars.urls.remove(session);
                 return None;
             }
             avatars.urls.insert(session.to_owned(), url.clone());
@@ -209,14 +269,14 @@ impl Engine {
         if let Some(source) = avatars.sources.get(session) {
             return Some(source.clone());
         }
-        if avatars.failures.get(session) == Some(&url) {
+        if avatars.failures.get(session) == Some(&url) || avatars.requests.join(session, &url) {
             return None;
         }
         if let Some(source) = self.portrait_on_disk(&url) {
             self.avatars.sources.insert(session.to_owned(), source.clone());
             return Some(source);
         }
-        if !self.avatars.downloads_enabled || self.avatars.requests.by_session.contains_key(session) {
+        if !self.avatars.downloads_enabled {
             return None;
         }
         self.avatars.next += 1;
@@ -232,18 +292,16 @@ impl Engine {
         }
         // The request stays listed until the portrait is cached, so it is
         // not asked for again meanwhile.
-        let Some((session, url)) = self.avatars.requests.by_tag.get(tag).cloned() else { return true };
+        let Some(Download { url, .. }) = self.avatars.requests.by_tag.get(tag) else { return true };
         let mime = clarp_core::media::mime(content_type);
         if bytes.is_empty() || bytes.len() > clarp_core::media::MAX_PORTRAIT_BYTES || !mime.starts_with("image/") {
-            eprintln!("Engine: {session}'s portrait is not an image ({mime}, {} bytes)", bytes.len());
-            self.avatars.requests.remove(tag);
-            self.avatars.failures.insert(session, url);
+            eprintln!("Engine: portrait is not an image ({mime}, {} bytes)", bytes.len());
+            self.avatars.failed(tag);
             return true;
         }
-        let Some(path) = self.portrait_path(&url) else {
+        let Some(path) = self.portrait_path(url) else {
             eprintln!("Engine: no cache folder for portraits");
-            self.avatars.requests.remove(tag);
-            self.avatars.failures.insert(session, url);
+            self.avatars.failed(tag);
             return true;
         };
         // Checking and cropping a Host portrait (512 px) can take
@@ -262,18 +320,20 @@ impl Engine {
 
     pub(crate) fn portrait_cached(&mut self, cached: Cached) {
         let Cached { tag, path, result } = cached;
-        let Some((session, url)) = self.avatars.requests.remove(&tag) else { return };
+        if !self.avatars.requests.by_tag.contains_key(&tag) {
+            return;
+        }
         if let Err(error) = result {
             eprintln!("Engine: could not cache {}: {error}", path.display());
-            if !clarp_net::descriptor_exhausted(&error) {
-                self.avatars.failures.insert(session, url);
+            if clarp_net::descriptor_exhausted(&error) {
+                self.avatars.requests.remove(&tag);
+            } else {
+                self.avatars.failed(&tag);
             }
             return;
         }
-        if self.avatars.urls.get(&session) == Some(&url) {
-            let source = url::Url::from_file_path(&path).map(|u| u.to_string()).unwrap_or_default();
-            self.avatars.sources.insert(session, source);
-            self.avatars.revision += 1;
+        let source = url::Url::from_file_path(&path).map(|u| u.to_string()).unwrap_or_default();
+        if self.avatars.ready(&tag, source) {
             self.changes.push(Change::Avatars);
         }
     }
@@ -310,23 +370,27 @@ impl Engine {
 
     pub(crate) fn retry_portrait(&mut self, tag: &str) {
         let requests = &self.avatars.requests;
-        let Some((session, url)) = requests.by_tag.get(tag) else { return };
+        let Some(Download { sessions, url, late }) = requests.by_tag.get(tag) else { return };
         let Some(started) = requests.pressure.get(tag) else { return };
-        let current = self.avatars.downloads_enabled && self.roster.find(session).is_some_and(|agent| {
-            clarp_core::media::avatar_url(&agent.avatar_url, clarp_core::protocol::display_name(agent)) == *url
+        let current = self.avatars.downloads_enabled && sessions.iter().any(|session| {
+            !self.avatars.sources.contains_key(session) && self.roster.find(session).is_some_and(|agent| {
+                clarp_core::media::avatar_url(&agent.avatar_url, clarp_core::protocol::display_name(agent)) == *url
+            })
         });
-        if !current || self.avatars.sources.contains_key(session) {
+        if !current {
             self.avatars.requests.remove(tag);
         } else if let Some(source) = self.portrait_on_disk(url) {
             // Another row with this URL may have filled the cache.
-            self.avatars.sources.insert(session.clone(), source);
-            self.avatars.requests.remove(tag);
-            self.avatars.revision += 1;
-            self.changes.push(Change::Avatars);
-        } else if started.elapsed() >= clarp_net::MEDIA_READ_TIMEOUT {
+            if self.avatars.ready(tag, source) {
+                self.changes.push(Change::Avatars);
+            }
+        } else if !*late && started.elapsed() >= clarp_net::MEDIA_READ_TIMEOUT {
             self.avatars.requests.remove(tag);
         } else {
             self.api.get_bytes(tag, url);
+            if let Some(download) = self.avatars.requests.by_tag.get_mut(tag) {
+                download.late = false;
+            }
         }
     }
 
@@ -334,9 +398,9 @@ impl Engine {
         if !tag.starts_with("avatar:") {
             return false;
         }
-        if let Some((session, url)) = self.avatars.requests.remove(tag) {
-            eprintln!("Engine: {session}'s portrait failed: {detail}");
-            self.avatars.failures.insert(session, url);
+        if self.avatars.requests.by_tag.contains_key(tag) {
+            eprintln!("Engine: portrait failed: {detail}");
+            self.avatars.failed(tag);
         }
         true
     }
@@ -381,17 +445,58 @@ mod tests {
     fn obsolete_completions_leave_current_download_intact() {
         let mut requests = Requests::default();
         requests.insert("avatar:1".into(), "same".into(), "/a?v=1".into());
-        requests.insert("avatar:2".into(), "other".into(), "/a?v=1".into());
+        assert!(requests.join("other", "/a?v=1"));
+        assert!(!requests.join("other", "/a?v=2"));
         requests.pressure.insert("avatar:1".into(), Instant::now());
-        requests.pressure.insert("avatar:2".into(), Instant::now());
+        assert_eq!(requests.cancel("same", "/a?v=1"), None);
         requests.insert("avatar:3".into(), "same".into(), "/a?v=2".into());
+        assert_eq!(requests.by_tag["avatar:1"].sessions, HashSet::from(["other".into()]));
+        assert!(requests.pressure.contains_key("avatar:1"));
+        assert_eq!(requests.cancel("other", "/a?v=1").as_deref(), Some("avatar:1"));
         assert!(!requests.pressure.contains_key("avatar:1"));
         assert_eq!(requests.remove("avatar:1"), None);
-        assert_eq!(requests.by_session["same"], "avatar:3");
-        assert_eq!(requests.cancel("other").as_deref(), Some("avatar:2"));
-        assert_eq!(requests.remove("avatar:2"), None);
-        assert_eq!(requests.remove("avatar:3"), Some(("same".into(), "/a?v=2".into())));
-        assert!(requests.by_session.is_empty() && requests.by_tag.is_empty() && requests.pressure.is_empty());
+        assert_eq!(requests.by_url["/a?v=2"], "avatar:3");
+        assert_eq!(requests.remove("avatar:3"), Some(Download { url: "/a?v=2".into(), sessions: HashSet::from(["same".into()]), late: false }));
+        assert!(requests.by_url.is_empty() && requests.by_tag.is_empty() && requests.pressure.is_empty());
+    }
+
+    #[test]
+    fn portrait_failure_respects_changed_sources_and_retired_connections() {
+        let mut cache = Avatars::default();
+        let key = "/portrait".to_owned();
+        cache.urls.insert("first".into(), key.clone());
+        cache.urls.insert("second".into(), key.clone());
+        cache.requests.insert("a".into(), "first".into(), key.clone());
+        assert!(cache.requests.join("second", &key));
+        assert_eq!(cache.forget("first"), None);
+        cache.urls.insert("first".into(), "/changed".into());
+        cache.failed("a");
+        assert_eq!(cache.failures, HashMap::from([("second".into(), key.clone())]));
+        assert!(cache.requests.by_tag.is_empty());
+
+        cache.requests.insert("old".into(), "second".into(), key.clone());
+        cache.abandon_requests();
+        cache.requests.insert("new".into(), "second".into(), key.clone());
+        assert!(!cache.ready("old", "file:///old".into()));
+        assert!(cache.ready("new", "file:///new".into()));
+        assert_eq!(cache.sources["second"], "file:///new");
+        assert!(!cache.sources.contains_key("first"));
+        assert!(cache.failures.is_empty());
+    }
+
+    #[test]
+    fn portrait_recovery_reaches_the_workers_that_failed_earlier() {
+        let mut cache = Avatars::default();
+        let key = "/shared".to_owned();
+        cache.urls.insert("first".into(), key.clone());
+        cache.urls.insert("second".into(), key.clone());
+        cache.failures.insert("first".into(), key.clone());
+        cache.failures.insert("other".into(), "/other".into());
+        cache.requests.insert("latest".into(), "second".into(), key);
+        assert!(cache.ready("latest", "file:///shared".into()));
+        assert_eq!(cache.sources["first"], cache.sources["second"]);
+        assert_eq!(cache.revision, 1);
+        assert_eq!(cache.failures, HashMap::from([("other".into(), "/other".into())]));
     }
 
     #[test]
@@ -404,7 +509,7 @@ mod tests {
         avatars.requests.pressure.insert("avatar:17".into(), Instant::now());
         avatars.change_host(Some("second".into()));
         assert!(avatars.urls.is_empty() && avatars.sources.is_empty() && avatars.failures.is_empty());
-        assert!(avatars.requests.by_session.is_empty() && avatars.requests.pressure.is_empty());
+        assert!(avatars.requests.by_url.is_empty() && avatars.requests.pressure.is_empty());
         assert!(avatars.requests.remove("avatar:17").is_none());
         assert_eq!(avatars.next, 17);
         assert!(!avatars.downloads_enabled);
@@ -443,12 +548,21 @@ mod tests {
         register(&mut engine, "avatar:2", url);
         engine.retry_portrait("avatar:2");
         assert!(engine.avatars.failures.is_empty());
-        assert!(engine.avatars.requests.by_session.is_empty());
+        assert!(engine.avatars.requests.by_url.is_empty());
 
         register(&mut engine, "avatar:expired", url);
         engine.portrait_socket_unavailable("avatar:expired".into());
         assert!(engine.avatars.failures.is_empty());
         assert!(engine.avatars.requests.pressure.is_empty());
+
+        register(&mut engine, "avatar:late", url);
+        assert!(engine.avatars.requests.join("new-reader", url));
+        engine.retry_portrait("avatar:late");
+        assert!(engine.avatars.requests.by_tag.contains_key("avatar:late"), "one attempt for the new subscriber");
+        assert!(engine.avatars.requests.join("new-reader", url));
+        assert!(!engine.avatars.requests.by_tag["avatar:late"].late, "redraws do not extend the deadline");
+        engine.portrait_socket_unavailable("avatar:late".into());
+        assert!(engine.avatars.requests.by_tag.is_empty(), "pressure still ends the retry burst");
 
         register(&mut engine, "avatar:3", url);
         let path = engine.portrait_path(url).unwrap();
