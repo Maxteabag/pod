@@ -14,7 +14,7 @@ fn main() {
     let config = slint_build::CompilerConfiguration::new()
         .with_style("fluent".into())
         .with_library_paths(libs)
-        .embed_resources(slint_build::EmbedResourcesKind::EmbedForSoftwareRenderer)
+        .embed_resources(slint_build::EmbedResourcesKind::EmbedFiles)
         .with_debug_info(true);
     slint_build::compile_with_config("ui/lab.slint", config).expect("lab.slint compiles");
 }
