@@ -40,6 +40,7 @@ pub(in crate::oracle) struct Input {
     pending_text: Option<String>,
     // No held turn can resume via stale transcription or filter history.
     awaiting_fresh: bool,
+    stream_open: bool,
     held: bool,
 }
 
@@ -72,22 +73,33 @@ impl Input {
             let value: f64 = self.samples.iter().zip(filter).map(|(s, c)| s * c).sum();
             pcm.extend_from_slice(&(value.round() as i16).to_le_bytes());
         }
+        // A late transcript cannot belong to silent pre-roll after a cut.
+        // Wait for evidence in the bytes that actually reach the gateway.
+        if self.awaiting_fresh && clarp_kernel::oracle::conversation::audible(&pcm) {
+            self.awaiting_fresh = false;
+        }
         Ok((!pcm.is_empty()).then(|| b64encode(&pcm)))
     }
 
-    pub(in crate::oracle) fn retire(&mut self) {
+    pub(in crate::oracle) fn retire(&mut self) -> Vec<Effect> {
         self.samples.fill(0.);
         self.phase = 0;
         self.pending_text = None;
         self.awaiting_fresh = true;
+        if std::mem::take(&mut self.stream_open) {
+            vec![Effect::Send(
+                json!({"realtimeInput":{"audioStreamEnd":true}}),
+            )]
+        } else {
+            Vec::new()
+        }
     }
 
     pub(in crate::oracle) fn send(&mut self, event: &Value, now: f64) -> Result<Vec<Effect>, ()> {
         let message = match event["type"].as_str() {
             Some("oracle_v2.suspend_input") => {
-                self.retire();
                 self.held = true;
-                return Ok(Vec::new());
+                return Ok(self.retire());
             }
             Some("oracle_v2.resume_input") => {
                 self.held = false;
@@ -99,7 +111,7 @@ impl Input {
                 let Some(data) = self.convert(event["audio"].as_str().ok_or(())?)? else {
                     return Ok(Vec::new());
                 };
-                self.awaiting_fresh = false;
+                self.stream_open = true;
                 json!({"realtimeInput":{"audio":{"mimeType":"audio/pcm;rate=16000","data":data}}})
             }
             Some("session.input_text.append") => {
@@ -118,7 +130,8 @@ impl Input {
                     })),
                 ]);
             }
-            Some("session.input_audio.end") if !self.awaiting_fresh => {
+            Some("session.input_audio.end") if self.stream_open || !self.awaiting_fresh => {
+                self.stream_open = false;
                 self.samples.fill(0.);
                 self.phase = 0;
                 json!({"realtimeInput":{"audioStreamEnd":true}})
@@ -265,6 +278,8 @@ mod tests {
         assert!(input.send(&audio, 0.).is_ok());
         assert_ne!(input.phase, 0);
         let hold = json!({"type":"oracle_v2.suspend_input"});
+        assert!(matches!(input.send(&hold,1.),Ok(events)
+            if matches!(events.as_slice(), [Effect::Send(frame)] if frame["realtimeInput"]["audioStreamEnd"]==true)));
         assert!(matches!(input.send(&hold,1.),Ok(events) if events.is_empty()));
         assert_eq!(input.phase, 0);
         for msg in [&text, &end, &audio] {
@@ -272,6 +287,9 @@ mod tests {
         }
         let resume = json!({"type":"oracle_v2.resume_input"});
         assert!(matches!(input.send(&resume,3.),Ok(events) if events.is_empty()));
+        assert!(matches!(input.send(&audio,3.1),Ok(events) if events.len()==1));
+        assert!(matches!(input.send(&end,3.2),Ok(events) if events.len()==1));
+        assert!(matches!(input.send(&end,3.3),Ok(events) if events.is_empty()));
         let mut stale = json!({"serverContent":{"inputTranscription":{"text":"old"},
             "outputTranscription":{"text":"still playing"}},
             "toolCall":{"functionCalls":[{"name":"delegate_to_agent","id":"x","args":{"request":"old"}}]},

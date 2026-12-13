@@ -373,8 +373,18 @@ fn interrupt_drops_staged_gemini_words_but_preserves_usage_and_cancellation() {
     assert_eq!(events(&effects), ["session.usage.updated"]);
     assert!(s.interrupt().is_empty());
     assert!(s.receive(request("late"), 0.03).unwrap().is_empty());
-    // A new packet can restore capture, never a previously seen ID.
-    s.microphone = Microphone::Streaming(Duration::from_millis(40));
+    let silence = json!({"realtimeInput":{"audio":{"data":"AAAAAA=="}}});
+    s.audio_written(&silence, Duration::from_millis(31));
+    assert!(s.receive(request("in_silence"), 0.032).unwrap().is_empty());
+    assert!(is_end(&s.end_input().unwrap()));
+    assert!(
+        s.receive(request("after_silence"), 0.033)
+            .unwrap()
+            .is_empty()
+    );
+    // A new audible packet can restore capture, never a previously seen ID.
+    let voice = json!({"realtimeInput":{"audio":{"data":"6APoAw=="}}});
+    s.audio_written(&voice, Duration::from_millis(40));
     assert!(s.receive(request("late"), 0.05).unwrap().is_empty());
     assert_eq!(
         events(&s.receive(request("new"), 0.06).unwrap()),

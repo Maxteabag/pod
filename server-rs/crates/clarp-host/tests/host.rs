@@ -43337,7 +43337,13 @@ fn a_call_of_the_oracle_uses_its_second_voice() {
     call.told_of("oracle_v2.playback_flush", 1);
     call.told_of("oracle_v2.quiet", 1);
     assert_eq!(call.of_kind("session.output_audio.delta").len(), 1);
-    // Delayed words from the interrupted side have no fresh mic input.
+    // A quiet open mic must not let a delayed transcript and a new
+    // function ID from the interrupted stream authorize work.
+    let silent = clarp_kernel::python::b64encode(&[0; 960]);
+    call.says(&json!({"type":"session.input_audio.append","audio":silent}));
+    wait_for("quiet microphone pre-roll at Gemini", || {
+        first.told().iter().any(|v| v["realtimeInput"]["audio"]["data"] == silent)
+    });
     // Process usage from the same connection as an ordering barrier.
     first.says(
         &json!({"serverContent":{"inputTranscription":{"text":"stale suffix"}},
@@ -43365,20 +43371,38 @@ fn a_call_of_the_oracle_uses_its_second_voice() {
     };
     call.says(&json!({"type":"session.input_audio.append","audio":loud()}));
     wait_for("a fresh microphone packet after the interrupt", || {
-        mic_count() == 2
+        mic_count() == 3
     });
     router.wants(
         json!([{"type":"message","content":[{"type":"output_text","text":"The pump is ready."}]}]),
     );
-    first.says(&json!({"serverContent":{"inputTranscription":{"text":"What about the"}},
-        "toolCall":{"functionCalls":[{"name":"delegate_to_agent","id":"pump","args":{"request":"What about the"}}]}}));
+    first.says(&json!({"serverContent":{"inputTranscription":{"text":"What about"}},
+        "toolCall":{"functionCalls":[{"name":"delegate_to_agent","id":"pump","args":{"request":"What about"}}]}}));
     call.told_of("session.input_transcript.delta", 1);
-    // A new syllable arrives before the original quiet interval expires.
-    // Hold back its words until the actual stream-end write is observed.
+    // A partial transcript can arrive at the start of a correction.
+    // Continue the same voiced burst without another gap or VAD onset.
     std::thread::sleep(Duration::from_millis(350));
     let ends = end_count();
-    call.says(&json!({"type":"session.input_audio.append","audio":loud()}));
-    wait_for("the correction reached Gemini", || mic_count() == 3);
+    let vowel: Vec<u8> = (0..480)
+        .flat_map(|i| {
+            let angle = std::f64::consts::TAU * 650. * f64::from(i) / 24_000.;
+            #[allow(clippy::cast_possible_truncation)]
+            let sample = (angle.sin() * 5000.) as i16;
+            sample.to_le_bytes()
+        })
+        .collect();
+    let packet = json!({"type":"session.input_audio.append","audio":clarp_kernel::python::b64encode(&vowel)});
+    for _ in 0..5 {
+        call.says(&packet);
+    }
+    wait_for("the acoustic onset reached Gemini", || mic_count() == 8);
+    first.says(&json!({"serverContent":{"inputTranscription":{"text":" the"}}}));
+    call.told_of("session.input_transcript.delta", 2);
+    for _ in 0..20 {
+        std::thread::sleep(Duration::from_millis(20));
+        call.says(&packet);
+    }
+    wait_for("the correction reached Gemini", || mic_count() == 28);
     wait_for("the new microphone stream was closed", || {
         end_count() > ends
     });
