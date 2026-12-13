@@ -10,6 +10,12 @@ enum AfterInput {
     Finish(Vec<Output>),
 }
 
+// A cancelled function can leave newer words for another one. Keep
+// their microphone tail across the interval with no queued functions.
+fn needs_speech_tail(machine: &Conversation) -> bool {
+    machine.routing() != 0 || machine.revision() > machine.routed_revision()
+}
+
 fn transfer_deadline(voice: &Upstream, batch: Option<&PendingInput>) -> Option<Instant> {
     voice
         .deadline()
@@ -262,7 +268,7 @@ pub(super) async fn drive(
             session.routed(Fed::Begin).await;
             continue;
         }
-        if session.machine.routing() == 0
+        if !needs_speech_tail(&session.machine)
             && let Some(guard) = tail.as_deref_mut()
         {
             guard.resolved();
@@ -368,10 +374,10 @@ pub(super) async fn drive(
                             }
                             continue;
                         }
-                        let routing = session.machine.routing() != 0;
+                        let provisional = needs_speech_tail(&session.machine);
                         let phoned = session.machine.phone_observing(&text, &mut session.said, now, |pcm,loud| {
                             if !awaiting_setup && let Some(guard) = tail.as_deref_mut() {
-                                guard.observe(pcm, loud, routing, Instant::now());
+                                guard.observe(pcm, loud, provisional, Instant::now());
                             }
                         });
                         if matches!(phoned, Phoned::Close { .. }) {
