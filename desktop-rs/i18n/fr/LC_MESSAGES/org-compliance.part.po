@@ -337,3 +337,7 @@ msgstr "Identifiant protégé"
 #. Organization settings, flagged controls and total per framework
 msgid "{0} of {1} flagged"
 msgstr "{0} sur {1} à examiner"
+
+#. Organization settings, removing a framework deletes recorded reviews
+msgid "Remove these frameworks and delete their recorded reviews?"
+msgstr "Supprimer ces référentiels et les examens enregistrés correspondants ?"

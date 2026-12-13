@@ -337,3 +337,7 @@ msgstr "受保护的标识符"
 #. Organization settings, flagged controls and total per framework
 msgid "{0} of {1} flagged"
 msgstr "共 {1} 项，{0} 项需关注"
+
+#. Organization settings, removing a framework deletes recorded reviews
+msgid "Remove these frameworks and delete their recorded reviews?"
+msgstr "移除这些框架并删除其已记录的审核吗？"

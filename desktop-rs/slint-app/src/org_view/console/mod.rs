@@ -161,7 +161,7 @@ enum Operation {
 }
 
 enum Reply {
-    Compliance(Posture, ChangeResult),
+    Compliance(Posture, ChangeResult, Option<String>),
     Members(Vec<Member>, Vec<Invitation>),
     Spending {
         members: Vec<Member>,
@@ -187,8 +187,12 @@ impl Operation {
     async fn execute(self, client: OrgHttpClient, cfg: OrgConfig) -> Result<Reply, Failure> {
         match self {
             Self::Compliance(change) => {
+                let key = change
+                    .as_ref()
+                    .and_then(Write::remediation_key)
+                    .map(str::to_owned);
                 let (posture, result) = client.compliance(&cfg.org_id, change).await?;
-                Ok(Reply::Compliance(posture, result))
+                Ok(Reply::Compliance(posture, result, key))
             }
             Self::Members | Self::Spending => {
                 let members = client.members().await?;
@@ -291,6 +295,7 @@ fn run(w: &AppWindow, op: Operation) {
         || !c.get_allowed()
         || cfg.user_id != b.get_user_id().as_str()
         || cfg.role != b.get_user_role().as_str()
+        || (tab == "compliance" && (cfg.org_id.is_empty() || cfg.org_id != b.get_org_id().as_str()))
     {
         return;
     }
@@ -407,7 +412,18 @@ fn apply(w: &AppWindow, reply: Reply) -> Option<Operation> {
     let c = w.global::<OrgConsole>();
     let b = w.global::<OrgBridge>();
     match reply {
-        Reply::Compliance(posture, result) => compliance::apply(w, posture, result),
+        Reply::Compliance(posture, result, key) => {
+            if posture.org_id != b.get_org_id().as_str() {
+                denied(w);
+                return None;
+            }
+            if result == ChangeResult::Saved
+                && let Some(key) = key
+            {
+                compliance::sync_editor(w, &key);
+            }
+            compliance::apply(w, posture, result);
+        }
         Reply::Members(members, invites) => {
             let closed = DATA.with_borrow_mut(|d| {
                 d.members = members;

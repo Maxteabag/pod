@@ -242,7 +242,9 @@ pub fn wire(window: &AppWindow) {
         let Some(window) = crate::window() else { return };
         let tab_str = tab.to_string();
         if console::is_tab(&tab_str) {
-            if !window.global::<crate::OrgConsole>().get_allowed() {
+            if !window.global::<crate::OrgConsole>().get_allowed()
+                || (tab_str == "compliance" && window.global::<OrgBridge>().get_org_id().trim().is_empty())
+            {
                 return;
             }
             window.global::<OrgBridge>().invoke_dismiss_banner();

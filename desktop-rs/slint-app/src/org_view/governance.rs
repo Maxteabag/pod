@@ -271,7 +271,11 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         let target = b.get_policy_target().to_string();
         let group_slug = b.get_policy_group_slug().to_string();
         let classification = b.get_policy_classification().to_string();
-        let local_stt = b.get_policy_require_local_stt();
+        let local_stt = if target == "group" {
+            b.get_group_policy_require_local_stt()
+        } else {
+            b.get_policy_require_local_stt()
+        };
         let denied_tools = split_csv(&b.get_policy_denied_tools());
         let denied_domains = split_csv(&b.get_policy_denied_domains());
         let rule_id = b.get_policy_rule_id().to_string();

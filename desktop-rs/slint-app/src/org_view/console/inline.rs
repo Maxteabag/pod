@@ -93,9 +93,7 @@ pub(super) fn refresh(w: &AppWindow) {
     let tab = tab.to_string();
     let runtime = app.engine.borrow().runtime();
     let task = runtime.spawn(async move {
-        let Ok((posture, _)) = client.compliance(&cfg.org_id, None).await else {
-            return;
-        };
+        let result = client.compliance(&cfg.org_id, None).await;
         let _ = slint::invoke_from_event_loop(move || {
             if generation != epoch() || serial != SERIAL.get() {
                 return;
@@ -109,7 +107,11 @@ pub(super) fn refresh(w: &AppWindow) {
                 && b.get_org_id() == cfg.org_id.as_str()
                 && b.get_user_role() == cfg.role.as_str()
             {
-                publish(&w, index(&posture));
+                match result {
+                    Ok((posture, _)) => publish(&w, index(&posture)),
+                    Err(super::Failure::Denied) => super::denied(&w),
+                    Err(_) => {}
+                }
             }
         });
     });
