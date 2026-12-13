@@ -354,12 +354,13 @@ impl Engine {
             // the failed request's number before that can happen.
             let answered = self.outage.log_sent.remove(&session);
             self.log_in_flight.remove(&session);
-            let earlier_visit = answered.is_some_and(|(number, _)| {
+            let newer_read_required = answered.is_some_and(|(number, _)| {
                 self.catching_up
                     .get(&session)
                     .is_some_and(|start| number <= *start)
+                    || self.catch_up_needs_newer_log(&session, number)
             });
-            if !earlier_visit {
+            if !newer_read_required {
                 self.pending_log_mode.remove(&session);
             }
             self.with_conversation(&session, |c| {
@@ -518,5 +519,23 @@ mod history_tests {
             assert!(!engine.outage_active());
             assert_eq!(engine.connection_state(), "live");
         }
+    }
+
+    #[test]
+    fn a_refused_current_delta_does_not_repeat_for_an_ordinary_update() {
+        let session = "reed";
+        let mut engine = cached(session);
+        engine.outage_stream_dropped();
+        engine.connected = true;
+        engine.outage_stream_connected();
+        engine.catch_up_snapshot(engine.snapshot_generation);
+        let (current, older) = engine.outage.log_sent[session];
+        assert!(!older);
+        engine.request_delta(session);
+        assert_eq!(engine.pending_log_mode[session], "delta");
+        engine.handle_reply(failed(format!("history:{current}:log-delta:{session}")));
+        assert!(!engine.outage_active());
+        assert!(!engine.log_waiting(session));
+        assert_eq!(engine.outage.log_seq, current);
     }
 }
