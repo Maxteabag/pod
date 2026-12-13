@@ -1,0 +1,199 @@
+import { Grid, Space } from "@beauty/tokens.slint";
+import { Design } from "../design.slint";
+import { ChromeText, Palette } from "../theme.slint";
+import { TooltipArea } from "../tooltip.slint";
+
+// The same controls sit beside the editor or in the dock's recessed display.
+// Measure both labels before dividing the space left by the action buttons.
+export component ComposerReadout inherits Rectangle {
+    in property <string> pane-id;
+    in property <string> meter;
+    in property <bool> meter-warn;
+    in property <string> model-label;
+    in property <string> model-description;
+    in property <length> action-size;
+    in property <length> available;
+    callback open-picker();
+
+    // queue_strip::meter_text appends " · N%" only for a known context
+    // window. A quota warning can contain a different percentage earlier.
+    // Never invent a level for a quota alone or an unknown window.
+    pure function context-percent(value: string) -> int {
+        if (!value.ends-with("%") || value.replace-all("/", "") == value) { return -1; }
+        if (value.ends-with(" · 100%")) { return 100; }
+        let digit = value.ends-with("0%") ? 0 : value.ends-with("1%") ? 1
+            : value.ends-with("2%") ? 2 : value.ends-with("3%") ? 3
+            : value.ends-with("4%") ? 4 : value.ends-with("5%") ? 5
+            : value.ends-with("6%") ? 6 : value.ends-with("7%") ? 7
+            : value.ends-with("8%") ? 8 : value.ends-with("9%") ? 9 : -1;
+        if (digit < 0) { return -1; }
+        let tail = "" + digit + "%";
+        return value.ends-with(" · " + tail) ? digit
+            : value.ends-with(" · 1" + tail) ? 10 + digit : value.ends-with(" · 2" + tail) ? 20 + digit
+            : value.ends-with(" · 3" + tail) ? 30 + digit : value.ends-with(" · 4" + tail) ? 40 + digit
+            : value.ends-with(" · 5" + tail) ? 50 + digit : value.ends-with(" · 6" + tail) ? 60 + digit
+            : value.ends-with(" · 7" + tail) ? 70 + digit : value.ends-with(" · 8" + tail) ? 80 + digit
+            : value.ends-with(" · 9" + tail) ? 90 + digit : -1;
+    }
+
+    property <int> meter-level: Design.tactile ? root.context-percent(root.meter) : -1;
+    property <bool> segmented: root.meter-level >= 0 && root.available >= Grid.u195;
+    property <bool> warning-pip: !root.segmented && root.meter-warn && root.meter != "";
+    property <color> meter-ink: root.meter-warn ? Palette.warning : Design.tactile ? Palette.accent : Palette.faint;
+    property <length> indicator: root.segmented ? Grid.u29 + Space.normal : root.warning-pip ? Grid.optical5 + Space.small : 0px;
+    property <length> readout-gap: root.model-label == "" || root.meter == "" ? 0px
+        : Design.tactile ? Space.section : Space.small;
+    property <length> label-room: Math.max(0px, root.available - root.indicator - root.readout-gap
+        - (Design.tactile ? 2 * Space.medium : 0px));
+    property <length> model-pad: Design.sheet ? Space.tight : Design.tactile ? Space.small : Space.normal;
+    property <length> model-trim: 2 * root.model-pad + Space.tight + Grid.u6;
+    property <length> model-want: root.model-label == "" ? 0px : model-text.preferred-width + root.model-trim;
+    // Share a shortage, leaving at least one legible model name fragment and
+    // the arrow. A short label gives its unused share back to the other.
+    property <length> meter-limit: Math.max(root.label-room - root.model-want,
+        Math.min(root.label-room * 0.64, Math.max(0px, root.label-room - Grid.u36)));
+    property <length> meter-span: root.meter == "" ? 0px : Math.min(meter-text.preferred-width, root.meter-limit);
+    property <length> model-span: Math.min(root.model-want, root.label-room - root.meter-span);
+    out property <length> compact-width: root.indicator + root.meter-span + root.readout-gap + root.model-span;
+    property <length> readout-start: Math.max(0px, (root.width - root.compact-width) / 2);
+
+    height: root.action-size + (Design.tactile ? 2 * Design.clearance : 0px);
+    background: Design.tactile ? Palette.bubble : transparent;
+    border-width: Design.tactile && !Design.borderless ? Grid.pixel : 0px;
+    border-color: Palette.shadow;
+    border-radius: Design.tactile ? Design.inner : 0px;
+    if Design.tactile && !Design.borderless: Rectangle {
+        x: Design.inner;
+        y: Grid.pixel;
+        width: Math.max(0px, root.width - 2 * self.x);
+        height: Grid.u1;
+        background: Palette.shadow.with-alpha(0.55);
+    }
+    if Design.tactile && !Design.borderless: Rectangle {
+        x: Design.inner;
+        y: root.height - self.height;
+        width: Math.max(0px, root.width - 2 * self.x);
+        height: Grid.pixel;
+        background: Palette.border;
+    }
+    if root.segmented: Rectangle {
+        x: root.readout-start;
+        y: (parent.height - self.height) / 2;
+        width: Grid.u29;
+        height: Grid.u6;
+        for segment in 10: Rectangle {
+            x: segment * Grid.u3;
+            width: Grid.u2;
+            height: parent.height;
+            background: root.meter-ink.with-alpha(0.18);
+            Rectangle {
+                x: 0px;
+                width: parent.width * Math.clamp(root.meter-level / 10.0 - segment, 0, 1);
+                height: parent.height;
+                background: root.meter-ink;
+            }
+        }
+    }
+    if root.warning-pip: Rectangle {
+        x: root.readout-start;
+        y: (parent.height - self.height) / 2;
+        width: Grid.optical5;
+        height: Grid.optical5;
+        border-radius: Design.fine;
+        background: Palette.warning;
+    }
+    meter-box := Rectangle {
+        visible: root.meter != "";
+        x: root.readout-start + root.indicator;
+        y: (parent.height - self.height) / 2;
+        width: root.meter-span;
+        height: root.action-size;
+        meter-text := Text {
+            width: parent.width;
+            height: parent.height;
+            text: root.meter;
+            color: root.meter-ink;
+            font-family: Palette.code-family;
+            font-size: Design.tactile ? ChromeText.detail : ChromeText.note;
+            font-weight: root.meter-warn || Design.tactile ? 500 : 400;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: text;
+            accessible-id: "composer-meter:" + root.pane-id;
+            accessible-label: root.meter;
+        }
+        TooltipArea {
+            enabled: root.meter-span < meter-text.preferred-width;
+            tip: root.meter;
+            tip-align: "center";
+        }
+    }
+    if Design.tactile && root.readout-gap > 0px: Rectangle {
+        x: meter-box.x + meter-box.width + root.readout-gap / 2;
+        y: (parent.height - self.height) / 2;
+        width: Grid.pixel;
+        height: Grid.u9;
+        background: Palette.accent.with-alpha(0.38);
+    }
+    model-box := Rectangle {
+        visible: root.model-label != "";
+        x: meter-box.x + meter-box.width + root.readout-gap;
+        y: (parent.height - self.height) / 2;
+        width: root.model-span;
+        height: root.action-size;
+        accessible-role: button;
+        accessible-id: "composer-model:" + root.pane-id;
+        accessible-label: root.model-description;
+        accessible-action-default => { model-touch.dismiss(); root.open-picker(); }
+        property <bool> model-glass: Design.floating && Design.glass && !Design.tactile;
+        property <bool> model-lit: model-touch.has-hover || model-keys.has-focus;
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: parent.width;
+            height: Math.min(parent.height, Math.max(ChromeText.note * 1.5 + Space.normal, parent.height - Space.medium));
+            border-radius: Math.min(Design.inner, Grid.u4);
+            background: model-touch.pressed ? Palette.control : model-box.model-lit ? Palette.hover
+                : model-box.model-glass ? Palette.control.with-alpha(Design.surface-opacity) : transparent;
+            border-width: model-keys.has-focus || (model-box.model-glass && !Design.borderless) ? Grid.pixel : 0px;
+            border-color: model-keys.has-focus ? Palette.focus : Palette.chrome-text.with-alpha(0.18);
+            animate background { duration: Design.feedback; easing: ease-out; }
+        }
+        model-text := Text {
+            x: root.model-pad;
+            width: Math.max(0px, parent.width - root.model-trim);
+            height: parent.height;
+            text: root.model-label;
+            color: Design.tactile ? Palette.accent : model-box.model-lit ? Palette.chrome-text : Palette.muted;
+            font-family: Design.tactile ? Palette.code-family : Palette.chrome-family;
+            font-size: Design.tactile ? ChromeText.detail : ChromeText.note;
+            font-weight: 500;
+            vertical-alignment: center;
+            overflow: elide;
+            animate color { duration: Design.feedback; easing: ease-out; }
+        }
+        Image {
+            x: parent.width - root.model-pad - self.width;
+            y: (parent.height - self.height) / 2;
+            width: Grid.u6;
+            height: Grid.u6;
+            source: @image-url("../icons/chevron-down.svg");
+            colorize: Design.tactile ? Palette.accent : Palette.muted;
+        }
+        model-keys := FocusScope {
+            focus-on-click: false;
+            enabled: root.model-label != "";
+            key-pressed(event) => {
+                if (event.text == Key.Return || event.text == " " || event.text == Key.DownArrow) {
+                    if (!event.repeat) { model-touch.dismiss(); root.open-picker(); }
+                    return accept;
+                }
+                reject
+            }
+        }
+        model-touch := TooltipArea {
+            tip: root.model-span < root.model-want ? root.model-description : "";
+            mouse-cursor: pointer;
+            clicked => { root.open-picker(); }
+        }
+    }
+}
