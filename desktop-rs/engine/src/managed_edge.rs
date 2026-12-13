@@ -377,7 +377,7 @@ mod tests {
         assert!(row.pending);
         assert_eq!(row.send_state, "buffered_at_edge");
         assert!(engine.should_buffer("chat", "next"));
-        engine.reset_transient_state(true);
+        engine.reset_for_reconnect();
         assert!(engine.conversations["chat"].rows()[0].pending);
         assert!(engine.deliveries.contains_key("client"));
         cfg.user_id = "other".into();
