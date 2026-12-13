@@ -130,8 +130,8 @@ impl Axis {
 fn repeat_tile(dst: &mut [u8], stride: usize, tile: &Tile, colors: &Row) {
     let period = tile.width * 3;
     for (y, row) in dst.chunks_exact_mut(stride).take(tile.height).enumerate() {
-        for (pixel, &level) in row.chunks_exact_mut(3).zip(tile.line(y)) {
-            pixel.copy_from_slice(&colors[usize::from(level)]);
+        for (pixel, &level) in row.as_chunks_mut::<3>().0.iter_mut().zip(tile.line(y)) {
+            *pixel = colors[usize::from(level)];
         }
         for offset in (period..stride).step_by(period) {
             row.copy_within(..period.min(stride - offset), offset);
@@ -203,22 +203,22 @@ pub fn raster_into(
     let xs: Vec<_> = (0..w).map(|x| Axis::at(x, w, dims, kind, true)).collect();
     for (y, row) in out.chunks_exact_mut(stride).enumerate() {
         let dy = Axis::at(y, h, dims, kind, false);
-        let pixels = row.chunks_exact_mut(3).zip(&xs);
+        let pixels = row.as_chunks_mut::<3>().0.iter_mut().zip(&xs);
         let mask = tile.line(y).iter().cycle();
         match g.texture {
             Texture::None => {
                 for (pixel, dx) in pixels {
-                    pixel.copy_from_slice(&colors[dx.wash + dy.wash][0]);
+                    *pixel = colors[dx.wash + dy.wash][0];
                 }
             }
             Texture::AmbientGlow => {
                 for ((pixel, dx), &dither) in pixels.zip(mask) {
-                    pixel.copy_from_slice(&colors[dx.wash + dy.wash][dx.glow(&dy, dither)]);
+                    *pixel = colors[dx.wash + dy.wash][dx.glow(&dy, dither)];
                 }
             }
             _ => {
                 for ((pixel, dx), &level) in pixels.zip(mask) {
-                    pixel.copy_from_slice(&colors[dx.wash + dy.wash][usize::from(level)]);
+                    *pixel = colors[dx.wash + dy.wash][usize::from(level)];
                 }
             }
         }

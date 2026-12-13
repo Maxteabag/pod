@@ -113,8 +113,8 @@ fn textures_are_reproducible_distinct_and_bounded_even_at_cube_faces() {
                 assert_eq!(image.len(), 95 * 83 * 3);
                 assert_eq!(image, raster(&g, &p, 95, 83, 1.25, sidebar));
                 let mut colors = std::collections::HashSet::new();
-                for pixel in image.chunks_exact(3) {
-                    colors.insert(Rgb::try_from(pixel).unwrap());
+                for &pixel in image.as_chunks::<3>().0 {
+                    colors.insert(pixel);
                 }
                 assert!(colors.len() >= 2, "{texture:?}");
                 for color in colors {
@@ -457,9 +457,8 @@ fn real_rasters_and_composites_stay_inside_the_reported_bounds() {
                 let flat = raster(&clean, &t.paint, 43, 29, 1.5, sidebar);
                 assert_eq!(image.len(), 43 * 29 * 3);
                 assert_eq!(flat.len(), image.len());
-                for (pixel, base) in image.chunks_exact(3).zip(flat.chunks_exact(3)) {
-                    let pixel = Rgb::try_from(pixel).unwrap();
-                    let base = Rgb::try_from(base).unwrap();
+                for (&pixel, &base) in image.as_chunks::<3>().0.iter().zip(flat.as_chunks::<3>().0)
+                {
                     assert!(contrast(pixel, base) <= p.max_texture_ratio + 1e-12);
                     let raised = blend(t.paint.raised, pixel);
                     let bubble = blend(t.paint.bubble, pixel);
