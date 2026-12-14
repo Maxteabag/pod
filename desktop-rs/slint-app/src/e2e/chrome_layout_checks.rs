@@ -1,12 +1,13 @@
 //! Render the same controls in a warm square theme and a round theme. Use
 //! the live frame, sidebar clip, window tooltip and embedded popup tree.
+pub(super) mod placeholders;
 use super::{Rect, Stage, app_now, check, control, rect, run_stages, shot, view};
 use crate::{AppWindow, Design, Look, MentionBridge, Palette, headless};
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use i_slint_core::{
     accessibility::AccessibleStringProperty as Property,
     item_tree::{ItemRc, ParentItemTraversalMode},
-    items::{BasicBorderRectangle, BorderRectangle, Clip, ComplexText, Flickable, SimpleText},
+    items::{BasicBorderRectangle, BorderRectangle, Clip, Flickable},
     window::{PopupWindowLocation, WindowInner},
 };
 use image::RgbImage;
@@ -72,81 +73,6 @@ fn readout(w: &AppWindow, pane: &str) {
     check(inside(stop, frame) && stop.2 <= 36. && (center(stop) - center(frame)).abs() * scale <= 1.
         && element(w, "composer-voice").is_none() && element(w, "composer-send").is_none(),
         &format!("B single compact Stop {stop:?} centered in {frame:?}"));
-}
-
-// An empty workspace has no leading attachment control. Inspect the rendered
-// hint itself, since a centered editor can still contain bottom-aligned text.
-fn reply_placeholder(w: &AppWindow, out: &str, theme: &str) {
-    use super::row_overlap_checks::{id_of, rect, visit};
-
-    let id = format!("composer-surface:{}", app_now().active_id());
-    let frame = bounds(w, &id);
-    let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
-    let mut editor = None;
-    let mut hint = None;
-    visit(&root, &mut |item| {
-        if id_of(item).as_deref() != Some(id.as_str()) {
-            return false;
-        }
-        visit(item, &mut |child| {
-            if !child.is_visible() {
-                return true;
-            }
-            if id_of(child).as_deref() == Some("composer-editor") {
-                editor = Some(rect(child));
-            }
-            let text = child
-                .downcast::<SimpleText>()
-                .map(|t| t.as_pin_ref().text())
-                .or_else(|| {
-                    child
-                        .downcast::<ComplexText>()
-                        .map(|t| t.as_pin_ref().text())
-                });
-            if text.is_some_and(|s| s == "Reply…") {
-                hint = Some(rect(child));
-            }
-            false
-        });
-        true
-    });
-    let name = format!("{theme}-reply");
-    shot(out, &name);
-    let (Some(editor), Some(hint)) = (editor, hint) else {
-        return check(false, "H missing Reply… in the empty composer");
-    };
-    let scale = w.window().scale_factor();
-    let stroke = w.global::<Design>().get_stroke();
-    let left = hint.0 - frame.0 - stroke;
-    check(
-        left >= 12. - 0.01
-            && (hint.0 - editor.0).abs() * scale <= 1.
-            && (center(editor) - center(frame)).abs() * scale <= 1.,
-        &format!(
-            "H {theme} Reply… {hint:?}, editor {editor:?} in {frame:?}, inner left gap {left}"
-        ),
-    );
-    let image = image::open(format!("{out}/{name}.png")).unwrap().to_rgb8();
-    let ink = w.global::<Palette>().get_faint();
-    let mut top = image.height();
-    let mut bottom = 0;
-    for y in (hint.1 * scale).floor() as u32..((hint.1 + hint.3) * scale).ceil() as u32 {
-        for x in (hint.0 * scale).floor() as u32..((hint.0 + hint.2) * scale).ceil() as u32 {
-            if image.get_pixel_checked(x, y).is_some_and(|p| {
-                p[0].abs_diff(ink.red()) <= 32
-                    && p[1].abs_diff(ink.green()) <= 32
-                    && p[2].abs_diff(ink.blue()) <= 32
-            }) {
-                top = top.min(y);
-                bottom = bottom.max(y + 1);
-            }
-        }
-    }
-    let offset = (top + bottom) as f32 / (2. * scale) - center(frame);
-    check(
-        bottom > top && offset.abs() <= 1.,
-        &format!("H {theme} Reply… ink at {top}..{bottom}, center offset {offset}"),
-    );
 }
 
 fn controls(w: &AppWindow, button: &str) {
@@ -741,7 +667,7 @@ pub(super) fn start(out: String) {
                 {
                     return false;
                 }
-                reply_placeholder(w, &out, theme);
+                placeholders::inspect(w, &out, theme, false);
                 true
             }),
         ));

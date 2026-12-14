@@ -48,8 +48,9 @@ export global Design {
     in property <length> inset: Space.small;
     in property <length> inner: Grid.u4;
     out property <length> radius: self.inner + self.inset;
-    // Text without a leading control needs breathing room beyond the stroke.
-    out property <length> input-inset: self.stroke + Space.medium;
+    // Fields still draw a one-pixel edge when the surrounding panels
+    // are borderless. Reserve the text gap inside the painted line.
+    out property <length> input-inset: Math.max(self.stroke, Grid.pixel) + Space.medium;
     in property <duration> duration-ms: 160ms;
     // During a palette change, an animated dark fill with the next
     // theme's dark foreground can become unreadable, even for one frame.
