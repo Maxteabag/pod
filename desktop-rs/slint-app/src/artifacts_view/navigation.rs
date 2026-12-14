@@ -164,7 +164,7 @@ fn clear_lightbox(window: &AppWindow) {
 
 /// Re-read the mounted block before copying even a thumbnail into the
 /// viewer. A message edit can reuse both its ID and its block index.
-pub(super) fn lightbox_images(app: &App, window: &AppWindow) -> Option<Vec<crate::MessageImage>> {
+pub(super) fn lightbox_block(app: &App, window: &AppWindow) -> Option<crate::MessageBlock> {
     if window.get_overlay() != "image" {
         clear_lightbox(window);
         return None;
@@ -182,11 +182,10 @@ pub(super) fn lightbox_images(app: &App, window: &AppWindow) -> Option<Vec<crate
         {
             return None;
         }
-        let images: Vec<_> = block.images.iter().collect();
         let shown = window.global::<crate::ReportBridge>().get_image_view_images();
-        (images.len() == shown.row_count() && images.iter().zip(shown.iter()).all(|(a, b)| {
+        (block.images.row_count() == shown.row_count() && block.images.iter().zip(shown.iter()).all(|(a, b)| {
             a.url == b.url && a.alt == b.alt && a.foreign == b.foreign
-        })).then_some(images)
+        })).then_some(block)
     });
     if images.is_none() {
         clear_lightbox(window);

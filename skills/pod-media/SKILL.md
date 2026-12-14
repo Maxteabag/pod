@@ -4,6 +4,7 @@ description: Publish local images into Pod chat and agent galleries. Use when an
 ---
 
 # Pod Media
+Desktop on Host contract 254 (`upload_image`) previews the user’s uploaded chat images directly. These session files stay separate from the media library. Keep using the publisher below for images you send.
 
 Run the installed publisher and include its returned Markdown exactly:
 

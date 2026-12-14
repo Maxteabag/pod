@@ -44,12 +44,16 @@ fn image_lines(paragraph: &str) -> Option<Vec<(String, String)>> {
 // Parsing can precede folding, pane rebinding and even a workspace
 // switch. Resolve pixels and request bytes only for the final mounted rows.
 fn images_block(found: Vec<(String, String)>, host: Option<&str>, gallery: bool) -> crate::MessageBlock {
+    picture_block(found, gallery, |reference| media_path(reference, host))
+}
+
+fn picture_block(found: Vec<(String, String)>, gallery: bool, resolve: impl Fn(&str) -> Option<String>) -> crate::MessageBlock {
     let image_ticket = NEXT_TICKET.get().wrapping_add(1).max(1);
     NEXT_TICKET.set(image_ticket);
     let mut images = Vec::with_capacity(found.len());
     let mut paths = Vec::with_capacity(found.len());
     for (alt, reference) in found {
-        let path = media_path(&reference, host);
+        let path = resolve(&reference);
         let foreign = path.is_none();
         paths.push(slint::SharedString::from(path.unwrap_or_default()));
         images.push(crate::MessageImage {
@@ -67,9 +71,23 @@ fn images_block(found: Vec<(String, String)>, host: Option<&str>, gallery: bool)
 /// A message block as the transcript draws it: a paragraph of image
 /// references becomes an image (a single one) or a gallery, and a
 /// clarp-gallery fence a gallery (iOS's MarkdownParser).
-pub fn with_images(block: &clarp_engine::blocks::Block, literal: bool, _session: &str, host: Option<&str>) -> Vec<crate::MessageBlock> {
+pub fn with_images(block: &clarp_engine::blocks::Block, literal: bool, session: &str, host: Option<&str>) -> Vec<crate::MessageBlock> {
     use clarp_engine::blocks::Block;
     match block {
+        Block::Prose(text) if literal && text.contains("/data/uploads/") => {
+            let (caption, images) = clarp_presenter::transcript::user_uploads(text, session);
+            let mut out = Vec::new();
+            if !caption.is_empty() {
+                out.push(crate::view::message_block(&Block::Prose(caption), true));
+            }
+            if !images.is_empty() {
+                // Only the presenter can supply upload URLs. Markdown stays
+                // restricted to the existing media allowlist.
+                let gallery = images.len() > 1;
+                out.push(picture_block(images, gallery, |path| Some(path.to_owned())));
+            }
+            out
+        }
         Block::Code { language, text } if !literal && matches!(language.as_str(), "clarp-gallery" | "gallery") => {
             match image_lines(text) {
                 Some(found) => vec![images_block(found, host, true)],
