@@ -53,13 +53,15 @@ fn inline_header(window: &crate::AppWindow, accessory: Option<&str>) {
         ids.push("pane-skills:");
     }
     ids.push("pane-artifacts:");
+    ids.push("chat-menu:");
     let boxes: Vec<_> = ids.iter().filter_map(|id| element(id).map(|e| super::rect(&e))).collect();
     let center = |r: &super::Rect| r.1 + r.3 / 2.;
     let scale = window.window().scale_factor();
     check(
-        boxes.len() == ids.len() && boxes.windows(2).all(|pair| {
+        boxes.len() == ids.len() && boxes.windows(2).zip(&ids[1..]).all(|(pair, id)| {
             let (left, right) = (pair[0], pair[1]);
-            left.0 + left.2 + 3.9 <= right.0 && (center(&left) - center(&right)).abs() * scale <= 1.
+            let gap = if *id == "chat-menu:" { 2. } else { 4. };
+            left.0 + left.2 + gap <= right.0 + 0.01 && (center(&left) - center(&right)).abs() * scale <= 1.
         }),
         &format!("header controls share one centerline and do not overlap: {ids:?} {boxes:?}"),
     );
@@ -76,7 +78,11 @@ fn header_sample(out: String, case: &'static str, width: f32, status: &'static s
     };
     (case, Box::new(move |_, w, elapsed| {
         if !prepared {
+            if case == "scaled" {
+                crate::look::set_pref(&super::app_now(), w, "chromesize", "180");
+            }
             if case == "keyboard" {
+                crate::look::set_pref(&super::app_now(), w, "chromesize", "100");
                 super::run_command(w, "mode-keyboard");
                 w.invoke_setting_changed("shortcut-bar".into(), 0);
             }
@@ -85,6 +91,11 @@ fn header_sample(out: String, case: &'static str, width: f32, status: &'static s
             let available = w.window().size().to_logical(w.window().scale_factor()).width - chat.absolute_position().x;
             pane.width = (width / available).min(1.);
             pane.name = "Neon Fixer".into();
+            if case == "scaled" {
+                pane.name = "Neon Fixer with a long descriptive role".into();
+                pane.artifact_count = 1234;
+                pane.skills_count = 1234;
+            }
             pane.initial = "N".into();
             pane.portrait = Default::default();
             pane.status = status.into();
@@ -311,6 +322,7 @@ pub fn agent_availability_check(out: String) {
         header_sample(out.clone(), "wide", 900., "7 working"),
         header_sample(out.clone(), "policy", 610., "7 working on a long request with several other agents"),
         header_sample(out.clone(), "narrow", 312., "7 working on a long request with several other agents"),
+        header_sample(out.clone(), "scaled", 434., "7 working"),
         header_sample(out, "keyboard", 520., "7 working"),
     ];
     run_stages(stages);
