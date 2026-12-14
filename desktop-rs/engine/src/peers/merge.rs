@@ -177,6 +177,7 @@ impl Engine {
         if !self.peers.enabled || listed.is_empty() {
             self.peers.merged = None;
             self.peers.attention.clear();
+            self.peers.snoozed.clear();
             self.peers.artifacts.clear();
             self.peers.owners.clear();
             self.peers.artifact_locations.clear();
@@ -198,6 +199,7 @@ impl Engine {
         let listed: Vec<&Peer> = self.peers.list.iter().filter(|p| !p.server_id.is_empty()).collect();
         if !self.peers.enabled || listed.is_empty() {
             self.peers.attention.clear();
+            self.peers.snoozed.clear();
             self.peers.artifacts.clear();
             self.peers.owners.clear();
             self.peers.artifact_locations.clear();
@@ -256,13 +258,16 @@ impl Engine {
                 .collect()
         };
         let mut attention = tag(self.updates.attention(), &self.server_id, &label, None, false);
+        let mut snoozed = tag(self.updates.snoozed(), &self.server_id, &label, None, false);
         let mut artifacts = tag(self.updates.artifacts(), &self.server_id, &label, None, true);
         for (i, peer) in self.peers.list.iter().enumerate().filter(|(_, p)| !p.server_id.is_empty()) {
             attention.extend(tag(peer.engine.updates.attention(), &peer.server_id, &peer.label, Some(i), false));
+            snoozed.extend(tag(peer.engine.updates.snoozed(), &peer.server_id, &peer.label, Some(i), false));
             artifacts.extend(tag(peer.engine.updates.artifacts(), &peer.server_id, &peer.label, Some(i), true));
         }
         self.peers.artifact_locations = locations;
         self.peers.attention = attention;
+        self.peers.snoozed = snoozed;
         self.peers.artifacts = artifacts;
         self.peers.owners = owners;
         self.peers.updates_stamp = Some(stamp);
@@ -271,6 +276,10 @@ impl Engine {
     /// The attention items shown: every Host's while peers are listed.
     pub(crate) fn merged_attention(&self) -> Option<&[Value]> {
         self.peers.merged.as_ref().map(|_| self.peers.attention.as_slice())
+    }
+
+    pub(crate) fn merged_snoozed(&self) -> Option<&[Value]> {
+        self.peers.merged.as_ref().map(|_| self.peers.snoozed.as_slice())
     }
 
     pub(crate) fn merged_artifacts(&self) -> Option<&[Value]> {

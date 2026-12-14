@@ -76,7 +76,7 @@ impl Artifact {
         match self.kind.as_str() {
             "decision" | "question" => {
                 item["decision"] = match &self.decision {
-                    Some(decision) => decision.public(self),
+                    Some(decision) => decision.public(self, now),
                     None => Value::Null,
                 };
             }

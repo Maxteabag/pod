@@ -587,6 +587,10 @@ export component AppWindow inherits Window {
                             height: parent.height;
                             stories: UpdatesBridge.stories;
                             attention: UpdatesBridge.attention;
+                            snoozed: UpdatesBridge.snoozed;
+                            snooze(session, artifact, decision, revision, seconds) => {
+                                UpdatesBridge.snooze-decision(session, artifact, decision, revision, seconds);
+                            }
                             jobs: UpdatesBridge.jobs;
                             artifacts: UpdatesBridge.artifacts;
                             selected-artifact <=> UpdatesBridge.selected-artifact;

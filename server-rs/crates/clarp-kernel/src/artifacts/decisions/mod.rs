@@ -10,7 +10,7 @@
 
 mod book;
 
-pub use book::{Given, OnBehalf, Undo, attention, delivery_prompt, delivery_row, pending_deliveries, says_yes};
+pub use book::{Given, OnBehalf, Undo, attention, delivery_prompt, delivery_row, pending_deliveries, says_yes, snoozed};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -42,6 +42,8 @@ pub struct Decision {
     pub revision: i64,
     #[serde(default)]
     pub expires_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snoozed_until: Option<i64>,
     /// `approval`, `single_choice` or `text_input`.
     pub response_type: String,
     pub options: Vec<Value>,
@@ -343,6 +345,7 @@ fn asked(ask: &Ask, now: i64) -> Result<(Decision, Option<Value>), Refused> {
         resolved_by: String::new(),
         revision: 1,
         expires_at,
+        snoozed_until: None,
         response_type: response_type.to_string(),
         options,
         allow_custom_text,
@@ -395,6 +398,15 @@ impl Decision {
         self.status == "pending" && self.expires_at.is_none_or(|at| at > now)
     }
 
+    /// When a pending decision returns to attention, if currently snoozed.
+    pub fn active_snooze(&self, now: i64) -> Option<i64> {
+        self.snoozed_until.filter(|&until| until > now && self.open(now))
+    }
+
+    pub fn needs_attention(&self, now: i64) -> bool {
+        self.open(now) && self.active_snooze(now).is_none()
+    }
+
     /// Until when the user may take the answer back: the answer is held from the agent till
     /// then. `None` once it went, or for one that was never held.
     pub fn undo_until(&self) -> Option<i64> {
@@ -427,8 +439,8 @@ impl Decision {
         }
     }
 
-    fn row(&self, artifact: &Artifact) -> Value {
-        json!({
+    fn row(&self, artifact: &Artifact, now: i64) -> Value {
+        let mut item = json!({
             "decision_id": self.decision_id,
             "artifact_id": artifact.artifact_id,
             "question": self.question,
@@ -449,12 +461,16 @@ impl Decision {
             "urgency": self.urgency,
             "response_effort": self.response_effort,
             "deadline_at": self.deadline_at,
-        })
+        });
+        if let Some(until) = self.active_snooze(now) {
+            item["snoozed_until"] = json!(until);
+        }
+        item
     }
 
     /// The request as it is shown on its artifact.
-    pub fn public(&self, artifact: &Artifact) -> Value {
-        let mut item = self.row(artifact);
+    pub fn public(&self, artifact: &Artifact, now: i64) -> Value {
+        let mut item = self.row(artifact, now);
         item["options"] = json!(self.options);
         item["answer"] = self.answer.clone();
         item["priority"] = json!(self.priority());
@@ -489,8 +505,8 @@ impl Decision {
     }
 
     /// The request as an entry of the inbox.
-    fn inbox_item(&self, artifact: &Artifact, persona: &str) -> Value {
-        let mut item = self.row(artifact);
+    fn inbox_item(&self, artifact: &Artifact, persona: &str, now: i64) -> Value {
+        let mut item = self.row(artifact, now);
         item["agent_id"] = json!(artifact.agent_id);
         item["session"] = json!(artifact.session);
         item["title"] = json!(artifact.title);
@@ -598,3 +614,28 @@ impl Decision {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decision_snooze_preserves_pending_status_across_storage_and_reactivates_at_deadline() {
+        let now = 1_000;
+        let until = 61_000;
+        let ask = Ask {
+            question: json!("Proceed?"),
+            blocks_progress: json!(true),
+            priority_reason: json!("Requires approval"),
+            ..Ask::default()
+        };
+        let (mut decision, _) = asked(&ask, now).unwrap();
+        assert!(decision.needs_attention(now));
+        decision.snoozed_until = Some(until);
+        let stored = serde_json::to_value(&decision).unwrap();
+        let restored: Decision = serde_json::from_value(stored).unwrap();
+        assert!(restored.open(until - 1) && restored.blocks_progress);
+        assert!(!restored.needs_attention(until - 1));
+        assert!(restored.needs_attention(until));
+    }
+}

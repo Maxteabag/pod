@@ -438,7 +438,10 @@ impl Engine {
         }
         let Some(decision) = object.get("artifact").and_then(|a| a.get("decision")).and_then(Value::as_object) else { return };
         let status = json::string(decision, "status");
-        if status.is_empty() || status == "pending" || decision.get("undoable").and_then(Value::as_bool) == Some(true) {
+        if status.is_empty()
+            || (status == "pending" && decision.get("snoozed_until").and_then(Value::as_i64).is_none())
+            || decision.get("undoable").and_then(Value::as_bool) == Some(true)
+        {
             return;
         }
         let said = json::string(decision, "decision_id");

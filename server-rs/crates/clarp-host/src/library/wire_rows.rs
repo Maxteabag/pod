@@ -179,7 +179,7 @@ impl Serialize for WireArtifactRow<'_> {
                     .artifact
                     .decision
                     .as_ref()
-                    .map(|decision| decision.public(self.artifact));
+                    .map(|decision| decision.public(self.artifact, self.now_ms));
                 map.serialize_entry("decision", &decision)?;
             }
             "plan" if !self.artifact.reference_id.is_empty() => {
@@ -335,7 +335,9 @@ pub(super) fn library_ttl_for_selected(items: &[PreparedArtifact], now_ms: i64) 
         let Some(artifact) = item.artifact() else {
             continue;
         };
-        if let Some(exp) = artifact.decision.as_ref().and_then(|d| d.expires_at)
+        if let Some(exp) = artifact.decision.as_ref().and_then(|d| {
+            d.expires_at.into_iter().chain(d.active_snooze(now_ms)).min()
+        })
             && exp > now_ms
         {
             etag_ms = etag_ms.min(exp.saturating_sub(now_ms));

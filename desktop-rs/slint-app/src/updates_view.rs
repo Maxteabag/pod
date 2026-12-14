@@ -105,6 +105,14 @@ pub fn wire(window: &AppWindow) {
             pump_now(&app);
         }
     });
+    bridge.on_snooze_decision(|session, artifact, id, revision, seconds| {
+        if let Some(app) = crate::app() {
+            app.engine.borrow_mut().set_decision_snooze(
+                &session, &artifact, &id, i64::from(revision), u32::try_from(seconds).ok().filter(|&secs| secs > 0),
+            );
+            pump_now(&app);
+        }
+    });
     bridge.on_cancel_job(|id| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             crate::processes_view::open_job(&app, &window, &id, true);
@@ -146,6 +154,7 @@ pub fn clear_if_hidden(window: &AppWindow) {
     bridge.set_selected_artifact(-1);
     crate::model_sync::clear_model_rc(&bridge.get_stories(), |m| bridge.set_stories(m));
     crate::model_sync::clear_model_rc(&bridge.get_attention(), |m| bridge.set_attention(m));
+    crate::model_sync::clear_model_rc(&bridge.get_snoozed(), |m| bridge.set_snoozed(m));
     crate::model_sync::clear_model_rc(&bridge.get_jobs(), |m| bridge.set_jobs(m));
     crate::model_sync::clear_model_rc(&bridge.get_artifacts(), |m| bridge.set_artifacts(m));
 }
@@ -175,21 +184,22 @@ pub fn show(app: &App, window: &AppWindow) {
             count: s.count,
         })
         .collect();
-    let attention: Vec<AttentionView> = vm
-        .attention
-        .into_iter()
-        .map(|a| AttentionView {
-            pending: a.pending,
-            title: a.title.into(),
-            question: a.question.into(),
-            context: a.context.into(),
-            meta: a.meta.into(),
-            no_label: a.no_label.into(),
-            yes_label: a.yes_label.into(),
-            revision: a.revision,
-            id: a.id.into(),
-        })
-        .collect();
+    let attention_row = |a: presenter::AttentionVm| AttentionView {
+        pending: a.pending,
+        title: a.title.into(),
+        question: a.question.into(),
+        context: a.context.into(),
+        meta: a.meta.into(),
+        no_label: a.no_label.into(),
+        yes_label: a.yes_label.into(),
+        revision: a.revision,
+        id: a.id.into(),
+        artifact_id: a.artifact_id.into(),
+        session: a.session.into(),
+        can_snooze: a.can_snooze,
+    };
+    let attention: Vec<_> = vm.attention.into_iter().map(attention_row).collect();
+    let snoozed: Vec<_> = vm.snoozed.into_iter().map(attention_row).collect();
     let jobs: Vec<JobView> = vm
         .jobs
         .into_iter()
@@ -230,6 +240,7 @@ pub fn show(app: &App, window: &AppWindow) {
     crate::model_sync::sync_model_rc(&bridge.get_attention(), attention, |m| {
         bridge.set_attention(m)
     });
+    crate::model_sync::sync_model_rc(&bridge.get_snoozed(), snoozed, |m| bridge.set_snoozed(m));
     crate::model_sync::sync_model_rc(&bridge.get_jobs(), jobs, |m| bridge.set_jobs(m));
     // Live updates can reorder one Host's rows while a key is being pressed.
     let selected = bridge.get_selected_artifact();

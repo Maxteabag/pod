@@ -576,7 +576,7 @@ fn still_waits(works: &Works, asked: &Requested, now_ms: i64) -> bool {
             member.agent.view().books.artifacts.of_decision(&asked.decision_id)
                 .and_then(|artifact| artifact.decision.as_ref())
                 .is_some_and(|decision| {
-                    waits(
+                    decision.needs_attention(now_ms) && waits(
                         (&decision.status, decision.revision, decision.expires_at),
                         asked.revision,
                         now_ms,
