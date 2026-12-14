@@ -216,9 +216,10 @@ export component Sidebar inherits Surface {
                         accessible-label: self.placeholder-text;
                         width: parent.width;
                         height: parent.height;
-                        background: Design.ruled && !self.has-focus ? transparent : Palette.control.transparentize(1 - Design.surface-opacity);
-                        border-width: self.has-focus ? Math.max(Grid.pixel, Design.stroke)
-                            : Design.ruled || Design.borderless ? 0px : Design.stroke;
+                        // Keep both targets framed even on ruled and borderless sidebars.
+                        background: Palette.control;
+                        border-width: self.has-focus ? Math.max(Grid.pixel, Design.stroke) : new-chat.border-width;
+                        border-radius: new-chat.border-radius;
                         search-icon: self.width >= Grid.u55;
                         clearable: self.width >= Grid.u36;
                         placeholder-text: root.compact
@@ -231,19 +232,16 @@ export component Sidebar inherits Surface {
                             : @tr("Search chats…");
                         edited => { root.filter-changed(); }
                     }
-                    if Design.ruled && !Design.borderless && !search.has-focus: Rectangle {
-                        y: parent.height - Design.stroke;
-                        height: Design.stroke;
-                        background: Palette.rule;
-                    }
                     FocusRing { shown: Focus.mode == "search"; }
                 }
-                Button {
+                new-chat := Button {
                     y: (parent.height - self.height) / 2;
                     width: self.height;
                     height: Look.header-target;
                     tinted: !Design.slot && !Design.ruled;
-                    subtle: Design.borderless || Design.ruled;
+                    border-width: Grid.pixel;
+                    border-color: Palette.border;
+                    border-radius: Math.max(Grid.u4, Design.inner);
                     down: new-touch.pressed;
                     hovered: new-touch.has-hover;
                     accessible-id: "sidebar-new-chat";

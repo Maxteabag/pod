@@ -226,6 +226,29 @@ fn is_tooltip(element: &Node) -> bool {
         })
 }
 
+// The fold target and face share a horizontal row. Check every branch
+// of the gap against the three-pixel outer mask and two pixels of air.
+fn fold_gap(expr: &str) -> bool {
+    if let Some((_, branches)) = expr.split_once('?') {
+        return branches.split_once(':').is_some_and(|(yes, no)| fold_gap(yes) && fold_gap(no));
+    }
+    length(expr).is_some_and(|gap| gap >= 5.)
+}
+
+fn separate_fold(button: &Node) -> bool {
+    let Some(layout) = elements(button).next() else { return false };
+    if kind(&layout) != "HorizontalLayout" || binding(button, "x").is_some() {
+        return false;
+    }
+    let gap = match binding(&layout, "spacing").as_deref() {
+        Some("root.column-gap") => elements(&layout).find_map(|row| binding(&row, "column-gap")),
+        other => other.map(str::to_owned),
+    };
+    gap.is_some_and(|g| fold_gap(&g))
+        && layout.children().filter_map(|n| n.child_node(K::Element))
+            .any(|sibling| kind(&sibling) == "AgentAvatar" && binding(&sibling, "x").is_none())
+}
+
 fn reserves_ring(row: &Node, avatar: &Node) -> bool {
     let get = |key| binding(row, key);
     if binding(avatar, "size").as_deref() != Some("root.avatar-size") {
@@ -407,6 +430,31 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
     {
         report("A: header controls need Space.normal above and below, including divider clearance");
     }
+    // The inline search field and New chat need visible resting surfaces
+    // even on ruled and borderless sidebars.
+    if component == "Sidebar"
+        && get("input-id").as_deref() == Some(r#""sidebar-search""#)
+        && (ty != "Field" || get("background").as_deref() != Some("Palette.control"))
+    {
+        report("A: keep sidebar Search framed beside New chat");
+    }
+    if component == "Sidebar"
+        && matches!(
+            get("accessible-id").as_deref(),
+            Some(r#""sidebar-new-chat""# | r#""sidebar-filter-toggle""#)
+        )
+    {
+        if ty != "Button" || get("subtle").is_some_and(|value| value != "false") {
+            report("A: keep New chat and Search framed even on ruled and borderless sidebars");
+        }
+        if element.descendants().any(|child| {
+            child.kind() == K::Element
+                && kind(&child) == "SectionHeader"
+                && binding(&child, "font-family").as_deref() != Some("Palette.chrome-family")
+        }) {
+            report("A: use the interface font for the New chat label");
+        }
+    }
     if component == "Sidebar"
         && ty == "HorizontalLayout"
         && element
@@ -452,6 +500,11 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
     {
         report("C: draw the complete Story mask at its rasterized device size");
     }
+    if get("accessible-id").is_some_and(|id| id.starts_with(r#""fold-helpers:"#))
+        && !separate_fold(element)
+    {
+        report("C: reserve a separate helper toggle beside the portrait and its Story ring");
+    }
     if ty == "AgentAvatar" && get("ringed").is_some() {
         for clip in elements(element).filter(|p| binding(p, "clip").as_deref() == Some("true")) {
             if !reserves_ring(&clip, element) {
@@ -465,6 +518,23 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
             && get("lane").as_deref() != Some("Look.reading-lane(root.list-width)"))
     {
         report("D: share Look.reading-lane between the composer frame and transcript");
+    }
+    if component == "Switcher" && ty == "Text"
+        && get("text").is_some_and(|s| s.contains("row.group") && s.contains('●'))
+    {
+        report("C: draw the switcher status dot independently of the font");
+    }
+    if component == "Row" && ty == "UnreadDot" {
+        let condition = ancestors(element)
+            .take_while(|n| n.kind() != K::Element)
+            .find(|n| n.kind() == K::ConditionalElement)
+            .and_then(|n| n.child_node(K::Expression))
+            .map(|n| expression(&n));
+        if !matches!(condition.as_deref(),
+            Some("root.tight-row&&root.chat.unread" | "!root.tight-row&&root.chat.unread"))
+        {
+            report("C: keep unread status beside the name in compact and narrow rows");
+        }
     }
     if component == "Row"
         && get("color").is_some_and(|s| {

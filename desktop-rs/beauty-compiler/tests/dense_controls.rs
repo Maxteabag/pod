@@ -351,3 +351,99 @@ fn activity_bar_must_budget_for_both_lists_and_wide_counts() {
     }";
     assert!(inspect(badge).is_err_and(|e| e.contains("activity count")));
 }
+
+#[test]
+fn a_helper_toggle_must_clear_the_whole_story_ring() {
+    use beauty_compiler::geometry::Box2;
+    let row = Box2(4., 300., 147., 52.);
+    let face = Box2(36., 310., 32., 32.);
+    for dpi in [1., 1.25, 1.5, 2.] {
+        let fits = |button| row.portrait_disclosure(face, button, 3., dpi);
+        assert!(fits(Box2(11., 316., 20., 20.)));
+        assert!(fits(Box2(73., 316., 20., 20.)));
+        assert!(!fits(Box2(36., 324., 20., 20.))); // bottom corner overlay
+        assert!(!fits(Box2(68., 316., 20., 20.))); // face clear, ring obscured
+        assert!(!fits(Box2(12., 316., 20., 20.))); // only one pixel of air
+        assert!(!fits(Box2(11., 316., 15., 20.)));
+        assert!(!fits(Box2(2., 316., 20., 20.)));
+    }
+}
+
+#[test]
+fn a_disclosure_is_a_sibling_of_the_ring_in_every_width_branch() {
+    let valid = r#"
+        component Row inherits Rectangle {
+            property <length> column-gap: root.tight ? Space.small : Space.normal;
+            HorizontalLayout {
+                spacing: root.column-gap;
+                if root.has-helpers: Button { accessible-id: "fold-helpers:" + root.session; }
+                avatar := AgentAvatar {}
+            }
+        }"#;
+    inspect(valid).unwrap();
+    for source in [
+        valid.replace("Space.small", "Space.pin"),
+        valid.replace("Button {", "Button { x: avatar.x;"),
+        valid.replace("AgentAvatar {", "AgentAvatar { x: -Space.room;"),
+        valid.replace("HorizontalLayout", "Rectangle"),
+        r#"component Row inherits Rectangle {
+            HorizontalLayout { avatar := AgentAvatar {} }
+            if root.tight: Button {
+                accessible-id: "fold-helpers:" + root.session;
+                x: layout.x + avatar.x;
+                y: layout.y + avatar.y + avatar.height - self.height + Space.pin;
+            }
+        }"#.to_owned(),
+    ] {
+        let error = inspect(&source).unwrap_err();
+        assert!(error.contains("separate helper toggle"), "{error}");
+    }
+}
+
+#[test]
+fn unread_status_moves_to_the_title_before_a_narrow_preview_can_clip_it() {
+    let row = r#"component Row inherits Rectangle {
+        HorizontalLayout { if root.tight-row && root.chat.unread: UnreadDot {} }
+        HorizontalLayout { if !root.tight-row && root.chat.unread: UnreadDot {} }
+    }"#;
+    inspect(row).unwrap();
+    for bad in [
+        row.replace("root.tight-row", "root.compact"),
+        row.replace("!root.tight-row && ", ""),
+    ] {
+        assert!(inspect(&bad).unwrap_err().contains("keep unread status"));
+    }
+}
+
+#[test]
+fn a_scaled_switcher_bullet_cannot_clip_at_the_slot_edge() {
+    use beauty_compiler::geometry::Box2;
+    let font_mark = r#"component Switcher inherits Rectangle {
+        Text { width: Grid.u6; text: row.group == "unread" ? "●" : ""; }
+    }"#;
+    assert!(inspect(font_mark).unwrap_err().contains("switcher status dot"));
+    let slot = Box2(372., 168., 12., 46.);
+    // Actual cropped agent indicator at 130% chrome.
+    assert!(!slot.status_dot(Box2(373., 186., 11., 14.), 129, 1.));
+    assert!(!slot.status_dot(Box2(376., 187., 8., 8.), 40, 1.));
+    assert!(!slot.status_dot(Box2(374., 187., 8., 8.), 64, 1.));
+    assert!(slot.status_dot(Box2(374., 187., 8., 8.), 40, 1.));
+    assert!(slot.status_dot(Box2(374., 187., 8., 8.), 188, 2.));
+}
+
+#[test]
+fn the_dot_contour_includes_blended_edges_and_excludes_other_ink() {
+    use beauty_compiler::geometry::status_ink;
+    // The software renderer's 130% control fill and switcher accent.
+    let paper = [44, 55, 80];
+    let ink = [119, 222, 239];
+    assert!(status_ink(ink, paper, ink));
+    assert!(status_ink([113, 210, 228], paper, ink));
+    assert!(!status_ink([58, 89, 112], paper, ink));
+    assert!(!status_ink([238, 247, 255], paper, ink));
+    assert!(!status_ink(ink, ink, ink));
+    for x in 0..=200u8 {
+        assert_eq!(status_ink([x; 3], [0; 3], [200; 3]), x >= 100);
+        assert_eq!(status_ink([x; 3], [200; 3], [0; 3]), x <= 100);
+    }
+}

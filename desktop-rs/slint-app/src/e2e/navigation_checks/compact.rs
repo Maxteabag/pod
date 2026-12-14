@@ -41,15 +41,33 @@ fn sidebar(window: &AppWindow) -> Option<Rect> {
     None
 }
 
-fn geometry(window: &AppWindow, expected: f32, phase: &str) -> Rect {
+// A queued badge can move the panel across the responsive gutter boundary.
+fn list_inset(window: &AppWindow, width: f32) -> f32 {
+    let keyboard = window.global::<Look>().get_keyboard_focus();
+    let design = window.global::<crate::Design>();
+    if !keyboard && design.get_ruled() {
+        0.
+    } else if !keyboard && !design.get_slot() && design.get_glass() {
+        4.
+    } else if width < 180. {
+        6.
+    } else {
+        8.
+    }
+}
+
+fn geometry(window: &AppWindow, who: &str, expected: f32, phase: &str) -> Rect {
     let panel = sidebar(window).unwrap_or_default();
-    let row = explorer_row("Rachel").unwrap_or_default();
+    let row = explorer_row(who).unwrap_or_default();
     let width = window.get_explorer_compact_width();
+    let inset = list_inset(window, width);
     check(
         window.get_explorer_compact() && window.get_sidebar_visible()
             && width == expected && (panel.2 - expected).abs() <= 1.0
-            && row.2 > 0.0 && row.3 > 0.0 && within(&row, &panel),
-        &format!("{phase}: expected {expected}px, requested {width}px, sidebar {panel:?}, Rachel {row:?}"),
+            && row.2 > 0.0 && row.3 > 0.0 && within(&row, &panel)
+            && (row.0 - panel.0 - inset).abs() <= 0.5
+            && (panel.0 + panel.2 - row.0 - row.2 - inset).abs() <= 0.5,
+        &format!("{phase}: expected {expected}px, requested {width}px, sidebar {panel:?}, {who} {row:?}"),
     );
     row
 }
@@ -71,7 +89,7 @@ fn work_fits(row: Rect, idle: Rect, phase: &str) {
     );
 }
 
-fn start_work(processes: bool) {
+fn start_work(processes: bool, suffix: &str) {
     let helper = json!({"session": "mike", "set": {"role": "helper", "parent_agent_id": "a1", "helper_state": "working"}});
     let sent = control("/__control/agent", &helper).and_then(|()| {
         if !processes {
@@ -79,7 +97,7 @@ fn start_work(processes: bool) {
         }
         // Two processes and the helper's mirror job, counted only once.
         let job = |id: &str, kind: &str, title: &str| json!({
-            "job_id": id, "agent_id": "a1", "session": "rachel",
+            "job_id": format!("{id}{suffix}"), "agent_id": "a1", "session": "rachel",
             "status": "running", "kind": kind, "title": title
         });
         let watch = job("w1", "watch", "Watch the build");
@@ -157,7 +175,7 @@ fn exercise_case(stages: &mut Vec<Stage>, mode: &'static str, density: &'static 
         let width = w.get_explorer_compact_width();
         check((120.0..320.0).contains(&width), &format!("the compact explorer narrows to an average row: {width}px"));
         check(compact_marks().is_empty(), "nothing runs, so no compact row shows a work mark");
-        before.set(geometry(w, width, "idle"));
+        before.set(geometry(w, "Rachel", width, "idle"));
         WIDTH_BEFORE.with(|v| v.set(width));
         let queued = w.get_chats().iter().any(|c| c.session == "mike" && c.queue == 1);
         QUEUED_BEFORE.with(|v| v.set(queued));
@@ -189,7 +207,7 @@ fn exercise_case(stages: &mut Vec<Stage>, mode: &'static str, density: &'static 
         if processes {
             shot(&out, "sidebar-02-compact");
         }
-        start_work(processes);
+        start_work(processes, "");
         true
     })));
 
@@ -202,7 +220,7 @@ fn exercise_case(stages: &mut Vec<Stage>, mode: &'static str, density: &'static 
             return false;
         }
         let phase = format!("{mode}/{density} held");
-        let row = geometry(w, width_before(), &phase);
+        let row = geometry(w, "Rachel", width_before(), &phase);
         check(app.list_frozen.get() && w.get_sidebar_list_held()
             && w.get_sidebar_focused() != pointer && w.get_sidebar_pointer_in_list() == pointer
             && row == held.get() && labelled("Next attention, number 1").is_none(),
@@ -227,15 +245,104 @@ fn exercise_case(stages: &mut Vec<Stage>, mode: &'static str, density: &'static 
         check(QUEUED_BEFORE.with(Cell::get) && w.get_chats().row_count() == 2
             && w.get_chats().iter().all(|c| c.queue == 0),
             &format!("{phase}: both rows remain and the queue is empty"));
-        let row = geometry(w, width_before() - 22.0, &phase);
+        let row = geometry(w, "Rachel", width_before() - 22.0, &phase);
         let released = idle.get().2 - row.2;
-        check((released - 22.0).abs() <= 1.0,
-            &format!("{phase}: the compact row gives back the queue reservation ({released}px)"));
+        let gutters = 2. * (list_inset(w, width_before()) - list_inset(w, w.get_explorer_compact_width()));
+        check((released + gutters - 22.0).abs() <= 1.0,
+            &format!("{phase}: the compact row and gutters return 22px ({released}px row, {gutters}px gutters)"));
         work_fits(row, idle.get(), &phase);
         if !processes {
             let back = json!({"session": "mike", "set": {"role": "agent", "parent_agent_id": "", "helper_state": ""}});
             check(control("/__control/agent", &back).is_ok(), "Mike returns to the queue");
         }
+        true
+    })));
+}
+
+// The fixture uses the medium 32px portrait and 100% chrome. Its
+// declared group floor and the separate queue slot are both observable.
+const SHORT_WIDTH: f32 = 176.;
+
+fn short_row(app: &crate::App, w: &AppWindow, out: &str, shot: &str, width: f32, idle: Rect) {
+    let row = geometry(w, "W", width, shot);
+    work_fits(row, idle, shot);
+    let name = native_ui_checks::element("sidebar-name:rachel").as_ref().map(rect);
+    check(name.is_some_and(|n| n.2 >= 15. * w.global::<Look>().get_unit()),
+        &format!("{shot}: a full letter fits beside both marks: {name:?}"));
+    let marks = compact_marks();
+    let labels: Vec<_> = marks.iter().map(|(id, n, _)| (id.as_str(), n.as_str())).collect();
+    check(labels == [("compact-helpers", "1"), ("compact-processes", "2")],
+        &format!("{shot}: one helper and two jobs {labels:?}"));
+    super::transition::record(w, out, shot, &app.active_id());
+}
+
+/// Freeze a short-name list before work starts, then inspect it again
+/// at the actual queue-free width after Mike becomes a helper.
+pub(super) fn short_names(stages: &mut Vec<Stage>, out: String) {
+    let idle = Rc::new(Cell::new((Rect::default(), 0.)));
+    let before = idle.clone();
+    let held = idle.clone();
+    let held_out = out.clone();
+    stages.push(("one-letter compact names", Box::new(|app, w, _| {
+        headless::pointer_exit();
+        crate::look::set_pref(&app_now(), w, "compactexplorer", "on");
+        app.engine.borrow_mut().set_reading_theme("obsidian-frost-dark");
+        app.engine.borrow_mut().select("rachel");
+        crate::pump();
+        app.focus_composer();
+        w.invoke_choose_scope("all".into());
+        for (session, name) in [("rachel", "W"), ("mike", "I")] {
+            let change = json!({"session":session, "set":{"persona":name,"busy":false,
+                "latest_state":"idle","unread":false,"last_message":"Short name"}});
+            check(control("/__control/agent", &change).is_ok(), "the Host supplies a short name");
+        }
+        true
+    })));
+    stages.push(("hold the short-name list", Box::new(move |app, w, elapsed| {
+        let names: Vec<_> = w.get_chats().iter().map(|c| (c.session, c.name, c.queue)).collect();
+        if !w.get_explorer_compact() || names.len() != 2
+            || !names.iter().any(|(id, name, _)| id.as_str() == "rachel" && name.as_str() == "W")
+            || !names.iter().any(|(id, name, _)| id.as_str() == "mike" && name.as_str() == "I")
+            || !compact_marks().is_empty() || elapsed < Duration::from_millis(400)
+        {
+            if elapsed > Duration::from_secs(3) {
+                eprintln!("waiting for short names: {names:?}, compact {}, marks {:?}", w.get_explorer_compact(), compact_marks());
+            }
+            return false;
+        }
+        let Some(row) = explorer_row("W") else { return false };
+        if !w.get_sidebar_pointer_in_list() {
+            headless::pointer_move(row.0 + row.2 / 2., row.1 + row.3 / 2.);
+            return false;
+        }
+        if !app.list_frozen.get() { return false; }
+        let width = SHORT_WIDTH + if names.iter().any(|(_, _, n)| *n > 0) { 22. } else { 0. };
+        eprintln!("short names before work: {names:?}, row {row:?}");
+        before.set((geometry(w, "W", width, "short idle"), width));
+        start_work(true, "-short");
+        true
+    })));
+    stages.push(("short name with helper and jobs", Box::new(move |app, w, elapsed| {
+        if compact_marks().len() != 2 || elapsed < Duration::from_millis(450)
+            || !w.get_chats().iter().any(|r| r.session == "rachel" && r.fold_count == 1)
+        {
+            return false;
+        }
+        let (idle, width) = held.get();
+        let row = explorer_row("W").unwrap_or_default();
+        check(app.list_frozen.get() && w.get_sidebar_pointer_in_list() && row == idle,
+            &format!("the short row stays fixed as the helper and jobs arrive: {idle:?} to {row:?}"));
+        short_row(app, w, &held_out, "sidebar-10-short-held", width, idle);
+        headless::pointer_exit();
+        true
+    })));
+    stages.push(("paint the short name at the released width", Box::new(move |app, w, elapsed| {
+        if w.get_sidebar_list_held() || app.list_frozen.get() || elapsed < Duration::from_millis(400)
+            || w.get_chats().iter().any(|c| c.queue > 0)
+        {
+            return false;
+        }
+        short_row(app, w, &out, "sidebar-11-short-released", SHORT_WIDTH, idle.get().0);
         true
     })));
 }

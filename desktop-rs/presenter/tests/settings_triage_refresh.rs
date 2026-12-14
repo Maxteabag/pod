@@ -425,10 +425,10 @@ fn refresh_plan_skips_redundant_rooms_and_archived_rebuilds_on_normal_chat_selec
 #[test]
 fn refresh_compact_width_saved_hosts_and_ancestor_chains() {
     // O(1)-space compact width calculation with empty list, queue badge, and clamping.
-    let empty_w = compute_compact_width(std::iter::empty::<(&str, i32)>(), 14.0, 28.0);
+    let empty_w = compute_compact_width(std::iter::empty::<(&str, i32)>(), 14.0, 28.0, 1.0);
     assert!((120.0..=320.0).contains(&empty_w));
-    let no_q = compute_compact_width([("Alice", 0), ("Bob", 0)], 14.0, 28.0);
-    let with_q = compute_compact_width([("Alice", 1), ("Bob", 0)], 14.0, 28.0);
+    let no_q = compute_compact_width([("Alice", 0), ("Bob", 0)], 14.0, 28.0, 1.0);
+    let with_q = compute_compact_width([("Alice", 1), ("Bob", 0)], 14.0, 28.0, 1.0);
     assert!((with_q - no_q - 22.0).abs() < 1e-4);
 
     assert_eq!(change_names(&[Change::Roster, Change::Live("s1".into())]), "Roster, Live");
@@ -504,4 +504,22 @@ fn refresh_compact_width_saved_hosts_and_ancestor_chains() {
     assert_eq!(chains.get("h1").map(Vec::as_slice), Some(&["root"][..]));
     assert_eq!(chains.get("h2").map(Vec::as_slice), Some(&["h1", "root"][..]));
     assert!(chains.get("cyc1").is_some_and(|c| c.len() <= 2));
+}
+
+#[test]
+fn compact_minimum_keeps_a_one_letter_chat_visible_beside_both_job_counts() {
+    for unit in [0.85, 1., 1.25, 1.5, 1.8] {
+        for avatar in [26., 32., 38.] {
+            let width = compute_compact_width([("W", 0), ("I", 0)], 16., avatar, unit);
+            let queued = compute_compact_width([("W", 0), ("I", 1)], 16., avatar, unit);
+            // One held row can acquire a disclosure, two 9+ counts and a
+            // working pip before the next permitted width update.
+            let frame = 2. * 12.;
+            let leading = 20. + 2. * 6. + avatar;
+            let marks = 2. * (12. + 2. + 13. * unit) + 10. + 3. * 2.;
+            let label = width - frame - leading - marks;
+            assert!(label + 0.01 >= 18. * unit, "only {label}px left at {width}px with avatar {avatar}px");
+            assert_eq!(queued - width, 22.);
+        }
+    }
 }

@@ -516,7 +516,11 @@ print(name)
            [ -f "$tmp_dir/manifest.json" ]; then
             created=1
         else
-            rm -rf "$tmp_dir"
+            rm -rf "$tmp_dir" 2>/dev/null || true
+            # If the Host is still writing into $tmp_dir after an HTTP client timeout,
+            # use a fresh directory so the local SQLite fallback cannot collide with it.
+            tmp_dir="$backups_dir/.${snap_name}.local.tmp"
+            rm -rf "$tmp_dir" 2>/dev/null || true
         fi
     fi
 
@@ -622,7 +626,7 @@ with os.fdopen(fd, "w", encoding="utf-8") as out:
 os.chmod(manifest_path, 0o600)
 PY
         then
-            rm -rf "$tmp_dir"
+            rm -rf "$tmp_dir" 2>/dev/null || true
             echo "install-host: warning: pre-upgrade DB backup failed; continuing without snapshot" >&2
             return 0
         fi

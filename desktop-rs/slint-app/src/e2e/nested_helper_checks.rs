@@ -134,9 +134,12 @@ pub fn nested_helper_check(out: String) {
         })),
         ("opened", Box::new(move |app, window, elapsed| {
             let selected = app.engine.borrow().selected_session().to_owned();
-            if selected != "nina" && elapsed < Duration::from_secs(3) {
+            // The selected row can change before its mounted composer takes
+            // focus. Deliver Search only after that opening request completes.
+            if (selected != "nina" || !super::report().composer_focused) && elapsed < Duration::from_secs(3) {
                 return false;
             }
+            check(super::report().composer_focused, "Nina's composer takes focus before Search");
             describe(app, window, "5 after the click");
             check(selected == "nina", &format!("clicking the running grandchild's row opens its chat (selected {selected:?})"));
             shot(&o3, "nested-03-opened");

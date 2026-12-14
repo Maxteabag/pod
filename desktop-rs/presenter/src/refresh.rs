@@ -52,6 +52,7 @@ pub fn compute_compact_width<'a, I>(
     rows: I,
     body_size: f32,
     avatar: f32,
+    chrome_unit: f32,
 ) -> f32
 where
     I: IntoIterator<Item = (&'a str, i32)>,
@@ -78,7 +79,16 @@ where
     let queue_badge = if has_queue { 22.0 } else { 0.0 };
     // Sidebar and frame padding, row padding, the avatar and its gap.
     let chrome = 16.0 + 12.0 + 20.0 + avatar + 10.0 + 12.0;
-    (chrome + queue_badge + average.ceil() * char_width).clamp(120.0, 320.0)
+    // Hold enough space before a hovered or keyboard-held row acquires
+    // both work marks. The two gutters include the selection insets.
+    let gutters = 2.0 * 12.0;
+    let disclosure_and_gaps = 20.0 + 2.0 * 6.0;
+    let work = 2.0 * (12.0 + 2.0 + 13.0 * chrome_unit); // glyph, gap and "9+"
+    let pip_and_gaps = 10.0 + 3.0 * 2.0;
+    let initial = 18.0 * chrome_unit;
+    let grouped = avatar + gutters + disclosure_and_gaps + work + pip_and_gaps + initial;
+    let named = chrome + average.ceil() * char_width;
+    (named.max(grouped.ceil()) + queue_badge).clamp(120.0, 320.0)
 }
 
 /// `Roster, Updates, Conversation` for a perf log line.

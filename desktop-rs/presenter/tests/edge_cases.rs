@@ -290,6 +290,6 @@ fn triage_snooze_entry_and_refresh_portraits_only_classification() {
 
     // Compact width clamps cleanly for very long names.
     let long = "a".repeat(200);
-    let wide = compute_compact_width([(long.as_str(), 1)], 16.0, 32.0);
+    let wide = compute_compact_width([(long.as_str(), 1)], 16.0, 32.0, 1.0);
     assert!((wide - 320.0).abs() < 1e-4);
 }
