@@ -42,6 +42,7 @@ pub(crate) fn compact_width(window: &AppWindow, chats: &[ChatRow], avatar: f32) 
         chats.iter().map(|c| (c.name.as_str(), c.queue)),
         body_size,
         avatar,
+        window.global::<crate::Look>().get_unit(),
     )
 }
 
