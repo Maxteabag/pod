@@ -26,6 +26,9 @@ pub struct ReportFingerprint {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AttentionVm {
     pub id: String,
+    pub artifact_id: String,
+    pub session: String,
+    pub can_snooze: bool,
     pub pending: bool,
     pub title: String,
     pub question: String,
@@ -81,6 +84,7 @@ pub struct UpdatesSurfaceVm {
     pub attention_count: i32,
     pub stories: Vec<StoryBubbleVm>,
     pub attention: Vec<AttentionVm>,
+    pub snoozed: Vec<AttentionVm>,
     pub jobs: Vec<UpdateJobVm>,
     pub artifacts: Vec<UpdateArtifactVm>,
     pub loading: bool,
@@ -282,7 +286,11 @@ pub fn extract_markdown_links(markdown: &str) -> Vec<String> {
 
 pub fn project_attention(port: &(impl UpdatesDataPort + ?Sized), item: &Object) -> AttentionVm {
     let id = text(item, "decision_id");
+    let session = text(item, "session");
     AttentionVm {
+        can_snooze: !id.is_empty() && port.can_snooze_decision(&session),
+        session,
+        artifact_id: text(item, "artifact_id"),
         pending: port.update_action_pending("decision", &id),
         // i18n: updates, a decision without a title (noun)
         title: first(item, &["title"], &tr!("Decision")),
@@ -429,19 +437,36 @@ pub fn project_updates_surface(
         .filter_map(Value::as_object)
         .map(|item| project_attention(port, item))
         .collect();
+    let snoozed = port
+        .snoozed_decisions()
+        .iter()
+        .filter_map(Value::as_object)
+        .map(|item| project_attention(port, item))
+        .collect();
     let jobs = port
         .background_jobs()
         .iter()
         .filter_map(Value::as_object)
         .map(|job| project_update_job(port, job))
         .collect();
+    let snoozed_artifacts: std::collections::HashSet<_> = port
+        .snoozed_decisions()
+        .iter()
+        .filter_map(|row| Some((row["session"].as_str()?, row["artifact_id"].as_str()?)))
+        .collect();
     let artifacts = updates_listed(port.update_artifacts())
+        .filter(|artifact| {
+            let session = artifact.get("session").and_then(Value::as_str).unwrap_or_default();
+            let id = artifact.get("artifact_id").and_then(Value::as_str).unwrap_or_default();
+            !snoozed_artifacts.contains(&(session, id))
+        })
         .map(|artifact| project_update_artifact(port, artifact, armed_delete))
         .collect();
     UpdatesSurfaceVm {
         attention_count: port.attention_count() as i32,
         stories,
         attention,
+        snoozed,
         jobs,
         artifacts,
         loading: port.updates_loading(),

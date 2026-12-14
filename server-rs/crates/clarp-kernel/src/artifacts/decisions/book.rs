@@ -96,6 +96,7 @@ impl ArtifactBook {
                 artifact.completed_at = Some(now);
                 if let Some(decision) = artifact.decision.as_mut() {
                     decision.status = "expired".to_string();
+                    decision.snoozed_until = None;
                     decision.resolved_at = Some(now);
                     decision.revision += 1;
                     decision.delivery = Some(Delivery {
@@ -113,12 +114,12 @@ impl ArtifactBook {
             .collect()
     }
 
-    /// The earliest moment a pending request runs out, for whoever sets the alarm.
-    pub fn next_expiry(&self) -> Option<i64> {
+    /// The earliest expiry or snooze deadline, including one already due.
+    pub fn next_decision_deadline(&self) -> Option<i64> {
         self.artifacts()
             .filter_map(|artifact| artifact.decision.as_ref())
             .filter(|decision| decision.status == "pending")
-            .filter_map(|decision| decision.expires_at)
+            .flat_map(|decision| decision.expires_at.into_iter().chain(decision.snoozed_until))
             .min()
     }
 
@@ -213,6 +214,7 @@ impl ArtifactBook {
         artifact.updated_at = now;
         artifact.completed_at = Some(now);
         if let Some(decision) = artifact.decision.as_mut() {
+            decision.snoozed_until = None;
             decision.status.clone_from(&outcome);
             decision.resolved_choice.clone_from(&outcome);
             decision.answer = normalized.clone();
@@ -287,6 +289,40 @@ impl ArtifactBook {
             decision.undone += 1;
         }
         Ok(Undo::Reopened { artifact, queued })
+    }
+
+    /// Change the reminder for a pending request without answering it.
+    pub fn snooze(
+        &self,
+        decision_id: &str,
+        until: Option<i64>,
+        expected_revision: Option<i64>,
+        now: i64,
+    ) -> Result<(Artifact, bool), Refused> {
+        let Some(artifact) = self.of_decision(decision_id) else {
+            return refuse("decision not found");
+        };
+        let Some(decision) = artifact.decision.as_ref().filter(|d| d.open(now)) else {
+            return refuse("decision is no longer pending");
+        };
+        if expected_revision.is_some_and(|expected| expected != decision.revision) {
+            return refuse("decision revision changed");
+        }
+        if until.is_some_and(|at| at <= now) {
+            return refuse("snooze deadline has passed");
+        }
+        if decision.snoozed_until == until {
+            return Ok((artifact.clone(), false));
+        }
+        Ok((with_snooze(artifact, until, now), true))
+    }
+
+    pub fn ended_snoozes(&self, now: i64) -> impl Iterator<Item = Artifact> + '_ {
+        self.artifacts().filter_map(move |artifact| {
+            let decision = artifact.decision.as_ref()?;
+            (decision.open(now) && decision.snoozed_until.is_some_and(|at| at <= now))
+                .then(|| with_snooze(artifact, None, now))
+        })
     }
 
     /// The user discards a pending request without answering it. Nothing is told to the
@@ -369,6 +405,7 @@ impl ArtifactBook {
                 }
                 if asking && artifact.status == "active" && decision.status == "pending" {
                     decision.status = "cancelled".to_string();
+                    decision.snoozed_until = None;
                     decision.revision += 1;
                 }
             }
@@ -400,7 +437,7 @@ impl ArtifactBook {
     /// Whether the agent has anything the user has not answered.
     pub fn has_pending_decision(&self, now: i64) -> bool {
         self.artifacts()
-            .any(|artifact| artifact.decision.as_ref().is_some_and(|d| d.open(now)))
+            .any(|artifact| artifact.decision.as_ref().is_some_and(|d| d.needs_attention(now)))
     }
 
     /// IDs of pending decisions open at `now`, newest first (ties broken by id).
@@ -411,7 +448,7 @@ impl ArtifactBook {
                 artifact
                     .decision
                     .as_ref()
-                    .filter(|d| d.open(now))
+                    .filter(|d| d.needs_attention(now))
                     .map(|_| (artifact.created_at, artifact.artifact_id.as_str()))
             })
             .collect();
@@ -419,15 +456,15 @@ impl ArtifactBook {
         open.into_iter().map(|(_, id)| id.to_owned()).collect()
     }
 
-    /// Soonest expiry timestamp among open pending decisions at `now`, if any carry a deadline.
-    pub fn earliest_pending_decision_expiry(&self, now: i64) -> Option<i64> {
+    /// Next time a pending decision enters or leaves attention.
+    pub fn next_attention_deadline(&self, now: i64) -> Option<i64> {
         self.artifacts()
             .filter_map(|artifact| {
                 artifact
                     .decision
                     .as_ref()
                     .filter(|d| d.open(now))
-                    .and_then(|d| d.expires_at)
+                    .and_then(|d| d.expires_at.into_iter().chain(d.active_snooze(now)).min())
             })
             .min()
     }
@@ -455,6 +492,16 @@ fn acting<'a>(by: &OnBehalf<'a>) -> Result<Option<&'a str>, Refused> {
     Ok(Some(session))
 }
 
+fn with_snooze(artifact: &Artifact, until: Option<i64>, now: i64) -> Artifact {
+    let mut next = artifact.clone();
+    next.updated_at = now.max(next.updated_at + 1);
+    if let Some(decision) = next.decision.as_mut() {
+        decision.snoozed_until = until;
+        decision.revision += 1;
+    }
+    next
+}
+
 /// A pending request closed without an answer, and without a word to the agent.
 fn closed(artifact: &Artifact, choice: &str, by: &str, now: i64) -> Artifact {
     let now = now.max(artifact.updated_at + 1);
@@ -464,6 +511,7 @@ fn closed(artifact: &Artifact, choice: &str, by: &str, now: i64) -> Artifact {
     artifact.completed_at = Some(now);
     if let Some(decision) = artifact.decision.as_mut() {
         decision.status = "cancelled".to_string();
+        decision.snoozed_until = None;
         decision.resolved_choice = choice.to_string();
         decision.resolved_by = by.to_string();
         decision.resolved_at = Some(now);
@@ -480,6 +528,25 @@ pub fn attention(
     include_archived: bool,
     now: i64,
 ) -> Vec<Value> {
+    list_attention(shelves, include_questions, include_archived, now, false)
+}
+
+pub fn snoozed(
+    shelves: &[Shelf<'_>],
+    include_questions: bool,
+    include_archived: bool,
+    now: i64,
+) -> Vec<Value> {
+    list_attention(shelves, include_questions, include_archived, now, true)
+}
+
+fn list_attention(
+    shelves: &[Shelf<'_>],
+    include_questions: bool,
+    include_archived: bool,
+    now: i64,
+    snoozed: bool,
+) -> Vec<Value> {
     let mut items: Vec<(i64, bool, i64, i64, String, Value)> = Vec::new();
     for shelf in shelves {
         for artifact in shelf.artifacts.artifacts() {
@@ -487,6 +554,7 @@ pub fn attention(
                 continue;
             };
             let shown = decision.open(now)
+                && (decision.active_snooze(now).is_some() == snoozed)
                 && artifact.deleted_at.is_none()
                 && (include_questions || decision.response_type == "approval")
                 && (include_archived || artifact.archived_at.is_none());
@@ -497,7 +565,7 @@ pub fn attention(
                     decision.deadline_at.unwrap_or(0),
                     artifact.created_at,
                     decision.decision_id.clone(),
-                    decision.inbox_item(artifact, shelf.maker.persona),
+                    decision.inbox_item(artifact, shelf.maker.persona, now),
                 ));
             }
         }

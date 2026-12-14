@@ -172,6 +172,10 @@ export struct ArtifactItem {
     context: string,
     meta: string,
     pending: bool,
+    can-snooze: bool,
+    snoozed: bool,
+    snooze-busy: bool,
+    decision-revision: int,
     approval: bool,
     options: [ArtifactOption],
     chosen: int,
@@ -268,6 +272,7 @@ export global ArtifactBridge {
     callback choose(string, int);
     callback send(string);
     callback discard(string);
+    callback snooze-decision(string, int, int);
     // The answer of one's own as typed, and whether a card's field has the
     // keyboard (letters then type, they are not shortcuts).
     callback draft-edited(string, string);

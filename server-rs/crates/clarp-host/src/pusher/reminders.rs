@@ -109,7 +109,7 @@ impl Reminder {
         let view = member.agent.view();
         let artifact = view.books.artifacts.of_decision(&self.decision_id)?;
         let decision = artifact.decision.as_ref()?;
-        if !waits(
+        if !decision.needs_attention(now) || !waits(
             (&decision.status, decision.revision, decision.expires_at),
             self.revision,
             now,

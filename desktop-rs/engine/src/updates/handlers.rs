@@ -29,11 +29,7 @@ impl Engine {
             let mut stale = false;
             match feed {
                 Feed::Attention => {
-                    let incoming = object.get("items").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
-                    if self.updates.attention_items.as_slice() != incoming {
-                        self.updates.attention_items = incoming.to_vec();
-                        self.updates.data_version += 1;
-                    }
+                    self.updates.read_attention(object);
                 }
                 Feed::Jobs => self.apply_job_list(object),
                 Feed::Artifacts => {
@@ -80,6 +76,8 @@ impl Engine {
             }
             self.changes.push(Change::Updates);
             self.load_updates();
+        } else if let Some(id) = tag.strip_prefix("decision-snooze:") {
+            self.finish_decision_snooze(id, object.get("artifact"), None);
         } else if let Some(rest) = tag.strip_prefix("decision-answer:") {
             let (artifact, decision) = rest.split_once('|').unwrap_or((rest, ""));
             self.updates.pending_actions.remove(&format!("decision:{decision}"));
@@ -218,6 +216,8 @@ impl Engine {
                 self.changes.push(Change::Processes);
             }
             self.changes.push(Change::Updates);
+        } else if let Some(id) = tag.strip_prefix("decision-snooze:") {
+            self.finish_decision_snooze(id, None, Some(detail));
         } else if let Some(rest) = tag.strip_prefix("decision-answer:") {
             let (artifact, decision) = rest.split_once('|').unwrap_or((rest, ""));
             self.updates.pending_actions.remove(&format!("decision:{decision}"));

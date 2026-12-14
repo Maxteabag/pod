@@ -398,7 +398,10 @@ impl Pending {
             card.closing = Some(Reminder::clears(&directory, &card.read(id), now));
             card.actions = 1;
         }
-        self.store(fleet, id, Some(card), false)
+        let dismiss = step != Step::BeforeAction
+            && decision.active_snooze(now).is_some()
+            && prior.as_ref().is_some_and(|card| card.closing.is_some());
+        self.store(fleet, id, Some(card), dismiss)
     }
 
     /// Retiring the lookup and committing every still-owed clear is one

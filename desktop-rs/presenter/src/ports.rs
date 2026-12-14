@@ -62,6 +62,8 @@ pub trait ProfileDataPort {
 /// Read-only port for projecting the Updates surface (attention, jobs, artifacts, stories).
 pub trait UpdatesDataPort {
     fn attention_items(&self) -> &[Value];
+    fn snoozed_decisions(&self) -> &[Value];
+    fn can_snooze_decision(&self, session: &str) -> bool;
     fn attention_count(&self) -> usize;
     fn background_jobs(&self) -> &[Value];
     fn update_artifacts(&self) -> &[Value];

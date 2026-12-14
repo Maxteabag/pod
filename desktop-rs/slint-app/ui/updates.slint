@@ -3,7 +3,7 @@ import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ScrollView, Spinner, ProgressIndicator } from "std-widgets.slint";
 import { Palette, Look } from "theme.slint";
-import { IconButton, TextButton } from "kit/buttons.slint";
+import { DecisionSnoozeButtons, IconButton, TextButton } from "kit/buttons.slint";
 import { SectionTitle } from "kit/cards.slint";
 import { AgentAvatar } from "avatar.slint";
 import { ProcessSpinner } from "processes.slint";
@@ -12,6 +12,9 @@ import { StoryBubble } from "story_viewer.slint";
 // A decision waiting on the user (UpdatesPanel.qml's attention cards).
 export struct AttentionView {
     id: string,
+    artifact-id: string,
+    session: string,
+    can-snooze: bool,
     title: string,
     question: string,
     context: string,
@@ -134,6 +137,9 @@ component ArtifactCard inherits Rectangle {
 export component Updates inherits Rectangle {
     in property <[StoryBubble]> stories;
     in property <[AttentionView]> attention;
+    in property <[AttentionView]> snoozed;
+    property <bool> snoozed-open: true;
+    callback snooze(string, string, string, int, int);
     in property <[JobView]> jobs;
     in property <[ArtifactView]> artifacts;
     in property <bool> loading;
@@ -387,6 +393,38 @@ export component Updates inherits Rectangle {
                                 clicked => { root.resolve(item.id, "yes", item.revision); }
                             }
                         }
+                        if item.can-snooze: DecisionSnoozeButtons {
+                            enabled: !item.pending;
+                            pick(seconds) => { root.snooze(item.session, item.artifact-id, item.id, item.revision, seconds); }
+                        }
+                    }
+                }
+                if root.snoozed.length > 0: HorizontalLayout {
+                    alignment: start;
+                    TextButton {
+                        // i18n: Updates, collapsible heading over snoozed decisions. {} is the count.
+                        text: (root.snoozed-open ? "▾ " : "▸ ") + @tr("Snoozed ({})", root.snoozed.length);
+                        clicked => { root.snoozed-open = !root.snoozed-open; }
+                    }
+                }
+                if root.snoozed.length > 0 && root.snoozed-open: VerticalLayout {
+                    spacing: Space.small;
+                    for item in root.snoozed: HorizontalLayout {
+                        padding-left: Space.gutter;
+                        spacing: Space.normal;
+                        Text {
+                            text: item.question != "" ? item.question : item.title;
+                            color: Palette.muted;
+                            font-size: ChromeText.label;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                        }
+                        if item.can-snooze: DecisionSnoozeButtons {
+                            snoozed: true;
+                            enabled: !item.pending;
+                            pick(seconds) => { root.snooze(item.session, item.artifact-id, item.id, item.revision, seconds); }
+                        }
                     }
                 }
                 // i18n: Updates page, section heading over long-running jobs agents started (noun, written in capitals where the script has them)
@@ -454,7 +492,7 @@ export component Updates inherits Rectangle {
                     }
                     cancel-delete => { root.cancel-delete-artifact(); }
                 }
-                if !root.loading && root.stories.length == 0 && root.attention.length == 0 && root.jobs.length == 0 && root.artifacts.length == 0: VerticalLayout {
+                if !root.loading && root.stories.length == 0 && root.attention.length == 0 && root.snoozed.length == 0 && root.jobs.length == 0 && root.artifacts.length == 0: VerticalLayout {
                     padding-top: Grid.u40;
                     spacing: Space.normal;
                     Text { text: "✓"; color: Palette.chrome-text; font-size: ChromeText.subhead; horizontal-alignment: center; }

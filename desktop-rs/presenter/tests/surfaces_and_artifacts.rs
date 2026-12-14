@@ -56,6 +56,10 @@ struct FakeUpdatesPort {
 }
 
 impl UpdatesDataPort for FakeUpdatesPort {
+    fn snoozed_decisions(&self) -> &[Value] { &[] }
+
+    fn can_snooze_decision(&self, _: &str) -> bool { false }
+
     fn attention_items(&self) -> &[Value] {
         &self.attention
     }
