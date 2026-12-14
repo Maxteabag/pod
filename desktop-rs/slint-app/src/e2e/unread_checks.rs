@@ -145,21 +145,30 @@ pub(super) fn unread_check(out: String) {
                     );
                 }
                 send("/__control/rich", json!({"session":"rachel", "count":40}));
-                headless::press(Key::Escape);
                 true
             }),
         ),
         (
-            "keyboard",
+            "composer ready after the opening selection",
             Box::new(|app, window, _| {
                 if !app
                     .engine
                     .borrow()
                     .conversation("rachel")
                     .is_some_and(|c| c.index_of("rachel-39").is_some())
-                    || !report().transcript_focused
+                    || !report().composer_focused
                     || (window.global::<crate::Look>().get_unit() - 1.3).abs() > 0.001
                 {
+                    return false;
+                }
+                headless::press(Key::Escape);
+                true
+            }),
+        ),
+        (
+            "keyboard",
+            Box::new(|_, _, _| {
+                if !report().transcript_focused {
                     return false;
                 }
                 headless::press(Key::End);
@@ -307,8 +316,18 @@ pub(super) fn unread_check(out: String) {
         stages.push(translated(&out, tag, label, one, many, controls));
     }
     stages.push((
+        "set the roster preview independently of the unread marker",
+        Box::new(|_, _, _| {
+            send("/__control/agent", json!({"session":"mike","set":{"last_message":"Done"}}));
+            true
+        }),
+    ));
+    stages.push((
         "device filter",
         Box::new(|app, _, _| {
+            if !app.engine.borrow().roster().present_session("mike").is_some_and(|r| r.preview() == "Done") {
+                return false;
+            }
             crate::triage::set(app, "mike", "hour");
             same_preview(1);
             true
