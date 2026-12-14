@@ -75,3 +75,63 @@ pub fn outbound_text(text: &str, attachments: &[Value]) -> Option<String> {
     }
     Some(outbound)
 }
+
+/// Split only the attachment suffix written by outbound_text. Leave the wire
+/// message intact for the agent and preserve non-image attachments as text.
+pub fn uploaded_images<'a>(text: &'a str, session: &str) -> (String, Vec<&'a str>) {
+    let mut caption = text.trim_end();
+    let mut images = Vec::new();
+    let mut others = Vec::new();
+    while !caption.is_empty() {
+        let (before, path) = caption.rsplit_once(char::is_whitespace).unwrap_or(("", caption));
+        let Some((base, tail)) = path.rsplit_once("/data/uploads/") else { break };
+        let Some((owner, name)) = tail.split_once('/') else { break };
+        let Some((id, leaf)) = name.strip_prefix("u-").and_then(|s| s.split_once('-')) else { break };
+        if !path.starts_with('/') || base.split('/').any(|p| matches!(p, "." | ".."))
+            || owner != session || owner.is_empty() || owner.starts_with('.')
+            || !owner.chars().all(|c| c.is_alphanumeric() || "._-".contains(c))
+            || id.len() != 24 || !id.bytes().all(|b| b.is_ascii_hexdigit())
+            || leaf.is_empty() || leaf.starts_with('.')
+            || !leaf.chars().all(|c| c.is_alphanumeric() || "._-()".contains(c))
+        {
+            break;
+        }
+        if leaf.rsplit_once('.').is_some_and(|(_, ext)| matches!(ext.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp")) {
+            images.push(name);
+        } else {
+            others.push(path);
+        }
+        caption = before.trim_end();
+    }
+    if images.is_empty() || in_code(text, caption.len()) {
+        return (text.to_owned(), Vec::new());
+    }
+    images.reverse();
+    let mut visible = caption.to_owned();
+    for other in others.into_iter().rev() {
+        if !visible.is_empty() {
+            visible.push(' ');
+        }
+        visible.push_str(other);
+    }
+    (visible, images)
+}
+
+// A closed fence cannot be an attachment suffix. Guard unfinished fences
+// and indented code too, including a path on the last line of a pasted log.
+fn in_code(text: &str, end: usize) -> bool {
+    let mut fence = None;
+    for line in text[..end].lines() {
+        let line = line.trim_start();
+        if let Some(mark) = line.chars().next().filter(|c| matches!(c, '`' | '~')) {
+            let count = line.chars().take_while(|&c| c == mark).count();
+            match fence {
+                None if count >= 3 => fence = Some((mark, count)),
+                Some((c, n)) if mark == c && count >= n && line[count..].trim().is_empty() => fence = None,
+                _ => {}
+            }
+        }
+    }
+    let line = text[..text.len() - text[end..].trim_start().len()].rsplit('\n').next().unwrap_or_default();
+    fence.is_some() || line.starts_with("    ") || line.starts_with('\t')
+}

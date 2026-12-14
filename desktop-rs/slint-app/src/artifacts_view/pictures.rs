@@ -630,7 +630,7 @@ impl App {
             resume |= !pane.picture_rows().is_empty();
             pane.release_picture_pixels();
         }
-        if navigation::lightbox_images(self, window).is_some() {
+        if navigation::lightbox_block(self, window).is_some() {
             let images = window.global::<crate::ReportBridge>().get_image_view_images();
             for (at, item) in images.iter().enumerate() {
                 clear_pixels(&images, at, item);
@@ -729,7 +729,7 @@ impl App {
         {
             return false;
         }
-        crate::window().is_some_and(|w| navigation::lightbox_images(self, &w).is_some())
+        crate::window().is_some_and(|w| navigation::lightbox_block(self, &w).is_some())
     }
 
     /// An arrival only inspects the slots indexed for this exact source.
@@ -752,7 +752,8 @@ impl App {
 
     fn sync_viewer(&self, window: &AppWindow, wanted: &mut HashMap<PictureKey, Wanted>) {
         VIEWING.take();
-        let Some(mut images) = navigation::lightbox_images(self, window) else { return };
+        let Some(block) = navigation::lightbox_block(self, window) else { return };
+        let mut images: Vec<_> = block.images.iter().collect();
         let report = window.global::<crate::ReportBridge>();
         let index = report.get_image_view_index();
         let session = self.active_session();
@@ -760,9 +761,9 @@ impl App {
         if let Some(item) = images.get_mut(index as usize)
             && let Some(host) = engine.transcript_image_host(&session)
             && let Some(pairing) = engine.transcript_image_pairing(&session)
-            && let Some(path) = media_path(&item.url, Some(host))
+            && let Some(path) = block.image_paths.row_data(index as usize).filter(|p| !p.is_empty())
         {
-            let key = PictureKey::new(&engine, &session, host, &pairing, path);
+            let key = PictureKey::new(&engine, &session, host, &pairing, path.to_string());
             VIEWING.set(Some(key.clone()));
             if let Some(frame) = navigation::completed_frame(index)
                 && !FAILURES.with_borrow(|failed| failed.contains_key(&key))
@@ -781,6 +782,7 @@ impl App {
 }
 
 mod references;
+#[cfg(test)]
 use references::media_path;
 pub use references::with_images;
 /// Force only reusable eviction, leaving mounted state intact.

@@ -332,6 +332,7 @@ pub fn routes() -> Router<App> {
         .route("/focus", post(focus))
         .route("/application-activity", post(activity))
         .route("/upload", post(upload))
+        .route("/upload-image/{session}/{name}", get(crate::upload_image::get))
         .route("/clog", post(crate::diagnostics::clog))
         .route("/client-log", get(crate::client_events::read))
         .route("/crash", post(app_diagnostics))

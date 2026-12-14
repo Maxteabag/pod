@@ -273,3 +273,66 @@ pub(super) fn run(out: String) {
     ];
     run_stages(stages);
 }
+
+/// Round trip a real PNG through the composer and authenticated fake Host.
+pub(super) fn upload_image(out: String) {
+    use i_slint_backend_testing::ElementQuery;
+    const CAPTION: &str = "Could you review this layout?";
+    let mut stages: Vec<Stage> = vec![
+        ("upload PNG", Box::new(|app, _, _| {
+            if app.active_session() != "rachel" || app.engine.borrow().connection_state() != "live" { return false; }
+            let mut engine = app.engine.borrow_mut();
+            engine.set_shared_filesystem(false);
+            engine.attach_file("rachel", std::path::Path::new("../docs/readme-media/desktop.png"));
+            true
+        })),
+        ("send caption", Box::new(|app, _, _| {
+            let mut engine = app.engine.borrow_mut();
+            if engine.uploading() || engine.attachments("rachel").is_empty() { return false; }
+            engine.send_composer("rachel", CAPTION, false)
+        })),
+    ];
+    for theme in ["obsidian-frost-dark", "lemon-pop"] {
+        let out = out.clone();
+        stages.push(("apply theme", Box::new(move |app, _, _| {
+            app.engine.borrow_mut().set_reading_theme(theme);
+            crate::pump();
+            app.to_latest();
+            true
+        })));
+        stages.push(("visible outgoing thumbnail", Box::new(move |app, window, elapsed| {
+            if elapsed < Duration::from_millis(1200) { return false; }
+            let Some(send) = requests("POST", "/send").pop() else { return false };
+            let body = &send["body"];
+            let id = format!("u-{}", body["client_msg_id"].as_str().unwrap());
+            let pane = app.active_id();
+            let Some(row) = app.picture_row(&pane, &id) else { return false };
+            if row.pending || width(app, "rachel", &id, 0) != 960 { return false; }
+            let Some(photo) = row.blocks.row_data(1) else { return false };
+            let target = format!("photo:{pane}:{}:0", photo.key);
+            let Some(tile) = ElementQuery::from_root(window)
+                .match_predicate(move |e| e.accessible_id().is_some_and(|v| v == target.as_str()))
+                .find_first() else { return false };
+            let (x, y, w, h) = super::rect(&tile);
+            if w <= 0.0 || h <= 0.0 { return false; }
+            check(app.engine.borrow().reading_theme() == theme, theme);
+            check(row.author == "user" && row.blocks.row_count() == 2 && row.blocks.row_data(0).unwrap().text == CAPTION
+                && row.blocks.iter().all(|b| !b.text.contains("/data/uploads/")), "only the caption and thumbnail are visible");
+            let path = photo.image_paths.row_data(0).unwrap();
+            let suffix = path.strip_prefix("/upload-image/rachel/").unwrap();
+            check(body["text"] == format!("{CAPTION} /srv/data/uploads/rachel/{suffix}")
+                && !requests("GET", path.as_str()).is_empty(), "wire path preserved and uploaded PNG fetched");
+            shot(&out, theme);
+            if theme == "lemon-pop" {
+                super::click_at(window, x + w / 2.0, y + h / 2.0);
+            }
+            true
+        })));
+    }
+    stages.push(("original image", Box::new(|_, window, _| {
+        if enlarged(window) != 1360 { return false; }
+        check(true, "click opens the original 1360 px PNG");
+        true
+    })));
+    run_stages(stages);
+}
