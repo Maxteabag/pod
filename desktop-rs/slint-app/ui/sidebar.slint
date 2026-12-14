@@ -220,7 +220,7 @@ export component Sidebar inherits Surface {
                 padding-right: root.action-inset;
                 spacing: Space.small;
                 alignment: stretch;
-                Button {
+                new-chat := Button {
                     y: (parent.height - self.height) / 2;
                     min-width: 0px;
                     height: Look.header-target;
@@ -268,7 +268,10 @@ export component Sidebar inherits Surface {
                     y: (parent.height - self.height) / 2;
                     width: self.height;
                     height: Look.header-target;
-                    subtle: Design.ruled || Design.borderless;
+                    // Flat panels still need a distinct search target beside New chat.
+                    property <bool> flat-header: Design.ruled || Design.borderless;
+                    border-width: self.flat-header ? new-chat.border-width : Design.stroke;
+                    border-radius: self.flat-header ? new-chat.border-radius : Design.inner;
                     down: filter-touch.pressed;
                     hovered: filter-touch.has-hover;
                     selected: root.searching || search.text != "";
