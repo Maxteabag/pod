@@ -9,7 +9,82 @@ import { SkillsInspectorBridge } from "../skills_inspector.slint";
 import { ChatMenu, PaneView } from "models.slint";
 import { TooltipArea } from "../tooltip.slint";
 
-// Agent chat header bar: avatar, name, org policy badge, artifacts pill, and action buttons.
+// Measure the actual translation and digits independently of their visibility.
+// Drop the caption, then the count, before taking space from the conversation.
+// The full action and count are still available on hover and to screen readers.
+component HeaderAction inherits Rectangle {
+    in property <image> icon;
+    in property <string> caption;
+    in property <int> count;
+    in property <length> limit;
+    in property <bool> compact;
+    in property <bool> selected;
+    callback activated();
+
+    property <length> glyph: Math.min(Grid.optical13, root.limit);
+    property <length> base: self.glyph + 2 * Space.normal;
+    property <length> count-span: self.count > 0 && self.base + Space.small + badge.width <= self.limit
+        ? Space.small + badge.width : 0px;
+    property <length> label-span: !self.compact && self.base + self.count-span + Space.small + title.preferred-width <= self.limit
+        ? Space.small + title.preferred-width : 0px;
+    property <bool> lit: root.selected || touch.has-hover;
+    width: Math.min(self.limit, self.base + self.label-span + self.count-span);
+    height: Grid.u14;
+    border-radius: self.lit ? Look.r-control : 0px;
+    border-width: self.lit ? Grid.pixel : 0px;
+    border-color: self.lit ? Palette.border : transparent;
+    background: touch.pressed ? Palette.control.darker(0.08) : root.selected ? Palette.control : touch.has-hover ? Palette.hover : transparent;
+    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    accessible-role: button;
+    accessible-value: root.count;
+    accessible-action-default => { touch.dismiss(); root.activated(); }
+    mark := Image {
+        x: (parent.width - self.width - root.label-span - root.count-span) / 2;
+        y: (parent.height - self.height) / 2;
+        source: root.icon;
+        width: root.glyph;
+        height: self.width;
+        colorize: root.lit ? Palette.chrome-text : Palette.muted;
+    }
+    title := Text {
+        visible: root.label-span > 0px;
+        x: mark.x + mark.width + Space.small;
+        width: self.preferred-width;
+        height: parent.height;
+        text: root.caption;
+        color: root.lit ? Palette.chrome-text : Palette.muted;
+        font-size: ChromeText.note;
+        font-weight: 500;
+        vertical-alignment: center;
+    }
+    badge := Rectangle {
+        visible: root.count-span > 0px;
+        x: mark.x + mark.width + root.label-span + Space.small;
+        y: (parent.height - self.height) / 2;
+        width: Math.max(self.height, digits.preferred-width + Grid.u4);
+        height: Math.max(Grid.u8, digits.preferred-height + Space.pin);
+        border-radius: Design.control;
+        background: Palette.count-surface;
+        digits := Text {
+            text: root.count;
+            color: Palette.count-text;
+            font-size: ChromeText.micro;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    touch := TooltipArea {
+        tip: root.label-span == 0px || (root.count > 0 && root.count-span == 0px)
+            ? root.accessible-label + (root.count > 0 ? " · " + root.count : "") : "";
+        tip-below: true;
+        mouse-cursor: pointer;
+        clicked => { root.activated(); }
+    }
+}
+
+// Agent chat header bar: avatar, name, inline status, policy and actions.
 export component PaneHeader inherits Rectangle {
     in property <PaneView> pane;
     in property <string> header-info;
@@ -25,13 +100,29 @@ export component PaneHeader inherits Rectangle {
         Math.clamp((self.width - Grid.u24) / 2, Grid.u12, Grid.u14));
     property <length> small-left: Math.max(0px, self.width - 2 * self.small-button - Space.tight);
     property <length> menu-width: root.menu-in-header ? Grid.u21 : Grid.u4;
+    // Standard mode has one more target than Keyboard mode. Even in a
+    // minimum split, keep the switch, portrait, Artifacts and menu separate.
+    property <bool> narrow: !Look.keyboard-focus && self.width < Grid.u90;
+    property <length> key-gap: Math.clamp((self.width - 4 * Grid.u12) / 5, 0px, Space.tight);
+    property <length> key-width: self.narrow ? Math.min(Grid.u16, (self.width - 5 * self.key-gap) / 4) : Grid.u16;
+    property <length> profile-start: self.narrow ? self.key-width + 2 * self.key-gap : Grid.u22;
+    property <length> actions-end: self.narrow ? self.width - self.key-width - 2 * self.key-gap
+        : self.width - self.menu-width - (Look.keyboard-focus ? 0px : Space.tight);
+    // Give both actions their own budget before fitting the labels. Reserve
+    // enough space to keep the name and its status at large interface sizes.
+    property <length> identity-min: Math.max(Grid.u40, 8 * Look.header-note-size);
+    property <length> actions-room: self.actions-end - header-name.x - Space.normal - self.identity-min;
+    property <length> pill-limit: Math.max(Grid.u16, self.show-skills-pill
+        ? (self.actions-room - Space.tight) / 2 : self.actions-room);
     // Reserve the actual action bounds, including translated labels and counts.
     // The policy chip and the keyboard meter are mutually exclusive.
     property <length> actions-start: self.show-skills-pill ? header-skills.x : header-artifacts.x;
     property <length> text-room: Math.max(0px, self.actions-start - Space.normal - header-name.x);
     property <length> accessory: Math.max(header-policy.width, header-meter.width);
     property <length> identity-room: Math.max(0px, self.text-room - (self.accessory > 0px ? self.accessory + Space.normal : 0px));
-    property <bool> show-info: self.header-info != "" && self.identity-room >= Grid.u40;
+    property <bool> show-info: !self.tiny && self.header-info != "" && self.identity-room >= Grid.u40;
+    property <string> profile-tip: header-name.width < header-name.preferred-width || header-status.width < header-status.preferred-width
+        ? header-name.text + (root.header-info != "" ? " · " + root.header-info : "") : "";
     property <length> info-gap: self.show-info ? Space.large : 0px;
     // A single stationary tinted layer. Scrolling never samples a
     // blurred copy of the transcript or paints through the top rim.
@@ -67,7 +158,9 @@ export component PaneHeader inherits Rectangle {
       }
     }
     if !Look.keyboard-focus: TipButton {
-      x: Grid.u4;
+      x: root.narrow ? root.key-gap : Grid.u4;
+      width: root.key-width;
+      icon-size: Math.min(Grid.u9, self.width);
       y: (parent.height - self.height) / 2;
       corner-radius: Look.r-control;
       tip-below: true;
@@ -83,24 +176,27 @@ export component PaneHeader inherits Rectangle {
     }
     header-profile-hit := Rectangle {
       property <bool> lit: !Look.keyboard-focus && (profile-area.has-hover || name-touch.has-hover);
-      x: Look.keyboard-focus ? Grid.u3 : Grid.u22;
+      x: Look.keyboard-focus ? Grid.u3 : root.profile-start;
       y: (parent.height - self.height) / 2;
       width: Look.keyboard-focus ? 0px : Math.max(0px, Math.min(root.actions-start, header-name.x + header-name.width + Space.tight) - self.x);
       height: Math.max(Grid.u16, Look.header-title-height);
       border-radius: self.lit ? Look.r-control : 0px;
       background: (profile-area.pressed || name-touch.pressed) ? Palette.control : self.lit ? Palette.hover : transparent;
       animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-      profile-area := TouchArea {
+      profile-area := TooltipArea {
         enabled: !Look.keyboard-focus;
+        tip: root.profile-tip;
+        tip-align: "start";
+        tip-below: true;
         mouse-cursor: pointer;
         clicked => { ProfileBridge.open-for-pane(root.pane.id); }
       }
     }
     header-avatar := AgentAvatar {
-      x: root.tiny ? Space.pin : Look.keyboard-focus ? Grid.u4 : Grid.u24;
+      x: root.tiny ? Space.pin : Look.keyboard-focus ? Grid.u4 : root.profile-start + (root.key-width - self.width) / 2;
       y: (parent.height - self.height) / 2;
       size: root.tiny ? Math.min(Grid.u11, Math.max(0px, root.small-left - Space.tight))
-          : Look.keyboard-focus ? Grid.u11 : Grid.u12;
+          : Look.keyboard-focus ? Grid.u11 : Math.min(Grid.u12, root.key-width);
       portrait: root.pane.portrait;
       name: root.pane.name;
       initial: root.pane.initial;
@@ -157,7 +253,7 @@ export component PaneHeader inherits Rectangle {
       height: Math.min(parent.height, Math.max(Look.header-title-height, self.preferred-height));
       // Keep some of the status readable even when the name itself elides.
       width: Math.min(self.preferred-width, root.identity-room - (root.show-info
-          ? Math.min(root.identity-room * 0.4, Grid.u35, header-status.preferred-width + root.info-gap) : 0px));
+          ? Math.min(root.identity-room * 0.45, 7 * Look.header-note-size, header-status.preferred-width + root.info-gap) : 0px));
       text: root.pane.branch-tag == "" ? root.pane.name : root.pane.branch-tag + " · " + root.pane.name;
       color: name-touch.has-hover ? Palette.accent : Palette.chrome-text;
       animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -171,7 +267,13 @@ export component PaneHeader inherits Rectangle {
       accessible-label: @tr("Agent profile");
       accessible-description: self.text;
       accessible-action-default => { ProfileBridge.open-for-pane(root.pane.id); }
-      name-touch := TouchArea { mouse-cursor: pointer; clicked => { ProfileBridge.open-for-pane(root.pane.id); } }
+      name-touch := TooltipArea {
+        tip: root.profile-tip;
+        tip-align: "start";
+        tip-below: true;
+        mouse-cursor: pointer;
+        clicked => { ProfileBridge.open-for-pane(root.pane.id); }
+      }
     }
     if root.show-info: Text {
       x: header-name.x + header-name.width;
@@ -254,130 +356,40 @@ export component PaneHeader inherits Rectangle {
         tip-below: true;
       }
     }
-    header-skills := Rectangle {
+    header-skills := HeaderAction {
       visible: root.show-skills-pill;
-      property <bool> lit: skills-touch.has-hover;
-      x: Math.max(header-avatar.x + header-avatar.width + Grid.u4, header-artifacts.x - self.width - Grid.u2);
+      x: header-artifacts.x - self.width - Space.tight;
       y: (parent.height - self.height) / 2;
-      width: root.show-skills-pill ? header-skills-row.preferred-width : 0px;
-      height: Grid.u14;
-      border-radius: self.lit ? Look.r-control : 0px;
-      border-width: self.lit ? Grid.pixel : 0px;
-      border-color: self.lit ? Palette.border : transparent;
-      background: skills-touch.pressed ? Palette.control.darker(0.08) : skills-touch.has-hover ? Palette.hover : transparent;
-      animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-      accessible-role: button;
+      limit: root.show-skills-pill ? root.pill-limit : 0px;
+      compact: root.compact-artifacts;
+      icon: @image-url("../icons/work.svg");
+      // i18n: chat header, compact label for the Loaded Skills & Tools button (noun)
+      caption: @tr("Skills");
+      count: root.pane.skills-count;
       accessible-id: "pane-skills:" + root.pane.id;
       // i18n: chat header, button that opens the Loaded Skills & Tools inspector
       accessible-label: @tr("Loaded skills & tools");
-      accessible-action-default => { SkillsInspectorBridge.open-for-session(root.pane.session); }
-      header-skills-row := HorizontalLayout {
-        padding-left: Space.normal;
-        padding-right: Space.normal;
-        spacing: Space.small;
-        Image {
-          y: (parent.height - self.height) / 2;
-          source: @image-url("../icons/work.svg");
-          width: Grid.optical13;
-          height: Grid.optical13;
-          colorize: header-skills.lit ? Palette.chrome-text : Palette.muted;
-        }
-        if !root.compact-artifacts: Text {
-          // i18n: chat header, compact label for the Loaded Skills & Tools button (noun)
-          text: @tr("Skills");
-          color: header-skills.lit ? Palette.chrome-text : Palette.muted;
-          font-size: ChromeText.note;
-          font-weight: 500;
-          vertical-alignment: center;
-        }
-        if root.pane.skills-count > 0: Rectangle {
-          y: (parent.height - self.height) / 2;
-          height: Grid.u8;
-          width: Math.max(Grid.u8, skills-badge.preferred-width + Grid.u4);
-          border-radius: Design.control;
-          background: Palette.count-surface;
-          skills-badge := Text {
-            text: root.pane.skills-count;
-            color: Palette.count-text;
-            font-size: ChromeText.micro;
-            font-weight: 600;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-          }
-        }
-      }
-      skills-touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { SkillsInspectorBridge.open-for-session(root.pane.session); }
-      }
+      activated => { SkillsInspectorBridge.open-for-session(root.pane.session); }
     }
-    header-artifacts := Rectangle {
-      property <bool> compact: parent.compact-artifacts;
-      property <bool> active-bg: ArtifactPanelBridge.open && root.pane.active;
-      property <bool> lit: self.active-bg || art-touch.has-hover;
-      x: root.tiny ? root.small-left
-          : Math.max(header-avatar.x + header-avatar.width + Grid.u4, parent.width - root.menu-width - self.width - (Look.keyboard-focus ? 0px : Grid.u2));
+    header-artifacts := HeaderAction {
+      x: root.tiny ? root.small-left : root.actions-end - self.width;
       y: (parent.height - self.height) / 2;
-      width: root.tiny ? root.small-button : header-art-row.preferred-width;
-      height: Grid.u14;
-      border-radius: self.lit ? Look.r-control : 0px;
-      border-width: self.lit ? Grid.pixel : 0px;
-      border-color: self.lit ? Palette.border : transparent;
-      background: art-touch.pressed ? Palette.control.darker(0.08) : self.active-bg ? Palette.control : art-touch.has-hover ? Palette.hover : transparent;
-      animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-      animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-      accessible-role: button;
+      limit: root.tiny ? root.small-button : root.narrow ? root.key-width : root.pill-limit;
+      compact: root.compact-artifacts;
+      selected: ArtifactPanelBridge.open && root.pane.active;
+      icon: @image-url("../icons/artifacts.svg");
+      // i18n: chat header, label of the Artifacts side-panel button
+      caption: @tr("Artifacts");
+      count: root.pane.artifact-count;
       accessible-id: "pane-artifacts:" + root.pane.id;
       // i18n: chat header, button that opens the chat's artifacts in the right-hand side panel
       accessible-label: @tr("Artifacts");
-      accessible-value: root.pane.artifact-count;
-      accessible-action-default => { ArtifactPanelBridge.open-chat-artifacts(root.pane.session); }
-      header-art-row := HorizontalLayout {
-        alignment: center;
-        padding-left: root.tiny ? 0px : Space.normal;
-        padding-right: root.tiny ? 0px : Space.normal;
-        spacing: Space.small;
-        Image {
-          y: (parent.height - self.height) / 2;
-          source: @image-url("../icons/artifacts.svg");
-          width: Grid.optical13;
-          height: Grid.optical13;
-          colorize: header-artifacts.lit ? Palette.chrome-text : Palette.muted;
-        }
-        if !header-artifacts.compact: Text {
-          // i18n: chat header, label of the Artifacts side-panel button
-          text: @tr("Artifacts");
-          color: header-artifacts.lit ? Palette.chrome-text : Palette.muted;
-          font-size: ChromeText.note;
-          font-weight: 500;
-          vertical-alignment: center;
-        }
-        if !root.tiny && root.pane.artifact-count > 0: Rectangle {
-          y: (parent.height - self.height) / 2;
-          height: Grid.u8;
-          width: Math.max(Grid.u8, art-badge.preferred-width + Grid.u4);
-          border-radius: Design.control;
-          background: Palette.count-surface;
-          art-badge := Text {
-            text: root.pane.artifact-count;
-            color: Palette.count-text;
-            font-size: ChromeText.micro;
-            font-weight: 600;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-          }
-        }
-      }
-      art-touch := TooltipArea {
-        tip: root.tiny ? header-artifacts.accessible-label + " · " + root.pane.artifact-count : "";
-        tip-below: true;
-        mouse-cursor: pointer;
-        clicked => { ArtifactPanelBridge.open-chat-artifacts(root.pane.session); }
-      }
+      activated => { ArtifactPanelBridge.open-chat-artifacts(root.pane.session); }
     }
     if root.menu-in-header: TipButton {
-      width: root.tiny ? root.small-button : Grid.u16;
-      x: parent.width - self.width - (root.tiny ? Space.pin : Grid.u4);
+      width: root.tiny ? root.small-button : root.key-width;
+      icon-size: Math.min(Grid.u9, self.width);
+      x: parent.width - self.width - (root.tiny ? Space.pin : root.narrow ? root.key-gap : Grid.u4);
       y: (parent.height - self.height) / 2;
       corner-radius: Look.r-control;
       tip-below: true;
