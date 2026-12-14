@@ -218,7 +218,7 @@ fn inline_header_checks_the_live_meter_and_its_visibility_guard() {
         ),
         ("root.text-room / 2", "0px"),
         ("vertical-alignment: center", "vertical-alignment: top"),
-        ("!Look.keyboard-hints", "Look.keyboard-hints"),
+        ("Look.keyboard-focus", "!Look.keyboard-focus"),
         ("self.visible ?", "!self.visible ?"),
         (
             "accessible-id: self.visible ?",
@@ -264,6 +264,43 @@ fn inline_header_does_not_exempt_the_compact_warning_or_composer() {
             );
         }
     }
+}
+
+#[test]
+fn inline_header_allows_the_warning_with_or_without_the_hint_bar() {
+    // Both layouts must show warnings when hints are hidden. Showing the
+    // meter in all Keyboard layouts is fine, showing it only with hints is not.
+    let ui = include_str!("../../slint-app/ui/workspace/pane_header.slint");
+    let (before, meter) = ui.split_once("header-meter := Text {").unwrap();
+    let always = meter.replacen(" && !Look.keyboard-hints", "", 1);
+    for suffix in ["", " && !Look.keyboard-hints", " && Look.keyboard-hints"] {
+        let changed = always.replacen(
+            "Look.keyboard-focus",
+            &format!("Look.keyboard-focus{suffix}"),
+            1,
+        );
+        let sample = [before, "header-meter := Text {", &changed].concat();
+        let result = inspect(&sample);
+        if suffix == " && Look.keyboard-hints" {
+            assert!(result.is_err_and(|e| e.contains("meter baseline")));
+        } else {
+            result.unwrap();
+        }
+    }
+}
+
+#[test]
+fn inline_header_allows_a_readout_id_only_while_the_meter_has_text() {
+    let ui = include_str!("../../slint-app/ui/composer/readout.slint");
+    let id = r#""composer-meter:" + root.pane-id"#;
+    let conditional = format!(r#"root.meter != "" ? {id} : """#);
+    let direct = ui.replacen(&conditional, id, 1);
+    inspect(&direct).unwrap();
+    let guarded = direct.replacen(id, &conditional, 1);
+    assert_ne!(direct, guarded);
+    inspect(&guarded).unwrap();
+    let inverted = guarded.replace(&conditional, &conditional.replace("!=", "=="));
+    assert!(inspect(&inverted).is_err_and(|e| e.contains("meter baseline")));
 }
 
 #[test]
