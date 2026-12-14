@@ -200,7 +200,7 @@ impl Grammar {
         self.prove_row()
     }
 
-    /// In sidebar.slint, the compact header and the optional filter share
+    /// In sidebar.slint, search and the square New chat action share
     /// a row. Padding is 8 on each end and the gap is 6. Scope buttons
     /// have a 24px minimum and switch to icons before their labels elide.
     /// Width is tightest at each mode's left endpoint. Vertical demand
@@ -215,13 +215,13 @@ impl Grammar {
             ));
         }
         for (mode, width) in [("compact", 120.), ("narrow", 180.), ("wide", 300.)] {
-            let primary = width - 2. * 8. - 6. - target;
+            let search = width - 2. * 8. - 6. - target;
             // Outer list padding plus the widest inset in either keyboard mode.
             let inset = if width < 180. { 4. } else { 8. + 10. };
             let scope = (width - 2. * inset - 2. * 4. - 3. * 2.) / 4.;
-            if primary < target || scope < 24. {
+            if search < target || scope < 24. {
                 return Err(format!(
-                    "{mode} sidebar leaves {primary}px for New chat and {scope}px per filter"
+                    "{mode} sidebar leaves {search}px for search and {scope}px per filter"
                 ));
             }
         }

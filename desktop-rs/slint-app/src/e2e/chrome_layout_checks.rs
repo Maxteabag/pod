@@ -163,30 +163,24 @@ fn sidebar(w: &AppWindow, path: &str) {
     let stroke = w.global::<Design>().get_stroke();
     let header = w.global::<Look>().get_header_height();
     let chat = bounds(w, &format!("chat:{}", app_now().active_id()));
-    let compact = w.get_explorer_compact();
-    let filter = compact.then_some("sidebar-filter-toggle");
-    for id in std::iter::once("sidebar-new-chat").chain(filter) {
-        let r = bounds(w, id);
+    let button = bounds(w, "sidebar-new-chat");
+    let search = bounds(w, "sidebar-search-box");
+    check(element(w, "rail-new-chat").is_none(), "no New chat on the activity bar");
+    check(
+        (button.2 - button.3).abs() < 0.5 && (center(button) - center(search)).abs() < 0.5
+            && button.0 - search.0 - search.2 >= 6. - 0.01,
+        &format!("square New chat {button:?} beside search {search:?}"),
+    );
+    for (id, r) in [("sidebar-new-chat", button), ("sidebar-search-box", search)] {
         let gaps = [
             r.1,
             header - stroke - r.1 - r.3,
+            r.0 - panel.0,
             chat.0.min(panel.0 + panel.2) - stroke - r.0 - r.2,
         ];
         check(
             inside(r, panel) && gaps.iter().all(|&g| g >= 6. - 0.01),
             &format!("A {id} divider clearance {gaps:?} at {r:?}"),
-        );
-    }
-    if !compact {
-        let search = bounds(w, "sidebar-search-box");
-        let gaps = [
-            search.0 - panel.0,
-            search.1 - header,
-            panel.0 + panel.2 - stroke - search.0 - search.2,
-        ];
-        check(
-            inside(search, panel) && gaps.iter().all(|&g| g >= 6. - 0.01),
-            &format!("A search box clears the dividers {gaps:?} at {search:?}"),
         );
     }
     let image = image::open(path).expect("workspace screenshot").to_rgb8();
@@ -281,7 +275,9 @@ fn inspect_tooltip(w: &AppWindow, name: &str, anchor: Rect, rail: bool, path: &s
         &format!("F {name} painted tooltip text {text}, fill {fill}"),
     );
     let size = w.window().size().to_logical(w.window().scale_factor());
-    let aligned = if rail {
+    let aligned = if name == "New chat (Ctrl+N)" {
+        r.1 >= anchor.1 + anchor.3
+    } else if rail {
         r.0 >= anchor.0 + anchor.2 && (center(r) - center(anchor)).abs() <= 1.
     } else {
         let frame = bounds(w, &format!("composer-surface:{}", app_now().active_id()));
@@ -409,6 +405,7 @@ fn scene(out: &str, theme: &'static str, compact: bool, stages: &mut Vec<Stage>)
         }),
     ));
     for (name, kind, rail) in [
+        ("New chat", "new-chat", false),
         ("Intentions", "rail", true),
         ("Standard mode", "keyboard", true),
         ("Record a voice message", "voice", false),
@@ -427,7 +424,8 @@ fn scene(out: &str, theme: &'static str, compact: bool, stages: &mut Vec<Stage>)
                 }
                 let file = format!("{theme}{suffix}-{kind}");
                 shot(&out, &file);
-                inspect_tooltip(w, name, anchor, rail, &format!("{out}/{file}.png"));
+                let tip = if kind == "new-chat" { "New chat (Ctrl+N)" } else { name };
+                inspect_tooltip(w, tip, anchor, rail, &format!("{out}/{file}.png"));
                 headless::pointer_exit();
                 true
             }),

@@ -81,7 +81,7 @@ export component Sidebar inherits Surface {
     // Where `session` is in the list shown ("chats", "rooms" or "archived"),
     // or -1.
     pure callback row-index(string, string) -> int;
-    // Minimal UI hides triage chips/archive (Standard mode still keeps + New chat).
+    // Minimal UI hides triage chips and the archive.
     in property <bool> minimal;
     in property <bool> compact;
     in property <bool> nav-rail-visible;
@@ -92,23 +92,8 @@ export component Sidebar inherits Surface {
     in property <[RailItem]> workspace-menu-items;
     in-out property <bool> workspace-menu-open: false;
     changed nav-rail-visible => { if (root.nav-rail-visible) { root.workspace-menu-open = false; } }
-    // Compact, minimal and keyboard layouts reveal search with / and
-    // collapse it again once the empty field loses focus.
-    property <bool> searching;
-    property <bool> show-search: (!Look.keyboard-focus && !root.minimal && !root.compact) || root.searching || search.text != "";
-    property <bool> search-focus: search.has-focus;
-    changed search-focus => { if (!self.search-focus && search.text == "") { root.searching = false; } }
-    public function focus-search() { root.searching = true; search.focus(); }
-    public function clear-search() { search.text = ""; root.searching = search.has-focus; root.filter-changed(); }
-    function toggle-search() {
-        if (root.searching || search.text != "") {
-            root.clear-search();
-            root.searching = false;
-            list.focus();
-        } else {
-            root.focus-search();
-        }
-    }
+    public function focus-search() { search.focus(); }
+    public function clear-search() { search.text = ""; root.filter-changed(); }
     background: Palette.sunken;
     clip: true;
     property <string> shown-kind: root.showing-pairs ? "rooms" : root.showing-archive ? "archived" : "chats";
@@ -178,7 +163,7 @@ export component Sidebar inherits Surface {
             flick.content-y = Math.max(Math.min(0px, flick.visible-height - flick.content-height), Math.min(0px, y));
         }
     }
-    // The [e] Explorer frame holds the whole sidebar: search, New agent,
+    // The [e] Explorer frame holds the whole sidebar: search, New chat,
     // scope and the list.
     property <bool> explorer-active: Focus.mode == "sidebar" || Focus.mode == "search";
     property <length> frame-air: Math.max(Look.border-width, Look.focus-border-width) + Space.small;
@@ -203,14 +188,14 @@ export component Sidebar inherits Surface {
         height: parent.height;
         // With hints hidden the top stroke can still be wider than the header gap.
         padding-top: Look.keyboard-focus ? Space.pin + Math.max(Frame.top,
-            root.minimal ? 0px : root.frame-air - Design.header-air) : 0px;
+            root.frame-air - Design.header-air) : 0px;
         padding-left: 0px;
         padding-right: 0px;
         padding-bottom: 0px;
         spacing: 0px;
         // Match the other columns' header in Standard mode. In keyboard
         // mode the labelled frame already reserves space along the top.
-        if !Look.keyboard-focus || !root.minimal: Rectangle {
+        Rectangle {
             min-width: 0px;
             height: Look.keyboard-focus ? Look.header-target + 2 * Design.header-air : Look.header-height;
             vertical-stretch: 0;
@@ -219,72 +204,67 @@ export component Sidebar inherits Surface {
                 padding-left: root.action-inset;
                 padding-right: root.action-inset;
                 spacing: Space.small;
-                alignment: stretch;
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: root.search-height;
+                    accessible-role: groupbox;
+                    accessible-id: "sidebar-search-box";
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    search := Field {
+                        input-id: "sidebar-search";
+                        accessible-label: self.placeholder-text;
+                        width: parent.width;
+                        height: parent.height;
+                        background: Design.ruled && !self.has-focus ? transparent : Palette.control.transparentize(1 - Design.surface-opacity);
+                        border-width: self.has-focus ? Math.max(Grid.pixel, Design.stroke)
+                            : Design.ruled || Design.borderless ? 0px : Design.stroke;
+                        search-icon: self.width >= Grid.u55;
+                        clearable: self.width >= Grid.u36;
+                        placeholder-text: root.compact
+                            // i18n: chat list (narrow sidebar), placeholder of the search field that filters the chats (verb)
+                            ? @tr("Search")
+                            : Look.keyboard-focus
+                            // i18n: chat list, placeholder of the search field that filters the chats; "/" is the keyboard key that focuses the field, keep it
+                            ? @tr("Search agents · /")
+                            // i18n: chat list (Standard mode), placeholder of the search field that filters the chats
+                            : @tr("Search chats…");
+                        edited => { root.filter-changed(); }
+                    }
+                    if Design.ruled && !Design.borderless && !search.has-focus: Rectangle {
+                        y: parent.height - Design.stroke;
+                        height: Design.stroke;
+                        background: Palette.rule;
+                    }
+                    FocusRing { shown: Focus.mode == "search"; }
+                }
                 Button {
                     y: (parent.height - self.height) / 2;
-                    min-width: 0px;
+                    width: self.height;
                     height: Look.header-target;
-                    horizontal-stretch: 1;
-                    subtle: false;
                     tinted: !Design.slot && !Design.ruled;
-                    border-width: Grid.pixel;
-                    border-color: Palette.border;
-                    border-radius: Math.max(Grid.u4, Design.inner);
+                    subtle: Design.borderless || Design.ruled;
                     down: new-touch.pressed;
                     hovered: new-touch.has-hover;
                     accessible-id: "sidebar-new-chat";
-                    // i18n: chat list, top button that starts a new chat (noun phrase)
+                    // i18n: chat list, accessible name for the button that starts a chat
                     accessible-label: @tr("New chat");
-                    accessible-action-default => { root.new-agent(); }
-                    property <bool> show-plus: self.width >= new-title.preferred-width + 2 * Space.room + Grid.u7 + Space.normal;
+                    accessible-action-default => { new-touch.dismiss(); root.new-agent(); }
                     Image {
-                        visible: parent.show-plus || !new-title.visible;
                         source: @image-url("icons/plus.svg");
-                        width: Grid.u7;
-                        height: Grid.u7;
-                        x: new-title.visible ? Space.room : (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2 + new-title.y;
+                        width: Grid.u9;
+                        height: self.width;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
                         colorize: Palette.accent;
                     }
-                    new-title := SectionHeader {
-                        x: parent.show-plus ? Space.room + Grid.u7 + Space.normal : (parent.width - self.preferred-width) / 2;
-                        y: Design.tactile && new-touch.pressed ? Grid.pixel : 0px;
-                        animate y { duration: Design.feedback; easing: ease-out; }
-                        height: parent.height;
-                        visible: parent.width >= self.preferred-width + 2 * Space.small;
-                        // i18n: chat list, prominent button at the top of the sidebar that starts a new conversation
-                        text: @tr("New chat");
-                        font-family: Palette.chrome-family;
-                        color: Palette.text;
-                    }
                     new-touch := TooltipArea {
-                        tip: new-title.visible ? "" : new-title.text;
+                        // i18n: chat list, tooltip for the plus button and its keyboard shortcut
+                        tip: @tr("New chat (Ctrl+N)");
                         tip-below: true;
                         mouse-cursor: pointer;
                         clicked => { root.new-agent(); }
                     }
-                }
-                if !Look.keyboard-focus && (root.minimal || root.compact): Button {
-                    y: (parent.height - self.height) / 2;
-                    width: self.height;
-                    height: Look.header-target;
-                    subtle: Design.ruled || Design.borderless;
-                    down: filter-touch.pressed;
-                    hovered: filter-touch.has-hover;
-                    selected: root.searching || search.text != "";
-                    accessible-id: "sidebar-filter-toggle";
-                    // i18n: chat list, icon button beside New chat that toggles the chat filter box
-                    accessible-label: @tr("Filter chats");
-                    accessible-action-default => { root.toggle-search(); }
-                    Image {
-                        source: @image-url("icons/rail-search.svg");
-                        width: Grid.optical15;
-                        height: Grid.optical15;
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        colorize: root.searching || search.text != "" ? Palette.accent : Palette.muted;
-                    }
-                    filter-touch := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-search(); } }
                 }
             }
             if !Look.keyboard-focus && !Design.borderless: Rectangle {
@@ -294,63 +274,16 @@ export component Sidebar inherits Surface {
                 background: Palette.rule;
             }
         }
-        // Keep the input alive for focus-search(). This wrapper sits in the
-        // zero-spacing layout so hiding it also removes its entire gutter.
-        HorizontalLayout {
-            min-width: 0px;
-            padding-left: root.action-inset;
-            padding-right: root.action-inset;
-            padding-top: root.show-search ? Design.header-air : 0px;
-            vertical-stretch: 0;
-            visible: root.show-search;
-            height: root.show-search ? root.search-height + Design.header-air : 0px;
-            Rectangle {
-                height: root.show-search ? root.search-height : 0px;
-                accessible-role: groupbox;
-                accessible-id: "sidebar-search-box";
-                horizontal-stretch: 1;
-                min-width: 0px;
-                search := Field {
-                    input-id: "sidebar-search";
-                    accessible-label: self.placeholder-text;
-                    width: parent.width;
-                    height: parent.height;
-                    background: Design.ruled && !self.has-focus ? transparent : Palette.control.transparentize(1 - Design.surface-opacity);
-                    border-width: self.has-focus ? Math.max(Grid.pixel, Design.stroke)
-                        : Design.ruled || Design.borderless ? 0px : Design.stroke;
-                    search-icon: true;
-                    clearable: true;
-                    placeholder-text: root.compact
-                        // i18n: chat list (narrow sidebar), placeholder of the search field that filters the chats (verb)
-                        ? @tr("Search")
-                        : Look.keyboard-focus
-                        // i18n: chat list, placeholder of the search field that filters the chats; "/" is the keyboard key that focuses the field, keep it
-                        ? @tr("Search agents · /")
-                        // i18n: chat list (Standard mode), placeholder of the search field that filters the chats
-                        : @tr("Search chats…");
-                    edited => { root.filter-changed(); }
-                }
-                if Design.ruled && !Design.borderless && !search.has-focus: Rectangle {
-                    y: parent.height - Design.stroke;
-                    height: Design.stroke;
-                    background: Palette.rule;
-                }
-                FocusRing { shown: Focus.mode == "search"; }
-            }
-        }
         VerticalLayout {
             min-width: 0px;
             vertical-stretch: 1;
-            padding-top: root.show-search ? Design.gap : Design.header-air;
+            padding-top: Design.gap;
             padding-left: root.list-inset;
             padding-right: root.list-inset;
             padding-bottom: Look.keyboard-focus ? (Space.normal + Frame.bottom) : Space.normal;
             spacing: Design.gap;
-        // In Minimal UI, clicking the filter icon (or viewing Rooms/Archived)
-        // reveals a compact 3-tab switcher so mouse users can reach Agent
-        // conversations (Rooms) and Archived chats in 1 click without cluttering
-        // the default minimal view.
-        if root.minimal && (root.show-search || root.showing-pairs || root.showing-archive): HorizontalLayout {
+        // Keep the minimal switcher available while filtering and browsing other lists.
+        if root.minimal && (search.has-focus || search.text != "" || root.showing-pairs || root.showing-archive): HorizontalLayout {
             min-width: 0px;
             padding-left: root.scope-pad;
             padding-right: root.scope-pad;

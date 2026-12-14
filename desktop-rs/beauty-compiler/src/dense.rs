@@ -364,10 +364,7 @@ pub(crate) fn inspect(root: &SyntaxNode, problems: &mut Vec<String>) {
                         binding(&layout, "padding-top").is_empty() && binding(&node, "y").is_empty()
                     })
                 {
-                    reject(
-                        problems,
-                        "search clearance · leave space after the header divider",
-                    );
+                    reject(problems, "search clearance · leave space inside the header");
                 }
             }
             K::PropertyDeclaration => {

@@ -9,6 +9,7 @@ fn totals_are_neutral_and_only_attention_feeds_use_the_alert_pair() {
     slint::platform::set_platform(Box::new(LabPlatform { window: sw.clone() })).unwrap();
     let window = LabWindow::new().unwrap();
     window.set_story("nav-rail".into());
+    window.set_rail_artifacts(100_000);
     let feeds = ["artifacts", "attention", "intentions", "other"];
     let items = feeds.map(|feed| RailItem {
         badge_kind: feed.into(),
@@ -35,7 +36,6 @@ fn totals_are_neutral_and_only_attention_feeds_use_the_alert_pair() {
         assert_eq!(palette.get_alert_surface(), tint(p.accent));
         assert_eq!(palette.get_alert_text(), tint(p.accent_text));
         let image = render_image(&sw, 140, 440, 2.);
-        let header = window.global::<Look>().get_header_height().round() as u32;
         for (index, feed) in feeds.iter().enumerate() {
             let (fill, ink) = match *feed {
                 "attention" | "intentions" => (p.accent, p.accent_text),
@@ -43,7 +43,20 @@ fn totals_are_neutral_and_only_attention_feeds_use_the_alert_pair() {
             };
             // 56dp rail centered at x=70, 4dp inset, 48×40 buttons, 4dp gap.
             // Sample inside the 16dp badge to avoid antialiased corners.
-            let top = 16 + header + 4 + index as u32 * 44 + 4;
+            let top = 16 + 4 + index as u32 * 44 + 4;
+            let reference = 16 + 4 + feeds.len() as u32 * 44 + 4;
+            if *feed == "artifacts" {
+                // Even a large library total must leave this destination bare.
+                for dy in 0..64 {
+                    for x in 100..180 {
+                        assert_eq!(
+                            image.get_pixel(x, top * 2 + dy),
+                            image.get_pixel(x, reference * 2 + dy)
+                        );
+                    }
+                }
+                continue;
+            }
             let mut paper = 0;
             let mut digits = 0;
             for y in (top + 3) * 2..(top + 13) * 2 {
@@ -58,7 +71,6 @@ fn totals_are_neutral_and_only_attention_feeds_use_the_alert_pair() {
                     }
                 }
             }
-            let reference = 16 + header + 4 + feeds.len() as u32 * 44 + 4;
             for dy in 12..52 {
                 // Reserve a two-pixel optical gap between the translated
                 // four-tile mark and every count, including one digit.

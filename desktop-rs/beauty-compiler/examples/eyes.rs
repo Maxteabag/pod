@@ -220,8 +220,13 @@ fn capture(dir: &Path, scene: &str) -> Result<Value, Box<dyn std::error::Error>>
                 .pad(9.),
             );
         }
-        if let Some(b) = f.item("sidebar-new-chat") {
-            crop("header", Box2(b.0 - 12., 0., b.2 + 74., f.header + 62.));
+        if let (Some(field), Some(button)) =
+            (f.item("sidebar-search-box"), f.item("sidebar-new-chat"))
+        {
+            crop(
+                "header",
+                Box2(field.0 - 8., 0., button.right() - field.0 + 16., f.header),
+            );
         }
         if let Some(b) = f.item("explorer-scopes") {
             crop("triage", b.pad(4.));

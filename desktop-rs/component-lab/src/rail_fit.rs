@@ -140,7 +140,8 @@ fn check_frame(
     capture(&image, &format!("buttons-{id}-{height}-{scale}"));
     let boxes = bounds(window);
     let buttons: Vec<_> = order.iter().map(|&name| (name, boxes[name])).collect();
-    if order.len() == 10 {
+    assert!(!boxes.contains_key("new-chat"));
+    if order.len() == 9 {
         eprintln!(
             "Short activity bar: Teams ends at {}, Voice begins at {}",
             boxes["teams"].bottom(),
@@ -195,7 +196,6 @@ fn buttons_are_separate_and_reachable_even_when_all_modules_are_loaded() {
         "teams",
     ];
     let base = [
-        "new-chat",
         "chats",
         "search",
         "artifacts",
@@ -212,7 +212,7 @@ fn buttons_are_separate_and_reachable_even_when_all_modules_are_loaded() {
     check_frame(&window, &sw, &base, 440, "short");
     window.set_rail_primary(items(PRIMARY));
     window.set_rail_footer(items(FOOTER));
-    let full = [&["new-chat"][..], PRIMARY, FOOTER, &["host"]].concat();
+    let full = [PRIMARY, FOOTER, &["host"]].concat();
     for theme in clarp_core::reading_theme::themes() {
         let id = theme["id"].as_str().unwrap();
         apply_theme(&window, id);
@@ -243,7 +243,7 @@ fn buttons_are_separate_and_reachable_even_when_all_modules_are_loaded() {
     capture(&render_image(&sw, 140, 270, 2.), "short-bottom");
     let scrolled = bounds(&window);
     assert!(scrolled["host"].bottom() <= 254.);
-    assert_eq!(original["new-chat"].1, scrolled["new-chat"].1);
+    assert!(scrolled["chats"].1 < original["chats"].1);
     press(&sw, scrolled["host"]);
     assert_eq!(clicks.take(), ["host"]);
     sw.dispatch_event(WindowEvent::PointerExited);
@@ -258,12 +258,11 @@ fn wide_counts_leave_all_four_tiles_visible() {
     let window = LabWindow::new().unwrap();
     window.set_story("nav-rail".into());
     let counts = [0, 12, 99, 100, 314, 100_000];
-    window.set_rail_artifacts(100_000);
+    // Use a counted feed with the tile icon. The Artifacts destination itself has no badge.
     let icons = counts.map(|badge| RailItem {
         icon_key: "artifacts".into(),
         accessible_id: format!("rail-count-{badge}").into(),
-        badge_kind: if badge == 100_000 { "artifacts" } else { "" }.into(),
-        badge: if badge == 100_000 { 0 } else { badge },
+        badge,
         tip: "Artifacts".into(),
         ..Default::default()
     });
@@ -341,7 +340,7 @@ fn a_visible_selection_survives_shrinking_the_rail() {
         render_image(&sw, 140, height, 2.);
         render_image(&sw, 140, height, 2.)
     };
-    let start = 16. + window.global::<Look>().get_header_height();
+    let start = 16.;
     show(440);
     assert!(bounds(&window)["organization"].bottom() <= 424.);
     capture(&show(270), "selected-last");

@@ -166,15 +166,15 @@ impl Audit {
             new_chat.2 >= target - 1. && new_chat.3 >= target - 1.,
             format!("New chat target {new_chat:?} below {target}px"),
         );
-        if let Some(filter) = id("sidebar-filter-toggle") {
-            let filter = self.add("filter", Some(filter));
-            self.left(new_chat, filter, "header actions");
-            self.inside("filter", filter, sidebar);
-            self.require(
-                filter.2 >= target - 1. && filter.3 >= target - 1.,
-                "undersized search target",
-            );
-        }
+        self.require(id("rail-new-chat").is_none(), "duplicate rail New chat");
+        let search = self.add("sidebar-search", id("sidebar-search-box"));
+        self.inside("search", search, sidebar);
+        self.left(search, new_chat, "search and New chat");
+        self.require(
+            (new_chat.2 - new_chat.3).abs() <= 0.5
+                && (search.1 + search.3 / 2. - new_chat.1 - new_chat.3 / 2.).abs() <= 0.5,
+            format!("square New chat {new_chat:?} beside search {search:?}"),
+        );
         if id("explorer-scopes").is_some() {
             let mut previous = None;
             for key in [

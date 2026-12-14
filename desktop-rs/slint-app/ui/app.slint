@@ -445,7 +445,6 @@ export component AppWindow inherits Window {
                             root.run-command(action);
                         }
                     }
-                    new-agent => { root.run-command("new"); }
                     open-connection => { root.run-command("connection"); }
                     live: root.connection == "live";
                 }

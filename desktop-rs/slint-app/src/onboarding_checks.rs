@@ -139,7 +139,7 @@ impl Walk {
                 }
                 self.original = app.active_session();
                 app.set_draft_at(&app.active_id(), "keep", 4);
-                crate::launch_view::open_instant(&app, w);
+                headless::press_with(&[slint::platform::Key::Control], "n");
             }
             1 => {
                 self.shot("starters");
@@ -157,7 +157,8 @@ impl Walk {
             }
             3 => {
                 assert_eq!(app.active_draft(), "keep");
-                crate::launch_view::open_instant(&app, w);
+                assert!(item(w, "rail-new-chat").is_none());
+                click(w, "sidebar-new-chat");
             }
             4 => click(w, "instant-starter-1"),
             5 => {
