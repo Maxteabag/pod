@@ -179,6 +179,10 @@ mod tests {
         if env::var_os(WRAPPER).is_some() {
             // The wrapper exits immediately. Its silent descendant inherits
             // stdout and waits for the test to close the other end of stdin.
+            #[expect(
+                clippy::zombie_processes,
+                reason = "The wrapper must exit before its child"
+            )]
             let _writer = silent_writer()
                 .stdin(Stdio::inherit())
                 .stdout(Stdio::inherit())
