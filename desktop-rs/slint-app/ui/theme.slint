@@ -221,6 +221,13 @@ export global Look {
         return Math.min(available, self.keyboard-focus ? desired : Math.max(desired, self.control-lane));
     }
     in property <int> weight: 400;
+    // Derive a fixed baseline from the hint, never from the evolving draft.
+    // Fonts without compiled ink metrics retain the renderer's alignment.
+    public pure function field-shift(hint: string, em: length, h: length, ascent: length, descent: length) -> length {
+        let room = Math.clamp((h - (ascent - descent)) / 2, 0px, Grid.optical1_5);
+        let shift = Design.label-offset(hint, Palette.chrome-family, self.weight, em, (ascent + descent) / 2);
+        return Math.clamp(shift, -room, room);
+    }
     // Extra padding per side of list rows: compact < 0 < spacious.
     in property <length> density-pad: 0px;
     in property <length> explorer-width: Grid.u160;

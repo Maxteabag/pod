@@ -319,7 +319,8 @@ component FormLeafView inherits VerticalLayout {
         input := TextInput {
             accessible-role: none;
             x: Design.input-inset;
-            y: root.leaf.multiline ? Grid.optical5 : 0px;
+            y: root.leaf.multiline ? Grid.optical5 : Look.field-shift(root.leaf.placeholder,
+                self.font-size, parent.height, self.font-metrics.ascent, self.font-metrics.descent);
             width: Math.max(0px, parent.width - 2 * Design.input-inset);
             height: root.leaf.multiline ? parent.height - Grid.u5 : parent.height;
             text: root.leaf.value;

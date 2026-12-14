@@ -204,7 +204,8 @@ fn check_field(w: &AppWindow, out: &str) -> bool {
         w.global::<Design>().get_borderless()
             && gap >= 11.99
             && (label.0 - rect(&input).0).abs() < 0.01
-            && (center(label) - center(frame)).abs() < 0.01,
+            && (center(label) - center(rect(&input))).abs() < 0.01
+            && (center(label) - center(frame)).abs() <= 1.51,
         &format!("H fixed field {label:?} within {frame:?}, clearance {gap:.2}"),
     );
     shot(out, "fixed-field");
