@@ -583,6 +583,16 @@ pub fn has_text_contrast(rect: (f32, f32, f32, f32), scale: f32) -> bool {
     })
 }
 
+/// Read the current frame for pixel assertions even when PNG output is disabled.
+pub fn frame_rgb() -> image::RgbImage {
+    FRAME.with_borrow(|(width, height, pixels, _)| {
+        image::RgbImage::from_fn(*width as u32, *height as u32, |x, y| {
+            let p = pixels[y as usize * (*width + MARGIN) + x as usize];
+            image::Rgb([p.red, p.green, p.blue])
+        })
+    })
+}
+
 /// Saves the last drawn frame as PNG.
 pub fn save_frame(path: &str) -> Result<(), String> {
     FRAME.with(|frame| {

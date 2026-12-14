@@ -122,29 +122,29 @@ export component SidebarFooterStrip inherits VerticalLayout {
             }
         }
 
-        FooterIconButton {
-            icon-key: "more";
-            // i18n: sidebar footer, tooltip and accessibility label for the Workspace / More popover button
-            tip: @tr("Workspace");
-            tip-align: root.footer-nav-items.length >= 2 ? "center" : "start";
-            active: root.menu-open || root.workspace-surface-active;
-            dot: root.intentions-attention > 0;
-            suppress-tip: root.menu-open;
-            accessible-id: "sidebar-more-menu";
-            clicked => { root.toggle-menu(); }
-        }
-
         if root.footer-nav-items.length >= 1: FooterIconButton {
             property <RailItem> trailing: root.footer-nav-items[root.footer-nav-items.length - 1];
             icon-key: trailing.icon-key;
             tip: trailing.tip;
-            tip-align: "end";
+            tip-align: root.footer-nav-items.length >= 2 ? "center" : "start";
             active: root.surface == trailing.action;
             badge: trailing.badge-kind == "attention" ? root.attention : 0;
             accessible-id: trailing.accessible-id;
             clicked => {
                 root.open-surface(root.surface == trailing.action ? "chats" : trailing.action);
             }
+        }
+
+        FooterIconButton {
+            icon-key: "more";
+            // i18n: sidebar footer, tooltip and accessibility label for the Workspace / More popover button
+            tip: @tr("Workspace");
+            tip-align: "end";
+            active: root.menu-open || root.workspace-surface-active;
+            dot: root.intentions-attention > 0;
+            suppress-tip: root.menu-open;
+            accessible-id: "sidebar-more-menu";
+            clicked => { root.toggle-menu(); }
         }
     }
 }

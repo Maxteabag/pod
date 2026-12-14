@@ -10,9 +10,30 @@ import { TipButton } from "../composer.slint";
 import { MessageRow, MessageBlock, ToolRow, LiveRow, ReceiptRow, PromptRow, ErrorCard, CitationChip } from "models.slint";
 import { Block, BlockBridge } from "blocks.slint";
 import { MessageByline, MessageTime } from "byline.slint";
-import { BackendIcons, ToolCard, DecisionReceipt, PlanPreflightControls, LiveItem, PromptLine, TurnErrorCard } from "cards.slint";
+import { BackendIcons, WorkGuide, ToolCard, DecisionReceipt, PlanPreflightControls, LiveItem, PromptLine, TurnErrorCard } from "cards.slint";
 
 // i18n-screen: chat
+
+// A selectable text field consumes pointer movement. Observe it on the
+// way to the field, so selecting text and hovering the row both work.
+component HoverBubble inherits MessageBubble {
+    out property <bool> hovered: pointer.has-hover;
+    pointer := TouchArea { @children }
+}
+
+component ForkButton inherits TipButton {
+    in property <string> message-id;
+    in property <length> list-width;
+    in property <length> view-top;
+    icon-size: Grid.u7 * ChatText.scale;
+    icon: @image-url("../icons/branch.svg");
+    // i18n: copy the conversation through the selected message into a new chat
+    label: @tr("Fork from here");
+    accessible-id: "msg-fork:" + root.message-id;
+    // i18n: distinguish a new agent from switching the current agent's chat
+    tip: root.list-width >= Grid.u210 ? @tr("Fork from here · new agent") : self.label;
+    tip-below: self.hovered && self.absolute-position.y < root.view-top + Grid.u16;
+}
 
 // Stack attachments below the message, outside its
 // text insets and clock column. The list measures and selects them as one row.
@@ -132,13 +153,13 @@ export component TranscriptRow inherits TranscriptLane {
     property <length> action-size: Grid.u12 * ChatText.scale;
     property <length> action-slot: Grid.u14 * ChatText.scale;
     property <bool> forkable: root.branches-offered && root.message.forkable;
-    property <length> fork-offset: (root.align-end ? 2 * root.action-slot : root.action-slot + Grid.u4);
-    property <length> fork-space: (root.forkable || (root.branches-offered && root.message.work-box != ""))
-        ? Math.max(0px, root.fork-offset - root.gutter) : 0px;
+    property <length> fork-space: 0px;
+    property <length> user-actions: root.forkable ? 2 * root.action-slot : root.action-slot;
+    property <length> tree-indent: (Space.room + Grid.u6 + Space.normal) * ChatText.scale;
     property <length> available: Math.max(Grid.pixel, root.lane - root.fork-space);
     property <length> envelope: !root.align-end ? root.available
         : Math.max(Grid.pixel, Math.min(root.lane * Look.bubble-share,
-            root.available - (root.has-icons && !root.forkable ? Math.max(0px, root.action-slot - root.gutter) : 0px)));
+            root.available - (root.has-icons ? Math.max(0px, root.action-slot - root.gutter) : 0px)));
     // An agent prompt already identifies its sender. Receipts, opened work
     // and tool-only rows also carry their own labels.
     property <bool> padded: root.outgoing || (root.reply-body && (Design.bubbles || Design.tactile));
@@ -157,8 +178,8 @@ export component TranscriptRow inherits TranscriptLane {
     // takes 3 em in the code face, leaving 7 logical pixels at 15px.
     property <length> clock-width: Math.max(Grid.u20, Grid.u4 * root.message.stamp.character-count) * ChatText.scale;
     // A log clock fits in the gutter or falls back to the footer. Never
-    // move the reading column to accommodate it or cover a fork button.
-    property <length> clock-offset: root.clock-width + Space.room * ChatText.scale + (root.forkable ? root.fork-offset : 0px);
+    // move the reading column to accommodate it.
+    property <length> clock-offset: root.clock-width + Space.room * ChatText.scale;
     property <bool> log-clock: Design.log && root.authored && root.stamped && !root.byline && root.gutter >= root.clock-offset;
     property <length> margin: root.side-byline ? Math.min(root.lane * 0.215, Grid.u70 * ChatText.scale) : 0px;
     property <length> byline-line: (root.side-byline ? Grid.u9 : Design.tactile ? Grid.u11 : Grid.u10) * ChatText.scale;
@@ -170,7 +191,7 @@ export component TranscriptRow inherits TranscriptLane {
     property <length> side-pad: root.narrow-prompt || !root.padded ? 0px
         : Math.min(root.message-x * ChatText.scale, root.envelope / 8,
             root.list-width < Grid.u75 ? Space.tight : root.envelope);
-    property <length> left-pad: root.side-pad + root.margin + (root.terminal-prompt ? root.prompt-width : 0px);
+    property <length> left-pad: root.side-pad + root.margin + (root.message.live.work-child ? root.tree-indent : 0px) + (root.terminal-prompt ? root.prompt-width : 0px);
     property <length> right-pad: root.side-pad + root.icon-room;
     property <length> top-pad: root.inset + (root.byline && !root.side-byline
         ? root.byline-height + Space.tight * ChatText.scale : 0px);
@@ -178,8 +199,9 @@ export component TranscriptRow inherits TranscriptLane {
     // width. Give wrapping cards the width they will actually be drawn at.
     property <length> content-width: Math.max(Grid.pixel, root.envelope - root.left-pad - root.right-pad);
     property <bool> panel-actions: root.message.can-open-panel || root.message.artifacts.length > 0;
-    property <length> action-clearance: root.inside-copy ? root.action-slot : root.reply-body && !root.side-byline
+    property <length> action-clearance: root.inside-copy ? root.user-actions : root.reply-body && !root.side-byline
         ? Math.min(root.content-width / 2, Grid.u1 + 2 * Space.tight
+            + (root.forkable ? root.action-size + Space.pin : 0px)
             + (root.panel-actions ? 3 * root.action-size + 2 * Space.pin : root.action-size)) : 0px;
     property <length> author-room: (Design.tactile ? Grid.u35 : Grid.u22) * ChatText.scale;
     property <length> timed-room: root.author-room + root.clock-width + Space.normal * ChatText.scale;
@@ -203,18 +225,19 @@ export component TranscriptRow inherits TranscriptLane {
     padding-top: root.half-gap;
     padding-bottom: root.half-gap;
     alignment: root.align-end ? end : stretch;
-    bubble := MessageBubble {
+    bubble := HoverBubble {
         // Hidden outright while in flight; a fade is the only time a row
         // is drawn through a layer.
         visible: root.reveal > 0;
         opacity: Design.log ? 1 : Design.tactile ? 0.8 + 0.2 * root.reveal : root.reveal;
         outgoing: root.outgoing;
-        property <length> user-slot: root.forkable ? root.action-slot : Grid.u13 * ChatText.scale;
         reply: root.reply-body;
         highlighted: root.marked;
         min-width: !root.align-end ? root.envelope : !root.byline ? 0px
             : Math.min(root.envelope, 2 * root.side-pad + (root.byline-clock ? root.timed-room : root.author-room));
         max-width: root.envelope;
+        preferred-width: message-content.preferred-width;
+        preferred-height: message-content.preferred-height;
         min-height: Math.max(root.outgoing && root.has-icons ? root.action-size : 0px,
             root.side-byline || root.log-clock ? root.byline-height + 2 * root.inset : 0px);
         // The selected branch's cut stays visible independently of search
@@ -253,7 +276,11 @@ export component TranscriptRow inherits TranscriptLane {
             if !Design.borderless && band.is-top: Rectangle { x: 0; y: 0; width: parent.width; height: Grid.pixel; background: Palette.border; }
             if !Design.borderless && band.is-bottom: Rectangle { x: 0; y: parent.height - Grid.pixel; width: parent.width; height: Grid.pixel; background: Palette.border; }
         }
-        hover := TouchArea {
+        if root.message.live.work-child: WorkGuide {
+            gap: 2 * root.half-gap;
+            height: parent.height + self.gap;
+        }
+        TouchArea {
             pointer-event(event) => {
                 if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down && root.message.work-key != "" && !root.measuring) {
                     ArtifactBridge.open(root.message.work-key);
@@ -323,7 +350,7 @@ export component TranscriptRow inherits TranscriptLane {
                 // i18n: chat, accessibility label of a reply's work icon (an action): shows the tool calls and steps of the turn
                 : @tr("Show work");
             accessible-action-default => { ArtifactBridge.open(root.message.work-key); }
-            if root.message.work-open || hover.has-hover || work-touch.has-hover: Image {
+            if root.message.work-open || bubble.hovered || work-touch.has-hover: Image {
                 source: @image-url("../icons/work.svg");
                 width: Grid.u7 * ChatText.scale;
                 height: Grid.u7 * ChatText.scale;
@@ -331,46 +358,7 @@ export component TranscriptRow inherits TranscriptLane {
             }
             work-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactBridge.open(root.message.work-key); } }
         }
-        // One stable target, independent of where (or whether) the clock
-        // is shown. It never participates in the measured text layout.
-        if root.outgoing && root.has-icons && !root.measuring: user-copy := Rectangle {
-            property <bool> active: hover.has-hover || user-copy-touch.has-hover || root.copied || root.vim-selected;
-            x: root.align-end ? -root.action-slot : root.side-byline ? root.left-pad - Space.medium * ChatText.scale - self.width
-                : parent.width - self.width - root.side-pad - root.readout;
-            y: root.align-end ? (parent.height - self.height) / 2
-                : Math.clamp(root.inset + (root.byline-line - self.height) / 2, 0px, Math.max(0px, parent.height - self.height));
-            width: root.action-size;
-            height: root.action-size;
-            border-radius: user-copy-touch.has-hover ? Design.chip : 0px;
-            opacity: self.active ? 1 : 0;
-            background: user-copy-touch.pressed ? Palette.control : user-copy-touch.has-hover ? Palette.hover : transparent;
-            accessible-role: button;
-            accessible-id: "msg-copy:" + root.message.id;
-            // i18n: chat, accessibility label of a message's copy icon (an action: copies the message text)
-            accessible-label: root.copied ? @tr("Copied") : @tr("Copy message");
-            accessible-action-default => {
-                root.copy-message(root.message.id);
-                root.copied = true;
-            }
-            Image {
-                source: root.copied ? @image-url("../icons/check.svg") : @image-url("../icons/copy.svg");
-                width: Grid.optical13 * ChatText.scale;
-                height: Grid.optical13 * ChatText.scale;
-                colorize: root.copied ? Palette.success : user-copy-touch.has-hover ? Palette.accent : Palette.muted;
-            }
-            user-copy-touch := TouchArea {
-                // The space between a right-aligned bubble and its icon
-                // belongs to the target too, so hover survives crossing it.
-                x: 0px;
-                width: root.align-end ? root.action-slot : parent.width;
-                mouse-cursor: pointer;
-                clicked => {
-                    root.copy-message(root.message.id);
-                    root.copied = true;
-                }
-            }
-        }
-        VerticalLayout {
+        message-content := VerticalLayout {
             padding-top: root.top-pad + root.rise;
             padding-bottom: root.inset - root.rise;
             padding-left: root.left-pad;
@@ -519,11 +507,19 @@ export component TranscriptRow inherits TranscriptLane {
             }
             // A row's tool calls under its text: the order a settled turn
             // reads in too (history_fold::text_before_tools).
-            if root.message.expanded: VerticalLayout {
+            if root.message.expanded: Rectangle {
                 preferred-width: content-width;
-                spacing: Space.pin;
-                for cell in root.message.cells: DisplayCellCard { cell: cell; }
-                for tool in root.message.tools: ToolCard { tool: tool; }
+                height: children-stack.preferred-height;
+                if root.message.activity-label != "": WorkGuide {
+                    gap: root.paragraph-gap;
+                    height: parent.height + self.gap;
+                }
+                children-stack := VerticalLayout {
+                    padding-left: root.message.activity-label != "" ? root.tree-indent : 0px;
+                    spacing: Space.pin;
+                    for cell in root.message.cells: DisplayCellCard { cell: cell; }
+                    for tool in root.message.tools: ToolCard { tool: tool; }
+                }
             }
             // Where a message was sent (an @-mention to another agent).
             if root.message.meta != "" && root.message.author == "user": Text {
@@ -585,25 +581,62 @@ export component TranscriptRow inherits TranscriptLane {
                 horizontal-alignment: root.align-end ? right : left;
             }
         }
-        // Keep a reply's trigger next to its first line, outside the text
-        // selection area, even when the reply fills several screens.
-        if root.forkable && !root.measuring: TipButton {
-            enabled: root.branch-ready;
-            x: -root.fork-offset;
-            y: root.outgoing ? (parent.height - self.height) / 2
-                : Math.min(root.inset, (parent.height - self.height) / 2);
-            width: Math.min(Grid.u12 * ChatText.scale, bubble.user-slot);
-            height: Grid.u11 * ChatText.scale;
-            icon-size: Math.min(self.width, Grid.u7 * ChatText.scale);
-            icon: @image-url("../icons/branch.svg");
-            // i18n: copy the conversation through the selected message into a new chat
-            label: @tr("Fork from here");
-            accessible-id: "msg-fork:" + root.message.id;
-            // i18n: distinguish a new agent from switching the current agent's chat
-            tip: root.list-width >= Grid.u210 ? @tr("Fork from here · new agent") : self.label;
-            tip-start: !root.outgoing || root.lane-x < root.list-width / 2;
-            tip-below: self.hovered && self.absolute-position.y < root.view-top + Grid.u16;
-            clicked => { root.fork-from(root.message.id, root.message.branch-revision); }
+        // One stable target, independent of where (or whether) the clock
+        // is shown. It never participates in the measured text layout.
+        if root.outgoing && root.has-icons && !root.measuring: user-copy := Rectangle {
+            property <bool> fork-hover;
+            property <bool> pointer-active: bubble.hovered || user-copy-touch.has-hover || self.fork-hover;
+            property <bool> active: self.pointer-active || root.copied || root.vim-selected;
+            // Overlay controls on very wide bubbles instead of shrinking the text.
+            property <bool> outside: root.align-end && root.lane - parent.width + root.gutter >= root.user-actions;
+            x: self.outside ? -root.action-slot : root.side-byline ? root.left-pad - Space.medium * ChatText.scale - self.width
+                : parent.width - self.width - root.side-pad - root.readout;
+            y: root.align-end ? (parent.height - self.height) / 2
+                : Math.clamp(root.inset + (root.byline-line - self.height) / 2, 0px, Math.max(0px, parent.height - self.height));
+            width: root.action-size;
+            height: root.action-size;
+            border-radius: user-copy-touch.has-hover ? Design.chip : 0px;
+            opacity: self.active ? 1 : 0;
+            background: user-copy-touch.pressed ? Palette.control : user-copy-touch.has-hover ? Palette.hover : transparent;
+            accessible-role: button;
+            accessible-id: "msg-copy:" + root.message.id;
+            // i18n: chat, accessibility label of a message's copy icon (an action: copies the message text)
+            accessible-label: root.copied ? @tr("Copied") : @tr("Copy message");
+            accessible-action-default => {
+                root.copy-message(root.message.id);
+                root.copied = true;
+            }
+            Image {
+                source: root.copied ? @image-url("../icons/check.svg") : @image-url("../icons/copy.svg");
+                width: Grid.optical13 * ChatText.scale;
+                height: Grid.optical13 * ChatText.scale;
+                colorize: root.copied ? Palette.success : user-copy-touch.has-hover ? Palette.accent : Palette.muted;
+            }
+            if root.forkable: ForkButton {
+                enabled: root.branch-ready;
+                message-id: root.message.id;
+                list-width: root.list-width;
+                view-top: root.view-top;
+                width: root.action-size;
+                height: root.action-size;
+                clicked => { root.fork-from(root.message.id, root.message.branch-revision); }
+                x: -self.width;
+                y: 0px;
+                visible: user-copy.pointer-active || self.hovered;
+                tip-start: root.lane-x < root.list-width / 2;
+                changed hovered => { user-copy.fork-hover = self.hovered; }
+            }
+            user-copy-touch := TouchArea {
+                // The space between a right-aligned bubble and its icon
+                // belongs to the target too, so hover survives crossing it.
+                x: 0px;
+                width: user-copy.outside ? root.action-slot : parent.width;
+                mouse-cursor: pointer;
+                clicked => {
+                    root.copy-message(root.message.id);
+                    root.copied = true;
+                }
+            }
         }
         // Hover-only floating action pill for assistant messages (rendered on top in z-order;
         // zero permanent icon clutter and zero wasted vertical gap between messages;
@@ -611,24 +644,28 @@ export component TranscriptRow inherits TranscriptLane {
         if root.message.author != "user" && root.has-icons && !root.measuring && !root.delivery && !root.folded: floating-actions := Panel {
             property <bool> panel-hover: false;
             property <bool> save-hover: false;
-            property <bool> active: hover.has-hover || float-copy-touch.has-hover || self.panel-hover || self.save-hover || root.copied || root.saved-artifact || root.vim-selected;
+            property <bool> fork-hover;
+            property <bool> pointer-active: bubble.hovered || float-copy-touch.has-hover || self.panel-hover || self.save-hover || self.fork-hover;
+            property <bool> active: self.pointer-active || root.copied || root.saved-artifact || root.vim-selected;
             x: parent.width - self.width - root.icon-room - (root.readout > 0px ? root.side-pad + root.readout : Grid.u1);
             y: 0px;
             width: float-row.preferred-width;
-            height: Grid.u13 * ChatText.scale;
+            property <length> action-inset: Design.stroke + Grid.u1;
+            property <length> action-radius: Math.min(root.action-size / 2, Math.max(Design.chip, Design.inner - Grid.u1));
+            height: root.action-size + 2 * self.action-inset;
+            clip: true;
             opaque: true;
             border-radius: Design.inner;
             visible: self.active;
             float-row := HorizontalLayout {
-                padding-left: Space.tight;
-                padding-right: Space.tight;
+                padding: floating-actions.action-inset;
                 spacing: Space.pin;
                 // Copy full message text with 1.5s checkmark feedback.
                 Rectangle {
                     width: Grid.u12 * ChatText.scale;
                     height: Grid.u12 * ChatText.scale;
                     y: (parent.height - self.height) / 2;
-                    border-radius: float-copy-touch.pressed || float-copy-touch.has-hover ? Design.chip : 0px;
+                    border-radius: floating-actions.action-radius;
                     background: float-copy-touch.pressed ? Palette.control : float-copy-touch.has-hover ? Palette.hover : transparent;
                     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     accessible-role: button;
@@ -654,12 +691,24 @@ export component TranscriptRow inherits TranscriptLane {
                         }
                     }
                 }
+                if root.forkable: ForkButton {
+                    enabled: root.branch-ready;
+                    message-id: root.message.id;
+                    list-width: root.list-width;
+                    view-top: root.view-top;
+                    width: root.action-size;
+                    height: root.action-size;
+                    clicked => { root.fork-from(root.message.id, root.message.branch-revision); }
+                    visible: floating-actions.pointer-active;
+                    corner-radius: floating-actions.action-radius;
+                    changed hovered => { floating-actions.fork-hover = self.hovered; }
+                }
                 // Open long / code / artifact messages in the right-hand side panel.
                 if root.panel-actions: Rectangle {
                     width: Grid.u12 * ChatText.scale;
                     height: Grid.u12 * ChatText.scale;
                     y: (parent.height - self.height) / 2;
-                    border-radius: float-panel-touch.pressed || float-panel-touch.has-hover ? Design.chip : 0px;
+                    border-radius: floating-actions.action-radius;
                     background: float-panel-touch.pressed ? Palette.control : float-panel-touch.has-hover ? Palette.hover : transparent;
                     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     accessible-role: button;
@@ -685,7 +734,7 @@ export component TranscriptRow inherits TranscriptLane {
                     width: Grid.u12 * ChatText.scale;
                     height: Grid.u12 * ChatText.scale;
                     y: (parent.height - self.height) / 2;
-                    border-radius: float-save-touch.pressed || float-save-touch.has-hover ? Design.chip : 0px;
+                    border-radius: floating-actions.action-radius;
                     background: float-save-touch.pressed ? Palette.control : float-save-touch.has-hover ? Palette.hover : transparent;
                     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     accessible-role: button;
