@@ -11,7 +11,7 @@ include!(concat!(env!("OUT_DIR"), "/label_ink.rs"));
 
 /// Signed vertical correction in logical pixels. The font's y axis points
 /// up, Slint's points down. Use Slint's actual baseline in the line box.
-pub(super) fn offset(text: &str, family: &str, weight: i32, em: f32, baseline: f32) -> f32 {
+pub fn offset(text: &str, family: &str, weight: i32, em: f32, baseline: f32) -> f32 {
     if !em.is_finite() || em <= 0. || !baseline.is_finite() {
         return 0.;
     }

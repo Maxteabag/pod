@@ -2,8 +2,7 @@
 //! The desktop and the component lab have separate Slint entry points. Each
 //! compiles this adapter against its own generated Palette and Design types.
 
-#[path = "label_ink.rs"]
-mod label_ink;
+use crate::label_ink;
 
 pub(crate) fn apply(
     palette: &crate::Palette<'_>,

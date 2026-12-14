@@ -1,5 +1,8 @@
 // Shared by the Rust and Slint build scripts. Assemble only in OUT_DIR so
 // feature catalogs stay independent and parallel builds never edit source.
+// Slint looks up bundled catalogs by Cargo package name.
+pub const CATALOG_FILE: &str = concat!(env!("CARGO_PKG_NAME"), ".po");
+
 pub fn catalogs() -> std::path::PathBuf {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../i18n");
     println!("cargo:rerun-if-changed={}", root.display());
@@ -23,7 +26,7 @@ pub fn catalogs() -> std::path::PathBuf {
         }
         let target = output.join(lang.file_name()).join("LC_MESSAGES");
         std::fs::create_dir_all(&target).unwrap();
-        std::fs::write(target.join("clarp-slint.po"), po).unwrap();
+        std::fs::write(target.join(CATALOG_FILE), po).unwrap();
     }
     output
 }

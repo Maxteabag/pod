@@ -1,0 +1,15 @@
+[package]
+name = "clarp-ui"
+version = "0.1.0"
+edition = "2024"
+description = "Generated Slint bindings and label metrics for the Pod desktop"
+
+[features]
+e2e = []
+
+[dependencies]
+slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2"] }
+
+[build-dependencies]
+beauty-compiler = { path = "../beauty-compiler", features = ["slint-audit"] }
+slint-build = "1.19.1"
