@@ -351,3 +351,20 @@ fn activity_bar_must_budget_for_both_lists_and_wide_counts() {
     }";
     assert!(inspect(badge).is_err_and(|e| e.contains("activity count")));
 }
+
+#[test]
+fn a_helper_toggle_must_clear_the_whole_story_ring() {
+    use beauty_compiler::geometry::Box2;
+    let row = Box2(4., 300., 147., 52.);
+    let face = Box2(36., 310., 32., 32.);
+    for dpi in [1., 1.25, 1.5, 2.] {
+        let fits = |button| row.portrait_disclosure(face, button, 3., dpi);
+        assert!(fits(Box2(11., 316., 20., 20.)));
+        assert!(fits(Box2(73., 316., 20., 20.)));
+        assert!(!fits(Box2(36., 324., 20., 20.))); // bottom corner overlay
+        assert!(!fits(Box2(68., 316., 20., 20.))); // face clear, ring obscured
+        assert!(!fits(Box2(12., 316., 20., 20.))); // only one pixel of air
+        assert!(!fits(Box2(11., 316., 15., 20.)));
+        assert!(!fits(Box2(2., 316., 20., 20.)));
+    }
+}

@@ -37,6 +37,25 @@ impl Box2 {
             && label.is_some_and(|b| b.2 > 0. && b.3 > 0. && self.inset(b) >= -0.51 / scale)
     }
 
+    /// Reserve the full Story silhouette even before the first Story arrives.
+    /// A separate disclosure needs its own target inside the same row.
+    pub fn portrait_disclosure(self, face: Self, fold: Self, outset: f32, scale: f32) -> bool {
+        let ring = face.pad(outset);
+        let slack = 0.51 / scale;
+        outset.is_finite()
+            && outset >= 0.
+            && face.2 > 0.
+            && face.3 > 0.
+            && self.shows(Some(ring), scale)
+            && self.shows(Some(fold), scale)
+            && fold.2 >= 20. - slack
+            && fold.3 >= 20. - slack
+            && (fold.right() + 2. <= ring.0 + slack
+                || ring.right() + 2. <= fold.0 + slack
+                || fold.bottom() + 2. <= ring.1 + slack
+                || ring.bottom() + 2. <= fold.1 + slack)
+    }
+
     /// A meter moved out of a folded keyboard composer shares the
     /// title's line and leaves a visible gap before the header actions.
     pub fn beside_title(self, title: Self, actions: Self, scale: f32) -> bool {
