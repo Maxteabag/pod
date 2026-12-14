@@ -554,32 +554,59 @@ pub(super) fn sidebar_check(out: String) {
                 return false;
             }
             check(window.get_sidebar_focused() && !report().composer_focused, "live preview opens the chat under the cursor and leaves the keyboard in the explorer");
+            // Leaving the list can drop the queue reservation and wrap Rooms
+            // onto two lines. Its previous center may now miss the list.
+            let first = names(window).first().and_then(|name| explorer_row(name));
+            eprintln!("preview held: width {}, first row {first:?}", window.get_explorer_compact_width());
+            headless::pointer_exit();
+            app.focus_composer();
             true
         })),
-        ("pointer moves over the list", Box::new(|app, window, _| {
-            let names = names(window);
-            let (Some(top), true) = (names.first(), names.len() == 2) else { return false };
-            let Some(row) = explorer_row(top) else { return false };
-            // The pointer alone holds the list: the keyboard goes to the composer.
-            app.focus_composer();
-            headless::pointer_move(row.0 + row.2 / 2.0, row.1 + row.3 / 2.0);
-            FROZEN_ORDER.with(|o| *o.borrow_mut() = sessions(window));
-            true
+        ("pointer moves over the list", Box::new({
+            let mut previous = None;
+            move |app, window, _| {
+                let order = sessions(window);
+                if !report().composer_focused || window.get_sidebar_list_held() || app.list_frozen.get()
+                    || window.get_search_focused() || order.len() != 2 || order[0] == order[1]
+                {
+                    previous = None;
+                    return false;
+                }
+                let id = format!("sidebar-row:{}", order[0]);
+                let Some(row) = native_ui_checks::element(&id).as_ref().map(rect) else {
+                    previous = None;
+                    return false;
+                };
+                let width = window.get_explorer_compact_width();
+                let current = (order, row, width);
+                if previous.as_ref() != Some(&current) {
+                    previous = Some(current);
+                    return false;
+                }
+                let (x, y) = (row.0 + row.2 / 2.0, row.1 + row.3 / 2.0);
+                eprintln!("preview released: width {width}, {id} {row:?}, move once to ({x},{y})");
+                FROZEN_ORDER.with(|o| *o.borrow_mut() = current.0);
+                headless::pointer_move(x, y);
+                true
+            }
         })),
         ("pointer over the list", Box::new(|app, window, _| {
             if !window.get_sidebar_pointer_in_list() || window.get_sidebar_focused() {
                 return false;
             }
-            check(app.list_frozen.get(), "the pointer over the list holds its order");
             let order = FROZEN_ORDER.with(|o| o.borrow().clone());
+            check(app.list_frozen.get() && window.get_sidebar_list_held() && report().composer_focused
+                && !window.get_search_focused() && sessions(window) == order, "the pointer alone holds the released list in order");
             news(app, &order, &order[1], "Fresh news while you look");
             true
         })),
-        ("frozen", Box::new(move |_, window, elapsed| {
+        ("frozen", Box::new(move |app, window, elapsed| {
             let order = FROZEN_ORDER.with(|o| o.borrow().clone());
             if !previewing(window, &order[1], "Fresh news while you look") || elapsed < Duration::from_millis(300) {
                 return false;
             }
+            check(window.get_sidebar_pointer_in_list() && window.get_sidebar_list_held() && app.list_frozen.get()
+                && !window.get_sidebar_focused() && report().composer_focused, "the pointer still holds the list after the preview updates");
             check(sessions(window) == order, &format!("while the pointer is over the list no row moves: {:?}, was {order:?}", sessions(window)));
             check(true, "and the lower row shows its new preview in place");
             shot(&out6, "sidebar-04-frozen-under-pointer");
