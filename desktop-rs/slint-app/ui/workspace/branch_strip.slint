@@ -6,47 +6,23 @@ import { TipButton } from "../composer.slint";
 import { PaneView, ChatMenu } from "models.slint";
 
 // i18n-screen: chat
-// The view control changes detail in place. Only the fork action makes a new chat.
+// Navigation between related chats.
 export component BranchStrip inherits Rectangle {
     in property <PaneView> pane;
     clip: false;
     property <int> at: root.pane.branch-index < root.pane.branch-links.length ? root.pane.branch-index : 0;
     property <bool> linked: root.pane.branch-links.length > 0;
-    property <bool> lineage: root.linked || root.pane.branch-detached;
     // Keep a usable destination even in a third split. Labels collapse
     // before the link, including while a fork request is pending.
     property <bool> narrow: self.width < Grid.u290 || Look.unit > Grid.pixel;
     property <bool> tight: self.width < Grid.u190;
     property <bool> count-fits: self.width >= Grid.u200 && root.pane.branch-links.length < 100;
-    property <bool> show-detail: !root.lineage || self.width >= (root.pane.branch-links.length > 1 ? Grid.u210 : Grid.u160);
     background: Palette.raised.with-alpha(0.42);
     Rectangle { y: parent.height - Grid.pixel; height: Grid.pixel; background: Palette.border.with-alpha(0.7); }
     HorizontalLayout {
         padding-left: root.tight ? Space.tight : Space.normal;
         padding-right: root.tight ? Space.tight : Space.normal;
         spacing: Space.tight;
-        if root.pane.view-switch && root.show-detail: Button {
-            height: Design.target - Space.tight;
-            width: Math.min(root.lineage && root.narrow ? Grid.u50 : Grid.u65, view-name.preferred-width + Grid.u13);
-            hovered: change.has-hover;
-            down: change.pressed;
-            accessible-id: "chat-detail:" + root.pane.id;
-            // i18n: switches the same chat between replies and detailed work
-            accessible-label: root.pane.replies-only ? @tr("Show Session with tool activity") : @tr("Show Conversation with replies");
-            accessible-action-default => { ChatMenu.toggle-detail(root.pane.id); }
-            view-name := ChromeLabel {
-                x: Grid.u4;
-                width: parent.width - Grid.u11;
-                text: root.pane.view-name;
-                color: Palette.chrome-text;
-                font-size: ChromeText.detail;
-                font-weight: 550;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-            Image { source: @image-url("../icons/chevron-down.svg"); x: parent.width - Grid.u8; width: Grid.u6; height: Grid.u6; colorize: Palette.muted; }
-            change := TouchArea { mouse-cursor: pointer; clicked => { ChatMenu.toggle-detail(root.pane.id); } }
-        }
         if root.linked: Button {
             horizontal-stretch: 1;
             min-width: 0px;
@@ -82,30 +58,15 @@ export component BranchStrip inherits Rectangle {
                 clicked => { ChatMenu.follow-branch(root.pane.id, root.pane.branch-links[root.at].value, false); }
             }
         }
-        if !root.linked: ChromeLabel {
+        if !root.linked && root.pane.branch-detached: ChromeLabel {
             horizontal-stretch: 1;
             min-width: 0px;
             // i18n: a fork still holds its copy after the source was removed or changed
-            text: root.pane.branch-detached ? @tr("Fork · Source unavailable") : root.narrow || !root.pane.view-switch ? ""
-                // i18n: difference between two views of the same chat
-                : root.pane.replies-only ? @tr("Same chat · replies and progress") : @tr("Same chat · messages and tool activity");
+            text: @tr("Fork · Source unavailable");
             color: Palette.muted;
             font-size: ChromeText.note;
             vertical-alignment: center;
             overflow: elide;
-        }
-        if root.pane.history-offered: TipButton {
-            width: root.tight ? Grid.u12 : self.captioned-width;
-            height: Design.target - Space.tight;
-            icon: @image-url("../icons/history.svg");
-            // i18n: conversations of the same agent, separate from switching detail
-            label: @tr("Saved chats");
-            caption: root.narrow || root.lineage ? "" : self.label;
-            accessible-id: "saved-chats:" + root.pane.id;
-            // i18n: the history button switches conversations within one agent
-            tip: @tr("Saved chats · same agent");
-            tip-below: true;
-            clicked => { ChatMenu.open-history(root.pane.id); }
         }
         if root.pane.branch-links.length > 1: TipButton {
             width: root.tight ? Grid.u12 : self.captioned-width;
@@ -132,26 +93,6 @@ export component BranchStrip inherits Rectangle {
             tip: self.label;
             tip-below: true;
             clicked => { ChatMenu.follow-branch(root.pane.id, root.pane.branch-links[root.at].value, true); }
-        }
-        if root.pane.branches-offered: TipButton {
-            width: root.tight ? Grid.u12 : self.captioned-width;
-            height: Design.target - Space.tight;
-            icon: @image-url("../icons/branch.svg");
-            // i18n: create a separate idle conversation through the latest stored message
-            label: @tr("Fork from here");
-            // i18n: current chat's pending fork
-            caption: root.tight || (root.narrow && root.lineage) ? "" : root.pane.fork-pending ? @tr("Forking…") : self.label;
-            tint: Palette.accent;
-            enabled: root.pane.branch-ready && root.pane.messages.length > 0;
-            accessible-id: "fork-chat:" + root.pane.id;
-            // i18n: what is copied and what is shared
-            tip: root.pane.fork-pending ? @tr("Forking…")
-                // i18n: compact fork button creates a different agent
-                : self.caption == "" ? @tr("Fork from here · new agent")
-                // i18n: what is copied and what is shared
-                : @tr("New agent · recent text · same folder");
-            tip-below: true;
-            clicked => { ChatMenu.fork-from(root.pane.id, "", ""); }
         }
     }
 }

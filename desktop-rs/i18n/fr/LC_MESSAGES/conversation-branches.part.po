@@ -102,10 +102,6 @@ msgstr "Masquer les assistants"
 msgid "Loading conversations…"
 msgstr "Chargement des conversations…"
 
-#. difference between two views of the same chat
-msgid "Same chat · messages and tool activity"
-msgstr "Même discussion · messages et outils"
-
 #. history picker, number of messages followed by an excerpt
 msgid "Messages {0} · {1}"
 msgstr "Messages {0} · {1}"
@@ -145,10 +141,6 @@ msgstr "Quota faible"
 #. chat list, provider has no remaining quota
 msgid "Quota reached"
 msgstr "Quota atteint"
-
-#. difference between two views of the same chat
-msgid "Same chat · replies and progress"
-msgstr "Même discussion · réponses et progression"
 
 #. conversations of the same agent, separate from switching detail
 msgid "Saved chats"

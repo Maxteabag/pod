@@ -29,13 +29,6 @@ import { PaneJumpButton, PaneStatusStrip } from "pane_status.slint";
 export component Pane inherits Rectangle {
     property <string> clean-model: !root.pane.tiered && root.pane.model == "model not reported" ? "" : root.pane.model;
     property <string> model-pill: root.join-info(root.clean-model, root.pane.effort);
-    property <string> clean-status: (!Look.keyboard-focus && (root.pane.status == "model not reported" || root.pane.status.starts-with("/var/tmp/") || root.pane.status.starts-with("/tmp/"))) ? "" : root.pane.status;
-    // The header's quiet line: what is set, joined by dots, none trailing.
-    property <string> status-info: root.join-info(root.join-info(root.join-info(root.pane.host, root.pane.moved), root.pane.moving),
-        root.pane.availability != "" ? root.pane.availability
-        : root.clean-status != "" ? root.clean-status
-        // i18n: chat header, status of a busy agent without a more specific activity
-        : root.pane.busy && !root.pane.tiered ? @tr("working") : "");
     // The agent header shows availability beside the name. A pair room
     // and an empty pane keep the frame's title.
     property <bool> instant-here: LaunchHub.instant-open && root.pane.active;
@@ -43,7 +36,8 @@ export component Pane inherits Rectangle {
     property <length> pane-top: !Look.keyboard-focus ? 0px : root.agent-header || !Look.chat-header ? Frame.top : Frame.title-height;
     property <length> pane-side: Look.keyboard-focus ? Frame.side : 0px;
     property <length> pane-bottom: Look.keyboard-focus ? Frame.bottom : 0px;
-    property <length> branch-height: root.agent-header && (root.pane.branches-offered || root.pane.history-offered) ? Design.target : 0px;
+    property <length> branch-height: root.agent-header && (root.pane.branch-links.length > 0 || root.pane.branch-detached) ? Design.target : 0px;
+    property <bool> inline-chat-actions: self.width - 2 * root.pane-side >= Grid.u150;
     property <int> related: root.pane.branch-index < root.pane.branch-links.length ? root.pane.branch-index : 0;
     property <length> header-height: (root.agent-header ? Look.header-height : 0px) + root.down-height + root.branch-height;
     // The Host-down panel under the header (and its gap).
@@ -570,7 +564,7 @@ export component Pane inherits Rectangle {
             height: Look.header-height;
             background: root.background;
             pane: root.pane;
-            header-info: root.status-info;
+            inline-chat-actions: root.inline-chat-actions;
             model-label: root.model-pill != "" ? root.model-pill : root.pane.active ? MentionBridge.model-pill-label : "";
             open-picker(right) => { root.open-picker(right); }
             toggle-sidebar => { root.toggle-sidebar(); }
@@ -659,7 +653,8 @@ export component Pane inherits Rectangle {
             width: Math.min(Grid.u144, Math.max(Grid.u90, parent.width - Grid.u8));
             x: Math.max(Grid.u4, parent.width - self.width - Grid.u6);
             y: Look.keyboard-focus && Look.keyboard-hints ? Frame.top : root.pane-top + root.header-height + Grid.u2;
-            session: root.pane.session;
+            pane: root.pane;
+            history-in-menu: !root.inline-chat-actions || !root.agent-header;
             open-terminal => { root.open-terminal(); }
           }
         }

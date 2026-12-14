@@ -63,7 +63,12 @@ fn read_after_creation(out: String, from_reply: bool) {
                 {
                     return false;
                 }
-                if from_reply && !super::hover_message(cut) {
+                if from_reply {
+                    if !super::hover_message(cut) {
+                        return false;
+                    }
+                } else if frame(&button).is_none() {
+                    press(&format!("chat-menu:{}", app.active_id()));
                     return false;
                 }
                 let Some(hit) = frame(&button) else {
@@ -238,6 +243,28 @@ pub fn branch_check(out: String) {
             }),
         ),
         (
+            "single header before forking",
+            Box::new(|app, _, _| {
+                let id = app.active_id();
+                let Some(name) = frame(&format!("pane-name:{id}")) else { return false };
+                let Some(detail) = frame(&format!("chat-detail:{id}")) else { return false };
+                let Some(history) = frame(&format!("saved-chats:{id}")) else { return false };
+                let center = |r: super::super::Rect| r.1 + r.3 / 2.;
+                check(
+                    name.0 + name.2 <= detail.0 && detail.0 + detail.2 <= history.0
+                        && (center(name) - center(detail)).abs() <= 1.
+                        && (center(detail) - center(history)).abs() <= 1.,
+                    "view switch and Saved chats have separate targets in the name's header row",
+                );
+                check(
+                    ["pane-subtitle", "branch-jump", "branch-compare", "fork-chat"].iter()
+                        .all(|role| frame(&format!("{role}:{id}")).is_none()),
+                    "an ordinary chat has no host subtitle or branch strip actions",
+                );
+                true
+            }),
+        ),
+        (
             "message action",
             Box::new(move |app, _, elapsed| {
                 if !app.engine.borrow().branches_offered(SESSION)
@@ -252,10 +279,6 @@ pub fn branch_check(out: String) {
                 check(
                     super::row("r1").is_some_and(|row| row.branch_revision == "1"),
                     "the clicked row holds the first Host revision",
-                );
-                check(
-                    frame(&format!("fork-chat:{}", app.active_id())).is_some(),
-                    "the full-width chat strip also offers a fork",
                 );
                 let hit = frame("msg-fork:r1").unwrap();
                 let bubble = frame("row:r1").unwrap();
@@ -429,7 +452,7 @@ pub fn branch_check(out: String) {
                 shot(&fleet, "03-watch");
                 check(
                     press(&format!("saved-chats:{}", app.active_id())),
-                    "open saved chats from the chat strip",
+                    "open saved chats from the header",
                 );
                 true
             }),

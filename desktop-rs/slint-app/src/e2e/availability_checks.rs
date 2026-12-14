@@ -5,8 +5,7 @@
 //! ("Restarting · ~20 s"). There is no banner, and the name is no
 //! longer on the frame's border. Busy shows there only while the running
 //! turn answers other agents ("Answering other agents · 1 ahead of you"):
-//! on the user's own turn the header says "working" and the working
-//! indicator at the bottom is drawn as before. No sign of life shows over
+//! on the user's own turn the working indicator stays at the bottom. No sign of life shows over
 //! the user's turn too. The chat list's row keeps its own line, as before
 //! ("Restarting · back in ~20 s", "Busy · 1 message ahead of you"). `ok`
 //! takes both away. A `host-updating` event puts "Host updating" on every
@@ -47,7 +46,10 @@ fn header_info() -> String {
 }
 
 fn inline_header(window: &crate::AppWindow, accessory: Option<&str>) {
-    let mut ids = vec!["pane-name:", "pane-subtitle:"];
+    let mut ids = vec!["pane-name:"];
+    if element("pane-subtitle:").is_some() {
+        ids.push("pane-subtitle:");
+    }
     ids.extend(accessory);
     if element("pane-skills:").is_some() {
         ids.push("pane-skills:");
@@ -68,9 +70,9 @@ fn inline_header(window: &crate::AppWindow, accessory: Option<&str>) {
 }
 
 // A centered accessibility box can still have a low baseline. Measure the
-// status letters in the actual frame, including the descender of "working".
+// status letters in the actual frame, including the descenders.
 // When the name already ends in an ellipsis, the gap should stay empty.
-fn header_ink(w: &crate::AppWindow, out: &str, case: &str) {
+fn header_ink(w: &crate::AppWindow, case: &str) {
     let (Some(title), Some(status)) = (element("pane-name:"), element("pane-subtitle:")) else {
         return check(false, "missing name or status in the rendered header");
     };
@@ -78,13 +80,14 @@ fn header_ink(w: &crate::AppWindow, out: &str, case: &str) {
     let left = title.absolute_position().x + title.size().width;
     let scale = w.window().scale_factor();
     let pixel = |v: f32| (v * scale).round() as u32;
-    let img = image::open(format!("{out}/header-{case}.png")).unwrap().into_rgb8();
+    let img = crate::headless::frame_rgb();
     let palette = w.global::<crate::Palette>();
     let muted = palette.get_muted();
+    let warning = palette.get_warning();
     let bg = palette.get_window();
     // Include antialiasing on the small middle dot, even at 1x.
-    let painted = |col, row| img.get_pixel_checked(col, row).is_some_and(|color| {
-        let ink = [muted.red(), muted.green(), muted.blue()];
+    let painted = |col, row, ink: slint::Color| img.get_pixel_checked(col, row).is_some_and(|color| {
+        let ink = [ink.red(), ink.green(), ink.blue()];
         let background = [bg.red(), bg.green(), bg.blue()];
         color.0.into_iter().zip(ink).zip(background).all(|((value, fg), base)| {
             f32::from(value.abs_diff(fg)) <= 0.58 * f32::from(base.abs_diff(fg))
@@ -92,8 +95,8 @@ fn header_ink(w: &crate::AppWindow, out: &str, case: &str) {
     });
     let (mut first, mut end, mut dot) = (img.height(), 0, false);
     for row in pixel(y)..pixel(y + height) {
-        dot |= (pixel(left + 3.)..pixel(x - 3.)).any(|col| painted(col, row));
-        if (pixel(x)..pixel(x + width)).any(|col| painted(col, row)) {
+        dot |= (pixel(left + 3.)..pixel(x - 3.)).any(|col| painted(col, row, muted));
+        if (pixel(x)..pixel(x + width)).any(|col| painted(col, row, warning)) {
             first = first.min(row);
             end = row + 1;
         }
@@ -134,9 +137,9 @@ fn header_sample(out: String, case: &'static str, width: f32, status: &'static s
             }
             pane.initial = "N".into();
             pane.portrait = Default::default();
-            pane.status = status.into();
-            pane.availability = Default::default();
-            pane.host = Default::default();
+            pane.status = "working".into();
+            pane.availability = status.into();
+            pane.host = "fixture-host".into();
             pane.meter = "context 198K/1M · 20%".into();
             w.global::<crate::MentionBridge>().set_policy_label(if case == "policy" { "Confidential" } else { "" }.into());
             w.set_panes(slint::ModelRc::new(slint::VecModel::from(vec![pane])));
@@ -155,7 +158,7 @@ fn header_sample(out: String, case: &'static str, width: f32, status: &'static s
         inline_header(w, accessory);
         shot(&out, &format!("header-{case}"));
         if case != "keyboard" {
-            header_ink(w, &out, case);
+            header_ink(w, case);
         }
         true
     }))
@@ -238,7 +241,7 @@ fn shows(name: &'static str, header_prefix: &'static str, row_prefix: &'static s
         check(drawn("pane-name:").as_deref() == Some("Agent profile"), &format!("{name}: the agent's name is drawn beside its avatar: {:?}", drawn("pane-name:")));
         check(drawn("header-profile:").is_none(), "the header has no duplicate profile button");
         check(drawn("pane-info:").is_none(), &format!("{name}: and not on the frame's border: {:?}", drawn("pane-info:")));
-        check(!header.contains("working"), &format!("{name}: it takes the place of the header's working: {header:?}"));
+        check(!header.contains("working"), &format!("{name}: the header contains only availability: {header:?}"));
         shot(&out, shot_name);
         true
     }))
@@ -299,10 +302,10 @@ pub fn agent_availability_check(out: String) {
         })),
         ("own turn working", Box::new(|_, window, elapsed| {
             let (pane, header) = (view(), header_info());
-            if (!pane.busy || !header.contains("working") || !indicator_drawn()) && elapsed < Duration::from_secs(5) {
+            if (!pane.busy || !indicator_drawn()) && elapsed < Duration::from_secs(5) {
                 return false;
             }
-            check(pane.availability.is_empty() && header.contains("working"), &format!("the header says working: {header:?} (drawn: {:?})", drawn_ids()));
+            check(pane.availability.is_empty() && header.is_empty(), &format!("the header stays clear during the turn: {header:?} (drawn: {:?})", drawn_ids()));
             inline_header(window, None);
             check(pane.working && indicator_drawn(), &format!("the working indicator is drawn at the bottom: {} {}", pane.working, indicator_drawn()));
             WORKING.with(|w| w.set(Some(pane.working && indicator_drawn())));
@@ -317,7 +320,7 @@ pub fn agent_availability_check(out: String) {
                 return false;
             }
             check(pane.availability.is_empty(), &format!("busy on the user's own turn is no line: {:?}", pane.availability));
-            check(header.contains("working") && !header.contains("Busy") && !header.contains("Answering"), &format!("the header says working, as before: {header:?}"));
+            check(header.is_empty(), &format!("the header stays clear after the busy event: {header:?}"));
             check(row.starts_with("Busy · 1 message ahead of you"), &format!("the chat row keeps its line, as before: {row:?}"));
             let (before, now) = (WORKING.with(std::cell::Cell::get), pane.working && indicator_drawn());
             check(before == Some(true) && now, &format!("the working indicator is drawn, as it was: {before:?} then {now}"));
@@ -365,11 +368,11 @@ pub fn agent_availability_check(out: String) {
         })),
         host_feature(true),
         gone("back up", out.clone(), "availability-08-back-up"),
-        header_sample(out.clone(), "wide", 900., "7 working"),
-        header_sample(out.clone(), "policy", 610., "7 working on a long request with several other agents"),
-        header_sample(out.clone(), "narrow", 312., "7 working on a long request with several other agents"),
-        header_sample(out.clone(), "scaled", 434., "7 working"),
-        header_sample(out, "keyboard", 520., "7 working"),
+        header_sample(out.clone(), "wide", 900., "Restarting"),
+        header_sample(out.clone(), "policy", 610., "Restarting · unavailable for several minutes"),
+        header_sample(out.clone(), "narrow", 312., "Restarting · unavailable for several minutes"),
+        header_sample(out.clone(), "scaled", 434., "Restarting"),
+        header_sample(out, "keyboard", 520., "Restarting"),
     ];
     run_stages(stages);
 }

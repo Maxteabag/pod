@@ -102,10 +102,6 @@ msgstr "Skjul hjelpere"
 msgid "Loading conversations…"
 msgstr "Laster samtaler…"
 
-#. difference between two views of the same chat
-msgid "Same chat · messages and tool activity"
-msgstr "Samme chat · meldinger og verktøybruk"
-
 #. history picker, number of messages followed by an excerpt
 msgid "Messages {0} · {1}"
 msgstr "Meldinger {0} · {1}"
@@ -145,10 +141,6 @@ msgstr "Lite kvote igjen"
 #. chat list, provider has no remaining quota
 msgid "Quota reached"
 msgstr "Kvoten er brukt opp"
-
-#. difference between two views of the same chat
-msgid "Same chat · replies and progress"
-msgstr "Samme chat · svar og fremdrift"
 
 #. conversations of the same agent, separate from switching detail
 msgid "Saved chats"
