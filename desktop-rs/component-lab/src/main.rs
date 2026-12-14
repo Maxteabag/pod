@@ -13,6 +13,8 @@ use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgb
 use slint::platform::{Platform, WindowAdapter};
 use slint::{ComponentHandle, ModelRc, PhysicalSize, PlatformError, SharedString, VecModel};
 
+#[path = "../../label_ink.rs"]
+mod label_ink;
 #[path = "../../slint_theme.rs"]
 mod slint_theme;
 mod optical;

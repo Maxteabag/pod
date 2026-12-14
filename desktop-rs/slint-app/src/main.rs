@@ -112,7 +112,7 @@ pub(crate) use view::open_link;
 #[path = "../../slint_theme.rs"]
 mod slint_theme;
 
-slint::include_modules!();
+pub use clarp_ui::*;
 
 /// Coalesces rapid engine wakes so a burst of SSE events schedules a single
 /// `pump` pass on the Slint event loop instead of flooding it with redundant

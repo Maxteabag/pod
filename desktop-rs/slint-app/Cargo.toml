@@ -13,9 +13,10 @@ default = ["embedded-webview"]
 # Lazy embedded HTML/form preview inside the Artifacts side panel (zero startup cost).
 embedded-webview = ["dep:wry", "dep:raw-window-handle", "dep:gtk"]
 # Headless software-rendered E2E driver and 43 check modules (only for tests/checks).
-e2e = ["dep:i-slint-backend-testing", "clarp-engine/e2e"]
+e2e = ["dep:i-slint-backend-testing", "clarp-engine/e2e", "clarp-ui/e2e"]
 
 [dependencies]
+clarp-ui = { path = "../ui" }
 beauty-compiler = { path = "../beauty-compiler" }
 clarp-core = { path = "../core" }
 clarp-net = { path = "../net" }
@@ -74,10 +75,6 @@ gtk = { version = "0.18", optional = true }
 # macOS has no fc-list: the font picker scans the system's fonts instead.
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 fontdb = { version = "0.24", default-features = false, features = ["std", "fs"] }
-
-[build-dependencies]
-beauty-compiler = { path = "../beauty-compiler", features = ["slint-audit"] }
-slint-build = "1.19.1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
