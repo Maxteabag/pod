@@ -107,6 +107,7 @@ impl Engine {
     /// Writes what waits in memory (drafts, the pane layout) and stops the
     /// event stream; for a window that exits without dropping the engine.
     pub fn shutdown(&mut self) {
+        self.api.cancel_queued_focus();
         self.api.discard_host_bytes();
         self.avatars.abandon_requests();
         self.sse.stop();
@@ -124,6 +125,7 @@ impl Drop for Engine {
         }
         // A removed peer shares the primary runtime. Its socket tasks can
         // outlive the last UI route to the peer unless detached here.
+        self.api.cancel_queued_focus();
         self.api.discard_host_bytes();
         self.reset_transcript_images();
         self.retire_form_events();

@@ -414,6 +414,13 @@ impl Engine {
         true
     }
 
+    /// Clear both stages of an unsent selection, before capability negotiation
+    /// and behind a previous focus acknowledgement on this connection.
+    pub(crate) fn cancel_pending_focus(&mut self) {
+        self.notifications.cursors.pending_selection = None;
+        self.api.cancel_queued_focus();
+    }
+
     /// Wait for server-info even when notification settings are hidden.
     /// An explicit click still needs to set focus after negotiation.
     pub(crate) fn focus_chat(&mut self, session: &str, explicit: bool) {

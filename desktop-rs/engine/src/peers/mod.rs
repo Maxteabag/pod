@@ -169,12 +169,13 @@ impl Engine {
         let Some((server_id, local)) = all_hosts::split(session) else {
             // A primary chat: no peer has a chat open any more.
             for peer in &mut self.peers.list {
-                peer.engine.selected.clear();
+                peer.engine.take_chat_selection();
             }
             return false;
         };
         self.waiting_for_session_choice = false;
         if self.selected != session {
+            self.cancel_pending_focus();
             self.selected = session.to_owned();
             self.changes.push(Change::Selection);
             if self.panes.tree.active_session() != session {
@@ -185,7 +186,7 @@ impl Engine {
             if peer.server_id == server_id {
                 peer.engine.open_session(local, restoring);
             } else {
-                peer.engine.selected.clear();
+                peer.engine.take_chat_selection();
             }
         }
         true
@@ -253,7 +254,7 @@ impl Engine {
         self.changes.extend([Change::Roster, Change::Updates]);
         // A peer's chat cannot stay open without its Host.
         if all_hosts::is_peer_session(&self.selected) {
-            self.selected.clear();
+            self.take_chat_selection();
             self.changes.push(Change::Selection);
             if let Some(first) = self.roster.first_session().map(str::to_owned) {
                 self.select(&first);
@@ -496,7 +497,7 @@ impl Engine {
         } else if url != self.base_url {
             self.connect_to_server(url, "");
         } else {
-            self.selected.clear();
+            self.take_chat_selection();
             self.with_panes(|panes| panes.set_active_session(""));
             self.changes.push(Change::Selection);
         }
