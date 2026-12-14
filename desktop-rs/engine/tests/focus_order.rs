@@ -404,17 +404,20 @@ fn a_cached_click_survives_its_own_credential_lookup() {
 
 #[test]
 fn a_replacement_connection_cannot_inherit_a_cached_click() {
-    let host = Host::start_fixture(
-        "focus-keyring-replaced",
-        "focus_host.py",
-        &["--chat-read-cursor"],
-    );
-    let mut d = cached_click(&host);
-    d.engine.connect_to_server(&host.base, "probe-token");
-    d.until("replacement connected", |e| {
-        e.connected() && e.roster().find("mike").is_some()
-    });
-    d.settle(Duration::from_millis(300));
-    assert!(writes(&host, "POST").is_empty());
-    assert!(host.requests("POST", "/chat-read").is_empty());
+    for token in ["probe-token", ""] {
+        let name = if token.is_empty() {
+            "focus-second-lookup"
+        } else {
+            "focus-new-connection"
+        };
+        let host = Host::start_fixture(name, "focus_host.py", &["--chat-read-cursor"]);
+        let mut d = cached_click(&host);
+        d.engine.connect_to_server(&host.base, token);
+        d.until("replacement connected", |e| {
+            e.connected() && e.roster().find("mike").is_some()
+        });
+        d.settle(Duration::from_millis(300));
+        assert!(writes(&host, "POST").is_empty());
+        assert!(host.requests("POST", "/chat-read").is_empty());
+    }
 }
