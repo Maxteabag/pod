@@ -57,9 +57,20 @@ fn held_start(host: &Host, cached: bool) -> Driver {
 fn release(host: &Host, d: &mut Driver, expected: &[&str]) {
     let before = writes(host, "POST");
     host.control(HOLD, json!({}));
-    d.until("the final focus reached the Host", |_| {
-        writes(host, "APPLIED").len() >= expected.len()
-    });
+    let mut last = None;
+    d.until_within(
+        "the final focus reached the Host",
+        Duration::from_secs(5),
+        |_, _| {
+            let trace = (writes(host, "POST"), writes(host, "APPLIED"));
+            let complete = trace.1.len() >= expected.len();
+            if last.as_ref() != Some(&trace) {
+                eprintln!("focus POST and APPLIED {trace:?}");
+                last = Some(trace);
+            }
+            complete
+        },
+    );
     d.settle(Duration::from_millis(100));
     let received = writes(host, "POST");
     let applied = writes(host, "APPLIED");
