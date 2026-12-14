@@ -407,18 +407,13 @@ export component Row inherits Rectangle {
         (root.compact ? Design.row-height : Grid.u21 + 2 * Design.gap) + 2 * Look.density-pad);
     // Nested helpers can go arbitrarily deep. Stop indenting before the
     // portrait can displace the name or the archive restore action.
-    // A helper toggle owns a column in every layout. Reclaim some of
-    // the outer padding in tight rows while keeping the Story clear.
-    property <bool> tight-fold: root.tight-row && root.chat.fold-count > 0;
-    property <length> fold-width: root.tight-row ? Grid.u10 : Grid.u12;
-    property <length> column-gap: root.tight-fold ? Space.small
-        : root.width < Grid.u90 ? Space.normal : Space.room;
-    property <length> side-pad: root.tight-fold ? Space.pin + Design.stroke + (root.elevated ? Space.tight : 0px)
+    // The portrait rail depends only on the layout, never on helper state.
+    property <length> column-gap: root.tight-row ? Space.small : Space.room;
+    property <length> side-pad: root.tight-row ? root.ring-room + Space.pin
         : Look.keyboard-focus ? Space.medium
-        : Design.ruled ? (root.width < Grid.u90 ? Space.gutter : Space.inset)
+        : Design.ruled ? Space.inset
         : root.column-gap + (root.elevated ? Space.tight : 0px);
     property <length> text-space: Math.max(0px, root.width - root.avatar-size - 2 * root.side-pad
-        - (root.chat.fold-count > 0 ? root.fold-width + root.column-gap : 0px)
         - root.column-gap - (root.chat.archived ? Grid.u15 + root.column-gap : 0px));
     property <length> indent: Math.min(root.chat.depth * Space.inset, Math.max(0px, root.text-space - Grid.u32));
     property <length> column-room: root.text-space - root.indent;
@@ -490,24 +485,6 @@ export component Row inherits Rectangle {
         padding-left: root.side-pad + root.indent;
         padding-right: root.side-pad;
         spacing: root.column-gap;
-        if root.chat.fold-count > 0: Button {
-            width: root.fold-width;
-            height: Math.min(root.top-height, Design.target);
-            y: ((root.compact ? root.height : root.top-height) - self.height) / 2;
-            subtle: true;
-            hovered: fold.has-hover;
-            down: fold.pressed;
-            accessible-id: "fold-helpers:" + root.chat.session;
-            // i18n: expand or collapse helpers under an agent in the chat list
-            accessible-label: root.chat.folded ? @tr("Show helpers") : @tr("Hide helpers");
-            accessible-action-default => { root.fold-toggled(); }
-            Image {
-                width: Grid.optical15; height: Grid.optical15;
-                source: root.chat.folded ? @image-url("../icons/chevron-right.svg") : @image-url("../icons/chevron-down.svg");
-                colorize: fold.has-hover ? Palette.accent : Palette.muted;
-            }
-            fold := TouchArea { mouse-cursor: pointer; clicked => { root.fold-toggled(); } }
-        }
         // A seen Story stays quiet unless the attention queue needs the accent.
         avatar := AgentAvatar {
             accessible-id: "sidebar-avatar:" + root.chat.session;
@@ -589,25 +566,12 @@ export component Row inherits Rectangle {
                     accessible-id: "row-tier:" + root.chat.session;
                     accessible-label: root.chat.tier;
                 }
-                // Background jobs and sub-agents, each its own icon; Right
-                // unfolds the sub-agents' chats into the list. Guarded on count
-                // > 0 so idle rows never instantiate hidden 10-dot spinners.
                 if !root.compact && root.chat.running-processes > 0: ProcessIndicator {
                     y: Grid.optical3;
                     only: "jobs";
                     jobs: root.chat.running-processes;
                     running: root.on-screen;
                     clicked => { root.processes(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
-                }
-                if !root.compact && root.chat.running-helpers > 0: ProcessIndicator {
-                    y: Grid.optical3;
-                    only: "agents";
-                    children: root.chat.running-helpers;
-                    clicked => { root.processes(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
-                }
-                // A narrow row can show the title before its preview scrolls into view.
-                if root.tight-row && root.chat.unread: UnreadDot {
-                    y: (parent.height - self.height) / 2;
                 }
                 // Compact has no preview line: a snoozed row's "z" sits here.
                 if root.compact && root.chat.snoozed != "": Text {
@@ -619,21 +583,6 @@ export component Row inherits Rectangle {
                     accessible-id: "row-snoozed";
                     // i18n: chat list (compact), accessibility label of the snooze mark on a chat row; {} is when the snooze ends, a time such as "14:30" or the phrase "next message"
                     accessible-label: @tr("Snoozed until {}", root.chat.snoozed);
-                }
-                // Compact: a glyph and a count per kind, after the name, which
-                // elides to make room.
-                if root.compact && root.chat.running-helpers > 0: CompactWork {
-                    y: (parent.height - self.height) / 2;
-                    kind: "agent";
-                    count: root.chat.running-helpers;
-                    clicked => { root.processes(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
-                }
-                if root.compact && root.chat.running-processes > 0: CompactWork {
-                    y: (parent.height - self.height) / 2;
-                    kind: "process";
-                    count: root.chat.running-processes;
-                    running: root.on-screen;
-                    clicked => { root.processes(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
                 }
                 // A long Host or snooze label must yield to the working
                 // light. Accessibility keeps the full, unabridged labels.
@@ -678,6 +627,61 @@ export component Row inherits Rectangle {
                     accessible-id: "row-snoozed";
                     // i18n: chat list, accessibility label of the snooze mark on a chat row; {} is when the snooze ends, a time such as "14:30" or the phrase "next message"
                     accessible-label: @tr("Snoozed until {}", root.chat.snoozed);
+                }
+                // Some running helpers have no conversation to unfold.
+                // In that case the count still opens the work list.
+                if root.chat.fold-count > 0 || root.chat.running-helpers > 0: Button {
+                    width: Math.max(Grid.u10, contents.preferred-width + Space.pin);
+                    height: Math.max(Grid.u10, contents.preferred-height);
+                    y: (parent.height - self.height) / 2;
+                    subtle: true;
+                    hovered: fold.has-hover;
+                    down: fold.pressed;
+                    property <bool> can-fold: root.chat.fold-count > 0;
+                    property <string> running: @tr("{n} sub-agent running" | "{n} sub-agents running" % root.chat.running-helpers);
+                    accessible-id: self.can-fold ? "fold-helpers:" + root.chat.session : "running-helpers:" + root.chat.session;
+                    // i18n: expand or collapse helpers under an agent in the chat list
+                    accessible-label: !self.can-fold ? self.running : root.chat.folded ? @tr("Show helpers") : @tr("Hide helpers");
+                    accessible-description: self.can-fold && root.chat.running-helpers > 0 ? self.running : "";
+                    accessible-action-default => { self.activate(); }
+                    function activate() {
+                        if self.can-fold {
+                            root.fold-toggled();
+                        } else {
+                            root.processes(self.absolute-position.x + self.width, self.absolute-position.y + self.height);
+                        }
+                    }
+                    contents := HorizontalLayout {
+                        alignment: center;
+                        if root.chat.running-helpers > 0: Text {
+                            text: root.chat.running-helpers > 9 ? "9+" : root.chat.running-helpers;
+                            font-size: ChromeText.note;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            color: fold.has-hover ? Palette.accent : Palette.muted.mix(Palette.chrome-text, 0.5);
+                            accessible-role: text;
+                            accessible-id: root.compact ? "compact-helpers" : "helper-count:" + root.chat.session;
+                            accessible-value: root.chat.running-helpers;
+                        }
+                        if root.chat.fold-count > 0: Image {
+                            width: Grid.u6;
+                            height: Grid.u6;
+                            y: (parent.height - self.height) / 2;
+                            source: root.chat.folded ? @image-url("../icons/chevron-right.svg") : @image-url("../icons/chevron-down.svg");
+                            colorize: fold.has-hover ? Palette.accent : Palette.muted;
+                        }
+                    }
+                    fold := TouchArea { mouse-cursor: pointer; clicked => { parent.activate(); } }
+                }
+                if root.compact && root.chat.running-processes > 0: CompactWork {
+                    y: (parent.height - self.height) / 2;
+                    kind: "process";
+                    count: root.chat.running-processes;
+                    running: root.on-screen;
+                    clicked => { root.processes(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
+                }
+                if root.chat.unread && !root.chat.busy: UnreadDot {
+                    y: (parent.height - self.height) / 2;
                 }
                 if root.chat.busy: WorkingPip {
                     y: (parent.height - self.height) / 2;
@@ -743,9 +747,6 @@ export component Row inherits Rectangle {
                         : @tr("{n} queued" | "{n} queued" % root.chat.queued);
                     color: Palette.warning;
                     font-size: ChromeText.note;
-                }
-                if !root.tight-row && root.chat.unread: UnreadDot {
-                    y: (parent.height - self.height) / 2;
                 }
             }
             if !root.compact && root.chat.moved != "": Text {
