@@ -268,10 +268,11 @@ start (`read_rows_at` `start`, `read_into.at` `start` in `/log`) stands above al
 part of what the turn was asked, and splits nothing, live or in history (issue 859). Work begun before it stays above it, work
 begun after it goes below it with the working line, so the turn reads in the same order while it
 runs, once it settles, and once history (`/log`) holds it, where a user row written between the
-turn's rows splits it the same way. The Rust desktop folds each part on its own: the last under
-`live:fold:<turn_id>` (Working while it runs, the worked time once settled, on the last part with
-work), each earlier one under `live:fold:<turn_id>@<row id>`, counted only. Its Conversation view
-keeps the turn whole: one Running box below the read message.
+turn's rows splits it the same way. The Rust desktop keys the first fold by `live:fold:<turn_id>`
+and each later fold by `live:fold:<turn_id>@<row id>`, using the message it follows. A new fold
+starts collapsed. The Working clock starts at the turn's start or at the steered message that
+begins its part. Once the turn settles, the last part with work shows the total worked time.
+Conversation view keeps the turn whole, with one Running box below the read message.
 
 `audience` (Host contract 108) is `agents` when another agent's message started
 the turn, else `user` (docs/protocol.md, Provenance: coordination between

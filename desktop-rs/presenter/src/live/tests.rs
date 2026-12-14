@@ -240,22 +240,22 @@ fn local_send_is_one_row_from_enter_through_an_empty_live_turn() {
                 agent: Some(Agent::default()),
                 ..Default::default()
             };
-            let one = |p: &FakeLivePort| {
+            let one = |p: &FakeLivePort, seconds| {
                 let shown = present_unpaced(p, "s", &rows, &HashSet::new(), 9_000, "Ctrl+.").unwrap();
                 let working: Vec<_> = shown.entries.iter().filter(|e| e.kind == Kind::Fold && e.status == "running").collect();
                 assert_eq!(working.len(), 1, "{conversation} {mode}");
                 assert_eq!(working[0].key, "live:fold:new");
-                assert_eq!(working[0].meta, if conversation { "0:02" } else { "2s" });
+                assert_eq!(working[0].meta, if conversation { format!("0:{seconds:02}") } else { format!("{seconds}s") });
                 assert!(ticking(p, "s"));
             };
-            one(&port);
+            one(&port, 2);
             port.active = true;
             port.view = Some(feedback_view("old", "completed"));
-            one(&port);
+            one(&port, 2);
             port.agent.as_mut().unwrap().busy = true;
-            one(&port);
+            one(&port, 2);
             port.view = Some(feedback_view("new", "running"));
-            one(&port);
+            one(&port, 0);
             port.agent.as_mut().unwrap().busy = false;
             port.feedback = None;
             port.view = Some(feedback_view("new", "completed"));
@@ -266,7 +266,7 @@ fn local_send_is_one_row_from_enter_through_an_empty_live_turn() {
 }
 
 #[test]
-fn visible_startup_progress_needs_no_status_line_and_keeps_the_local_timer() {
+fn visible_startup_progress_uses_the_live_turn_clock_without_a_status_line() {
     let rows = [Message { id: "u-go".into(), role: "user".into(), view: "conversation".into(), ..Default::default() }];
     for conversation in [true, false] {
         for mode in [GROUPED, HIDE_WHEN_DONE, GROUP_OLD, ALWAYS_VISIBLE] {
@@ -288,7 +288,7 @@ fn visible_startup_progress_needs_no_status_line_and_keeps_the_local_timer() {
                 let line = &displayed.entries[0];
                 assert_eq!(line.key, "live:fold:go");
                 assert!(line.title.starts_with(title), "{conversation} {mode} {:?}", line.title);
-                assert_eq!(line.meta, if conversation { "0:02" } else { "2s" });
+                assert_eq!(line.meta, if conversation { "1:04" } else { "1m 04s" });
             }
         }
     }
@@ -321,6 +321,6 @@ fn hiding_coordination_keeps_user_startup_steps_but_never_infers_an_audience() {
         let line = &shown.entries[0];
         assert_eq!(line.key, "live:fold:go");
         assert_eq!(line.title == "Waiting for response", audience == Some("user"));
-        assert_eq!(line.meta, "2s");
+        assert_eq!(line.meta, "1m 04s");
     }
 }
