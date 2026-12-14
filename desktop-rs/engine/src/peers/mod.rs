@@ -237,6 +237,18 @@ impl Engine {
         self.apply_badges();
     }
 
+    /// A closing window can retain its engines while flushing local state.
+    /// Fence every Host's focus queue before that work starts.
+    pub(crate) fn cancel_all_focus(&mut self) {
+        self.cancel_pending_focus();
+        for peer in &mut self.peers.list {
+            peer.engine.cancel_pending_focus();
+            if let Some(repair) = &mut peer.repair {
+                repair.cancel_pending_focus();
+            }
+        }
+    }
+
     fn drop_peers(&mut self) {
         self.peers.generation += 1;
         self.peers.retry_scheduled = false;
