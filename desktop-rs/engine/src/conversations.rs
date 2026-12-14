@@ -21,6 +21,21 @@ impl Engine {
         self.open_session(session, false);
     }
 
+    /// Clear the local choice and retire focus on its owning Host. Merely
+    /// moving keyboard focus to an artifact leaves the chat selected.
+    pub(crate) fn take_chat_selection(&mut self) -> String {
+        let old = std::mem::take(&mut self.selected);
+        if !old.is_empty() {
+            self.cancel_pending_focus();
+            if let Some((id, _)) = clarp_core::all_hosts::split(&old)
+                && let Some(peer) = self.peers.list.iter_mut().find(|peer| peer.server_id == id)
+            {
+                peer.engine.take_chat_selection();
+            }
+        }
+        old
+    }
+
     pub(crate) fn open_session(&mut self, session: &str, restoring: bool) {
         if session.is_empty() {
             return;
@@ -54,14 +69,17 @@ impl Engine {
         }
         self.live_chat_opened(session);
         if session.starts_with("pair:") {
-            // A pair room is a projection, not an agent: no Host focus.
+            // A pair room has no Host focus.
+            self.cancel_pending_focus();
             let latest = self.room(session).and_then(|r| r.get("latest_revision")).and_then(Value::as_i64).unwrap_or(0);
             self.mark_agent_conversation_seen(session, latest);
             self.open_log(session);
             return;
         }
         let janitor = self.roster.find(session).is_some_and(|a| a.janitor);
-        if !janitor {
+        if janitor {
+            self.cancel_pending_focus();
+        } else {
             self.focus_chat(session, !restoring);
         }
         self.open_log(session);

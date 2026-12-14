@@ -536,7 +536,7 @@ impl Engine {
                     // Opening a report can beat the initial roster. Selecting
                     // here would replace the reader and mark the chat read.
                     // Let ordinary pane focus perform that selection later.
-                    let previous = std::mem::take(&mut self.selected);
+                    let previous = self.take_chat_selection();
                     if !previous.is_empty() { self.changes.push(Change::Selection); }
                     if !self.panes.tree.zoomed_pane_id().is_empty() || self.panes.tree.visible_sessions().contains(&previous.as_str()) {
                         self.with_panes(|p| p.fill_reader_companion(&previous, &first));
@@ -544,7 +544,7 @@ impl Engine {
                 }
                 Some(first) if !self.waiting_for_session_choice => self.open_session(&first, true),
                 _ if !self.selected.is_empty() => {
-                    self.selected.clear();
+                    self.take_chat_selection();
                     self.changes.push(Change::Selection);
                 }
                 _ => {}

@@ -89,7 +89,7 @@ impl Engine {
                     if !session.is_empty() && session != self.selected {
                         self.select(&session);
                     } else if session.is_empty() && !self.selected.is_empty() {
-                        self.selected.clear();
+                        self.take_chat_selection();
                         self.changes.push(Change::Selection);
                     }
                 }
