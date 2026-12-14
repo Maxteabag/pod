@@ -1,6 +1,6 @@
 import { Space, Grid, Defaults } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
-import { Palette, Look, ChromeText, ChatLook } from "../theme.slint";
+import { Palette, Look, ChromeText, ControlLabel, ChatLook } from "../theme.slint";
 import { MentionBridge, TipButton } from "../composer.slint";
 import { ProfileBridge } from "../profile.slint";
 import { AgentAvatar } from "../avatar.slint";
@@ -121,7 +121,7 @@ export component PaneHeader inherits Rectangle {
     property <length> accessory: Math.max(header-policy.width, header-meter.width);
     property <length> identity-room: Math.max(0px, self.text-room - (self.accessory > 0px ? self.accessory + Space.normal : 0px));
     property <bool> show-info: !self.tiny && self.header-info != "" && self.identity-room >= Grid.u40;
-    property <string> profile-tip: header-name.width < header-name.preferred-width || header-status.width < header-status.preferred-width
+    property <string> profile-tip: header-name.width < header-name.preferred-width || header-status.width < status-label.preferred-width
         ? header-name.text + (root.header-info != "" ? " · " + root.header-info : "") : "";
     property <length> info-gap: self.show-info ? Space.large : 0px;
     // A single stationary tinted layer. Scrolling never samples a
@@ -253,7 +253,7 @@ export component PaneHeader inherits Rectangle {
       height: Math.min(parent.height, Math.max(Look.header-title-height, self.preferred-height));
       // Keep some of the status readable even when the name itself elides.
       width: Math.min(self.preferred-width, root.identity-room - (root.show-info
-          ? Math.min(root.identity-room * 0.45, 7 * Look.header-note-size, header-status.preferred-width + root.info-gap) : 0px));
+          ? Math.min(root.identity-room * 0.45, 7 * Look.header-note-size, status-label.preferred-width + root.info-gap) : 0px));
       text: root.pane.branch-tag == "" ? root.pane.name : root.pane.branch-tag + " · " + root.pane.name;
       color: name-touch.has-hover ? Palette.accent : Palette.chrome-text;
       animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -275,7 +275,8 @@ export component PaneHeader inherits Rectangle {
         clicked => { ProfileBridge.open-for-pane(root.pane.id); }
       }
     }
-    if root.show-info: Text {
+    // A clipped name already ends in an ellipsis. Leave the gap clean.
+    if root.show-info && header-name.width >= header-name.preferred-width: Text {
       x: header-name.x + header-name.width;
       y: (parent.height - self.height) / 2;
       width: root.info-gap;
@@ -287,21 +288,28 @@ export component PaneHeader inherits Rectangle {
       vertical-alignment: center;
       accessible-role: none;
     }
-    header-status := Text {
+    header-status := Rectangle {
       visible: root.show-info;
       x: header-name.x + header-name.width + root.info-gap;
       y: (parent.height - self.height) / 2;
       height: header-name.height;
-      width: root.show-info ? Math.min(self.preferred-width, Math.max(0px,
+      width: root.show-info ? Math.min(status-label.preferred-width, Math.max(0px,
           root.identity-room - header-name.width - root.info-gap)) : 0px;
-      text: root.header-info;
-      color: root.pane.availability != "" ? Palette.warning : Palette.muted;
-      font-size: Look.header-note-size;
-      vertical-alignment: center;
-      overflow: elide;
       accessible-role: text;
       accessible-id: "pane-subtitle:" + root.pane.id;
       accessible-label: root.header-info;
+      // Align the letters within the same centered box, including at 180%.
+      status-label := ControlLabel {
+        x: 0px;
+        width: parent.width;
+        slot-height: parent.height;
+        text: root.header-info;
+        color: root.pane.availability != "" ? Palette.warning : Palette.muted;
+        font-size: Look.header-note-size;
+        font-weight: Look.weight;
+        overflow: elide;
+        accessible-role: none;
+      }
     }
     // Without the Insert hint, the meter follows the inline status.
     header-meter := Text {
