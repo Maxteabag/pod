@@ -203,6 +203,127 @@ fn the_hidden_hints_meter_can_follow_the_header_title() {
 }
 
 #[test]
+fn inline_header_checks_the_live_meter_and_its_visibility_guard() {
+    let ui = include_str!("../../slint-app/ui/workspace/pane_header.slint");
+    inspect(ui).unwrap();
+    // Mutate only the normal Keyboard meter. Its accessible id is a
+    // conditional binding, while the compact warning has a literal id.
+    let (prefix, meter) = ui.split_once("header-meter := Text {").unwrap();
+    for (from, to) in [
+        ("(parent.height - self.height) / 2", "0px"),
+        ("height: header-name.height;", "height: Grid.u8;"),
+        (
+            "header-status.width + Space.normal",
+            "header-status.width - Space.normal",
+        ),
+        ("root.text-room / 2", "0px"),
+        ("vertical-alignment: center", "vertical-alignment: top"),
+        ("Look.keyboard-focus", "!Look.keyboard-focus"),
+        ("self.visible ?", "!self.visible ?"),
+        (
+            "accessible-id: self.visible ?",
+            "accessible-id: !self.visible ?",
+        ),
+    ] {
+        let broken = [
+            prefix,
+            "header-meter := Text {",
+            &meter.replacen(from, to, 1),
+        ]
+        .concat();
+        assert!(meter.contains(from));
+        assert!(
+            inspect(&broken).is_err_and(|e| e.contains("meter baseline")),
+            "accepted a misplaced meter: {from} → {to}"
+        );
+    }
+}
+
+#[test]
+fn inline_header_does_not_exempt_the_compact_warning_or_composer() {
+    let header = include_str!("../../slint-app/ui/workspace/pane_header.slint");
+    let readout = include_str!("../../slint-app/ui/composer/readout.slint");
+    for (ui, anchor) in [
+        (header, "if root.tiny && root.pane.meter"),
+        (readout, "meter-box := Rectangle"),
+    ] {
+        inspect(ui).unwrap();
+        let (prefix, section) = ui.split_once(anchor).unwrap();
+        for (from, to) in [
+            (
+                "(parent.height - self.height) / 2",
+                "0px /* (parent.height - self.height) / 2 */",
+            ),
+            ("vertical-alignment: center", "vertical-alignment: bottom"),
+        ] {
+            assert!(section.contains(from));
+            let broken = [prefix, anchor, &section.replacen(from, to, 1)].concat();
+            assert!(
+                inspect(&broken).is_err_and(|e| e.contains("meter baseline")),
+                "{anchor} accepted {to}"
+            );
+        }
+    }
+}
+
+#[test]
+fn inline_header_allows_the_warning_with_or_without_the_hint_bar() {
+    // Both layouts must show warnings when hints are hidden. Showing the
+    // meter in all Keyboard layouts is fine, showing it only with hints is not.
+    let ui = include_str!("../../slint-app/ui/workspace/pane_header.slint");
+    let (before, meter) = ui.split_once("header-meter := Text {").unwrap();
+    let always = meter.replacen(" && !Look.keyboard-hints", "", 1);
+    for suffix in ["", " && !Look.keyboard-hints", " && Look.keyboard-hints"] {
+        let changed = always.replacen(
+            "Look.keyboard-focus",
+            &format!("Look.keyboard-focus{suffix}"),
+            1,
+        );
+        let sample = [before, "header-meter := Text {", &changed].concat();
+        let result = inspect(&sample);
+        if suffix == " && Look.keyboard-hints" {
+            assert!(result.is_err_and(|e| e.contains("meter baseline")));
+        } else {
+            result.unwrap();
+        }
+    }
+}
+
+#[test]
+fn inline_header_allows_a_readout_id_only_while_the_meter_has_text() {
+    let ui = include_str!("../../slint-app/ui/composer/readout.slint");
+    let id = r#""composer-meter:" + root.pane-id"#;
+    let conditional = format!(r#"root.meter != "" ? {id} : """#);
+    let direct = ui.replacen(&conditional, id, 1);
+    inspect(&direct).unwrap();
+    let guarded = direct.replacen(id, &conditional, 1);
+    assert_ne!(direct, guarded);
+    inspect(&guarded).unwrap();
+    let inverted = guarded.replace(&conditional, &conditional.replace("!=", "=="));
+    assert!(inspect(&inverted).is_err_and(|e| e.contains("meter baseline")));
+}
+
+#[test]
+fn inline_header_requires_elision_on_the_name_and_the_rendered_status() {
+    let ui = include_str!("../../slint-app/ui/workspace/pane_header.slint");
+    inspect(ui).unwrap();
+    for label in ["header-name := Text", "status-label := ControlLabel"] {
+        let (prefix, node) = ui.split_once(label).unwrap();
+        for change in [
+            "",
+            "overflow: clip; /* overflow: elide; */",
+            "overflow: elide; wrap: word-wrap;",
+        ] {
+            let broken = [prefix, label, &node.replacen("overflow: elide;", change, 1)].concat();
+            assert!(
+                inspect(&broken).is_err_and(|e| e.contains("header elision")),
+                "{label} accepted {change:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn activity_bar_must_budget_for_both_lists_and_wide_counts() {
     let good = r#"component Rail inherits Rectangle {
         Flickable {
