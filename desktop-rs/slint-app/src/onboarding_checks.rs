@@ -134,7 +134,12 @@ impl Walk {
         let hub = w.global::<LaunchHub>();
         match self.stage {
             0 => {
-                if !app.engine.borrow().connected() || app.active_session().is_empty() {
+                // The first snapshot can select the session before the editor
+                // takes the keyboard. Dispatch Ctrl+N only after that handoff.
+                if !app.engine.borrow().connected()
+                    || app.active_session().is_empty()
+                    || !app.active_report().composer_focused
+                {
                     return false;
                 }
                 self.original = app.active_session();
