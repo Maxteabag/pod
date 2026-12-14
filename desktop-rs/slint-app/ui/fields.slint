@@ -60,7 +60,7 @@ export component Field inherits Rectangle {
         clip: true;
         if root.text == "" && inner.preedit-text == "": Text {
             x: 0px;
-            y: 0px;
+            y: inner.y;
             width: parent.width;
             height: parent.height;
             vertical-alignment: center;
@@ -72,7 +72,8 @@ export component Field inherits Rectangle {
         }
         inner := TextInput {
             x: 0px;
-            y: 0px;
+            y: Look.field-shift(root.placeholder-text, self.font-size, parent.height,
+                self.font-metrics.ascent, self.font-metrics.descent);
             width: parent.width;
             height: parent.height;
             single-line: true;
@@ -222,6 +223,7 @@ export component PlainEditor inherits Rectangle {
         height: Math.min(root.height, self.preferred-height);
         vertical-alignment: center;
         text: root.placeholder-text;
+        wrap: no-wrap;
         font-size: input.font-size;
         font-family: input.font-family;
         color: Palette.faint;

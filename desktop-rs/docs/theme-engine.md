@@ -172,6 +172,21 @@ clipped row after density adjustments. Busy names and unseen Stories take
 the primary accent. Replies and the Standard composer use
 `Look.reading-lane` at the current zoom.
 
+Text without a leading button keeps at least 12 logical pixels inside
+the nearest painted input border. Use `Design.input-inset` for a fixed
+field or the recessed composer. In an empty pane or a split where the
+actions move below the draft, count any outer padding once. The hint
+and the first typed line share their horizontal position and font metrics.
+For a single-line field, `Look.field-shift` uses the hint’s letter shapes to
+set a stable baseline for both text and caret. It preserves the renderer’s
+baseline for unsupported faces and scripts. Multiline text starts at the top.
+
+The targeted `slint-app/tests/check.sh composer-placeholders` check uses
+the headless E2E binary. It measures the empty composer in every preset,
+three stacked layouts and a field with a fixed hairline in a borderless
+theme. It also samples the actual letters in the PNGs and checks that
+their midpoint is within one logical pixel of the centerline.
+
 Use `TooltipArea` for hover text. Each window that hosts these controls
 draws one `TooltipOverlay` as its last child, above the pane clips.
 Repeated choices in popup menus need a bounded scroll viewport. The model
