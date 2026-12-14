@@ -1077,6 +1077,7 @@ dependencies = [
 name = "clarp-net"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "clarp-core",
  "futures-util",
  "httpdate",

@@ -138,6 +138,23 @@ fn the_shimmer_is_readable_and_visible_in_every_theme() {
 }
 
 #[test]
+fn glass_shimmer_keeps_readable_rest_ink_and_a_distinct_crest_on_raised_surfaces() {
+    use clarp_core::reading_theme::{contrast, themes};
+    for id in ["obsidian-frost-dark", "obsidian-frost-light", "arctic-glass", "obsidian-aurora"] {
+        let theme = themes().iter().find(|theme| theme["id"] == id).unwrap();
+        for tone in ["accent", "mutedText"] {
+            let (low, high) = shimmer_colours(theme, tone).unwrap();
+            for surface in ["window", "raised"] {
+                let background = theme[surface].as_str().unwrap();
+                assert!(contrast(&low, background) >= 4.5, "{id} {tone} on {surface}: {low}");
+                assert!(contrast(&high, background) > contrast(&low, background), "{id} {tone} on {surface}: {high}");
+            }
+            assert!(contrast(&low, &high) >= 2.2, "{id} {tone}: {low} → {high}");
+        }
+    }
+}
+
+#[test]
 fn the_pacer_reveals_a_running_message_and_shows_a_settled_one_whole() {
     let mut pacer = Pacer::default();
     let text = "Let me look at the parser and its tests.";
