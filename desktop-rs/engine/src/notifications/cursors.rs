@@ -418,7 +418,7 @@ impl Engine {
     /// and behind a previous focus acknowledgement on this connection.
     pub(crate) fn cancel_pending_focus(&mut self) {
         self.notifications.cursors.pending_selection = None;
-        self.api.cancel_queued_focus();
+        let _ = self.api.cancel_queued_focus();
     }
 
     /// Wait for server-info even when notification settings are hidden.
@@ -437,8 +437,10 @@ impl Engine {
             if explicit {
                 self.api.focus_without_read(session);
             }
-        } else {
+        } else if explicit {
             self.api.select_chat(session);
+        } else {
+            self.api.restore_chat_focus(session);
         }
     }
 

@@ -1,36 +1,70 @@
 use super::{ApiClient, Body, CONNECT_TIMEOUT, Method, Ordering, Value, resolve};
+use tokio::sync::oneshot;
+
+#[derive(Default)]
+pub(super) struct Queue {
+    tail: Option<oneshot::Receiver<()>>,
+    epoch: u64,
+    ticket: u64,
+    // The last visit may need a different payload after a capability probe.
+    // Keep it only until dispatch, even when the same chat is chosen twice.
+    pending: Option<(String, bool)>,
+}
 
 impl ApiClient {
-    /// The restored selection and a user opening another chat can race on
-    /// reconnect. Reserve the ordering before spawning so the older request
-    /// cannot arrive last. Transcript reads and sends proceed independently.
+    /// A legacy Host treats a visit as both focus and a read.
     pub fn select_chat(&self, session: &str) {
-        self.post_selection(session, serde_json::json!({"session": session}));
+        self.post_selection(session, true, serde_json::json!({"session": session}));
+    }
+
+    /// The legacy wire format is identical, but an automatic restoration
+    /// needs no write if the Host upgrades before dispatch.
+    pub fn restore_chat_focus(&self, session: &str) {
+        self.post_selection(session, false, serde_json::json!({"session": session}));
     }
 
     /// A cursor-aware Host tracks focus separately from a visible read.
     pub fn focus_without_read(&self, session: &str) {
-        self.post_selection(session, serde_json::json!({"session": session, "read": false}));
+        self.post_selection(
+            session,
+            true,
+            serde_json::json!({"session": session, "read": false}),
+        );
     }
 
-    /// The reader left this Host's agent chats. Skip queued writes, retaining
-    /// the predecessor so a later visit still waits for a request on the wire.
-    pub fn cancel_queued_focus(&self) {
+    /// Invalidate queued writes without releasing the in-flight predecessor.
+    /// Return the latest unsent (session, explicit click) for renegotiation.
+    pub fn cancel_queued_focus(&self) -> Option<(String, bool)> {
         let mut endpoint = self.endpoint.write().expect("endpoint lock");
-        endpoint.focus_epoch = endpoint.focus_epoch.wrapping_add(1);
+        let queue = &mut endpoint.focus;
+        queue.epoch = queue.epoch.wrapping_add(1);
+        queue.pending.take()
     }
 
-    fn post_selection(&self, session: &str, payload: Value) {
-        let (done, wait) = tokio::sync::oneshot::channel();
-        let (generation, epoch, url, auth, previous) = {
+    fn post_selection(&self, session: &str, explicit: bool, payload: Value) {
+        // Reserve order before spawning. Every normal visit retains its
+        // read boundary, while log reads and sends proceed independently.
+        let (done, wait) = oneshot::channel();
+        let (generation, epoch, ticket, url, auth, previous) = {
             let mut endpoint = self.endpoint.write().expect("endpoint lock");
-            let Some(url) = endpoint.base.as_ref().and_then(|base| resolve(base, "/select")) else { return };
+            let Some(url) = endpoint
+                .base
+                .as_ref()
+                .and_then(|base| resolve(base, "/select"))
+            else {
+                return;
+            };
+            let auth = endpoint.auth_header.clone();
+            let queue = &mut endpoint.focus;
+            queue.ticket = queue.ticket.wrapping_add(1);
+            queue.pending = Some((session.to_owned(), explicit));
             (
                 self.generation.load(Ordering::SeqCst),
-                endpoint.focus_epoch,
+                queue.epoch,
+                queue.ticket,
                 url,
-                endpoint.auth_header.clone(),
-                endpoint.last_focus.replace(wait),
+                auth,
+                queue.tail.replace(wait),
             )
         };
         let tag = format!("select:{session}");
@@ -40,15 +74,24 @@ impl ApiClient {
             if let Some(previous) = previous {
                 let _ = previous.await;
             }
+            // An invalidation racing this handoff either reclaims the
+            // unsent visit or observes it dispatched. Never replay both.
             let current = {
-                let endpoint = this.endpoint.read().expect("endpoint lock");
-                epoch == endpoint.focus_epoch && generation == this.generation.load(Ordering::SeqCst)
+                let mut endpoint = this.endpoint.write().expect("endpoint lock");
+                let queue = &mut endpoint.focus;
+                let current =
+                    epoch == queue.epoch && generation == this.generation.load(Ordering::SeqCst);
+                if current && ticket == queue.ticket {
+                    queue.pending = None;
+                }
+                current
             };
             if current {
-                // The tiny acknowledgement gets one connection budget, including
-                // the body. Start it only at the head of the queue. A stalled
-                // response must not block every subsequent visit.
-                let reply = this.execute_mutate_json(&tag, Method::POST, url, auth, body, Some(CONNECT_TIMEOUT)).await;
+                // Start the acknowledgement deadline only at the front of
+                // the queue and include the response body in the budget.
+                let reply = this
+                    .execute_mutate_json(&tag, Method::POST, url, auth, body, Some(CONNECT_TIMEOUT))
+                    .await;
                 this.deliver(generation, reply);
             }
             let _ = done.send(());
