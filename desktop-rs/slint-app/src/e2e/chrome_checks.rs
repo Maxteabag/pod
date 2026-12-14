@@ -272,6 +272,28 @@ pub(super) fn workspace_chrome(out: String) {
                 &format!("narrow Standard chat {chat:?} fits the sidebar switch {toggle:?}, portrait, Artifacts {library:?} and menu {menu:?}"),
             );
             shot(&standard, "standard-split-header");
+            headless::click(library.0 + library.2 / 2., library.1 + library.3 / 2.);
+            true
+        })),
+        ("compact Artifacts target", Box::new(|app, window, elapsed| {
+            if elapsed < Duration::from_millis(300) { return false; }
+            let panel = window.global::<ArtifactPanelBridge>();
+            check(panel.get_open() && panel.get_total_count() == 2 && window.global::<crate::ChatMenu>().get_open().is_empty(),
+                "the compact Artifacts button opens Rachel's two artifacts and leaves the menu closed");
+            crate::artifact_panel::close(app, window);
+            true
+        })),
+        ("compact profile target", Box::new(|app, _, elapsed| {
+            if elapsed < Duration::from_millis(300) { return false; }
+            let switch = rect(&element(&format!("header-sidebar-toggle:{}", app.active_id())));
+            let library = rect(&element(&format!("pane-artifacts:{}", app.active_id())));
+            headless::click((switch.0 + switch.2 + library.0) / 2., switch.1 + switch.3 / 2.);
+            true
+        })),
+        ("portrait opens the profile", Box::new(|_, window, elapsed| {
+            if elapsed < Duration::from_millis(300) { return false; }
+            check(window.get_overlay() == "profile" && window.global::<crate::ProfileBridge>().get_info().session == "rachel",
+                "the portrait between the actions still opens Rachel's profile");
             true
         })),
     ]);

@@ -108,6 +108,13 @@ fn header_sample(out: String, case: &'static str, width: f32, status: &'static s
             return false;
         }
         if elapsed < Duration::from_millis(450) { return false; }
+        if case == "scaled" {
+            let unit = w.global::<crate::Look>().get_unit();
+            let counts = ["pane-skills:", "pane-artifacts:"].iter().all(|id| {
+                element(id).and_then(|e| e.accessible_value()).as_deref() == Some("1234")
+            });
+            check((unit - 1.8).abs() < 0.001 && counts, "both compact actions expose all four digits at 180%");
+        }
         check(header_info() == status, &format!("full {case} accessible status: {:?}", header_info()));
         inline_header(w, accessory);
         shot(&out, &format!("header-{case}"));
