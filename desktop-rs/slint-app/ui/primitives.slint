@@ -1,5 +1,5 @@
 import { ChromeText } from "theme.slint";
-import { Grid, Defaults, Space } from "@beauty/tokens.slint";
+import { Grid, Defaults } from "@beauty/tokens.slint";
 import { Design } from "design.slint";
 import { Palette, Look, ChatLook, Focus } from "theme.slint";
 
@@ -137,14 +137,10 @@ export component MessageBubble inherits Rectangle {
     in property <bool> reply;
     in property <bool> highlighted;
     in property <float> arrival: 1;
-    // The editorial rule runs under the reading column, clear of the byline.
-    in property <length> rule-start;
     property <bool> message: root.outgoing || root.reply;
     property <bool> card: root.message && (Design.bubbles || Design.tactile);
     property <bool> prompt: root.outgoing && !root.card && !Design.log;
-    property <bool> rim: (root.card || root.prompt) && !Design.borderless && !root.highlighted;
     property <bool> elevated: root.card && Design.bubbles && !Look.keyboard-focus && Design.elevation > 0px;
-    property <color> glint: Palette.light ? Palette.sunken : Palette.chrome-text;
     // Only the verified surface gets the material opacity. Text and actions
     // stay opaque. The recessed readout uses a solid sunken backing.
     background: root.highlighted ? Palette.accent.with-alpha(0.14)
@@ -153,12 +149,9 @@ export component MessageBubble inherits Rectangle {
         : !root.card ? transparent
         : Design.tactile || Design.recessed ? Palette.sunken
         : Palette.raised.transparentize(1 - Design.surface-opacity);
-    border-width: root.highlighted ? Math.max(Grid.u1, Design.stroke) : root.rim ? Design.stroke * root.arrival : 0px;
-    border-color: root.highlighted ? Palette.accent
-        : root.prompt ? Palette.border.with-alpha(0.35)
-        : Design.tactile ? Palette.rule
-        : Design.glass ? Palette.chrome-text.with-alpha(Palette.light ? 0.18 : 0.25)
-        : root.outgoing ? Palette.accent.with-alpha(0.32) : Palette.rule;
+    // Only a search jump draws a ring. Normal messages use the fill alone.
+    border-width: root.highlighted ? Math.max(Grid.u1, Design.stroke) : 0px;
+    border-color: Palette.accent;
     property <length> corner: !root.card ? (root.highlighted || root.prompt ? Design.inner : 0px)
         : Look.keyboard-focus ? Look.radius / 3 : Design.tactile ? Design.inner : Design.radius;
     border-radius: root.corner * root.arrival + Design.radius * (1 - root.arrival);
@@ -167,54 +160,6 @@ export component MessageBubble inherits Rectangle {
     drop-shadow-blur: root.elevated ? Math.min(Design.blur, Grid.u5) : 0px;
     drop-shadow-offset-y: root.elevated ? Design.elevation : 0px;
     drop-shadow-color: root.elevated ? Palette.shadow.with-alpha((Palette.light ? 0.16 : 0.32) * root.arrival) : transparent;
-    if root.rim && Design.bubbles && Design.glass: Rectangle {
-        x: root.border-radius;
-        y: 0px;
-        width: Math.max(0px, parent.width - 2 * self.x);
-        height: Grid.device;
-        background: @linear-gradient(90deg,
-            root.glint.with-alpha(0) 0%,
-            root.glint.with-alpha(0.72 * root.arrival) 24%,
-            root.glint.with-alpha(0.16 * root.arrival) 65%,
-            root.glint.with-alpha(0) 100%);
-    }
-    // The upper and left lips cast an inset shadow. Only the lower edge
-    // catches the light, so the display sits below the surrounding panel.
-    if root.rim && Design.tactile: Rectangle {
-        x: root.corner;
-        y: 0px;
-        width: Math.max(0px, parent.width - 2 * self.x);
-        height: Design.stroke + Grid.pixel;
-        background: @linear-gradient(180deg, Palette.shadow.with-alpha(root.arrival) 0%, Palette.shadow.with-alpha(0) 100%);
-    }
-    if root.rim && Design.tactile: Rectangle {
-        x: 0px;
-        y: root.corner;
-        width: Design.stroke;
-        height: Math.max(0px, parent.height - 2 * self.y);
-        background: Palette.shadow.with-alpha(0.8 * root.arrival);
-    }
-    if root.rim && Design.tactile: Rectangle {
-        x: root.corner;
-        y: parent.height - self.height;
-        width: Math.max(0px, parent.width - 2 * self.x);
-        height: Grid.pixel;
-        background: root.glint.with-alpha(0.24 * root.arrival);
-    }
-    if root.reply && !root.highlighted && Design.editorial && !Design.borderless && !Design.ruled: Rectangle {
-        x: -Space.tight;
-        y: 0px;
-        width: Grid.u1;
-        height: parent.height;
-        background: Palette.accent;
-    }
-    if root.reply && Design.editorial && Design.ruled && !Design.borderless && !root.highlighted: Rectangle {
-        x: root.rule-start;
-        y: parent.height - self.height;
-        width: Math.max(0px, parent.width - self.x);
-        height: Grid.pixel;
-        background: Palette.rule.with-alpha(root.arrival);
-    }
     @children
 }
 
