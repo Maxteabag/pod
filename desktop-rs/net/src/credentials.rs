@@ -23,7 +23,7 @@ mod secret_service;
 #[cfg(target_os = "linux")]
 pub use secret_service::{lookup, remove, store};
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 mod keychain;
 #[cfg(target_os = "macos")]
 pub use keychain::{lookup, remove, store};
