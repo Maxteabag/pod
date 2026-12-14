@@ -3,11 +3,103 @@
 
 use clarp_core::{all_hosts, artifact_summary::sha256_hex};
 use clarp_engine::{Engine, publications::{Publication, host_media_path}};
-use slint::Model;
+use slint::{Model, SharedString};
+use std::{cell::{Cell, RefCell}, rc::Rc, time::Duration};
 
 use crate::{App, playback};
 
 use super::{card_item, unavailable};
+
+struct PendingVideo {
+    id: String,
+    session: String,
+    key: String,
+    surface: SharedString,
+    overlay: SharedString,
+    pane: SharedString,
+    active_session: String,
+    queued: Cell<bool>,
+}
+
+impl PendingVideo {
+    fn visible(&self, app: &App, window: &crate::AppWindow) -> bool {
+        window.get_surface() == self.surface && window.get_overlay() == self.overlay
+            && (self.surface != "chats"
+                || (app.active_id() == self.pane && app.active_session() == self.active_session))
+    }
+
+    fn current(&self, engine: &Engine) -> Option<playback::Request> {
+        let row = super::scoped_row(engine, &self.id, &self.session)?;
+        if row["type"] != "video" || !super::can_use_id(engine, &self.id, &row) {
+            return None;
+        }
+        request_for_row(engine, &row).filter(|r| r.key == self.key)
+    }
+}
+
+thread_local! {
+    static PENDING_VIDEO: RefCell<Option<Rc<PendingVideo>>> = const { RefCell::new(None) };
+}
+
+pub(super) fn open_video(app: &App, window: &crate::AppWindow, id: &str, request: playback::Request) {
+    cancel_video_open();
+    if !app.engine.borrow().media_card_refreshing(&request.session, id) {
+        playback::show_card(app, id, request, false);
+        return;
+    }
+    PENDING_VIDEO.set(Some(Rc::new(PendingVideo {
+        id: id.into(),
+        session: request.session,
+        key: request.key,
+        surface: window.get_surface(),
+        overlay: window.get_overlay(),
+        pane: app.active_id(),
+        active_session: app.active_session(),
+        queued: Cell::new(false),
+    })));
+}
+
+pub(crate) fn cancel_video_open() {
+    PENDING_VIDEO.take();
+}
+
+pub(super) fn cancel_hidden_video(app: &App, window: &crate::AppWindow) {
+    PENDING_VIDEO.with_borrow_mut(|slot| {
+        if slot.as_ref().is_some_and(|pending| !pending.visible(app, window)) {
+            slot.take();
+        }
+    });
+}
+
+pub(super) fn settle_video_open(app: &App) {
+    let Some(pending) = PENDING_VIDEO.with_borrow(Clone::clone) else { return };
+    let Some(window) = crate::window() else { cancel_video_open(); return };
+    {
+        let engine = app.engine.borrow();
+        if !pending.visible(app, &window) || pending.current(&engine).is_none() {
+            cancel_video_open();
+            return;
+        }
+        if engine.media_card_refreshing(&pending.session, &pending.id) || pending.queued.replace(true) {
+            return;
+        }
+    }
+    slint::Timer::single_shot(Duration::ZERO, move || {
+        if !PENDING_VIDEO.with_borrow(|slot| slot.as_ref().is_some_and(|p| Rc::ptr_eq(p, &pending))) {
+            return;
+        }
+        pending.queued.set(false);
+        let (Some(app), Some(window)) = (crate::app(), crate::window()) else { cancel_video_open(); return };
+        if app.engine.borrow().media_card_refreshing(&pending.session, &pending.id) {
+            return;
+        }
+        cancel_video_open();
+        let request = pending.current(&app.engine.borrow());
+        if pending.visible(&app, &window) && let Some(request) = request {
+            playback::show_card(&app, &pending.id, request, false);
+        }
+    });
+}
 
 /// Capture provenance once, while the selected publication is still in
 /// this session's book. The selection key alone identifies only the bytes.
@@ -70,6 +162,10 @@ pub(crate) fn current(engine: &Engine, id: &str) -> Option<playback::Request> {
     if rows.next().is_some() {
         return None;
     }
+    request_for_row(engine, row)
+}
+
+pub(super) fn request_for_row(engine: &Engine, row: &serde_json::Value) -> Option<playback::Request> {
     let key = engine.media_card_key(row)?;
     let (_, path) = host_media_path(row["url"].as_str()?)?;
     Some(playback::Request {
@@ -82,6 +178,7 @@ pub(crate) fn current(engine: &Engine, id: &str) -> Option<playback::Request> {
         },
         path,
         title: row["title"].as_str().unwrap_or_default().to_owned(),
+        filename: row["file_name"].as_str().filter(|name| !name.is_empty()).or_else(|| row["title"].as_str()).unwrap_or_default().to_owned(),
         poster: None,
         duration_ms: row["duration_ms"].as_i64().unwrap_or_default(),
         autoplay: true,
@@ -110,7 +207,13 @@ fn expand(app: &App, card: &crate::ArtifactItem) {
         unavailable(app);
         return;
     };
-    playback::show_card(app, &card.id, request, false);
+    if request.kind == playback::Kind::Video && playback::native_video_cards()
+        && let Some(window) = crate::window()
+    {
+        open_video(app, &window, &card.id, request);
+    } else {
+        playback::show_card(app, &card.id, request, false);
+    }
 }
 
 /// A click or accessible action may originate in an inactive split. Check

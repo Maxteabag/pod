@@ -28,7 +28,7 @@ pub use media_range::{MediaRange, MediaReadError};
 pub use portrait_pressure::descriptor_exhausted;
 
 const JSON_ACCEPT: &str = "application/json";
-const MEDIA_ACCEPT: &str = "image/png,image/jpeg,image/webp,image/gif,image/*";
+const MEDIA_ACCEPT: &str = "image/png,image/jpeg,image/webp,image/gif,image/*,*/*;q=0.5";
 
 const JSON_ETAG_MAX_ENTRIES: usize = 128;
 const JSON_ETAG_MAX_BYTES: usize = 16 * 1024 * 1024;

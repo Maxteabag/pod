@@ -1,9 +1,9 @@
 //! The in-app player for published audio and video: what `MediaPlayer`
 //! (ui/playback.slint) shows and what its keys and buttons do.
 //!
-//! Video and audio play through libmpv (`platform::mpv`), video drawn into
-//! the window, from the item's own Host (a peer chat's included). Without
-//! libmpv, audio from the primary Host falls back to the app's own audio
+//! Video and audio use libmpv when available. On macOS and Windows, a
+//! native WebView can play video directly through a scoped local stream.
+//! Audio from the primary Host falls back to the app's own audio
 //! (`platform::audio`, which plays a chat's audio cards). One item plays at a time: opening another,
 //! `close`, or a change of Host ends it. Nothing starts making sound unless
 //! the caller says the user asked to play.
@@ -31,6 +31,11 @@ pub use client::{prepare, release_idle};
 #[cfg(feature = "e2e")]
 pub(crate) use client::discard_waveform;
 mod waveform;
+pub(crate) mod video_source;
+#[cfg(any(feature = "embedded-webview", test))]
+mod video_server;
+#[cfg(feature = "embedded-webview")]
+mod video_web;
 mod floating;
 pub(crate) use floating::set_window_opacity;
 pub use floating::{check_route, restore_if_same};
@@ -58,6 +63,7 @@ pub struct Request {
     /// media plays.
     pub path: String,
     pub title: String,
+    pub filename: String,
     pub poster: Option<slint::Image>,
     /// The length the artifact gives, until the media says its own.
     pub duration_ms: i64,
@@ -79,6 +85,10 @@ struct Playing {
     /// The length the artifact gave, in seconds.
     length: f64,
     video: Option<mpv::Player>,
+    video_source: Option<Arc<video_source::VideoSource>>,
+    #[cfg(feature = "embedded-webview")]
+    web: Option<video_web::WebVideo>,
+    system_download: Option<tokio::task::JoinHandle<()>>,
     state: mpv::State,
     drag: Option<controls::Drag>,
     seek: seek::Intent,
@@ -92,6 +102,15 @@ struct Playing {
     ticker: Option<slint::Timer>,
     /// The window was fullscreen before the player made it so.
     was_fullscreen: bool,
+}
+
+impl Playing {
+    fn web_video(&self) -> bool {
+        #[cfg(feature = "embedded-webview")]
+        { self.web.is_some() }
+        #[cfg(not(feature = "embedded-webview"))]
+        { false }
+    }
 }
 
 thread_local! {
@@ -112,13 +131,21 @@ pub fn saved_position(key: &str) -> Option<f64> {
 pub fn install(window: &AppWindow) {
     wire(&window.global::<PlaybackBridge>());
     window.window().on_close_requested(|| {
-        floating::close();
+        if NOW.with_borrow(|now| now.as_ref().is_some_and(Playing::web_video)) {
+            close();
+        } else {
+            floating::close();
+        }
         slint::CloseRequestResponse::HideWindow
     });
 }
 
 fn wire(bridge: &PlaybackBridge<'_>) {
     bridge.on_toggle(toggle);
+    bridge.on_open_system_player(open_system_player);
+    bridge.on_close_video(close_video);
+    #[cfg(feature = "embedded-webview")]
+    bridge.on_video_visibility_changed(video_web::hide_if_covered);
     bridge.on_toggle_floating(|| { floating::toggle(); });
     controls::install(bridge);
     bridge.on_seek_to(|seconds| seek_to(f64::from(seconds)));
@@ -137,6 +164,12 @@ fn wire(bridge: &PlaybackBridge<'_>) {
         });
     });
     bridge.on_key(|key, shift| key_pressed(&key, shift));
+}
+
+/// On these desktop backends the regular card action opens the in-app player.
+pub(crate) fn native_video_cards() -> bool {
+    cfg!(any(target_os = "macos", windows))
+        || cfg!(feature = "e2e") && std::env::var_os("CLARP_TEST_WEB_VIDEO").is_some()
 }
 
 /// Whether an item is open in the player.
@@ -194,6 +227,9 @@ fn open_item(app: &crate::App, request: Request, card: Option<card::Card>) {
     bridge.set_duration(length as f32);
     bridge.set_message(SharedString::new());
     bridge.set_has_volume(false);
+    bridge.set_opening_system_player(false);
+    bridge.set_web_video(false);
+    bridge.set_has_system_player(false);
     bridge.set_rate(1.0);
     bridge.set_item_generation(generation as i32);
     bridge.set_fullscreen(false);
@@ -209,6 +245,10 @@ fn open_item(app: &crate::App, request: Request, card: Option<card::Card>) {
         path: path.clone(),
         length,
         video: None,
+        video_source: None,
+        #[cfg(feature = "embedded-webview")]
+        web: None,
+        system_download: None,
         drag: None,
         seek: Default::default(),
         waveform: Default::default(),
@@ -222,6 +262,15 @@ fn open_item(app: &crate::App, request: Request, card: Option<card::Card>) {
     let endpoint = client::select(app, &request.session);
     let primary = endpoint.is_some() && !clarp_core::all_hosts::is_peer_session(&request.session);
     let missing = if quick && primary { None } else { mpv::unavailable() };
+    if request.kind == Kind::Video && native_video_cards()
+        && clarp_engine::publications::host_media_path(&path).is_some()
+        && let Some((base, token)) = &endpoint
+    {
+        playing.video_source = Some(Arc::new(video_source::VideoSource::new(
+            client::transport(base.clone(), token), path.clone(), request.filename.clone(),
+        )));
+        bridge.set_has_system_player(true);
+    }
     match (request.kind, missing) {
         _ if !on_host => bridge.set_message(
             if request.kind == Kind::Video {
@@ -236,7 +285,11 @@ fn open_item(app: &crate::App, request: Request, card: Option<card::Card>) {
         (Kind::Audio, ref unavailable) if primary && (quick || unavailable.is_some()) => {
             start_audio_fallback(&mut playing, request.autoplay);
         }
-        (_, Some(why)) => bridge.set_message(why.into()),
+        (_, Some(why)) => {
+            if !start_web_video(&mut playing, &window, request.autoplay) {
+                bridge.set_message(why.into());
+            }
+        }
         (_, None) => {
             if let Some((base, token)) = endpoint {
                 let base_str = base.as_str().to_owned();
@@ -255,9 +308,11 @@ fn open_item(app: &crate::App, request: Request, card: Option<card::Card>) {
                         start_audio_fallback(&mut playing, request.autoplay);
                     }
                     Err(error) => {
-                        eprintln!("clarp-slint video: {error}");
-                        bridge.set_preparing(false);
-                        bridge.set_message(error.into());
+                        if !start_web_video(&mut playing, &window, request.autoplay) {
+                            eprintln!("clarp-slint video: {error}");
+                            bridge.set_preparing(false);
+                            bridge.set_message(error.into());
+                        }
                     }
                 }
             } else {
@@ -267,7 +322,7 @@ fn open_item(app: &crate::App, request: Request, card: Option<card::Card>) {
         }
     }
     let rodio = playing.ticker.is_some();
-    bridge.set_has_rate(playing.video.is_some() || rodio);
+    bridge.set_has_rate(playing.video.is_some() || playing.web_video() || rodio);
     NOW.with(|now| *now.borrow_mut() = Some(playing));
     refresh_overlays(app);
     if request.kind == Kind::Audio {
@@ -276,6 +331,87 @@ fn open_item(app: &crate::App, request: Request, card: Option<card::Card>) {
     }
     if rodio {
         follow_audio();
+    }
+}
+
+fn start_web_video(playing: &mut Playing, window: &AppWindow, autoplay: bool) -> bool {
+    #[cfg(feature = "embedded-webview")]
+    if let Some(source) = &playing.video_source && video_web::WebVideo::supported(window) {
+        match video_web::WebVideo::start(source.clone(), autoplay) {
+            Ok(web) => {
+                playing.web = Some(web);
+                let bridge = window.global::<PlaybackBridge>();
+                bridge.set_web_video(true);
+                bridge.set_preparing(true);
+                return true;
+            }
+            Err(error) => eprintln!("clarp-slint: could not start the video WebView server: {error}"),
+        }
+    }
+    #[cfg(not(feature = "embedded-webview"))]
+    let _ = (playing, window, autoplay);
+    false
+}
+
+fn close_video() {
+    if let Some(window) = crate::window() {
+        crate::publications_view::close_player(&window);
+    }
+    if active() {
+        close();
+    }
+}
+
+fn open_system_player() {
+    let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
+    if !card::reconcile_card(&app) {
+        return;
+    }
+    let starting = NOW.with_borrow_mut(|now| {
+        let Some(p) = now.as_mut() else { return false };
+        let Some(source) = p.video_source.clone() else { return false };
+        if p.system_download.is_some() {
+            return false;
+        }
+        let generation = p.generation;
+        p.system_download = Some(platform::runtime::handle().spawn(async move {
+            let result = source.save().await;
+            let _ = slint::invoke_from_event_loop(move || finish_system_open(generation, result));
+        }));
+        true
+    });
+    if starting {
+        let bridge = window.global::<PlaybackBridge>();
+        bridge.set_opening_system_player(true);
+        floating::state(&bridge);
+    }
+}
+
+fn finish_system_open(generation: u64, result: Result<tempfile::TempPath, String>) {
+    let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
+    if !current(generation) || !card::reconcile_card(&app) {
+        return;
+    }
+    NOW.with_borrow_mut(|now| {
+        if let Some(p) = now.as_mut() {
+            p.system_download = None;
+        }
+    });
+    let bridge = window.global::<PlaybackBridge>();
+    bridge.set_opening_system_player(false);
+    floating::state(&bridge);
+    let result = result.and_then(|path| {
+        platform::opener::open_path(&path)?;
+        path.keep().map_err(|error| error.to_string())?;
+        Ok(())
+    });
+    match result {
+        Ok(()) if bridge.get_playing() => toggle(),
+        Err(error) => {
+            app.engine.borrow_mut().report_error(&clarp_core::tr!("Couldn't open it: {}", error));
+            crate::pump_now(&app);
+        }
+        _ => {}
     }
 }
 
@@ -299,9 +435,15 @@ fn start_ticker(playing: &mut Playing) {
 /// Ends the open item: its sound stops at once, the player is torn down,
 /// and a fullscreen it made is left.
 pub fn close() {
+    crate::artifacts_view::cancel_video_open();
     let Some(playing) = NOW.with(|now| now.borrow_mut().take()) else { return };
-    floating::close();
     seek::save(&playing);
+    #[cfg(feature = "embedded-webview")]
+    drop(playing.web);
+    if let Some(download) = playing.system_download {
+        download.abort();
+    }
+    floating::close();
     if playing.ticker.is_some() {
         platform::audio::with(|audio| audio.stop_media(&playing.artifact));
     }
@@ -318,6 +460,9 @@ pub fn close() {
         bridge.set_fullscreen(false);
         bridge.set_kind(SharedString::new());
         bridge.set_has_rate(false);
+        bridge.set_web_video(false);
+        bridge.set_has_system_player(false);
+        bridge.set_opening_system_player(false);
         bridge.set_waveform(slint::Image::default());
         bridge.set_has_waveform(false);
         bridge.set_frame(slint::Image::default());
@@ -338,7 +483,7 @@ pub fn key_pressed(key: &str, shift: bool) -> bool {
         return false;
     }
     let is = |k: Key| key == SharedString::from(k).as_str();
-    let (video, sound) = NOW.with(|now| now.borrow().as_ref().map_or((false, false), |p| (p.kind == Kind::Video, p.video.is_some())));
+    let (video, sound) = NOW.with(|now| now.borrow().as_ref().map_or((false, false), |p| (p.kind == Kind::Video, p.video.is_some() || p.web_video())));
     if is(Key::Escape) {
         if floating::escape() { return true; }
         let full = crate::window().is_some_and(|w| w.global::<PlaybackBridge>().get_fullscreen());
@@ -372,6 +517,8 @@ pub fn toggle() {
         crate::artifacts_view::unavailable(&app);
         return;
     }
+    #[cfg(feature = "embedded-webview")]
+    if video_web::script("playback.toggle()") { return; }
     if controls::toggle_during_drag() { return; }
     let Some((rodio, artifact, path)) = NOW.with(|now| now.borrow().as_ref().map(|p| (p.ticker.is_some(), p.artifact.clone(), p.path.clone()))) else { return };
     match rodio {
@@ -418,6 +565,8 @@ pub fn observed_rate() -> Option<f64> {
 }
 
 pub fn toggle_mute() {
+    #[cfg(feature = "embedded-webview")]
+    if video_web::script("playback.mute()") { return; }
     NOW.with(|now| {
         let now = now.borrow();
         if let Some(playing) = now.as_ref()
@@ -429,6 +578,8 @@ pub fn toggle_mute() {
 }
 
 pub fn set_volume(volume: f64) {
+    #[cfg(feature = "embedded-webview")]
+    if video_web::script(&format!("playback.volume({})", volume.clamp(0.0, 100.0) / 100.0)) { return; }
     NOW.with(|now| {
         let now = now.borrow();
         if let Some(video) = now.as_ref().and_then(|p| p.video.as_ref()) {

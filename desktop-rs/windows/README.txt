@@ -22,8 +22,10 @@ Pod Desktop open for the loopback redirect. Once the organization HTTPS
 address is configured, pod://sso starts sign-in for that organization.
 A pod://org-join link fills in the invite. Review it and click Join Organization.
 
-Embedded HTML previews use Microsoft Edge WebView2 Runtime. External
-browser links work independently. Video playback inside the app requires
-a compatible x64 libmpv-2.dll beside the executable. The ZIP excludes it.
+Embedded HTML previews and built-in video playback use Microsoft Edge
+WebView2 Runtime. External browser links work independently. If a
+compatible x64 libmpv-2.dll is beside the executable, Pod uses it for
+video. The ZIP excludes that DLL. The player can also open a downloaded
+copy in your system player.
 Settings and cached data live in your Windows profile under
 %LOCALAPPDATA%\Pod\Desktop. Default credentials use Windows Data Protection.
