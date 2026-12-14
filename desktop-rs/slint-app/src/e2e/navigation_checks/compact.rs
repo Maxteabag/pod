@@ -239,3 +239,57 @@ fn exercise_case(stages: &mut Vec<Stage>, mode: &'static str, density: &'static 
         true
     })));
 }
+
+/// The compact width can be frozen before either work mark exists. Use
+/// the widest single Latin letter to verify actual ink beyond the avatar.
+pub(super) fn short_names(stages: &mut Vec<Stage>, out: String) {
+    let idle = Rc::new(Cell::new(Rect::default()));
+    let before = idle.clone();
+    stages.push(("one-letter compact names", Box::new(|app, w, _| {
+        headless::pointer_exit();
+        app.engine.borrow_mut().set_reading_theme("obsidian-frost-dark");
+        app.engine.borrow_mut().select("rachel");
+        crate::pump();
+        app.focus_composer();
+        w.invoke_choose_scope("all".into());
+        for (session, name) in [("rachel", "W"), ("mike", "I")] {
+            let change = json!({"session":session, "set":{"persona":name,"busy":false,
+                "latest_state":"idle","unread":false,"last_message":"Short name"}});
+            check(control("/__control/agent", &change).is_ok(), "the Host supplies a short name");
+        }
+        true
+    })));
+    stages.push(("hold the short-name list", Box::new(move |app, w, elapsed| {
+        if !w.get_explorer_compact() || w.get_chats().row_count() != 2
+            || !w.get_chats().iter().all(|c| (c.name == "W" || c.name == "I") && c.queue == 0)
+            || !compact_marks().is_empty() || elapsed < Duration::from_millis(400)
+        {
+            return false;
+        }
+        let Some(row) = explorer_row("W") else { return false };
+        if !w.get_sidebar_pointer_in_list() {
+            headless::pointer_move(row.0 + row.2 / 2., row.1 + row.3 / 2.);
+            return false;
+        }
+        if !app.list_frozen.get() { return false; }
+        before.set(row);
+        start_work(true);
+        true
+    })));
+    stages.push(("short name with helper and jobs", Box::new(move |app, w, elapsed| {
+        if compact_marks().len() != 2 || elapsed < Duration::from_millis(450)
+            || !w.get_chats().iter().any(|r| r.session == "rachel" && r.fold_count == 1)
+        {
+            return false;
+        }
+        let row = explorer_row("W").unwrap_or_default();
+        check(app.list_frozen.get() && w.get_sidebar_pointer_in_list() && row == idle.get(),
+            &format!("the short row stays fixed as the helper and jobs arrive: {:?} to {row:?}", idle.get()));
+        work_fits(row, idle.get(), "one-letter compact");
+        let name = native_ui_checks::element("sidebar-name:rachel").as_ref().map(rect);
+        check(name.is_some_and(|n| n.2 >= 15. * w.global::<Look>().get_unit()),
+            &format!("the compact row leaves a full letter visible beside both marks: {name:?}"));
+        super::transition::record(w, &out, "sidebar-10-short-name", &app.active_id());
+        true
+    })));
+}

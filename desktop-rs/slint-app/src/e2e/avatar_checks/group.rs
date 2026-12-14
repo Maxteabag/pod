@@ -91,6 +91,13 @@ fn fractional(out: String, compact: bool, dpi: f32) -> Stage {
     )
 }
 
+fn collapsed(window: &crate::AppWindow) -> bool {
+    let rows = window.get_chats();
+    rows.iter()
+        .any(|c| c.session == "rachel" && c.fold_count == 1 && c.folded)
+        && !rows.iter().any(|c| c.session == "mike")
+}
+
 pub(super) fn stages(out: &str, stages: &mut Vec<Stage>) {
     for dpi in [1.25, 1.5] {
         for compact in [false, true] {
@@ -104,12 +111,7 @@ pub(super) fn stages(out: &str, stages: &mut Vec<Stage>) {
         Box::new(move |_, w, _| {
             let row = explorer_row("Rachel").unwrap_or_default();
             before.set(row);
-            check(
-                w.get_chats()
-                    .iter()
-                    .any(|c| c.session == "rachel" && c.folded),
-                "Rachel starts folded",
-            );
+            check(collapsed(w), "Rachel starts folded");
             check(
                 native_ui_checks::click("fold-helpers:rachel"),
                 "click the helper disclosure beside the Story",
@@ -131,9 +133,9 @@ pub(super) fn stages(out: &str, stages: &mut Vec<Stage>) {
                 &format!("unfolding preserves the row height and leaves Stories closed: {row:?}"),
             );
             check(
-                w.get_chats()
-                    .iter()
-                    .any(|c| c.session == "rachel" && !c.folded && c.story_unseen),
+                w.get_chats().iter().any(|c| {
+                    c.session == "rachel" && c.fold_count == 1 && !c.folded && c.story_unseen
+                }),
                 "disclosure does not consume the Story",
             );
             check(
@@ -146,10 +148,11 @@ pub(super) fn stages(out: &str, stages: &mut Vec<Stage>) {
     stages.push((
         "click the lower part of the portrait",
         Box::new(|_, w, elapsed| {
-            if !w
-                .get_chats()
-                .iter()
-                .any(|c| c.session == "rachel" && c.folded && c.story_unseen)
+            if !collapsed(w)
+                || !w
+                    .get_chats()
+                    .iter()
+                    .any(|c| c.session == "rachel" && c.story_unseen)
                 || elapsed < Duration::from_millis(250)
             {
                 return false;
@@ -172,10 +175,7 @@ pub(super) fn stages(out: &str, stages: &mut Vec<Stage>) {
                 return false;
             }
             check(
-                opened
-                    && w.get_chats()
-                        .iter()
-                        .any(|c| c.session == "rachel" && c.folded),
+                opened && collapsed(w),
                 "the lower portrait opens Rachel's Story and keeps the helper folded",
             );
             true
