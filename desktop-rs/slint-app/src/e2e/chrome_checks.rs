@@ -80,6 +80,7 @@ pub(super) fn workspace_chrome(out: String) {
     let frame = out.clone();
     let narrow = out.clone();
     let split = out.clone();
+    let standard = out.clone();
     run_stages(vec![
         ("load artifacts", Box::new(|app, window, _| {
             if !report().composer_focused || view().session != "rachel" || app.engine.borrow().updates_loading() {
@@ -248,6 +249,29 @@ pub(super) fn workspace_chrome(out: String) {
             check(open == app.active_id() && view().session == "rachel" && view().x == 0.,
                 &format!("one click activates the left pane and opens its own menu: {open:?}"));
             headless::press(Key::Escape);
+            true
+        })),
+        ("return to Standard with the split still at its minimum", Box::new(|_, window, _| {
+            run_command(window, "mode-standard");
+            true
+        })),
+        ("Standard split header", Box::new(move |app, window, elapsed| {
+            if elapsed < Duration::from_millis(500) || window.global::<crate::Look>().get_keyboard_focus() {
+                return false;
+            }
+            let area = |role: &str| rect(&element(&format!("{role}:{}", app.active_id())));
+            let (chat, toggle, library, menu) = (
+                area("chat"), area("header-sidebar-toggle"), area("pane-artifacts"), area("chat-menu"),
+            );
+            let right = |r: Rect| r.0 + r.2;
+            check(
+                (view().width - 0.15).abs() < 0.001 && chat.2 < 140.
+                    && toggle.0 >= chat.0 && right(toggle) + 22. <= library.0
+                    && right(library) + 1.99 <= menu.0 && right(menu) <= right(chat)
+                    && [toggle, library, menu].iter().all(|r| r.2 >= 24.),
+                &format!("narrow Standard chat {chat:?} fits the sidebar switch {toggle:?}, portrait, Artifacts {library:?} and menu {menu:?}"),
+            );
+            shot(&standard, "standard-split-header");
             true
         })),
     ]);
