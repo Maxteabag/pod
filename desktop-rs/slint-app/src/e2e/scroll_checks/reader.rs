@@ -796,6 +796,8 @@ pub(in crate::e2e) fn scroll_check(out: String) {
             if report().follows || report().at_end { return false; }
             let geo = geometry();
             let Some((y, _)) = geo.find("convo-long-c") else { return false; };
+            let (top, placed) = at_top("convo-long-c");
+            check(top, &format!("the next reply starts at the top before wheel input: {placed}"));
             before_wheel.set((crate::scroll_journal::logged().len(), y - geo.top));
             wheel(WHEEL);
             true
