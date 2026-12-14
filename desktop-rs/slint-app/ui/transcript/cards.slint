@@ -174,12 +174,17 @@ export component DecisionReceipt inherits Rectangle {
                     padding-top: Space.pin * ChatText.scale;
                     padding-bottom: Space.pin * ChatText.scale;
                     spacing: Space.small * ChatText.scale;
-                    Text {
-                        text: root.receipt.mark;
-                        color: root.tone;
-                        font-size: ChatText.detail;
-                        font-weight: 700;
-                        vertical-alignment: center;
+                    Image {
+                        source: root.receipt.mark == "check" ? @image-url("../icons/check.svg")
+                            : root.receipt.mark == "close" ? @image-url("../icons/close.svg")
+                            : root.receipt.mark == "send" ? @image-url("../icons/send.svg")
+                            : root.receipt.mark == "discard" ? @image-url("../icons/rail-muted.svg")
+                            : root.receipt.mark == "clock" ? @image-url("../icons/clock.svg")
+                            : @image-url("../icons/circle-filled.svg");
+                        width: ChatText.detail;
+                        height: ChatText.detail;
+                        colorize: root.tone;
+                        accessible-role: none;
                     }
                     Text {
                         text: root.receipt.outcome;
@@ -501,7 +506,7 @@ export component LiveItem inherits Rectangle {
             }
             // A stalled turn's Stop, inside its Running box: the same stop
             // as the composer's key and the chat's stalled line.
-            if root.live.stop != "": KeyHint {
+            if root.live.status == "stalled": KeyHint {
                 chat: true;
                 key: root.live.stop;
                 // i18n: chat, stalled running turn, keyboard hint beside the stop key (verb): stops the turn

@@ -31,12 +31,12 @@ msgid "Record a voice message"
 msgstr "वॉइस मैसेज रिकॉर्ड करें"
 
 #. composer, notice above the editor while voice is recorded; the dot stays; "sends" means pressing it sends the recording
-msgid "● Recording · Click the mic to send"
-msgstr "● रिकॉर्डिंग जारी है · भेजने के लिए माइक पर क्लिक करें"
+msgid "Recording · Click the mic to send"
+msgstr "रिकॉर्डिंग जारी है · भेजने के लिए माइक पर क्लिक करें"
 
 #. composer, short label at the left of the live transcript preview while voice is recorded; the dot stays
-msgid "● Mic to send"
-msgstr "● भेजने के लिए माइक दबाएँ"
+msgid "Mic to send"
+msgstr "भेजने के लिए माइक दबाएँ"
 
 #. Connection page first-run card heading above one-line install command
 msgid "Setting up your own computer?"

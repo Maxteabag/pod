@@ -491,7 +491,7 @@ pub fn selected_hints(app: &App) -> Option<Vec<(String, String)>> {
         let mut hints = vec![(key("artifact-open"), tr!("Enlarge"))];
         if gallery {
             // i18n: chat, key hint on a picture gallery: arrow keys move between tiles (here a verb-like hint: step through the tiles)
-            hints.push((format!("{}/{}", key("artifact-back"), key("artifact-forward")).replace("Left/Right", "←/→"), tr!("verb" => "Tile")));
+            hints.push((format!("{}/{}", key("artifact-back"), key("artifact-forward")).replace("Left/Right", "Left/Right"), tr!("verb" => "Tile")));
         }
         return Some(hints);
     }

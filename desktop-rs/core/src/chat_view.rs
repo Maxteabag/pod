@@ -488,7 +488,7 @@ pub fn running_box(entries: &[Entry], turn_id: &str, look: &BoxLook) -> Vec<Entr
         expanded: open,
         rev: fold.map_or(0, |f| f.rev),
         started_at_ms: fold.and_then(|f| f.started_at_ms),
-        stop: if stalled.is_some() { if look.stop_key.is_empty() { "■".to_owned() } else { look.stop_key.clone() } } else { String::new() },
+        stop: if stalled.is_some() { look.stop_key.clone() } else { String::new() },
         ..Entry::default()
     };
     let mut out = vec![boxed];

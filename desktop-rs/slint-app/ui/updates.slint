@@ -3,7 +3,7 @@ import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ScrollView, Spinner, ProgressIndicator } from "std-widgets.slint";
 import { Palette, Look } from "theme.slint";
-import { DecisionSnoozeButtons, IconButton, TextButton } from "kit/buttons.slint";
+import { DecisionSnoozeButtons, IconButton, IconTextButton, TextButton } from "kit/buttons.slint";
 import { SectionTitle } from "kit/cards.slint";
 import { AgentAvatar } from "avatar.slint";
 import { ProcessSpinner } from "processes.slint";
@@ -401,9 +401,10 @@ export component Updates inherits Rectangle {
                 }
                 if root.snoozed.length > 0: HorizontalLayout {
                     alignment: start;
-                    TextButton {
+                    IconTextButton {
                         // i18n: Updates, collapsible heading over snoozed decisions. {} is the count.
-                        text: (root.snoozed-open ? "▾ " : "▸ ") + @tr("Snoozed ({})", root.snoozed.length);
+                        icon: root.snoozed-open ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
+                        text: @tr("Snoozed ({})", root.snoozed.length);
                         clicked => { root.snoozed-open = !root.snoozed-open; }
                     }
                 }
@@ -495,7 +496,10 @@ export component Updates inherits Rectangle {
                 if !root.loading && root.stories.length == 0 && root.attention.length == 0 && root.snoozed.length == 0 && root.jobs.length == 0 && root.artifacts.length == 0: VerticalLayout {
                     padding-top: Grid.u40;
                     spacing: Space.normal;
-                    Text { text: "✓"; color: Palette.chrome-text; font-size: ChromeText.subhead; horizontal-alignment: center; }
+                    HorizontalLayout {
+                        alignment: center;
+                        Image { source: @image-url("icons/check.svg"); width: ChromeText.subhead; height: ChromeText.subhead; colorize: Palette.chrome-text; accessible-role: none; }
+                    }
                     // i18n: Updates page, empty state when nothing needs the user and nothing new was published
                     Text { text: @tr("No updates"); color: Palette.text; font-size: ChromeText.control; horizontal-alignment: center; }
                 }

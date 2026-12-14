@@ -79,8 +79,8 @@ msgid "Fork · Source unavailable"
 msgstr "Gren · Kilden er utilgjengelig"
 
 #. branch link to an independent chat
-msgid "Fork → {}"
-msgstr "Gren → {}"
+msgid "Fork › {}"
+msgstr "Gren › {}"
 
 #. branch link to the original agent
 msgid "Forked from {}"

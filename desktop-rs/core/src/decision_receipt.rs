@@ -60,12 +60,12 @@ impl Outcome {
     /// The mark before the chip's words.
     pub fn mark(&self) -> &'static str {
         match self {
-            Self::Approved => "✓",
-            Self::Declined => "✕",
-            Self::Answered(_) => "↳",
-            Self::Discarded => "⊘",
-            Self::Expired => "◷",
-            Self::Resolved => "•",
+            Self::Approved => "check",
+            Self::Declined => "close",
+            Self::Answered(_) => "send",
+            Self::Discarded => "discard",
+            Self::Expired => "clock",
+            Self::Resolved => "dot",
         }
     }
 }

@@ -35,11 +35,11 @@ msgid_plural "+{n} more"
 msgstr[0] "+{n} til"
 msgstr[1] "+{n} til"
 
-#. Settings page, key help beside the title; 1/2, the arrows, Enter, −+, ⌫, ⇧⌫, / and Esc are keys left as is; each word says what its key does (switch scope, move, change, adjust, reset, reset the section, search, go back)
+#. Settings page, key help beside the title; 1/2, the arrows, Enter, −+, Backspace, Shift+Backspace, / and Esc are keys left as is; each word says what its key does (switch scope, move, change, adjust, reset, reset the section, search, go back)
 msgid ""
-"1/2 scope · ↑↓ move · Enter change · ←→ / −+ adjust · ⌫ reset · ⇧⌫ section · / search · Esc back"
+"1/2 scope · Up/Down move · Enter change · Left/Right / −+ adjust · Backspace reset · Shift+Backspace section · / search · Esc back"
 msgstr ""
-"1/2 område · ↑↓ flytt · Enter endre · ←→ / −+ juster · ⌫ tilbakestill · ⇧⌫ seksjon · / søk · Esc tilbake"
+"1/2 område · Up/Down flytt · Enter endre · Left/Right / −+ juster · Backspace tilbakestill · Shift+Backspace seksjon · / søk · Esc tilbake"
 
 #. chat, quiet line where hidden messages between agents were: more than 100 of them
 msgid "100+ messages between agents"
@@ -4352,8 +4352,8 @@ msgid "Open {}"
 msgstr "Åpne {}"
 
 #. artifact side panel header, open artifact in system browser or default OS viewer
-msgid "Open ↗"
-msgstr "Åpne ↗"
+msgid "Open externally"
+msgstr "Åpne eksternt"
 
 #. artifact side panel toast after opening an artifact in an external app
 msgid "Opened externally"
@@ -8567,18 +8567,18 @@ msgid "“{}”"
 msgstr "«{}»"
 
 #. chat, wide table, clickable hint above it once scrolled to the end: scrolls back to the first columns; the arrow points left
-msgid "← back to the start"
-msgstr "← tilbake til starten"
+msgid "back to the start"
+msgstr "tilbake til starten"
 
 #. process output view, line under the log while scrolled up; {n} is how many lines the view is above the newest; "End" is the keyboard key that jumps back to the newest line (keep the key name as the key is labelled)
-msgid "↑ {n} line back · End for the latest"
-msgid_plural "↑ {n} lines back · End for the latest"
-msgstr[0] "↑ {n} linje tilbake · End for nyeste"
-msgstr[1] "↑ {n} linjer tilbake · End for nyeste"
+msgid "{n} line back · End for the latest"
+msgid_plural "{n} lines back · End for the latest"
+msgstr[0] "{n} linje tilbake · End for nyeste"
+msgstr[1] "{n} linjer tilbake · End for nyeste"
 
 #. Settings > Keyboard, the keys that move around the settings page; key names stay as they are, "search" and "default" say what / and Delete do
-msgid "↑↓ / Tab · Home / End · / search · Delete default"
-msgstr "↑↓ / Tab · Home / End · / søk · Delete standard"
+msgid "Up/Down / Tab · Home / End · / search · Delete default"
+msgstr "Up/Down / Tab · Home / End · / søk · Delete standard"
 
 #. Settings page, key help beside the title; the arrows, Enter, −+, ⌫, ⇧⌫, / and Esc are keys left as is; each word says what its key does (move, change, adjust, reset, reset the section, search, go back: verbs, "section" short for reset the section)
 msgid ""
@@ -8587,22 +8587,22 @@ msgstr ""
 "↑↓ flytt · Enter endre · ←→ / −+ juster · ⌫ tilbakestill · ⇧⌫ seksjon · / søk · Esc tilbake"
 
 #. Ctrl+K, the key hint line while a setting's options are listed; key names stay, the words say what each key does
-msgid "↑↓ move · Enter chooses · Esc back to everything"
-msgstr "↑↓ flytt · Enter velger · Esc tilbake til alt"
+msgid "Up/Down move · Enter chooses · Esc back to everything"
+msgstr "Up/Down flytt · Enter velger · Esc tilbake til alt"
 
 #. Ctrl+R recent agents list, the key hint line at the bottom; key names stay, the words say what each key does (verbs)
 #. contact picker, hint line: arrows move, Enter opens, Esc closes (keys stay as they are)
-msgid "↑↓ move · Enter open · Esc close"
-msgstr "↑↓ flytt · Enter åpne · Esc lukk"
+msgid "Up/Down move · Enter open · Esc close"
+msgstr "Up/Down flytt · Enter åpne · Esc lukk"
 
 #. quick switcher, key help under the list; ↑↓, Enter and Esc are key names left as is; move/run/switch/close are verbs
-msgid "↑↓ move · Enter run or switch · Esc close"
-msgstr "↑↓ flytt · Enter kjør eller bytt · Esc lukk"
+msgid "Up/Down move · Enter run or switch · Esc close"
+msgstr "Up/Down flytt · Enter kjør eller bytt · Esc lukk"
 
 #. Ctrl+K command palette, the key hint line at the bottom; key names stay, the words say what each key does
 msgid ""
-"↑↓ move · Enter runs a command, switches a setting or lists its choices · Esc close"
-msgstr "↑↓ bla · Enter kjør, bytt eller vis valg · Esc lukk"
+"Up/Down move · Enter runs a command, switches a setting or lists its choices · Esc close"
+msgstr "Up/Down bla · Enter kjør, bytt eller vis valg · Esc lukk"
 
 #. chat, wide table, clickable hint above it: scrolls the table sideways to its end; {n} is how many columns it has; the arrow points right
 msgid "→ {n} column"
@@ -8611,8 +8611,8 @@ msgstr[0] "→ {n} kolonne"
 msgstr[1] "→ {n} kolonner"
 
 #. Settings page, key help beside the title while the search field has focus; ↓, Enter and Esc are key names left as is; "results" means go to the results, "clear" empties the search (verb)
-msgid "↓ / Enter results · Esc clear"
-msgstr "↓ / Enter resultater · Esc tøm"
+msgid "Down / Enter results · Esc clear"
+msgstr "Down / Enter resultater · Esc tøm"
 
 #. composer, short label at the left of the live transcript preview while voice is recorded; the dot stays
 msgid "● Live"
@@ -8623,8 +8623,8 @@ msgid "● Recording · Ctrl+Shift+Space sends"
 msgstr "● Tar opp · Ctrl+Shift+Space sender"
 
 #. artifact overflow menu toggle revealing the bottom revise bar
-msgid "✦ Revise"
-msgstr "✦ Revider"
+msgid "Revise"
+msgstr "Revider"
 
 #. decision card, answer button that declines, when the agent names none
 #. table card, a yes/no cell
@@ -10448,8 +10448,8 @@ msgid "Managed ({})"
 msgstr "Administrert ({})"
 
 #. Loaded Skills & Tools detail view, button returning to the full list of skills
-msgid "← Back to list"
-msgstr "← Tilbake til listen"
+msgid "Back to list"
+msgstr "Tilbake til listen"
 
 #. Loaded Skills & Tools detail view, button copying the skill or MCP server identifier
 msgid "Copy ID"

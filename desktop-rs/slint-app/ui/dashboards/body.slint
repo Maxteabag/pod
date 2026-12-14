@@ -205,7 +205,7 @@ component NativeBlock inherits VerticalLayout {
                         vertical-alignment: center;
                     }
                     if row.action-index >= 0: NativeButton {
-                        text: "↗";
+                        text: ">";
                         accessible-label: row.title;
                         enabled: !root.busy;
                         clicked => { root.action(row.action-index); }
@@ -333,7 +333,8 @@ component NativeBlock inherits VerticalLayout {
     }
     if root.block.kind == "collapsible": NativeButton {
         // i18n: Native artifact canvas. Expandable details heading.
-        text: (root.block.active == "true" ? "▾   " : "▸   ") + (root.block.title == "" ? @tr("Details") : root.block.title);
+        icon: root.block.active == "true" ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
+        text: root.block.title == "" ? @tr("Details") : root.block.title;
         clicked => { NativeBridge.expand(root.artifact, root.block.key, root.block.active != "true"); }
     }
     if root.block.kind == "filter": NativeFilter { artifact: root.artifact; block: root.block; }

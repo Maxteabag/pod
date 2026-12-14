@@ -259,7 +259,7 @@ pub fn shortcut_hints(playing: bool, viewing_image: bool) -> Vec<(&'static str, 
             // i18n: artifacts gallery video player, shortcut bar label: Space plays or pauses (imperative)
             ("Space", tr!("Play/pause")),
             // i18n: artifacts gallery video player, shortcut bar label: arrows jump 5 seconds
-            ("←/→", tr!("{} s", 5)),
+            ("Left/Right", tr!("{} s", 5)),
             // i18n: artifacts gallery video player, shortcut bar label: J/L jump 10 seconds
             ("J/L", tr!("{} s", 10)),
             // i18n: artifacts gallery video player, shortcut bar label: M mutes the sound (imperative verb)
@@ -276,7 +276,7 @@ pub fn shortcut_hints(playing: bool, viewing_image: bool) -> Vec<(&'static str, 
     } else if viewing_image {
         vec![
             // i18n: artifacts gallery picture viewer, shortcut bar label: arrows show the previous or next picture
-            ("←/→", tr!("Previous / next")),
+            ("Left/Right", tr!("Previous / next")),
             // i18n: shortcut bar label: Esc goes back (imperative)
             ("Esc", tr!("verb" => "Back")),
         ]
@@ -468,7 +468,7 @@ mod tests {
         let player = shortcut_hints(true, false);
         assert_eq!(
             player.iter().map(|(key, _)| *key).collect::<Vec<_>>(),
-            ["Space", "←/→", "J/L", "M", "S", "P", "F", "Esc"]
+            ["Space", "Left/Right", "J/L", "M", "S", "P", "F", "Esc"]
         );
         assert_eq!(shortcut_hints(false, true).len(), 2);
         assert_eq!(shortcut_hints(false, false).len(), 6);

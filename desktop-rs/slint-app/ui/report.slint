@@ -73,7 +73,7 @@ export component ReportView inherits Modal {
                 }
                 Text { text: root.kind != "" ? root.kind : root.html ? "HTML" : "MARKDOWN"; color: Palette.faint; font-size: ChromeText.note; vertical-alignment: center; }
                 // i18n: report viewer, key hint at the top beside ↑/↓ (verb): scroll the report
-                KeyHint { key: "↑/↓"; label: @tr("Scroll"); emphasised: true; }
+                KeyHint { key: "Up/Down"; label: @tr("Scroll"); emphasised: true; }
                 // i18n: report viewer, key hint beside the number keys (verb phrase): open one of the report's links by its number; the count is how many links it has
                 if root.links > 0: KeyHint { key: root.links == 1 ? "1" : "1-" + Math.min(9, root.links); label: @tr("Open link" | "Open links" % root.links); emphasised: true; clicked => { root.open-link(0); } }
                 // i18n: report viewer, key hint beside B (verb phrase): open the report in the web browser

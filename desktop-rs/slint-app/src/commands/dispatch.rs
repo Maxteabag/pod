@@ -73,7 +73,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             // i18n: Ctrl+R recent agents list, shown when there is no other agent to go back to
             window.set_switcher_empty(tr!("No other agents yet").into());
             // i18n: Ctrl+R recent agents list, the key hint line at the bottom; key names stay, the words say what each key does (verbs)
-            window.set_switcher_hint(tr!("↑↓ move · Enter open · Esc close").into());
+            window.set_switcher_hint(tr!("Up/Down move · Enter open · Esc close").into());
             refresh_switcher(app, window);
         }
         "escape" if app.switcher.borrow().open && !app.switcher.borrow().picker.is_empty() => close_picker(app, window),

@@ -92,12 +92,12 @@ pub fn route(candidates: &[Candidate], session: &str, text: &str) -> Option<Cand
         .cloned()
 }
 
-/// The sent row's note in `session`'s chat: "→ name" for a message whose
+/// The sent row's note in `session`'s chat: "› name" for a message whose
 /// first mention names this chat's own agent.
 pub fn sent_to(candidates: &[Candidate], session: &str, text: &str) -> String {
     mention::target(text, candidates)
         .filter(|c| c.session == session)
-        .map(|c| format!("→ {}", c.name))
+        .map(|c| format!("› {}", c.name))
         .unwrap_or_default()
 }
 

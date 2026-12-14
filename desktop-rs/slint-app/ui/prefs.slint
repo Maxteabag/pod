@@ -110,11 +110,22 @@ export component PrefEditorDialog inherits Modal {
                 touch := TouchArea { mouse-cursor: pointer; clicked => { PrefEditor.picked(swatch.hex); } }
             }
         }
-        for warning in PrefEditor.warnings: Text {
-            text: "⚠ " + warning;
-            color: Palette.warning;
-            font-size: ChromeText.detail;
-            wrap: word-wrap;
+        for warning in PrefEditor.warnings: HorizontalLayout {
+            spacing: Space.small;
+            Image {
+                source: @image-url("icons/warning.svg");
+                width: ChromeText.detail;
+                height: ChromeText.detail;
+                colorize: Palette.warning;
+                accessible-role: none;
+            }
+            Text {
+                text: warning;
+                color: Palette.warning;
+                font-size: ChromeText.detail;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
         }
         if PrefEditor.error != "": Text { text: PrefEditor.error; color: Palette.danger; font-size: ChromeText.detail; wrap: word-wrap; }
         Rectangle { vertical-stretch: 1; }

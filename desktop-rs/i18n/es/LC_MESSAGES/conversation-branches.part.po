@@ -79,8 +79,8 @@ msgid "Fork · Source unavailable"
 msgstr "Rama · Origen no disponible"
 
 #. branch link to an independent chat
-msgid "Fork → {}"
-msgstr "Rama → {}"
+msgid "Fork › {}"
+msgstr "Rama › {}"
 
 #. branch link to the original agent
 msgid "Forked from {}"

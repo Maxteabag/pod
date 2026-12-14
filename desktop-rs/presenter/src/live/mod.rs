@@ -388,7 +388,7 @@ pub fn status_line(
     session: &str,
     now_ms: i64,
     stop_key: &str,
-) -> (String, bool, String) {
+) -> (String, bool, String, String) {
     let Some(view) = port.live_view(session).filter(|_| port.live_active(session)) else {
         return Default::default();
     };
@@ -401,6 +401,7 @@ pub fn status_line(
             } else {
                 String::new()
             },
+            line.state,
         ),
         None => Default::default(),
     }

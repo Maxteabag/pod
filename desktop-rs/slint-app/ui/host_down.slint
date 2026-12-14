@@ -211,16 +211,26 @@ component Details inherits VerticalLayout {
     in property <string> detail;
     property <bool> open;
     spacing: Space.pin;
-    Text {
-        // i18n: Host-down panel, closed disclosure label (noun) that reveals how the last attempt ended
-        text: (root.open ? "▾ " : "▸ ") + @tr("host_down.details" => "Details");
-        color: Palette.faint;
-        font-size: ChromeText.note;
+    HorizontalLayout {
+        alignment: start;
+        spacing: Space.small;
         accessible-role: button;
         accessible-id: "host-down-details";
-        // i18n: Host-down panel, closed disclosure label (noun) that reveals how the last attempt ended
         accessible-label: @tr("host_down.details" => "Details");
         accessible-action-default => { root.open = !root.open; }
+        Image {
+            source: root.open ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
+            width: ChromeText.note;
+            height: ChromeText.note;
+            colorize: Palette.faint;
+            accessible-role: none;
+        }
+        Text {
+            // i18n: Host-down panel, closed disclosure label (noun) that reveals how the last attempt ended
+            text: @tr("host_down.details" => "Details");
+            color: Palette.faint;
+            font-size: ChromeText.note;
+        }
         TouchArea { mouse-cursor: pointer; clicked => { root.open = !root.open; } }
     }
     if root.open: TextInput {

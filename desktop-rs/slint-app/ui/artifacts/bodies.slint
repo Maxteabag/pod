@@ -24,7 +24,7 @@ export component HintRow inherits Rectangle {
         alignment: start;
         spacing: Space.normal;
         if !root.live && root.artifact.kind == "native_ui": Text {
-            text: root.artifact.action + "  →";
+            text: root.artifact.action + "  ›";
             color: Palette.link;
             font-size: ChatText.detail;
             font-weight: 600;
@@ -111,12 +111,12 @@ export component OptionRow inherits Rectangle {
         padding-left: Space.small;
         padding-right: Space.small;
         spacing: Space.normal;
-        Text {
+        Image {
+            source: root.chosen ? (root.enabled ? @image-url("../icons/circle-filled.svg") : @image-url("../icons/check.svg")) : @image-url("../icons/circle-empty.svg");
             width: Grid.u7 * ChatText.scale;
-            text: root.chosen ? (root.enabled ? "●" : "✓") : "○";
-            color: root.chosen ? Palette.accent : Palette.faint;
-            font-size: ChatText.detail;
-            vertical-alignment: center;
+            height: ChatText.detail;
+            colorize: root.chosen ? Palette.accent : Palette.faint;
+            accessible-role: none;
         }
         VerticalLayout {
             alignment: center;
@@ -146,12 +146,12 @@ export component OwnAnswer inherits HorizontalLayout {
     height: Grid.u15 * ChatText.scale;
     padding-left: Space.small;
     spacing: Space.normal;
-    Text {
+    Image {
+        source: root.chosen ? (root.artifact.pending ? @image-url("../icons/circle-filled.svg") : @image-url("../icons/check.svg")) : @image-url("../icons/circle-empty.svg");
         width: Grid.u7 * ChatText.scale;
-        text: root.chosen ? (root.artifact.pending ? "●" : "✓") : "○";
-        color: root.chosen ? Palette.accent : Palette.faint;
-        font-size: ChatText.detail;
-        vertical-alignment: center;
+        height: ChatText.detail;
+        colorize: root.chosen ? Palette.accent : Palette.faint;
+        accessible-role: none;
     }
     // Its key, only while it works.
     if root.artifact.pending && root.artifact.selected && Focus.mode == "pane": Text { text: root.number; color: Palette.accent; font-size: ChatText.note; font-weight: 700; vertical-alignment: center; }
@@ -282,11 +282,12 @@ export component DecisionBody inherits VerticalLayout {
         if root.artifact.pending: HintRow { artifact: root.artifact; }
         if !root.artifact.pending && root.artifact.resolved != "": HorizontalLayout {
             spacing: Space.small;
-            Text {
-                text: root.artifact.resolved-ok ? "✓" : "–";
-                color: root.artifact.resolved-ok ? Palette.success : Palette.muted;
-                font-size: ChatText.label;
-                vertical-alignment: center;
+            Image {
+                source: root.artifact.resolved-ok ? @image-url("../icons/check.svg") : @image-url("../icons/minus.svg");
+                width: ChatText.label;
+                height: ChatText.label;
+                colorize: root.artifact.resolved-ok ? Palette.success : Palette.muted;
+                accessible-role: none;
             }
             Text { text: root.artifact.resolved; color: root.artifact.resolved-ok ? Palette.success : Palette.muted; font-size: ChatText.detail; font-weight: 600; vertical-alignment: center; }
             if root.artifact.answer != "": Text { text: "· " + root.artifact.answer; color: Palette.text; font-size: ChatText.detail; overflow: elide; vertical-alignment: center; }
@@ -330,7 +331,13 @@ export component VideoBody inherits VerticalLayout {
             height: Grid.u22 * ChatText.scale;
             border-radius: self.width / 2;
             background: Palette.window.with-alpha(0.7);
-            Text { width: parent.width; height: parent.height; text: "▶"; color: root.tint; font-size: Grid.u9 * ChatText.scale; horizontal-alignment: center; vertical-alignment: center; }
+            Image {
+                source: @image-url("../icons/play.svg");
+                width: Grid.u9 * ChatText.scale;
+                height: Grid.u9 * ChatText.scale;
+                colorize: root.tint;
+                accessible-role: none;
+            }
         }
         if root.artifact.media-length != "": Text {
             x: parent.width - self.width - Grid.u4;
@@ -417,11 +424,12 @@ export component ProgressBody inherits VerticalLayout {
     // next beginning or the plan completing never changes the height.
     if root.artifact.current != "" || root.artifact.progress-value >= 0: HorizontalLayout {
         spacing: Space.small;
-        if root.artifact.current != "" && root.artifact.progress-value >= 0: Text {
-            text: root.artifact.current-blocked ? "■" : "▶";
-            color: root.artifact.current-blocked ? Palette.danger : root.tint;
-            font-size: ChatText.caption;
-            vertical-alignment: center;
+        if root.artifact.current != "" && root.artifact.progress-value >= 0: Image {
+            source: root.artifact.current-blocked ? @image-url("../icons/stop.svg") : @image-url("../icons/play.svg");
+            width: ChatText.caption;
+            height: ChatText.caption;
+            colorize: root.artifact.current-blocked ? Palette.danger : root.tint;
+            accessible-role: none;
         }
         Text {
             text: root.artifact.current != "" ? root.artifact.current

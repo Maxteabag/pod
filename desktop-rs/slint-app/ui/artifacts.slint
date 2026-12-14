@@ -81,20 +81,12 @@ export component ArtifactCard inherits Rectangle {
                 background: root.artifact.failed ? Palette.danger.with-alpha(0.14) : Palette.sunken;
                 border-width: Grid.pixel;
                 border-color: root.artifact.failed ? Palette.danger.with-alpha(0.3) : Palette.rule;
-                if root.artifact.kind == "native_ui": Image {
-                    source: @image-url("icons/rail-dashboards.svg");
-                    width: Grid.optical15 * ChatText.scale;
-                    height: self.width;
-                    colorize: root.artifact.failed ? Palette.danger : Palette.accent;
-                }
-                if root.artifact.kind != "native_ui": Text {
-                    width: parent.width;
-                    height: parent.height;
-                    text: ArtifactLook.glyph(root.artifact.kind);
-                    color: root.artifact.failed ? Palette.danger : Palette.muted;
-                    font-size: ChatText.detail;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+                Image {
+                    source: ArtifactLook.icon(root.artifact.kind);
+                    width: ChatText.detail;
+                    height: ChatText.detail;
+                    colorize: root.artifact.failed ? Palette.danger : Palette.muted;
+                    accessible-role: none;
                 }
             }
             VerticalLayout {
@@ -224,18 +216,28 @@ export component ArtifactCard inherits Rectangle {
         if root.artifact.kind == "release": HorizontalLayout {
             spacing: Space.normal;
             Text { text: root.artifact.revision; color: Palette.text; font-family: Palette.code-family; font-size: ChatText.body; font-weight: 600; overflow: elide; horizontal-stretch: 1; }
+            Image {
+                source: root.artifact.release-state == "ready" ? @image-url("icons/check.svg")
+                    : root.artifact.release-state == "failed" ? @image-url("icons/close.svg")
+                    : root.artifact.release-state == "active" ? @image-url("icons/circle-filled.svg")
+                    : @image-url("icons/circle-empty.svg");
+                width: ChatText.detail;
+                height: ChatText.detail;
+                colorize: root.artifact.release-state == "ready" ? Palette.success : root.artifact.release-state == "failed" ? Palette.danger : root.artifact.release-state == "active" ? Palette.warning : Palette.muted;
+                accessible-role: none;
+            }
             Text {
                 text: root.artifact.release-state == "ready"
                     // i18n: release card in the chat, state after the revision: the release is out (past participle)
-                    ? "✓ " + @tr("Released")
+                    ? @tr("Released")
                     : root.artifact.release-state == "failed"
                     // i18n: release card in the chat, state after the revision: the release failed (past tense)
-                    ? "✕ " + @tr("Failed")
+                    ? @tr("Failed")
                     : root.artifact.release-state == "active"
                     // i18n: release card in the chat, state after the revision: the release is being installed now (in progress)
-                    ? "● " + @tr("Rolling out")
+                    ? @tr("Rolling out")
                     // i18n: release card in the chat, state after the revision before it has started: names the card as a release (noun, not the verb)
-                    : "○ " + @tr("noun" => "Release");
+                    : @tr("noun" => "Release");
                 color: root.artifact.release-state == "ready" ? Palette.success : root.artifact.release-state == "failed" ? Palette.danger : root.artifact.release-state == "active" ? Palette.warning : Palette.muted;
                 font-size: ChatText.detail;
                 vertical-alignment: center;

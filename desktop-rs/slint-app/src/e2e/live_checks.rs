@@ -278,7 +278,7 @@ pub fn live_check(out: String) {
                 return false;
             }
             let line = status();
-            check(line.starts_with("◌ Thinking: Finding the flaky test · 0:0"), &format!("the status line names the reasoning title, timed from turn_started_ms: {line:?}"));
+            check(line.starts_with("Thinking: Finding the flaky test · 0:0"), &format!("the status line names the reasoning title, timed from turn_started_ms: {line:?}"));
             check(view().live_busy, "the status line says the agent works");
             check(view().live_stop_key == "Ctrl+.", &format!("it names the interrupt key: {:?}", view().live_stop_key));
             check(titles() == ["Thinking: Finding the flaky test"], &format!("one reasoning row: {:?}", titles()));
@@ -315,7 +315,7 @@ pub fn live_check(out: String) {
             if lseq() != Some(7) || elapsed < Duration::from_millis(700) {
                 return false;
             }
-            check(status().starts_with("◌ Responding · 0:0"), &format!("responding: {:?}", status()));
+            check(status().starts_with("Responding · 0:0"), &format!("responding: {:?}", status()));
             replay(AFTER_SEARCH)
         })),
         ("exploring", Box::new(move |_, _window, _| {
@@ -327,7 +327,7 @@ pub fn live_check(out: String) {
                 return false;
             }
             let line = status();
-            check(line.starts_with("● Searching tokenize · 0:0") && line.ends_with(" +1"), &format!("a running tool with its elapsed time and +1 for the parallel one: {line:?}"));
+            check(line.starts_with("Searching tokenize · 0:0") && line.ends_with(" +1"), &format!("a running tool with its elapsed time and +1 for the parallel one: {line:?}"));
             check(titles() == ["Thought for 4s: Finding the flaky test", "", "Exploring"], &format!("Thought for 4s, the commentary, one explore row: {:?}", titles()));
             let frames = crate::live_view::PACER.with(|p| p.borrow().frames("live:cl:msg_01:1"));
             check(frames >= 3, &format!("the commentary was revealed in word steps, not dropped in whole: {frames} frames"));
@@ -496,7 +496,7 @@ pub fn live_check(out: String) {
             check(lines(&tool) == ["line 809", "line 810", "line 811", "line 812"], &format!("the running command shows its last lines: {:?}", lines(&tool)));
             check(tool.live.more == "+808 lines", &format!("and how many more: {:?}", tool.live.more));
             let line = status();
-            check(line.starts_with("● Running npm test · 0:0") && !line.ends_with("0:00"), &format!("the elapsed time ticks: {line:?}"));
+            check(line.starts_with("Running npm test · 0:0") && !line.ends_with("0:00"), &format!("the elapsed time ticks: {line:?}"));
             let (still, detail) = anchor_moved(anchor2.borrow().as_ref().expect("anchor"));
             check(still, &format!("rows updating in place do not move a reader who scrolled up: {detail}"));
             check(!report().follows, "the reader still reads the history");
@@ -563,7 +563,7 @@ pub fn live_check(out: String) {
             if lseq() != Some(23) || elapsed < Duration::from_millis(600) {
                 return false;
             }
-            check(status() == "■ Interrupted", &format!("the status line says Interrupted: {:?}", status()));
+            check(status() == "Interrupted", &format!("the status line says Interrupted: {:?}", status()));
             check(!view().live_busy, "and the agent is no longer busy");
             check(titles() == ["Worked for 12s · 3 tools", "", "Ran npm test", "", "Stopped npm test"], &format!("the settled turn folds its reasoning and tools, counting the calls it opens to; under Always visible the commentary, the answer and what failed or stopped stay: {:?}", titles()));
             let commentary = live_row("live:cl:msg_01:1").unwrap_or_default();
@@ -662,10 +662,10 @@ pub fn live_check(out: String) {
         })),
         ("elapsed", Box::new(move |_, _window, _| {
             let line = status();
-            if !line.starts_with("● Running sleep 99") {
+            if !line.starts_with("Running sleep 99") {
                 return false;
             }
-            check(line.starts_with("● Running sleep 99 · 1:1"), &format!("elapsed from tool.started_at_ms: {line:?}"));
+            check(line.starts_with("Running sleep 99 · 1:1"), &format!("elapsed from tool.started_at_ms: {line:?}"));
             // The Host sums finished turns up in /log (§9).
             check(control("/__control/turn-summary", &json!({"on": true})).is_ok(), "the Host turns log_turn_summary on");
             app_now().engine.borrow_mut().reconnect();
