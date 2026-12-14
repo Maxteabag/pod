@@ -8,6 +8,20 @@ pub fn picker_limit(viewport_height: f32) -> f32 {
     (0.55 * viewport_height).min(340.)
 }
 
+/// Use the half-coverage contour for the bounds of an antialiased
+/// shape. Project onto the paper-to-ink segment in the renderer's byte
+/// space and reject pixels of a different colour, allowing for rounding.
+pub fn status_ink(pixel: [u8; 3], paper: [u8; 3], ink: [u8; 3]) -> bool {
+    let difference = |v: [u8; 3]| v.into_iter().zip(paper).map(|(a, b)| f32::from(a) - f32::from(b));
+    let strength: f32 = difference(ink).map(|d| d * d).sum();
+    if strength == 0. {
+        return false;
+    }
+    let dot: f32 = difference(pixel).zip(difference(ink)).map(|(p, d)| p * d).sum();
+    let alpha = (dot / strength).min(1.);
+    alpha >= 0.5 && difference(pixel).zip(difference(ink)).all(|(p, d)| (p - alpha * d).abs() <= 3.)
+}
+
 #[derive(Clone, Copy, Debug, Deserialize)]
 pub struct Box2(pub f32, pub f32, pub f32, pub f32);
 

@@ -81,7 +81,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str, unread: bool) {
 }
 
 fn inspect_signal(window: &crate::AppWindow, path: &str, unread: bool) {
-    use beauty_compiler::geometry::Box2;
+    use beauty_compiler::geometry::{Box2, status_ink};
     let signals = ElementQuery::from_root(window)
         .match_predicate(|e| e.type_name().is_some_and(|name| name == "AgentSignal"))
         .find_all();
@@ -97,14 +97,22 @@ fn inspect_signal(window: &crate::AppWindow, path: &str, unread: bool) {
     let accent = window.global::<crate::Palette>().get_accent();
     let px = |n: f32| (n * scale).round() as u32;
     let (mut left, mut top, mut right, mut bottom) = (image.width(), image.height(), 0, 0);
-    let mut count = 0;
+    let Some(paper) = image.get_pixel_checked(px(x), px(y + h / 4.)).map(|p| p.0) else {
+        return check(false, "switcher signal lies inside the frame");
+    };
+    let rgb = [accent.red(), accent.green(), accent.blue()];
+    let (mut count, mut solid) = (0, 0);
     for j in px(y)..px(y + h).min(image.height()) {
         for i in px(x)..px(x + w).min(image.width()) {
             let p = image.get_pixel(i, j);
-            if p[0].abs_diff(accent.red()) <= 8
-                && p[1].abs_diff(accent.green()) <= 8
-                && p[2].abs_diff(accent.blue()) <= 8
-            {
+            if status_ink(p.0, paper, rgb) {
+                if p.0
+                    .into_iter()
+                    .zip(rgb)
+                    .all(|(channel, target)| channel.abs_diff(target) <= 8)
+                {
+                    solid += 1;
+                }
                 left = left.min(i);
                 top = top.min(j);
                 right = right.max(i + 1);
@@ -128,7 +136,9 @@ fn inspect_signal(window: &crate::AppWindow, path: &str, unread: bool) {
     );
     let lane = Box2(x, y, w, h);
     check(
-        lane.status_dot(ink, count, scale),
-        &format!("complete switcher dot: {count} accent pixels at {ink:?} inside {lane:?}"),
+        lane.status_dot(ink, count, scale) && solid * 2 >= count,
+        &format!(
+            "complete switcher dot: {count} accent pixels ({solid} solid) at {ink:?} inside {lane:?}"
+        ),
     );
 }

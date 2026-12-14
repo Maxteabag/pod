@@ -430,3 +430,20 @@ fn a_scaled_switcher_bullet_cannot_clip_at_the_slot_edge() {
     assert!(slot.status_dot(Box2(374., 187., 8., 8.), 40, 1.));
     assert!(slot.status_dot(Box2(374., 187., 8., 8.), 188, 2.));
 }
+
+#[test]
+fn the_dot_contour_includes_blended_edges_and_excludes_other_ink() {
+    use beauty_compiler::geometry::status_ink;
+    // The software renderer's 130% control fill and switcher accent.
+    let paper = [44, 55, 80];
+    let ink = [119, 222, 239];
+    assert!(status_ink(ink, paper, ink));
+    assert!(status_ink([113, 210, 228], paper, ink));
+    assert!(!status_ink([58, 89, 112], paper, ink));
+    assert!(!status_ink([238, 247, 255], paper, ink));
+    assert!(!status_ink(ink, ink, ink));
+    for x in 0..=200u8 {
+        assert_eq!(status_ink([x; 3], [0; 3], [200; 3]), x >= 100);
+        assert_eq!(status_ink([x; 3], [200; 3], [0; 3]), x <= 100);
+    }
+}
