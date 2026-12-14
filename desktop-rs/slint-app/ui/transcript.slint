@@ -469,6 +469,8 @@ export component Transcript inherits FocusScope {
         if (!same-chat) {
             root.stop-held = false;
             root.disarm();
+        } else if (root.reply-align-ticks > 0 && root.rows[root.rows.length - 1].author == "user") {
+            root.disarm();
         } else if (root.follow && Look.follow && (root.rows.length > root.reply-count || root.tail != root.reply-tail)) {
             root.arm();
         }
@@ -503,11 +505,8 @@ export component Transcript inherits FocusScope {
             root.stop-over = false;
         }
     }
-    // A reply shorter than the view is followed to its end, rows that
-    // come after it too: the stop is for a reply about a view tall or more
-    // (its first line reaches the top as it grows, a Running box or a tool
-    // row still below it). A row the list has not placed yet is drawn
-    // nowhere near the view; only a place in view counts.
+    // Short replies follow the end, even with tool rows below them.
+    // Only a row placed inside the viewport can stop a long reply.
     function long-reply() -> bool {
         return root.reply-h >= list.visible-height * 0.75;
     }
@@ -543,10 +542,10 @@ export component Transcript inherits FocusScope {
         let full-tail = root.reply-h > list.visible-height && root.reply-index + 1 == root.rows.length
             && root.reply-id == root.rows[root.reply-index].id;
         let target = full-tail ? root.reply-h - list.content-height : list.content-y - root.reply-y;
-        if (full-tail) { root.disarm(); } else {
-            root.reply-align-ticks = 20;
-            root.reply-drawn = false;
-        }
+        // Even a measured final row can shift as the list refines earlier
+        // heights. Only a fresh placement may correct the initial anchor.
+        root.reply-align-ticks = 20;
+        root.reply-drawn = false;
         root.follow = false;
         root.move-to(Math.max(list.visible-height - list.content-height, Math.min(0px, target)), "follow-stop");
     }
@@ -555,7 +554,7 @@ export component Transcript inherits FocusScope {
         interval: 16ms;
         running: root.reply-align-ticks > 0;
         triggered => {
-            if (root.follow || root.dragging || root.settling || root.goal-ticks > 0
+            if (!root.pane-shown || !Look.follow || root.follow || root.dragging || root.settling || root.goal-ticks > 0
                 || root.reply-index >= root.rows.length || root.rows[root.reply-index].id != root.reply-id) {
                 root.disarm();
                 return;
