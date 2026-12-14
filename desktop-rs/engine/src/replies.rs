@@ -314,9 +314,10 @@ impl Engine {
         }
         let detail = if status > 0 { format!("{message} (HTTP {status})") } else { message.to_owned() };
         eprintln!("Engine: {tag} failed: {detail}");
-        // An interrupted acknowledgement after a successful status belongs
-        // to the previous visit. Keep explicit Host refusals visible.
-        if (200..300).contains(&status) && tag.strip_prefix("select:").is_some_and(|session| session != self.selected) {
+        // Focus consumes no response data. A broken body after a successful
+        // status stays in diagnostics, even if this chat has since reopened.
+        // Explicit Host refusals still reach the normal error handler.
+        if (200..300).contains(&status) && tag.starts_with("select:") {
             return;
         }
         self.stop_failure(tag);
