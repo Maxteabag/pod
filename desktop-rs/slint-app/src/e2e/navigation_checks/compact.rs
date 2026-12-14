@@ -263,6 +263,48 @@ fn exercise_case(stages: &mut Vec<Stage>, mode: &'static str, density: &'static 
 // declared group floor and the separate queue slot are both observable.
 const SHORT_WIDTH: f32 = 176.;
 
+pub(super) fn decision_indicator(stages: &mut Vec<Stage>, out: String) {
+    use i_slint_backend_testing::AccessibleRole;
+
+    stages.push(("pending sidebar decision", Box::new(|_, _, _| {
+        check(control("/__control/attention", &json!({"items": [{
+            "decision_id": "sidebar-decision", "session": "rachel",
+            "title": "Pick a date", "status": "pending"
+        }]})).is_ok(), "Rachel has a pending decision");
+        true
+    })));
+    for theme in ["obsidian-frost-dark", "studio-light"] {
+        let out = out.clone();
+        let mut started = false;
+        stages.push((theme, Box::new(move |app, w, elapsed| {
+            if !started {
+                app.engine.borrow_mut().set_reading_theme(theme);
+                crate::pump();
+                started = true;
+                return false;
+            }
+            if elapsed < Duration::from_millis(400)
+                || !w.get_chats().iter().any(|r| r.session == "rachel" && r.needs_decision)
+            {
+                return false;
+            }
+            let icon = native_ui_checks::element("fleet-issue:rachel");
+            check(icon.as_ref().is_some_and(|e| {
+                e.accessible_role() == Some(AccessibleRole::Image)
+                    && e.accessible_label().is_some_and(|label| label == "Decision")
+            }), "the decision indicator is announced as an image labelled Decision");
+            let name = native_ui_checks::element("sidebar-name:rachel").as_ref().map(rect);
+            let inline = matches!((icon.as_ref().map(rect), name, explorer_row("Rachel")),
+                (Some(icon), Some(name), Some(row)) if icon.2 > 0. && within(&icon, &row)
+                    && icon.0 + icon.2 <= name.0
+                    && ((icon.1 + icon.3 / 2.) - (name.1 + name.3 / 2.)).abs() <= 1.);
+            check(w.get_explorer_compact() && inline, "the question mark fits beside the name in the compact row");
+            shot(&out, &format!("sidebar-decision-{theme}"));
+            true
+        })));
+    }
+}
+
 fn short_row(app: &crate::App, w: &AppWindow, out: &str, shot: &str, width: f32, idle: Rect) {
     let row = geometry(w, "W", width, shot);
     work_fits(row, idle, shot);

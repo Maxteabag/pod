@@ -450,14 +450,13 @@ export component Row inherits Rectangle {
     accessible-id: "sidebar-row:" + root.chat.session;
     accessible-action-default => { if (!root.chat.archived) { root.clicked(); } }
     property <bool> tight-row: root.compact || root.width < Grid.u110;
-    property <bool> issue-below: root.tight-row && (root.chat.watch != "" || root.chat.needs-decision);
+    property <bool> issue-below: root.tight-row && root.chat.watch != "";
+    property <string> watch-id: (root.chat.needs-decision ? "fleet-watch:" : "fleet-issue:") + root.chat.session;
     property <bool> has-branches: root.chat.fork-origin != "" || root.chat.fork-count > 0;
     // i18n: the count of independent forks from the current conversation in the chat list
     property <string> forks: root.chat.fork-count > 0 ? @tr("Forks · {}", root.chat.fork-count) : "";
     property <string> lineage: root.chat.fork-origin == "" ? root.forks
         : root.chat.fork-tag + " · " + root.chat.fork-origin + (root.forks == "" ? "" : " · " + root.forks);
-    // i18n: a decision card is pending on this agent
-    property <string> issue: root.chat.needs-decision ? @tr("Decision") : root.chat.watch;
     // i18n: Accessibility description of the unread dot on a chat
     property <string> unread-description: root.chat.unread ? @tr("Unread messages") : "";
     accessible-description: root.unread-description
@@ -514,18 +513,29 @@ export component Row inherits Rectangle {
             title-line := HorizontalLayout {
                 min-width: 0px;
                 spacing: root.tight-row ? Space.pin : Space.small;
-                if !root.tight-row && root.issue != "": ChromeLabel {
+                if root.chat.needs-decision: Image {
+                    width: Grid.u8;
+                    height: Grid.u8;
+                    y: (parent.height - self.height) / 2;
+                    source: @image-url("../icons/question.svg");
+                    colorize: Palette.accent;
+                    accessible-role: image;
+                    accessible-id: "fleet-issue:" + root.chat.session;
+                    // i18n: a decision card is pending on this agent
+                    accessible-label: @tr("Decision");
+                }
+                if !root.tight-row && root.chat.watch != "": ChromeLabel {
                     min-width: 0px;
                     max-width: root.width * 0.32;
                     overflow: elide;
                     vertical-alignment: center;
-                    text: root.issue;
-                    color: root.chat.needs-decision ? Palette.accent : Palette.warning;
+                    text: root.chat.watch;
+                    color: Palette.warning;
                     font-size: ChromeText.note;
                     font-weight: 600;
                     accessible-role: text;
                     accessible-label: self.text;
-                    accessible-id: "fleet-issue:" + root.chat.session;
+                    accessible-id: root.watch-id;
                 }
                 // The attention queue: 1 is where Ctrl+J goes next.
                 if root.attention: Badge {
@@ -695,13 +705,13 @@ export component Row inherits Rectangle {
             }
             if root.issue-below: ChromeLabel {
                 min-width: 0px;
-                text: root.issue;
-                color: root.chat.needs-decision ? Palette.accent : Palette.warning;
+                text: root.chat.watch;
+                color: Palette.warning;
                 font-size: ChromeText.note;
                 font-weight: Design.weight;
                 accessible-role: text;
                 accessible-label: self.text;
-                accessible-id: "fleet-issue:" + root.chat.session;
+                accessible-id: root.watch-id;
             }
             // Keep the preview and helper disclosure. Selecting the row
             // still opens the chat, where the source can be compared.

@@ -756,6 +756,7 @@ pub(super) fn sidebar_check(out: String) {
     ];
     stages.extend(rest);
     compact::short_names(&mut stages, out.clone());
-    compact::helper_rail(&mut stages, out);
+    compact::helper_rail(&mut stages, out.clone());
+    compact::decision_indicator(&mut stages, out);
     run_stages(stages);
 }
