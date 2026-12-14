@@ -5,6 +5,13 @@ use std::process::{Child, Command, Stdio};
 
 use super::{MAX_INLINE_PDF_PAGES, PDF_PAGE_MAX_SIDE, RenderedPdf, RenderedPdfPage};
 
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(windows)]
+mod windows;
+
+const CANCELLED: &str = "PDF preview cancelled";
+
 pub(in super::super) fn natural_page_number(path: &Path) -> usize {
     path.file_stem()
         .and_then(|s| s.to_str())
@@ -272,7 +279,12 @@ fn read_page(input: &mut impl BufRead, number: i32) -> Option<RenderedPdfPage> {
         for out in pixels.make_mut_bytes().chunks_mut(4 * 4096) {
             let input_bytes = &mut rgb[..out.len() / 4 * 3];
             input.read_exact(input_bytes).ok()?;
-            for (src, dst) in input_bytes.as_chunks::<3>().0.iter().zip(out.as_chunks_mut::<4>().0) {
+            for (src, dst) in input_bytes
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .zip(out.as_chunks_mut::<4>().0)
+            {
                 dst[..3].copy_from_slice(src);
                 dst[3] = 255;
             }
@@ -351,8 +363,92 @@ pub(super) fn render_pdf_pages_progressive(
         return Err("File is not a valid PDF document.".into());
     }
     if !live() {
-        return Err("PDF preview cancelled".into());
+        return Err(CANCELLED.into());
     }
+    let mut sent = false;
+    let mut first_once = |page| {
+        if !sent {
+            sent = true;
+            first(page);
+        }
+    };
+    #[cfg(any(target_os = "macos", windows))]
+    {
+        #[cfg(target_os = "macos")]
+        use macos as native;
+        #[cfg(windows)]
+        use windows as native;
+
+        let native_error = match native::render(bytes, &live, &mut first_once) {
+            Ok(pdf) => return Ok(pdf),
+            Err(_) if !live() => return Err(CANCELLED.into()),
+            Err(error) => error,
+        };
+        render_external(bytes, cached_path, &live, &mut first_once).map_err(|fallback| {
+            if live() {
+                let fallback = fallback
+                    .strip_prefix("Inline PDF preview unavailable: ")
+                    .unwrap_or(&fallback);
+                format!("Inline PDF preview unavailable: {native_error} ({fallback})")
+            } else {
+                CANCELLED.into()
+            }
+        })
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    render_external(bytes, cached_path, &live, &mut first_once)
+}
+
+#[cfg(any(target_os = "macos", windows, test))]
+fn native_page_size(width: f64, height: f64, units_per_inch: f64) -> Result<(u32, u32), String> {
+    if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
+        return Err("Invalid PDF page dimensions".into());
+    }
+    let scale = (150.0 / units_per_inch).min(f64::from(PDF_PAGE_MAX_SIDE) / width.max(height));
+    Ok((
+        (width * scale)
+            .round()
+            .clamp(1.0, f64::from(PDF_PAGE_MAX_SIDE)) as u32,
+        (height * scale)
+            .round()
+            .clamp(1.0, f64::from(PDF_PAGE_MAX_SIDE)) as u32,
+    ))
+}
+
+#[cfg(any(target_os = "macos", windows, test))]
+fn render_native_pages(
+    count: i32,
+    live: &impl Fn() -> bool,
+    first: &mut impl FnMut(RenderedPdf),
+    mut render_page: impl FnMut(i32) -> Result<RenderedPdfPage, String>,
+) -> Result<RenderedPdf, String> {
+    if count <= 0 {
+        return Err("PDF document contains no pages".into());
+    }
+    let last = count.min(MAX_INLINE_PDF_PAGES as i32);
+    let mut pages = Vec::with_capacity(last as usize);
+    for number in 1..=last {
+        if !live() {
+            return Err(CANCELLED.into());
+        }
+        let page = render_page(number)?;
+        if !live() {
+            return Err(CANCELLED.into());
+        }
+        pages.push(page);
+        if number == 1 && last > 1 {
+            first(preview(pages.clone(), Some(count)));
+        }
+    }
+    Ok(preview(pages, Some(count)))
+}
+
+fn render_external(
+    bytes: &[u8],
+    cached_path: Option<&Path>,
+    live: &impl Fn() -> bool,
+    first: &mut impl FnMut(RenderedPdf),
+) -> Result<RenderedPdf, String> {
     let workspace = || {
         private_dir("clarp-pdf-render-")
             .map_err(|e| format!("Could not prepare PDF workspace: {e}"))
@@ -369,7 +465,7 @@ pub(super) fn render_pdf_pages_progressive(
         }
     };
     if !live() {
-        return Err("PDF preview cancelled".into());
+        return Err(CANCELLED.into());
     }
     // Count in parallel with rasterization. Only page one needs to be ready
     // before posting the preview, even when the document has hundreds of pages.
@@ -393,14 +489,11 @@ pub(super) fn render_pdf_pages_progressive(
         .stderr(Stdio::null())
         .spawn();
     let count = page_count(info);
-    let mut sent = false;
     if let Ok(mut child) = stream {
-        let result = child.stdout.take().and_then(|out| {
-            read_pages(&mut BufReader::new(out), count, &live, &mut |page| {
-                sent = true;
-                first(page);
-            })
-        });
+        let result = child
+            .stdout
+            .take()
+            .and_then(|out| read_pages(&mut BufReader::new(out), count, live, first));
         // Dropping the pipe also unblocks a writer ahead of us. Always reap it.
         if result.is_none() {
             let _ = child.kill();
@@ -412,30 +505,30 @@ pub(super) fn render_pdf_pages_progressive(
         }
     }
     if !live() {
-        return Err("PDF preview cancelled".into());
+        return Err(CANCELLED.into());
     }
     let work = workspace()?;
     let pngs = render_pdf_range(pdf_path, &work.path().join("p1"), 1, 1)?;
     if !live() {
-        return Err("PDF preview cancelled".into());
+        return Err(CANCELLED.into());
     }
     let mut pages = decode_pdf_pngs(&pngs, 1)?;
     let last = count
         .unwrap_or(MAX_INLINE_PDF_PAGES as i32)
         .min(MAX_INLINE_PDF_PAGES as i32);
-    if last > 1 && !sent && live() {
+    if last > 1 && live() {
         first(preview(pages.clone(), count));
     }
     // Keep cancellation responsive even on systems with only a PNG renderer.
     for start in (2..=last).step_by(4) {
         if !live() {
-            return Err("PDF preview cancelled".into());
+            return Err(CANCELLED.into());
         }
         let end = (start + 3).min(last);
         match render_pdf_range(pdf_path, &work.path().join(start.to_string()), start, end) {
             Ok(paths) => {
                 if !live() {
-                    return Err("PDF preview cancelled".into());
+                    return Err(CANCELLED.into());
                 }
                 pages.extend(decode_pdf_pngs(&paths, start)?);
                 if paths.len() < (end - start + 1) as usize {
@@ -447,6 +540,40 @@ pub(super) fn render_pdf_pages_progressive(
         }
     }
     Ok(preview(pages, count))
+}
+
+#[cfg(all(test, any(target_os = "macos", windows)))]
+pub(super) fn native_test_pdf() -> Vec<u8> {
+    use std::io::Write;
+
+    let stream = "1 0 0 rg 12 24 24 96 re f\nBT /F1 5 Tf 14 40 Td (Native PDF) Tj ET\n";
+    let contents = format!("<< /Length {} >>\nstream\n{stream}endstream", stream.len());
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Count 2 /Kids [3 0 R 6 0 R] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 144] /CropBox [12 24 60 120] /Rotate 90 /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+        &contents,
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] >>",
+    ];
+    let mut pdf = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, object) in objects.iter().enumerate() {
+        offsets.push(pdf.len());
+        writeln!(pdf, "{} 0 obj\n{object}\nendobj", index + 1).unwrap();
+    }
+    let xref = pdf.len();
+    writeln!(pdf, "xref\n0 {}\n0000000000 65535 f ", offsets.len() + 1).unwrap();
+    for offset in &offsets {
+        writeln!(pdf, "{offset:010} 00000 n ").unwrap();
+    }
+    write!(
+        pdf,
+        "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+        offsets.len() + 1
+    )
+    .unwrap();
+    pdf
 }
 
 #[cfg(test)]
@@ -476,6 +603,70 @@ mod tests {
     }
 
     const PAGE: &[u8] = b"P6\n2 1\n255\n\x0a\x20\x09\xff\x00\x01";
+
+    #[test]
+    fn native_pixels_use_dpi_and_limit_the_long_side() {
+        assert_eq!(native_page_size(612.0, 792.0, 72.0).unwrap(), (1275, 1650));
+        assert_eq!(native_page_size(816.0, 1056.0, 96.0).unwrap(), (1275, 1650));
+        assert_eq!(
+            native_page_size(4000.0, 2000.0, 72.0).unwrap(),
+            (2048, 1024)
+        );
+        assert!(native_page_size(f64::NAN, 792.0, 72.0).is_err());
+    }
+
+    #[test]
+    fn native_pages_publish_first_and_stop_before_rendering_the_next() {
+        let live = Cell::new(true);
+        let count = MAX_INLINE_PDF_PAGES as i32 + 2;
+        let result = render_native_pages(
+            count,
+            &|| live.get(),
+            &mut |first| {
+                assert_eq!(first.total_pages, count);
+                assert_eq!(first.pages[0].number, 1);
+                live.set(false);
+            },
+            |number| {
+                assert_eq!(number, 1);
+                let mut input = PAGE;
+                Ok(read_page(&mut input, number).unwrap())
+            },
+        );
+        assert_eq!(result.err().as_deref(), Some(CANCELLED));
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn native_renderer_rotates_and_crops_without_external_tools() {
+        #[cfg(target_os = "macos")]
+        use super::macos as native;
+        #[cfg(windows)]
+        use super::windows as native;
+
+        let mut first_seen = false;
+        let result = native::render(&super::native_test_pdf(), &|| true, &mut |first| {
+            first_seen = true;
+            assert_eq!(first.total_pages, 2);
+            assert_eq!(first.pages.len(), 1);
+        })
+        .unwrap();
+        assert!(first_seen);
+        assert_eq!(result.pages.len(), 2);
+        let page = &result.pages[0];
+        assert_eq!(
+            (page.number, page.pixels.width(), page.pixels.height()),
+            (1, 200, 100)
+        );
+        let bytes = page.pixels.as_bytes();
+        let top = (25 * 200 + 100) * 4;
+        let bottom = (75 * 200 + 100) * 4;
+        let [r, g, b, a] = bytes[top..top + 4] else {
+            unreachable!()
+        };
+        assert!(r > 220 && g < 30 && b < 30 && a == 255);
+        assert_eq!(&bytes[bottom..bottom + 4], &[255, 255, 255, 255]);
+    }
 
     #[test]
     fn streaming_preserves_binary_whitespace_geometry_and_order() {

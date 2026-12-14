@@ -11,6 +11,8 @@ use clarp_core::text::ReportFind;
 
 use super::{ACTIVE, Kind, LocalFile, MAX_INLINE_PDF_PAGES, Ticket};
 
+#[cfg(target_os = "macos")]
+mod macos;
 #[cfg(windows)]
 mod windows;
 
@@ -140,29 +142,60 @@ fn extract(file: &LocalFile, count: usize, retired: impl Fn() -> bool) -> Option
     if retired() || !unchanged(snapshot, &input) {
         return None;
     }
+    let pages = extract_poppler(&input, count, &retired);
+    #[cfg(target_os = "macos")]
+    let pages = pages.or_else(|| {
+        use std::io::Seek;
+
+        if retired() || !unchanged(snapshot, &input) {
+            return None;
+        }
+        // A failed converter may have advanced the shared file offset.
+        let mut input = &input;
+        input.rewind().ok()?;
+        let mut bytes = Vec::new();
+        input.take(snapshot.len()).read_to_end(&mut bytes).ok()?;
+        if retired() || !unchanged(snapshot, input) {
+            return None;
+        }
+        macos::extract(&bytes, count, &retired)
+    });
+    pages.filter(|_| unchanged(snapshot, &input))
+}
+
+fn extract_poppler(input: &File, count: usize, retired: impl Fn() -> bool) -> Option<Vec<String>> {
     // A renderer wrapper can return while a descendant still holds
     // stdout. On Unix the supervisor can shut down the reader on timeout.
     #[cfg(unix)]
     let (reader, writer) = std::os::unix::net::UnixStream::pair().ok()?;
     #[cfg(unix)]
     let stop = reader.try_clone().ok()?;
-    #[cfg(unix)]
-    let output = Stdio::from(std::os::fd::OwnedFd::from(writer));
-    #[cfg(not(unix))]
-    let output = Stdio::piped();
+
+    let spawn = |program: &str| {
+        #[cfg(unix)]
+        let output = Stdio::from(std::os::fd::OwnedFd::from(writer.try_clone()?));
+        #[cfg(not(unix))]
+        let output = Stdio::piped();
+        Command::new(program)
+            .args(["-f", "1", "-l"])
+            .arg(count.to_string())
+            .args(["-enc", "UTF-8", "-", "-"])
+            .stdin(input.try_clone()?)
+            .stdout(output)
+            .stderr(Stdio::null())
+            .spawn()
+    };
     // Neither the local path nor the user's query goes into argv.
-    let mut child = Command::new("pdftotext")
-        .args(["-f", "1", "-l"])
-        .arg(count.to_string())
-        .args(["-enc", "UTF-8", "-", "-"])
-        .stdin(input.try_clone().ok()?)
-        .stdout(output)
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+    let child = spawn("pdftotext");
+    #[cfg(target_os = "macos")]
+    let child = child
+        .or_else(|_| spawn("/opt/homebrew/bin/pdftotext"))
+        .or_else(|_| spawn("/usr/local/bin/pdftotext"));
+    let mut child = child.ok()?;
+    #[cfg(unix)]
+    drop(writer);
     #[cfg(windows)]
-    return windows::collect(&mut child, count, retired, EXTRACT_TIMEOUT)
-        .filter(|_| unchanged(snapshot, &input));
+    return windows::collect(&mut child, count, retired, EXTRACT_TIMEOUT);
 
     #[cfg(not(windows))]
     std::thread::scope(|scope| {
@@ -189,7 +222,7 @@ fn extract(file: &LocalFile, count: usize, retired: impl Fn() -> bool) -> Option
             }
             match child.try_wait() {
                 Ok(Some(status)) => {
-                    return pages.filter(|_| status.success() && unchanged(snapshot, &input));
+                    return pages.filter(|_| status.success());
                 }
                 Ok(None) => std::thread::sleep(Duration::from_millis(1)),
                 Err(_) => break,
@@ -206,6 +239,15 @@ fn extract(file: &LocalFile, count: usize, retired: impl Fn() -> bool) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn pdfkit_extracts_searchable_text_and_keeps_blank_page_indices() {
+        let bytes = super::super::raster::native_test_pdf();
+        let pages = macos::extract(&bytes, 2, &|| false).unwrap();
+        assert!(pages[0].contains("Native PDF"));
+        assert!(pages[1].is_empty());
+    }
 
     #[test]
     fn only_the_mounted_file_can_supply_text() {
