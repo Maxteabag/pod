@@ -149,9 +149,13 @@ export component MessageBubble inherits Rectangle {
         : !root.card ? transparent
         : Design.tactile || Design.recessed ? Palette.sunken
         : Palette.raised.transparentize(1 - Design.surface-opacity);
-    // Only a search jump draws a ring. Normal messages use the fill alone.
-    border-width: root.highlighted ? Math.max(Grid.u1, Design.stroke) : 0px;
-    border-color: Palette.accent;
+    // Search replaces the glass rim and glint with one solid ring.
+    property <bool> glass-rim: Design.glass && (root.card || root.prompt) && !Design.borderless && !root.highlighted;
+    property <color> glint: Palette.light ? Palette.sunken : Palette.chrome-text;
+    border-width: root.highlighted ? Math.max(Grid.u1, Design.stroke)
+        : root.glass-rim ? Design.stroke * root.arrival : 0px;
+    border-color: root.highlighted ? Palette.accent
+        : Palette.chrome-text.with-alpha(Palette.light ? 0.18 : 0.25);
     property <length> corner: !root.card ? (root.highlighted || root.prompt ? Design.inner : 0px)
         : Look.keyboard-focus ? Look.radius / 3 : Design.tactile ? Design.inner : Design.radius;
     border-radius: root.corner * root.arrival + Design.radius * (1 - root.arrival);
@@ -160,6 +164,17 @@ export component MessageBubble inherits Rectangle {
     drop-shadow-blur: root.elevated ? Math.min(Design.blur, Grid.u5) : 0px;
     drop-shadow-offset-y: root.elevated ? Design.elevation : 0px;
     drop-shadow-color: root.elevated ? Palette.shadow.with-alpha((Palette.light ? 0.16 : 0.32) * root.arrival) : transparent;
+    if root.glass-rim: Rectangle {
+        x: root.border-radius;
+        y: 0px;
+        width: Math.max(0px, parent.width - 2 * self.x);
+        height: Grid.device;
+        background: @linear-gradient(90deg,
+            root.glint.with-alpha(0) 0%,
+            root.glint.with-alpha(0.72 * root.arrival) 24%,
+            root.glint.with-alpha(0.16 * root.arrival) 65%,
+            root.glint.with-alpha(0) 100%);
+    }
     @children
 }
 
