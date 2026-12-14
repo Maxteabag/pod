@@ -227,12 +227,9 @@ export component MediaPlayer inherits Rectangle {
                     source: PlaybackBridge.poster;
                     image-fit: contain;
                 }
-                Text {
-                    text: "♪";
-                    visible: !PlaybackBridge.has-poster;
-                    color: Palette.muted;
-                    font-size: 48 * Look.unit;
-                    horizontal-alignment: center;
+                if !PlaybackBridge.has-poster: HorizontalLayout {
+                    alignment: center;
+                    Image { source: @image-url("icons/music.svg"); width: 48 * Look.unit; height: 48 * Look.unit; colorize: Palette.muted; accessible-role: none; }
                 }
                 Text {
                     text: PlaybackBridge.title;

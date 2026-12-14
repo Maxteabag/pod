@@ -35,6 +35,8 @@ export component AgentAvatar inherits Rectangle {
     in property <length> size: Grid.u20;
     // The first letter, upper-cased (set from Rust: Slint has no slicing).
     in property <string> initial;
+    in property <bool> show-fallback-icon;
+    in property <image> fallback-icon;
     // The initial's smallest size (a chat row's avatar follows its text).
     in property <length> min-letter: 9 * Look.unit;
     in property <color> initial-color: Palette.text;
@@ -58,7 +60,14 @@ export component AgentAvatar inherits Rectangle {
         source: AvatarArt.ring(root.size, Design.stroke, AvatarArt.revision);
         colorize: Palette.border;
     }
-    if !root.has-portrait: Text {
+    if !root.has-portrait && root.show-fallback-icon: Image {
+        source: root.fallback-icon;
+        width: root.size * 0.55;
+        height: self.width;
+        colorize: root.initial-color;
+        accessible-role: none;
+    }
+    if !root.has-portrait && !root.show-fallback-icon: Text {
         text: root.symbol != "" ? root.symbol : root.initial;
         color: root.initial-color;
         font-family: Palette.code-family;

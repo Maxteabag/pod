@@ -333,7 +333,7 @@ export component PublicationsPanel inherits Rectangle {
                 // i18n: publications panel, media player, key hint beside Space (verbs): play or pause the clip
                 KeyHint { key: "Space"; label: @tr("Play/pause"); emphasised: true; clicked => { PlaybackBridge.toggle(); } }
                 // i18n: publications panel, media player, key hint beside ←/→ (verb): jump backward or forward in the clip
-                KeyHint { key: "←/→"; label: @tr("Seek"); emphasised: true; }
+                KeyHint { key: "Left/Right"; label: @tr("Seek"); emphasised: true; }
                 // i18n: publications panel, media player, key hint beside Esc (verb): close the player
                 KeyHint { key: "Esc"; label: @tr("Close"); emphasised: true; clicked => { PublicationsBridge.close-player(); } }
             }

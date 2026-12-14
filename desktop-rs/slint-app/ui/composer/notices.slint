@@ -41,12 +41,13 @@ export component ComposerNotices inherits VerticalLayout {
         padding-left: Look.keyboard-focus ? Space.tight : Space.room;
         padding-right: Look.keyboard-focus ? Space.tight : Space.room;
         spacing: Space.normal;
+        Image { source: @image-url("../icons/circle-filled.svg"); width: ChromeText.detail; height: ChromeText.detail; colorize: Palette.danger; accessible-role: none; }
         Text {
             text: root.live-transcript == ""
                 // i18n: composer, notice above the editor while voice is recorded; the dot stays; "sends" means pressing it sends the recording
-                ? @tr("● Recording · Click the mic to send")
+                ? @tr("Recording · Click the mic to send")
                 // i18n: composer, short label at the left of the live transcript preview while voice is recorded; the dot stays
-                : @tr("● Mic to send");
+                : @tr("Mic to send");
             color: Palette.danger;
             font-size: ChromeText.detail;
             horizontal-stretch: 0;
@@ -213,7 +214,8 @@ export component ComposerNotices inherits VerticalLayout {
                 padding-right: Space.normal;
                 spacing: Space.small;
                 // i18n: Message composer, badge showing that planning mode is selected
-                Text { text: "✦ " + @tr("Plan"); color: Palette.text; font-size: ChromeText.note; font-weight: 600; vertical-alignment: center; }
+                Image { source: @image-url("../icons/sparkle.svg"); width: ChromeText.note; height: ChromeText.note; colorize: Palette.text; accessible-role: none; }
+                Text { text: @tr("Plan"); color: Palette.text; font-size: ChromeText.note; font-weight: 600; vertical-alignment: center; }
                 Text { text: "×"; color: Palette.muted; font-size: ChromeText.small; vertical-alignment: center; }
             }
             mp-touch := TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.mode-plan = false; } }
@@ -235,7 +237,8 @@ export component ComposerNotices inherits VerticalLayout {
                 padding-right: Space.normal;
                 spacing: Space.small;
                 // i18n: Message composer, selected mode badge for working on an editable canvas
-                Text { text: "◫ " + @tr("Canvas"); color: Palette.text; font-size: ChromeText.note; font-weight: 600; vertical-alignment: center; }
+                Image { source: @image-url("../icons/artifacts.svg"); width: ChromeText.note; height: ChromeText.note; colorize: Palette.text; accessible-role: none; }
+                Text { text: @tr("Canvas"); color: Palette.text; font-size: ChromeText.note; font-weight: 600; vertical-alignment: center; }
                 Text { text: "×"; color: Palette.muted; font-size: ChromeText.small; vertical-alignment: center; }
             }
             mc-touch := TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.mode-canvas = false; } }
@@ -257,7 +260,8 @@ export component ComposerNotices inherits VerticalLayout {
                 padding-right: Space.normal;
                 spacing: Space.small;
                 // i18n: Message composer, badge showing that in-depth research is selected
-                Text { text: "◎ " + @tr("Deep Research"); color: Palette.text; font-size: ChromeText.note; font-weight: 600; vertical-alignment: center; }
+                Image { source: @image-url("../icons/rail-search.svg"); width: ChromeText.note; height: ChromeText.note; colorize: Palette.text; accessible-role: none; }
+                Text { text: @tr("Deep Research"); color: Palette.text; font-size: ChromeText.note; font-weight: 600; vertical-alignment: center; }
                 Text { text: "×"; color: Palette.muted; font-size: ChromeText.small; vertical-alignment: center; }
             }
             mr-touch := TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.mode-research = false; } }
@@ -278,7 +282,13 @@ export component ComposerNotices inherits VerticalLayout {
                 padding-left: Space.normal;
                 padding-right: Space.normal;
                 spacing: Space.tight;
-                Text { text: "🔒"; font-size: ChromeText.caption; vertical-alignment: center; }
+                Image {
+                    source: @image-url("../icons/lock.svg");
+                    width: ChromeText.caption;
+                    height: ChromeText.caption;
+                    colorize: Palette.muted;
+                    accessible-role: none;
+                }
                 Text { text: MentionBridge.policy-label; color: Palette.muted; font-size: ChromeText.caption; font-weight: 500; vertical-alignment: center; overflow: elide; }
             }
             pol-touch := TooltipArea { tip: MentionBridge.policy-tooltip; }
@@ -299,7 +309,7 @@ export component ComposerNotices inherits VerticalLayout {
             HorizontalLayout {
                 padding-left: Space.room;
                 padding-right: Space.room;
-                Text { text: "→ " + root.route; color: Palette.text; font-size: ChromeText.detail; vertical-alignment: center; }
+                Text { text: "› " + root.route; color: Palette.text; font-size: ChromeText.detail; vertical-alignment: center; }
             }
         }
     }

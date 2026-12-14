@@ -50,12 +50,12 @@ export component DisplayCellCard inherits Rectangle {
                 border-radius: self.width / 2;
                 background: root.status-color;
             }
-            if root.cell.subagent: Text {
-                // ProcessGlyph's "agent" kind.
-                text: "◆";
-                color: root.phase-color;
-                font-size: ChatText.note;
-                vertical-alignment: center;
+            if root.cell.subagent: Image {
+                source: @image-url("icons/diamond.svg");
+                width: ChatText.note;
+                height: ChatText.note;
+                colorize: root.phase-color;
+                accessible-role: none;
             }
             if root.cell.subagent: Text {
                 // The Host's phase code in the reader's language; an unknown

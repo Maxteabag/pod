@@ -110,9 +110,16 @@ export component OrchestratorDialog inherits Modal {
                 padding-right: Space.tight;
                 spacing: Space.small;
                 alignment: start;
+                Image {
+                    source: OrchestratorBridge.show-advanced ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
+                    width: ChromeText.detail;
+                    height: ChromeText.detail;
+                    colorize: Palette.accent;
+                    accessible-role: none;
+                }
                 Text {
                     // i18n: Auto-routing dialog, disclosure button revealing confidence threshold, model override, and timeout
-                    text: (OrchestratorBridge.show-advanced ? "▾ " : "▸ ") + @tr("Advanced tuning");
+                    text: @tr("Advanced tuning");
                     color: Palette.accent;
                     font-size: ChromeText.detail;
                     font-weight: 500;

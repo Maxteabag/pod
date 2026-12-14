@@ -1,7 +1,7 @@
 //! Font fallback, resolved before the reader needs it (#855).
 //!
 //! The first time the window draws a character its font lacks (a chrome
-//! mark like ▣ or ★, an emoji, Greek, CJK, Arabic), the text shaper walks
+//! mark like an emoji or text in Greek, CJK or Arabic), the text shaper walks
 //! the system's fallback families in order, asking the font configuration
 //! for each family's files and reading each file's character map, until one
 //! covers it. On a desktop with a few thousand fonts that walk took about
@@ -30,7 +30,7 @@ const INTERFACE_FAMILY: &str = "JetBrains Mono";
 /// and the Rust strings they show), common emoji, U+10FFFD (no font maps it,
 /// so the shaper asks every fallback family) and a word per script.
 const SAMPLE: &str = concat!(
-    "±¶·×øΔ–—’“”•…‹›←↑→↓↔↳⇧⇄−≡⊘⋯⌫━▏■▣▤▦▭▶▸▾◆◇○◌●◷★☐☑☰♥♪⚠✓✕⟳⬢❞ ",
+    "±¶·×øΔ–—’“”•…‹›− ",
     "😀👍✅🙂❤️🎉🔥🚀👀🤔😂🙏💡📎 ",
     "\u{10FFFD} ",
     "αβγ Ωμέγα Привет Ελληνικά Українська ",

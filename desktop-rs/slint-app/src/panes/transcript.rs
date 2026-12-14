@@ -93,7 +93,7 @@ impl App {
                     clarp_core::tr!("Forked from {}", name)
                 } else {
                     // i18n: branch link to an independent chat
-                    clarp_core::tr!("Fork → {}", name)
+                    clarp_core::tr!("Fork › {}", name)
                 };
                 let cut = relative.branch_from.as_ref()
                     .filter(|origin| !parent && agent.is_some_and(|a| origin.refers_to(a)));
@@ -138,13 +138,14 @@ impl App {
         }
         view.busy = agent.is_some_and(|a| a.busy);
         view.working = crate::cells_view::working(engine, session);
-        let (status, busy, key) = crate::live_view::status(engine, session);
+        let (status, busy, key, state) = crate::live_view::status(engine, session);
         if engine.live_active(session) || engine.send_feedback(session).is_some() {
             // The status line, or the working row's shimmer, stands in for
             // the typing dots.
             view.working = false;
         }
         view.live_status = status.into();
+        view.live_state = state.into();
         view.live_busy = busy;
         view.live_stop_key = key.into();
         view.stall = Self::stall_indicator(engine, session).into();

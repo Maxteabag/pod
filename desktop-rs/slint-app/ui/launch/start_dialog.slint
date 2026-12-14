@@ -86,7 +86,8 @@ export component StartAgentDialog inherits Modal {
                 spacing: Space.small;
                 alignment: start;
                 for path[index] in StartAgent.favorites: LinkButton {
-                    text: "★ " + path;
+                    icon: @image-url("../icons/star.svg");
+                    text: path;
                     clicked => { StartAgent.favorite-chosen(index); }
                 }
             }

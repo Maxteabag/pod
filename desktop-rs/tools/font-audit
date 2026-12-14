@@ -30,7 +30,7 @@ def audit(binary):
             family = theme["fontFamilies"][0]
             if family.replace(" ", "") + "-Regular.ttf" not in imports:
                 problems.append(f"{theme['id']} starts with an unbundled face ({family})")
-    for project in ["slint-app", "component-lab"]:
+    for project in ["ui", "component-lab"]:
         if "EmbedResourcesKind::EmbedFiles" not in (ROOT/project/"build.rs").read_text():
             problems.append(f"{project} must embed the original font bytes")
     files = []

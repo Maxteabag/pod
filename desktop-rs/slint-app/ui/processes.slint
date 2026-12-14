@@ -313,7 +313,12 @@ export component ProcessPopover inherits Rectangle {
                                 alignment: start;
                                 spacing: Space.pin;
                                 Text { text: job.elapsed; color: Palette.chrome-text; font-size: ChromeText.note; horizontal-alignment: right; }
-                                if job.heartbeat != "": Text { text: "♥ " + job.heartbeat; color: Palette.faint; font-size: ChromeText.micro; horizontal-alignment: right; }
+                                if job.heartbeat != "": HorizontalLayout {
+                                    alignment: end;
+                                    spacing: Space.pin;
+                                    Image { source: @image-url("icons/heart.svg"); width: ChromeText.micro; height: ChromeText.micro; colorize: Palette.faint; accessible-role: none; }
+                                    Text { text: job.heartbeat; color: Palette.faint; font-size: ChromeText.micro; }
+                                }
                             }
                             if job.can-stop: Rectangle {
                                 width: Grid.u11;
@@ -409,7 +414,7 @@ export component ProcessPopover inherits Rectangle {
                             }
                             if root.output-note != "": Text { text: root.output-note; color: Palette.muted; font-size: ChromeText.note; wrap: word-wrap; }
                             // i18n: process output view, line under the log while scrolled up; {n} is how many lines the view is above the newest; "End" is the keyboard key that jumps back to the newest line (keep the key name as the key is labelled)
-                            if root.output-back > 0: Text { text: @tr("↑ {n} line back · End for the latest" | "↑ {n} lines back · End for the latest" % root.output-back); color: Palette.faint; font-size: ChromeText.micro; }
+                            if root.output-back > 0: Text { text: @tr("{n} line back · End for the latest" | "{n} lines back · End for the latest" % root.output-back); color: Palette.faint; font-size: ChromeText.micro; }
                         }
                     }
                 }

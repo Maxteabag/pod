@@ -256,7 +256,13 @@ export component KeymapEditor inherits Modal {
                     padding-left: Space.small;
                     padding-right: Space.small;
                     spacing: Space.small;
-                    Text { text: root.show-json ? "▾" : "▸"; color: Palette.muted; font-size: ChromeText.note; vertical-alignment: center; }
+                    Image {
+                        source: root.show-json ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
+                        width: ChromeText.note;
+                        height: ChromeText.note;
+                        colorize: Palette.muted;
+                        accessible-role: none;
+                    }
                     // i18n: Key bindings editor, disclosure label over the text box holding the key profile as JSON (JSON left as is)
                     Text { text: @tr("Profile JSON (import / export)"); color: Palette.muted; font-size: ChromeText.small; vertical-alignment: center; }
                 }
@@ -375,7 +381,7 @@ export component ConnectionPage inherits Modal {
                     horizontal-stretch: 1;
                     alignment: center;
                     Text {
-                        text: (host.current ? "● " : "") + host.name + (host.managed ? (host.org-name != "" ? " · " + host.org-name : " · Managed") : "");
+                        text: host.name + (host.managed ? (host.org-name != "" ? " · " + host.org-name : " · Managed") : "");
                         color: host.current ? Palette.success : Palette.text;
                         font-size: ChromeText.detail;
                         overflow: elide;

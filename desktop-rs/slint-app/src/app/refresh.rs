@@ -184,7 +184,7 @@ impl App {
                                 let session = clarp_core::json::string(room, "conversation_id");
                                 let title = engine.chat_name(&session);
                                 ChatRow {
-                                    initial: "↔".into(),
+                                    conversation: true,
                                     name: title.into(),
                                     stamp: String::new().into(),
                                     preview: clarp_core::json::string(room, "preview").into(),

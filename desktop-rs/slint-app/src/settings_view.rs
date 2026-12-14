@@ -261,7 +261,7 @@ fn information(app: &App, section: &str, scope: SettingScope) -> Vec<SettingRow>
                     // i18n: Settings > Keyboard, information row label (an action): the keys that move around the settings page
                     &tr!("Navigate settings"),
                     // i18n: Settings > Keyboard, the keys that move around the settings page; key names stay as they are, "search" and "default" say what / and Delete do
-                    &tr!("↑↓ / Tab · Home / End · / search · Delete default"),
+                    &tr!("Up/Down / Tab · Home / End · / search · Delete default"),
                     SettingScope::Client,
                 ),
                 // i18n: Settings > Keyboard, information row label (an action); the value is the key that opens the agent's CLI in a terminal

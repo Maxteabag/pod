@@ -101,7 +101,9 @@ export component OrgSkillsTab inherits VerticalLayout {
                             }
                             Badge { label: sk.scope; tone: sk.scope-tone == "indigo" ? "accent" : "good"; }
                             Badge {
-                                label: sk.locked ? "🔒 " + sk.policy : sk.policy;
+                                label: sk.policy;
+                                icon: @image-url("../icons/lock.svg");
+                                show-icon: sk.locked;
                                 tone: sk.policy == "denied" ? "danger" : sk.policy == "required" ? "accent" : "muted";
                             }
                             TextButton {

@@ -230,19 +230,24 @@ component FormButtonView inherits Rectangle {
         : "";
     accessible-enabled: root.live;
     accessible-action-default => { if (root.live) { ArtifactBridge.form-press(root.card, root.leaf.key); } }
-    label := Text {
-        width: parent.width;
-        height: parent.height;
-        text: (root.leaf.on ? "✓ " : "") + (root.leaf.busy
-            // i18n: form card in the chat, text of a pressed button while its answer is being sent to the agent (in progress)
-            ? @tr("Sending…")
-            : root.leaf.text);
-        color: !root.lit ? Palette.faint : root.leaf.style == "secondary" ? Palette.text : Palette.accent-text;
-        font-size: ChatText.detail;
-        font-weight: 600;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        overflow: elide;
+    HorizontalLayout {
+        padding-left: Space.small;
+        padding-right: Space.small;
+        alignment: center;
+        spacing: Space.small;
+        if root.leaf.on: Image { source: @image-url("../icons/check.svg"); width: ChatText.detail; height: ChatText.detail; colorize: label.color; accessible-role: none; }
+        label := Text {
+            text: root.leaf.busy
+                // i18n: form card in the chat, text of a pressed button while its answer is being sent to the agent (in progress)
+                ? @tr("Sending…")
+                : root.leaf.text;
+            color: !root.lit ? Palette.faint : root.leaf.style == "secondary" ? Palette.text : Palette.accent-text;
+            font-size: ChatText.detail;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
     }
     area := TouchArea {
         enabled: root.live;

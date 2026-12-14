@@ -220,13 +220,13 @@ component Setting inherits OrgCard {
                 horizontal-stretch: 1;
             }
             if root.entry.compact: ConsoleText {
-                text: root.entry.current + " → " + root.entry.required;
+                text: root.entry.current + " › " + root.entry.required;
                 color: Palette.muted;
                 horizontal-stretch: 0;
             }
         }
         if !root.entry.compact: ConsoleText {
-            text: root.entry.current + " → " + root.entry.required;
+            text: root.entry.current + " › " + root.entry.required;
         }
     }
     if root.entry.hint != "" || (root.entry.steps != "" && root.entry.tone != "good"): Rectangle {

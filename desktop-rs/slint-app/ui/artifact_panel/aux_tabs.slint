@@ -219,8 +219,15 @@ export component ArtifactPanelJobsTab inherits VerticalLayout {
                             font-family: Palette.code-family;
                             font-size: ChromeText.caption;
                         }
+                        if job.heartbeat != "": Image {
+                            source: @image-url("../icons/heart.svg");
+                            width: ChromeText.caption;
+                            height: ChromeText.caption;
+                            colorize: Palette.faint;
+                            accessible-role: none;
+                        }
                         if job.heartbeat != "": Text {
-                            text: "♥ " + job.heartbeat;
+                            text: job.heartbeat;
                             color: Palette.faint;
                             font-size: ChromeText.caption;
                         }
@@ -515,7 +522,7 @@ export component ArtifactPanelSourcesTab inherits VerticalLayout {
                         }
                         Text {
                             // i18n: Artifact details, source row link opening a file in Canvas or visiting an external location
-                            text: src.kind == "file" ? @tr("Canvas →") : @tr("Open ↗");
+                            text: src.kind == "file" ? @tr("Canvas") : @tr("Open externally");
                             color: Palette.muted;
                             font-size: ChromeText.caption;
                             vertical-alignment: center;

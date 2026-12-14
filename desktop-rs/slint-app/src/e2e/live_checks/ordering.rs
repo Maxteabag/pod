@@ -290,7 +290,7 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
             }
             let order = anchor_order(&STALE_ORDER);
             check(in_order(&order), &format!("each newer prompt is above the items that started after it: {order:?}"));
-            check(status().starts_with("● git push · "), &format!("the status line keeps working: {:?}", status()));
+            check(status().starts_with("git push · "), &format!("the status line keeps working: {:?}", status()));
             check(report().follows, "the chat follows");
             let (visible, detail) = last_row_visible();
             check(visible, &format!("a follower stays at the end: {detail}"));
