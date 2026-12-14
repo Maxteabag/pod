@@ -85,6 +85,13 @@ fn the_placeholder_guard_covers_the_actual_draft_and_all_its_layouts() {
         "root.center-single-line ? root.line-y(scroll.height, self.preferred-height) : 0px",
         "root.line-y(scroll.height, self.preferred-height)",
     );
+    rejects_change("H:", fields, "y: inner.y;", "y: 0px;");
+    rejects_change(
+        "H:",
+        fields,
+        "Look.field-shift(",
+        "parent.height - Look.field-shift(",
+    );
     let primitives = include_str!("../../slint-app/ui/primitives.slint");
     rejects_change(
         "H:",
@@ -94,6 +101,12 @@ fn the_placeholder_guard_covers_the_actual_draft_and_all_its_layouts() {
     );
     let forms = include_str!("../../slint-app/ui/artifacts/forms.slint");
     rejects_change("H:", forms, "x: Design.input-inset;", "x: Space.medium;");
+    rejects_change(
+        "H:",
+        forms,
+        "root.leaf.multiline ? Grid.optical5",
+        "true ? Grid.optical5",
+    );
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! Check the shortest path from text to a painted edge, even if the
 //! intervening wrapper or the current theme has no stroke of its own.
-use super::{K, Node, binding, elements, expression, length};
+use super::{K, Node, binding, elements, expression, kind, length};
 
 fn branch_length(expr: &str, stroke: f32, fold: fn(f32, f32) -> f32) -> Option<f32> {
     let resolve = |part: &str| match part.rsplit('?').next()? {
@@ -97,6 +97,42 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
         report("H: the recessed editor needs the full input inset inside its own frame");
     }
     match ty {
+        "Panel"
+            if component == "Composer"
+                && element.parent().is_some_and(|p| p.kind() == K::Component)
+                && get("border-width").is_some_and(|width| {
+                    [0., 1., 2.].into_iter().any(|stroke| {
+                        branch_length(&width, stroke, f32::max).is_none_or(|v| v > stroke.max(1.))
+                    })
+                }) =>
+        {
+            report("H: a painted composer edge cannot exceed the stroke reserved by input-inset");
+        }
+        "TextInput"
+            if component == "PlainEditor"
+                && (get("y").as_deref()
+                    != Some(
+                        "root.center-single-line?root.line-y(scroll.height,self.preferred-height):0px",
+                    )
+                    || get("x").as_deref() != Some("0px")
+                    || get("width").as_deref() != Some("scroll.width")) =>
+        {
+            report(
+                "H: share the placeholder line origin with the caret and keep multiline editing top aligned",
+            );
+        }
+        "TextInput" if matches!(component, "Field" | "FormLeafView") => {
+            let position = if component == "Field" {
+                "Look.field-shift(root.placeholder-text,self.font-size,parent.height,self.font-metrics.ascent,self.font-metrics.descent)"
+            } else {
+                "root.leaf.multiline?Grid.optical5:Look.field-shift(root.leaf.placeholder,self.font-size,parent.height,self.font-metrics.ascent,self.font-metrics.descent)"
+            };
+            if get("y").as_deref() != Some(position) {
+                report(
+                    "H: center single-line fields by the hint's ink and keep multiline fields top aligned",
+                );
+            }
+        }
         "PlainEditor" if get("placeholder-text").is_some() => {
             if component == "Composer" {
                 if !composer_editor(element) {
@@ -118,13 +154,24 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
                         && get("width").as_deref() == Some("scroll.width")
                         && get("wrap").as_deref() == Some("no-wrap")
                 }
+                "Field"
+                    if elements(element).next().is_some_and(|container| {
+                        container
+                            .descendants()
+                            .any(|child| child.kind() == K::Element && kind(&child) == "TextInput")
+                    }) =>
+                {
+                    get("y").as_deref() == Some("inner.y")
+                        && get("height").as_deref() == Some("parent.height")
+                }
+                "FormLeafView" => {
+                    get("y").as_deref() == Some("input.y")
+                        && get("height").as_deref()
+                            == Some("root.leaf.multiline?self.preferred-height:parent.height")
+                }
                 _ => match get("y").as_deref() {
                     None | Some("0px" | "0") => {
                         matches!(get("height").as_deref(), None | Some("parent.height"))
-                    }
-                    Some("input.y") => {
-                        get("height").as_deref()
-                            == Some("root.leaf.multiline?self.preferred-height:parent.height")
                     }
                     _ => false,
                 },
