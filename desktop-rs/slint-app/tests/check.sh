@@ -231,6 +231,7 @@ SH
     printf '[Desktop Entry]\nName=Fake browser\nExec=%s --ozone-platform=wayland %%U\n' "$scratch/bin/google-chrome-stable" > "$scratch/d/applications/fake-browser.desktop"
 fi
 fixture=tests/fake_host.py
+[ "$name" = upload-image ] && export CLARP_TEST_UPLOAD_IMAGE=1
 if [ "$name" = tiers ]; then
     fixture=tests/tier_host.py
     name=composer-buttons

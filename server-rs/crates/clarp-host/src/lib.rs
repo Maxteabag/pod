@@ -22,6 +22,7 @@ mod agent_moved;
 pub mod agent_transit;
 pub mod android_chip;
 pub mod apps;
+mod upload_image;
 pub mod artifact_tool;
 pub mod audio;
 pub mod availability;
