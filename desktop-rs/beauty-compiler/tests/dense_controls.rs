@@ -225,15 +225,44 @@ fn inline_header_checks_the_live_meter_and_its_visibility_guard() {
             "accessible-id: !self.visible ?",
         ),
     ] {
-        let broken = format!(
-            "{prefix}header-meter := Text {{{}",
-            meter.replacen(from, to, 1)
-        );
+        let broken = [
+            prefix,
+            "header-meter := Text {",
+            &meter.replacen(from, to, 1),
+        ]
+        .concat();
         assert!(meter.contains(from));
         assert!(
             inspect(&broken).is_err_and(|e| e.contains("meter baseline")),
             "accepted a misplaced meter: {from} → {to}"
         );
+    }
+}
+
+#[test]
+fn inline_header_does_not_exempt_the_compact_warning_or_composer() {
+    let header = include_str!("../../slint-app/ui/workspace/pane_header.slint");
+    let readout = include_str!("../../slint-app/ui/composer/readout.slint");
+    for (ui, anchor) in [
+        (header, "if root.tiny && root.pane.meter"),
+        (readout, "meter-box := Rectangle"),
+    ] {
+        inspect(ui).unwrap();
+        let (prefix, section) = ui.split_once(anchor).unwrap();
+        for (from, to) in [
+            (
+                "(parent.height - self.height) / 2",
+                "0px /* (parent.height - self.height) / 2 */",
+            ),
+            ("vertical-alignment: center", "vertical-alignment: bottom"),
+        ] {
+            assert!(section.contains(from));
+            let broken = [prefix, anchor, &section.replacen(from, to, 1)].concat();
+            assert!(
+                inspect(&broken).is_err_and(|e| e.contains("meter baseline")),
+                "{anchor} accepted {to}"
+            );
+        }
     }
 }
 

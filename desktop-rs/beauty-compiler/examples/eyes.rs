@@ -124,15 +124,20 @@ fn capture(dir: &Path, scene: &str) -> Result<Value, Box<dyn std::error::Error>>
     };
     let mut ring = vec![];
     if matches!(scene, "workspace" | "composer") {
-        // Sample the uninterrupted span between the name and the toolbar.
+        // Sample only the clear span after the name, status and policy chip.
         // A misplaced horizontal glint can cross both the name and icons
         // even when every logical rectangle above passes the layout audit.
         if let (Some(toggle), Some(title), Some(actions)) = (
             f.item("header-sidebar-toggle:"),
             f.item("pane-name:"),
-            f.item("pane-skills:"),
+            f.item("pane-skills:").or_else(|| f.item("pane-artifacts:")),
         ) {
-            let start = ((title.right() + 24.) * scale).round() as u32;
+            let text_end = ["pane-subtitle:", "header-policy:"]
+                .into_iter()
+                .filter_map(|id| f.item(id))
+                .map(Box2::right)
+                .fold(title.right(), f32::max);
+            let start = ((text_end + 24.) * scale).round() as u32;
             let end = (((actions.0 - 24.) * scale).round() as u32).min(image.width());
             let centre = ((toggle.1 + toggle.3 / 2.) * scale).round() as u32;
             if end > start + 96 && centre > 8 && centre + 8 < image.height() {

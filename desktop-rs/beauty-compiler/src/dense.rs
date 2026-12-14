@@ -34,20 +34,6 @@ fn expression(node: &SyntaxNode) -> String {
         .unwrap_or_default()
 }
 
-// The keyboard meter moves out of the folded composer. Its reference line
-// is the profile name. Require both horizontal edges and the live mode guard.
-fn beside_header_title(node: &SyntaxNode) -> bool {
-    let visible = std::iter::successors(node.parent(), |p| p.parent())
-        .find(|p| p.kind() == K::ConditionalElement)
-        .is_some_and(|p| expression(&p).contains("Look.keyboard-focus && !Look.keyboard-hints"));
-    visible
-        && binding(node, "x") == "header-name.x + header-name.width + Space.normal"
-        && binding(node, "width") == "Math.max(0px, header-artifacts.x - self.x - Space.normal)"
-        && binding(node, "y") == "header-name.y"
-        && binding(node, "height") == "header-name.height"
-        && binding(node, "vertical-alignment") == "center"
-}
-
 // The two lists may grow independently as the connected Hosts change.
 // An unconstrained second column can draw over the last primary action.
 fn shared_rail_viewport(button: &SyntaxNode) -> bool {
@@ -339,18 +325,6 @@ pub(crate) fn inspect(root: &SyntaxNode, problems: &mut Vec<String>) {
                         problems,
                         "reading type · drafts and send flights must respect the resolved reading family",
                     );
-                }
-                if id.starts_with("\"composer-meter:") {
-                    let centered = parents(&node).next().is_some_and(|parent| {
-                        binding(&parent, "height") == "root.action-size"
-                            || binding(&parent, "y").contains("parent.height - self.height")
-                    });
-                    if !centered && !beside_header_title(&node) {
-                        reject(
-                            problems,
-                            "meter baseline · center on the model control or align with the keyboard header title",
-                        );
-                    }
                 }
                 let color = binding(&node, "color");
                 if color.contains("Palette.success")

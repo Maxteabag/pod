@@ -1,6 +1,7 @@
 //! Layout contracts over parsed Slint elements. Check fixed bounds here.
 //! The headless chrome check measures the final boxes and pixels where the
 //! answer depends on the font, viewport, data, or an ancestor in another file.
+mod meter;
 mod placeholders;
 
 use i_slint_compiler::parser::{SyntaxKind as K, SyntaxNode as Node};
@@ -299,6 +300,7 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
     let ty = kind(element);
     let get = |key| binding(element, key);
     let parent = elements(element).next();
+    meter::check(element, component, report);
     placeholders::check(element, component, &ty, report);
     if ty == "PopupWindow"
         && !matches!(

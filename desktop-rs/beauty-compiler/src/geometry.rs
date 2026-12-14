@@ -109,6 +109,68 @@ impl Frame {
             .filter(|b| b.2 > 0. && b.3 > 0.)
     }
 
+    // Reported coordinates are absolute, so use the actual title center.
+    // A workspace with a tab strip can start well below the window origin.
+    fn check_header(
+        &self,
+        title: Box2,
+        note: Option<Box2>,
+        screen: Box2,
+        errors: &mut Vec<String>,
+    ) {
+        let epsilon = 0.51 / self.device_scale;
+        let level = |b: Box2| {
+            (b.center_y() - title.center_y()).abs() <= epsilon
+                && b.3 <= self.header + epsilon
+                && screen.inset(b) >= -epsilon
+        };
+        if title.3 + epsilon < 13. * self.scale * 1.2 || !level(title) {
+            errors.push(format!(
+                "header name outside its scaled line at {}×: {title:?}",
+                self.scale
+            ));
+        }
+        if let Some(toggle) = self.item("header-sidebar-toggle:")
+            && (!level(toggle) || toggle.right() + 8. > title.0 + epsilon)
+        {
+            errors.push(format!(
+                "header toggle crowds the name: {toggle:?} vs {title:?}"
+            ));
+        }
+        let mut end = title.right();
+        if let Some(note) = note {
+            if note.3 + epsilon < 10.5 * self.scale * 1.2
+                || !level(note)
+                || note.0 < end + 8. - epsilon
+            {
+                errors.push(format!(
+                    "header subtitle must sit beside the name: {title:?} vs {note:?}"
+                ));
+            }
+            end = note.right();
+        }
+        // The policy chip and the set of visible actions vary independently.
+        // Keep the text gutter even when the first pill has no caption.
+        let mut gap = 8.;
+        for (id, after) in [
+            ("header-policy:", 8.),
+            ("pane-skills:", 4.),
+            ("pane-artifacts:", 2.),
+            ("chat-menu:", 0.),
+        ] {
+            if let Some(item) = self.item(id) {
+                if !level(item) || item.0 < end + gap - epsilon {
+                    errors.push(format!(
+                        "header {id} off center or before x={}: {item:?}",
+                        end + gap
+                    ));
+                }
+                end = item.right();
+                gap = after;
+            }
+        }
+    }
+
     pub fn faults(&self, width: f32, height: f32) -> Vec<String> {
         let mut errors = vec![];
         let screen = Box2(0., 0., width, height);
@@ -188,23 +250,7 @@ impl Frame {
             }
         }
         if let Some(label) = title {
-            let mut bottom = label.bottom();
-            if label.3 + epsilon < 13. * self.scale * 1.2 {
-                errors.push(format!(
-                    "header name too short at {}×: {label:?}",
-                    self.scale
-                ));
-            }
-            if let Some(note) = subtitle {
-                if note.3 + epsilon < 10.5 * self.scale * 1.2 || note.1 < bottom - epsilon {
-                    errors.push(format!("header subtitle crowded: {label:?} vs {note:?}"));
-                }
-                bottom = note.bottom();
-            }
-            // A title alone and a title + note share the same vertical centre.
-            if bottom - label.1 > self.header + epsilon {
-                errors.push(format!("header type exceeds {:.1}px bar", self.header));
-            }
+            self.check_header(label, subtitle, screen, &mut errors);
         }
         if let Some(outer) = surface {
             if let Some(text) = editor {
