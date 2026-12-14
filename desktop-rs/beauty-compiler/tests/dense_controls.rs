@@ -368,3 +368,34 @@ fn a_helper_toggle_must_clear_the_whole_story_ring() {
         assert!(!fits(Box2(2., 316., 20., 20.)));
     }
 }
+
+#[test]
+fn a_disclosure_is_a_sibling_of_the_ring_in_every_width_branch() {
+    let valid = r#"
+        component Row inherits Rectangle {
+            property <length> column-gap: root.tight ? Space.small : Space.normal;
+            HorizontalLayout {
+                spacing: root.column-gap;
+                if root.has-helpers: Button { accessible-id: "fold-helpers:" + root.session; }
+                avatar := AgentAvatar {}
+            }
+        }"#;
+    inspect(valid).unwrap();
+    for source in [
+        valid.replace("Space.small", "Space.pin"),
+        valid.replace("Button {", "Button { x: avatar.x;"),
+        valid.replace("AgentAvatar {", "AgentAvatar { x: -Space.room;"),
+        valid.replace("HorizontalLayout", "Rectangle"),
+        r#"component Row inherits Rectangle {
+            HorizontalLayout { avatar := AgentAvatar {} }
+            if root.tight: Button {
+                accessible-id: "fold-helpers:" + root.session;
+                x: layout.x + avatar.x;
+                y: layout.y + avatar.y + avatar.height - self.height + Space.pin;
+            }
+        }"#.to_owned(),
+    ] {
+        let error = inspect(&source).unwrap_err();
+        assert!(error.contains("separate helper toggle"), "{error}");
+    }
+}
