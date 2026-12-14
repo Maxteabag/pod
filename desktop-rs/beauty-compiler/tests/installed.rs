@@ -108,3 +108,12 @@ fn a_borderless_card_must_be_distinguishable_from_the_canvas() {
         }
     }
 }
+
+#[test]
+fn reading_and_chrome_fallbacks_exclude_poster_faces() {
+    let mut draft = generate::catalog(Path::new("../core/src"))[0].spec.clone();
+    for face in ["Instrument Serif", "Bebas Neue", "Anton", "Example Condensed"] {
+        draft["fontFamilies"] = json!(["Figtree", face]);
+        assert!(validate(draft.clone()).is_err_and(|e| e.contains("display face")));
+    }
+}

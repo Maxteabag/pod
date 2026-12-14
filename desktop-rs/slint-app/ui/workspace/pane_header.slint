@@ -2,6 +2,7 @@ import { Space, Grid, Defaults } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Palette, Look, ChromeText, ChatLook } from "../theme.slint";
 import { MentionBridge, TipButton } from "../composer.slint";
+import { ComposerReadout } from "../composer/readout.slint";
 import { ProfileBridge } from "../profile.slint";
 import { AgentAvatar } from "../avatar.slint";
 import { ArtifactPanelBridge } from "../artifact_panel.slint";
@@ -24,10 +25,31 @@ export component PaneHeader inherits Rectangle {
     property <length> small-button: Math.min(Math.max(0px, (self.width - Space.tight) / 3),
         Math.clamp((self.width - Grid.u24) / 2, Grid.u12, Grid.u14));
     property <length> small-left: Math.max(0px, self.width - 2 * self.small-button - Space.tight);
-    property <length> menu-width: root.menu-in-header ? Grid.u21 : Grid.u4;
+    property <length> menu-width: root.menu-in-header ? Grid.u24 : Grid.u4;
     // Reserve the actual action bounds, including translated labels and counts.
     // The policy chip and the keyboard meter are mutually exclusive.
-    property <length> actions-start: self.show-skills-pill ? header-skills.x : header-artifacts.x;
+    in property <string> model-label;
+    callback open-picker(length);
+    property <length> actions-end: self.show-skills-pill ? header-skills.x : header-artifacts.x;
+    property <length> readout-room: Math.max(0px, root.actions-end - header-name.x - Grid.u75 - Space.large);
+    property <bool> has-readout: root.readout-room >= (Look.keyboard-focus ? Grid.u125 : Grid.u36);
+    property <length> actions-start: root.has-readout ? readout.x : root.actions-end;
+    readout := ComposerReadout {
+      visible: root.has-readout;
+      available: root.readout-room;
+      width: self.compact-width + (Design.tactile ? 2 * Space.medium : 0px);
+      x: root.actions-end - self.width - Space.tight;
+      y: (parent.height - self.height) / 2;
+      action-size: Look.keyboard-focus ? Grid.u12 : Grid.u16;
+      pane-id: root.pane.id;
+      meter: !Look.keyboard-focus && root.has-readout && root.readout-room >= Grid.u125 ? root.pane.meter : "";
+      meter-level: root.pane.meter-level;
+      meter-warn: root.pane.meter-warn;
+      model-label: root.has-readout ? root.model-label : "";
+      // i18n: chat header, accessibility label of the model and effort selector
+      model-description: root.pane.tiered ? self.model-label : @tr("Model: {}", self.model-label);
+      open-picker => { root.open-picker(self.x + self.width); }
+    }
     property <length> text-room: Math.max(0px, self.actions-start - Space.normal - header-name.x);
     property <length> accessory: Math.max(header-policy.width, header-meter.width);
     property <length> identity-room: Math.max(0px, self.text-room - (self.accessory > 0px ? self.accessory + Space.normal : 0px));
@@ -41,14 +63,14 @@ export component PaneHeader inherits Rectangle {
       width: Math.max(0px, parent.width - 2 * self.x);
       height: Math.max(0px, parent.height - 2 * self.y);
       background: Palette.raised.transparentize(1 - Design.surface-opacity);
-      border-radius: Design.card;
+      border-radius: Grid.u6;
       border-width: Design.stroke;
       border-color: Palette.chrome-text.with-alpha(0.16);
       drop-shadow-color: Palette.shadow.with-alpha(0.14);
       drop-shadow-offset-y: Grid.u1;
       drop-shadow-blur: Grid.u5;
       Rectangle {
-        x: Math.min(parent.width / 2, Design.card);
+        x: Math.min(parent.width / 2, Grid.u6);
         width: Math.max(0px, parent.width - 2 * self.x);
         y: 0px;
         height: Grid.device;
@@ -67,7 +89,7 @@ export component PaneHeader inherits Rectangle {
       }
     }
     if !Look.keyboard-focus: TipButton {
-      x: Grid.u4;
+      x: Grid.u7;
       y: (parent.height - self.height) / 2;
       corner-radius: Look.r-control;
       tip-below: true;
@@ -83,7 +105,7 @@ export component PaneHeader inherits Rectangle {
     }
     header-profile-hit := Rectangle {
       property <bool> lit: !Look.keyboard-focus && (profile-area.has-hover || name-touch.has-hover);
-      x: Look.keyboard-focus ? Grid.u3 : Grid.u22;
+      x: Look.keyboard-focus ? Grid.u3 : Grid.u25;
       y: (parent.height - self.height) / 2;
       width: Look.keyboard-focus ? 0px : Math.max(0px, Math.min(root.actions-start, header-name.x + header-name.width + Space.tight) - self.x);
       height: Math.max(Grid.u16, Look.header-title-height);
@@ -97,7 +119,7 @@ export component PaneHeader inherits Rectangle {
       }
     }
     header-avatar := AgentAvatar {
-      x: root.tiny ? Space.pin : Look.keyboard-focus ? Grid.u4 : Grid.u24;
+      x: root.tiny ? Space.pin : Look.keyboard-focus ? Grid.u4 : Grid.u27;
       y: (parent.height - self.height) / 2;
       size: root.tiny ? Math.min(Grid.u11, Math.max(0px, root.small-left - Space.tight))
           : Look.keyboard-focus ? Grid.u11 : Grid.u12;
@@ -201,9 +223,9 @@ export component PaneHeader inherits Rectangle {
       accessible-id: "pane-subtitle:" + root.pane.id;
       accessible-label: root.header-info;
     }
-    // Without the Insert hint, the meter follows the inline status.
+    // In keyboard mode, the meter follows the inline status.
     header-meter := Text {
-      visible: !root.tiny && Look.keyboard-focus && !Look.keyboard-hints && root.pane.meter != "";
+      visible: !root.tiny && Look.keyboard-focus && root.pane.meter != "";
       x: header-status.x + header-status.width + Space.normal;
       y: (parent.height - self.height) / 2;
       width: self.visible ? Math.min(16 * self.font-size, root.text-room / 2) : 0px;
@@ -377,7 +399,7 @@ export component PaneHeader inherits Rectangle {
     }
     if root.menu-in-header: TipButton {
       width: root.tiny ? root.small-button : Grid.u16;
-      x: parent.width - self.width - (root.tiny ? Space.pin : Grid.u4);
+      x: parent.width - self.width - (root.tiny ? Space.pin : Look.keyboard-focus ? Grid.u4 : Grid.u7);
       y: (parent.height - self.height) / 2;
       corner-radius: Look.r-control;
       tip-below: true;

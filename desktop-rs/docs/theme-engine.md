@@ -98,10 +98,10 @@ starting point. An object containing just these settings is incomplete.
   The dock can span the pane while the editable surface still follows the
   transcript lane. The composer uses an even inset at least four pixels
   larger than its stroke. Its corner radius follows that actual inset.
-- `displayFace` selects `sans` (Figtree), `serif` (Instrument Serif),
+- `displayFace` selects `sans` (Figtree), `serif` (Lora),
   `grotesque` (Space Grotesk) or `mono` (IBM Plex Mono). It defaults to
   the chrome family category. Keep `fontFamilies` for body text. The
-  desktop embeds these four families plus Atkinson Hyperlegible Next.
+  desktop embeds these four families plus Nunito and Atkinson Hyperlegible Next.
   Every built-in starts with an embedded face. Older selections still
   appear in fallback order. File themes and personal font choices can
   continue to prefer system faces.
@@ -204,7 +204,7 @@ check. Vertical margin difference and band drift must each stay within
 
 ## Counts and alerts
 
-A total, including the four-square Artifacts count, defaults to
+The chat header shows the artifact count. The navigation rail keeps the grid icon clear. A total defaults to
 `Palette.count-surface` and `Palette.count-text`. The compiler takes the rail
 and raised lightnesses, caps their difference at 0.08 in OKLab and removes
 chroma. It also removes chroma from the theme’s muted ink. The resulting
@@ -344,45 +344,17 @@ identity before pairing the frames.
 
 ## The window and keyboard
 
-In Settings → Appearance, drag **Window opacity**. In any window size,
-click its value or press Enter to see the percentages available for this theme. The arrows
-change it in one-point steps. Delete restores 100%. Ctrl+K also finds
-the setting. The value applies to the main window as one image, including
-the transcript and controls. Slint draws its opaque background normally
-at 100%. Below 100%, the renderer composites the group over a transparent
-window. A detached player follows the same setting as the main window.
-The player and the separate preview manager also respect the default
-palette’s reading limit. Native dialogs, separate popup surfaces and embedded system
-views have their own compositing rules. The desktop compositor decides
-whether the view behind the window blurs.
+Standard mode starts in Obsidian Frost Dark. In Settings → Appearance,
+drag **Window opacity** from 40% to 100%. Arrows step one point and Delete
+restores 95%. The global `appearance/windowOpacity` preference also applies
+to the player and preview manager, across presets and personal color changes.
+Unsupported renderers stay opaque. The compiler still checks the opaque
+palette and calculates a conservative contrast limit over varying backgrounds.
+Choosing deeper transparency can reduce readability.
 
-The global `appearance/windowOpacity` value is the requested percentage.
-The actual percentage cannot fall below the current preset’s reading
-limit. The compiler finds this limit for bundled themes and recomputes
-it when importing a file or replacing a Studio design. It tests white
-under one pixel and black under the next, in both directions. It accounts
-for encoded sRGB and linear-light blending, using 4.5∶1 and absolute Lc 60
-for body and chrome, 3∶1 and absolute Lc 45 for secondary information.
-The independent opaque theme requirements still apply. The model covers
-full-coverage text and the tested surfaces. A compositor that uses HDR,
-unusual tone mapping or additional window opacity rules can change the
-result.
-
-A theme with personal color overrides stays opaque. A later theme change
-or reset of those overrides restores the requested percentage subject to
-the active theme’s limit. Unsupported renderers can stay opaque. Use
-`tools/visual-opacity OUT` in a Linux build environment with a private X
-server and xcompmgr to measure the actual window over changing black and
-white backgrounds. This is a separate check from the internal glass
-surface tests in the headless renderer. Use `--preview` with a fresh
-output directory to sample the preview manager perimeter and card at
-99%. Use `--controls` with Frost Dark to type in the Settings search,
-select a preset, drag the slider and verify keyboard focus, temporary
-color overrides and reset using real input. For native Wayland, run
-`tools/visual-wayland OUT` with the same binary and Sway, swaybg, grim,
-D-Bus and FFmpeg installed. This uses a private headless output with
-XWayland disabled. Both tests check the same five regions plus a reference
-patch outside the window. They measure transparency independently of blur.
+**Show/hide header** in Appearance or Ctrl+K toggles the chat header.
+Ctrl+Shift+H changes the same saved preference, `appearance/chatHeader`.
+Alt+S and Ctrl+Alt+S split down.
 
 In Settings → Keyboard, turn off **Show keyboard hints** for more chat
 space. The shortcut bar and the Chat, Insert and Explorer labels disappear.

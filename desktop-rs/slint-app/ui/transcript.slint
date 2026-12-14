@@ -30,6 +30,7 @@ export component Transcript inherits FocusScope {
     // The scroll book stores each row’s offset and the total measured height per pane.
     in property <string> pane-id;
     in property <string> backend;
+    in property <bool> multi-speaker;
     in property <string> agent-name;
     in property <bool> branches-offered;
     in property <bool> branch-ready;
@@ -141,6 +142,7 @@ export component Transcript inherits FocusScope {
             pane-active: root.pane-active;
             picture-anchor: root.top-index;
             backend: root.backend;
+            multi-speaker: root.multi-speaker;
             agent-name: root.agent-name;
             marked: row.id == root.marked;
             reveal: row.id == root.flight-id ? root.flight-reveal : row.id == root.fade-id ? root.fade-reveal : 1;
@@ -239,6 +241,7 @@ export component Transcript inherits FocusScope {
         pane-id: root.pane-id;
         branches-offered: root.branches-offered;
         backend: root.backend;
+        multi-speaker: root.multi-speaker;
         agent-name: root.agent-name;
     }
     property <string> layout-key: (list.visible-width / Grid.pixel) + "/" + (Palette.body-size * Look.zoom / Grid.pixel) + "/" + Design.layout-key + "/" + Look.generation + "/" + (ChatLook.plan-preflight-controls ? "1" : "0") + "/" + (root.branches-offered ? "fork" : "plain");

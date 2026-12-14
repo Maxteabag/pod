@@ -218,7 +218,12 @@ pub fn refresh_switcher(app: &App, window: &AppWindow) {
                 switcher::Kind::Host => "host".into(),
             },
             snippet: if item.kind == switcher::Kind::Message { crate::view::styled(&item.detail, false) } else { slint::StyledText::default() },
-            label: item.label.clone().into(),
+            label: if item.entry == "chatheader" {
+                // i18n: command palette action, toggle the header of each chat pane
+                clarp_core::tr!("Show/hide header").into()
+            } else {
+                item.label.clone().into()
+            },
             sample: match item.kind {
                 switcher::Kind::Command if item.target == "settingpicker:reading-theme" => {
                     crate::catalogue::themes::sample(&app.engine.borrow().reading_theme())
@@ -227,7 +232,7 @@ pub fn refresh_switcher(app: &App, window: &AppWindow) {
                     .map(crate::catalogue::themes::sample).unwrap_or_default(),
                 _ => Default::default(),
             },
-            // Under the label: an agent's state, else what it does.
+            // An agent’s last message, else what it does.
             detail: if item.detail.is_empty() { item.description.clone() } else { item.detail.clone() }.into(),
             key: item.key.clone().into(),
             group: item.group.into(),

@@ -23,6 +23,7 @@ export component TranscriptRow inherits HorizontalLayout {
     in property <bool> pane-active;
     in property <int> picture-anchor;
     in property <string> backend;
+    in property <bool> multi-speaker;
     in property <string> agent-name;
     in property <bool> branches-offered;
     in property <bool> branch-ready;
@@ -114,12 +115,16 @@ export component TranscriptRow inherits HorizontalLayout {
     // and tool-only rows also carry their own labels.
     property <bool> padded: root.outgoing || root.reply-body;
     property <bool> authored: root.padded && root.message.prompt.key == "" && root.message.work-box == "";
-    property <bool> byline: root.authored && (Design.editorial || Design.tactile || (Design.bubbles && Design.glass));
+    property <bool> byline: root.multi-speaker && root.authored;
+    property <bool> terminal-prompt: Design.log && root.outgoing && root.authored;
+    // In a minimum split the prompt, text and copy target share one line.
+    property <bool> narrow-prompt: root.terminal-prompt && root.envelope < Grid.u75 * ChatText.scale;
+    property <length> prompt-width: root.narrow-prompt ? Grid.u7 * ChatText.scale : ChatText.body * 1.5;
     property <bool> side-byline: root.byline && Design.editorial && Design.ruled && !Design.borderless
         && root.lane >= Grid.u210 * ChatText.scale;
     property <bool> inside-copy: root.outgoing && root.has-icons && !root.align-end;
     property <length> icon-room: (root.message.work-key != "" && root.message.author != "user")
-        || (root.inside-copy && !root.byline) ? root.action-slot : 0px;
+        || (root.inside-copy && !root.byline) ? (root.narrow-prompt ? root.action-size : root.action-slot) : 0px;
     // Allow for a longer clock format without squeezing the prose. HH:MM
     // takes 3 em in the code face, leaving 7 logical pixels at 15px.
     property <length> clock-width: Math.max(Grid.u20, Grid.u4 * root.message.stamp.character-count) * ChatText.scale;
@@ -132,10 +137,10 @@ export component TranscriptRow inherits HorizontalLayout {
     property <length> inset: (root.message.receipt.key != "" ? 0px
         : root.folded ? Grid.optical5
         : root.padded ? Design.message-y : Grid.u1) * ChatText.scale;
-    property <length> side-pad: !root.padded ? root.inset
+    property <length> side-pad: root.narrow-prompt || root.message.author == "live" ? 0px : !root.padded ? root.inset
         : Math.min(Design.message-x * ChatText.scale, root.envelope / 8,
             root.list-width < Grid.u75 ? Space.tight : root.envelope);
-    property <length> left-pad: root.side-pad + root.margin;
+    property <length> left-pad: root.side-pad + root.margin + (root.terminal-prompt ? root.prompt-width : 0px);
     property <length> right-pad: root.side-pad + root.icon-room;
     property <length> top-pad: root.inset + (root.byline && !root.side-byline
         ? root.byline-height + Space.tight * ChatText.scale : 0px);
@@ -158,6 +163,12 @@ export component TranscriptRow inherits HorizontalLayout {
     property <length> half-gap: Look.message-spacing * Look.zoom / 2;
     padding-left: root.gutter + root.fork-space;
     padding-right: root.gutter;
+    // Animate within the bubble. Its landing rectangle and row spacing stay fixed.
+    property <float> remaining: 1 - root.reveal;
+    property <length> rise: Design.log || !root.outgoing ? 0px
+        : Design.playful ? Grid.u5 * root.remaining * (1 - 1.6 * root.reveal)
+        : Design.tactile ? Grid.u1 * root.remaining
+        : Design.glass ? Grid.u4 * root.remaining : Grid.u2 * root.remaining;
     padding-top: root.half-gap;
     padding-bottom: root.half-gap;
     alignment: root.align-end ? end : stretch;
@@ -165,7 +176,7 @@ export component TranscriptRow inherits HorizontalLayout {
         // Hidden outright while in flight; a fade is the only time a row
         // is drawn through a layer.
         visible: root.reveal > 0;
-        opacity: root.reveal;
+        opacity: Design.log ? 1 : Design.tactile ? 0.8 + 0.2 * root.reveal : root.reveal;
         // One message of the list; the id finds it in the checks.
         accessible-role: list-item;
         accessible-id: root.measuring ? "" : "row:" + root.message.id;
@@ -221,6 +232,17 @@ export component TranscriptRow inherits HorizontalLayout {
                     ArtifactBridge.open(root.message.work-key);
                 }
             }
+        }
+        if root.terminal-prompt: Text {
+            x: root.side-pad + root.margin;
+            y: root.top-pad;
+            width: root.prompt-width;
+            height: ChatText.body * Design.leading;
+            text: "❯";
+            font-size: ChatText.body;
+            color: Palette.accent;
+            vertical-alignment: center;
+            accessible-role: none;
         }
         if root.byline: MessageByline {
             x: root.side-pad;
@@ -322,8 +344,8 @@ export component TranscriptRow inherits HorizontalLayout {
             }
         }
         VerticalLayout {
-            padding-top: root.top-pad;
-            padding-bottom: root.inset;
+            padding-top: root.top-pad + root.rise;
+            padding-bottom: root.inset - root.rise + (Design.log && root.reply-body ? Space.room * ChatText.scale : 0px);
             padding-left: root.left-pad;
             padding-right: root.right-pad;
             spacing: root.paragraph-gap;

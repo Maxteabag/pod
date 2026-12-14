@@ -8,7 +8,8 @@ use std::{collections::HashSet, fmt::Write, fs, path::Path};
 pub const BUNDLED_FAMILIES: &[(&str, bool)] = &[
     ("Figtree", false),
     ("Space Grotesk", false),
-    ("Instrument Serif", false),
+    ("Lora", false),
+    ("Nunito", false),
     ("IBM Plex Mono", true),
     ("Atkinson Hyperlegible Next", false),
 ];

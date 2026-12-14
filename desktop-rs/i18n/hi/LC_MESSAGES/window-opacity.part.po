@@ -3,17 +3,21 @@ msgid "Window opacity"
 msgstr "विंडो की अपारदर्शिता"
 
 #. Appearance, whole-window opacity
-msgid "Let the desktop show through. The theme limits transparency for readability."
-msgstr "डेस्कटॉप को विंडो के पीछे दिखाएँ। टेक्स्ट साफ़ रखने के लिए थीम पारदर्शिता सीमित करती है।"
-
-#. Appearance, whole-window opacity
 msgid "Window transparency needs a compositor and a compatible renderer."
 msgstr "विंडो की पारदर्शिता के लिए कंपोज़िटर और संगत रेंडरर चाहिए।"
 
-#. Appearance, whole-window opacity
-msgid "Reset custom colors to enable window transparency."
-msgstr "विंडो की पारदर्शिता चालू करने के लिए कस्टम रंग रीसेट करें।"
+#. Appearance, chat pane and window controls
+msgid "Show/hide header"
+msgstr "शीर्षक दिखाएँ/छिपाएँ"
 
-#. Appearance, whole-window opacity
-msgid "This theme needs at least {}% opacity for readable text."
-msgstr "टेक्स्ट साफ़ रखने के लिए इस थीम में कम से कम {}% अपारदर्शिता चाहिए।"
+#. Appearance, chat pane and window controls
+msgid "Show the name, status and controls above each chat."
+msgstr "हर चैट के ऊपर नाम, स्थिति और नियंत्रण दिखाएँ।"
+
+#. Appearance, chat pane and window controls
+msgid "Let the desktop show through. Lower opacity can reduce readability."
+msgstr "डेस्कटॉप को झलकने दें। कम अपारदर्शिता से पढ़ना कठिन हो सकता है।"
+
+#. Appearance, chat pane header visibility
+msgid "Chat header"
+msgstr "चैट शीर्षक"

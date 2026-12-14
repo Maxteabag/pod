@@ -3,17 +3,21 @@ msgid "Window opacity"
 msgstr "窗口不透明度"
 
 #. Appearance, whole-window opacity
-msgid "Let the desktop show through. The theme limits transparency for readability."
-msgstr "让桌面透过窗口显示。主题会限制透明度以确保文字清晰。"
-
-#. Appearance, whole-window opacity
 msgid "Window transparency needs a compositor and a compatible renderer."
 msgstr "窗口透明效果需要合成器和兼容的渲染器。"
 
-#. Appearance, whole-window opacity
-msgid "Reset custom colors to enable window transparency."
-msgstr "请重置自定义颜色以启用窗口透明效果。"
+#. Appearance, chat pane and window controls
+msgid "Show/hide header"
+msgstr "显示/隐藏标题栏"
 
-#. Appearance, whole-window opacity
-msgid "This theme needs at least {}% opacity for readable text."
-msgstr "此主题至少需要 {}% 的不透明度，以确保文字清晰。"
+#. Appearance, chat pane and window controls
+msgid "Show the name, status and controls above each chat."
+msgstr "在每个聊天上方显示名称、状态和控件。"
+
+#. Appearance, chat pane and window controls
+msgid "Let the desktop show through. Lower opacity can reduce readability."
+msgstr "透出桌面背景。降低不透明度可能会影响可读性。"
+
+#. Appearance, chat pane header visibility
+msgid "Chat header"
+msgstr "聊天标题栏"

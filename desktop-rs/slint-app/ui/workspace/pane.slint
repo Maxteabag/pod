@@ -18,6 +18,7 @@ import { ArtifactPanelBridge, ArtifactSidePanel } from "../artifact_panel.slint"
 import { DraftMirror, ChatChoice, ChatMenu, ChatMenuItem, PaneView, SplitView, WorkspaceTab } from "models.slint";
 import { InstantCanvas } from "instant_canvas.slint";
 import { BranchStrip } from "branch_strip.slint";
+import { ComposerModelMenuBody } from "../composer/popovers.slint";
 import { PaneHeader } from "pane_header.slint";
 
 
@@ -30,7 +31,6 @@ export component Pane inherits Rectangle {
     property <string> model-pill: root.join-info(root.clean-model, root.pane.effort);
     property <string> clean-status: (!Look.keyboard-focus && (root.pane.status == "model not reported" || root.pane.status.starts-with("/var/tmp/") || root.pane.status.starts-with("/tmp/"))) ? "" : root.pane.status;
     // The header's quiet line: what is set, joined by dots, none trailing.
-    property <string> header-info: root.join-info(root.pane.tiered ? root.pane.model : "", root.status-info);
     property <string> status-info: root.join-info(root.join-info(root.join-info(root.pane.host, root.pane.moved), root.pane.moving),
         root.pane.availability != "" ? root.pane.availability
         : root.clean-status != "" ? root.clean-status
@@ -39,8 +39,8 @@ export component Pane inherits Rectangle {
     // The agent header shows availability beside the name. A pair room
     // and an empty pane keep the frame's title.
     property <bool> instant-here: LaunchHub.instant-open && root.pane.active;
-    property <bool> agent-header: root.pane.session != "" && !root.pane.pair && !root.instant-here;
-    property <length> pane-top: !Look.keyboard-focus ? 0px : root.agent-header ? Frame.top : Frame.title-height;
+    property <bool> agent-header: Look.chat-header && root.pane.session != "" && !root.pane.pair && !root.instant-here;
+    property <length> pane-top: !Look.keyboard-focus ? 0px : root.agent-header || !Look.chat-header ? Frame.top : Frame.title-height;
     property <length> pane-side: Look.keyboard-focus ? Frame.side : 0px;
     property <length> pane-bottom: Look.keyboard-focus ? Frame.bottom : 0px;
     property <length> branch-height: root.agent-header && (root.pane.branches-offered || root.pane.history-offered) ? Design.target : 0px;
@@ -169,7 +169,28 @@ export component Pane inherits Rectangle {
     property <string> mounted-session;
     property <bool> had-editor;
     property <bool> accepts-focus: root.chats-active && root.pane.shown && root.pane.active
-        && !root.pane.is-artifact && !composer.popup-active;
+        && !root.pane.is-artifact && !composer.popup-active && !model-menu.is-open;
+
+    function open-picker(right: length) {
+        root.activate();
+        root.picker-right = right + root.pane-side;
+        MentionBridge.open-model-popover(root.pane.id);
+        model-menu.show();
+    }
+    property <length> picker-right;
+    model-menu := PopupWindow {
+        width: Math.max(0px, Math.min(Grid.u150, root.width - Space.normal));
+        x: Math.clamp(root.picker-right - self.width, Space.tight, root.width - self.width - Space.tight);
+        y: root.pane-top + Look.header-height;
+        height: picker.menu-height;
+        close-policy: close-on-click-outside;
+        picker := ComposerModelMenuBody {
+            available: Math.max(0px, root.height - root.pane-top - Look.header-height - Space.medium);
+            width: parent.width;
+            pane-id: root.pane.id;
+            close-requested => { model-menu.close(); composer.focus(); }
+        }
+    }
     property <string> pending-focus;
     changed accepts-focus => {
         if (!self.accepts-focus) { self.pending-focus = ""; }
@@ -244,7 +265,9 @@ export component Pane inherits Rectangle {
     // Drawn from the send until 0.2 s after landing, to the frame.
     property <bool> copy-shown: root.animate-send && root.copying && !(root.settled && root.since-placed >= SendFlight.flight + SendFlight.settle);
     // A fade's progress.
-    property <float> fade-t: root.copying || SendFlight.fade <= 0ms ? 1 : SendFlight.ease-out(root.since-send / SendFlight.fade);
+    property <float> fade-t: root.copying || SendFlight.fade <= 0ms ? 1
+        : Design.glass && Design.bubbles ? Math.clamp(root.spring(root.since-send, SendFlight.fade, SendFlight.flight-bounce), 0, 1)
+        : SendFlight.ease-out(root.since-send / SendFlight.fade);
     property <bool> flight-done: root.armed && (root.copying ? root.settled && root.since-placed >= SendFlight.flight + SendFlight.settle : root.since-send >= SendFlight.fade);
     // Where it flies from (in the pane) and the box's height then.
     property <length> from-x;
@@ -268,8 +291,11 @@ export component Pane inherits Rectangle {
     function sent(text: string, queue: bool) {
         // A copy needs text, all of it in view, and to be the bubble's
         // text: an attachment adds its path, and a draft longer than the
-        // box shows fades in instead.
-        let can-fly = text != "" && composer.attachments.length == 0 && composer.editor-text-height <= composer.editor-height + Grid.pixel;
+        // box shows fades in instead. Long wrapped paragraphs can reflow
+        // past the shrinking editor, so glide the real row into place.
+        let can-fly = text != "" && composer.attachments.length == 0
+            && composer.editor-text-height <= composer.editor-height + Grid.pixel
+            && composer.editor-text-height <= 4 * Palette.body-size * Design.leading;
         let at-end = transcript.follow && transcript.at-end;
         root.from-x = composer.editor-x - root.absolute-position.x;
         root.from-y = composer.editor-y - root.absolute-position.y;
@@ -282,13 +308,13 @@ export component Pane inherits Rectangle {
         if (root.sent-id == "" || !root.animate-send) {
             return;
         }
-        root.boxing = true;
+        root.boxing = !Design.log;
         // Preserve the reader's scroll position unless scroll-on-send
         // moved it. A send from above the end never gets a flying copy.
         if (!at-end) {
             return;
         }
-        root.copying = can-fly;
+        root.copying = can-fly && Design.glass && Design.bubbles;
         root.placed = false;
         root.flight-id = root.sent-id;
         SendFlight.id = root.sent-id;
@@ -494,6 +520,7 @@ export component Pane inherits Rectangle {
             fork-from(id, revision) => { ChatMenu.fork-from(root.pane.id, id, revision); }
             pane-id: root.pane.id;
             backend: root.pane.backend;
+            multi-speaker: root.pane.pair;
             agent-name: root.pane.name;
             pane-shown: root.pane.shown;
             pane-active: root.pane.active;
@@ -524,6 +551,8 @@ export component Pane inherits Rectangle {
           // contextual starter chips. Cursor focuses straight into the floating
           // pill composer below; pressing Enter lazily starts the session.
           if root.instant-here: InstantCanvas {
+            pane-id: root.pane.id;
+            open-picker(right) => { root.open-picker(right); }
             has-draft: composer.draft != "";
             x: root.pane-side;
             y: root.pane-top;
@@ -541,7 +570,9 @@ export component Pane inherits Rectangle {
             height: Look.header-height;
             background: root.background;
             pane: root.pane;
-            header-info: root.header-info;
+            header-info: root.status-info;
+            model-label: root.model-pill != "" ? root.model-pill : root.pane.active ? MentionBridge.model-pill-label : "";
+            open-picker(right) => { root.open-picker(right); }
             toggle-sidebar => { root.toggle-sidebar(); }
           }
           if root.branch-height > 0px: BranchStrip {
@@ -573,8 +604,8 @@ export component Pane inherits Rectangle {
             info-name: root.pane.session == ""
                 // i18n: chat pane, title on the frame of an empty pane that shows no chat yet
                 ? @tr("No agent selected")
-                : root.agent-header ? "" : root.pane.name;
-            info: root.agent-header ? "" : root.pane.workspace-label;
+                : root.agent-header || !Look.chat-header ? "" : root.pane.name;
+            info: root.agent-header || !Look.chat-header ? "" : root.pane.workspace-label;
             info-id: "pane-info:" + root.pane.id;
             // In vim mode the title says the mode, as Vim's last line does.
             key: root.pane.active && Focus.mode == "composer" ? (VimBridge.mode != "" ? "esc" : "ctrl+h") : "h";
@@ -583,7 +614,7 @@ export component Pane inherits Rectangle {
             right-room: root.pane.session != "" && !root.pane.pair ? Grid.u11 : 0px;
             active: root.pane.active && Focus.mode == "pane"; surface: root.background; }
           // The chat's "⋯" menu (#653), at the right end of the frame (Keyboard focus mode).
-          if Look.keyboard-focus && Look.keyboard-hints && root.pane.session != "" && !root.pane.pair: Rectangle {
+          if Look.chat-header && Look.keyboard-focus && Look.keyboard-hints && root.pane.session != "" && !root.pane.pair: Rectangle {
             x: parent.width - Grid.u5 - self.width;
             y: 0;
             width: Grid.u12;
@@ -715,11 +746,6 @@ export component Pane inherits Rectangle {
             cancel-transcription => { root.cancel-transcription(); }
             active: root.pane.session != "" || root.instant-here;
             agent-name: root.instant-here ? LaunchHub.instant-backend-label : root.pane.name;
-            tiered: root.instant-here ? LaunchHub.instant-tiered : root.pane.tiered;
-            model-pill: root.instant-here ? LaunchHub.instant-model-label : root.model-pill;
-            meter: root.instant-here ? "" : root.pane.meter;
-            meter-warn: root.pane.meter-warn;
-            meter-level: root.instant-here ? -1 : root.pane.meter-level;
             pane-id: root.pane.id;
             mentions: root.pane.mentions;
             mention-current: root.pane.mention-current;
@@ -746,10 +772,6 @@ export component Pane inherits Rectangle {
             label: @tr("Insert");
             active: root.pane.active && Focus.mode == "composer";
             surface: root.background;
-            // The context and quota meter, quiet on the frame's right end.
-            info: Look.keyboard-hints ? root.pane.meter : "";
-            info-color: root.pane.meter-warn ? Palette.warning : Palette.faint;
-            info-id: Look.keyboard-hints ? "composer-meter:" + root.pane.id : "";
           }
           // Folded, the editor is out of reach under the line: a click on
           // the line gives it the keyboard in the same event, so what is
@@ -772,7 +794,7 @@ export component Pane inherits Rectangle {
         y: root.fly-y;
         width: root.fly-width;
         height: root.fly-height;
-        opacity: root.copy-opacity;
+        opacity: root.copy-opacity * (0.62 + 0.38 * Math.clamp(root.flight-t, 0, 1));
         outgoing: true;
         arrival: Math.clamp(root.flight-t, 0, 1);
         clip: true;

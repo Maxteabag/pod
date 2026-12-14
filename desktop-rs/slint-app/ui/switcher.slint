@@ -227,12 +227,34 @@ export component Switcher inherits Rectangle {
                             }
                             if !row.sample.present: Text {
                                 font-size: ChromeText.body;
-                                text: row.kind == "agent" ? "●" : row.kind == "contact" ? "+" : row.kind == "message" ? "“" : row.kind == "host" ? "↔" : "›";
-                                color: row.kind == "agent" ? Palette.success : Palette.faint;
+                                text: row.kind == "agent" ? (row.group == "agent" ? "" : "●") : row.kind == "contact" ? "+" : row.kind == "message" ? "“" : row.kind == "host" ? "↔" : "›";
+                                color: row.group == "unread" ? Palette.accent : row.kind == "agent" ? Palette.success : Palette.faint;
                                 vertical-alignment: center;
                                 width: Grid.u6;
                             }
-                            VerticalLayout {
+                            if row.kind == "agent": HorizontalLayout {
+                                horizontal-stretch: 1;
+                                spacing: Space.room;
+                                Text {
+                                    text: row.label;
+                                    max-width: panel.width * 0.42;
+                                    font-size: ChromeText.body;
+                                    color: Palette.text;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: row.detail;
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    horizontal-alignment: right;
+                                    vertical-alignment: center;
+                                    color: Palette.muted;
+                                    font-size: ChromeText.note;
+                                    overflow: elide;
+                                }
+                            }
+                            if row.kind != "agent": VerticalLayout {
                                 alignment: center;
                                 horizontal-stretch: 1;
                                 if row.kind != "message": Text { font-size: ChromeText.body; text: row.label; color: Palette.text; overflow: elide; }

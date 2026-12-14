@@ -10,6 +10,7 @@ export component TranscriptMeasure inherits Rectangle {
     in property <string> pane-id;
     in property <bool> branches-offered;
     in property <string> backend;
+    in property <bool> multi-speaker;
     in property <string> agent-name;
 
     visible: false;
@@ -22,6 +23,7 @@ export component TranscriptMeasure inherits Rectangle {
         message: m.row;
         branches-offered: root.branches-offered;
         backend: root.backend;
+        multi-speaker: root.multi-speaker;
         agent-name: root.agent-name;
         list-width: root.width;
         property <length> natural: self.preferred-height;

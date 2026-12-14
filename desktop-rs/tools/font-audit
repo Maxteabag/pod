@@ -51,7 +51,7 @@ def audit(binary):
                                 timeout=10, check=False)
         if result.returncode or result.stdout != (ROOT / "THIRD_PARTY_LICENSES").read_bytes():
             problems.append("binary did not print the exact font licenses")
-    print(f"{len(entries)} static faces · {size:,} bytes · " +
+    print(f"{len(entries)} faces · {size:,} bytes · " +
           (binary.name if binary else "source inventory"))
     for problem in problems:
         print(problem, file=sys.stderr)

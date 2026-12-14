@@ -25,11 +25,19 @@ d8135bce6603398f3d0cdb478a018d7fa869b0168d037a9408cad23e030bfa7a  SpaceGrotesk-M
 # https://fonts.gstatic.com/s/spacegrotesk/v22/V8mQoQDjQSkFtoMM3T6r8E7mF71Q-gOoraIAEj4PVksjNsFjTDJK.ttf
 8fb63865c6afd083723dc1775548306b7751f20397bebcb79646032c598c81b9  SpaceGrotesk-Bold.ttf
 
-# Instrument Serif 1.000
-# License https://raw.githubusercontent.com/Instrument/instrument-serif/65c0ef225f386a3c7e87570a4aa9cc0262c2fd81/OFL.txt
-# License SHA-256 129ed7618959716959f2941fdd5b49e0ad6e6c1d78726761786a00253d865521
-# https://raw.githubusercontent.com/Instrument/instrument-serif/65c0ef225f386a3c7e87570a4aa9cc0262c2fd81/fonts/ttf/InstrumentSerif-Regular.ttf
-498efd461f6ddfcb7a111bf9a565709d2085d48201d501ead960d93e84ffbb88  InstrumentSerif-Regular.ttf
+# Lora 3.008
+# License https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/lora/OFL.txt
+# License SHA-256 1d9a970809ac804b582a6ce7f0ebc4e7fefcbfd7ff6299cad35ee656a21be716
+# https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/lora/Lora%5Bwght%5D.ttf
+822a6621ccbe8d97d20ac88c1c41f5615c9c2c202eaa75f272cd452aac6475a7  Lora-Regular.ttf
+
+# Nunito 3.602
+# License https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/nunito/OFL.txt
+# License SHA-256 580df76c95a1ec5ab878ceb25bb3d85c6a076804e9c970c8c6972aea775fdf65
+# https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/nunito/Nunito%5Bwght%5D.ttf
+# Variable source SHA-256 bb55a5ca5c2042335b3991af27c4d0705d0ef41cac6164ac737fd8f2a1e85207 · fontTools 4.69.1, wght=400,700, updateFontNames=True
+f77f63d124acdb5621049775de8a56fe8cca1dda264bb53926b4c3e95caf8bad  Nunito-Regular.ttf
+9a580061c1993a96965a02550ba408092145b700ae8af4fa192e5c9ce6f28b76  Nunito-Bold.ttf
 
 # IBM Plex Mono 2.005
 # License https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-mono/fonts/complete/ttf/license.txt

@@ -218,15 +218,27 @@ const SPECS_A: &[Spec] = &[
     },
     // ---- layout
     Spec {
+        name: "chatheader",
+        key: "appearance/chatHeader",
+        // i18n: Appearance and command palette, toggle the header of each chat pane
+        label: en::tr!("Chat header"),
+        // i18n: Appearance, what the header toggle controls
+        description: en::tr!("Show the name, status and controls above each chat."),
+        aliases: &["zen", "show/hide header", "pane header", "hide header", "show header"],
+        section: LAYOUT,
+        kind: toggle(true),
+        scope: G,
+    },
+    Spec {
         name: "windowopacity",
         key: "appearance/windowOpacity",
         // i18n: Appearance, the opacity of the whole desktop window (noun)
         label: en::tr!("Window opacity"),
-        // i18n: Appearance, why some window opacity levels are unavailable
-        description: en::tr!("Let the desktop show through. The theme limits transparency for readability."),
+        // i18n: Appearance, effect of window opacity
+        description: en::tr!("Let the desktop show through. Lower opacity can reduce readability."),
         aliases: &["window transparency", "translucent", "glass", "transparent", "blur"],
         section: LAYOUT,
-        kind: number(100.0, 70.0, 100.0, 1.0, "%"),
+        kind: number(95.0, 40.0, 100.0, 1.0, "%"),
         scope: G,
     },
     Spec {
@@ -527,7 +539,7 @@ const SPECS_A: &[Spec] = &[
         description: en::tr!("The colour palette and typeface preset for the whole window"),
         aliases: &["reading theme", "colour scheme", "color scheme", "dark mode", "light mode", "appearance", "skin"],
         section: COLOURS,
-        kind: Kind::Choice { default: "studio-dark", options: &[], indexed: false },
+        kind: Kind::Choice { default: "obsidian-frost-dark", options: &[], indexed: false },
         scope: G,
     },
 ];

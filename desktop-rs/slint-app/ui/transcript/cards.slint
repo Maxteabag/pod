@@ -366,15 +366,16 @@ export component LiveItem inherits Rectangle {
         : root.running ? Palette.accent : Palette.success;
     property <bool> boxed: root.live.kind == "plan" || root.live.kind == "diff";
     property <bool> calm-accordion: root.is-accordion && !Look.keyboard-focus;
-    border-radius: root.calm-accordion ? Design.control * ChatText.scale : root.selected || self.boxed ? Design.chip : 0px;
+    border-radius: root.calm-accordion ? Math.max(Grid.u4, Design.control) * ChatText.scale : root.selected || self.boxed ? Design.chip : 0px;
     border-width: root.selected ? Grid.pixel : root.calm-accordion ? Grid.pixel : 0px;
     // A timer tick replaces LiveRow, including its elapsed text. Drive
     // transitions only on actual colour changes so that the clock cannot
     // restart a whole-card animation every second.
     property <color> outline-target: root.selected ? Palette.accent
+        : root.calm-accordion && Design.sheet ? Palette.rule
         : root.calm-accordion ? (root.interrupted ? Palette.warning.with-alpha(0.24) : (root.running || root.live.expanded ? Palette.accent.with-alpha(0.28) : Palette.rule))
         : Palette.accent;
-    property <color> surface-target: root.calm-accordion
+    property <color> surface-target: root.calm-accordion && Design.sheet ? transparent : root.calm-accordion
         ? (root.interrupted ? Palette.warning.with-alpha(0.05) : (root.running || root.live.expanded ? Palette.accent.with-alpha(0.055) : Palette.raised.with-alpha(0.55)))
         : self.boxed ? Palette.raised : transparent;
     // Bind the initial colours before the first paint. Direct assignment
@@ -438,7 +439,7 @@ export component LiveItem inherits Rectangle {
                     : root.live.shimmer == "accent" ? Palette.accent
                     : root.live.shimmer == "muted" || root.live.kind == "reasoning" || root.is-accordion ? Palette.muted
                     : Palette.chrome-text;
-                font-family: Palette.body-family;
+                font-family: root.calm-accordion ? Palette.chrome-family : Palette.body-family;
                 font-size: ChatText.label;
                 font-weight: root.live.kind == "reasoning" ? 400 : root.calm-accordion ? 500 : root.is-accordion ? 400 : 600;
                 font-italic: root.live.kind == "reasoning";
@@ -470,7 +471,7 @@ export component LiveItem inherits Rectangle {
                         property <float> glow: Math.max(0, 1 - Math.abs(self.at - shimmer.phase) * 4);
                         text: letter;
                         color: shimmer.high.mix(shimmer.low, self.glow);
-                        font-family: Palette.body-family;
+                        font-family: root.calm-accordion ? Palette.chrome-family : Palette.body-family;
                         font-size: ChatText.label;
                         font-weight: shimmer.weight;
                         font-italic: shimmer.italic;

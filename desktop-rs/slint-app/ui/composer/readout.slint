@@ -3,8 +3,7 @@ import { Design } from "../design.slint";
 import { ChromeText, Palette } from "../theme.slint";
 import { TooltipArea } from "../tooltip.slint";
 
-// The same controls sit beside the editor or in the dock's recessed display.
-// Measure both labels before dividing the space left by the action buttons.
+// Measure the context and model labels before sharing the available header space.
 export component ComposerReadout inherits Rectangle {
     in property <string> pane-id;
     in property <length> anchor-top: self.absolute-position.y;
@@ -106,11 +105,12 @@ export component ComposerReadout inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
             accessible-role: text;
-            accessible-id: "composer-meter:" + root.pane-id;
+            accessible-id: root.meter != "" ? "composer-meter:" + root.pane-id : "";
             accessible-label: root.meter;
         }
         TooltipArea {
             anchor-top: root.anchor-top;
+            tip-below: true;
             enabled: root.meter-span < meter-text.preferred-width;
             tip: root.meter;
             tip-align: "center";
@@ -130,7 +130,7 @@ export component ComposerReadout inherits Rectangle {
         width: root.model-span;
         height: root.action-size;
         accessible-role: button;
-        accessible-id: "composer-model:" + root.pane-id;
+        accessible-id: root.model-label != "" ? "composer-model:" + root.pane-id : "";
         accessible-label: root.model-description;
         accessible-action-default => { model-touch.dismiss(); root.open-picker(); }
         property <bool> model-glass: Design.floating && Design.glass && !Design.tactile;
@@ -180,6 +180,7 @@ export component ComposerReadout inherits Rectangle {
         }
         model-touch := TooltipArea {
             anchor-top: root.anchor-top;
+            tip-below: true;
             tip: root.model-span < root.model-want ? root.model-description : "";
             mouse-cursor: pointer;
             clicked => { root.open-picker(); }

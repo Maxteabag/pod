@@ -2,6 +2,7 @@ import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
 import { Palette, Look } from "../theme.slint";
+import { ComposerReadout } from "../composer/readout.slint";
 import { TipButton } from "../composer.slint";
 import { LaunchHub } from "../launch.slint";
 
@@ -39,6 +40,8 @@ component Starter inherits Rectangle {
 
 // Instant New Chat Canvas: compact top pill bar, greeting header, and 4 starter chips.
 export component InstantCanvas inherits Rectangle {
+    in property <string> pane-id;
+    callback open-picker(length);
     in property <bool> has-session;
     in property <bool> has-draft;
     private property <[Suggestion]> starters: [
@@ -106,16 +109,19 @@ export component InstantCanvas inherits Rectangle {
                     padding-right: Space.room;
                     spacing: Space.small;
                     Text { text: LaunchHub.instant-backend-label; min-width: 0px; overflow: elide; color: Palette.text; font-size: ChromeText.detail; font-weight: 600; vertical-alignment: center; }
-                    if LaunchHub.instant-model-label != "" && LaunchHub.instant-model-label != LaunchHub.instant-backend-label: Text {
-                        text: "· " + LaunchHub.instant-model-label;
-                        color: Palette.muted;
-                        font-size: ChromeText.small;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
                     Text { text: "↻"; color: Palette.faint; font-size: ChromeText.note; vertical-alignment: center; }
                 }
                 inst-llm-touch := TouchArea { mouse-cursor: pointer; clicked => { LaunchHub.instant-cycle-backend(); } }
+            }
+            if LaunchHub.instant-model-label != "": ComposerReadout {
+                y: (parent.height - self.height) / 2;
+                available: Math.min(Grid.u90, root.stage-w * 0.28);
+                width: self.compact-width;
+                action-size: Grid.u15;
+                pane-id: root.pane-id;
+                model-label: LaunchHub.instant-model-label;
+                model-description: self.model-label;
+                open-picker => { root.open-picker(self.absolute-position.x - root.absolute-position.x + self.width); }
             }
             // Working Directory pill
             Rectangle {

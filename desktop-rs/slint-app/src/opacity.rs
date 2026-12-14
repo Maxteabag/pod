@@ -1,9 +1,7 @@
-//! The window effect is independent of material opacity. The document
-//! supplies a verified minimum. Keep the requested percentage so changing
-//! themes never discards a preference or weakens the next theme's limit.
+//! User-selected whole-window opacity is separate from verified theme materials.
 use std::cell::Cell;
 
-use clarp_core::{prefs, reading_theme, settings::Settings, tr};
+use clarp_core::{prefs, settings::Settings, tr};
 use slint::{ComponentHandle, winit_030::WinitWindowAccessor};
 
 use crate::{App, AppWindow};
@@ -23,57 +21,34 @@ pub(crate) fn init(headless: bool) {
     CAPABLE.set(supported);
 }
 
-fn has_overrides(settings: &Settings, theme: &str) -> bool {
-    settings
-        .get(prefs::COLOR_OVERRIDES_KEY)
-        .and_then(|v| v.get(theme))
-        .and_then(|v| v.as_object())
-        .is_some_and(|colors| !colors.is_empty())
-}
-
-fn limit(settings: &Settings) -> u8 {
-    let id = prefs::theme_of(settings);
-    if !CAPABLE.get() || has_overrides(settings, &id) {
-        return 100;
-    }
-    reading_theme::minimum_opacity(&id)
+fn limit() -> u8 {
+    if CAPABLE.get() { 40 } else { 100 }
 }
 
 fn effective(settings: &Settings) -> u8 {
     let requested = prefs::number_of(settings, "windowopacity").round() as u8;
-    requested.clamp(limit(settings), 100)
+    requested.clamp(limit(), 100)
 }
 
-pub(crate) fn minimum(app: &App) -> f64 {
-    limit(app.engine.borrow().settings()).into()
+pub(crate) fn minimum(_: &App) -> f64 {
+    limit().into()
 }
 
 pub(crate) fn current(app: &App) -> f64 {
     effective(app.engine.borrow().settings()).into()
 }
 
-pub(crate) fn description(app: &App) -> String {
-    let engine = app.engine.borrow();
-    let settings = engine.settings();
+pub(crate) fn description(_: &App) -> String {
     if !CAPABLE.get() {
         // i18n: Appearance, this renderer cannot make the window transparent
         return tr!("Window transparency needs a compositor and a compatible renderer.");
     }
-    if has_overrides(settings, &prefs::theme_of(settings)) {
-        // i18n: Appearance, personal color choices keep the window opaque
-        return tr!("Reset custom colors to enable window transparency.");
-    }
-    // i18n: Appearance, the minimum safe window opacity for the active theme, {} is a number
-    tr!(
-        "This theme needs at least {}% opacity for readable text.",
-        limit(settings)
-    )
+    // i18n: Appearance, effect of window opacity
+    tr!("Let the desktop show through. Lower opacity can reduce readability.")
 }
 
-/// Separate windows use the default palette for their own chrome.
 pub(crate) fn auxiliary(level: f32) -> f32 {
-    let floor = reading_theme::minimum_opacity(reading_theme::default_theme_id());
-    level.max(f32::from(floor) / 100.)
+    level.clamp(0.4, 1.)
 }
 
 pub(crate) fn preview(settings: &Settings) -> f32 {
@@ -89,7 +64,7 @@ pub(crate) fn auxiliary_blur(window: &slint::Window, enabled: bool) {
 pub(crate) fn apply(window: &AppWindow, settings: &Settings) {
     let look = window.global::<crate::Look>();
     let percent = effective(settings);
-    let floor = i32::from(limit(settings));
+    let floor = i32::from(limit());
     if look.get_opacity_floor() != floor {
         look.set_opacity_floor(floor);
     }
@@ -129,33 +104,26 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn changing_the_theme_clamps_the_effect_without_overwriting_the_request() {
+    fn opacity_is_independent_of_theme_and_custom_colors() {
         let mut settings = Settings::in_memory();
         let spec = prefs::find("windowopacity").unwrap();
         let capable = CAPABLE.replace(true);
-        assert_eq!(effective(&settings), 100);
-        settings.set("appearance/windowOpacity", 70);
-        for theme in reading_theme::themes() {
+        assert_eq!(effective(&settings), 95);
+        settings.set("appearance/windowOpacity", 40);
+        for theme in clarp_core::reading_theme::themes() {
             let id = theme["id"].as_str().unwrap();
             settings.set(prefs::THEME_KEY, id);
-            let floor = reading_theme::minimum_opacity(id);
-            assert_eq!(effective(&settings), floor);
-            assert_eq!(prefs::number_of(&settings, "windowopacity"), 70.);
-            assert!(floor < 100, "no transparency available on {id}");
+            settings.set(prefs::COLOR_OVERRIDES_KEY, json!({(id):{"raised":"#00ffffff"}}));
+            assert_eq!(effective(&settings), 40);
+            assert_eq!(preview(&settings), 0.4);
         }
-        settings.set(prefs::THEME_KEY, "studio-dark");
-        settings.set(
-            prefs::COLOR_OVERRIDES_KEY,
-            json!({"studio-dark":{"raised":"#00ffffff"}}),
-        );
-        assert_eq!(effective(&settings), 100);
-        settings.set(prefs::COLOR_OVERRIDES_KEY, json!({}));
-        assert!(effective(&settings) < 100);
         CAPABLE.set(false);
         assert_eq!(effective(&settings), 100);
+        CAPABLE.set(true);
+        prefs::reset(&mut settings, spec, "obsidian-frost-dark");
+        assert_eq!(effective(&settings), 95);
         CAPABLE.set(capable);
-        prefs::reset(&mut settings, spec, "studio-dark");
-        assert_eq!(effective(&settings), 100);
+        assert!(prefs::validate(spec, &json!(39)).is_err());
         assert!(prefs::validate(spec, &json!(101)).is_err());
     }
 }
