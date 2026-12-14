@@ -20,6 +20,24 @@ export struct SwitcherRow {
     adjustable: bool,
 }
 
+// A font bullet can be wider than its lane at larger chrome sizes.
+// Unread is solid. An active chat keeps a hollow light in the same lane.
+component AgentSignal inherits Rectangle {
+    in property <bool> unread;
+    in property <bool> active;
+    width: Grid.u6;
+    if root.unread || root.active: Rectangle {
+        width: Grid.u4;
+        height: self.width;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: self.height / 2;
+        border-width: root.unread ? 0px : Grid.u1;
+        border-color: Palette.accent;
+        background: root.unread ? Palette.accent : transparent;
+    }
+}
+
 // The quick switcher (QuickSwitcher.qml): type to find an agent, command or
 // setting; Up/Down move, Enter chooses, Escape or a click outside closes.
 // Each row says what it does under its name; a setting shows its value,
@@ -225,12 +243,17 @@ export component Switcher inherits Rectangle {
                                 y: (parent.height - self.height) / 2;
                                 sample: row.sample;
                             }
-                            if !row.sample.present: Text {
+                            if row.kind == "agent": AgentSignal {
+                                unread: row.group == "unread";
+                                active: row.group == "active";
+                            }
+                            if !row.sample.present && row.kind != "agent": Text {
                                 font-size: ChromeText.body;
-                                text: row.kind == "agent" ? (row.group == "agent" ? "" : "●") : row.kind == "contact" ? "+" : row.kind == "message" ? "“" : row.kind == "host" ? "↔" : "›";
-                                color: row.group == "unread" ? Palette.accent : row.kind == "agent" ? Palette.success : Palette.faint;
+                                text: row.kind == "contact" ? "+" : row.kind == "message" ? "“" : row.kind == "host" ? "↔" : "›";
+                                color: Palette.faint;
                                 vertical-alignment: center;
-                                width: Grid.u6;
+                                horizontal-alignment: center;
+                                width: Math.max(Grid.u6, self.preferred-width);
                             }
                             if row.kind == "agent": HorizontalLayout {
                                 accessible-role: list-item;
