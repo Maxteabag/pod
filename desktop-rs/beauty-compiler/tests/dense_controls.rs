@@ -203,6 +203,41 @@ fn the_hidden_hints_meter_can_follow_the_header_title() {
 }
 
 #[test]
+fn inline_header_checks_the_live_meter_and_its_visibility_guard() {
+    let ui = include_str!("../../slint-app/ui/workspace/pane_header.slint");
+    inspect(ui).unwrap();
+    // Mutate only the normal Keyboard meter. Its accessible id is a
+    // conditional binding, while the compact warning has a literal id.
+    let (prefix, meter) = ui.split_once("header-meter := Text {").unwrap();
+    for (from, to) in [
+        ("(parent.height - self.height) / 2", "0px"),
+        ("height: header-name.height;", "height: Grid.u8;"),
+        (
+            "header-status.width + Space.normal",
+            "header-status.width - Space.normal",
+        ),
+        ("root.text-room / 2", "0px"),
+        ("vertical-alignment: center", "vertical-alignment: top"),
+        ("!Look.keyboard-hints", "Look.keyboard-hints"),
+        ("self.visible ?", "!self.visible ?"),
+        (
+            "accessible-id: self.visible ?",
+            "accessible-id: !self.visible ?",
+        ),
+    ] {
+        let broken = format!(
+            "{prefix}header-meter := Text {{{}",
+            meter.replacen(from, to, 1)
+        );
+        assert!(meter.contains(from));
+        assert!(
+            inspect(&broken).is_err_and(|e| e.contains("meter baseline")),
+            "accepted a misplaced meter: {from} → {to}"
+        );
+    }
+}
+
+#[test]
 fn activity_bar_must_budget_for_both_lists_and_wide_counts() {
     let good = r#"component Rail inherits Rectangle {
         Flickable {
