@@ -67,6 +67,42 @@ fn inline_header(window: &crate::AppWindow, accessory: Option<&str>) {
     );
 }
 
+// A centered accessibility box can still have a low baseline. Measure the
+// status letters in the actual frame, including the descender of "working".
+// When the name already ends in an ellipsis, the gap should stay empty.
+fn header_ink(w: &crate::AppWindow, out: &str, case: &str) {
+    let (Some(title), Some(status)) = (element("pane-name:"), element("pane-subtitle:")) else {
+        return check(false, "missing name or status in the rendered header");
+    };
+    let (x, y, width, height) = super::rect(&status);
+    let left = title.absolute_position().x + title.size().width;
+    let scale = w.window().scale_factor();
+    let pixel = |v: f32| (v * scale).round() as u32;
+    let img = image::open(format!("{out}/header-{case}.png")).unwrap().into_rgb8();
+    let palette = w.global::<crate::Palette>();
+    let muted = palette.get_muted();
+    let bg = palette.get_window();
+    // Include antialiasing on the small middle dot, even at 1x.
+    let painted = |col, row| img.get_pixel_checked(col, row).is_some_and(|color| {
+        let ink = [muted.red(), muted.green(), muted.blue()];
+        let background = [bg.red(), bg.green(), bg.blue()];
+        color.0.into_iter().zip(ink).zip(background).all(|((value, fg), base)| {
+            f32::from(value.abs_diff(fg)) <= 0.58 * f32::from(base.abs_diff(fg))
+        })
+    });
+    let (mut first, mut end, mut dot) = (img.height(), 0, false);
+    for row in pixel(y)..pixel(y + height) {
+        dot |= (pixel(left + 3.)..pixel(x - 3.)).any(|col| painted(col, row));
+        if (pixel(x)..pixel(x + width)).any(|col| painted(col, row)) {
+            first = first.min(row);
+            end = row + 1;
+        }
+    }
+    let offset = (first as f32 + end as f32) / (2. * scale) - (y + height / 2.);
+    check(end > first && offset.abs() <= 2. && dot == (case != "scaled"),
+        &format!("inline {case} status ink offset {offset:.2}, middle dot {dot}"));
+}
+
 // Exercise the actual pane with fixed labels so that a roster refresh cannot
 // shorten the status just as the policy chip or the meter arrives.
 fn header_sample(out: String, case: &'static str, width: f32, status: &'static str) -> Stage {
@@ -118,6 +154,9 @@ fn header_sample(out: String, case: &'static str, width: f32, status: &'static s
         check(header_info() == status, &format!("full {case} accessible status: {:?}", header_info()));
         inline_header(w, accessory);
         shot(&out, &format!("header-{case}"));
+        if case != "keyboard" {
+            header_ink(w, &out, case);
+        }
         true
     }))
 }
