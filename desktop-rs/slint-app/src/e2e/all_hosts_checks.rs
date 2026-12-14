@@ -426,7 +426,7 @@ pub fn unread_peers(out: String) {
                     std::cmp::Ordering::Less => headless::press(Key::DownArrow),
                     std::cmp::Ordering::Greater => headless::press(Key::UpArrow),
                     std::cmp::Ordering::Equal => {
-                        check(true, &format!("Ctrl+K distinguishes Mike on {host}"));
+                        check(true, &format!("Ctrl+Shift+F distinguishes Mike on {host}"));
                         headless::press(Key::Return);
                         return true;
                     }
@@ -513,7 +513,7 @@ pub fn unread_peers(out: String) {
                     app.engine.borrow().selected_session() == "rachel",
                     "Ctrl+J skips the stale peer question",
                 );
-                headless::press_with(&[Key::Control], "k");
+                headless::press_with(&[Key::Control, Key::Shift], "f");
                 true
             }),
         ),
@@ -597,7 +597,7 @@ pub fn unread_peers(out: String) {
                     "keyboard navigation addressed the peer alone",
                 );
                 shot(&out, "peer-keyboard");
-                headless::press_with(&[Key::Control], "k");
+                headless::press_with(&[Key::Control, Key::Shift], "f");
                 true
             }),
         ),

@@ -1,7 +1,7 @@
 //! `--check roster-stale`: the agent list survives a failing and a timing
 //! out `/agents/snapshot`. Refresh agents (Ctrl+K) meets a 504, then the
 //! first retry times out (`CLARP_SNAPSHOT_TIMEOUT_MS`): the roster is kept,
-//! no banner shows, the explorer and Ctrl+K say "Agent list from HH:MM ·
+//! no banner shows, the explorer and Ctrl+R say "Agent list from HH:MM ·
 //! retrying", and the retries wait 2 s, then 5 s. An agent the Host added
 //! without announcing it appears after the next good retry, with nothing
 //! else asking, and the note goes. Shift+F5 asks again. Needs the fake Host.
@@ -82,17 +82,17 @@ pub fn roster_stale_check(out: String) {
             shot(&o1, "roster-01-stale");
             // An agent the desktop is not told about: only a snapshot finds it.
             check(control("/__control/add-agent", &json!({"session": "koko", "persona": "Koko", "announce": false})).is_ok(), "the Host gains Koko silently");
-            headless::press_with(&[Key::Control], "k");
-            headless::type_text("rach");
+            headless::press_with(&[Key::Control], "r");
+            headless::type_text("mik");
             true
         })),
         ("switcher says so", Box::new(move |_, window, elapsed| {
-            if window.get_switcher_query() != "rach" || elapsed < Duration::from_millis(300) {
+            if window.get_switcher_query() != "mik" || elapsed < Duration::from_millis(300) {
                 return false;
             }
             check(first(window).0 == "agent", &format!("the kept agents are found: {:?}", first(window)));
             let shown = window.get_switcher_note().to_string();
-            check(shown.starts_with(note.borrow().as_str()), &format!("Ctrl+K carries the same note: {shown:?}"));
+            check(shown.starts_with(note.borrow().as_str()), &format!("Ctrl+R carries the same note: {shown:?}"));
             shot(&o2, "roster-02-switcher-stale");
             headless::press(Key::Escape);
             true

@@ -308,8 +308,8 @@ msgstr "Perfil del agente"
 
 #. quick switcher (Ctrl+K), placeholder of the search field: what can be found by typing
 #. Ctrl+K command palette, placeholder of the search field: what it finds
-msgid "Agent, contact, setting or command"
-msgstr "Agente, contacto, ajuste o comando"
+msgid "Command, setting or Host"
+msgstr "Comando, ajuste o Host"
 
 #. composer, accessibility label of the list of agents that pop up while typing @ (to mention one)
 msgid "Agents to mention"
@@ -3924,8 +3924,8 @@ msgstr "Aún no hay Hosts gestionados registrados."
 
 #. quick switcher, empty state when nothing matches the typed text
 #. Ctrl+K command palette, shown when nothing matches the search
-msgid "No matching agent or contact"
-msgstr "Ningún agente o contacto coincide"
+msgid "No matching command, setting or Host"
+msgstr "No hay comandos, ajustes ni Hosts que coincidan"
 
 #. Ctrl+K, shown when none of a setting's options matches the search
 msgid "No matching choice"

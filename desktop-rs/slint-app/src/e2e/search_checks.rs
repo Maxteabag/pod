@@ -1,9 +1,8 @@
 //! `--check message-search`: Ctrl+F finds a message's words in another
 //! chat (one loaded in this run), says it searched only this computer's
 //! chats, and Enter opens that chat with the message marked and in view
-//! (it is near the top, so the chat scrolls up to it). Ctrl+K lists
-//! messages too: one in a chat only the transcript cache holds opens the
-//! same way. Ctrl+F inside Ctrl+K's switcher turns it into message search
+//! (it is near the top, so the chat scrolls up to it). A message from
+//! the transcript cache opens the same way. Ctrl+Shift+F turns Ctrl+K into message search
 //! with the words already typed, and what is typed next arrives once. With
 //! no match it says it searched the messages loaded on this computer.
 //! Ctrl+F while the chat list has the keyboard takes what is typed right
@@ -168,7 +167,7 @@ pub fn message_search_check(out: String) {
                 return false;
             }
             let kinds: Vec<String> = window.get_switcher_rows().iter().map(|r| r.kind.to_string()).collect();
-            check(!kinds.iter().any(|k| k == "message"), &format!("Ctrl+K lists no messages: {kinds:?}"));
+            check(kinds.iter().all(|k| matches!(k.as_str(), "command" | "host")), &format!("Ctrl+K lists no chats or messages: {kinds:?}"));
             check(window.get_switcher_note().contains("Ctrl+Shift+F"), "and points to message search");
             shot(&out3, "message-search-03-ctrl-k");
             // Ctrl+F there, as its note says: message search, same words.

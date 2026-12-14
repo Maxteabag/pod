@@ -421,6 +421,9 @@ export component Row inherits Rectangle {
     property <bool> separate-stamp: !root.compact && root.chat.stamp != "" && root.chat.snoozed == ""
         && ((root.width < Grid.u150 && (root.chat.busy || root.width < Grid.u110 || Look.unit > Grid.pixel))
             || (root.chat.busy && root.column-room < Grid.u110 * (Look.unit / Grid.pixel)));
+    // At large text sizes a narrow row can show just its name above the
+    // bottom of the list. Keep the unread dot on that visible line.
+    property <bool> dot-by-name: root.compact || (root.separate-stamp && Look.unit > Grid.pixel);
     // Both layouts grow to fit their actual text at larger interface sizes.
     min-width: 0px;
     clip: true;
@@ -598,7 +601,7 @@ export component Row inherits Rectangle {
                     children: root.chat.running-helpers;
                     clicked => { root.processes(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
                 }
-                if root.compact && root.chat.unread: UnreadDot {
+                if root.dot-by-name && root.chat.unread: UnreadDot {
                     y: (parent.height - self.height) / 2;
                 }
                 // Compact has no preview line: a snoozed row's "z" sits here.
@@ -736,7 +739,7 @@ export component Row inherits Rectangle {
                     color: Palette.warning;
                     font-size: ChromeText.note;
                 }
-                if root.chat.unread: UnreadDot {
+                if !root.dot-by-name && root.chat.unread: UnreadDot {
                     y: (parent.height - self.height) / 2;
                 }
             }

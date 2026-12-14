@@ -302,8 +302,8 @@ msgstr "智能体资料"
 
 #. quick switcher (Ctrl+K), placeholder of the search field: what can be found by typing
 #. Ctrl+K command palette, placeholder of the search field: what it finds
-msgid "Agent, contact, setting or command"
-msgstr "智能体、联系人、设置或命令"
+msgid "Command, setting or Host"
+msgstr "命令、设置或 Host"
 
 #. composer, accessibility label of the list of agents that pop up while typing @ (to mention one)
 msgid "Agents to mention"
@@ -3847,8 +3847,8 @@ msgstr "尚未注册托管 Host。"
 
 #. quick switcher, empty state when nothing matches the typed text
 #. Ctrl+K command palette, shown when nothing matches the search
-msgid "No matching agent or contact"
-msgstr "没有匹配的智能体或联系人"
+msgid "No matching command, setting or Host"
+msgstr "没有匹配的命令、设置或 Host"
 
 #. Ctrl+K, shown when none of a setting's options matches the search
 msgid "No matching choice"

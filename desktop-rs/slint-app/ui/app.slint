@@ -339,9 +339,9 @@ export component AppWindow inherits Window {
 
     // ---- quick switcher
     // i18n: quick switcher (Ctrl+K), placeholder of the search field: what can be found by typing
-    in property <string> switcher-placeholder: @tr("Agent, contact, setting or command");
+    in property <string> switcher-placeholder: @tr("Command, setting or Host");
     // i18n: quick switcher, empty state when nothing matches the typed text
-    in property <string> switcher-empty: @tr("No matching agent or contact");
+    in property <string> switcher-empty: @tr("No matching command, setting or Host");
     // i18n: quick switcher, key help under the list; ↑↓, Enter and Esc are key names left as is; move/run/switch/close are verbs
     in property <string> switcher-hint: @tr("↑↓ move · Enter run or switch · Esc close");
     in property <bool> switcher-open;
