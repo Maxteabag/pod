@@ -84,8 +84,7 @@ impl Eq for ReplyScope {}
 struct Endpoint {
     base: Option<Url>,
     auth_header: Option<HeaderValue>,
-    last_focus: Option<tokio::sync::oneshot::Receiver<()>>,
-    focus_epoch: u64,
+    focus: focus::Queue,
 }
 
 #[derive(Clone)]
@@ -428,7 +427,7 @@ impl ApiClient {
             .flatten();
         let mut endpoint = self.endpoint.write().expect("endpoint lock");
         let same = endpoint.base.as_ref() == Some(&normalized) && endpoint.auth_header == auth_header;
-        endpoint.last_focus = None;
+        endpoint.focus = Default::default();
         endpoint.base = Some(normalized);
         endpoint.auth_header = auth_header;
         // A generation cannot become visible with the old credential.

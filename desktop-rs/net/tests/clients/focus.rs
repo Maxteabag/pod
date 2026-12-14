@@ -141,7 +141,11 @@ async fn cancel_skips_queued_writes_without_releasing_an_in_flight_one() {
     let mut held = receive(&listener, json!({"session":"rachel"})).await;
     client.focus_without_read("mike");
     client.select_chat("obsolete");
-    client.clone().cancel_queued_focus();
+    assert_eq!(
+        client.clone().cancel_queued_focus(),
+        Some(("obsolete".to_owned(), true))
+    );
+    assert_eq!(client.cancel_queued_focus(), None);
     client.select_chat("new-visit");
     assert!(
         timeout(Duration::from_millis(100), listener.accept())
@@ -161,4 +165,28 @@ async fn cancel_skips_queued_writes_without_releasing_an_in_flight_one() {
             .is_err()
     );
     assert!(replies.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn only_an_unsent_restore_can_return_to_capability_negotiation() {
+    let (listener, url) = listen().await;
+    let (client, mut replies) = api_client();
+    client.set_endpoint(url, "owner");
+    client.select_chat("rachel");
+    let mut held = receive(&listener, json!({"session":"rachel"})).await;
+    assert_eq!(client.cancel_queued_focus(), None, "already dispatched");
+    client.restore_chat_focus("rachel");
+    assert_eq!(
+        client.cancel_queued_focus(),
+        Some(("rachel".to_owned(), false))
+    );
+    client.restore_chat_focus("mike");
+    held.write_all(json_response("{}").as_bytes())
+        .await
+        .unwrap();
+    assert!(
+        matches!(next(&mut replies).await, ApiReply::Json { tag, .. } if tag == "select:rachel")
+    );
+    accept_selection(&listener, &mut replies, "mike").await;
+    assert_eq!(client.cancel_queued_focus(), None);
 }

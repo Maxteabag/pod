@@ -15,6 +15,15 @@ impl Engine {
         if !self.server_info_loaded {
             return;
         }
+        // A queued legacy /select can otherwise mark unseen work read
+        // after an upgrade. Only a still-current unsent visit can wait for
+        // the identity check. A click already waiting there takes priority.
+        if let Some(visit) = self.api.cancel_queued_focus()
+            && visit.0 == self.selected
+            && self.notifications.cursors.pending_selection.is_none()
+        {
+            self.notifications.cursors.pending_selection = Some(visit);
+        }
         self.notifications.generation = self.notifications.generation.wrapping_add(1);
         self.notifications.routes.cancel_lookups();
         self.notifications.refresh = Some(self.notifications.generation);
