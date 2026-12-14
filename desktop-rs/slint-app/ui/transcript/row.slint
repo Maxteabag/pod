@@ -259,22 +259,32 @@ export component TranscriptRow inherits TranscriptLane {
         // Opened work (#727): each row of the box draws its band, the box's
         // sides through its spacing so the bands join into one surface.
         if root.message.work-box != "": band := Rectangle {
-            property <length> gap: root.half-gap;
+            property <length> inset: root.half-gap;
             property <bool> is-top: root.message.work-box == "top" || root.message.work-box == "only";
             property <bool> is-bottom: root.message.work-box == "bottom" || root.message.work-box == "only";
-            x: -Grid.u4;
-            y: self.is-top ? -self.gap / 2 : -self.gap;
-            width: parent.width + Grid.u8;
-            height: parent.height + (self.is-top ? self.gap / 2 : self.gap) + (self.is-bottom ? self.gap / 2 : self.gap);
+            property <length> radius: self.is-top || self.is-bottom
+                ? Math.max(Grid.u4, Design.control) * ChatText.scale + self.inset : 0px;
+            property <length> seam: Math.max(self.radius, Grid.pixel);
+            x: -self.inset;
+            y: -self.inset;
+            width: parent.width + 2 * self.inset;
+            height: parent.height + 2 * self.inset;
+            clip: true;
             accessible-role: groupbox;
             accessible-id: root.measuring ? "" : "work-box:" + root.message.id;
             // i18n: chat, accessibility label of the box around a turn's work (tool calls, steps) shown under its reply (noun)
             accessible-label: @tr("Work");
-            background: Palette.raised.transparentize(Design.borderless ? 1 - Design.surface-opacity : 0.65);
-            if !Design.borderless: Rectangle { x: 0; y: 0; width: Grid.pixel; height: parent.height; background: Palette.border; }
-            if !Design.borderless: Rectangle { x: parent.width - Grid.pixel; y: 0; width: Grid.pixel; height: parent.height; background: Palette.border; }
-            if !Design.borderless && band.is-top: Rectangle { x: 0; y: 0; width: parent.width; height: Grid.pixel; background: Palette.border; }
-            if !Design.borderless && band.is-bottom: Rectangle { x: 0; y: parent.height - Grid.pixel; width: parent.width; height: Grid.pixel; background: Palette.border; }
+            // Extend the surface past open edges so clipping leaves only the side borders at each join.
+            Rectangle {
+                x: 0;
+                y: band.is-top ? 0px : -band.seam;
+                width: parent.width;
+                height: parent.height - self.y + (band.is-bottom ? 0px : band.seam);
+                border-radius: band.radius;
+                border-width: Design.borderless ? 0px : Grid.pixel;
+                border-color: Palette.border;
+                background: Palette.raised.transparentize(Design.borderless ? 1 - Design.surface-opacity : 0.65);
+            }
         }
         if root.message.live.work-child: WorkGuide {
             gap: 2 * root.half-gap;
