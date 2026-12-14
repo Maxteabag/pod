@@ -267,6 +267,26 @@ fn inline_header_does_not_exempt_the_compact_warning_or_composer() {
 }
 
 #[test]
+fn inline_header_requires_elision_on_the_name_and_the_rendered_status() {
+    let ui = include_str!("../../slint-app/ui/workspace/pane_header.slint");
+    inspect(ui).unwrap();
+    for label in ["header-name := Text", "status-label := ControlLabel"] {
+        let (prefix, node) = ui.split_once(label).unwrap();
+        for change in [
+            "",
+            "overflow: clip; /* overflow: elide; */",
+            "overflow: elide; wrap: word-wrap;",
+        ] {
+            let broken = [prefix, label, &node.replacen("overflow: elide;", change, 1)].concat();
+            assert!(
+                inspect(&broken).is_err_and(|e| e.contains("header elision")),
+                "{label} accepted {change:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn activity_bar_must_budget_for_both_lists_and_wide_counts() {
     let good = r#"component Rail inherits Rectangle {
         Flickable {
