@@ -436,7 +436,7 @@ pub fn signature(entry: &Entry) -> String {
     );
     let _ = write!(
         out,
-        "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+        "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
         entry.rev,
         entry.status,
         entry.title,
@@ -447,6 +447,7 @@ pub fn signature(entry: &Entry) -> String {
         entry.lines.len(),
         entry.text.len(),
         entry.items.len(),
+        entry.reserve_secondary,
         entry.explaining,
         entry.row,
         entry.stop
