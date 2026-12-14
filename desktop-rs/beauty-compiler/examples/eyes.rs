@@ -75,6 +75,14 @@ fn menu_outline(image: &RgbImage, border: [u8; 3], scale: f32) -> Option<Box2> {
     ))
 }
 
+// Keep the portrait and the full inline status in the same native crop.
+// The top follows the header, independent of the measured title height.
+fn header_crop(title: Box2, text_end: f32, height: f32) -> Box2 {
+    let left = title.0 - 46.;
+    let top = title.1 + (title.3 - height) / 2.;
+    Box2(left, top, 296_f32.max(text_end - left + 12.), height)
+}
+
 fn capture(dir: &Path, scene: &str) -> Result<Value, Box<dyn std::error::Error>> {
     let read = |ext| dir.join(format!("{scene}.{ext}"));
     let f: Frame = serde_json::from_slice(&fs::read(read("json"))?)?;
@@ -127,16 +135,19 @@ fn capture(dir: &Path, scene: &str) -> Result<Value, Box<dyn std::error::Error>>
         // Sample only the clear span after the name, status and policy chip.
         // A misplaced horizontal glint can cross both the name and icons
         // even when every logical rectangle above passes the layout audit.
-        if let (Some(toggle), Some(title), Some(actions)) = (
-            f.item("header-sidebar-toggle:"),
-            f.item("pane-name:"),
-            f.item("pane-skills:").or_else(|| f.item("pane-artifacts:")),
-        ) {
-            let text_end = ["pane-subtitle:", "header-policy:"]
+        let identity = f.item("pane-name:").map(|title| {
+            let end = ["pane-subtitle:", "header-policy:"]
                 .into_iter()
                 .filter_map(|id| f.item(id))
                 .map(Box2::right)
                 .fold(title.right(), f32::max);
+            (title, end)
+        });
+        if let (Some(toggle), Some((_, text_end)), Some(actions)) = (
+            f.item("header-sidebar-toggle:"),
+            identity,
+            f.item("pane-skills:").or_else(|| f.item("pane-artifacts:")),
+        ) {
             let start = ((text_end + 24.) * scale).round() as u32;
             let end = (((actions.0 - 24.) * scale).round() as u32).min(image.width());
             let centre = ((toggle.1 + toggle.3 / 2.) * scale).round() as u32;
@@ -165,11 +176,8 @@ fn capture(dir: &Path, scene: &str) -> Result<Value, Box<dyn std::error::Error>>
                 }
             }
         }
-        if let Some(title) = f.item("pane-name:") {
-            crop(
-                "pane",
-                Box2(title.0 - 46., title.1 - 12., 296., f.header + 16.),
-            );
+        if let Some((title, end)) = identity {
+            crop("pane", header_crop(title, end, f.header));
         }
         // Check visible pixels in the two separate parts of a working row.
         // Merely having the right accent token in the document cannot pass.
@@ -385,5 +393,18 @@ fn main() -> ExitCode {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+#[test]
+fn inline_header_crop_contains_the_last_letter_at_large_type() {
+    // Bounds from the 150% tactile and 180% studio captures.
+    for (title, end, height) in [
+        (Box2(336., 18., 71., 28.), 792., 64.),
+        (Box2(556., 20., 73., 32.), 986., 72.),
+    ] {
+        let crop = header_crop(title, end, height);
+        assert!(crop.0 <= title.0 - 40. && crop.right() >= end + 12.);
+        assert_eq!((crop.1, crop.bottom()), (0., height));
     }
 }
