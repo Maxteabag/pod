@@ -82,6 +82,8 @@ mod media_timing;
 mod pdf_navigation;
 mod source_navigation;
 pub(crate) mod web_timing;
+#[cfg(feature = "embedded-webview")]
+mod web_video;
 mod reader_checks;
 mod card_playback;
 mod playback_floating;
@@ -726,6 +728,8 @@ pub fn start_check(name: &str, out: String) {
         "pdf-navigation" => pdf_navigation::run(out),
         "source-navigation" => source_navigation::run(out),
         "web-timings" => web_timing::run(),
+        #[cfg(feature = "embedded-webview")]
+        "web-video" => web_video::run(),
         "playback" => playback_checks::playback_check(out, false),
         "card-playback" => card_playback::run(out),
         "playback-floating" => playback_floating::run(out),

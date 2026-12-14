@@ -529,6 +529,7 @@ fn play(app: &App, window: &AppWindow, item: &Publication) {
             kind,
             path,
             title: item.title.clone(),
+            filename: item.file_name.clone(),
             poster: None,
             duration_ms: item.duration_ms,
             autoplay: true,
@@ -537,7 +538,7 @@ fn play(app: &App, window: &AppWindow, item: &Publication) {
     window.global::<PublicationsBridge>().set_playing(true);
 }
 
-fn close_player(window: &AppWindow) {
+pub(crate) fn close_player(window: &AppWindow) {
     let bridge = window.global::<PublicationsBridge>();
     if bridge.get_playing() {
         crate::playback::close();

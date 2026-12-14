@@ -123,7 +123,7 @@ fn candidates() -> Vec<String> {
         })).unwrap_or_default();
     }
     if cfg!(target_os = "macos") {
-        let mut found = Vec::new();
+        let mut found = vec!["@executable_path/../Frameworks/libmpv.2.dylib".into()];
         if let Ok(exe) = std::env::current_exe()
             && let Some(dir) = exe.parent()
         {

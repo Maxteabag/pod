@@ -28,6 +28,8 @@ pub struct MediaRange {
     pub bytes: Vec<u8>,
     /// The whole file's length, when the Host said it.
     pub total: Option<u64>,
+    /// Content type supplied by the Host, if present.
+    pub content_type: Option<String>,
     /// Pin the same representation even when storage is forbidden.
     pub validator: Option<String>,
     /// None requires a fresh request on replay.
@@ -127,7 +129,7 @@ async fn read_part(
     if status == StatusCode::RANGE_NOT_SATISFIABLE {
         let total = text.and_then(unsatisfied_total).filter(|&n| n <= start)
             .ok_or("The Host did not confirm the end of the media")?;
-        return Ok(MediaRange { start, bytes: Vec::new(), total: Some(total), validator: None, fresh_until: None, disk: false });
+        return Ok(MediaRange { start, bytes: Vec::new(), total: Some(total), content_type: None, validator: None, fresh_until: None, disk: false });
     }
     let (skip, want, total) = if status == StatusCode::PARTIAL_CONTENT {
         let (first, end, total) = text.and_then(span_of).ok_or("The Host's part has no usable Content-Range")?;
@@ -156,6 +158,8 @@ async fn read_part(
         return Err(MediaReadError::Rejected(message));
     };
     let validator = identity(response.headers())?;
+    let content_type = response.headers().get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok()).map(str::to_owned);
     if expected.is_some() && validator.as_deref() != expected {
         return Err("The Host changed the media representation".into());
     }
@@ -175,7 +179,7 @@ async fn read_part(
         bytes.shrink_to_fit();
     }
     let (fresh_until, disk) = policy.map_or((None, false), |(until, disk)| (Some(until), disk));
-    Ok(MediaRange { start, bytes, total, validator, fresh_until, disk })
+    Ok(MediaRange { start, bytes, total, content_type, validator, fresh_until, disk })
 }
 
 /// A failed speculative transfer may be discarded and retried on demand.

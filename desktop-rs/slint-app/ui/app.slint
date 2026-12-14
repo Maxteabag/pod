@@ -198,8 +198,8 @@ export component AppWindow inherits Window {
     out property <bool> sidebar-pointer-in-list: sidebar.pointer-in-list;
     out property <bool> sidebar-list-held: sidebar.pointer-in-list || sidebar.list-has-focus;
     changed sidebar-list-held => { root.list-held(self.sidebar-list-held); }
-    changed overlay => { ArtifactPanelBridge.sync-webview(); }
-    changed switcher-open => { ArtifactPanelBridge.sync-webview(); }
+    changed overlay => { ArtifactPanelBridge.sync-webview(); PlaybackBridge.video-visibility-changed(); }
+    changed switcher-open => { ArtifactPanelBridge.sync-webview(); PlaybackBridge.video-visibility-changed(); }
     changed surface => { ArtifactPanelBridge.sync-webview(); }
 
     public function focus-search() { sidebar.focus-search(); }

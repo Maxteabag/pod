@@ -12,7 +12,7 @@ thread_local! {
     static WINDOW: RefCell<Option<FloatingPlayer>> = const { RefCell::new(None) };
 }
 
-fn window() -> Option<FloatingPlayer> {
+pub(super) fn window() -> Option<FloatingPlayer> {
     WINDOW.with(|slot| slot.borrow().as_ref().map(|w| w.clone_strong()))
 }
 
@@ -23,6 +23,8 @@ pub(super) fn reveal() -> bool {
 }
 
 pub(super) fn close() {
+    #[cfg(feature = "embedded-webview")]
+    super::video_web::detach_floating();
     let old = WINDOW.with(|slot| slot.borrow_mut().take());
     if let Some(old) = old {
         let _ = old.hide();
@@ -40,6 +42,9 @@ fn sync_state(source: &PlaybackBridge<'_>, target: &PlaybackBridge<'_>) {
     target.set_volume(source.get_volume());
     target.set_muted(source.get_muted());
     target.set_message(source.get_message());
+    target.set_web_video(source.get_web_video());
+    target.set_has_system_player(source.get_has_system_player());
+    target.set_opening_system_player(source.get_opening_system_player());
 }
 
 pub(super) fn state(source: &PlaybackBridge<'_>) {
