@@ -399,3 +399,18 @@ fn a_disclosure_is_a_sibling_of_the_ring_in_every_width_branch() {
         assert!(error.contains("separate helper toggle"), "{error}");
     }
 }
+
+#[test]
+fn unread_status_moves_to_the_title_before_a_narrow_preview_can_clip_it() {
+    let row = r#"component Row inherits Rectangle {
+        HorizontalLayout { if root.tight-row && root.chat.unread: UnreadDot {} }
+        HorizontalLayout { if !root.tight-row && root.chat.unread: UnreadDot {} }
+    }"#;
+    inspect(row).unwrap();
+    for bad in [
+        row.replace("root.tight-row", "root.compact"),
+        row.replace("!root.tight-row && ", ""),
+    ] {
+        assert!(inspect(&bad).unwrap_err().contains("keep unread status"));
+    }
+}

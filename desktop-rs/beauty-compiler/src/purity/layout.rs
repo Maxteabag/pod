@@ -494,6 +494,18 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
     {
         report("D: share Look.reading-lane between the composer frame and transcript");
     }
+    if component == "Row" && ty == "UnreadDot" {
+        let condition = ancestors(element)
+            .take_while(|n| n.kind() != K::Element)
+            .find(|n| n.kind() == K::ConditionalElement)
+            .and_then(|n| n.child_node(K::Expression))
+            .map(|n| expression(&n));
+        if !matches!(condition.as_deref(),
+            Some("root.tight-row&&root.chat.unread" | "!root.tight-row&&root.chat.unread"))
+        {
+            report("C: keep unread status beside the name in compact and narrow rows");
+        }
+    }
     if component == "Row"
         && get("color").is_some_and(|s| {
             let activity = get("text").as_deref() == Some("root.chat.activity")
