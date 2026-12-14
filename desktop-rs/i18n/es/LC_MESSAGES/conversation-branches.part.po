@@ -102,10 +102,6 @@ msgstr "Ocultar ayudantes"
 msgid "Loading conversations…"
 msgstr "Cargando conversaciones…"
 
-#. difference between two views of the same chat
-msgid "Same chat · messages and tool activity"
-msgstr "Mismo chat · mensajes y herramientas"
-
 #. history picker, number of messages followed by an excerpt
 msgid "Messages {0} · {1}"
 msgstr "Mensajes {0} · {1}"
@@ -145,10 +141,6 @@ msgstr "Poca cuota"
 #. chat list, provider has no remaining quota
 msgid "Quota reached"
 msgstr "Cuota agotada"
-
-#. difference between two views of the same chat
-msgid "Same chat · replies and progress"
-msgstr "Mismo chat · respuestas y progreso"
 
 #. conversations of the same agent, separate from switching detail
 msgid "Saved chats"

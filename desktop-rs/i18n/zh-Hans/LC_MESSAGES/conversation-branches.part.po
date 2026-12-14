@@ -102,10 +102,6 @@ msgstr "隐藏助手"
 msgid "Loading conversations…"
 msgstr "正在加载对话…"
 
-#. difference between two views of the same chat
-msgid "Same chat · messages and tool activity"
-msgstr "同一聊天 · 消息和工具活动"
-
 #. history picker, number of messages followed by an excerpt
 msgid "Messages {0} · {1}"
 msgstr "消息 {0} · {1}"
@@ -145,10 +141,6 @@ msgstr "配额不足"
 #. chat list, provider has no remaining quota
 msgid "Quota reached"
 msgstr "配额已用完"
-
-#. difference between two views of the same chat
-msgid "Same chat · replies and progress"
-msgstr "同一聊天 · 回复和进度"
 
 #. conversations of the same agent, separate from switching detail
 msgid "Saved chats"

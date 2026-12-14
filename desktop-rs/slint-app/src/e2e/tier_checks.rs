@@ -36,8 +36,8 @@ fn check_chat(expected: &str) {
     );
     let header = label(&format!("pane-subtitle:{}", app_now().active_id()));
     check(
-        header == expected,
-        &format!("header shows only the tier: {header:?}"),
+        header.is_empty(),
+        &format!("the tier stays in the model picker and out of the availability line: {header:?}"),
     );
     let row = label("row-tier:rachel");
     check(

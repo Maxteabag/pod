@@ -16,7 +16,7 @@ import { TooltipArea } from "../tooltip.slint";
 component HeaderAction inherits Rectangle {
     in property <image> icon;
     in property <string> caption;
-    in property <int> count;
+    in property <int> count: -1;
     in property <length> limit;
     in property <bool> compact;
     in property <bool> selected;
@@ -38,7 +38,7 @@ component HeaderAction inherits Rectangle {
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
-    accessible-value: root.count;
+    accessible-value: root.count >= 0 ? "" + root.count : "";
     accessible-action-default => { touch.dismiss(); root.activated(); }
     mark := Image {
         x: (parent.width - self.width - root.label-span - root.count-span) / 2;
@@ -88,7 +88,10 @@ component HeaderAction inherits Rectangle {
 // Agent chat header bar: avatar, name, inline status, policy and actions.
 export component PaneHeader inherits Rectangle {
     in property <PaneView> pane;
-    in property <string> header-info;
+    in property <bool> inline-chat-actions;
+    property <string> header-info: root.pane.availability;
+    property <bool> show-detail: root.inline-chat-actions && root.pane.view-switch;
+    property <bool> show-history: root.inline-chat-actions && root.pane.history-offered;
     callback toggle-sidebar();
     property <bool> compact-artifacts: self.width < Grid.u215;
     property <bool> show-skills-pill: !Look.keyboard-focus && self.width >= Grid.u190;
@@ -110,17 +113,18 @@ export component PaneHeader inherits Rectangle {
     property <length> profile-start: self.narrow ? self.key-width + 2 * self.key-gap : Grid.u18 + self.edge-pad;
     property <length> actions-end: self.narrow ? self.width - self.key-width - 2 * self.key-gap
         : self.width - self.menu-width - (Look.keyboard-focus ? 0px : Space.tight);
-    // Give both actions their own budget before fitting the labels. Reserve
-    // enough space to keep the name and its status at large interface sizes.
+    // Divide the space after reserving the identity, then fit whole captions.
     property <length> identity-min: Math.max(Grid.u40, 8 * Look.header-note-size);
     property <length> actions-room: self.actions-end - header-name.x - Space.normal - self.identity-min;
-    property <length> pill-limit: Math.max(Grid.u16, self.show-skills-pill
-        ? (self.actions-room - Space.tight) / 2 : self.actions-room);
+    property <int> action-count: 1 + (self.show-skills-pill ? 1 : 0)
+        + (self.show-detail ? 1 : 0) + (self.show-history ? 1 : 0);
+    property <length> pill-limit: Math.max(Grid.u16,
+        (self.actions-room - (self.action-count - 1) * Space.tight) / self.action-count);
     // Reserve the actual action bounds, including translated labels and counts.
     // The policy chip and the keyboard meter are mutually exclusive.
     in property <string> model-label;
     callback open-picker(length);
-    property <length> readout-end: self.show-skills-pill ? header-skills.x : header-artifacts.x;
+    property <length> readout-end: header-detail.x;
     // The picker only uses space left after the identity, policy and actions.
     // Keep this budget independent of text-room, which includes the picker.
     property <length> readout-room: Math.max(0px, root.readout-end - header-name.x
@@ -176,7 +180,8 @@ export component PaneHeader inherits Rectangle {
       y: (parent.height - self.height) / 2;
       action-size: Look.keyboard-focus ? Grid.u12 : Grid.u16;
       pane-id: root.pane.id;
-      meter: !Look.keyboard-focus && root.has-readout && root.readout-room >= Grid.u125 ? root.pane.meter : "";
+      meter: !Look.keyboard-focus && root.has-readout && (root.pane.meter-warn || root.readout-room >= Grid.u125)
+          ? root.pane.meter : "";
       meter-level: root.pane.meter-level;
       meter-warn: root.pane.meter-warn;
       model-label: root.has-readout ? root.model-label : "";
@@ -331,7 +336,7 @@ export component PaneHeader inherits Rectangle {
         width: parent.width;
         slot-height: parent.height;
         text: root.header-info;
-        color: root.pane.availability != "" ? Palette.warning : Palette.muted;
+        color: Palette.warning;
         font-size: Look.header-note-size;
         font-weight: Look.weight;
         overflow: elide;
@@ -390,6 +395,34 @@ export component PaneHeader inherits Rectangle {
         tip-align: "start";
         tip-below: true;
       }
+    }
+    header-detail := HeaderAction {
+      visible: root.show-detail;
+      x: header-history.x - self.width - (self.visible ? Space.tight : 0px);
+      y: (parent.height - self.height) / 2;
+      limit: self.visible ? root.pill-limit : 0px;
+      compact: root.compact-artifacts;
+      icon: @image-url("../icons/chevron-down.svg");
+      caption: root.pane.view-name;
+      accessible-id: "chat-detail:" + root.pane.id;
+      // i18n: switches the same chat between replies and detailed work
+      accessible-label: root.pane.replies-only ? @tr("Show Session with tool activity") : @tr("Show Conversation with replies");
+      accessible-description: root.pane.view-name;
+      activated => { ChatMenu.toggle-detail(root.pane.id); }
+    }
+    header-history := HeaderAction {
+      visible: root.show-history;
+      x: (root.show-skills-pill ? header-skills.x : header-artifacts.x)
+          - self.width - (self.visible ? Space.tight : 0px);
+      y: (parent.height - self.height) / 2;
+      limit: self.visible ? root.pill-limit : 0px;
+      compact: root.compact-artifacts;
+      icon: @image-url("../icons/history.svg");
+      // i18n: archived conversations of the same agent
+      caption: @tr("Saved chats");
+      accessible-id: "saved-chats:" + root.pane.id;
+      accessible-label: self.caption;
+      activated => { ChatMenu.open-history(root.pane.id); }
     }
     header-skills := HeaderAction {
       visible: root.show-skills-pill;

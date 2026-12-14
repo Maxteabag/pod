@@ -2,10 +2,11 @@ import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Palette, Look } from "../theme.slint";
 import { ProfileBridge } from "../profile.slint";
-import { ChatMenu, ChatMenuItem } from "models.slint";
+import { ChatMenu, ChatMenuItem, PaneView } from "models.slint";
 
 export component ChatMenuPopup inherits Rectangle {
-    in property <string> session;
+    in property <PaneView> pane;
+    in property <bool> history-in-menu;
     callback open-terminal();
   height: menu-list.preferred-height;
   border-radius: Look.keyboard-focus ? Design.fine : Design.card;
@@ -49,6 +50,18 @@ export component ChatMenuPopup inherits Rectangle {
           value: ChatMenu.view-label;
           clicked => { ChatMenu.submenu = "view"; }
       }
+      if ChatMenu.submenu == "" && root.history-in-menu && root.pane.history-offered: ChatMenuItem {
+          id: "saved-chats:" + root.pane.id;
+          // i18n: archived conversations of the same agent
+          text: @tr("Saved chats");
+          clicked => { ChatMenu.open-history(root.pane.id); }
+      }
+      if ChatMenu.submenu == "" && root.pane.branches-offered && root.pane.branch-ready && root.pane.messages.length > 0: ChatMenuItem {
+          id: "fork-chat:" + root.pane.id;
+          // i18n: create a separate conversation through the latest stored message
+          text: root.pane.fork-pending ? @tr("Forking…") : @tr("Fork from here");
+          clicked => { ChatMenu.open = ""; ChatMenu.fork-from(root.pane.id, "", ""); }
+      }
       if ChatMenu.submenu == "" && ChatMenu.activity-shown: ChatMenuItem {
           id: "chat-menu-activity";
           // i18n: chat's ⋯ menu, item that opens the choice of how the agent's tool calls show in this chat (noun)
@@ -87,7 +100,7 @@ export component ChatMenuPopup inherits Rectangle {
           value: ChatMenu.skills-count > 0 ? "" + ChatMenu.skills-count : "";
           clicked => { ChatMenu.loaded-skills(); }
       }
-      if ChatMenu.submenu == "" && !Look.keyboard-focus && !ChatMenu.managed-host && root.session != "": ChatMenuItem {
+      if ChatMenu.submenu == "" && !Look.keyboard-focus && !ChatMenu.managed-host && root.pane.session != "": ChatMenuItem {
           id: "chat-menu-terminal";
           // i18n: chat's ⋯ menu, item that opens the agent's terminal
           text: @tr("Open terminal");

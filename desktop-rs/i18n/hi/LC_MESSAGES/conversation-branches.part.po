@@ -102,10 +102,6 @@ msgstr "सहायक छिपाएँ"
 msgid "Loading conversations…"
 msgstr "बातचीत लोड हो रही हैं…"
 
-#. difference between two views of the same chat
-msgid "Same chat · messages and tool activity"
-msgstr "यही चैट · संदेश और टूल गतिविधि"
-
 #. history picker, number of messages followed by an excerpt
 msgid "Messages {0} · {1}"
 msgstr "संदेश {0} · {1}"
@@ -145,10 +141,6 @@ msgstr "कोटा कम है"
 #. chat list, provider has no remaining quota
 msgid "Quota reached"
 msgstr "कोटा पूरा हुआ"
-
-#. difference between two views of the same chat
-msgid "Same chat · replies and progress"
-msgstr "यही चैट · जवाब और प्रगति"
 
 #. conversations of the same agent, separate from switching detail
 msgid "Saved chats"

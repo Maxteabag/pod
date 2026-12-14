@@ -35,8 +35,8 @@ fn meter_box(app: &crate::App, window: &crate::AppWindow) -> beauty_compiler::ge
     meter
 }
 
-fn warning_ink(path: &str, meter: beauty_compiler::geometry::Box2, window: &crate::AppWindow) {
-    let image = image::open(path).unwrap().into_rgb8();
+fn warning_ink(meter: beauty_compiler::geometry::Box2, window: &crate::AppWindow) {
+    let image = headless::frame_rgb();
     let color = window.global::<crate::Palette>().get_warning();
     let expected = [color.red(), color.green(), color.blue()];
     let scale = window.window().scale_factor();
@@ -219,7 +219,7 @@ pub(super) fn workspace_chrome(out: String) {
             check(!window.get_shortcuts_visible(), "the meter is in the header");
             shot(&narrow, "keyboard-narrow-meter");
             let bounds = meter_box(app, window);
-            warning_ink(&format!("{narrow}/keyboard-narrow-meter.png"), bounds, window);
+            warning_ink(bounds, window);
             // Reproduce a 15% split in an 800px workspace. The old width
             // reserve ran out before the icon and the chat menu fitted.
             window.window().set_size(slint::LogicalSize::new(1120., 720.));
@@ -250,7 +250,7 @@ pub(super) fn workspace_chrome(out: String) {
             let menu = area("chat-menu");
             check(chat.2 <= 120. && chat.split_header(meter, library, menu),
                 &format!("narrow chat {chat:?} fits warning {meter:?}, library {library:?}, menu {menu:?}"));
-            warning_ink(&format!("{split}/keyboard-split-meter.png"), meter, window);
+            warning_ink(meter, window);
             check(!pane.active, "the small pane is inactive before the click");
             headless::click(menu.0 + menu.2 / 2., menu.1 + menu.3 / 2.);
             true
