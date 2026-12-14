@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src 'self'; style-src 'nonce-CLARP_NONCE'; script-src 'nonce-CLARP_NONCE'; base-uri 'none'; form-action 'none'">
+<title>Video player</title>
+<style nonce="CLARP_NONCE">
+    html, body, video { width: 100%; height: 100%; margin: 0; background: #000; color-scheme: dark; }
+    video { display: block; }
+</style>
+<video id="v" controls playsinline preload="metadata"><source src="CLARP_MEDIA"></video>
+<script nonce="CLARP_NONCE">
+    const video = document.getElementById("v");
+    const post = (data) => window.ipc.postMessage(JSON.stringify(data));
+    const report = () => video.readyState && post({
+        position: video.currentTime, duration: Number.isFinite(video.duration) ? video.duration : 0,
+        paused: video.paused, ended: video.ended, seeking: video.seeking,
+        volume: video.volume * 100, muted: video.muted, speed: video.playbackRate,
+    });
+    window.playback = {
+        start(position, volume, muted, speed, play) {
+            if (Number.isFinite(video.duration) && position < video.duration) video.currentTime = position;
+            video.volume = volume;
+            video.muted = muted;
+            video.playbackRate = speed;
+            if (play) video.play().catch(() => {});
+            report();
+        },
+        toggle() { if (video.paused) video.play().catch(() => {}); else video.pause(); },
+        seek(seconds) { if (Number.isFinite(video.duration)) video.currentTime = Math.min(seconds, video.duration); },
+        rate(value) { video.playbackRate = value; },
+        volume(value) { video.volume = value; video.muted = false; },
+        mute() { video.muted = !video.muted; },
+    };
+    video.addEventListener("loadedmetadata", () => post("ready"), { once: true });
+    video.addEventListener("error", () => post("error"));
+    video.querySelector("source").addEventListener("error", () => post("error"));
+    for (const event of ["play", "pause", "ended", "timeupdate", "seeked", "volumechange", "ratechange"]) {
+        video.addEventListener(event, report);
+    }
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && !document.fullscreenElement && !video.webkitDisplayingFullscreen) {
+            event.preventDefault();
+            post("escape");
+        }
+    });
+</script>
+</html>

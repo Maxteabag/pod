@@ -7,6 +7,8 @@ import { IconButton } from "kit/buttons.slint";
 
 // The in-app player's state and controls (src/playback.rs fills it). One
 // item plays at a time, so every MediaPlayer shows the same one.
+export struct VideoStage { x: float, y: float, width: float, height: float }
+
 export global PlaybackBridge {
     // "video", "audio", or "" when nothing is open.
     in property <string> kind;
@@ -31,6 +33,13 @@ export global PlaybackBridge {
     in property <bool> has-volume;
     // The picture fills the window.
     in property <bool> fullscreen;
+    in property <bool> web-video;
+    in property <bool> has-system-player;
+    in property <bool> opening-system-player;
+    in-out property <VideoStage> web-stage;
+    callback video-visibility-changed();
+    callback open-system-player();
+    callback close-video();
     // Why it can't play, when it can't.
     in property <string> message;
     // Video overlays: voice recording/transcription waves, audio queue, and agent work progress.
@@ -181,7 +190,17 @@ export component MediaPlayer inherits Rectangle {
     property <length> surface-height: root.sizing ? surface.height : 0;
     changed surface-width => { root.report(); }
     changed surface-height => { root.report(); }
-    init => { root.report(); }
+    property <VideoStage> stage: PlaybackBridge.web-video && root.sizing ? {
+        x: surface.absolute-position.x / Grid.pixel, y: surface.absolute-position.y / Grid.pixel,
+        width: surface.width / Grid.pixel, height: surface.height / Grid.pixel,
+    } : { x: 0, y: 0, width: 0, height: 0 };
+    changed stage => { root.report-stage(); }
+    init => { root.report(); root.report-stage(); }
+    function report-stage() {
+        if (root.sizing && PlaybackBridge.web-video) {
+            PlaybackBridge.web-stage = root.stage;
+        }
+    }
     function report() {
         if (root.sizing) {
             PlaybackBridge.surface-resized(Math.round(surface.width / Grid.device), Math.round(surface.height / Grid.device));
@@ -253,7 +272,7 @@ export component MediaPlayer inherits Rectangle {
                     vertical-alignment: center;
                 }
             }
-            TouchArea {
+            if !PlaybackBridge.web-video: TouchArea {
                 mouse-cursor: pointer;
                 clicked => { root.focus-keys(); PlaybackBridge.toggle(); }
                 double-clicked => { if (root.video) { PlaybackBridge.toggle-fullscreen(); } }
@@ -402,7 +421,7 @@ export component MediaPlayer inherits Rectangle {
                 padding-right: Space.normal;
                 spacing: root.width < Grid.u215 ? Grid.optical3 : Space.normal;
                 alignment: stretch;
-                IconButton {
+                if !PlaybackBridge.web-video: IconButton {
                     y: (parent.height - self.height) / 2;
                     icon: PlaybackBridge.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg");
                     tip: PlaybackBridge.playing
@@ -412,33 +431,38 @@ export component MediaPlayer inherits Rectangle {
                         : @tr("Play (Space)");
                     clicked => { root.focus-keys(); PlaybackBridge.toggle(); }
                 }
-                Text {
-                    accessible-role: text;
-                    accessible-id: root.fills-window ? "transport-position" : "";
-                    text: PlaybackBridge.clock(timeline.displayed);
-                    color: Palette.chrome-text;
-                    font-family: Palette.code-family;
-                    font-size: ChromeText.note;
-                    vertical-alignment: center;
-                }
-                timeline := Track {
-                    y: (parent.height - self.height) / 2;
+                if !PlaybackBridge.web-video: HorizontalLayout {
                     horizontal-stretch: 1;
-                    scrub: true;
-                    // i18n: media player, accessibility label of the seek bar (noun: where in the clip playback is)
-                    label: @tr("Position");
-                    value: PlaybackBridge.position;
-                    maximum: PlaybackBridge.duration;
-                    preview(to, start) => { if (start) { root.focus-keys(); } PlaybackBridge.preview-seek(to, start); }
-                    commit(to, cancel) => { PlaybackBridge.finish-seek(to, cancel); }
+                    spacing: root.width < Grid.u215 ? Grid.optical3 : Space.normal;
+                    Text {
+                        accessible-role: text;
+                        accessible-id: root.fills-window ? "transport-position" : "";
+                        text: PlaybackBridge.clock(timeline.displayed);
+                        color: Palette.chrome-text;
+                        font-family: Palette.code-family;
+                        font-size: ChromeText.note;
+                        vertical-alignment: center;
+                    }
+                    timeline := Track {
+                        y: (parent.height - self.height) / 2;
+                        horizontal-stretch: 1;
+                        scrub: true;
+                        // i18n: media player, accessibility label of the seek bar (noun: where in the clip playback is)
+                        label: @tr("Position");
+                        value: PlaybackBridge.position;
+                        maximum: PlaybackBridge.duration;
+                        preview(to, start) => { if (start) { root.focus-keys(); } PlaybackBridge.preview-seek(to, start); }
+                        commit(to, cancel) => { PlaybackBridge.finish-seek(to, cancel); }
+                    }
+                    Text {
+                        text: PlaybackBridge.duration > 0 ? PlaybackBridge.clock(PlaybackBridge.duration) : "--:--";
+                        color: Palette.muted;
+                        font-family: Palette.code-family;
+                        font-size: ChromeText.note;
+                        vertical-alignment: center;
+                    }
                 }
-                Text {
-                    text: PlaybackBridge.duration > 0 ? PlaybackBridge.clock(PlaybackBridge.duration) : "--:--";
-                    color: Palette.muted;
-                    font-family: Palette.code-family;
-                    font-size: ChromeText.note;
-                    vertical-alignment: center;
-                }
+                if PlaybackBridge.web-video: Rectangle { horizontal-stretch: 1; }
                 if PlaybackBridge.has-rate: Rectangle {
                     width: Grid.u25;
                     y: (parent.height - self.height) / 2;
@@ -462,7 +486,7 @@ export component MediaPlayer inherits Rectangle {
                         clicked => { root.focus-keys(); PlaybackBridge.cycle-rate(); }
                     }
                 }
-                if PlaybackBridge.has-volume: IconButton {
+                if PlaybackBridge.has-volume && !PlaybackBridge.web-video: IconButton {
                     y: (parent.height - self.height) / 2;
                     icon: PlaybackBridge.muted || PlaybackBridge.volume <= 0 ? @image-url("icons/rail-muted.svg") : @image-url("icons/rail-sound.svg");
                     tip: PlaybackBridge.muted
@@ -472,7 +496,7 @@ export component MediaPlayer inherits Rectangle {
                         : @tr("Mute (M)");
                     clicked => { root.focus-keys(); PlaybackBridge.toggle-mute(); }
                 }
-                if PlaybackBridge.has-volume && root.width >= Grid.u245: Track {
+                if PlaybackBridge.has-volume && !PlaybackBridge.web-video && root.width >= Grid.u245: Track {
                     y: (parent.height - self.height) / 2;
                     width: Math.clamp(root.width - Grid.u180, Grid.u16, Grid.u36);
                     // i18n: media player, accessibility label of the volume slider (noun)
@@ -490,6 +514,21 @@ export component MediaPlayer inherits Rectangle {
                         // i18n: media player, open an always-on-top window. P is the key.
                         : @tr("Float player (P)");
                     clicked => { PlaybackBridge.toggle-floating(); }
+                }
+                if PlaybackBridge.has-system-player: IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/external-link.svg");
+                    enabled: !PlaybackBridge.opening-system-player;
+                    // i18n: Video player button that opens a downloaded copy in the OS default player.
+                    tip: PlaybackBridge.opening-system-player ? @tr("Downloading…") : @tr("Open in system player");
+                    clicked => { PlaybackBridge.open-system-player(); }
+                }
+                if PlaybackBridge.web-video: IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/close.svg");
+                    // i18n: Video player, close the viewer.
+                    tip: @tr("Close player");
+                    clicked => { PlaybackBridge.close-video(); }
                 }
                 if root.video: IconButton {
                     y: (parent.height - self.height) / 2;

@@ -137,6 +137,7 @@ impl Asset {
             start,
             bytes,
             total: Some(self.total),
+            content_type: None,
             validator: Some(self.etag.clone()),
             fresh_until: Some(self.deadline()),
             disk: true,

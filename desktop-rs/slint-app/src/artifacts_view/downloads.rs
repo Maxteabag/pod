@@ -3,6 +3,7 @@
 use clarp_core::tr;
 use clarp_engine::{Engine, MediaPairing, TranscriptImageReply, TranscriptImageRequest};
 use serde_json::Value;
+use slint::ComponentHandle;
 use std::path::PathBuf;
 use uuid::Uuid;
 
@@ -72,6 +73,7 @@ struct OpenFile {
     request: Option<TranscriptImageRequest>,
     ticket: Uuid,
     video: bool,
+    transfer: Option<tokio::task::AbortHandle>,
 }
 
 thread_local! {
@@ -99,6 +101,9 @@ pub(crate) fn settle_files(app: &App) {
     FETCHING.with_borrow_mut(|pending| {
         pending.retain(|id, file| {
             if !file.source.current(&engine, id) {
+                if let Some(transfer) = file.transfer.take() {
+                    transfer.abort();
+                }
                 if let Some(request) = file.request.take() {
                     engine.abandon_transcript_image(&request);
                 }
@@ -195,18 +200,40 @@ fn save_copy(owner: &str, id: &str, name: &str, bytes: &[u8]) -> Result<PathBuf,
 }
 
 fn reveal(target: PathBuf) -> Result<(), String> {
-    #[cfg(any(debug_assertions, feature = "e2e"))]
-    if let Some(record) = std::env::var_os("CLARP_TEST_OPEN_URL").filter(|p| !p.is_empty()) {
-        use std::io::Write;
-        let mut log = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(record)
-            .map_err(|e| e.to_string())?;
-        return writeln!(log, "file://{}", target.display()).map_err(|e| e.to_string());
+    crate::platform::opener::open_path(&target)
+}
+
+fn save_video(engine: &Engine, id: &str, source: &FileSource, ticket: Uuid) -> Option<tokio::task::AbortHandle> {
+    use crate::playback::video_source::VideoSource;
+
+    let (base, token) = engine.endpoint_for(&source.session)?;
+    if engine.media_pairing_for(&source.session).as_ref() != Some(&source.pairing) {
+        return None;
     }
-    crate::platform::opener::open(&target.to_string_lossy(), false);
-    Ok(())
+    let runtime = crate::platform::runtime::handle();
+    let api = clarp_net::ApiClient::new(runtime.clone(), |_| {});
+    api.set_endpoint(base, &token);
+    let (_, path) = clarp_engine::publications::host_media_path(&source.url)?;
+    let video = VideoSource::new(api, path, source.name.clone());
+    let id = id.to_owned();
+    let weak = crate::window()?.as_weak();
+    let task = runtime.spawn(async move {
+        let result = video.save().await;
+        let _ = weak.upgrade_in_event_loop(move |_| {
+            let result = result.and_then(|path| {
+                let app = crate::app().ok_or_else(|| "Artifact unavailable".to_owned())?;
+                let current = FETCHING.with_borrow(|pending| {
+                    pending.get(&id).is_some_and(|job| job.ticket == ticket && job.source.current(&app.engine.borrow(), &id))
+                });
+                if !current {
+                    return Err("Artifact changed while downloading".into());
+                }
+                path.keep().map_err(|error| error.to_string())
+            });
+            finish_open(&id, ticket, result);
+        });
+    });
+    Some(task.abort_handle())
 }
 
 pub(super) fn download(app: &App, row: &Value, purpose: &str) {
@@ -222,26 +249,35 @@ pub(super) fn download(app: &App, row: &Value, purpose: &str) {
         if pending.get(&id).is_some_and(|file| file.source == source) {
             return;
         }
-        if let Some(old) = pending.remove(&id).and_then(|file| file.request) {
-            engine.abandon_transcript_image(&old);
+        if let Some(old) = pending.remove(&id) {
+            if let Some(request) = old.request {
+                engine.abandon_transcript_image(&request);
+            }
+            if let Some(transfer) = old.transfer {
+                transfer.abort();
+            }
         }
         let ticket = Uuid::new_v4();
-        let Some(request) = engine.fetch_artifact_preview(
-            &id,
-            &source.pairing,
-            &tagged_path(&source.url, ticket),
-        ) else {
-            return;
+        let video = purpose == "video";
+        let transfer = if video && cfg!(any(target_os = "macos", windows)) { save_video(&engine, &id, &source, ticket) } else { None };
+        let request = if transfer.is_none() {
+            engine.fetch_artifact_preview(&id, &source.pairing, &tagged_path(&source.url, ticket))
+        } else {
+            None
         };
+        if request.is_none() && transfer.is_none() {
+            return;
+        }
         // i18n: artifact card status while its file downloads from the Host
         engine.set_artifact_status(&id, &tr!("Downloading…"));
         pending.insert(
             id,
             OpenFile {
                 source,
-                request: Some(request),
+                request,
                 ticket,
-                video: purpose == "video",
+                video,
+                transfer,
             },
         );
     });

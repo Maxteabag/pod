@@ -397,7 +397,7 @@ pub(super) fn update(playing: &mut Playing, state: &mut mpv::State) -> bool {
 }
 
 pub(super) fn save(playing: &Playing) {
-    if playing.kind == Kind::Video && (playing.video.is_some() || playing.seek.failed()) {
+    if playing.kind == Kind::Video && (playing.video.is_some() || playing.web_video() || playing.seek.failed()) {
         save_video(playing);
     }
 }
@@ -442,6 +442,10 @@ pub(super) fn may_record(playing: &Playing, state: &mpv::State) -> bool {
 
 pub fn seek_to(seconds: f64) {
     if seconds.is_finite() {
+        #[cfg(feature = "embedded-webview")]
+        if super::video_web::script(&format!("playback.seek({})", seconds.max(0.0))) {
+            return;
+        }
         dispatch(|_| Some(Request::Direct(seconds)));
     }
 }

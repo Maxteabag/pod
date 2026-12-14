@@ -23,7 +23,7 @@ mod actions;
 mod browser;
 mod downloads;
 mod media;
-pub(crate) use media::{current as current_media, expand_selected, publication_key};
+pub(crate) use media::{cancel_video_open, current as current_media, expand_selected, publication_key};
 mod navigation;
 mod pictures;
 mod posters;

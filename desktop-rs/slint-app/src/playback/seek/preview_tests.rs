@@ -27,6 +27,10 @@ fn player(generation: u64) -> Playing {
         path: String::new(),
         length: 90.0,
         video: None,
+        video_source: None,
+        #[cfg(feature = "embedded-webview")]
+        web: None,
+        system_download: None,
         state: sample(20.0, 0),
         drag: None,
         seek: Intent::default(),

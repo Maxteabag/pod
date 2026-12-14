@@ -2329,7 +2329,8 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/media/playback-video":
             # The playback check's synthetic clip (check.sh makes it), served
             # in the parts a player asks for, as the Host serves media.
-            return self.reply_range(pathlib.Path(os.environ["CLARP_TEST_VIDEO"]).read_bytes(), "video/mp4")
+            video = pathlib.Path(os.environ["CLARP_TEST_VIDEO"])
+            return self.reply_range(video.read_bytes(), "video/webm" if video.suffix == ".webm" else "video/mp4")
         if url.path == "/media/vid1":
             return self.reply_bytes(200, b"\x00\x00\x00\x18ftypmp42fixture-video", "video/mp4")
         if url.path == "/media/thumb-slow":

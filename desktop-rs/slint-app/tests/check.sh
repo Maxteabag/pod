@@ -155,6 +155,11 @@ if [[ "$name" == playback || "$name" == playback-audio || "$name" == playback-fa
         if [ "$name" = playback ]; then export CLARP_TEST_VIDEO_SOUND_FILE="$out/playback-sound.wav"; fi
     fi
 fi
+if [ "$name" = web-video ]; then
+    ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=320x240:rate=25 -f lavfi -i sine=frequency=440:sample_rate=48000 \
+        -t 12 -c:v libvpx -c:a libvorbis "$scratch/clip.webm" || exit 1
+    export CLARP_TEST_VIDEO="$scratch/clip.webm" CLARP_NO_LIBMPV=1 CLARP_TEST_WEB_VIDEO=1
+fi
 # The terminal launcher an agent terminal needs (and a CLI); never run,
 # since CLARP_TEST_TERMINAL_LOG records the launch instead.
 mkdir -p "$scratch/bin"
@@ -265,7 +270,7 @@ fi
 wrap=(); [ -n "${CLARP_CHECK_WRAP:-}" ] && read -ra wrap <<< "$CLARP_CHECK_WRAP"
 # A real native child needs a parent on a display. The outer env below
 # removes both inherited displays before xvfb-run creates the private one.
-if [ "$name" = web-timings ]; then
+if [[ "$name" == web-timings || "$name" == web-video ]]; then
     export CLARP_TEST_PRIVATE_X11=1 GDK_BACKEND=x11 WINIT_UNIX_BACKEND=x11
     export SLINT_BACKEND=winit-software XDG_SESSION_TYPE=x11
     wrap=(xvfb-run -a --server-args="-screen 0 1280x800x24 -nolisten tcp" "${wrap[@]}")

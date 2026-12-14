@@ -72,6 +72,11 @@ pub(super) fn open_card(app: &App, window: &AppWindow, id: &str, target: Option<
                 return None;
             }
             let session = text(&row, "session");
+            if crate::playback::native_video_cards() && row["type"] == "video"
+                && let Some(request) = media::request_for_row(&engine, &row)
+            {
+                return Some((session, CardAction::Video(request)));
+            }
             let action = card_action(row, clarp_core::prefs::in_panel_webview_enabled(engine.settings()));
             Some((session, action))
         })
@@ -107,6 +112,7 @@ pub(super) fn open_card(app: &App, window: &AppWindow, id: &str, target: Option<
         CardAction::Download(row, kind) => download(app, &row, kind),
         CardAction::Directory(row) => open_directory(app, &row),
         CardAction::Link(url) => crate::open_link(&url),
+        CardAction::Video(request) => media::open_video(app, window, id, request),
         CardAction::Audio => {
             media::quick(app, id, window.get_surface() == "artifacts");
             if !moved { return; }
@@ -132,6 +138,7 @@ enum CardAction {
     Directory(Value),
     Link(String),
     Audio,
+    Video(crate::playback::Request),
     Select,
 }
 
@@ -467,6 +474,7 @@ thread_local! {
 }
 
 pub fn cancel_pending_open(app: &App) {
+    media::cancel_video_open();
     if let Some(previous) = AWAITING.with(|slot| slot.borrow_mut().take()) {
         previous.release(app, true);
     }
@@ -475,6 +483,7 @@ pub fn cancel_pending_open(app: &App) {
 /// Observe pane switches even while the body is still in flight. Returning
 /// to the original chat later must not revive a superseded selection.
 pub(crate) fn cancel_hidden_open(app: &App, window: &AppWindow) {
+    media::cancel_hidden_video(app, window);
     if AWAITING.with_borrow(|slot| slot.as_ref().is_some_and(|p| !p.on_screen(app, window))) {
         cancel_pending_open(app);
     }
@@ -526,6 +535,7 @@ fn await_whole(app: &App, window: &AppWindow, id: &str, session: &str, then: The
 }
 
 pub fn settle_hydration(app: &App) {
+    media::settle_video_open(app);
     use clarp_engine::Hydration;
     let Some(pending) = AWAITING.with(|a| a.borrow().clone()) else { return; };
     if !crate::window().is_some_and(|w| pending.on_screen(app, &w))

@@ -95,6 +95,7 @@ fn clip() -> playback::Request {
         kind: playback::Kind::Audio,
         path: PATH.into(),
         title: "Standup summary".into(),
+        filename: String::new(),
         poster: None,
         duration_ms: 6000,
         autoplay: false,
