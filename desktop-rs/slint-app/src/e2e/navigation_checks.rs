@@ -554,24 +554,24 @@ pub(super) fn sidebar_check(out: String) {
                 return false;
             }
             check(window.get_sidebar_focused() && !report().composer_focused, "live preview opens the chat under the cursor and leaves the keyboard in the explorer");
-            true
-        })),
-        ("pointer moves over the list", Box::new(|app, window, _| {
-            let names = names(window);
-            let (Some(top), true) = (names.first(), names.len() == 2) else { return false };
-            let Some(row) = explorer_row(top) else { return false };
-            // The pointer alone holds the list: the keyboard goes to the composer.
+            // Releasing keyboard focus can change the list width and order.
+            // Aim at the rendered row only after the composer owns the keyboard.
             app.focus_composer();
-            headless::pointer_move(row.0 + row.2 / 2.0, row.1 + row.3 / 2.0);
-            FROZEN_ORDER.with(|o| *o.borrow_mut() = sessions(window));
             true
         })),
         ("pointer over the list", Box::new(|app, window, _| {
-            if !window.get_sidebar_pointer_in_list() || window.get_sidebar_focused() {
+            let order = sessions(window);
+            if !report().composer_focused || window.get_sidebar_focused() || order.len() != 2 {
+                return false;
+            }
+            if !window.get_sidebar_pointer_in_list() {
+                let Some(top) = native_ui_checks::element(&format!("sidebar-row:{}", order[0])) else { return false };
+                let (x, y, w, h) = rect(&top);
+                headless::pointer_move(x + w / 2., y + h / 2.);
                 return false;
             }
             check(app.list_frozen.get(), "the pointer over the list holds its order");
-            let order = FROZEN_ORDER.with(|o| o.borrow().clone());
+            FROZEN_ORDER.with(|o| *o.borrow_mut() = order.clone());
             news(app, &order, &order[1], "Fresh news while you look");
             true
         })),

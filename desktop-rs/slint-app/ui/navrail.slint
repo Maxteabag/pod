@@ -115,7 +115,6 @@ export component NavRail inherits Rectangle {
     in property <[RailItem]> primary-items;
     in property <[RailItem]> footer-items;
     callback item-clicked(string, string);
-    callback new-agent();
     callback open-connection();
     in property <bool> live: true;
     width: Grid.u28;
@@ -142,58 +141,11 @@ export component NavRail inherits Rectangle {
         : root.is-primary-active(6) ? 6
         : root.is-primary-active(7) ? 7 : -1;
 
-    // The rail and adjacent panes share one header height.
-    Rectangle {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: Look.header-height;
-        Rectangle {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: Look.keyboard-focus ? Grid.u18 : Grid.u16;
-            height: Look.keyboard-focus ? Grid.u12 : Grid.u16;
-            border-radius: Look.r-control;
-            background: rail-new-touch.pressed ? Palette.accent.with-alpha(0.30)
-                : rail-new-touch.has-hover ? Palette.accent.with-alpha(0.24)
-                : Palette.accent.with-alpha(0.14);
-            border-width: Grid.pixel;
-            border-color: rail-new-touch.has-hover ? Palette.accent.with-alpha(0.55) : Palette.accent.with-alpha(0.35);
-            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-            animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-            accessible-role: button;
-            accessible-id: "rail-new-chat";
-            // i18n: navigation rail on the left, tooltip of the prominent + button that starts a new chat/agent
-            accessible-label: @tr("New chat (Ctrl+N)");
-            accessible-action-default => { rail-new-touch.dismiss(); root.new-agent(); }
-            Image {
-                source: @image-url("icons/plus.svg");
-                width: Grid.u8;
-                height: Grid.u8;
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                colorize: Palette.accent;
-            }
-            rail-new-touch := TooltipArea {
-                // i18n: Navigation bar, button to start a conversation
-                tip: @tr("New chat");
-                tip-beside: true;
-                mouse-cursor: pointer;
-                clicked => { root.new-agent(); }
-            }
-        }
-        Rectangle {
-            y: parent.height - Grid.pixel;
-            width: parent.width;
-            height: Grid.pixel;
-            background: Palette.rule;
-        }
-    }
     // Primary actions and the footer share a single height budget. Keep
     // their normal size when possible, then reduce the gap and scroll
     // to keep every control reachable at the minimum target size.
     property <int> action-count: root.primary-items.length + root.footer-items.length + 1;
-    property <length> room: Math.max(0px, root.height - Look.header-height);
+    property <length> room: root.height;
     property <length> gap: root.room >= root.action-count * (Grid.u12 + Space.tight) + 2 * Space.tight
         ? Space.tight : Space.pin;
     property <length> target: Math.clamp(
@@ -219,7 +171,7 @@ export component NavRail inherits Rectangle {
     }
     track := Flickable {
         x: 0px;
-        y: Look.header-height;
+        y: 0px;
         width: root.width;
         height: root.room;
         content-width: self.width;

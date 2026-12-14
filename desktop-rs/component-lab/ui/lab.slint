@@ -196,7 +196,6 @@ export component LabWindow inherits Window {
             primary-items: root.rail-primary;
             footer-items: root.rail-footer;
             item-clicked(kind, action) => { root.rail-activated(action); }
-            new-agent => { root.rail-activated("new-chat"); }
             open-connection => { root.rail-activated("host"); }
         }
 

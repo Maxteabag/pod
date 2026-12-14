@@ -224,9 +224,7 @@ impl Frame {
         let surface = require("composer-surface:");
         let lane = require("row:trip-end");
         let new_chat = require("sidebar-new-chat");
-        let search = (self.layout != "compact")
-            .then(|| require("sidebar-search-box"))
-            .flatten();
+        let search = require("sidebar-search-box");
         let avatar = require("sidebar-avatar:rachel");
         let row = require("row-Rachel");
         // The dense fixture keeps the agent busy while the draft grows.
@@ -293,17 +291,24 @@ impl Frame {
                 ));
             }
         }
-        if let Some(button) = new_chat {
-            let gap = (self.header - button.bottom() - self.stroke).min(button.1);
-            if gap < 6. - epsilon {
-                errors.push(format!("New chat header clearance {gap:.2}px, needs 6px"));
-            }
+        if self.item("rail-new-chat").is_some() {
+            errors.push("duplicate New chat on navigation rail".into());
         }
-        if let Some(field) = search {
-            let gap = field.1 - self.header;
-            if gap < 6. - epsilon {
+        if let (Some(button), Some(field)) = (new_chat, search) {
+            for (name, rect) in [("New chat", button), ("search", field)] {
+                let gap = (self.header - rect.bottom() - self.stroke).min(rect.1);
+                if gap < 6. - epsilon {
+                    errors.push(format!("{name} header clearance {gap:.2}px, needs 6px"));
+                }
+            }
+            if (button.2 - button.3).abs() > epsilon {
+                errors.push(format!("New chat must be square: {button:?}"));
+            }
+            if (field.center_y() - button.center_y()).abs() > epsilon
+                || button.0 - field.right() < 6. - epsilon
+            {
                 errors.push(format!(
-                    "search clearance {gap:.2}px below divider, needs 6px"
+                    "search and New chat must share a row: {field:?} {button:?}"
                 ));
             }
         }
@@ -451,7 +456,7 @@ mod tests {
                 "header-policy:a":[563,18,88,20],"pane-skills:a":[659,14,60,28],
                 "pane-artifacts:a":[723,14,101,28],"chat-menu:a":[830,12,32,32],
                 "composer-surface:a":[400,700,600,60],"row:trip-end":[400,422,600,100],
-                "sidebar-new-chat":[8,6,240,40],"sidebar-search-box":[8,62,240,34],
+                "sidebar-new-chat":[208,8,40,40],"sidebar-search-box":[8,8,194,40],
                 "sidebar-avatar:rachel":[12,127,44,44],"row-Rachel":[4,120,248,60],
                 "composer-editor":[460,710,180,40],"composer-attach":[408,710,40,40],"composer-stop":[952,710,40,40],
                 "composer-meter:a":[660,714,148,32],"composer-model:a":[816,710,120,40]
@@ -477,7 +482,9 @@ mod tests {
             ("composer-editor", 0, -26., "draft overlaps"),
             ("composer-surface:a", 2, 32., "column"),
             ("sidebar-new-chat", 1, 7., "header"),
-            ("sidebar-search-box", 1, -8., "search"),
+            ("sidebar-new-chat", 2, 12., "square"),
+            ("sidebar-search-box", 2, 5., "search"),
+            ("sidebar-search-box", 1, 54., "search"),
             ("sidebar-avatar:rachel", 1, -6., "Story"),
         ] {
             let mut rect = f.items[item];
