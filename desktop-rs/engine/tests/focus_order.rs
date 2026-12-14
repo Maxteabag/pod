@@ -345,3 +345,76 @@ fn an_explicit_host_refusal_of_the_current_visit_stays_visible() {
     assert_eq!(d.engine.selected_session(), "mike");
     assert_eq!(writes(&host, "POST"), ["rachel", "mike"]);
 }
+
+// No OS keyring access. Use the asynchronous credential path and delay
+// pumping its result until after a click in the cached roster.
+fn cached_click(host: &Host) -> Driver {
+    let dir = host.dir.join("cache");
+    let roster = json!({"agents":[
+        {"session":"rachel","agent_id":"a1","persona":"Rachel","last_activity":2000},
+        {"session":"mike","agent_id":"a2","persona":"Mike","last_activity":1000}
+    ]});
+    TranscriptCache::new(&dir)
+        .save_roster(&host.base, roster.as_object().unwrap())
+        .unwrap();
+    let file = host.dir.join("fixture.json");
+    std::fs::write(
+        &file,
+        json!({(host.base.clone()):"probe-token"}).to_string(),
+    )
+    .unwrap();
+    let mut settings = clarp_core::settings::Settings::in_memory();
+    settings.set("credentials/backend", "file");
+    settings.set("credentials/file", file.to_str().unwrap());
+    use clarp_net::credentials::Backend;
+    assert!(matches!(Backend::from_settings(&settings), Backend::File{path: Some(p)} if p == file));
+    let mut d = Driver::with_config(clarp_engine::Config {
+        base_url: host.base.clone(),
+        token: String::new(),
+        settings,
+        workspace_store: None,
+        keyring: true,
+        transcript_cache: Some(dir),
+        form_events: None,
+    });
+    d.engine.start();
+    assert_eq!(d.engine.selected_session(), "rachel");
+    assert!(d.engine.roster().find("mike").is_some());
+    d.engine.select("mike");
+    assert_eq!(d.engine.selected_session(), "mike");
+    assert!(host.requests("GET", "/server-info").is_empty());
+    d
+}
+
+#[test]
+fn a_cached_click_survives_its_own_credential_lookup() {
+    let host = Host::start_fixture("focus-keyring", "focus_host.py", &["--chat-read-cursor"]);
+    let mut d = cached_click(&host);
+    d.until("Mike's log after credential resolution", |e| {
+        e.connected() && e.conversation("mike").is_some_and(|c| !c.is_empty())
+    });
+    d.settle(Duration::from_millis(300));
+    assert_eq!(writes(&host, "APPLIED"), ["mike"]);
+    assert_eq!(
+        host.requests("POST", "/select")[0]["body"],
+        json!({"session":"mike","read":false})
+    );
+    assert!(host.requests("POST", "/chat-read").is_empty());
+}
+
+#[test]
+fn a_replacement_connection_cannot_inherit_a_cached_click() {
+    let host = Host::start_fixture(
+        "focus-keyring-replaced",
+        "focus_host.py",
+        &["--chat-read-cursor"],
+    );
+    let mut d = cached_click(&host);
+    d.engine.connect_to_server(&host.base, "probe-token");
+    d.until("replacement connected", |e| {
+        e.connected() && e.roster().find("mike").is_some()
+    });
+    d.settle(Duration::from_millis(300));
+    assert!(writes(&host, "POST").is_empty());
+    assert!(host.requests("POST", "/chat-read").is_empty());
+}
