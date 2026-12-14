@@ -37,6 +37,21 @@ impl Box2 {
             && label.is_some_and(|b| b.2 > 0. && b.3 > 0. && self.inset(b) >= -0.51 / scale)
     }
 
+    /// A filled status dot has a square ink box centered inside its lane
+    /// with clear space on both sides, independent of font metrics.
+    pub fn status_dot(self, ink: Self, pixels: usize, scale: f32) -> bool {
+        let pixel = 1. / scale;
+        let area = ink.2 * ink.3 * scale * scale;
+        self.shows(Some(ink), scale)
+            && ink.2.min(ink.3) >= 6. - pixel * 0.5
+            && (ink.2 - ink.3).abs() <= pixel
+            && ink.0 >= self.0 + pixel
+            && ink.right() <= self.right() - pixel
+            && ((ink.0 + ink.2 / 2.) - (self.0 + self.2 / 2.)).abs() <= pixel
+            && (ink.center_y() - self.center_y()).abs() <= pixel
+            && (0.5..0.95).contains(&(pixels as f32 / area))
+    }
+
     /// Reserve the full Story silhouette even before the first Story arrives.
     /// A separate disclosure needs its own target inside the same row.
     pub fn portrait_disclosure(self, face: Self, fold: Self, outset: f32, scale: f32) -> bool {

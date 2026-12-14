@@ -414,3 +414,19 @@ fn unread_status_moves_to_the_title_before_a_narrow_preview_can_clip_it() {
         assert!(inspect(&bad).unwrap_err().contains("keep unread status"));
     }
 }
+
+#[test]
+fn a_scaled_switcher_bullet_cannot_clip_at_the_slot_edge() {
+    use beauty_compiler::geometry::Box2;
+    let font_mark = r#"component Switcher inherits Rectangle {
+        Text { width: Grid.u6; text: row.group == "unread" ? "●" : ""; }
+    }"#;
+    assert!(inspect(font_mark).unwrap_err().contains("switcher status dot"));
+    let slot = Box2(372., 168., 12., 46.);
+    // Actual cropped agent indicator at 130% chrome.
+    assert!(!slot.status_dot(Box2(373., 186., 11., 14.), 129, 1.));
+    assert!(!slot.status_dot(Box2(376., 187., 8., 8.), 40, 1.));
+    assert!(!slot.status_dot(Box2(374., 187., 8., 8.), 64, 1.));
+    assert!(slot.status_dot(Box2(374., 187., 8., 8.), 40, 1.));
+    assert!(slot.status_dot(Box2(374., 187., 8., 8.), 188, 2.));
+}
