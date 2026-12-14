@@ -137,8 +137,11 @@ export component TranscriptRow inherits HorizontalLayout {
     property <length> inset: (root.message.receipt.key != "" ? 0px
         : root.folded ? Grid.optical5
         : root.padded ? Design.message-y : Grid.u1) * ChatText.scale;
+    // Ruled and borderless layouts run prose flush to the lane. Keep
+    // prompt text clear of its tinted edge, including during send flight.
+    property <length> message-x: root.outgoing && Design.editorial ? Math.max(Space.medium, Design.message-x) : Design.message-x;
     property <length> side-pad: root.narrow-prompt || root.message.author == "live" ? 0px : !root.padded ? root.inset
-        : Math.min(Design.message-x * ChatText.scale, root.envelope / 8,
+        : Math.min(root.message-x * ChatText.scale, root.envelope / 8,
             root.list-width < Grid.u75 ? Space.tight : root.envelope);
     property <length> left-pad: root.side-pad + root.margin + (root.terminal-prompt ? root.prompt-width : 0px);
     property <length> right-pad: root.side-pad + root.icon-room;
