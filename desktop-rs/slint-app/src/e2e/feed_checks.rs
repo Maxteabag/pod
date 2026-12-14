@@ -431,3 +431,72 @@ pub(super) fn teams_check(out: String) {
     ];
     run_stages(stages);
 }
+
+/// Drives the decision controls against an isolated Host seeded with one pending approval.
+pub(super) fn decision_snooze_check(out: String) {
+    let snoozed_out = out.clone();
+    run_stages(vec![
+        ("open Updates", Box::new(|app, window, _| {
+            if window.get_attention() != 1 {
+                return false;
+            }
+            app.engine.borrow_mut().set_reading_theme("studio-dark");
+            window.invoke_surface_chosen("updates".into());
+            true
+        })),
+        ("snooze a pending decision", Box::new(move |_, window, elapsed| {
+            let Some((x, y, width, height)) = labelled("Snooze 24h") else {
+                return false;
+            };
+            if window.get_surface() != "updates" || elapsed < Duration::from_millis(300) {
+                return false;
+            }
+            check(labelled("Snooze 1 week").is_some(), "the pending card offers a week and 24 hours");
+            shot(&out, "decision-pending-studio-dark");
+            click_at(window, x + width / 2.0, y + height / 2.0);
+            true
+        })),
+        ("pending decision moves to Snoozed", Box::new(|app, window, _| {
+            let bridge = window.global::<crate::UpdatesBridge>();
+            if window.get_attention() != 0 || bridge.get_snoozed().row_count() != 1 {
+                return false;
+            }
+            let Some(card) = bridge.get_snoozed().row_data(0) else {
+                return false;
+            };
+            if card.pending || card.revision < 2 {
+                return false;
+            }
+            check(bridge.get_attention().row_count() == 0, "the confirmed snooze clears the active list and badge");
+            app.engine.borrow_mut().set_reading_theme("studio-light");
+            crate::pump();
+            true
+        })),
+        ("restore early", Box::new(move |_, window, elapsed| {
+            let Some((x, y, width, height)) = labelled("Unsnooze") else {
+                return false;
+            };
+            let bridge = window.global::<crate::UpdatesBridge>();
+            if elapsed < Duration::from_millis(300) || bridge.get_loading() {
+                return false;
+            }
+            let row = bridge.get_snoozed().row_data(0).expect("one snoozed decision");
+            check(
+                !bridge.get_artifacts().iter().any(|artifact| artifact.id == row.artifact_id),
+                "the snoozed card appears only in the Snoozed group",
+            );
+            shot(&snoozed_out, "decision-snoozed-studio-light");
+            click_at(window, x + width / 2.0, y + height / 2.0);
+            true
+        })),
+        ("attention restored", Box::new(|_, window, _| {
+            let bridge = window.global::<crate::UpdatesBridge>();
+            let restored = bridge.get_attention().row_data(0).is_some_and(|card| !card.pending && card.revision >= 3);
+            if window.get_attention() != 1 || bridge.get_snoozed().row_count() != 0 || !restored {
+                return false;
+            }
+            check(true, "Unsnooze restores the card and its badge");
+            true
+        })),
+    ]);
+}

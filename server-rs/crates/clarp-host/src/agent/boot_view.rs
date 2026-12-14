@@ -196,7 +196,7 @@ pub(super) fn persist_boot_view(
         || view.jobs.iter().any(|job| job.status.is_active())
         || view.speech.has_active()
         || view.books.goals.next_due().is_some()
-        || view.books.artifacts.next_expiry().is_some()
+        || view.books.artifacts.next_decision_deadline().is_some()
         || view.books.artifacts.next_hold().is_some()
     {
         return;

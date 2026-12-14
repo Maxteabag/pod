@@ -300,6 +300,14 @@ pub fn card_with_overrides(
         item.poster = poster;
         item.has_poster = true;
     }
+    if item.pending && item.approval {
+        let session = artifact["session"].as_str().unwrap_or_default();
+        let decision = &artifact["decision"];
+        item.can_snooze = engine.can_snooze_decision(session);
+        item.snoozed = engine.decision_is_snoozed(session, decision);
+        item.snooze_busy = engine.update_action_pending("decision", decision["decision_id"].as_str().unwrap_or_default());
+        item.decision_revision = decision["revision"].as_i64().and_then(|revision| i32::try_from(revision).ok()).unwrap_or_default();
+    }
     if item.pending && Question::has_answer(engine, item.id.as_str(), artifact) {
         let choices = item.options.row_count() + usize::from(item.allow_custom);
         item.chosen = state
@@ -748,6 +756,12 @@ pub fn bind(window: &AppWindow) {
         {
             app.artifact_editing.borrow_mut().clear();
             app.refresh(&[Change::Updates]);
+        }
+    });
+    bridge.on_snooze_decision(|id, revision, seconds| {
+        if let Some(app) = crate::app() {
+            Question::snooze(&app, &id, i64::from(revision), u32::try_from(seconds).ok().filter(|&secs| secs > 0));
+            crate::pump_now(&app);
         }
     });
     bridge.on_discard(|id| {

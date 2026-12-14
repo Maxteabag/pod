@@ -2,6 +2,7 @@ import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Palette, Focus, ChatText } from "../theme.slint";
 import { PlaybackBridge } from "../playback.slint";
+import { DecisionSnoozeButtons } from "../kit/buttons.slint";
 import { KeyHint } from "../kit/chips.slint";
 import { ArtifactItem, ArtifactBridge, CardHint } from "models.slint";
 
@@ -243,9 +244,15 @@ export component DecisionBody inherits VerticalLayout {
     if root.artifact.keep-line: Text {
         height: Grid.optical15 * ChatText.scale;
         text: root.artifact.pending ? root.artifact.meta : root.artifact.delivery;
-        color: root.artifact.pending ? Palette.warning : Palette.muted;
+        color: root.artifact.pending && !root.artifact.snoozed ? Palette.warning : Palette.muted;
         font-size: ChatText.note;
         overflow: elide;
+    }
+    if root.artifact.pending && root.artifact.snoozed: Text {
+        // i18n: Chat card status, a decision whose reminder was postponed.
+        text: @tr("Snoozed");
+        color: Palette.muted;
+        font-size: ChatText.note;
     }
     // A question's options, pending and answered alike (the answer marked).
     if root.question: VerticalLayout {
@@ -290,6 +297,13 @@ export component DecisionBody inherits VerticalLayout {
             font-size: ChatText.detail;
             overflow: elide;
             vertical-alignment: center;
+        }
+    }
+    if root.artifact.pending && root.artifact.can-snooze: DecisionSnoozeButtons {
+        snoozed: root.artifact.snoozed;
+        enabled: !root.artifact.snooze-busy && !root.measuring;
+        pick(seconds) => {
+            ArtifactBridge.snooze-decision(root.artifact.id, root.artifact.decision-revision, seconds);
         }
     }
 }

@@ -13,9 +13,10 @@ fn kept(artifacts: &[Artifact]) -> Kept<'_> {
 /// to be told. Answers what the actor decided.
 pub fn settle(actor: &mut Actor, now: i64) -> Result<Vec<Outputs>, ActorError> {
     let mut outs = Vec::new();
-    let expired = actor.artifacts().expired(now);
-    if !expired.is_empty() {
-        outs.push(actor.keep(&kept(&expired), now)?);
+    let mut due = actor.artifacts().expired(now);
+    due.extend(actor.artifacts().ended_snoozes(now));
+    if !due.is_empty() {
+        outs.push(actor.keep(&kept(&due), now)?);
     }
     if actor.moved().is_some() {
         return Ok(outs);
@@ -280,6 +281,11 @@ pub fn carry_out(
                 why: Why::Value,
                 message: "an undo is carried out apart".to_string(),
             }),
+            Want::Snooze {
+                decision_id,
+                until,
+                expected_revision,
+            } => changed(book.snooze(decision_id, *until, *expected_revision, now)),
             Want::Withdraw {
                 decision_id,
                 session,

@@ -70,6 +70,7 @@ pub(crate) struct Peers {
     /// Every Host's agents, while at least one peer is listed.
     pub(crate) merged: Option<Roster>,
     attention: Vec<Value>,
+    snoozed: Vec<Value>,
     artifacts: Vec<Value>,
     /// Only artifact_id on artifact rows can identify a form. None marks
     /// a collision. Row and peer indices belong to the same merge.

@@ -142,6 +142,14 @@ impl ProfileDataPort for Engine {
 }
 
 impl UpdatesDataPort for Engine {
+    fn snoozed_decisions(&self) -> &[Value] {
+        Engine::snoozed_decisions(self)
+    }
+
+    fn can_snooze_decision(&self, session: &str) -> bool {
+        Engine::can_snooze_decision(self, session)
+    }
+
     fn attention_items(&self) -> &[Value] {
         Engine::attention_items(self)
     }

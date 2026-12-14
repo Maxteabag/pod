@@ -5,6 +5,8 @@ import { AttentionView, JobView, ArtifactView } from "../updates.slint";
 export global UpdatesBridge {
     in property <[StoryBubble]> stories;
     in property <[AttentionView]> attention;
+    in property <[AttentionView]> snoozed;
+    callback snooze-decision(string, string, string, int, int);
     in property <[JobView]> jobs;
     in property <[ArtifactView]> artifacts;
     in-out property <int> selected-artifact: -1;
