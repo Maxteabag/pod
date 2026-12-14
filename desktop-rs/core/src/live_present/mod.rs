@@ -79,6 +79,8 @@ pub struct Entry {
     pub spoken: bool,
     pub expandable: bool,
     pub expanded: bool,
+    /// Revealed by an open work fold, as distinct from an always-visible failure.
+    pub work_child: bool,
     /// The items' revisions summed: a row changes only when this does.
     pub rev: i64,
     /// The durable `/log` row that took over this message: it shows here,
@@ -648,3 +650,7 @@ pub(crate) use arrange::{arrange_parts, logged_summary};
 pub use entries::refusal;
 pub(crate) use entries::item_entry;
 use entries::explore_entry;
+
+pub(crate) fn command_label(label: &str) -> &str {
+    label.strip_prefix("Run ").or_else(|| label.strip_prefix("Ran ")).unwrap_or(label).trim_start()
+}

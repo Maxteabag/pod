@@ -86,7 +86,7 @@ fn tool(category: &str, name: &str, label: &str) -> String {
     // a search, a web address or a helper's task), possibly empty.
     let said = match category {
         // i18n: chat list preview: the agent's last step was a shell command (past tense)
-        "exec" => tr!("preview.tool.exec" => "Ran {}", label),
+        "exec" => tr!("preview.tool.exec" => "Ran {}", crate::live_present::command_label(label)),
         // i18n: chat list preview: the agent's last step read a file (past tense)
         "read" => tr!("preview.tool.read" => "Read {}", label),
         // i18n: chat list preview: the agent's last step listed a folder (past tense)

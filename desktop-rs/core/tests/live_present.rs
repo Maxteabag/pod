@@ -105,10 +105,14 @@ fn a_running_turn_folds_into_one_working_row_when_grouped() {
     assert_eq!(presented.entries[0].status, "running");
     assert!(presented.entries[0].items.contains(&"cl:msg_01:1".to_owned()), "the commentary folds into it");
     assert_eq!(presented.entries[1].status, "failed", "a failed tool stays in view");
+    opts.expanded.insert("live:fold:previous".to_owned());
+    assert_eq!(present(&view, &[], &opts).entries, presented.entries, "a previous turn cannot open this one");
     opts.expanded.insert("live:fold:tr-1".to_owned());
     let open = present(&view, &[], &opts);
     assert_eq!(open.entries.len(), 5, "the work row and every row again: {:?}", titles(&open));
     assert!(open.entries[0].expanded);
+    assert!(open.entries[3].work_child);
+    assert!(!open.entries[4].work_child);
     // Always visible and Group old: the running turn's rows as they come.
     opts.fold_running = false;
     assert_eq!(present(&view, &[], &opts).entries.len(), 4);
@@ -269,9 +273,15 @@ fn commentary_turn() -> LiveView {
             "started_at_ms": 1_000 + ordinal * 1_000, "ended_at_ms": 1_500 + ordinal * 1_000, "phase": phase, "text": text})
     };
     let tool = |call: &str, ordinal: i64, command: &str| {
+        // A Host can include the action in the label. Keep the command intact.
+        let label = match call {
+            "c1" => format!("Run {command}"),
+            "c2" => format!("Ran {command}"),
+            _ => command.to_owned(),
+        };
         json!({"id": format!("cl:{call}"), "kind": "tool", "rev": 1, "conv": "c-1", "turn_id": "tr-c", "status": "completed", "ordinal": ordinal,
             "started_at_ms": 1_000 + ordinal * 1_000, "ended_at_ms": 1_500 + ordinal * 1_000,
-            "tool": {"name": "Bash", "call_id": call, "category": "exec", "group": null, "label": command, "command": command}})
+            "tool": {"name": "Bash", "call_id": call, "category": "exec", "group": null, "label": label, "command": command}})
     };
     let snapshot = json!({"conv": "c-1", "session": "s", "agent_id": "a", "epoch": "e", "lseq": 1, "server_now_ms": 20_000,
         "activity": {"state": "idle", "turn_id": "tr-c"},

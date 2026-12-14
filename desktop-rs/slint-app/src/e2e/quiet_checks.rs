@@ -54,7 +54,8 @@ fn setting(app: &crate::App, id: &str) -> Option<crate::SettingRow> {
 
 pub fn quiet_chat_check(out: String) {
     let (out1, out2, out3, out4, out5, out6) = (out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone());
-    let stages: Vec<Stage> = vec![
+    let work_out = out.clone();
+    let mut stages: Vec<Stage> = vec![
         ("open", Box::new(|app, _window, _| {
             let open = app.engine.borrow().conversation("rachel").is_some_and(|c| !c.rows().is_empty());
             if !open {
@@ -73,6 +74,9 @@ pub fn quiet_chat_check(out: String) {
                 .unwrap_or_default();
             check(choices == ["Grouped", "Always visible", "Group old", "Hide when done"], &format!("exactly four choices: {choices:?}"));
             check(control("/__control/live", &json!({"on": true})).is_ok(), "the Host turns live items on");
+            if std::env::var_os("CLARP_CHECK_WORK_THEMES").is_some() {
+                check(control("/__control/chat-view", &json!({"branches": true})).is_ok(), "enable message forks");
+            }
             app.engine.borrow_mut().reconnect();
             true
         })),
@@ -322,6 +326,57 @@ pub fn quiet_chat_check(out: String) {
             true
         })),
     ];
+    if let Ok(themes) = std::env::var("CLARP_CHECK_WORK_THEMES") {
+        let opened = stages.iter().position(|(name, _)| *name == "opened").unwrap();
+        let mut frames: Vec<Stage> = Vec::new();
+        for theme in themes.split(',') {
+            let key = theme.to_owned();
+            frames.push(("apply work theme", Box::new(move |app, w, _| {
+                crate::headless::pointer_exit();
+                crate::look::set_pref(&app_now(), w, "navrail", "off");
+                app.engine.borrow_mut().set_reading_theme(&key);
+                crate::pump();
+                true
+            })));
+            let key = theme.to_owned();
+            let folder = work_out.clone();
+            let mut pointed = None;
+            frames.push(("hover Copy above expanded tools", Box::new(move |app, _, elapsed| {
+                use super::{native_ui_checks::element, rect};
+                if elapsed > Duration::from_secs(14) {
+                    check(false, &format!("theme {}, fold open {:?}, row {:?}, Copy {:?}",
+                        app.engine.borrow().reading_theme(), live_row(FOLD).map(|r| r.live.expanded),
+                        element("row:r2").as_ref().map(rect), element("msg-copy:r2").as_ref().map(rect)));
+                }
+                if elapsed < Duration::from_millis(600) || app.engine.borrow().reading_theme() != key
+                    || !live_row(FOLD).is_some_and(|r| r.live.expanded) {
+                    return false;
+                }
+                if let Some(since) = pointed {
+                    if elapsed - since < Duration::from_millis(300) {
+                        return false;
+                    }
+                    check(element("msg-fork:r2").is_some(), "reply offers Fork next to Copy");
+                    let footer = ["sidebar-updates", "sidebar-settings", "sidebar-more-menu"]
+                        .map(|id| element(id).map(|button| rect(&button).0));
+                    check(matches!(footer, [Some(a), Some(b), Some(c)] if a < b && b < c),
+                        &format!("footer orders Updates, Settings, More at {footer:?}"));
+                    shot(&folder, &key);
+                    crate::headless::pointer_exit();
+                    return true;
+                }
+                let Some(row) = element("row:r2") else { return false };
+                let (x, y, width, height) = rect(&row);
+                crate::headless::pointer_move(x + width / 2., y + height / 2.);
+                let Some(copy) = element("msg-copy:r2") else { return false };
+                let (x, y, width, height) = rect(&copy);
+                crate::headless::pointer_move(x + width / 2., y + height / 2.);
+                pointed = Some(elapsed);
+                false
+            })));
+        }
+        stages.splice(opened..opened, frames);
+    }
     run_stages(stages);
 }
 

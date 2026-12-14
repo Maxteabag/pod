@@ -123,12 +123,12 @@ pub(super) fn inspect(w: &AppWindow, out: &str, theme: &str, stacked: bool) {
         ),
     );
 
-    check_ink(w, out, &name, label, if stacked { editor } else { frame });
+    check_ink(w, &name, label, if stacked { editor } else { frame });
 }
 
-fn check_ink(w: &AppWindow, out: &str, name: &str, label: Rect, line: Rect) {
+fn check_ink(w: &AppWindow, name: &str, label: Rect, line: Rect) {
     let scale = w.window().scale_factor();
-    let image = image::open(format!("{out}/{name}.png")).unwrap().to_rgb8();
+    let image = crate::headless::frame_rgb();
     let ink = w.global::<Palette>().get_faint();
     let mut top = image.height();
     let mut bottom = 0;
@@ -209,7 +209,7 @@ fn check_field(w: &AppWindow, out: &str) -> bool {
         &format!("H fixed field {label:?} within {frame:?}, clearance {gap:.2}"),
     );
     shot(out, "fixed-field");
-    check_ink(w, out, "fixed-field", label, frame);
+    check_ink(w, "fixed-field", label, frame);
     true
 }
 

@@ -144,6 +144,7 @@ pub(crate) fn row(entry: &Entry, blocks: Vec<crate::MessageBlock>) -> MessageRow
         cells: ModelRc::default(),
         artifacts: ModelRc::default(),
         live: LiveRow {
+            work_child: entry.work_child,
             kind: entry.kind.name().into(),
             key: entry.key.clone().into(),
             status: entry.status.clone().into(),

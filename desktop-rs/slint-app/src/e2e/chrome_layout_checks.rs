@@ -149,7 +149,7 @@ fn sidebar_box(w: &AppWindow) -> Option<Rect> {
     Some((p.x, p.y, g.size.width, g.size.height))
 }
 
-fn sidebar(w: &AppWindow, path: &str) {
+fn sidebar(w: &AppWindow) {
     let panel = sidebar_box(w).expect("sidebar clip");
     let expected = if w.get_explorer_compact() {
         w.get_explorer_compact_width()
@@ -183,7 +183,7 @@ fn sidebar(w: &AppWindow, path: &str) {
             &format!("A {id} divider clearance {gaps:?} at {r:?}"),
         );
     }
-    let image = image::open(path).expect("workspace screenshot").to_rgb8();
+    let image = headless::frame_rgb();
     let color = w.global::<Palette>().get_accent();
     let s = w.window().scale_factor();
     let accent = |x, y| ink(&image, x, y, s, color);
@@ -259,12 +259,12 @@ fn hover(w: &AppWindow, name: &str, rail: bool) -> Option<Rect> {
     Some(r)
 }
 
-fn inspect_tooltip(w: &AppWindow, name: &str, anchor: Rect, rail: bool, path: &str) {
+fn inspect_tooltip(w: &AppWindow, name: &str, anchor: Rect, rail: bool) {
     let Some(tip) = element(w, "tooltip-overlay") else {
         return check(false, &format!("F no root tooltip for {name}"));
     };
     let r = rect(&tip);
-    let image = image::open(path).expect("tooltip screenshot").to_rgb8();
+    let image = headless::frame_rgb();
     let inner = (r.0 + 4., r.1 + 4., r.2 - 8., r.3 - 8.);
     let palette = w.global::<Palette>();
     let scale = w.window().scale_factor();
@@ -383,7 +383,7 @@ fn scene(out: &str, theme: &'static str, compact: bool, stages: &mut Vec<Stage>)
             readout(w, &pane);
             controls(w, "composer-stop");
             shot(&out1, &format!("{theme}{suffix}-stop"));
-            sidebar(w, &format!("{out1}/{theme}{suffix}-stop.png"));
+            sidebar(w);
             app.set_draft_at(&pane, "Check the layout", 16);
             true
         }),
@@ -425,7 +425,7 @@ fn scene(out: &str, theme: &'static str, compact: bool, stages: &mut Vec<Stage>)
                 let file = format!("{theme}{suffix}-{kind}");
                 shot(&out, &file);
                 let tip = if kind == "new-chat" { "New chat (Ctrl+N)" } else { name };
-                inspect_tooltip(w, tip, anchor, rail, &format!("{out}/{file}.png"));
+                inspect_tooltip(w, tip, anchor, rail);
                 headless::pointer_exit();
                 true
             }),
