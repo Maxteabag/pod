@@ -233,6 +233,13 @@ export component Switcher inherits Rectangle {
                                 width: Grid.u6;
                             }
                             if row.kind == "agent": HorizontalLayout {
+                                accessible-role: list-item;
+                                accessible-id: "switcher-agent:" + index;
+                                accessible-label: row.label;
+                                // i18n: the unread dot next to an agent in the quick switcher
+                                accessible-description: row.group == "unread" ? @tr("Unread messages") : "";
+                                accessible-value: row.detail;
+                                accessible-action-default => { root.chosen(index); }
                                 horizontal-stretch: 1;
                                 spacing: Space.room;
                                 Text {
