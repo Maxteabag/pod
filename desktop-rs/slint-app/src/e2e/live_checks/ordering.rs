@@ -232,7 +232,7 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
             true
         })),
         ("anchor steered grouped", Box::new(move |_, _window, elapsed| {
-            let before = format!("live:fold:{ANCHOR_TURN}@{ANCHOR_QUEUED}");
+            let before = format!("live:fold:{ANCHOR_TURN}");
             if live_row(&before).is_none() || elapsed < Duration::from_millis(600) {
                 if elapsed > Duration::from_secs(12) && elapsed < Duration::from_millis(12_150) {
                     let shown: Vec<String> = rows(&crate::window().expect("window")).iter().map(|r| format!("{}|{}|{}", r.id, r.live.key, r.live.title)).collect();
@@ -240,7 +240,7 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
                 }
                 return false;
             }
-            let working = format!("live:fold:{ANCHOR_TURN}");
+            let working = format!("live:fold:{ANCHOR_TURN}@{ANCHOR_QUEUED}");
             let order = anchor_order(&[REAL_PROMPT, ANCHOR_NEXT, &before, ANCHOR_QUEUED, &working]);
             check(in_order(&order), &format!("running: the work so far, the message, Working: {order:?}"));
             let title = |key: &str| live_row(key).map(|r| r.live.title.to_string()).unwrap_or_default();
@@ -260,11 +260,11 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
             .is_ok()
         })),
         ("anchor steered settled", Box::new(move |app, _window, elapsed| {
-            let working = format!("live:fold:{ANCHOR_TURN}");
+            let working = format!("live:fold:{ANCHOR_TURN}@{ANCHOR_QUEUED}");
             if !live_row(&working).is_some_and(|r| r.live.title.starts_with("Worked")) || elapsed < Duration::from_millis(600) {
                 return false;
             }
-            let before = format!("live:fold:{ANCHOR_TURN}@{ANCHOR_QUEUED}");
+            let before = format!("live:fold:{ANCHOR_TURN}");
             let order = anchor_order(&[REAL_PROMPT, ANCHOR_NEXT, &before, ANCHOR_QUEUED, &working]);
             check(in_order(&order), &format!("settled, the same order: {order:?}"));
             let title = |key: &str| live_row(key).map(|r| r.live.title.to_string()).unwrap_or_default();

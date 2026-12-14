@@ -148,6 +148,36 @@ fn the_running_work_row_shows_how_long_the_turn_has_run() {
 }
 
 #[test]
+fn a_new_turns_work_clock_ignores_older_items_and_expansion() {
+    let started = 1_759_481_039_000_i64;
+    let older = started - 1_039_000;
+    let snapshot = json!({
+        "epoch": "host", "lseq": 1, "server_now_ms": started,
+        "turn": {"turn_id": "new", "status": "running", "started_at_ms": started},
+        "activity": {"state": "tool", "turn_id": "old", "turn_started_ms": older, "since_ms": older},
+        "items": [
+            {"id": "old-tool", "kind": "tool", "turn_id": "old", "ordinal": 1, "started_at_ms": older},
+            {"id": "new-tool", "kind": "tool", "turn_id": "new", "ordinal": 2, "status": "completed",
+             "started_at_ms": older, "ended_at_ms": older, "tool": {"name": "manage_task"}}
+        ]
+    });
+    let mut view = LiveView::new();
+    view.apply_snapshot(snapshot.as_object().unwrap());
+    let mut opts = options(&["live:fold:old"], started);
+    opts.fold_running = true;
+
+    let shown = present(&view, &[], &opts);
+    assert_eq!(shown.entries.len(), 1);
+    let fold = &shown.entries[0];
+    assert_eq!(fold.key, "live:fold:new");
+    assert_eq!(fold.items, ["new-tool"]);
+    assert_eq!(fold.started_at_ms, Some(started));
+    assert_eq!(fold.meta, "0s");
+    assert!(fold.expandable);
+    assert!(!fold.expanded);
+}
+
+#[test]
 fn the_work_row_says_worked_time_and_tools_in_the_spec_s_words() {
     let title = |running, worked, calls| work_title(running, worked, calls);
     assert_eq!(title(false, Some(11_000), 3).as_deref(), Some("Worked for 11s · 3 tools"));
@@ -921,7 +951,7 @@ fn the_working_line_goes_below_a_message_read_into_the_running_turn() {
     assert_eq!(read.read_rows, ["u-steer"]);
     // What ran before the message folds above it, Working goes below it
     // (#843): the order the settled turn keeps.
-    assert_eq!(shown_order(&read, &rows), ["u-go", "live:fold:tr-s@u-steer", "u-steer", "live:fold:tr-s"], "Working below the steered message");
+    assert_eq!(shown_order(&read, &rows), ["u-go", "live:fold:tr-s", "u-steer", "live:fold:tr-s@u-steer"], "Working below the steered message");
     assert_eq!(titles(&read), ["2 tools", "Working"]);
     // Each step in its row keeps the place its time gives it, running or
     // not: both began before the message.
@@ -941,7 +971,7 @@ fn a_message_that_waits_for_the_next_turn_stays_below_the_working_line() {
     let mut grouped = options(&[], 0);
     grouped.fold_running = true;
     let read = present(&steered_turn(Some(json!(["u-steer"]))), &rows, &grouped);
-    assert_eq!(shown_order(&read, &rows), ["u-go", "live:fold:tr-s@u-steer", "u-steer", "live:fold:tr-s", "u-waits"]);
+    assert_eq!(shown_order(&read, &rows), ["u-go", "live:fold:tr-s", "u-steer", "live:fold:tr-s@u-steer", "u-waits"]);
 }
 
 #[test]

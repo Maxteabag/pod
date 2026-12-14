@@ -326,7 +326,7 @@ fn two_steered_messages_while_working_render_in_order_under_clock_skew() {
     let before_second_read = present(&view, h.model.rows(), &opts);
     assert_eq!(
         live_splice_order(&before_second_read, h.model.rows()),
-        [PROMPT_ID, &format!("live:fold:{TURN_ID}@{FIRST_ID}"), FIRST_ID, &format!("live:fold:{TURN_ID}"), SECOND_ID],
+        [PROMPT_ID, &format!("live:fold:{TURN_ID}"), FIRST_ID, &format!("live:fold:{TURN_ID}@{FIRST_ID}"), SECOND_ID],
         "clock skew on unread sent_here row must not push 1 tool or Working past it"
     );
 
@@ -356,7 +356,7 @@ fn two_steered_messages_while_working_render_in_order_under_clock_skew() {
     let after_both_read = present(&view, h.model.rows(), &opts);
     assert_eq!(
         live_splice_order(&after_both_read, h.model.rows()),
-        [PROMPT_ID, &format!("live:fold:{TURN_ID}@{FIRST_ID}"), FIRST_ID, SECOND_ID, &format!("live:fold:{TURN_ID}")],
+        [PROMPT_ID, &format!("live:fold:{TURN_ID}"), FIRST_ID, SECOND_ID, &format!("live:fold:{TURN_ID}@{SECOND_ID}")],
         "screen order: prompt, 1 tool, first steered message, second steered message, Working"
     );
 }
