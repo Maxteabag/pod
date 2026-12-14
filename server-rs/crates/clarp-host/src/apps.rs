@@ -194,7 +194,7 @@ async fn app_diagnostics(
 }
 
 /// The most a file a user attaches may weigh.
-const UPLOAD_MAX: usize = 50 * 1024 * 1024;
+pub(crate) const UPLOAD_MAX: usize = 50 * 1024 * 1024;
 
 /// One upload at a time is looked up and kept under its id: the same file sent twice at
 /// once is kept once.

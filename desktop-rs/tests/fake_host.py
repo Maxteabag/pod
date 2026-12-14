@@ -28,6 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 TOKEN = "probe-token"
+upload_images = {}
 
 
 def reader_pdf(page_count=41):
@@ -2283,6 +2284,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get("Authorization") == f"Bearer {PAIRED_TOKEN}":
                 return self.reply_bytes(200, solid_png(710, 200, (40, 200, 120, 255)), "image/png")
             return self.reply_bytes(200, solid_png(280, 200, (200, 80, 40, 255)), "image/png")
+        if url.path in upload_images:
+            return self.reply_bytes(200, upload_images[url.path], "image/png")
         if url.path == "/media/reader.png":
             return self.reply_bytes(200, solid_png(1440, 960, (36, 123, 156, 255)), "image/png")
         if url.path == "/media/csv1":
@@ -2576,6 +2579,11 @@ class Handler(BaseHTTPRequestHandler):
                 "upload_id": self.headers.get("X-Upload-ID", "")}})
             if name.startswith("fail"):
                 return self.reply(500, {"error": "upload refused"})
+            if os.environ.get("CLARP_TEST_UPLOAD_IMAGE"):
+                key = hashlib.sha256(self.headers["X-Upload-ID"].encode()).hexdigest()[:24]
+                suffix = f"{self.headers['X-Session']}/u-{key}-{name}"
+                upload_images[f"/upload-image/{suffix}"] = raw
+                return self.reply(200, {"path": f"/srv/data/uploads/{suffix}", "name": name})
             return self.reply(200, {"path": f"/srv/uploads/{name}", "name": name})
         body = json.loads(raw or b"{}")
         if url.path.startswith("/events/") and url.path.endswith("/live"):
@@ -3780,7 +3788,8 @@ class Handler(BaseHTTPRequestHandler):
                 turns[session].append({"id": "u-" + body["client_msg_id"], "role": "user", "text": body["text"],
                                        "revision": revision, "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
                 revision += 1
-                turns[session].append({"id": f"reply-{revision}", "role": "assistant", "text": "Echo: " + body["text"],
+                reply = "I’ll review the layout." if upload_images else "Echo: " + body["text"]
+                turns[session].append({"id": f"reply-{revision}", "role": "assistant", "text": reply,
                                        "revision": revision, "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
                 for agent in agents:
                     if agent["session"] == session:
