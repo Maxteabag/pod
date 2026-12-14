@@ -226,6 +226,29 @@ fn is_tooltip(element: &Node) -> bool {
         })
 }
 
+// The fold target and face share a horizontal row. Check every branch
+// of the gap against the three-pixel outer mask and two pixels of air.
+fn fold_gap(expr: &str) -> bool {
+    if let Some((_, branches)) = expr.split_once('?') {
+        return branches.split_once(':').is_some_and(|(yes, no)| fold_gap(yes) && fold_gap(no));
+    }
+    length(expr).is_some_and(|gap| gap >= 5.)
+}
+
+fn separate_fold(button: &Node) -> bool {
+    let Some(layout) = elements(button).next() else { return false };
+    if kind(&layout) != "HorizontalLayout" || binding(button, "x").is_some() {
+        return false;
+    }
+    let gap = match binding(&layout, "spacing").as_deref() {
+        Some("root.column-gap") => elements(&layout).find_map(|row| binding(&row, "column-gap")),
+        other => other.map(str::to_owned),
+    };
+    gap.is_some_and(|g| fold_gap(&g))
+        && layout.children().filter_map(|n| n.child_node(K::Element))
+            .any(|sibling| kind(&sibling) == "AgentAvatar" && binding(&sibling, "x").is_none())
+}
+
 fn reserves_ring(row: &Node, avatar: &Node) -> bool {
     let get = |key| binding(row, key);
     if binding(avatar, "size").as_deref() != Some("root.avatar-size") {
@@ -451,6 +474,11 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
             }))
     {
         report("C: draw the complete Story mask at its rasterized device size");
+    }
+    if get("accessible-id").is_some_and(|id| id.starts_with(r#""fold-helpers:"#))
+        && !separate_fold(element)
+    {
+        report("C: reserve a separate helper toggle beside the portrait and its Story ring");
     }
     if ty == "AgentAvatar" && get("ringed").is_some() {
         for clip in elements(element).filter(|p| binding(p, "clip").as_deref() == Some("true")) {
