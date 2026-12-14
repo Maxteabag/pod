@@ -1,7 +1,7 @@
 use super::*;
 
 /// `--check switcher --out DIR`: Ctrl+K opens it from the composer, typing
-/// ranks agents first, Up/Down/Enter choose, commands and settings run, and
+/// finds commands even when chats match, commands and settings run, and
 /// Escape closes it with the composer's keyboard back.
 pub(super) fn switcher_check(out: String) {
     use slint::platform::Key;
@@ -13,12 +13,32 @@ pub(super) fn switcher_check(out: String) {
     fn first(window: &crate::AppWindow) -> String {
         window.get_switcher_rows().row_data(0).map(|r| format!("{}:{}", r.kind, r.label)).unwrap_or_default()
     }
+    fn palette_only(window: &crate::AppWindow) {
+        check(window.get_switcher_rows().iter().all(|r| matches!(r.kind.as_str(), "command" | "host")),
+            "Ctrl+K contains only commands, settings and Hosts");
+    }
     let stages: Vec<Stage> = vec![
         ("ready", Box::new(|app, _window, _| {
             let open = app.engine.borrow().conversation("rachel").is_some_and(|c| !c.rows().is_empty());
             if !open || !report().composer_focused {
                 return false;
             }
+            check(control("/__control/agent", &serde_json::json!({"session":"mike","set":{"last_message":"Mike here"}})).is_ok(),
+                "seed a preview for the recent chat");
+            for name in ["artifact-types-impl", "artifact-review", "artifact-tests"] {
+                check(control("/__control/add-agent", &serde_json::json!({"session":name, "announce":false})).is_ok(),
+                    "seed a chat whose name matches the command");
+            }
+            check(control("/__control/personas", &serde_json::json!({"personas":[{"id":"p","name":"Artifact Designer"}]})).is_ok(),
+                "seed a matching idle contact");
+            true
+        })),
+        ("matching roster", Box::new(|app, _, _| {
+            let engine = app.engine.borrow();
+            if crate::switcher::agents(&engine, "artifact").len() != 3 || engine.matching_contacts("artifact").is_empty() {
+                return false;
+            }
+            drop(engine);
             headless::press_with(&[Key::Control], "k");
             true
         })),
@@ -27,6 +47,7 @@ pub(super) fn switcher_check(out: String) {
                 return false;
             }
             check(window.get_keyboard_mode() == "MODAL", "Ctrl+K opens the switcher over everything");
+            palette_only(window);
             check(first(window).starts_with("command:"), &format!("with no query, commands come first: {}", first(window)));
             headless::press(Key::DownArrow);
             true
@@ -43,18 +64,53 @@ pub(super) fn switcher_check(out: String) {
                 return false;
             }
             check(true, "Up and Down move the selection");
+            headless::type_text("artifact");
+            true
+        })),
+        ("artifact command", Box::new(move |_, window, elapsed| {
+            if window.get_switcher_query() != "artifact" || elapsed < Duration::from_millis(200) { return false; }
+            palette_only(window);
+            check(window.get_switcher_current() == 0 && first(window) == "command:Artifacts",
+                &format!("Artifacts is the first and selected result: {}", first(window)));
+            shot(&out2, "switcher-01-search");
+            headless::press(Key::Return);
+            true
+        })),
+        ("library", Box::new(|app, window, _| {
+            if window.get_switcher_open() || window.get_surface() != "artifacts" { return false; }
+            check(app.active_session() == "rachel", "Enter opened Artifacts without changing chats");
+            run_command(window, "chats");
+            true
+        })),
+        ("contacts", Box::new(|_, _, _| {
+            if !report().composer_focused { return false; }
+            headless::press_with(&[Key::Control, Key::Alt], "n");
+            true
+        })),
+        ("idle contact", Box::new(|_, window, _| {
+            if !window.get_switcher_open() { return false; }
+            check(first(window) == "contact:Start Artifact Designer", "Ctrl+Alt+N still finds idle contacts");
+            headless::press(Key::Escape);
+            true
+        })),
+        ("recent chats", Box::new(|_, window, _| {
+            if window.get_switcher_open() || !report().composer_focused { return false; }
+            headless::press_with(&[Key::Control], "r");
+            true
+        })),
+        ("filter recent chats", Box::new(|_, window, _| {
+            if !window.get_switcher_open() { return false; }
             headless::type_text("mik");
             true
         })),
-        ("typed", Box::new(move |app, window, elapsed| {
+        ("typed", Box::new(|app, window, elapsed| {
             if window.get_switcher_query() != "mik" || elapsed < Duration::from_millis(200) {
                 return false;
             }
-            check(first(window) == "agent:Mike", &format!("typing puts the matching agent first: {}", first(window)));
+            check(first(window) == "agent:Mike", &format!("Ctrl+R finds the matching chat: {}", first(window)));
             let preview = app.engine.borrow().roster().present_session("mike").unwrap().preview();
             check(!preview.is_empty() && window.get_switcher_rows().row_data(0).is_some_and(|row| row.detail == crate::view::one_line(&preview)),
                 "agent detail follows the last message");
-            shot(&out2, "switcher-01-search");
             headless::press(Key::Return);
             true
         })),
@@ -227,7 +283,8 @@ pub(super) fn switcher_check(out: String) {
             if window.get_switcher_placeholder().starts_with("Theme") || elapsed < Duration::from_millis(200) {
                 return false;
             }
-            check(window.get_switcher_open(), "Escape in the choices goes back to everything, still open");
+            palette_only(window);
+            check(window.get_switcher_open() && window.get_switcher_placeholder() == "Command, setting or Host", "Escape returns to the palette");
             headless::type_text("reading theme");
             true
         })),

@@ -347,6 +347,6 @@ pub(super) fn views_compared(small: &Views, large: &Views) {
         &format!("the composer's text follows Font size: {:.1}px at {}px, {:.1}px at {}px", small.composer.1, small.size, large.composer.1, large.size),
     );
     let when = format!("Font size {}px to {}px", small.size, large.size);
-    texts_scaled(&small.switcher, &large.switcher, 1.0, &["Agent, contact, setting or command"], &format!("{when} leaves Ctrl+K"));
+    texts_scaled(&small.switcher, &large.switcher, 1.0, &["Command, setting or Host"], &format!("{when} leaves Ctrl+K"));
     texts_scaled(&small.settings, &large.settings, 1.0, &["SETTINGS", "Search settings"], &format!("{when} leaves Settings"));
 }

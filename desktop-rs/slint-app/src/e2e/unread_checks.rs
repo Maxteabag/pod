@@ -75,8 +75,8 @@ fn check_local_filter(app: &crate::App, window: &crate::AppWindow, visible: bool
     check(
         crate::switcher::agents(&engine, "Mike")
             .iter()
-            .any(|item| item.target == "mike" && item.detail.contains("未读") == visible),
-        "the switcher reflects the same localized unread state",
+            .any(|item| item.target == "mike" && (item.group == "unread") == visible),
+        "chat search reflects the same unread state",
     );
     check(
         engine
@@ -834,7 +834,7 @@ pub(super) fn unread_check(out: String) {
                 posts("/chat-read").len() == 2,
                 "Ctrl+J opened the current owner without consuming any new reply",
             );
-            headless::press_with(&[Key::Control], "k");
+            headless::press_with(&[Key::Control], "r");
             true
         }),
     ));
@@ -871,7 +871,7 @@ pub(super) fn unread_check(out: String) {
             }
             check(
                 posts("/chat-read").len() == 2,
-                "Ctrl+K and Enter return to Rachel without repeating a read",
+                "Ctrl+R and Enter return to Rachel without repeating a read",
             );
             send(
                 "/__control/event",

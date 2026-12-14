@@ -308,8 +308,8 @@ msgstr "एजेंट प्रोफ़ाइल"
 
 #. quick switcher (Ctrl+K), placeholder of the search field: what can be found by typing
 #. Ctrl+K command palette, placeholder of the search field: what it finds
-msgid "Agent, contact, setting or command"
-msgstr "एजेंट, संपर्क, सेटिंग या कमांड"
+msgid "Command, setting or Host"
+msgstr "कमांड, सेटिंग या Host"
 
 #. composer, accessibility label of the list of agents that pop up while typing @ (to mention one)
 msgid "Agents to mention"
@@ -3897,8 +3897,8 @@ msgstr "अभी तक कोई प्रबंधित Host पंजीक
 
 #. quick switcher, empty state when nothing matches the typed text
 #. Ctrl+K command palette, shown when nothing matches the search
-msgid "No matching agent or contact"
-msgstr "कोई मिलता-जुलता एजेंट या संपर्क नहीं मिला"
+msgid "No matching command, setting or Host"
+msgstr "कोई मेल खाती कमांड, सेटिंग या Host नहीं मिला"
 
 #. Ctrl+K, shown when none of a setting's options matches the search
 msgid "No matching choice"

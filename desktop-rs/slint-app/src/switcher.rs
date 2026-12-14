@@ -1,7 +1,6 @@
-//! The quick switcher (QuickSwitcher.qml): one search over agents, commands
-//! and settings. With a query, agents come first (best match first); with
-//! none, commands do. The selection is kept by identity while results
-//! rebuild, so a streaming agent cannot move Enter onto another row.
+//! Ctrl+K ranks commands and settings, then lists matching saved Hosts.
+//! Chat search, recent chats and idle contacts each have their own mode.
+//! The selection survives a refresh by identity.
 
 use std::collections::{HashMap, HashSet};
 
@@ -360,7 +359,7 @@ pub fn rank(items: Vec<Item>, query: &str) -> Vec<Item> {
 }
 
 
-/// Agents matching `query`, best first (C++ `matchingAgents`).
+/// Matching chat rows for global search and recent chats.
 pub fn agents(engine: &Engine, query: &str) -> Vec<Item> {
     let needle = query.trim().to_lowercase();
     let mut rows: Vec<(u8, Item)> = engine
@@ -379,12 +378,19 @@ pub fn agents(engine: &Engine, query: &str) -> Vec<Item> {
         .map(|agent| {
             let rank = if needle.is_empty() { 0 } else { clarp_core::roster::switcher_rank(display_name(agent), &agent.session, &needle) };
             let preview = agent.last_message_preview.as_ref().and_then(clarp_core::chat_preview::line);
+            let detail = crate::view::one_line(preview.as_deref().unwrap_or(&agent.last_message));
+            // Keep same-named chats on different Hosts distinguishable.
+            let detail = match (agent.host.is_empty(), detail.is_empty()) {
+                (true, _) => detail,
+                (false, true) => agent.host.clone(),
+                (false, false) => format!("{} · {detail}", agent.host),
+            };
             let unread = agent.unread && !crate::triage::is_snoozed(engine, &agent.session);
             let item = Item {
                 kind: Kind::Agent,
                 target: agent.session.clone(),
                 label: display_name(agent).to_owned(),
-                detail: crate::view::one_line(preview.as_deref().unwrap_or(&agent.last_message)),
+                detail,
                 key: String::new(),
                 group: if unread { "unread" } else if agent.busy { "active" } else { "agent" },
                 description: String::new(),
@@ -485,26 +491,15 @@ pub fn hosts(engine: &Engine, query: &str) -> Vec<Item> {
         .collect()
 }
 
-/// The switcher's rows for `query`; `contacts_only` lists idle contacts only;
-/// `settings` are the settings page's rows as commands.
-pub fn results(engine: &Engine, query: &str, toggles: Toggles, contacts_only: bool, settings: Vec<Item>) -> Vec<Item> {
-    if contacts_only {
-        return contacts(engine, query);
-    }
+/// Ctrl+K searches only commands, settings and saved Hosts.
+pub fn results(engine: &Engine, query: &str, toggles: Toggles, rows: &[SettingRow]) -> Vec<Item> {
     let offered = |item: &Item| match item.target.as_str() {
         "fork-message" => engine.branches_offered(engine.selected_session()),
         "saved-chats" => engine.history_offered(engine.selected_session()),
         _ => true,
     };
-    let commands = rank(commands(toggles).into_iter().filter(offered).chain(settings).collect(), query);
-    let agents = agents(engine, query);
-    let contacts = contacts(engine, query);
-    let hosts = hosts(engine, query);
-    if query.trim().is_empty() {
-        commands.into_iter().chain(agents).chain(contacts).chain(hosts).collect()
-    } else {
-        agents.into_iter().chain(contacts).chain(hosts).chain(commands).collect()
-    }
+    let items = commands(toggles).into_iter().filter(offered).chain(settings(rows)).collect();
+    rank(items, query).into_iter().chain(hosts(engine, query)).collect()
 }
 
 /// The row to select after a rebuild: the one selected before, else the first.
@@ -524,6 +519,28 @@ mod tests {
 
     fn row(kind: &str, id: &str, label: &str, detail: &str, on: bool) -> SettingRow {
         (kind.to_owned(), id.to_owned(), label.to_owned(), detail.to_owned(), on)
+    }
+
+    #[test]
+    fn artifact_opens_the_library_before_related_commands_and_hosts() {
+        let mut prefs = clarp_core::settings::Settings::in_memory();
+        prefs.set(clarp_core::hosts::KEY, serde_json::json!([{"name":"Artifacts Host","url":"https://artifacts.invalid"}]));
+        let engine = Engine::new(clarp_engine::Config {
+            base_url: "https://current.invalid".into(),
+            token: "fixture".into(),
+            settings: prefs,
+            workspace_store: None,
+            keyring: false,
+            transcript_cache: None,
+            form_events: None,
+        }, || {}).unwrap();
+        let settings = [row("toggle", "example", "Open artifact previews", "", false)];
+        for query in ["artifact", " ArtIFActs "] {
+            let hits = results(&engine, query, Toggles::default(), &settings);
+            assert_eq!(hits[0].target, "artifacts-library");
+            assert!(hits.iter().any(|item| item.kind == Kind::Host));
+            assert!(hits.iter().all(|item| matches!(item.kind, Kind::Command | Kind::Host)));
+        }
     }
 
     #[test]

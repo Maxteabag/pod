@@ -20,17 +20,17 @@ export struct SwitcherRow {
     adjustable: bool,
 }
 
-// The quick switcher (QuickSwitcher.qml): type to find an agent, command or
-// setting; Up/Down move, Enter chooses, Escape or a click outside closes.
+// The palette and dedicated searches share this list. Up/Down move,
+// Enter chooses, Escape or a click outside closes.
 // Each row says what it does under its name; a setting shows its value,
 // and Enter on a setting with choices lists them here.
 export component Switcher inherits Rectangle {
     in property <[SwitcherRow]> rows;
     in-out property <int> current;
     // i18n: quick switcher (Ctrl+K), placeholder of the search field: what can be found by typing
-    in property <string> placeholder: @tr("Agent, contact, setting or command");
+    in property <string> placeholder: @tr("Command, setting or Host");
     // i18n: quick switcher, empty state when nothing matches the typed text
-    in property <string> empty-text: @tr("No matching agent or contact");
+    in property <string> empty-text: @tr("No matching command, setting or Host");
     // What the keys do, under the list.
     // i18n: quick switcher, key help under the list; ↑↓, Enter and Esc are key names left as is; move/run/switch/close are verbs
     in property <string> hint: @tr("↑↓ move · Enter run or switch · Esc close");

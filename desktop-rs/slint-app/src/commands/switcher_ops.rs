@@ -48,9 +48,9 @@ pub fn open_switcher(app: &App, window: &AppWindow) {
     window.set_switcher_tabs(ModelRc::default());
     window.set_switcher_note("".into());
     // i18n: Ctrl+K command palette, placeholder of the search field: what it finds
-    window.set_switcher_placeholder(tr!("Agent, contact, setting or command").into());
+    window.set_switcher_placeholder(tr!("Command, setting or Host").into());
     // i18n: Ctrl+K command palette, shown when nothing matches the search
-    window.set_switcher_empty(tr!("No matching agent or contact").into());
+    window.set_switcher_empty(tr!("No matching command, setting or Host").into());
     window.set_switcher_hint(
         // i18n: Ctrl+K command palette, the key hint line at the bottom; key names stay, the words say what each key does
         tr!("↑↓ move · Enter runs a command, switches a setting or lists its choices · Esc close").into(),
@@ -110,9 +110,9 @@ pub(super) fn close_picker(app: &App, window: &AppWindow) {
     }
     app.switcher.borrow_mut().picker.clear();
     // i18n: Ctrl+K command palette, placeholder of the search field: what it finds
-    window.set_switcher_placeholder(tr!("Agent, contact, setting or command").into());
+    window.set_switcher_placeholder(tr!("Command, setting or Host").into());
     // i18n: Ctrl+K command palette, shown when nothing matches the search
-    window.set_switcher_empty(tr!("No matching agent or contact").into());
+    window.set_switcher_empty(tr!("No matching command, setting or Host").into());
     app.switcher.borrow_mut().query.clear();
     window.set_switcher_hint(
         // i18n: Ctrl+K command palette, the key hint line at the bottom; key names stay, the words say what each key does
@@ -137,7 +137,6 @@ pub fn refresh_switcher(app: &App, window: &AppWindow) {
     if !app.switcher.borrow().open {
         return;
     }
-    let toggles = toggles(app);
     let (query, contacts_only, picker) = {
         let state = app.switcher.borrow();
         (state.query.clone(), state.contacts_only, state.picker.clone())
@@ -165,10 +164,10 @@ pub fn refresh_switcher(app: &App, window: &AppWindow) {
         items
     } else if recent_only {
         switcher::recent(&app.engine.borrow(), &app.recent.borrow(), &query)
+    } else if contacts_only {
+        switcher::contacts(&app.engine.borrow(), &query)
     } else {
-        // Ctrl+K lists agents, contacts, commands and settings, never
-        // messages: those are Ctrl+F's.
-        if !contacts_only && query.trim().chars().count() >= crate::search_view::HINT_FROM {
+        if query.trim().chars().count() >= crate::search_view::HINT_FROM {
             // i18n: command palette (Ctrl+K), note under the results pointing to message search; "Ctrl+Shift+F" is a key name
             note = clarp_core::tr!("Ctrl+Shift+F searches the messages of every chat.");
         }
@@ -178,14 +177,10 @@ pub fn refresh_switcher(app: &App, window: &AppWindow) {
             .filter(|r| !r.id.starts_with("connector:"))
             .map(|r| (r.kind.to_string(), r.id.to_string(), r.label.to_string(), r.detail.to_string(), r.on))
             .collect();
-        switcher::results(&app.engine.borrow(), &query, toggles, contacts_only, switcher::settings(&settings))
+        switcher::results(&app.engine.borrow(), &query, toggles(app), &settings)
     };
-    // Agents and contacts come from the roster: say when it is stale.
-    if picker.is_empty() && !messages_only {
-        let (stale, _) = roster_note(&app.engine.borrow());
-        if !stale.is_empty() {
-            note = if note.is_empty() { stale } else { format!("{stale}. {note}") };
-        }
+    if picker.is_empty() && (recent_only || contacts_only) {
+        note = roster_note(&app.engine.borrow()).0;
     }
     window.set_switcher_note(note.into());
     // The commands' keys as the user bound them.
