@@ -39,10 +39,10 @@ pub fn work_title(running: bool, worked_ms: Option<i64>, calls: usize) -> Option
 /// A turn's item rows in parts, one more than `cuts`: what ran before the
 /// first message read into the turn, between each two, and after the last
 /// (#843). An item goes in the part its time (`at`) says; one without a time
-/// stays in the part of the item before it. Each part folds on its own: the
-/// last under the turn's key (`live:fold:<turn>`, Working while it runs),
-/// each earlier one under the turn's key and the message it ran before
-/// (`live:fold:<turn>@<row>`), counted only. Settled, the turn's worked time
+/// stays in the part of the item before it. The first part folds under
+/// `live:fold:<turn>`, and each later part under the message it follows
+/// (`live:fold:<turn>@<row>`). The last part is Working while the turn runs.
+/// Settled, the turn's worked time
 /// goes on the last part that has a work row. The live turn and history's
 /// settled turns (`history_fold`) read the same through this.
 #[allow(clippy::too_many_arguments)]
@@ -72,19 +72,25 @@ pub(crate) fn arrange_parts(
     let mut timed = true;
     let mut arranged: Vec<Vec<Entry>> = Vec::with_capacity(parts.len());
     for (index, items) in parts.iter().enumerate().rev() {
-        let key = match cuts.get(index) {
-            Some(cut) => format!("live:fold:{turn_id}{PART}{}", cut.row),
-            None => format!("live:fold:{turn_id}"),
-        };
+        let after = index.checked_sub(1).map(|i| &cuts[i]);
+        let key = fold_key(turn_id, after);
         // The running turn owns one Working row from the start, including
         // the silence before its first item and after a message read into it.
         let working = !settled && index == last;
-        let entries = arrange_part(&key, turn, settled, index == last, timed, working, items, &mut rows_of, options);
+        let started = after.map(|cut| cut.at_ms).or_else(|| int(turn, "started_at_ms"));
+        let entries = arrange_part(&key, turn, settled, timed, working, started, items, &mut rows_of, options);
         timed &= !entries.iter().any(|e| e.kind == Kind::Fold);
         arranged.push(entries);
     }
     arranged.reverse();
     arranged
+}
+
+pub(crate) fn fold_key(turn_id: &str, after: Option<&Cut>) -> String {
+    match after {
+        Some(cut) => format!("live:fold:{turn_id}{PART}{}", cut.row),
+        None => format!("live:fold:{turn_id}"),
+    }
 }
 
 /// A turn's item rows as one part, never split (`arrange_parts` without a
@@ -97,11 +103,11 @@ pub(crate) fn arrange(turn_id: &str, turn: &Object, settled: bool, shown: &[&Obj
 
 /// One part of a turn's item rows: one entry per item (an entry in `rows_of`
 /// stands for its item), consecutive explore members as one, and when the
-/// turn has settled its work folded (§7.6) under `key`. `last`: the part
-/// that runs now (a running turn's Working row); `timed`: the part that
-/// shows the worked time; `working`: a Working row even with nothing folded.
+/// turn has settled its work folded (§7.6) under `key`.
+/// `timed` is the part that shows the worked time. `running` identifies
+/// the Working row, shown even before its first item.
 #[allow(clippy::too_many_arguments)]
-fn arrange_part(key: &str, turn: &Object, settled: bool, last: bool, timed: bool, working: bool, shown: &[&Object], rows_of: &mut HashMap<String, Entry>, options: &Options) -> Vec<Entry> {
+fn arrange_part(key: &str, turn: &Object, settled: bool, timed: bool, running: bool, started: Option<i64>, shown: &[&Object], rows_of: &mut HashMap<String, Entry>, options: &Options) -> Vec<Entry> {
     // One entry per item, consecutive explore members as one.
     let mut entries: Vec<Entry> = Vec::new();
     let mut index = 0;
@@ -161,15 +167,12 @@ fn arrange_part(key: &str, turn: &Object, settled: bool, last: bool, timed: bool
         // failed and the time is known; never for a turn that used nothing. A
         // running turn has one while it has folded work. What ran before a
         // message the running turn read is counted, not timed: it is not Working.
-        let running = !settled && last;
-        let has_work = !folded.is_empty() || (settled && had_calls) || (working && options.fold_running);
+        let has_work = !folded.is_empty() || (settled && had_calls) || (running && options.fold_running);
         if let Some(title) = work_title(running, worked_ms, calls).filter(|_| has_work) {
             let key = key.to_owned();
             let open = options.expanded.contains(&key) && !folded.is_empty() && !(settled && options.hide_settled);
-            let started_at_ms = folded.iter().filter_map(|i| entries[*i].started_at_ms).min();
-            // While it runs the row says for how long, as the explorer's
-            // "working 15s" does, from the turn's start by the Host's clock.
-            let meta = match (running, int(turn, "started_at_ms").or(started_at_ms)) {
+            let started_at_ms = if running { started } else { folded.iter().filter_map(|i| entries[*i].started_at_ms).min() };
+            let meta = match (running, started_at_ms) {
                 (true, Some(started)) if options.host_now_ms > 0 => crate::time_format::turn_elapsed(options.host_now_ms - started),
                 _ => String::new(),
             };

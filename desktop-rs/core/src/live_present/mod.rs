@@ -230,14 +230,12 @@ impl Presented {
 }
 
 /// The turn's working line: its work row or Running box while the turn runs.
-/// A work row of what the turn did before a message it read is not one
-/// (its key names that message), and a step keeps the place its time gives
-/// it, as it will in history.
+/// Earlier work and individual steps keep the place their times give them.
 pub(super) fn working(entry: &Entry) -> bool {
-    entry.kind == Kind::Fold && !entry.key.contains(PART) && matches!(entry.status.as_str(), "running" | "pending" | crate::chat_view::STALLED)
+    entry.kind == Kind::Fold && matches!(entry.status.as_str(), "running" | "pending" | crate::chat_view::STALLED)
 }
 
-/// Between a turn's fold key and the message a part of its work ran before:
+/// Between a turn's fold key and the message a part of its work followed:
 /// `live:fold:<turn>@<row id>`.
 pub const PART: char = '@';
 
@@ -646,7 +644,7 @@ mod entries;
 mod tests;
 
 pub use arrange::work_title;
-pub(crate) use arrange::{arrange_parts, logged_summary};
+pub(crate) use arrange::{arrange_parts, fold_key, logged_summary};
 pub use entries::refusal;
 pub(crate) use entries::item_entry;
 use entries::explore_entry;

@@ -673,10 +673,7 @@ fn turn(
                 (Some(cut.row.clone()), after)
             }
         };
-        let key = match cuts.get(index) {
-            Some(cut) => format!("live:fold:{id}{}{}", live_present::PART, cut.row),
-            None => format!("live:fold:{id}"),
-        };
+        let key = live_present::fold_key(&id, index.checked_sub(1).map(|i| &cuts[i]));
         let pieces: Vec<Piece> = entries.into_iter().map(|e| if e.row.is_empty() { Piece::Entry(e) } else { Piece::Row(e.row) }).collect();
         folds.push(Fold { key, prompt: part_prompt, next: part_next, pieces });
     }

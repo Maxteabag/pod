@@ -236,7 +236,7 @@ pub fn project(rows: &[Message], expanded: &HashSet<String>) -> Projection {
 
 /// The turn a history fold or a live fold stands for, from its key
 /// (`live:fold:<turn>`, `live:handoff:<turn>`, or a part of its work that
-/// ran before a message it read, `live:fold:<turn>@<row>`).
+/// followed a message it read, `live:fold:<turn>@<row>`).
 pub fn fold_turn(key: &str) -> &str {
     let turn = key.strip_prefix("live:fold:").or_else(|| key.strip_prefix("live:handoff:")).unwrap_or_default();
     turn.split(crate::live_present::PART).next().unwrap_or_default()
@@ -487,7 +487,7 @@ pub fn running_box(entries: &[Entry], turn_id: &str, look: &BoxLook) -> Vec<Entr
         expandable,
         expanded: open,
         rev: fold.map_or(0, |f| f.rev),
-        started_at_ms: entries.iter().filter_map(|e| e.started_at_ms).min(),
+        started_at_ms: fold.and_then(|f| f.started_at_ms),
         stop: if stalled.is_some() { if look.stop_key.is_empty() { "■".to_owned() } else { look.stop_key.clone() } } else { String::new() },
         ..Entry::default()
     };
