@@ -145,3 +145,26 @@ fn quiet_agents_leave_no_agent_focus_waiting() {
     d.engine.select("rachel");
     release(&host, &mut d, &["rachel", "rachel"]);
 }
+
+#[test]
+fn a_truncated_previous_acknowledgement_does_not_fail_the_open_chat() {
+    let host = Host::start_fixture("focus-truncate", "focus_host.py", &[]);
+    host.control(HOLD, json!({"path":"/select","once":true,"truncate":true}));
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    d.until("first selection held", |_| {
+        !host.requests("HELD", "/select").is_empty()
+    });
+    d.engine.select("mike");
+    host.control(HOLD, json!({}));
+    d.until("Mike opens despite an interrupted acknowledgement", |e| {
+        e.conversation("mike").is_some_and(|c| !c.rows().is_empty())
+            && !host.requests("TRUNCATED", "/select").is_empty()
+            && !writes(&host, "APPLIED").is_empty()
+    });
+    d.settle(Duration::from_millis(100));
+    assert_eq!(writes(&host, "POST"), ["rachel", "mike"]);
+    assert_eq!(writes(&host, "APPLIED"), ["mike"]);
+    assert_eq!(d.engine.selected_session(), "mike");
+    assert!(d.engine.error().is_empty(), "{}", d.engine.error());
+}
