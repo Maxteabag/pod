@@ -14,12 +14,47 @@ import { BackendIcons, ToolCard, DecisionReceipt, PlanPreflightControls, LiveIte
 
 // i18n-screen: chat
 
+// Stack attachments below the message, outside its
+// text insets and clock column. The list measures and selects them as one row.
+component TranscriptLane inherits HorizontalLayout {
+    in property <MessageRow> message;
+    in property <string> pane-id;
+    in property <length> view-top;
+    in property <length> view-bottom;
+    in property <bool> measuring;
+    in property <length> card-width;
+    out property <length> lane-x: stack.x;
+    stack := VerticalLayout {
+        accessible-role: list-item;
+        accessible-id: root.measuring ? "" : "row:" + root.message.id;
+        spacing: Look.message-spacing * Look.zoom;
+        @children
+        for artifact in root.message.artifacts: VerticalLayout {
+            width: root.card-width;
+            spacing: Space.tight * ChatText.scale;
+            ArtifactCard {
+                pane-id: root.pane-id;
+                artifact: artifact;
+                max-width: root.card-width;
+                preferred-width: root.card-width;
+                view-top: root.view-top;
+                view-bottom: root.view-bottom;
+                measuring: root.measuring;
+            }
+            if artifact.kind == "plan" && artifact.action != "" && ChatLook.plan-preflight-controls: PlanPreflightControls {
+                pane-id: root.pane-id;
+                plan-id: artifact.id;
+                initial-steps: "";
+                measuring: root.measuring;
+            }
+        }
+    }
+}
+
 // One message of the chat as the transcript draws it, and as it is
 // measured off screen (the same component, so a row measured there is as
 // tall as it is drawn).
-export component TranscriptRow inherits HorizontalLayout {
-    in property <MessageRow> message;
-    in property <string> pane-id;
+export component TranscriptRow inherits TranscriptLane {
     in property <bool> pane-active;
     in property <int> picture-anchor;
     in property <string> backend;
@@ -29,14 +64,7 @@ export component TranscriptRow inherits HorizontalLayout {
     in property <bool> branch-ready;
     in property <bool> branch-cut;
     callback fork-from(string, string);
-    // The chat's width, and its visible band (cards and images report
-    // where they are against it).
     in property <length> list-width;
-    in property <length> view-top;
-    in property <length> view-bottom;
-    // A copy laid out off screen to measure: its cards, receipts and images
-    // report nothing and take no keyboard, and it is no list item.
-    in property <bool> measuring;
     // The message search jumped to (drawn with a ring; it lays out the same).
     in property <bool> marked;
     // How much of the message is drawn: 0 while a sent message's text flies
@@ -85,7 +113,7 @@ export component TranscriptRow inherits HorizontalLayout {
     property <bool> fixed-pitch: Design.log || Design.tactile;
     property <string> body-family: Palette.body-family;
     property <string> meta-family: root.fixed-pitch ? Palette.code-family : Palette.chrome-family;
-    property <bool> outgoing: root.message.author == "user" && root.message.receipt.key == "";
+    property <bool> outgoing: root.message.author == "user" && root.message.receipt.key == "" && !root.folded;
     property <bool> reply-body: root.message.author == "assistant" && root.message.receipt.key == ""
         && root.message.blocks.length > 0 && root.message.work-box == "";
     property <bool> folded: root.message.prompt.key != "" && !root.message.prompt.expanded;
@@ -113,8 +141,8 @@ export component TranscriptRow inherits HorizontalLayout {
             root.available - (root.has-icons && !root.forkable ? Math.max(0px, root.action-slot - root.gutter) : 0px)));
     // An agent prompt already identifies its sender. Receipts, opened work
     // and tool-only rows also carry their own labels.
-    property <bool> padded: root.outgoing || root.reply-body;
-    property <bool> authored: root.padded && root.message.prompt.key == "" && root.message.work-box == "";
+    property <bool> padded: root.outgoing || (root.reply-body && (Design.bubbles || Design.tactile));
+    property <bool> authored: (root.outgoing || root.reply-body) && root.message.prompt.key == "" && root.message.work-box == "";
     property <bool> byline: root.multi-speaker && root.authored;
     property <bool> terminal-prompt: Design.log && root.outgoing && root.authored;
     // In a minimum split the prompt, text and copy target share one line.
@@ -128,19 +156,18 @@ export component TranscriptRow inherits HorizontalLayout {
     // Allow for a longer clock format without squeezing the prose. HH:MM
     // takes 3 em in the code face, leaving 7 logical pixels at 15px.
     property <length> clock-width: Math.max(Grid.u20, Grid.u4 * root.message.stamp.character-count) * ChatText.scale;
-    property <bool> log-clock: Design.log && root.authored && root.stamped
-        && root.lane >= Grid.u75 * ChatText.scale + root.clock-width;
-    property <length> margin: root.side-byline ? Math.min(root.lane * 0.215, Grid.u70 * ChatText.scale)
-        : root.log-clock ? root.clock-width + Space.room * ChatText.scale : 0px;
+    // A log clock fits in the gutter or falls back to the footer. Never
+    // move the reading column to accommodate it or cover a fork button.
+    property <length> clock-offset: root.clock-width + Space.room * ChatText.scale + (root.forkable ? root.fork-offset : 0px);
+    property <bool> log-clock: Design.log && root.authored && root.stamped && !root.byline && root.gutter >= root.clock-offset;
+    property <length> margin: root.side-byline ? Math.min(root.lane * 0.215, Grid.u70 * ChatText.scale) : 0px;
     property <length> byline-line: (root.side-byline ? Grid.u9 : Design.tactile ? Grid.u11 : Grid.u10) * ChatText.scale;
     property <length> byline-height: root.side-byline && root.byline-clock ? 2 * root.byline-line : root.byline-line;
-    property <length> inset: (root.message.receipt.key != "" ? 0px
-        : root.folded ? Grid.optical5
-        : root.padded ? Design.message-y : Grid.u1) * ChatText.scale;
+    property <length> inset: root.padded ? Design.message-y * ChatText.scale : 0px;
     // Ruled and borderless layouts run prose flush to the lane. Keep
     // prompt text clear of its tinted edge, including during send flight.
     property <length> message-x: root.outgoing && Design.editorial ? Math.max(Space.medium, Design.message-x) : Design.message-x;
-    property <length> side-pad: root.narrow-prompt || root.message.author == "live" ? 0px : !root.padded ? root.inset
+    property <length> side-pad: root.narrow-prompt || !root.padded ? 0px
         : Math.min(root.message-x * ChatText.scale, root.envelope / 8,
             root.list-width < Grid.u75 ? Space.tight : root.envelope);
     property <length> left-pad: root.side-pad + root.margin + (root.terminal-prompt ? root.prompt-width : 0px);
@@ -164,6 +191,7 @@ export component TranscriptRow inherits HorizontalLayout {
     property <length> readout: Design.tactile && root.byline-clock ? root.clock-width + Space.normal * ChatText.scale : 0px;
     property <length> paragraph-gap: Look.paragraph-spacing * Look.zoom * Design.leading / 1.45 * Design.density;
     property <length> half-gap: Look.message-spacing * Look.zoom / 2;
+    card-width: root.available;
     padding-left: root.gutter + root.fork-space;
     padding-right: root.gutter;
     // Animate within the bubble. Its landing rectangle and row spacing stay fixed.
@@ -180,9 +208,6 @@ export component TranscriptRow inherits HorizontalLayout {
         // is drawn through a layer.
         visible: root.reveal > 0;
         opacity: Design.log ? 1 : Design.tactile ? 0.8 + 0.2 * root.reveal : root.reveal;
-        // One message of the list; the id finds it in the checks.
-        accessible-role: list-item;
-        accessible-id: root.measuring ? "" : "row:" + root.message.id;
         outgoing: root.outgoing;
         property <length> user-slot: root.forkable ? root.action-slot : Grid.u13 * ChatText.scale;
         reply: root.reply-body;
@@ -267,7 +292,7 @@ export component TranscriptRow inherits HorizontalLayout {
                 : @tr("Agent");
         }
         if root.log-clock: MessageTime {
-            x: root.side-pad;
+            x: -root.clock-offset;
             y: root.inset;
             width: root.clock-width;
             height: root.byline-line;
@@ -348,7 +373,7 @@ export component TranscriptRow inherits HorizontalLayout {
         }
         VerticalLayout {
             padding-top: root.top-pad + root.rise;
-            padding-bottom: root.inset - root.rise + (Design.log && root.reply-body ? Space.room * ChatText.scale : 0px);
+            padding-bottom: root.inset - root.rise;
             padding-left: root.left-pad;
             padding-right: root.right-pad;
             spacing: root.paragraph-gap;
@@ -360,23 +385,19 @@ export component TranscriptRow inherits HorizontalLayout {
                 measuring: root.measuring;
             }
             if root.message.prompt.key != "": PromptLine {
+                preferred-width: root.content-width;
                 prompt: root.message.prompt;
                 view-top: root.view-top;
                 view-bottom: root.view-bottom;
                 measuring: root.measuring;
             }
-            if root.message.author == "error": HorizontalLayout {
-                // Measured at the width the card is drawn at.
-                preferred-width: Math.min(Grid.u320 * Look.zoom, content-width);
-                alignment: start;
-                TurnErrorCard {
-                    card: root.message.error;
-                    preferred-width: Math.min(Grid.u320 * Look.zoom, content-width);
-                    max-width: Grid.u320 * Look.zoom;
-                    measuring: root.measuring;
-                }
+            if root.message.author == "error": TurnErrorCard {
+                card: root.message.error;
+                width: root.content-width;
+                measuring: root.measuring;
             }
             if root.message.author == "live": LiveItem {
+                preferred-width: root.content-width;
                 live: root.message.live;
                 pane-id: root.pane-id;
                 backend: root.backend;
@@ -505,34 +526,6 @@ export component TranscriptRow inherits HorizontalLayout {
                 for cell in root.message.cells: DisplayCellCard { cell: cell; }
                 for tool in root.message.tools: ToolCard { tool: tool; }
             }
-            for artifact in root.message.artifacts: VerticalLayout {
-                // Compact file cards stay sleek; richer data/form/diff cards get the full width.
-                property <length> card-cap: artifact.kind == "file" ? Grid.u210 * Look.zoom
-                    : (artifact.kind == "report" || artifact.kind == "document" || artifact.kind == "plan" || artifact.kind == "research") ? Grid.u280 * Look.zoom
-                    : Grid.u320 * Look.zoom;
-                // Measured at the width the card is drawn at.
-                preferred-width: Math.min(self.card-cap, content-width);
-                spacing: Space.tight * ChatText.scale;
-                HorizontalLayout {
-                    preferred-width: Math.min(parent.card-cap, content-width);
-                    alignment: start;
-                    ArtifactCard {
-                        pane-id: root.pane-id;
-                        artifact: artifact;
-                        preferred-width: Math.min(parent.preferred-width, content-width);
-                        max-width: parent.preferred-width;
-                        view-top: root.view-top;
-                        view-bottom: root.view-bottom;
-                        measuring: root.measuring;
-                    }
-                }
-                if artifact.kind == "plan" && artifact.action != "" && ChatLook.plan-preflight-controls: PlanPreflightControls {
-                    pane-id: root.pane-id;
-                    plan-id: artifact.id;
-                    initial-steps: "";
-                    measuring: root.measuring;
-                }
-            }
             // Where a message was sent (an @-mention to another agent).
             if root.message.meta != "" && root.message.author == "user": Text {
                 text: root.message.meta;
@@ -609,7 +602,7 @@ export component TranscriptRow inherits HorizontalLayout {
             accessible-id: "msg-fork:" + root.message.id;
             // i18n: distinguish a new agent from switching the current agent's chat
             tip: root.list-width >= Grid.u210 ? @tr("Fork from here · new agent") : self.label;
-            tip-start: !root.outgoing || bubble.x < root.list-width / 2;
+            tip-start: !root.outgoing || root.lane-x < root.list-width / 2;
             tip-below: self.hovered && self.absolute-position.y < root.view-top + Grid.u16;
             clicked => { root.fork-from(root.message.id, root.message.branch-revision); }
         }

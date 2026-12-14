@@ -357,11 +357,12 @@ pub fn agent_messages_check(out: String) {
                 return false;
             }
             let list = crate::settings_view::rows(app);
-            let at = |id: &str| list.iter().position(|r| r.id == id);
-            check(list.iter().any(|r| r.id == "agent-messages" && r.label == "Show messages between agents" && !r.on), "Settings show 'Show messages between agents' off, the Host's value");
-            check(list.iter().any(|r| r.id == "agent-messages-line" && r.label == "Show a line where agent messages were" && r.on), "'Show a line where agent messages were' is listed, on by default");
-            check(at("agent-messages").is_some_and(|i| at("agent-messages-line") == Some(i + 1)), "directly under it");
-            check(list.iter().any(|r| r.id == "agent-messages-line" && r.description == "Show marker where agent messages are hidden."), "with its hint under it");
+            check(list.iter().any(|r| r.id == "agent-messages" && r.label == "Show agent-to-agent messages" && !r.on && r.scope == "host"),
+                "the Host setting hides agent messages");
+            check(list.iter().any(|r| r.id == "agent-messages-line" && r.label == "Show hidden agent-message divider" && r.on && r.scope == "client"),
+                "the local divider is on by default");
+            check(list.iter().any(|r| r.id == "agent-messages-line" && r.description == "Show a subtle divider where hidden agent messages were."),
+                "the divider has its hint");
             check(posts("/coordination-settings").is_empty(), "the desktop never wrote the Host's value by itself");
             let line = count_line().unwrap_or_default();
             check(line.live.title == "2 messages between agents, with Arnold", &format!("the quiet line where they were: {:?}", line.live.title));

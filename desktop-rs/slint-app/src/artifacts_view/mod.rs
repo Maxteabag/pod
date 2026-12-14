@@ -98,6 +98,7 @@ pub fn artifact_item(artifact: &Value) -> ArtifactItem {
         summary: vm.summary.into(),
         progress: vm.progress.into(),
         form: vm.form,
+        report: artifact["type"] == "html_form" && is_report(artifact),
         browser: vm.browser,
         action: vm.action.into(),
         repo: vm.repo.into(),

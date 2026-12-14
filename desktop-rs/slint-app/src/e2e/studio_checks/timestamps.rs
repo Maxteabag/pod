@@ -27,6 +27,8 @@ pub(super) fn seed() -> Stage {
             {
                 return false;
             }
+            // The first clock case exercises Studio Dark regardless of the app default.
+            app.engine.borrow_mut().set_reading_theme(STUDIO);
             let today = Local::now()
                 .date_naive()
                 .and_hms_opt(18, 10, 0)
@@ -141,6 +143,13 @@ fn check_clocks(app: &App, w: &AppWindow, visible: bool, h24: bool, when: &str) 
             .collect::<Vec<_>>()
     };
     let chat = named(&format!("chat:{}", app.active_id()));
+    // A wide log draws its clock to the left of the reading lane.
+    // It must still fit the chat and the vertical span of its own row.
+    let in_gutter = |row: &Rect, stamp: &Rect| {
+        w.global::<crate::Design>().get_log()
+            && matches!(&chat[..], [(bounds, _)] if stamp.0 + stamp.2 < row.0
+                && within(stamp, &(bounds.0, row.1, row.0 - bounds.0, row.3)))
+    };
     let engine = app.engine.borrow();
     let Some(history) = engine.conversation("rachel") else {
         check(false, &format!("{when} lost the open chat"));
@@ -161,7 +170,7 @@ fn check_clocks(app: &App, w: &AppWindow, visible: bool, h24: bool, when: &str) 
         let correct = if visible {
             matches!((&row[..], &status[..]), ([(row, _)], [(stamp, label)])
                 if stamp.2 > 0. && stamp.3 > 0.
-                    && within(stamp, row) && normalized(label) == time)
+                    && (within(stamp, row) || in_gutter(row, stamp)) && normalized(label) == time)
         } else {
             status.is_empty()
         };

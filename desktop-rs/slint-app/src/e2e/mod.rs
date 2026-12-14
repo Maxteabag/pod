@@ -35,6 +35,7 @@ mod chrome_layout_checks;
 // ---- link hints
 mod link_hint_checks;
 mod theme_checks;
+mod transcript_rails;
 mod workspace_checks;
 mod chrome_checks;
 mod split_focus;
@@ -705,6 +706,7 @@ pub fn start_check(name: &str, out: String) {
         "vim" => vim_checks::vim_check(out),
         "keyboard-hints" => keyboard_hints::run(out),
         "layout-warning" => banner_checks::layout_warning_check(out),
+        "transcript-rails" => transcript_rails::run(out),
         "themes" => theme_checks::themes_check(out),
         "visual-matrix" => visual_matrix::start(out),
         "theme-studio" => studio_checks::start(out),
