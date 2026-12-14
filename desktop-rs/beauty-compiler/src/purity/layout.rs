@@ -494,6 +494,11 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
     {
         report("D: share Look.reading-lane between the composer frame and transcript");
     }
+    if component == "Switcher" && ty == "Text"
+        && get("text").is_some_and(|s| s.contains("row.group") && s.contains('●'))
+    {
+        report("C: draw the switcher status dot independently of the font");
+    }
     if component == "Row" && ty == "UnreadDot" {
         let condition = ancestors(element)
             .take_while(|n| n.kind() != K::Element)
