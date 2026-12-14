@@ -385,17 +385,6 @@ pub fn main_turn_line(main: &Object, name: &str) -> Option<String> {
     Some(line)
 }
 
-/// The box's second line: its failed steps ("1 step failed") and the
-/// fork's main-turn line, as one quiet line; empty with neither.
-pub fn second_line(failed: usize, other: Option<&str>) -> String {
-    let failure = match failed {
-        0 => None,
-        // i18n: Running box, second line: how many steps of the turn failed; {n} is the count
-        n => Some(tr!("{n} step failed" | "{n} steps failed" % n)),
-    };
-    [failure, other.map(str::to_owned)].into_iter().flatten().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" · ")
-}
-
 /// The status of a stalled turn's Running box (#249): it reads Seems stuck
 /// and holds Stop.
 pub const STALLED: &str = "stalled";
@@ -456,21 +445,18 @@ pub struct BoxLook {
 /// The running turn's entries as the conversation view draws them: one
 /// Running box (`look`). It stands in the place of the turn's work row
 /// (live items folded as Grouped folds them) under its key, so it opens in
-/// place as that row does and then lists the turn's steps under it; failed
-/// steps go inside it, counted on its second line. Nothing else of the
+/// place as that row does and then lists the turn's steps under it. Nothing else of the
 /// running turn shows: its text in between is not the reply. A turn
 /// between agents shows only who it works with and the kind of step; a
 /// stalled one says so and holds Stop, so a stuck agent is never hidden.
 pub fn running_box(entries: &[Entry], turn_id: &str, look: &BoxLook) -> Vec<Entry> {
     let fold_key = format!("live:fold:{turn_id}");
     let fold = entries.iter().find(|e| e.kind == Kind::Fold && e.key == fold_key);
-    let work: Vec<&Entry> = entries.iter().filter(|e| e.kind != Kind::Message && e.kind != Kind::Fold).collect();
-    let failed = work.iter().filter(|e| matches!(e.status.as_str(), "failed" | "interrupted")).count();
     let expandable = look.with.is_none() && fold.is_some_and(|f| f.expandable);
     let open = expandable && fold.is_some_and(|f| f.expanded);
     let stalled = look.stall.as_deref().filter(|s| !s.is_empty());
     let title = stalled.or(look.with.as_deref()).unwrap_or(&look.title).to_owned();
-    let mut second = second_line(failed, look.other.as_deref());
+    let mut second = look.other.clone().unwrap_or_default();
     if look.with.is_some()
         && let Some(step) = look.step.as_deref().filter(|s| !s.is_empty())
     {
@@ -484,6 +470,7 @@ pub fn running_box(entries: &[Entry], turn_id: &str, look: &BoxLook) -> Vec<Entr
         title,
         meta: look.meta.clone(),
         secondary: second,
+        reserve_secondary: true,
         expandable,
         expanded: open,
         rev: fold.map_or(0, |f| f.rev),
@@ -493,7 +480,7 @@ pub fn running_box(entries: &[Entry], turn_id: &str, look: &BoxLook) -> Vec<Entr
     };
     let mut out = vec![boxed];
     if open {
-        out.extend(work.into_iter().cloned());
+        out.extend(entries.iter().filter(|e| e.kind != Kind::Message && e.kind != Kind::Fold).cloned());
     }
     out
 }

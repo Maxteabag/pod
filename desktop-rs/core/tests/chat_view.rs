@@ -102,9 +102,6 @@ fn the_main_turn_line_names_who_and_the_kind_of_step_never_its_text() {
     let own = object(json!({"audience": "user", "status": "running", "activity": {"state": "thinking"}}));
     assert_eq!(chat_view::main_turn_line(&own, "Bella").as_deref(), Some("Temporary fork · Main working · Thinking"), "a turn for the user names no one");
     assert_eq!(chat_view::main_turn_line(&object(json!({"status": "completed"})), ""), None);
-    assert_eq!(chat_view::second_line(1, Some("Also working")), "1 step failed · Also working");
-    assert_eq!(chat_view::second_line(2, None), "2 steps failed");
-    assert_eq!(chat_view::second_line(0, None), "");
 }
 
 fn entry(key: &str, kind: Kind, status: &str) -> Entry {
@@ -114,20 +111,27 @@ fn entry(key: &str, kind: Kind, status: &str) -> Entry {
 #[test]
 fn a_running_turn_is_one_box_that_opens_to_its_steps() {
     let fold = Entry { expandable: true, items: vec!["i1".into()], ..entry("live:fold:t-2", Kind::Fold, "running") };
-    let collapsed = vec![entry("live:m0", Kind::Message, "completed"), fold.clone(), entry("live:bad", Kind::Tool, "failed")];
+    let collapsed = vec![
+        entry("live:m0", Kind::Message, "completed"),
+        fold.clone(),
+        entry("live:bad", Kind::Tool, "failed"),
+        entry("live:cut", Kind::Tool, "interrupted"),
+    ];
     let look = |title: &str| chat_view::BoxLook { title: title.into(), ..Default::default() };
     let boxed = chat_view::running_box(&collapsed, "t-2", &chat_view::BoxLook { meta: "0:05".into(), other: Some("Also working".into()), ..look("Running npm test…") });
     assert_eq!(boxed.len(), 1);
     assert_eq!(boxed[0].key, "live:fold:t-2");
     assert_eq!(boxed[0].title, "Running npm test…");
-    assert_eq!(boxed[0].secondary, "1 step failed · Also working");
+    assert_eq!(boxed[0].secondary, "Also working");
     assert!(boxed[0].expandable && !boxed[0].expanded);
+    let boxed = chat_view::running_box(&collapsed, "t-2", &look("Running…"));
+    assert!(boxed[0].secondary.is_empty() && boxed[0].reserve_secondary);
 
     let open_fold = Entry { expanded: true, ..fold };
-    let opened = vec![open_fold, entry("live:i1", Kind::Tool, "running"), entry("live:m1", Kind::Message, "completed")];
+    let opened = vec![open_fold, entry("live:i1", Kind::Tool, "running"), entry("live:m1", Kind::Message, "completed"), entry("live:bad", Kind::Tool, "failed")];
     let boxed = chat_view::running_box(&opened, "t-2", &look("Running…"));
     let keys: Vec<&str> = boxed.iter().map(|e| e.key.as_str()).collect();
-    assert_eq!(keys, ["live:fold:t-2", "live:i1"], "opened: its steps under it, never its words in between");
+    assert_eq!(keys, ["live:fold:t-2", "live:i1", "live:bad"], "opened: its steps under it, never its words in between");
 
     let nothing = chat_view::running_box(&[], "busy", &look("Running…"));
     assert_eq!(nothing.len(), 1);
@@ -168,7 +172,7 @@ fn a_turn_between_agents_says_only_who_and_the_kind_of_step() {
     let boxed = chat_view::running_box(&steps, "t-a", &look);
     assert_eq!(boxed.len(), 1, "its steps never open");
     assert_eq!(boxed[0].title, "Working with Bella", "never the turn's activity");
-    assert_eq!(boxed[0].secondary, "Running a command · 1 step failed");
+    assert_eq!(boxed[0].secondary, "Running a command");
     assert!(!boxed[0].expandable);
     // Stuck wins over who: a stalled agent is never hidden.
     let stuck = chat_view::running_box(&steps, "t-a", &chat_view::BoxLook { stall: Some("Seems stuck · no progress for 10 min".into()), ..look });

@@ -270,7 +270,9 @@ pub fn conversation_view_check(out: String) {
             let event = json!({"ops": [
                 {"op": "turn", "turn": {"turn_id": "t-2", "status": "running", "started_at_ms": at - 5_000}},
                 {"op": "status", "activity": {"state": "tool", "headline": "", "turn_started_ms": at - 5_000, "tool": {"name": "Bash", "label": "cargo build", "started_at_ms": at - 2_000}}},
-                {"op": "upsert", "id": "it-1", "kind": "tool", "rev": 1, "item": {"turn_id": "t-2", "kind": "tool", "status": "running", "ordinal": 1, "started_at_ms": at - 2_000,
+                {"op": "upsert", "id": "it-failed", "kind": "tool", "rev": 1, "item": {"turn_id": "t-2", "kind": "tool", "status": "failed", "ordinal": 1, "started_at_ms": at - 3_000,
+                    "tool": {"name": "Bash", "call_id": "call-failed", "category": "exec", "label": "make check", "command": "make check"}}},
+                {"op": "upsert", "id": "it-1", "kind": "tool", "rev": 1, "item": {"turn_id": "t-2", "kind": "tool", "status": "running", "ordinal": 2, "started_at_ms": at - 2_000,
                     "tool": {"name": "Bash", "call_id": "call-2", "category": "exec", "label": "cargo build", "command": "cargo build"}}},
                 {"op": "upsert", "id": "it-0", "kind": "message", "rev": 1, "item": {"turn_id": "t-2", "kind": "message", "status": "completed", "phase": "commentary", "ordinal": 0,
                     "started_at_ms": at - 4_000, "text": "Let me build it first."}},
@@ -288,7 +290,7 @@ pub fn conversation_view_check(out: String) {
             check(boxed.live.secondary == "Temporary fork · Main with another agent · Reading files", &format!("the agent's own turn is a quiet line in the box: {:?}", boxed.live.secondary));
             check(boxed.live.expandable && !boxed.live.expanded, "the box opens in place");
             let ids = ids();
-            check(!ids.iter().any(|i| i == "live:it-1" || i == "live:it-0"), &format!("the turn's tool and its words in between are not drawn: {ids:?}"));
+            check(!ids.iter().any(|i| matches!(i.as_str(), "live:it-1" | "live:it-failed" | "live:it-0")), &format!("the turn's tools and its words in between are not drawn: {ids:?}"));
             shot(&out4, "conversation-04-running-live");
             crate::artifacts_view::toggle_live(&app_now(), BOX);
             true
@@ -298,7 +300,8 @@ pub fn conversation_view_check(out: String) {
                 return false;
             }
             check(has("live:it-1"), &format!("opened, the box lists the turn's steps under it: {:?}", ids()));
-            let boxed = one_box(&[BOX, "live:it-1"]);
+            check(row("live:it-failed").is_some_and(|r| r.live.status == "failed"), "the failed tool is visible inside the expanded box");
+            let boxed = one_box(&[BOX, "live:it-failed", "live:it-1"]);
             check(boxed.is_ok(), &format!("inside its border (#727): {boxed:?}"));
             check(!has("live:it-0"), "its words in between stay out");
             shot(&out5, "conversation-05-box-opened");
@@ -310,7 +313,7 @@ pub fn conversation_view_check(out: String) {
             if row(BOX).is_none_or(|r| r.live.expanded) || elapsed < Duration::from_millis(300) {
                 return false;
             }
-            check(!has("live:it-1"), "folded, its steps leave");
+            check(!has("live:it-1") && !has("live:it-failed"), "folded, its steps leave");
             // The turn now runs for another agent: who, from the Host.
             let at = now_ms();
             check(control("/__control/agent", &json!({"session": SESSION, "set": {"working_audience": "agents", "working_with": {"agent_id": "b-id", "name": "Bella"}}})).is_ok(), "the agent row says whom it works with");
