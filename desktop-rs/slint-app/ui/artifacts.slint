@@ -76,7 +76,7 @@ export component ArtifactCard inherits Rectangle {
             Rectangle {
                 width: Grid.u11 * ChatText.scale;
                 height: Grid.u11 * ChatText.scale;
-                y: Grid.u1;
+                y: (parent.height - self.height) / 2;
                 border-radius: Design.chip;
                 background: root.artifact.failed ? Palette.danger.with-alpha(0.14) : Palette.sunken;
                 border-width: Grid.pixel;
@@ -100,20 +100,21 @@ export component ArtifactCard inherits Rectangle {
             VerticalLayout {
                 horizontal-stretch: 1;
                 spacing: Space.pin;
-                HorizontalLayout {
-                    spacing: Space.small;
-                    alignment: start;
-                    Text { text: root.artifact.label; color: Palette.faint; font-size: ChatText.tiny; font-weight: 600; letter-spacing: Grid.optical0_7 * ChatText.scale; vertical-alignment: center; }
-                    if root.inline-file-info: Text {
-                        text: "· " + root.artifact.file-info;
-                        color: Palette.faint;
-                        font-family: Palette.code-family;
-                        font-size: ChatText.tiny;
-                        overflow: elide;
-                        vertical-alignment: center;
-                    }
+                Text {
+                    text: root.artifact.title;
+                    color: Palette.text;
+                    font-size: ChatText.lead;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
                 }
-                Text { text: root.artifact.title; color: Palette.text; font-size: ChatText.lead; font-weight: 600; wrap: word-wrap; }
+                if root.inline-file-info: Text {
+                    text: root.artifact.file-info;
+                    color: Palette.muted;
+                    font-family: Palette.code-family;
+                    font-size: ChatText.note;
+                    overflow: elide;
+                }
             }
             if root.artifact.badge != "": Rectangle {
                 y: Grid.u1;
