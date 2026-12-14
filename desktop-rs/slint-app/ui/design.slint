@@ -16,6 +16,7 @@ export global ChatLook {
 // The grammar is independent of the palette so theme.slint can consume it too.
 // Rust sets the lengths in logical pixels and the duration in milliseconds.
 export global Design {
+    in property <bool> playful;
     in property <string> material: "lifted";
     in property <string> rhythm: "regular";
     in property <string> stream: "editorial";

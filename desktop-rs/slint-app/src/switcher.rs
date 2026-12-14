@@ -378,20 +378,15 @@ pub fn agents(engine: &Engine, query: &str) -> Vec<Item> {
         })
         .map(|agent| {
             let rank = if needle.is_empty() { 0 } else { clarp_core::roster::switcher_rank(display_name(agent), &agent.session, &needle) };
-            let service = engine.session_tier_label(agent).unwrap_or_else(|| agent.backend.clone());
-            let state = if agent.unread && !crate::triage::is_snoozed(engine, &agent.session) {
-                // i18n: quick switcher, status of a chat with unread messages
-                format!("{} · {}", agent.latest_state, clarp_core::tr!("Unread"))
-            } else {
-                agent.latest_state.clone()
-            };
+            let preview = agent.last_message_preview.as_ref().and_then(clarp_core::chat_preview::line);
+            let unread = agent.unread && !crate::triage::is_snoozed(engine, &agent.session);
             let item = Item {
                 kind: Kind::Agent,
                 target: agent.session.clone(),
                 label: display_name(agent).to_owned(),
-                detail: if agent.host.is_empty() { format!("{} · {state}", service) } else { format!("{} · {} · {state}", agent.host, service) },
+                detail: crate::view::one_line(preview.as_deref().unwrap_or(&agent.last_message)),
                 key: String::new(),
-                group: "agent",
+                group: if unread { "unread" } else if agent.busy { "active" } else { "agent" },
                 description: String::new(),
                 aliases: &[],
                 value: String::new(),
@@ -625,6 +620,7 @@ mod tests {
                 row("toggle", "workspace-bar", "Workspace bar", "", true),
                 row("toggle", "explorer", "Explorer", "", true),
                 row("toggle", "nav-rail", "Activity bar", "", true),
+                row("toggle", "chatheader", "Chat header", "", true),
                 row("choice", "activity", "Tool activity", "Grouped", false),
             ]))
             .collect();

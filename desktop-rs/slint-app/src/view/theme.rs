@@ -132,7 +132,7 @@ pub(crate) fn chrome_family(theme_id: &str, keyboard_focus: bool) -> String {
     if keyboard_focus || grammar.chrome == Chrome::Mono {
         return mono_family().to_owned();
     }
-    if grammar.chrome == Chrome::Serif {
+    if theme_id == "lemon-pop" || grammar.chrome == Chrome::Serif {
         return theme_font(&clarp_core::reading_theme::effective(theme_id));
     }
     if grammar.display_face == beauty_compiler::grammar::DisplayFace::Grotesque {

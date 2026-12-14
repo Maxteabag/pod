@@ -178,17 +178,20 @@ impl Frame<'_> {
         if g.stream == Stream::Bubble {
             let chat = item(&format!("chat:{pane}")).ok_or("glass: missing transcript")?;
             let rows = app.active_messages().ok_or("glass: missing messages")?;
-            // The last visible byline per author selects the itinerary's
+            // The last visible bubble per author selects the itinerary's
             // final question and reply, or the rows reached after scrolling.
             // Choose entirely by geometry, before reading any message ink.
             let mut selected = [None, None];
             let interior = |id: &str| {
                 let card = item(&format!("row:{id}"))?;
-                let author = item(&format!("author:{id}"))?;
-                let stamp = item(&format!("status:{id}"));
-                byline(card, author, stamp, chat, g)
+                bubble_interior(card, chat, g)
             };
             for row in rows.iter() {
+                if !matches!(row.author.as_str(), "assistant" | "user") || !row.work_box.is_empty()
+                    || !row.receipt.key.is_empty() || (row.author == "assistant" && row.blocks.row_count() == 0)
+                {
+                    continue;
+                }
                 if let Some(patch) = interior(&row.id) {
                     selected[usize::from(row.author == "user")] = Some((row.id, patch));
                 } else if matches!(row.id.as_str(), "trip-back" | "trip-end") {
@@ -222,20 +225,12 @@ impl Frame<'_> {
     }
 }
 
-// The open part of the byline is between the label/clock and the far
-// corner. The 10px message blur is offset down 4px. Stay three standard
-// deviations from its lateral edges and clear of the top rim and body.
-fn byline(card: Rect, author: Rect, stamp: Option<Rect>, chat: Rect, g: Grammar) -> Option<Rect> {
+// Sample the lower padding, clear of glyphs, the rim and the corner
+// radius. The downward shadow covers this interior even on a single line.
+fn bubble_interior(card: Rect, chat: Rect, g: Grammar) -> Option<Rect> {
     let inset = f32::from(g.inner + g.inset) + 16.;
-    let mut left = (card.0 + inset).max(author.0 + author.2 + 2.);
-    if let Some(clock) = stamp.filter(|s| s.1 < author.1 + author.3) {
-        left = left.max(clock.0 + clock.2 + 2.);
-    }
-    let top = (author.1 + 1.).max(card.1 + 16.);
-    let right = card.0 + card.2 - inset;
-    let bottom = (author.1 + author.3 - 1.).min(card.1 + card.3 - 8.);
-    let patch = (left, top, right - left, bottom - top);
-    (patch.2 >= 36. && patch.3 >= 3. && within(&patch, &chat)).then_some(patch)
+    let patch = (card.0 + inset, card.1 + card.3 - 8., card.2 - 2. * inset, 4.);
+    (patch.2 >= 36. && within(&patch, &chat)).then_some(patch)
 }
 
 #[cfg(test)]

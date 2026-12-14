@@ -24,11 +24,11 @@ pub fn themes() -> &'static [Object] {
 }
 
 pub fn default_theme_id() -> &'static str {
-    "studio-dark"
+    "obsidian-frost-dark"
 }
 
 /// The default reading theme for the active interaction mode:
-/// Studio Dark (proportional sans-serif) in Standard mode,
+/// Obsidian Frost Dark (proportional sans-serif) in Standard mode,
 /// Terminal (IBM Plex Mono) in Keyboard focus mode.
 pub fn default_theme_id_for_mode(keyboard_focus: bool) -> &'static str {
     if keyboard_focus { "terminal" } else { default_theme_id() }

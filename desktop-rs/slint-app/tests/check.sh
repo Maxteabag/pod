@@ -59,6 +59,8 @@ host_args=()
 # explorer: a fleet longer than the explorer shows.
 [ "$name" = explorer ] && host_args=(--roster 180)
 [ "$name" = fleet-brief ] && host_args=(--roster 1500 --branch-example)
+# Include real last-message fields for the agent preview in the switcher.
+[ "$name" = switcher ] && host_args=(--branch-example)
 [[ "$name" = conversation-branches || "$name" = branch-loading || "$name" = branch-reply || "$name" = branch-siblings ]] && host_args=(--branch-example)
 # Exercise fractional device-pixel rounding and the picker's viewport cap.
 [ "$name" = chrome ] && export CLARP_HEADLESS_SIZE="${CLARP_HEADLESS_SIZE:-1280x600@1.25}"

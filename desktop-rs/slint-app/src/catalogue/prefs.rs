@@ -20,7 +20,7 @@ fn section_of(spec: &prefs::Spec) -> (&'static str, &'static str) {
     if spec.name == "scrollspeed" {
         return ("KEYBOARD", "keyboard");
     }
-    if spec.name == "windowopacity" {
+    if matches!(spec.name, "windowopacity" | "chatheader") {
         return ("APPEARANCE", "appearance");
     }
     match spec.section {
@@ -46,7 +46,7 @@ pub(super) fn register() -> Vec<Setting> {
             continue;
         }
         let (section, group) = section_of(spec);
-        let entry = Entry { id: spec.name, label: spec.label, description: spec.description, aliases: spec.aliases, group, actions: &[] };
+        let entry = Entry { id: spec.name, label: spec.label, description: spec.description, aliases: spec.aliases, group, actions: if spec.name == "chatheader" { &["chatheader"] } else { &[] } };
         let name = spec.name;
         let setting = match spec.kind {
             Kind::Toggle { .. } => Setting::toggle(
@@ -70,7 +70,7 @@ pub(super) fn register() -> Vec<Setting> {
                 move |app, window, value| {
                     // Stepping against the current limit or confirming the
                     // checked value must preserve a lower saved request.
-                    // Delete is still an explicit reset to full opacity.
+                    // Delete resets to the default opacity.
                     if value != crate::opacity::current(app) {
                         look::set_pref(app, window, name, &number_text(value, step));
                     }

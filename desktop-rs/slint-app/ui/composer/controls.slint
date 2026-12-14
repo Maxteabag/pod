@@ -32,7 +32,7 @@ export component ComposerKey inherits Rectangle {
         down: root.down;
         hovered: root.hovered;
         accessible-role: none;
-        border-radius: !Design.tactile && Design.sheet && Design.borderless ? self.height / 2 : Design.inner;
+        border-radius: Design.sheet ? Grid.u5 : Math.min(Design.inner, self.height / 2);
         animate y { duration: root.down ? 0ms : Design.feedback; easing: ease-out; }
         if Design.tactile: Rectangle {
             x: Design.inner;

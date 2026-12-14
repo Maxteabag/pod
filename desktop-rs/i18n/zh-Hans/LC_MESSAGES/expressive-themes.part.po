@@ -3,12 +3,12 @@ msgid "IBM Plex Mono and lavender on dark indigo."
 msgstr "深靛蓝底色，搭配 IBM Plex Mono 字体和薰衣草紫。"
 
 #. Appearance, Paper preset description
-msgid "Instrument Serif on warm sepia paper for long chapters."
-msgstr "暖褐色纸张搭配 Instrument Serif，适合长文阅读。"
+msgid "Lora on warm sepia paper for long chapters."
+msgstr "暖褐色纸张搭配 Lora，适合长文阅读。"
 
 #. Appearance, Dusk preset description
-msgid "Instrument Serif in warm off-white on the dark palette. A book at night."
-msgstr "深色底上的暖白色 Instrument Serif，适合夜读。"
+msgid "Lora in warm off-white on the dark palette. A book at night."
+msgstr "深色底上的暖白色 Lora，适合夜读。"
 
 #. Appearance, Hacker preset description
 msgid "Green phosphor and square corners in IBM Plex Mono."

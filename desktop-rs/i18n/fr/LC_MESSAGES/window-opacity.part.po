@@ -3,17 +3,21 @@ msgid "Window opacity"
 msgstr "Opacité de la fenêtre"
 
 #. Appearance, whole-window opacity
-msgid "Let the desktop show through. The theme limits transparency for readability."
-msgstr "Laissez apparaître le bureau. Le thème limite la transparence pour préserver la lisibilité."
-
-#. Appearance, whole-window opacity
 msgid "Window transparency needs a compositor and a compatible renderer."
 msgstr "La transparence de la fenêtre nécessite un compositeur et un moteur de rendu compatible."
 
-#. Appearance, whole-window opacity
-msgid "Reset custom colors to enable window transparency."
-msgstr "Réinitialisez les couleurs personnalisées pour activer la transparence de la fenêtre."
+#. Appearance, chat pane and window controls
+msgid "Show/hide header"
+msgstr "Afficher/masquer l’en-tête"
 
-#. Appearance, whole-window opacity
-msgid "This theme needs at least {}% opacity for readable text."
-msgstr "Ce thème nécessite au moins {} % d’opacité pour que le texte reste lisible."
+#. Appearance, chat pane and window controls
+msgid "Show the name, status and controls above each chat."
+msgstr "Afficher le nom, l’état et les commandes au-dessus de chaque discussion."
+
+#. Appearance, chat pane and window controls
+msgid "Let the desktop show through. Lower opacity can reduce readability."
+msgstr "Laisser apparaître le bureau. Une opacité réduite peut gêner la lecture."
+
+#. Appearance, chat pane header visibility
+msgid "Chat header"
+msgstr "En-tête de discussion"

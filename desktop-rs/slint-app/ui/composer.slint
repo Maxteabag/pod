@@ -10,9 +10,8 @@ import {
     SendOption, SendChoice, TipButton, AttachmentChip,
 } from "composer/models.slint";
 import { ComposerKey, ComposerTool } from "composer/controls.slint";
-import { ComposerReadout } from "composer/readout.slint";
 import { QueueStrip } from "composer/queue_strip.slint";
-import { ComposerPlusMenuBody, ComposerModelMenuBody } from "composer/popovers.slint";
+import { ComposerPlusMenuBody } from "composer/popovers.slint";
 import { ComposerNotices } from "composer/notices.slint";
 import { TooltipArea } from "tooltip.slint";
 
@@ -96,13 +95,6 @@ export component Composer inherits FocusScope {
     in property <bool> can-send: true;
     in property <bool> active: true;
     in property <string> agent-name;
-    // Inline model/effort pill label for this pane ("" falls back to MentionBridge).
-    in property <string> model-pill;
-    in property <bool> tiered;
-    // Context and quota meter shown quietly inline inside the Standard mode capsule when empty.
-    in property <string> meter;
-    in property <bool> meter-warn;
-    in property <int> meter-level: -1;
     // @-mentions: the pane, the agents matching the `@` being typed, the
     // chosen one, and the agent a send goes to ("" for this chat).
     in property <string> pane-id;
@@ -123,7 +115,7 @@ export component Composer inherits FocusScope {
     callback queue-requested();
 
     out property <bool> editor-focused: editor.has-focus;
-    out property <bool> popup-active: model-menu.is-open || plus-menu.is-open || send-choices.is-open;
+    out property <bool> popup-active: plus-menu.is-open || send-choices.is-open;
     // While the outgoing text still covers the editor, leave its space
     // clear. The next draft remains editable throughout the animation.
     in property <bool> lifting-text;
@@ -156,7 +148,6 @@ export component Composer inherits FocusScope {
     }
     property <int> choice;
     property <bool> typing: root.draft != "";
-    property <string> effective-model-pill: root.model-pill != "" ? root.model-pill : MentionBridge.model-pill-label;
     property <bool> any-mode-active: MentionBridge.mode-plan || MentionBridge.mode-canvas || MentionBridge.mode-research;
     property <bool> has-notices: root.starting != "" || root.recording || root.transcribing > 0
         || root.quota-notice != "" || root.read-only-note != "" || root.stop-notice != ""
@@ -176,25 +167,6 @@ export component Composer inherits FocusScope {
             attach-folder => { plus-menu.close(); MentionBridge.attach-folder(root.pane-id); }
             capture-or-paste => { plus-menu.close(); MentionBridge.capture-or-paste(root.pane-id); }
             trigger-skills => { plus-menu.close(); MentionBridge.trigger-skills(root.pane-id); editor.focus(); }
-        }
-    }
-
-    function open-model-picker() {
-        MentionBridge.open-model-popover(root.pane-id);
-        model-menu.show();
-    }
-    model-menu := PopupWindow {
-        x: Math.max(0px, root.width - self.width - Space.tight);
-        y: Math.max(-self.height - Space.small, Space.tight - root.absolute-position.y);
-        width: Math.max(0px, Math.min(Grid.u150, root.width - Space.normal));
-        height: picker.menu-height;
-        close-policy: close-on-click-outside;
-        picker := ComposerModelMenuBody {
-            // Reserve the popup gap and a margin at the top of the window.
-            available: Math.max(0px, root.absolute-position.y - Space.medium);
-            width: parent.width;
-            pane-id: root.pane-id;
-            close-requested => { model-menu.close(); editor.focus(); }
         }
     }
 
@@ -261,31 +233,14 @@ export component Composer inherits FocusScope {
         }
     }
     // Leave space for the editor in narrow splits with several actions visible.
-    property <length> action-size: Math.clamp(root.width / 8, Grid.u16, Design.target);
+    property <length> action-size: Math.min(Grid.u18, Design.target);
     property <length> composer-side-air: root.active ? Look.sheet-air
         : Math.max(Look.sheet-air, Design.input-inset - Design.clearance);
     property <length> composer-span: Math.max(0px, root.width - 2 * (Design.clearance + root.composer-side-air));
-    property <bool> composer-voice-shown: (root.recording || root.voice-input) && !root.typing
-        && (!root.busy || root.width >= Grid.u160);
-    property <int> composer-actions: (root.composer-voice-shown ? 1 : 0)
-        + (!root.typing && root.busy ? 1 : 0) + (root.sendable ? 1 : 0);
+    property <bool> composer-voice-shown: root.recording || (root.voice-input && !root.busy && !root.sendable);
     property <length> editor-reserve: Math.max(Look.editor-minimum, Math.min(Grid.u70, root.width * 0.20));
     property <bool> stack-actions: !Look.keyboard-focus && root.active
-        && root.composer-span < root.editor-reserve + 3 * root.action-size + 2 * Design.gap + Space.tight;
-    property <length> composer-inline-room: Math.max(0px, root.composer-span - root.action-size - 2 * Design.gap
-        - root.composer-actions * (root.action-size + Space.tight) - root.editor-reserve);
-    // Hardware has its own display while writing. Other themes return the
-    // inline space to the editor. A managed tier stays reachable in a split.
-    property <bool> composer-strip: Design.tactile || (root.tiered && root.composer-inline-room < Grid.u36);
-    property <length> composer-readout-room: root.composer-strip ? root.composer-span : root.composer-inline-room;
-    property <string> composer-model: root.tiered || Design.tactile || root.width >= Grid.u195
-        ? root.effective-model-pill : "";
-    property <string> composer-meter: root.composer-readout-room >= (root.composer-model == "" ? Grid.u36 : Grid.u75)
-        ? root.meter : "";
-    property <bool> composer-readout: !Look.keyboard-focus && root.active && (Design.tactile || !root.typing)
-        && (root.composer-meter != "" || root.composer-model != "");
-    // i18n: composer, accessibility label of the inline model & effort selector pill
-    property <string> composer-model-description: root.tiered ? root.composer-model : @tr("Model: {}", root.composer-model);
+        && root.composer-span < root.editor-reserve + 2 * root.action-size + 2 * Design.gap;
 
     // Keyboard focus mode keeps the compact inline layout framed by [i] Insert.
     VerticalLayout {
@@ -368,18 +323,6 @@ export component Composer inherits FocusScope {
                 padding-top: Design.clearance + (Design.sheet && !Look.keyboard-focus ? Space.tight : 0px);
                 padding-bottom: Design.clearance + (Design.sheet && !Look.keyboard-focus ? Space.tight : 0px);
                 spacing: Design.gap;
-                if root.composer-readout && root.composer-strip: ComposerReadout {
-                    anchor-top: frame.absolute-position.y;
-                    pane-id: root.pane-id;
-                    meter: root.composer-meter;
-                    meter-warn: root.meter-warn;
-                    meter-level: root.meter-level;
-                    model-label: root.composer-model;
-                    model-description: root.composer-model-description;
-                    action-size: root.action-size;
-                    available: root.composer-readout-room;
-                    open-picker => { root.open-model-picker(); }
-                }
                 // Keep the last Remove button reachable even in a narrow split.
                 if root.attachments.length > 0: ScrollView {
                     min-width: 0px;
@@ -484,19 +427,6 @@ export component Composer inherits FocusScope {
                         HorizontalLayout {
                             spacing: Space.tight;
                             height: root.action-size;
-                            if root.composer-readout && !root.composer-strip: ComposerReadout {
-                                anchor-top: frame.absolute-position.y;
-                                width: self.compact-width;
-                                pane-id: root.pane-id;
-                                meter: root.composer-meter;
-                                meter-warn: root.meter-warn;
-                                meter-level: root.meter-level;
-                                model-label: root.composer-model;
-                                model-description: root.composer-model-description;
-                                action-size: root.action-size;
-                                available: root.composer-readout-room;
-                                open-picker => { root.open-model-picker(); }
-                            }
                             if root.composer-voice-shown: ComposerTool {
                                 anchor-top: frame.absolute-position.y;
                                 width: root.action-size;
@@ -510,10 +440,10 @@ export component Composer inherits FocusScope {
                                 accessible-id: "composer-voice";
                                 clicked => { root.talk(); }
                             }
-                            if !root.typing && root.busy: ComposerKey {
+                            if root.busy && !root.sendable && !root.recording: ComposerKey {
                                 width: root.action-size;
                                 height: root.action-size;
-                                destructive: true;
+                                destructive: false;
                                 down: stop-touch.pressed;
                                 hovered: stop-touch.has-hover;
                                 accessible-id: "composer-stop";
@@ -526,7 +456,7 @@ export component Composer inherits FocusScope {
                                     height: self.width;
                                     x: (parent.width - self.width) / 2;
                                     y: (parent.height - self.height) / 2 + parent.face-offset;
-                                    colorize: stop-touch.pressed ? Palette.accent-text : Palette.danger;
+                                    colorize: Palette.danger;
                                     animate colorize { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                                 }
                                 stop-touch := TooltipArea {
@@ -537,7 +467,7 @@ export component Composer inherits FocusScope {
                                     clicked => { root.stop(); }
                                 }
                             }
-                            if root.sendable: ComposerKey {
+                            if root.sendable && !root.recording: ComposerKey {
                                 width: root.action-size;
                                 height: root.action-size;
                                 primary: true;
@@ -567,7 +497,7 @@ export component Composer inherits FocusScope {
                         }
                     }
                     // Keyboard focus mode: inline Stop and Send right beside the editor.
-                    if Look.keyboard-focus && root.busy && root.active: VerticalLayout {
+                    if Look.keyboard-focus && root.busy && !root.sendable && root.active: VerticalLayout {
                         alignment: end;
                         TipButton {
                             anchor-top: frame.absolute-position.y;

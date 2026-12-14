@@ -17,8 +17,8 @@ fn counts(header: i32) {
     let chat = element(&format!("pane-artifacts:{}", pane.id)).accessible_value();
     let rail = element("rail-artifacts").accessible_value();
     check(
-        pane.artifact_count == header && chat.as_deref() == Some(header.to_string().as_str()) && rail.as_deref() == Some("3"),
-        &format!("{} has {header} artifacts and the library has 3 (header {chat:?}, rail {rail:?})", pane.session),
+        pane.artifact_count == header && chat.as_deref() == Some(header.to_string().as_str()) && rail.as_deref().unwrap_or_default().is_empty(),
+        &format!("{} has {header} artifacts and the rail has no badge (header {chat:?}, rail {rail:?})", pane.session),
     );
 }
 
@@ -116,7 +116,7 @@ pub(super) fn workspace_chrome(out: String) {
         ("side panel", Box::new(|app, window, _| {
             let panel = window.global::<ArtifactPanelBridge>();
             check(panel.get_open() && panel.get_total_count() == 2, "the side panel counts only its publishing agent");
-            check(element("rail-artifacts").accessible_value().as_deref() == Some("3"), "the rail stays global with a panel open");
+            check(element("rail-artifacts").accessible_value().as_deref().unwrap_or_default().is_empty(), "the rail stays clear with a panel open");
             crate::artifact_panel::close(app, window);
             window.invoke_chat_chosen("rachel".into());
             true
@@ -167,6 +167,18 @@ pub(super) fn workspace_chrome(out: String) {
         })),
         ("hints restored", Box::new(|_, window, _| {
             check(window.get_shortcuts_visible(), "Ctrl+Shift+K restores keyboard hints");
+            headless::press_with(&[Key::Control, Key::Shift], "H");
+            true
+        })),
+        ("header hidden", Box::new(|_, window, _| {
+            check(!window.global::<crate::Look>().get_chat_header() && !spoken_drawn(&format!("pane-name:{}", view().id)),
+                "Ctrl+Shift+H removes the header");
+            headless::press_with(&[Key::Control, Key::Shift], "H");
+            true
+        })),
+        ("header restored", Box::new(|_, window, _| {
+            check(window.global::<crate::Look>().get_chat_header() && spoken_drawn(&format!("pane-name:{}", view().id)),
+                "Ctrl+Shift+H restores the header");
             headless::press_with(&[Key::Control], "t");
             let panes = window.get_panes();
             check(

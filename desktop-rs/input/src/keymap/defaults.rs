@@ -159,6 +159,8 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("switcher", &["Ctrl+K"], tr!("Commands"), true, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows or hides the explorer (sidebar)
             b("sidebar", &["Ctrl+B"], tr!("Show/hide sidebar"), false, Always, false),
+            // i18n: Keys, show or hide the chat pane header
+            b("chatheader", &["Ctrl+Shift+H"], tr!("Show/hide header"), false, Always, false),
             // i18n: Keys, global shortcut to show or hide the keyboard hints and shortcut bar.
             b("shortcut-bar", &["Ctrl+Shift+K"], tr!("Show/hide keys"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It creates a new contact and opens a chat with it.
@@ -344,7 +346,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens a second pane to the right.
             b("split-right", &["Alt+V", "Ctrl+Alt+V", "Ctrl+Shift+V"], tr!("Split right"), false, Always, false),
             // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens a second pane below.
-            b("split-down", &["Alt+S", "Ctrl+Alt+S", "Ctrl+Shift+H"], tr!("Split down"), false, Always, false),
+            b("split-down", &["Alt+S", "Ctrl+Alt+S"], tr!("Split down"), false, Always, false),
             // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It flips the active split between side-by-side and stacked top/bottom.
             b("toggle-split", &["Alt+F", "Ctrl+Alt+F"], tr!("Flip split"), false, Always, false),
             // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It closes the active pane.

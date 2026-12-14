@@ -46,11 +46,14 @@ pub(super) fn switcher_check(out: String) {
             headless::type_text("mik");
             true
         })),
-        ("typed", Box::new(move |_, window, elapsed| {
+        ("typed", Box::new(move |app, window, elapsed| {
             if window.get_switcher_query() != "mik" || elapsed < Duration::from_millis(200) {
                 return false;
             }
             check(first(window) == "agent:Mike", &format!("typing puts the matching agent first: {}", first(window)));
+            let preview = app.engine.borrow().roster().present_session("mike").unwrap().preview();
+            check(!preview.is_empty() && window.get_switcher_rows().row_data(0).is_some_and(|row| row.detail == crate::view::one_line(&preview)),
+                "agent detail follows the last message");
             shot(&out2, "switcher-01-search");
             headless::press(Key::Return);
             true
@@ -68,6 +71,30 @@ pub(super) fn switcher_check(out: String) {
                 return false;
             }
             check(window.get_switcher_query().is_empty(), "the switcher reopens empty");
+            headless::type_text("show/hide header");
+            true
+        })),
+        ("header command", Box::new(|_, window, elapsed| {
+            if window.get_switcher_query() != "show/hide header" || elapsed < Duration::from_millis(200) {
+                return false;
+            }
+            check(first(window) == "command:Show/hide header", "Ctrl+K offers Show/hide header");
+            headless::press(Key::Return);
+            true
+        })),
+        ("zen mode", Box::new(|_, window, _| {
+            if window.get_switcher_open() || !report().composer_focused { return false; }
+            check(!window.global::<crate::Look>().get_chat_header(), "header command hides the chat header");
+            headless::press_with(&[Key::Control, Key::Shift], "H");
+            true
+        })),
+        ("show header", Box::new(|_, window, _| {
+            check(window.global::<crate::Look>().get_chat_header(), "shortcut shows the header");
+            headless::press_with(&[Key::Control], "k");
+            true
+        })),
+        ("split search", Box::new(|_, window, elapsed| {
+            if !window.get_switcher_open() || elapsed < Duration::from_millis(200) { return false; }
             headless::type_text("split right");
             true
         })),

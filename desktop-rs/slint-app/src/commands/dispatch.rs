@@ -42,6 +42,9 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
     // In vim mode a layout changed from Normal mode stays in Normal mode.
     let typing = context(app, window) == "composer";
     match action {
+        "chatheader" => {
+            crate::settings_view::change(app, window, "chatheader", 1);
+        }
         "shortcut-bar" => {
             let next = if window.get_shortcuts_visible() { "off" } else { "on" };
             crate::look::set_pref(app, window, "shortcutbar", next);

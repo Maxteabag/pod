@@ -325,6 +325,21 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
     let ty = kind(element);
     let get = |key| binding(element, key);
     let parent = elements(element).next();
+    if component == "TranscriptRow"
+        && get("byline").is_some_and(|expr| expr != "root.multi-speaker&&root.authored")
+    {
+        report("I: reserve message bylines for multiple speakers");
+    }
+    if component == "Composer" && ty == "ComposerKey"
+        && get("accessible-id").as_deref() == Some(r#""composer-stop""#)
+        && (get("width").as_deref() != Some("root.action-size")
+            || get("height").as_deref() != Some("root.action-size")
+            || get("y").is_some()
+            || !elements(element).any(|n| binding(&n, "action-size").as_deref()
+                == Some("Math.min(Grid.u18,Design.target)")))
+    {
+        report("J: keep Stop centered in the compact composer action slot");
+    }
     if component == "Design" && get("input-inset").is_some_and(|p| p != "self.stroke+Space.medium")
     {
         report("H: input-inset must leave Space.medium beyond the painted stroke");

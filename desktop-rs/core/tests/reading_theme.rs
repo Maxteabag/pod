@@ -76,11 +76,11 @@ fn ids_are_unique_and_unknown_falls_back_to_default() {
         assert!(ids.insert(s(t, "id")));
         assert!(!t["fontFamilies"].as_array().unwrap().is_empty());
     }
-    assert_eq!(normalized_theme_id("nope"), "studio-dark");
-    assert_eq!(normalized_theme_id(""), "studio-dark");
+    assert_eq!(normalized_theme_id("nope"), "obsidian-frost-dark");
+    assert_eq!(normalized_theme_id(""), "obsidian-frost-dark");
     assert_eq!(normalized_theme_id("paper"), "paper");
-    assert_eq!(default_theme_id(), "studio-dark");
-    assert_eq!(default_theme_id_for_mode(false), "studio-dark");
+    assert_eq!(default_theme_id(), "obsidian-frost-dark");
+    assert_eq!(default_theme_id_for_mode(false), "obsidian-frost-dark");
     assert_eq!(default_theme_id_for_mode(true), "terminal");
 }
 
@@ -98,15 +98,15 @@ fn options_mirror_available_themes() {
 #[test]
 fn font_falls_back_to_the_next_installed_family() {
     let paper = theme("paper");
-    assert_eq!(resolve_font(paper, |_| true), "Instrument Serif");
+    assert_eq!(resolve_font(paper, |_| true), "Lora");
     assert_eq!(resolve_font(paper, |f| f == "Literata"), "Literata");
     assert_eq!(resolve_font(paper, |f| f == "Noto Serif"), "Noto Serif");
     assert_eq!(resolve_font(paper, |_| false), "serif");
     let styled = style("paper", |_| true);
-    assert_eq!(styled["fontFamily"], "Instrument Serif");
+    assert_eq!(styled["fontFamily"], "Lora");
     assert_eq!(styled["background"], paper["background"]);
     assert_eq!(styled["fontPixelSize"], 17);
-    assert_eq!(style("x", |_| true)["id"], "studio-dark");
+    assert_eq!(style("x", |_| true)["id"], "obsidian-frost-dark");
 }
 
 #[test]

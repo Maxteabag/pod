@@ -225,8 +225,11 @@ export component Sidebar inherits Surface {
                     min-width: 0px;
                     height: Look.header-target;
                     horizontal-stretch: 1;
-                    subtle: Design.ruled || Design.borderless;
-                    tinted: !self.subtle && !Design.slot;
+                    subtle: false;
+                    tinted: !Design.slot && !Design.ruled;
+                    border-width: Grid.pixel;
+                    border-color: Palette.border;
+                    border-radius: Math.max(Grid.u4, Design.inner);
                     down: new-touch.pressed;
                     hovered: new-touch.has-hover;
                     accessible-id: "sidebar-new-chat";
@@ -251,7 +254,7 @@ export component Sidebar inherits Surface {
                         visible: parent.width >= self.preferred-width + 2 * Space.small;
                         // i18n: chat list, prominent button at the top of the sidebar that starts a new conversation
                         text: @tr("New chat");
-                        font-family: Look.keyboard-focus ? Palette.chrome-family : Palette.display-family;
+                        font-family: Palette.chrome-family;
                         color: Palette.text;
                     }
                     new-touch := TooltipArea {

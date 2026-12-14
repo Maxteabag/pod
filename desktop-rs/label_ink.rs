@@ -62,7 +62,14 @@ mod tests {
 
     #[test]
     fn every_compiled_face_has_bounded_linear_metrics() {
-        assert_eq!(FACES.len(), 13);
+        let inventory = include_str!("assets/fonts/SHA256SUMS")
+            .lines()
+            .filter(|line| !line.starts_with('#') && line.ends_with(".ttf"))
+            .count();
+        assert_eq!(FACES.len(), inventory);
+        for family in ["Lora", "Nunito"] {
+            assert!(FACES.iter().any(|f| f.family == family && f.weight == 400));
+        }
         for f in FACES {
             let at = |s, em| offset(s, f.family, f.weight, em, 0.35 * em);
             for s in [

@@ -6,7 +6,9 @@ import "../../assets/fonts/Figtree-Regular.ttf";
 import "../../assets/fonts/Figtree-SemiBold.ttf";
 import "../../assets/fonts/IBMPlexMono-Regular.ttf";
 import "../../assets/fonts/IBMPlexMono-SemiBold.ttf";
-import "../../assets/fonts/InstrumentSerif-Regular.ttf";
+import "../../assets/fonts/Lora-Regular.ttf";
+import "../../assets/fonts/Nunito-Regular.ttf";
+import "../../assets/fonts/Nunito-Bold.ttf";
 import "../../assets/fonts/SpaceGrotesk-Bold.ttf";
 import "../../assets/fonts/SpaceGrotesk-Medium.ttf";
 import "../../assets/fonts/SpaceGrotesk-Regular.ttf";
@@ -108,9 +110,9 @@ export global SendFlight {
     out property <duration> composer: ChatLook.reduced-motion ? 0ms : 300ms;
     out property <float> composer-bounce: 0;
     out property <duration> composer-window: ChatLook.reduced-motion ? 0ms : 600ms;
-    // With motion enabled, voice, attachments and drafts taller than
-    // the composer fade in over 0.2 s without a flying copy.
-    out property <duration> fade: ChatLook.reduced-motion ? 0ms : 200ms;
+    // The real row enters in place for non-glass streams, voice and attachments.
+    out property <duration> fade: ChatLook.reduced-motion ? 0ms
+        : Design.log ? 1ms : Design.tactile ? 110ms : Design.playful ? 240ms : 200ms;
     // The Host confirmation grace period (SEND_STATUS_GRACE) delays
     // pending and queued labels. A failure is always shown at once.
     in property <duration> status-grace: 1750ms;
@@ -240,6 +242,7 @@ export global Look {
     // Settings → Interaction mode: true for Keyboard focus (modal Esc/Insert,
     // inline key hints, monospace chrome), false for Standard desktop mode.
     in property <bool> keyboard-focus: false;
+    in property <bool> chat-header: true;
     in property <bool> keyboard-hints: true;
     in property <int> opacity-level: 100;
     in property <int> opacity-floor: 100;

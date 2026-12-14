@@ -82,7 +82,7 @@ impl DisplayFace {
             Self::Sans => "Figtree",
             Self::Grotesque => "Space Grotesk",
             Self::Mono => "IBM Plex Mono",
-            Self::Serif => "Instrument Serif",
+            Self::Serif => "Lora",
         }
     }
 }

@@ -3,12 +3,12 @@ msgid "IBM Plex Mono and lavender on dark indigo."
 msgstr "IBM Plex Mono et tons lavande sur fond indigo foncé."
 
 #. Appearance, Paper preset description
-msgid "Instrument Serif on warm sepia paper for long chapters."
-msgstr "Instrument Serif sur papier sépia aux tons chauds pour les longs chapitres."
+msgid "Lora on warm sepia paper for long chapters."
+msgstr "Lora sur papier sépia aux tons chauds pour les longs chapitres."
 
 #. Appearance, Dusk preset description
-msgid "Instrument Serif in warm off-white on the dark palette. A book at night."
-msgstr "Instrument Serif en blanc cassé sur fond sombre pour la lecture nocturne."
+msgid "Lora in warm off-white on the dark palette. A book at night."
+msgstr "Lora en blanc cassé sur fond sombre pour la lecture nocturne."
 
 #. Appearance, Hacker preset description
 msgid "Green phosphor and square corners in IBM Plex Mono."

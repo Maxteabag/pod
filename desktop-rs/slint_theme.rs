@@ -15,6 +15,7 @@ pub(crate) fn apply(
     design.on_label_offset(|text, family, weight, em, baseline| {
         label_ink::offset(text.as_str(), family.as_str(), weight, em, baseline)
     });
+    design.set_playful(matches!(id, "lemon-pop" | "botanical-clay"));
     design.set_material(g.material.token().into());
     design.set_rhythm(g.rhythm.token().into());
     design.set_stream(g.stream.token().into());

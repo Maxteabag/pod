@@ -10,7 +10,7 @@
 //! size as they were. During a turn the strip above the composer lists
 //! each waiting message with Send now; a Send now the Host refuses says the
 //! Host's answer and the message waits on; Ctrl+Shift+Enter sends the
-//! first. The composer's frame shows the context meter, and warns near the
+//! first. The chat header shows the context meter, and warns near the
 //! account's limit. With more than two waiting the strip is one "N waiting"
 //! line with Manage and Send now; Hide queue (Ctrl+K) leaves no strip and
 //! Show queue brings it back.
@@ -39,26 +39,24 @@ fn drawn(id: &str) -> bool {
     element(id).is_some()
 }
 
-/// The meter's id is on the text itself. Compare it to the actual button
-/// boxes, including the controls on the other side of the editor.
+/// The header and the composer have separate center lines.
 fn check_action_row(window: &crate::AppWindow, pane: &str) {
-    let ids = [
-        format!("composer-meter:{pane}"),
-        format!("composer-model:{pane}"),
-        "composer-voice".into(),
-        "composer-attach".into(),
-        "composer-stop".into(),
-    ];
-    let scale = window.window().scale_factor();
-    let mut centers = Vec::new();
-    for id in &ids {
-        let Some(item) = element(id) else {
-            return check(false, &format!("missing composer control {id}"));
-        };
-        centers.push((item.absolute_position().y + item.size().height / 2.) * scale);
+    check(!drawn("composer-voice") && !drawn("composer-send"), "Stop owns the busy slot");
+    for ids in [
+        [format!("composer-meter:{pane}"), format!("composer-model:{pane}")],
+        ["composer-attach".to_string(), "composer-stop".to_string()],
+    ] {
+        let scale = window.window().scale_factor();
+        let mut centers = Vec::new();
+        for id in &ids {
+            let Some(item) = element(id) else {
+                return check(false, &format!("missing composer control {id}"));
+            };
+            centers.push((item.absolute_position().y + item.size().height / 2.) * scale);
+        }
+        let spread = centers.iter().copied().fold(f32::NEG_INFINITY, f32::max) - centers.iter().copied().fold(f32::INFINITY, f32::min);
+        check(spread <= 1., &format!("centers within one pixel: {ids:?} at {centers:?}"));
     }
-    let spread = centers.iter().copied().fold(f32::NEG_INFINITY, f32::max) - centers.iter().copied().fold(f32::INFINITY, f32::min);
-    check(spread <= 1., &format!("composer centers within one pixel: {ids:?} at {centers:?}"));
 }
 
 /// Presses the element as a screen reader or a click would.
@@ -336,7 +334,7 @@ pub fn buttons_check(out: String) {
             check(!drawn("queue-send:q1") && !drawn("queue-send:q2"), "one line, not a row for each message");
             check(view().chip_reason == clarp_core::send_while_working::CANT_STEER, &format!("with the dim reason: {:?}", view().chip_reason));
             let meter = label(&format!("composer-meter:{pane}"));
-            check(meter == "context 198K/1M · 20%", &format!("the composer's frame shows the context meter: {meter:?}"));
+            check(meter == "context 198K/1M · 20%", &format!("the header shows the context meter: {meter:?}"));
             check(!view().meter_warn, "20% of the context is no warning");
             check_action_row(window, &pane);
             check_window_size_free(window, "with the waiting line shown");

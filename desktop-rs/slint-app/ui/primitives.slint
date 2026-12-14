@@ -128,13 +128,6 @@ export component Composer inherits Panel {
         width: root.width;
         height: Grid.pixel;
         background: Palette.rule;
-        Rectangle {
-            x: 0px;
-            width: root.editing ? Math.min(root.width, Grid.u18) : 0px;
-            height: parent.height;
-            background: Palette.accent;
-            animate width { duration: Design.feedback; easing: ease-out; }
-        }
     }
     @children
 }
@@ -154,6 +147,7 @@ export component MessageBubble inherits Rectangle {
     // Only the verified surface gets the material opacity. Text and actions
     // stay opaque. The recessed readout uses a solid sunken backing.
     background: root.highlighted ? Palette.accent.with-alpha(0.14)
+        : Design.log && root.outgoing ? Palette.accent.with-alpha(0.075)
         : !root.card ? transparent
         : root.outgoing ? Palette.bubble.transparentize(1 - Design.surface-opacity * root.arrival)
         : Design.tactile || Design.recessed ? Palette.sunken
@@ -205,16 +199,12 @@ export component MessageBubble inherits Rectangle {
         height: Grid.pixel;
         background: root.glint.with-alpha(0.24 * root.arrival);
     }
-    // Logs encode direction in the rail, even with timestamps disabled.
-    // A ruled editorial page uses a hairline. An open one uses a margin
-    // mark. Borderless reading has no added rules in either direction.
-    if root.message && !root.highlighted && (Design.log || (Design.editorial && !Design.borderless && !Design.ruled)): Rectangle {
+    if root.message && !root.highlighted && Design.editorial && !Design.borderless && !Design.ruled: Rectangle {
         x: 0px;
         y: 0px;
-        width: Design.log && root.outgoing ? Grid.optical3 : Grid.u1;
+        width: Grid.u1;
         height: parent.height;
-        background: Design.log ? Palette.accent.with-alpha((root.outgoing ? 1 : 0.52) * root.arrival)
-            : root.outgoing ? Palette.rule.with-alpha(root.arrival) : Palette.accent;
+        background: root.outgoing ? Palette.rule.with-alpha(root.arrival) : Palette.accent;
     }
     if root.message && Design.editorial && Design.ruled && !Design.borderless && !root.highlighted: Rectangle {
         x: root.rule-start;

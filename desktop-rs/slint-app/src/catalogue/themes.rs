@@ -114,7 +114,7 @@ mod tests {
     fn picker_marks_the_theme_that_delete_restores_in_this_mode() {
         // i18n: Theme picker, marks the choice restored by Delete
         let marker = clarp_core::tr!("The default");
-        for (keyboard, expected) in [(false, "studio-dark"), (true, "terminal")] {
+        for (keyboard, expected) in [(false, "obsidian-frost-dark"), (true, "terminal")] {
             let marked: Vec<_> = choices_for_mode(keyboard)
                 .into_iter()
                 .filter(|choice| choice.label.ends_with(marker.as_str()))

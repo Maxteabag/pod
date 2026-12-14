@@ -242,7 +242,7 @@ export component NavRail inherits Rectangle {
             accessible-id: item.accessible-id;
             // Unclassified and future counts are passive by default.
             alert-badge: item.badge-kind == "attention" || item.badge-kind == "intentions";
-            badge: item.badge-kind == "artifacts" ? root.artifacts-count
+            badge: item.badge-kind == "artifacts" ? 0
                 : item.badge-kind == "attention" ? root.attention
                 : item.badge-kind == "intentions" ? root.intentions-attention
                 : item.badge;

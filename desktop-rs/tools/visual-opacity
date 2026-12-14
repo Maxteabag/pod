@@ -144,25 +144,24 @@ def exercise_settings(path, out, proof, log):
         # A delayed input may still be in the compositor queue. Observe
         # the requested state before comparing the thumb to that state.
         expected_level = {"step": 99, "applied": 93, "after-pick": 94,
-                          "after-escape": 93, "drag-end": 100, "track-click": 93,
-                          "reset": 100}.get(name)
+                          "after-escape": 93, "drag-end": 100, "track-click": 40,
+                          "reset": 95}.get(name)
         if expected_level is not None:
-            await_value(lambda: settings().get(KEY, 100) == expected_level, timeout=8)
+            await_value(lambda: settings().get(KEY, 95) == expected_level, timeout=8)
         time.sleep(.85)
         frame = capture(out, name)
-        value = settings().get(KEY, 100)
+        value = settings().get(KEY, 95)
         if name in ("step", "applied", "after-pick", "after-escape", "restored",
                     "drag-middle", "drag-end", "track-click", "reset"):
             thumb = thumb_x(frame)
-            expected = 1040 + 94 * (value - 93) / 7
+            expected = 1040 + 94 * (value - 40) / 60
             proof.setdefault("thumb", {})[name] = dict(x=thumb, expected=expected,
                 matches=thumb is not None and abs(thumb - expected) <= 4)
         print(name, value, flush=True)
         return value
 
     def colors(on):
-        # A personal color blocks the effect. Confirming the 100% presented
-        # value must preserve the user's request for when the block clears.
+        # Personal colors retain the chosen level and allow further edits.
         marker = "settings file changed"
         before = log.read_text().count(marker)
         prefs = settings()
@@ -211,7 +210,7 @@ def exercise_settings(path, out, proof, log):
     pointer("mousemove", "1043", "227", "mousedown", "1")
     time.sleep(.35)
     pointer("mousemove", "1087", "227")
-    await_value(lambda: 95 <= settings().get(KEY, 100) <= 98, timeout=8)
+    await_value(lambda: 67 <= settings().get(KEY, 95) <= 73, timeout=8)
     mid = shot("drag-middle")
     pointer("mousemove", "1140", "227")
     time.sleep(.35)
@@ -224,8 +223,8 @@ def exercise_settings(path, out, proof, log):
     proof.update(step=step, applied=applied, afterPick=moved, afterEscape=escaped,
                  blocked=[was, after_step, after_confirm, restored], track=[mid, upper, lower],
                  reset=reset, passed=(step == 99 and applied == 93 and moved == 94
-                    and escaped == was == after_step == after_confirm == restored == 93
-                    and 95 <= mid <= 98 and upper == 100 and lower == 93 and reset == 100
+                    and escaped == was == 93 and after_step == after_confirm == restored == 92
+                    and 67 <= mid <= 73 and upper == 100 and lower == 40 and reset == 95
                     and all(t["matches"] for t in proof["thumb"].values())))
     (out/"proof.json").write_text(json.dumps(proof, indent=2))
     return int(not proof["passed"])

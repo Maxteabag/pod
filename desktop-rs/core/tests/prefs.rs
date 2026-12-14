@@ -61,6 +61,18 @@ fn every_colour_role_the_window_draws_is_a_setting() {
 }
 
 #[test]
+fn chat_header_visibility_survives_reopening() {
+    let path = scratch("chat-header");
+    let mut settings = Settings::at(&path);
+    assert!(prefs::flag(&settings, "chatheader"));
+    prefs::set_text(&mut settings, "chatheader", "off").unwrap();
+    assert!(!prefs::flag(&Settings::at(&path), "chatheader"));
+    prefs::set_text(&mut settings, "chatheader", "on").unwrap();
+    assert!(settings.get("appearance/chatHeader").is_none());
+    std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+}
+
+#[test]
 fn a_change_is_saved_and_survives_a_restart_and_reset_brings_the_default_back() {
     let path = scratch("persist");
     let mut settings = Settings::at(&path);
@@ -71,14 +83,14 @@ fn a_change_is_saved_and_survives_a_restart_and_reset_brings_the_default_back() 
     assert_eq!(prefs::number_of(&again, "fontsize"), 18.0);
     assert_eq!(prefs::number_of(&again, "radius"), 0.0);
     assert_eq!(prefs::choice_of(&again, "timeformat"), "24h");
-    assert_eq!(again.get("appearance/fontOverrides"), Some(&json!({"studio-dark": {"size": 18.0}})), "the size is the theme's own, beside the font picker's family");
+    assert_eq!(again.get("appearance/fontOverrides"), Some(&json!({"obsidian-frost-dark": {"size": 18.0}})), "the size is the theme's own, beside the font picker's family");
 
     let theme = prefs::theme_of(&again);
     prefs::reset(&mut again, prefs::find("fontsize").unwrap(), &theme);
-    assert_eq!(prefs::number_of(&again, "fontsize"), 15.0, "reset: the theme's size");
+    assert_eq!(prefs::number_of(&again, "fontsize"), 16.0, "reset: the theme's size");
     assert!(again.get("appearance/fontOverrides").is_none(), "an empty override leaves no trace");
     assert_eq!(prefs::reset_section(&mut again, prefs::LAYOUT, &theme), 1, "reset section: the radius");
-    assert_eq!(prefs::number_of(&again, "radius"), 10.0);
+    assert_eq!(prefs::number_of(&again, "radius"), 24.0);
     assert_eq!(prefs::reset_all(&mut again, &theme), 1, "reset all: the clock");
     assert_eq!(prefs::choice_of(&Settings::at(&path), "timeformat"), "12h", "and the file forgot it");
     std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
@@ -88,7 +100,7 @@ fn a_change_is_saved_and_survives_a_restart_and_reset_brings_the_default_back() 
 fn message_spacing_uses_the_active_grid_default_and_keeps_explicit_pixels() {
     let mut settings = Settings::in_memory();
     let spec = prefs::find("messagespacing").unwrap();
-    assert_eq!(prefs::number_of(&settings, spec.name), 12.0);
+    assert_eq!(prefs::number_of(&settings, spec.name), 16.0);
     prefs::set_text(&mut settings, "interactionmode", "keyboard").unwrap();
     assert_eq!(prefs::theme_of(&settings), "terminal");
     assert_eq!(prefs::number_of(&settings, spec.name), 6.0);
@@ -209,7 +221,7 @@ fn resetting_mode_defaults_removes_even_a_key_that_matches_the_active_mode() {
     let mut settings = Settings::in_memory();
     for (mode, theme, bars, detail, level) in [
         ("keyboard", "terminal", true, "raw", 0),
-        ("standard", "studio-dark", false, "brief", 1),
+        ("standard", "obsidian-frost-dark", false, "brief", 1),
     ] {
         prefs::set_text(&mut settings, "interactionmode", mode).unwrap();
         for (name, raw, value) in [
@@ -237,8 +249,8 @@ fn plus_and_minus_step_numbers_within_their_range() {
     let mut settings = Settings::in_memory();
     let theme = prefs::theme_of(&settings);
     let size = prefs::find("fontsize").unwrap();
-    assert_eq!(prefs::adjust(&mut settings, size, &theme, 1), Some(json!(16.0)));
-    assert_eq!(prefs::adjust(&mut settings, size, &theme, -3), Some(json!(13.0)));
+    assert_eq!(prefs::adjust(&mut settings, size, &theme, 1), Some(json!(17.0)));
+    assert_eq!(prefs::adjust(&mut settings, size, &theme, -3), Some(json!(14.0)));
     for _ in 0..60 {
         prefs::adjust(&mut settings, size, &theme, 1);
     }
@@ -354,11 +366,11 @@ fn invalid_values_in_the_file_are_reported_and_read_as_defaults() {
         assert!(problems.iter().any(|p| p.contains(word)), "{word} is reported: {problems:#?}");
     }
     assert_eq!(prefs::number_of(&settings, "measure"), 0.0);
-    assert_eq!(prefs::number_of(&settings, "radius"), 10.0);
-    assert_eq!(prefs::number_of(&settings, "fontsize"), 15.0);
+    assert_eq!(prefs::number_of(&settings, "radius"), 24.0);
+    assert_eq!(prefs::number_of(&settings, "fontsize"), 16.0);
     assert!(!prefs::flag(&settings, "timestamps"));
     let text = prefs::find("color.text").unwrap();
-    let default = clarp_core::reading_theme::theme("studio-dark");
+    let default = clarp_core::reading_theme::theme("obsidian-frost-dark");
     assert_eq!(prefs::shown(&settings, text), default["text"].as_str().unwrap());
     let terminal = clarp_core::reading_theme::theme("terminal");
     assert_eq!(prefs::current(&settings, text, "terminal"), terminal["text"]);
@@ -619,7 +631,7 @@ fn scroll_on_send_defaults_to_false_and_round_trips() {
 #[test]
 fn calm_standard_defaults_apply_in_standard_mode_and_keep_keyboard_focus_mono() {
     let mut settings = Settings::in_memory();
-    assert_eq!(prefs::theme_of(&settings), "studio-dark");
+    assert_eq!(prefs::theme_of(&settings), "obsidian-frost-dark");
     assert!(!prefs::nav_rail_visible(&settings));
     assert_eq!(prefs::number_of(&settings, "explorerwidth"), 260.0);
     assert_eq!(prefs::choice_of(&settings, "tooldetail"), "brief");

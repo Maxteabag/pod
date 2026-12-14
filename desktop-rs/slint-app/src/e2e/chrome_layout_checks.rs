@@ -55,38 +55,23 @@ fn readout(w: &AppWindow, pane: &str) {
     let frame = bounds(w, &format!("composer-surface:{pane}"));
     let meter = bounds(w, &format!("composer-meter:{pane}"));
     let model = bounds(w, &format!("composer-model:{pane}"));
-    let voice = bounds(w, "composer-voice");
+    let title = bounds(w, &format!("pane-name:{pane}"));
     let stop = bounds(w, "composer-stop");
-    // The recessed display occupies a separate row. Its padding is one
-    // clearance per side. Compare both rows against the designed pitch,
-    // never a displacement inferred from the measured centres.
-    let mut centers = vec![center(meter), center(model)];
-    let pitch = if design.get_tactile() {
-        let level = bounds(w, &format!("composer-level:{pane}"));
-        centers.push(center(level));
-        check(
-            inside(level, frame) && level.0 + level.2 <= meter.0,
-            "B segmented level precedes meter",
-        );
-        design.get_target() + design.get_clearance() + design.get_gap()
-    } else {
-        0.
-    };
-    centers.extend([center(voice) - pitch, center(stop) - pitch]);
-    let spread = centers.iter().copied().fold(f32::NEG_INFINITY, f32::max)
-        - centers.iter().copied().fold(f32::INFINITY, f32::min);
+    let scale = w.window().scale_factor();
     check(
-        [meter, model, voice, stop]
-            .into_iter()
-            .all(|r| inside(r, frame))
-            && meter.0 + meter.2 <= model.0
-            && (design.get_tactile() || model.0 + model.2 <= voice.0)
-            && voice.0 + voice.2 <= stop.0
-            && spread * w.window().scale_factor() <= 1.,
-        &format!(
-            "B meter {meter:?}, model {model:?}, voice {voice:?}, stop {stop:?}, pitch {pitch}, spread {spread}"
-        ),
+        [meter, model].iter().all(|&r| inside(r, screen(w)) && (center(r) - center(title)).abs() * scale <= 1.)
+            && title.0 + title.2 <= meter.0 && meter.0 + meter.2 <= model.0
+            && model.1 + model.3 < frame.1,
+        &format!("B header title {title:?}, meter {meter:?}, model {model:?}"),
     );
+    if design.get_tactile() && element(w, &format!("composer-level:{pane}")).is_some() {
+        let level = bounds(w, &format!("composer-level:{pane}"));
+        check(level.0 + level.2 <= meter.0 && (center(level) - center(title)).abs() * scale <= 1.,
+            "B segmented level precedes meter in header");
+    }
+    check(inside(stop, frame) && stop.2 <= 36. && (center(stop) - center(frame)).abs() * scale <= 1.
+        && element(w, "composer-voice").is_none() && element(w, "composer-send").is_none(),
+        &format!("B single compact Stop {stop:?} centered in {frame:?}"));
 }
 
 // An empty workspace has no leading attachment control. Inspect the rendered
@@ -404,6 +389,8 @@ fn scene(out: &str, theme: &'static str, compact: bool, stages: &mut Vec<Stage>)
             headless::pointer_exit();
             let app = app_now();
             app.set_draft_at(&app.active_id(), "", 0);
+            check(control("/__control/agent", &json!({"session":view().session.to_string(),
+                "set":{"busy":false,"latest_state":"idle"}})).is_ok(), "return to idle for mic tooltip");
 
             for (key, value) in [
                 ("navrail", "on"),
@@ -489,6 +476,8 @@ fn scene(out: &str, theme: &'static str, compact: bool, stages: &mut Vec<Stage>)
             controls(w, "composer-send");
             shot(&out2, &format!("{theme}{suffix}-send"));
             app.set_draft_at(&app.active_id(), "", 0);
+            check(control("/__control/agent", &json!({"session":view().session.to_string(),
+                "set":{"busy":false,"latest_state":"idle"}})).is_ok(), "return to idle for mic tooltip");
             true
         }),
     ));

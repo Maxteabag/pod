@@ -132,6 +132,16 @@ fn check(t: &Object) -> Result<Grammar, String> {
     {
         return Err("fontFamilies must contain at least one valid family name".into());
     }
+    // A serif chrome setting can inherit the reading family. Check the
+    // entire fallback chain before either role resolves installed fonts.
+    for face in t["fontFamilies"].as_array().unwrap().iter().filter_map(Value::as_str) {
+        let name = face.to_ascii_lowercase().replace([' ', '-'], "");
+        if matches!(name.as_str(), "instrumentserif" | "bebasneue" | "anton" | "oswald")
+            || name.contains("condensed") || name.contains("poster")
+        {
+            return Err(format!("display face {face} is unsuitable for reading or chrome"));
+        }
+    }
     if !t
         .get("fontPixelSize")
         .and_then(Value::as_f64)

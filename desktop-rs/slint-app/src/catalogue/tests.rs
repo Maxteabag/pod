@@ -92,7 +92,7 @@ fn picker_marks_the_live_default_even_when_current_and_default_are_between_steps
             .collect();
         assert_eq!(defaults, [expected], "{id}");
     };
-    marked(&settings, "messagespacing", "12");
+    marked(&settings, "messagespacing", "16");
     marked(&settings, "ui-scale", "1.15");
     core_prefs::set_text(&mut settings, "interactionmode", "keyboard").unwrap();
     marked(&settings, "messagespacing", "6");
@@ -303,6 +303,14 @@ fn registered_settings_split_cleanly_between_client_and_host_and_cross_scope_sea
         voice_hits.iter().any(|r| r.id == "voice-provider" && r.scope == "host"),
         "searching 'voice' must find Host voice-provider"
     );
+}
+
+#[test]
+fn chat_header_is_searchable_in_appearance() {
+    let header = setting("chatheader").unwrap();
+    assert_eq!(header.section, "APPEARANCE");
+    assert_eq!(header.kind(), "toggle");
+    top3("show/hide header", "chatheader");
 }
 
 #[test]
