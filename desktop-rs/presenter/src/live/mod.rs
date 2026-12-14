@@ -470,11 +470,13 @@ pub fn shimmer(kind: Kind, status: &str) -> &'static str {
 
 /// Computes `(low, high)` `#rrggbb` shimmer colours for `tone` in `theme`.
 pub fn shimmer_colours(theme: &Object, tone: &str) -> Option<(String, String)> {
+    use clarp_core::reading_theme::{contrast, rgb};
+
     let colour = |key: &str| {
         theme
             .get(key)
             .and_then(|v| v.as_str())
-            .and_then(clarp_core::reading_theme::rgb)
+            .and_then(rgb)
     };
     let (base, window, text) = (colour(tone)?, colour("window")?, colour("text")?);
     let mix = |a: (f64, f64, f64), b: (f64, f64, f64), f: f64| {
@@ -486,6 +488,23 @@ pub fn shimmer_colours(theme: &Object, tone: &str) -> Option<(String, String)> {
             channel(a.2, b.2)
         )
     };
+    let material = theme
+        .get("grammar")
+        .and_then(|grammar| grammar.get("material"))
+        .and_then(|v| v.as_str());
+    if material == Some("glass") {
+        let window_hex = theme.get("window")?.as_str()?;
+        let raised = theme.get("raised")?.as_str()?;
+        // Keep dimmed letters readable on glass and in raised work cards.
+        // Choose the weakest tint that retains contrast on both surfaces.
+        let low = (9..=20)
+            .map(|step| mix(base, window, f64::from(step) / 20.0))
+            .find(|ink| contrast(ink, window_hex).min(contrast(ink, raised)) >= 4.65)
+            .unwrap_or_else(|| mix(base, window, 1.0));
+        // On dark glass this is luminous ink. On light glass the same
+        // movement comes from a deeper crest with a touch of accent.
+        return Some((low, mix(colour("accent")?, text, 0.17)));
+    }
     Some((mix(base, window, 0.8), mix(base, text, 0.4)))
 }
 

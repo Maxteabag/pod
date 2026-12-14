@@ -5,11 +5,10 @@
 //! walks the whole window (180 explorer rows and two chats on a busy fleet):
 //! on the software renderer that saturated the UI thread.
 //!
-//! The clock has two hands, moved on alternate ticks so that no frame
-//! repaints both: `spin` (the explorer's spinners and shimmering names,
-//! eight times a second) and `glow` (what animates in a chat: the
-//! running row's shimmer, the typing dots; twelve times a second). The renderer
-//! repaints at most three rectangles, merging the rest: an explorer row and
+//! The clock has two hands: `spin` for explorer spinners and shimmering
+//! names, and `glow` for the chat's running labels and typing dots. The
+//! software renderer updates them on separate ticks. It repaints at most
+//! three rectangles, merging the rest: an explorer row and
 //! a chat row moving in the same frame became one box over everything
 //! between them. Neither hand moves while the window is hidden, motion is
 //! reduced, or a chat is actively scrolling (`held`): every scroll frame
@@ -59,6 +58,12 @@ const UNFOCUSED_TICK: Duration = Duration::from_millis(125);
 /// workspace) or all active spinners are scrolled off-screen, stopping the
 /// timer completely until the next redraw or focus gain.
 const OCCLUDE_AFTER: u8 = 4;
+
+fn use_redraw_watchdog(demand: Demand, headless: bool) -> bool {
+    // Slint's macOS display link can draw directly without a winit
+    // RedrawRequested event. Use Cocoa's explicit Occluded event for chat.
+    !headless && (!cfg!(target_os = "macos") || !demand.glow)
+}
 
 /// Which hand moves on software-renderer tick `n` (200 ms cycle of 4 × 50 ms):
 /// `glow` twice (10 Hz), `spin` once (5 Hz), never both on the same tick (15 fps total).
@@ -142,12 +147,12 @@ fn target_cadence(
         Cadence::Stopped
     } else if !window_shown || reduced_motion {
         Cadence::Paused
-    } else if !headless && unconfirmed >= OCCLUDE_AFTER {
+    } else if held {
+        Cadence::Held
+    } else if use_redraw_watchdog(demand, headless) && unconfirmed >= OCCLUDE_AFTER {
         Cadence::Occluded
     } else if !headless && !focused {
         if gpu { Cadence::GpuUnfocused } else { Cadence::Unfocused }
-    } else if held {
-        Cadence::Held
     } else if gpu {
         Cadence::GpuSmooth
     } else if demand.spin && demand.glow {
@@ -164,7 +169,7 @@ fn detect_gpu(headless: bool) -> bool {
         return false;
     }
     if let Ok(backend) = std::env::var("SLINT_BACKEND")
-        && backend.to_ascii_lowercase().contains("software")
+        && backend.split('-').any(|part| part.eq_ignore_ascii_case("sw") || part.eq_ignore_ascii_case("software"))
     {
         return false;
     }
@@ -418,7 +423,7 @@ fn tick() {
     if !advance_spin && !advance_glow {
         return;
     }
-    if !headless {
+    if use_redraw_watchdog(demand, headless) {
         UNCONFIRMED_TICKS.with(|u| u.set(u.get().saturating_add(1)));
     }
     let now = ORIGIN.with(Instant::elapsed).as_millis() as i64;

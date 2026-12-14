@@ -200,6 +200,63 @@ pub(super) fn since_mark() -> (f64, f64, Duration) {
     (drawn / seconds, percent, elapsed)
 }
 
+/// Capture the three composer treatments with real editor input. The
+/// Glass capture also waits for the crest on the Conversation Running box.
+pub(super) fn composer_carets(out: String) {
+    let mut stages: Vec<Stage> = vec![
+        ("ready", Box::new(|app, _, _| {
+            if !app.engine.borrow().conversation("rachel").is_some_and(|c| !c.rows().is_empty()) {
+                return false;
+            }
+            check(control("/__control/agent", &json!({"session": "rachel", "set": {"chat_view": "conversation"}})).is_ok(), "Conversation view is selected");
+            check(control("/__control/chat-view", &json!({"on": true})).is_ok(), "the Host offers chat views");
+            check(control("/__control/live", &json!({"on": true})).is_ok(), "the Host offers live items");
+            app.engine.borrow_mut().reconnect();
+            true
+        })),
+        ("running", Box::new(|app, _, _| {
+            if lseq() != Some(0) || !app.engine.borrow().chat_view_offered("rachel") {
+                return false;
+            }
+            check(app.engine.borrow().chat_view("rachel") == "conversation", "the pane uses Conversation view");
+            replay(AFTER_COMMAND_START)
+        })),
+    ];
+    for theme in ["cyber-terminal", "lemon-pop", "obsidian-frost-dark"] {
+        stages.push((theme, Box::new(move |_, _, _| {
+            let app = app_now();
+            app.engine.borrow_mut().set_reading_theme(theme);
+            crate::pump_now(&app);
+            app.to_latest();
+            app.focus_composer();
+            true
+        })));
+        stages.push(("place caret", Box::new(move |app, window, elapsed| {
+            if elapsed < Duration::from_millis(350) || !report().composer_focused {
+                return false;
+            }
+            let glow = window.global::<crate::Motion>().get_glow().rem_euclid(1750);
+            if theme == "obsidian-frost-dark" && (!(740..=990).contains(&glow) || !any_shimmering()) {
+                return false;
+            }
+            if app.active_draft().is_empty() {
+                headless::type_text("Check the parser");
+            }
+            // Moving into the text demonstrates that this is the insertion
+            // caret, including the terminal block drawn over a character.
+            headless::press(Key::LeftArrow);
+            check(app.active_draft() == "Check the parser", "the caret tracks navigation without changing the draft");
+            true
+        })));
+        let out = out.clone();
+        stages.push(("capture", Box::new(move |_, _, _| {
+            shot(&out, theme);
+            true
+        })));
+    }
+    run_stages(stages);
+}
+
 pub fn live_check(out: String) {
     let anchor: Rc<RefCell<Option<(String, f32)>>> = Rc::default();
     let height: Rc<RefCell<f32>> = Rc::default();

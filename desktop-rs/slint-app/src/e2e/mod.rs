@@ -707,6 +707,7 @@ pub fn start_check(name: &str, out: String) {
         "composer-buttons" => buttons_checks::buttons_check(out),
         "chrome" => chrome_layout_checks::start(out),
         "composer-placeholders" => chrome_layout_checks::placeholders::run(out),
+        "composer-carets" => live_checks::composer_carets(out),
         "refocus" => refocus_checks::refocus_check(out),
         "vim" => vim_checks::vim_check(out),
         "keyboard-hints" => keyboard_hints::run(out),
