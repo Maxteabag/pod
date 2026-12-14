@@ -195,7 +195,8 @@ pub(super) fn largest(out: &str, compact: bool) -> Stage {
             check(
                 matches!((row, &dots[..], &labels[..]), (Some(row), [dot], [label])
                     if within(dot, &row) && within(label, &row) && dot.2 >= 4.0 && dot.3 >= 4.0
-                    && (!compact || label.0 + label.2 <= dot.0 + 1.0)),
+                    && label.0 + label.2 <= dot.0 + 1.0
+                    && (label.1 + label.3 / 2.0 - dot.1 - dot.3 / 2.0).abs() <= 1.0),
                 &format!(
                     "{name} has one visible dot and a name inside the row {row:?}, dots {dots:?}, names {labels:?}"
                 ),
@@ -215,6 +216,28 @@ pub(super) fn largest(out: &str, compact: bool) -> Stage {
                 ),
             );
             shot(&folder, &format!("{name}-counts"));
+            if let [dot] = dots.as_slice() {
+                let image = image::open(format!("{folder}/{name}-counts.png"))
+                    .unwrap()
+                    .to_rgb8();
+                let color = window.global::<crate::Palette>().get_accent();
+                let dpi = window.window().scale_factor();
+                let px = |n: f32| (n * dpi).round() as u32;
+                let ink = (px(dot.1)..px(dot.1 + dot.3))
+                    .flat_map(|y| (px(dot.0)..px(dot.0 + dot.2)).map(move |x| (x, y)))
+                    .filter(|&(x, y)| {
+                        image.get_pixel_checked(x, y).is_some_and(|p| {
+                            p[0].abs_diff(color.red()) <= 8
+                                && p[1].abs_diff(color.green()) <= 8
+                                && p[2].abs_diff(color.blue()) <= 8
+                        })
+                    })
+                    .count();
+                check(
+                    ink as f32 >= dot.2 * dot.3 * dpi * dpi * 0.4,
+                    &format!("{name}: the unread dot paints {ink} accent pixels beside the name"),
+                );
+            }
             let totals = visible_marks(window, Mark::RoomTotal);
             check(
                 matches!((rooms, &totals[..], &numbers[..]), (Some(row), [total], [count])

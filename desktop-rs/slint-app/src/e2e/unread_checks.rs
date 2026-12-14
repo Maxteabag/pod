@@ -1,6 +1,7 @@
 //! The rendered chat, keyboard and accessibility tree share the same unread state.
 //! The Host intentionally refuses the first read while its event stream stays up.
 mod layout;
+mod switcher;
 
 use layout::{Mark, largest, translated, visible_marks};
 use super::{
@@ -78,8 +79,8 @@ fn check_local_filter(app: &crate::App, window: &crate::AppWindow, visible: bool
     check(
         crate::switcher::agents(&engine, "Mike")
             .iter()
-            .any(|item| item.target == "mike" && item.detail.contains("未读") == visible),
-        "the switcher reflects the same localized unread state",
+            .any(|item| item.target == "mike" && (item.group == "unread") == visible),
+        "the agent result carries the same unread marker",
     );
     check(
         engine
@@ -320,6 +321,13 @@ pub(super) fn unread_check(out: String) {
                 return false;
             }
             check_local_filter(app, window, false);
+            true
+        }),
+    ));
+    switcher::stages(&mut stages, &out, false);
+    stages.push((
+        "next unread reply",
+        Box::new(|app, _, _| {
             crate::triage::set(app, "mike", "message");
             same_preview(2);
             true
@@ -334,6 +342,13 @@ pub(super) fn unread_check(out: String) {
                 return false;
             }
             check_local_filter(app, window, true);
+            true
+        }),
+    ));
+    switcher::stages(&mut stages, &out, true);
+    stages.push((
+        "open the snooze menu on Mike",
+        Box::new(|app, window, _| {
             crate::triage::set(app, "mike", "hour");
             window
                 .global::<crate::RowMenu>()
