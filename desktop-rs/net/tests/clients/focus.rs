@@ -131,3 +131,34 @@ async fn reconnect_same_address_and_an_independent_client_do_not_share_waiters()
     );
     assert!(replies.try_recv().is_err());
 }
+
+#[tokio::test]
+async fn cancel_skips_queued_writes_without_releasing_an_in_flight_one() {
+    let (listener, url) = listen().await;
+    let (client, mut replies) = api_client();
+    client.set_endpoint(url, "owner");
+    client.select_chat("rachel");
+    let mut held = receive(&listener, json!({"session":"rachel"})).await;
+    client.focus_without_read("mike");
+    client.select_chat("obsolete");
+    client.clone().cancel_queued_focus();
+    client.select_chat("new-visit");
+    assert!(
+        timeout(Duration::from_millis(100), listener.accept())
+            .await
+            .is_err()
+    );
+    held.write_all(json_response("{}").as_bytes())
+        .await
+        .unwrap();
+    assert!(
+        matches!(next(&mut replies).await, ApiReply::Json { tag, .. } if tag == "select:rachel")
+    );
+    accept_selection(&listener, &mut replies, "new-visit").await;
+    assert!(
+        timeout(Duration::from_millis(100), listener.accept())
+            .await
+            .is_err()
+    );
+    assert!(replies.try_recv().is_err());
+}

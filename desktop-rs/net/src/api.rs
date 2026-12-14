@@ -85,6 +85,7 @@ struct Endpoint {
     base: Option<Url>,
     auth_header: Option<HeaderValue>,
     last_focus: Option<tokio::sync::oneshot::Receiver<()>>,
+    focus_epoch: u64,
 }
 
 #[derive(Clone)]
