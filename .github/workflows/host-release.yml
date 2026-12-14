@@ -36,6 +36,10 @@ on:
       release:
         description: "The pre-release to publish to (default: host-builds from main, host-builds-test from any other branch)"
         default: ""
+      use_hosted_runners:
+        description: "Fall back to GitHub-hosted macOS runners instead of self-hosted MacBook"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -54,20 +58,24 @@ jobs:
           - os: linux
             arch: x86_64
             runner: ubuntu-22.04
+            self_hosted: false
             target: ""
           - os: linux
             arch: aarch64
             runner: ubuntu-22.04-arm
+            self_hosted: false
             target: ""
           - os: macos
             arch: aarch64
             runner: macos-15
+            self_hosted: true
             target: aarch64-apple-darwin
           - os: macos
             arch: x86_64
             runner: macos-15
+            self_hosted: true
             target: x86_64-apple-darwin
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.self_hosted && !inputs.use_hosted_runners && fromJSON('["self-hosted", "macOS", "ARM64", "pod-mac"]') || matrix.runner }}
     timeout-minutes: 45
     # A newer push makes a running build moot: an install only wants the latest. Cancelling a
     # build here skips its publish.
@@ -82,12 +90,23 @@ jobs:
           exit 1
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        if: "!matrix.self_hosted || inputs.use_hosted_runners"
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
+        if: "!matrix.self_hosted || inputs.use_hosted_runners"
         with:
           workspaces: server-rs
           shared-key: host-release-${{ matrix.os }}-${{ matrix.arch }}
+      - name: Configure persistent target dir
+        run: |
+          if [ "${{ matrix.self_hosted }}" = "true" ] && [ "${{ inputs.use_hosted_runners }}" != "true" ]; then
+            target_dir="$HOME/.cache/pod-host-ci-target"
+            mkdir -p "$target_dir"
+            echo "CARGO_TARGET_DIR=$target_dir" >> "$GITHUB_ENV"
+          else
+            echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/server-rs/target" >> "$GITHUB_ENV"
+          fi
       - name: Build
         working-directory: server-rs
         run: |
@@ -101,7 +120,7 @@ jobs:
         # install-from-release refuses a glibc older than 2.34; a newer runner or dependency that
         # raised what the binaries need would make that promise false, so the build stops here.
         run: |
-          needs=$(objdump -T server-rs/target/release/clarp-host server-rs/target/release/clarp-shim |
+          needs=$(objdump -T "$CARGO_TARGET_DIR/release/clarp-host" "$CARGO_TARGET_DIR/release/clarp-shim" |
             grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/^GLIBC_//' | sort -uV | tail -1)
           echo "the binaries need glibc $needs"
           if [ "$(printf '%s\n' 2.34 "$needs" | sort -V | tail -1)" != 2.34 ]; then
@@ -111,11 +130,11 @@ jobs:
       - name: Package
         run: |
           dir="clarp-host-${{ matrix.arch }}-${{ matrix.os }}"
-          mkdir "$dir"
+          mkdir -p "$dir"
           if [ -n "${{ matrix.target }}" ]; then
-            bin_dir="server-rs/target/${{ matrix.target }}/release"
+            bin_dir="$CARGO_TARGET_DIR/${{ matrix.target }}/release"
           else
-            bin_dir="server-rs/target/release"
+            bin_dir="$CARGO_TARGET_DIR/release"
           fi
           cp "$bin_dir/clarp-host" "$bin_dir/clarp-shim" "$dir/"
           echo "$GITHUB_SHA" > "$dir/COMMIT"
