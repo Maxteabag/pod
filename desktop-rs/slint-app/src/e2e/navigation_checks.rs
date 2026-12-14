@@ -748,5 +748,6 @@ pub(super) fn sidebar_check(out: String) {
         })),
     ];
     stages.extend(rest);
+    compact::short_names(&mut stages, out);
     run_stages(stages);
 }
