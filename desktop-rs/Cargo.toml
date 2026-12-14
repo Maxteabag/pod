@@ -1,6 +1,10 @@
 [workspace]
 resolver = "3"
-members = ["beauty-compiler", "core", "net", "engine", "input", "presenter", "slint-app", "component-lab"]
+members = ["beauty-compiler", "core", "net", "engine", "input", "presenter", "ui", "slint-app", "component-lab"]
+
+# Skip DWARF for the generated component tree in debug and headless builds.
+[profile.dev.package.clarp-ui]
+debug = 0
 
 # Debug builds decode and scale images (portraits, attachments) with the
 # image crates optimised, as release does: unoptimised, a hundred portraits
@@ -25,12 +29,10 @@ opt-level = 2
 [profile.test.package.clarp-input]
 opt-level = 2
 
-# clarp-slint compiles a large generated Slint module. Raising release codegen
-# parallelism and setting opt-level = 2 on clarp-slint alone cuts release build
-# time and peak LLVM memory across Linux, macOS, and Windows while keeping hot
-# crates (Skia, Slint runtime, image codecs, presenter, engine) at opt-level = 3.
+# Limit LLVM work on the generated Slint code while keeping the app and
+# rendering dependencies at the default release optimization level.
 [profile.release]
 codegen-units = 32
 
-[profile.release.package.clarp-slint]
-opt-level = 2
+[profile.release.package.clarp-ui]
+opt-level = 1
