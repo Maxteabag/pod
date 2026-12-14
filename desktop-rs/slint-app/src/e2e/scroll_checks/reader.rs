@@ -1,5 +1,38 @@
 use super::*;
 
+// A bubble at the expected offset is not sufficient if its text is clipped.
+// Look for the selectable first paragraph in the actual reply on screen.
+fn check_reply_start(window: &crate::AppWindow, id: &str, words: &str) {
+    use crate::e2e::row_overlap_checks::{id_of, rect, visit};
+    use i_slint_core::{item_tree::ItemRc, items::TextInput, window::WindowInner};
+    use slint::ComponentHandle;
+
+    let root = ItemRc::new_root(WindowInner::from_pub(window.window()).component());
+    let geo = geometry();
+    let row = format!("row:{id}");
+    let mut first = None;
+    visit(&root, &mut |item| {
+        if !item.is_visible() || first.is_some() { return true; }
+        if id_of(item).as_deref() != Some(row.as_str()) { return false; }
+        visit(item, &mut |child| {
+            if !child.is_visible() { return true; }
+            if let Some(input) = child.downcast::<TextInput>()
+                && input.as_pin_ref().text().starts_with(words)
+            {
+                let (_, y, width, height) = rect(child);
+                let em = input.as_pin_ref().font_size().get();
+                if width > 0. && em > 0. && height >= em {
+                    first = Some((y, y + em));
+                }
+            }
+            first.is_some()
+        });
+        true
+    });
+    check(first.is_some_and(|(y, bottom)| y >= geo.top - 0.5 && bottom <= geo.bottom),
+          &format!("{id} shows its first paragraph at {first:?} in {:.1}..{:.1}", geo.top, geo.bottom));
+}
+
 /// `--check scroll --out DIR`.
 pub(in crate::e2e) fn scroll_check(out: String) {
     use slint::{ComponentHandle, platform::Key};
@@ -8,7 +41,10 @@ pub(in crate::e2e) fn scroll_check(out: String) {
     let (out1, out2, out3, out4, out5) = (out.clone(), out.clone(), out.clone(), out.clone(), out.clone());
     const LONG: usize = 400;
     let streams: usize = 5;
-    let before_wheel = Rc::new(std::cell::Cell::new(0));
+    const WHEEL: f32 = -240.0;
+    let before_reply = Rc::new(std::cell::Cell::new(0));
+    let check_reply = before_reply.clone();
+    let before_wheel = Rc::new(std::cell::Cell::new((0, 0.0)));
     let check_wheel = before_wheel.clone();
     let stages: Vec<Stage> = vec![
         ("live", Box::new(|app, _, _| {
@@ -735,19 +771,21 @@ pub(in crate::e2e) fn scroll_check(out: String) {
                                     "phase": "final", "trace_id": "convo-tb", "view": "conversation", "session_rows": 0, "timestamp": "2026-11-25T09:02:40Z"}]));
             true
         })),
-        ("filled reply read from its top", Box::new(move |_, _, elapsed| {
+        ("filled reply read from its top", Box::new(move |_, window, elapsed| {
             if !holds("convo-long-b", &format!("{}\n\n{}", "First line of the permits answer.", LOREM.repeat(80))) || elapsed < Duration::from_millis(1500) {
                 return false;
             }
             shot(&out, "scroll-05-filled-reply");
+            check_reply_start(window, "convo-long-b", "First line of the permits answer.");
             let (top, placed) = at_top("convo-long-b");
             check(top && !report().follows && !report().at_end, &format!("a reply that fills its row in place stops at its first line (follows {}, at end {}): {placed}", report().follows, report().at_end));
             check(news(), "and the jump-to-latest dot says there is more below");
             app_now().to_latest();
             true
         })),
-        ("another long reply arrives", Box::new(|_, _, _| {
+        ("another long reply arrives", Box::new(move |_, _, _| {
             if !report().at_end || !report().follows { return false; }
+            before_reply.set(crate::scroll_journal::logged().len());
             upsert("convo", json!([
                 {"id": "convo-ask-c", "role": "user", "text": "Which ferry?", "origin": "user", "trace_id": "convo-tc", "view": "conversation", "timestamp": "2026-11-25T09:03:00Z"},
                 {"id": "convo-long-c", "role": "assistant", "text": LOREM.repeat(80), "phase": "final", "trace_id": "convo-tc", "view": "conversation", "session_rows": 0, "timestamp": "2026-11-25T09:03:32Z"}
@@ -755,21 +793,26 @@ pub(in crate::e2e) fn scroll_check(out: String) {
             true
         })),
         ("reader moves as soon as the reply stops", Box::new(move |_, _, _| {
-            if report().follows || report().at_end || geometry().find("convo-long-c").is_none() {
-                return false;
-            }
-            before_wheel.set(crate::scroll_journal::logged().len());
-            wheel(-240.0);
+            if report().follows || report().at_end { return false; }
+            let geo = geometry();
+            let Some((y, _)) = geo.find("convo-long-c") else { return false; };
+            before_wheel.set((crate::scroll_journal::logged().len(), y - geo.top));
+            wheel(WHEEL);
             true
         })),
         ("the wheel wins over reply placement", Box::new(move |_, _, elapsed| {
             if elapsed < Duration::from_millis(1200) { return false; }
-            check(crate::scroll_journal::logged().iter().skip(check_wheel.get()).any(|s| s == "reply-released"),
-                  "the wheel interrupted an active reply placement");
+            let journal = crate::scroll_journal::logged();
+            let (index, start) = check_wheel.get();
+            let stops = journal.iter().skip(check_reply.get()).filter(|s| *s == "follow-stop").count();
+            check(stops == 1, &format!("the reply signals more below once ({stops} stops)"));
+            let after = &journal[index..];
+            check(after.iter().any(|s| s == "reply-released"), "the wheel interrupted an active reply placement");
+            check(!after.iter().any(|s| s == "reply-position"), "no correction after wheel input");
             let geo = geometry();
             let first = geo.find("convo-long-c").map(|(y, _)| y - geo.top);
-            check(first.is_some_and(|y| y < -100.0) && !report().follows && !report().at_end && news(),
-                  &format!("a deliberate scroll into the new reply stays put, first line {first:?}"));
+            check(first.is_some_and(|y| y < -100.0 && (y - start - WHEEL).abs() <= 2.0) && !report().follows && !report().at_end && news(),
+                  &format!("a deliberate scroll into the new reply stays put, first line {start:.1} → {first:?} after {WHEEL}px"));
             true
         })),
     ];
