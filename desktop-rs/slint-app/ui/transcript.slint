@@ -399,19 +399,15 @@ export component Transcript inherits FocusScope {
         }
         root.follow-end();
     }
-    // A new reply is followed only until its first line reaches the top of
-    // the view; then the view stays there while the reply grows below, and
-    // the reader reads down themselves (the jump-to-latest dot says there
-    // is more). `reply-id` is the reply's first row, taken when it arrives
-    // at the end of the chat while the reader follows: a durable reply with
-    // text, or a live message item. Every move the reader asks for (their
-    // scroll, keys, End, their own send) lets it go, and so does another
-    // chat opening, which lands on its newest message as always.
+    // Follow a new reply until its first line reaches the top. Keep that
+    // row in place while it grows below and signal that there is more.
+    // Reader input, an outgoing message or another chat releases it.
     property <string> reply-id;
     property <int> reply-index;
     // Where that row is drawn (0 the view's top) and how tall, once the
     // list draws it.
     property <length> reply-y;
+    property <length> reply-offset;
     property <length> reply-h;
     property <bool> reply-drawn;
     pure function is-reply(index: int) -> bool {
@@ -469,7 +465,9 @@ export component Transcript inherits FocusScope {
         if (!same-chat) {
             root.stop-held = false;
             root.disarm();
-        } else if (root.reply-align-ticks > 0 && root.rows[root.rows.length - 1].author == "user") {
+        } else if (root.reply-align-ticks > 0 && (root.rows[root.rows.length - 1].author == "user"
+                || (root.rows.length > root.reply-count && root.rows[root.reply-count].author == "user"))) {
+            // A send can arrive with a Running row already after it.
             root.disarm();
         } else if (root.follow && Look.follow && (root.rows.length > root.reply-count || root.tail != root.reply-tail)) {
             root.arm();
@@ -512,8 +510,10 @@ export component Transcript inherits FocusScope {
     }
     function reply-placed(y: length, h: length) {
         if (y + h <= 0px || y >= list.visible-height) {
+            if (root.reply-align-ticks > 0) { root.reply-drawn = false; }
             return;
         }
+        root.reply-offset = list.content-y;
         root.reply-y = y;
         root.reply-h = h;
         root.reply-drawn = true;
@@ -559,10 +559,12 @@ export component Transcript inherits FocusScope {
                 root.disarm();
                 return;
             }
-            // Only correct a newly measured, clipped first line. Never
-            // advance the reader or reuse the offset from a previous move.
-            if (root.reply-drawn && root.reply-y < -Grid.optical0_5 && root.long-reply()) {
-                root.reply-drawn = false;
+            // Consume the sample once. A virtualized row may disappear
+            // without another placement when the list changes its offset.
+            let clipped = root.reply-drawn && root.reply-offset == list.content-y
+                && root.reply-y < -Grid.optical0_5 && root.long-reply();
+            root.reply-drawn = false;
+            if (clipped) {
                 root.move-to(Math.min(0px, list.content-y - root.reply-y), "reply-position");
             }
             root.reply-align-ticks -= 1;
