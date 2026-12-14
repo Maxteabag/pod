@@ -5,8 +5,7 @@ use slint::ComponentHandle;
 
 pub(super) fn record(window: &crate::AppWindow, out: &str, name: &str, pane: &str) {
     shot(out, name);
-    let path = format!("{out}/{name}.png");
-    let pixels = image::open(path).unwrap().into_rgb8();
+    let pixels = crate::headless::frame_rgb();
     let scale = window.window().scale_factor();
     let measure = |id: &str, area: Rect| {
         let to_pixel = |x: f32| (x * scale).round() as u32;
