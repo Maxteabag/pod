@@ -87,6 +87,12 @@ struct ArtifactStatus {
     awaiting_reply: bool,
 }
 
+struct SnoozeWrite {
+    artifact_id: String,
+    revision: i64,
+    until: Option<i64>,
+}
+
 struct ItemRead {
     tag: String,
     again: bool,
@@ -104,6 +110,9 @@ pub(crate) struct Updates {
     host_epoch: u64,
     changed_host: bool,
     attention_items: Vec<Value>,
+    snoozed_items: Vec<Value>,
+    snooze_writes: HashMap<String, SnoozeWrite>,
+    snooze_error: String,
     background_jobs: Vec<Value>,
     artifacts: Vec<Value>,
     media: Option<media::Watch>,
@@ -283,6 +292,7 @@ impl Updates {
     pub(crate) fn retire_reads(&mut self) -> bool {
         self.media = None;
         self.host_epoch += 1;
+        self.retire_snoozes();
         // A stale reply can no longer release the card. Refresh the list
         // after verification, but never replay a discard or an answer.
         let mut interrupted = false;
@@ -325,6 +335,10 @@ impl Updates {
     }
     pub(crate) fn attention(&self) -> &[Value] {
         &self.attention_items
+    }
+
+    pub(crate) fn snoozed(&self) -> &[Value] {
+        &self.snoozed_items
     }
 
     pub(crate) fn artifacts(&self) -> &[Value] {
@@ -395,6 +409,10 @@ impl Engine {
     pub fn attention_items(&self) -> &[Value] {
         self.merged_attention().unwrap_or(&self.updates.attention_items)
     }
+    pub fn snoozed_decisions(&self) -> &[Value] {
+        self.merged_snoozed().unwrap_or(&self.updates.snoozed_items)
+    }
+
     /// The nav rail's Updates badge.
     pub fn attention_count(&self) -> usize {
         self.attention_items().len()
@@ -410,7 +428,14 @@ impl Engine {
         self.updates.feeds.iter().any(|feed| feed.pending)
     }
     pub fn updates_error(&self) -> &str {
-        &self.updates.error
+        if !self.updates.error.is_empty() {
+            return &self.updates.error;
+        }
+        std::iter::once(self)
+            .chain(self.peers.list.iter().filter(|peer| !peer.server_id.is_empty()).map(|peer| &*peer.engine))
+            .map(|engine| engine.updates.snooze_error.as_str())
+            .find(|error| !error.is_empty())
+            .unwrap_or_default()
     }
     pub fn process_revision(&self) -> u64 {
         self.updates.process_revision
@@ -672,6 +697,7 @@ impl Engine {
 }
 
 mod commands;
+mod snooze;
 
 impl Engine {
     pub(crate) fn resume_update_reads(&mut self) {

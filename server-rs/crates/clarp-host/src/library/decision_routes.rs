@@ -102,7 +102,10 @@ pub(crate) fn decision_notice(
     let decision = &artifact["decision"];
     let text = |value: &Value| value.as_str().unwrap_or("").to_string();
     let decision_id = text(&decision["decision_id"]);
-    if decision_id.is_empty() || decision["status"].as_str().unwrap_or("pending") != "pending" {
+    if decision_id.is_empty()
+        || decision["status"].as_str().unwrap_or("pending") != "pending"
+        || decision["snoozed_until"].as_i64().is_some_and(|until| until > now)
+    {
         return None;
     }
     // An agent the user muted pages nobody, also when it asks. The request waits in the
@@ -244,7 +247,7 @@ pub(super) fn approval_options(yes: &str, no: &str) -> Vec<Value> {
     clarp_artifacts::model::approval_options(yes, no)
 }
 
-/// `POST /decisions/<id>/resolve`, `/dismiss` and `/withdraw`.
+/// Decision actions under `POST /decisions/<id>/`.
 pub(super) async fn post_decision(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
@@ -262,8 +265,7 @@ pub(super) async fn post_decision(
     ))
 }
 
-/// Ends a request: the user answers or discards it, the agent takes it back. `rest` is what
-/// follows `/decisions/`: the request's id and `/resolve`, `/dismiss` or `/withdraw`.
+/// Acts on a decision. `rest` is the decision ID and action following `/decisions/`.
 /// `turn`: the token the caller presents as an agent's turn (`X-Clarp-Turn`, or what the call
 /// of a tool carries), where it presents one. The direct HTTP principal is absent when a
 /// Host tool calls this internally. Answers the body of the answer.
@@ -280,13 +282,19 @@ pub(crate) async fn decide(
         .filter(|(_, action)| {
             matches!(
                 *action,
-                "resolve" | "dismiss" | "withdraw" | "undo" | "match"
+                "resolve" | "dismiss" | "withdraw" | "undo" | "match" | "snooze"
             )
         });
     let Some((decision_id, action)) = found else {
         return Err(ApiError::plain(StatusCode::NOT_FOUND, "not found"));
     };
     let decision_id = decision_id.trim_matches('/').to_string();
+    if action == "snooze" && (turn.is_some() || !principal.is_some_and(|p| p.connector_owner(app))) {
+        return Err(refused(
+            StatusCode::FORBIDDEN,
+            "decision snooze requires the user",
+        ));
+    }
     let is_agent_token = principal == Some(&Principal::Tools);
     let tool_caller = if is_agent_token {
         let caller = crate::turn_identity::presented(app, turn).await?;
@@ -306,6 +314,14 @@ pub(crate) async fn decide(
         return spoken(app, &decision_id, data, reader.as_ref()).await;
     }
     let mut want = match action {
+        "snooze" => Want::Snooze {
+            until: snooze_deadline(data, app.clock.now_ms())?,
+            expected_revision: data.get("expected_revision")
+                .map(|revision| decisions::integer(revision, "expected_revision", 1))
+                .transpose()
+                .map_err(|why| refused(StatusCode::BAD_REQUEST, why.message))?,
+            decision_id: decision_id.clone(),
+        },
         "undo" => {
             let expected = whole(data, "expected_revision")?;
             Want::Undo {
@@ -474,6 +490,35 @@ pub(crate) async fn decide(
         })?
 }
 
+fn snooze_deadline(data: &Map<String, Value>, now: i64) -> Result<Option<i64>, ApiError> {
+    const MAX_SECONDS: i64 = 30 * 24 * 60 * 60;
+    let until = match (
+        data.get("until_ms"),
+        data.get("duration_secs"),
+        data.get("clear"),
+    ) {
+        (Some(Value::Null), None, None) | (None, None, Some(Value::Bool(true))) => return Ok(None),
+        (Some(at), None, None) => at.as_i64(),
+        (None, Some(seconds), None) => seconds.as_i64()
+            .filter(|secs| (60..=MAX_SECONDS).contains(secs))
+            .map(|secs| now.saturating_add(secs * 1_000)),
+        _ => {
+            return Err(refused(
+                StatusCode::BAD_REQUEST,
+                "use exactly one of until_ms, duration_secs or clear",
+            ));
+        }
+    };
+    until.filter(|at| *at > now && *at <= now.saturating_add(MAX_SECONDS * 1_000))
+        .map(Some)
+        .ok_or_else(|| {
+            refused(
+                StatusCode::BAD_REQUEST,
+                "snooze requires a future timestamp within 30 days or a duration of 60 seconds to 30 days",
+            )
+        })
+}
+
 async fn finish_action(
     app: &App,
     member: &Member,
@@ -482,6 +527,7 @@ async fn finish_action(
     on_behalf: Option<String>,
 ) -> Result<Value, ApiError> {
     let undo = matches!(want, Want::Undo { .. });
+    let snooze = matches!(want, Want::Snooze { .. });
     let resolving = matches!(want, Want::Resolve { .. });
     let withdrawing = matches!(want, Want::Withdraw { .. });
     // Capture the intended recipients before the agent commits. If the
@@ -501,6 +547,10 @@ async fn finish_action(
         indexed?;
         // Too late is a conflict like the others: `{"error": "too_late"}`.
         return Ok(json!({ "artifact": done.artifact, "undone": done.changed }));
+    }
+    if snooze {
+        indexed?;
+        return Ok(json!({ "artifact": done.artifact, "changed": done.changed }));
     }
     if !resolving {
         // A card withdrawn or dismissed asks nothing any more: what the Host kept of it goes.

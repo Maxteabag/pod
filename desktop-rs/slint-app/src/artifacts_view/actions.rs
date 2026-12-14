@@ -102,6 +102,17 @@ impl Question {
         true
     }
 
+    pub(super) fn snooze(app: &App, id: &str, revision: i64, duration: Option<u32>) {
+        let session = app.active_session();
+        let mut engine = app.engine.borrow_mut();
+        if let Some(target) = Self::current(&engine, id)
+            && target.owner.session == session
+            && target.revision == revision
+        {
+            engine.set_decision_snooze(&session, id, &target.decision, revision, duration);
+        }
+    }
+
     pub(super) fn submit(app: &App, id: &str, action: &str, body: Value) {
         let session = app.active_session();
         let mut engine = app.engine.borrow_mut();

@@ -162,3 +162,32 @@ export component TextButton inherits Rectangle {
         clicked => { root.clicked(); }
     }
 }
+
+export component DecisionSnoozeButtons inherits HorizontalLayout {
+    in property <bool> snoozed;
+    in property <bool> enabled: true;
+    callback pick(int);
+    alignment: start;
+    spacing: Space.small;
+    if root.snoozed: TextButton {
+        // i18n: Restore the reminder for a snoozed decision.
+        text: @tr("Unsnooze");
+        accessible-id: "decision-unsnooze";
+        enabled: root.enabled;
+        clicked => { root.pick(0); }
+    }
+    if !root.snoozed: TextButton {
+        // i18n: Postpone a decision's reminder for 24 hours.
+        text: @tr("Snooze 24h");
+        accessible-id: "decision-snooze-day";
+        enabled: root.enabled;
+        clicked => { root.pick(86400); }
+    }
+    if !root.snoozed: TextButton {
+        // i18n: Postpone a decision's reminder for one week.
+        text: @tr("Snooze 1 week");
+        accessible-id: "decision-snooze-week";
+        enabled: root.enabled;
+        clicked => { root.pick(604800); }
+    }
+}

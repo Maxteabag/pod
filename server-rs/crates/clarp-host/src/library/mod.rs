@@ -166,6 +166,11 @@ pub enum Want {
         decision_id: String,
         expected_revision: i64,
     },
+    Snooze {
+        decision_id: String,
+        until: Option<i64>,
+        expected_revision: Option<i64>,
+    },
     Withdraw {
         decision_id: String,
         session: String,
@@ -431,11 +436,14 @@ async fn ask_agent(member: &Member, want: Want) -> Result<Done, ApiError> {
 pub(crate) fn inbox(app: &App, include_questions: bool, include_archived: bool) -> Value {
     let fleet = Fleet::of(app);
     let now = app.clock.now_ms();
-    let items = decisions::attention(&fleet.shelves(), include_questions, include_archived, now);
+    let shelves = fleet.shelves();
+    let items = decisions::attention(&shelves, include_questions, include_archived, now);
+    let snoozed_items = decisions::snoozed(&shelves, include_questions, include_archived, now);
     json!({
         "items": items,
         "count": items.len(),
         "decision_format": 2,
+        "snoozed_items": snoozed_items,
         "janitor_items": app.janitors.pending(app, include_archived),
     })
 }

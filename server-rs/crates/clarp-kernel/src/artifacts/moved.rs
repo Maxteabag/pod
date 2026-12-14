@@ -75,6 +75,7 @@ impl Decision {
             resolved_by: text(shown, "resolved_by"),
             revision: whole(shown, "revision").unwrap_or(1),
             expires_at: whole(shown, "expires_at"),
+            snoozed_until: whole(shown, "snoozed_until"),
             response_type: text(shown, "response_type"),
             options: options.cloned().unwrap_or_default(),
             allow_custom_text: truth(shown, "allow_custom_text"),

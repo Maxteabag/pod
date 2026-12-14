@@ -50,6 +50,23 @@ Optional creation flags:
 Pod computes ordering from blocking impact, time sensitivity, deadline, and
 creation time. Default requests are nonblocking, normal urgency, review effort.
 
+## Snooze a pending decision
+
+Desktop Updates and inline decision cards offer **24 hours**, **1 week** and
+**Unsnooze** on Hosts that advertise `decision_snooze` (contract 255). The
+owner can find snoozed decisions in the Snoozed group in Updates.
+
+The owner or a full owner-paired device can call `POST /decisions/{id}/snooze`
+with `{"duration_secs":86400}`, `{"until_ms":<future epoch milliseconds>}`, or
+`{"clear":true}` to restore attention early. An explicit `{"until_ms":null}`
+also clears the snooze. Durations are 60 seconds to 30 days and absolute
+deadlines can be up to 30 days ahead. Clients can send `expected_revision` to
+guard the action against a card changing. The request stays pending, retains
+its own expiry and can still block the asking agent. `GET /attention` lists
+snoozed decisions in `snoozed_items`, outside `items` and `count`. The artifact
+shows `decision.snoozed_until` while the snooze is active. At the deadline, the
+Host updates attention and the decision badge returns.
+
 ## Ask a material clarification
 
 ```bash

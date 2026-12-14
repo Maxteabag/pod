@@ -167,7 +167,7 @@ impl Worker {
                 .goals()
                 .next_due()
                 .is_some_and(|due| due > self.goals_looked_at);
-        let has_requests = actor.artifacts().next_expiry().is_some()
+        let has_requests = actor.artifacts().next_decision_deadline().is_some()
             || (actor.moved().is_none() && actor.artifacts().next_hold().is_some());
         let has_provider_final = self.setup.record.backend == "claude"
             && actor
@@ -281,7 +281,7 @@ impl Worker {
                         .flatten();
                     actor
                         .artifacts()
-                        .next_expiry()
+                        .next_decision_deadline()
                         .into_iter()
                         .chain(held)
                         .min()

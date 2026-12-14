@@ -673,6 +673,7 @@ pub fn start_check(name: &str, out: String) {
         "nested-helper-host" => nested_helper_checks::nested_helper_host_check(out),
         // ---- updates and teams
         "updates" => updates_check(out),
+        "decision-snooze" => feed_checks::decision_snooze_check(out),
         "teams" => teams_check(out),
         // ---- launch dialogs
         "launch" => launch_checks::launch_check(out),

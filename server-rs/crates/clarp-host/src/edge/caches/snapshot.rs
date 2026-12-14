@@ -326,12 +326,7 @@ pub(in crate::edge) fn snapshot_ttl_ms(
     let mut ttl = SNAPSHOT_TTL_QUIET_MS;
     for row in agents {
         let busy = row.busy.unwrap_or(false);
-        let has_pending = row.pending_decision_count.unwrap_or(0) > 0;
-        let member = if busy || has_pending {
-            directory.by_session_any(&row.session)
-        } else {
-            None
-        };
+        let member = directory.by_session_any(&row.session);
         let last_alive = if busy {
             member.and_then(|m| m.agent.last_alive_ms())
         } else {
@@ -343,14 +338,13 @@ pub(in crate::edge) fn snapshot_ttl_ms(
                 break;
             }
         }
-        if has_pending
-            && let Some(member) = member
+        if let Some(member) = member
             && let Some(expires_at) = member
                 .agent
                 .view()
                 .books
                 .artifacts
-                .earliest_pending_decision_expiry(now_ms)
+                .next_attention_deadline(now_ms)
         {
             ttl = ttl.min(expires_at.saturating_sub(now_ms).max(0));
             if ttl == 0 {
