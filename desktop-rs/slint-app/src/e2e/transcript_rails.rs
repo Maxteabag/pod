@@ -42,6 +42,10 @@ fn sample(app: &crate::App) -> Vec<MessageRow> {
         "Both reports are ready. I’m checking the remaining entries.",
     );
     reply.artifacts = ModelRc::new(VecModel::from(vec![
+        artifacts_view::artifact_item(&json!({
+            "type": "file", "artifact_id": "totals", "file_name": "Totals.pdf",
+            "url": "/files/totals", "size_bytes": 1572864
+        })),
         report("Daily review", "All checks passed."),
         report(
             "Weekly review",
@@ -138,6 +142,7 @@ pub(super) fn run(out: String) {
                 );
                 let mut end = None;
                 for label in [
+                    "FILE Totals.pdf",
                     "REPORT Daily review",
                     "REPORT Weekly review",
                     "Working 0:12",
@@ -152,11 +157,11 @@ pub(super) fn run(out: String) {
                         &format!("{theme} {label} {bounds:?} on rails {x}..{}", x + w),
                     );
                     if label == "REPORT Daily review" {
-                        // A one-line summary and two header lines plus padding.
+                        // A single title row and a one-line summary plus padding.
                         let body =
                             window.global::<crate::Palette>().get_body_size() * look.get_zoom();
                         check(
-                            height <= 5. * body,
+                            height <= 4.2 * body,
                             &format!("{theme} short report height {height} at {body}px"),
                         );
                     }
