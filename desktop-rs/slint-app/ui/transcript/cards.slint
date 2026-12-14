@@ -351,7 +351,9 @@ export component LiveItem inherits Rectangle {
     in property <length> view-top;
     in property <length> view-bottom;
     in property <bool> measuring;
-    property <bool> selected: root.live.expandable && ArtifactBridge.cursor == root.live.key;
+    // A click also moves the expansion cursor. Only J/K request a focus ring.
+    property <bool> selected: root.live.expandable && ArtifactBridge.cursor == root.live.key
+        && ArtifactBridge.keyboard-navigation && Focus.mode == "pane";
     property <bool> running: root.live.status == "running" || root.live.status == "pending" || root.live.status == "stalled";
     property <bool> is-accordion: root.live.kind == "fold" || root.live.kind == "thinking_group";
     // Only while it works, is drawn (not measured), the window shows and
@@ -365,7 +367,8 @@ export component LiveItem inherits Rectangle {
         : root.live.status == "stalled" ? Palette.warning
         : root.running ? Palette.accent : Palette.success;
     property <bool> boxed: root.live.kind == "plan" || root.live.kind == "diff";
-    property <bool> calm-accordion: root.is-accordion && !Look.keyboard-focus;
+    property <bool> calm-accordion: !Look.keyboard-focus
+        && (root.is-accordion || (root.live.kind == "explore" && !root.running));
     border-radius: root.calm-accordion ? Math.max(Grid.u4, Design.control) * ChatText.scale : root.selected || self.boxed ? Design.chip : 0px;
     border-width: root.selected ? Grid.pixel : root.calm-accordion ? Grid.pixel : 0px;
     // A timer tick replaces LiveRow, including its elapsed text. Drive
@@ -402,7 +405,7 @@ export component LiveItem inherits Rectangle {
     }
     if root.live.expandable: TouchArea {
         mouse-cursor: pointer;
-        clicked => { ArtifactBridge.open(root.live.key); }
+        clicked => { ArtifactBridge.keyboard-navigation = false; ArtifactBridge.open(root.live.key); }
     }
     VerticalLayout {
         padding-left: (root.calm-accordion ? Space.room : Space.tight) * ChatText.scale;
@@ -418,7 +421,7 @@ export component LiveItem inherits Rectangle {
                 width: Grid.u6 * ChatText.scale;
                 height: Grid.u6 * ChatText.scale;
                 y: (parent.height - self.height) / 2;
-                colorize: root.running ? Palette.accent : Palette.muted;
+                colorize: root.live.status == "failed" ? Palette.danger : root.running ? Palette.accent : Palette.muted;
             }
             if !root.calm-accordion: Rectangle {
                 width: root.interrupted ? Grid.u3 * ChatText.scale : Grid.optical7 * ChatText.scale;
@@ -437,7 +440,7 @@ export component LiveItem inherits Rectangle {
                 color: root.live.status == "stalled" ? Palette.warning
                     : root.interrupted ? Palette.muted
                     : root.live.shimmer == "accent" ? Palette.accent
-                    : root.live.shimmer == "muted" || root.live.kind == "reasoning" || root.is-accordion ? Palette.muted
+                    : root.live.shimmer == "muted" || root.live.kind == "reasoning" || root.is-accordion || root.calm-accordion ? Palette.muted
                     : Palette.chrome-text;
                 font-family: root.calm-accordion ? Palette.chrome-family : Palette.body-family;
                 font-size: ChatText.label;
@@ -505,7 +508,7 @@ export component LiveItem inherits Rectangle {
                 colorize: Palette.faint;
             }
             // Its key only while it works: selected, in the focused chat.
-            if root.selected && Focus.mode == "pane": KeyHint {
+            if root.selected: KeyHint {
                 chat: true;
                 key: "O";
                 label: root.live.expanded
@@ -514,7 +517,7 @@ export component LiveItem inherits Rectangle {
                     // i18n: chat, running step row, keyboard hint beside the key O (verb): unfolds the step's lines
                     : @tr("Expand");
                 emphasised: true;
-                clicked => { ArtifactBridge.open(root.live.key); }
+                clicked => { ArtifactBridge.keyboard-navigation = false; ArtifactBridge.open(root.live.key); }
             }
         }
         // Under the label, indented past the mark (omitted when empty so collapsed pills stay vertically symmetric).

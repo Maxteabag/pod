@@ -287,6 +287,38 @@ pub fn quiet_chat_check(out: String) {
             check(titles.iter().any(|t| t == "Link"), &format!("Mike's artifacts, as the profile lists them: {titles:?}"));
             shot(&out6, "quiet-06-artifacts");
             crate::profile_view::close(&app_now(), window);
+            app_now().focus_transcript();
+            // Three passes over the same files count as nine calls but just three files.
+            let mut ops = vec![json!({"op": "turn", "turn": {"turn_id": "reads", "status": "completed", "tool_count": 9}})];
+            for n in 0..9 {
+                let id = format!("read-{n}");
+                let file = ["main.rs", "view.rs", "model.rs"][n % 3];
+                ops.push(json!({"op": "upsert", "id": id, "kind": "tool", "rev": 1, "item": {
+                    "id": id, "turn_id": "reads", "kind": "tool", "status": "completed", "ordinal": n + 1,
+                    "tool": {"name": "Read", "category": "read", "call_id": id, "group": "files", "label": file}
+                }}));
+            }
+            control("/__control/live-event", &json!({"session": "mike", "event": {"ops": ops}})).is_ok()
+        })),
+        ("open settled tools", Box::new(|_, _, elapsed| {
+            let Some((x, y, w, h)) = super::labelled("9 tools") else { return false };
+            if elapsed < Duration::from_millis(300) { return false; }
+            crate::headless::click(x + w / 2., y + h / 2.);
+            true
+        })),
+        ("settled exploration", Box::new(move |_, window, elapsed| {
+            let Some(fold) = super::labelled("9 tools") else { return false };
+            let Some(group) = super::labelled("Explored 3 files") else { return false };
+            if elapsed < Duration::from_millis(400) { return false; }
+            check((fold.3 - group.3).abs() < 1. && fold.3 > 0., &format!("settled tools and exploration share a height: {fold:?}, {group:?}"));
+            check(!window.global::<crate::ArtifactBridge>().get_keyboard_navigation(), "opening tools by pointer leaves no keyboard ring");
+            shot(&out, "quiet-07-exploration");
+            crate::headless::press("j");
+            true
+        })),
+        ("keyboard on exploration", Box::new(|app, window, _| {
+            if crate::artifacts_view::selected(app).as_deref() != Some("live:explore:files") { return false; }
+            check(window.global::<crate::ArtifactBridge>().get_keyboard_navigation(), "J restores keyboard focus on the exploration");
             true
         })),
     ];
@@ -331,8 +363,8 @@ fn count_line() -> Option<crate::MessageRow> {
 /// `--check agent-messages`: coordination between agents (#653, feature
 /// `hidden_coordination`). Under the Host's hide the run is left out and a
 /// quiet "2 messages between agents, with Arnold" line stands where it was;
-/// "Show a line where agent messages were" (on by default, listed next to
-/// "Show messages between agents" whenever the Host offers the feature)
+/// "Show hidden agent-message divider" (on by default on this device
+/// whenever the Host offers "Show agent-to-agent messages")
 /// takes the line away;
 /// opening the line reads the chat again with the run shown for the visit;
 /// flipping the Host's setting writes it, and only then.
@@ -357,11 +389,11 @@ pub fn agent_messages_check(out: String) {
                 return false;
             }
             let list = crate::settings_view::rows(app);
-            let at = |id: &str| list.iter().position(|r| r.id == id);
-            check(list.iter().any(|r| r.id == "agent-messages" && r.label == "Show messages between agents" && !r.on), "Settings show 'Show messages between agents' off, the Host's value");
-            check(list.iter().any(|r| r.id == "agent-messages-line" && r.label == "Show a line where agent messages were" && r.on), "'Show a line where agent messages were' is listed, on by default");
-            check(at("agent-messages").is_some_and(|i| at("agent-messages-line") == Some(i + 1)), "directly under it");
-            check(list.iter().any(|r| r.id == "agent-messages-line" && r.description == "Show marker where agent messages are hidden."), "with its hint under it");
+            check(list.iter().any(|r| r.id == "agent-messages" && r.label == "Show agent-to-agent messages" && !r.on), "Settings show the Host's agent messages switch off");
+            check(list.iter().any(|r| r.id == "agent-messages-line" && r.label == "Show hidden agent-message divider" && r.on), "the hidden message divider is on by default");
+            check(list.iter().any(|r| r.id == "agent-messages" && r.scope == "host")
+                && list.iter().any(|r| r.id == "agent-messages-line" && r.scope == "client"), "the shared switch is in Host settings and the divider in Client settings");
+            check(list.iter().any(|r| r.id == "agent-messages-line" && r.description == "Show a subtle divider where hidden agent messages were."), "with its hint under it");
             check(posts("/coordination-settings").is_empty(), "the desktop never wrote the Host's value by itself");
             let line = count_line().unwrap_or_default();
             check(line.live.title == "2 messages between agents, with Arnold", &format!("the quiet line where they were: {:?}", line.live.title));

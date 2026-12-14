@@ -247,6 +247,7 @@ export global ArtifactBridge {
     // The keyboard's place in the chat (a card, or an image block) and,
     // in a gallery, its tile.
     in property <string> cursor;
+    in-out property <bool> keyboard-navigation;
     in property <int> tile;
     // Seconds since the window started, ticking once a second.
     in property <int> now;

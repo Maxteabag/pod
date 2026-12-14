@@ -82,6 +82,17 @@ impl Check {
                 assert_eq!(ui.get_custom_counts(), "6 of 7 flagged");
                 assert!(item(&w, "control-key:routing.managed_mode").is_some());
                 if ui.get_pack().is_empty() {
+                    // Count badges and the short final row must never change column widths.
+                    let cells: Vec<_> = ui.get_frameworks().iter().map(|row| {
+                        let cell = item(&w, &format!("filter-{}", row.id)).unwrap();
+                        let rect = cell.geometry();
+                        (cell.map_to_window(rect.origin), rect.size.width)
+                    }).collect();
+                    let columns = cells.iter().take_while(|(p, _)| (p.y - cells[0].0.y).abs() < 1.).count();
+                    for (i, (p, width)) in cells.iter().enumerate() {
+                        assert!((width - cells[0].1).abs() < 1., "unequal filter widths: {cells:?}");
+                        assert!((p.x - cells[i % columns].0.x).abs() < 1., "misaligned filters: {cells:?}");
+                    }
                     self.shot("profile");
                     click(&w, "filter-gdpr");
                     assert_eq!(ui.get_pack(), "gdpr");
