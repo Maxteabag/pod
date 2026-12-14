@@ -2,7 +2,7 @@ import { IconButton } from "kit/buttons.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { MetricCard } from "dashboards/cards.slint";
-import { Palette, ChatLook, ChatText } from "theme.slint";
+import { Palette, ChatLook, ChatText, Focus } from "theme.slint";
 import {
     ArtifactOption, CardHint, FormChartMark, FormChartTick, FormChartDot, FormChartKey,
     FormChart, FormTableColumn, FormTableCell, FormTableRow, FormTable, FormLeaf, FormRow,
@@ -38,6 +38,11 @@ export component ArtifactCard inherits Rectangle {
     }
     property <color> tint: ArtifactLook.tint(root.artifact.kind, root.artifact.failed);
     property <bool> inline-file-info: root.artifact.file-info != "" && root.artifact.action != "";
+    property <bool> show-hints: root.artifact.hints.length > 0
+        && (root.artifact.kind == "native_ui" || (root.artifact.selected && Focus.mode == "pane"));
+    property <bool> interactive: (root.artifact.kind == "html_form" && !root.artifact.report) || root.artifact.spec-state != "";
+    property <string> excerpt: root.artifact.preview != "" ? root.artifact.preview
+        : root.artifact.report || root.artifact.kind == "document" || root.artifact.kind == "report" ? root.artifact.summary : "";
     max-width: Grid.u660;
     background: root.artifact.failed
         ? Palette.danger.with-alpha(0.07)
@@ -138,6 +143,11 @@ export component ArtifactCard inherits Rectangle {
                 tip: @tr("Open in floating player");
                 clicked => { ArtifactBridge.media-action(root.pane-id, root.artifact.id, root.artifact.player-key, "expand"); }
             }
+            // The measured title gets the same width as the visible title.
+            if root.measuring && root.artifact.kind != "decision" && root.artifact.kind != "question": Rectangle {
+                width: Grid.u11 * ChatText.scale;
+                height: Grid.u11 * ChatText.scale;
+            }
             if !root.measuring && root.artifact.kind != "decision" && root.artifact.kind != "question": trash-btn := Rectangle {
                 property <bool> bright: touch.has-hover || delete-area.has-hover || root.artifact.selected;
                 y: Grid.pixel;
@@ -171,17 +181,20 @@ export component ArtifactCard inherits Rectangle {
         if root.artifact.kind == "countdown": CountdownBody { artifact: root.artifact; }
         if root.artifact.kind == "decision" || root.artifact.kind == "question": DecisionBody { artifact: root.artifact; measuring: root.measuring; }
         if root.artifact.spec-state != "": FormBody { artifact: root.artifact; measuring: root.measuring; }
-        // The body's first lines (iOS shows four), always four lines tall.
-        // The body's first lines (iOS: four for a document, five for
-        // research), as tall as they are up to that.
-        if root.artifact.preview != "": Text {
-            text: root.artifact.preview;
-            color: Palette.muted;
-            font-size: ChatText.detail;
-            wrap: word-wrap;
-            overflow: elide;
-            max-height: (root.artifact.kind == "research" ? 5 : 4) * Grid.u8;
-            vertical-alignment: top;
+        // Measure at the painted width. A short excerpt takes just one
+        // line and longer ones elide at the third line at any chat zoom.
+        if root.excerpt != "": Rectangle {
+            height: Math.min(preview.preferred-height, 3 * Math.ceil((preview.font-metrics.ascent - preview.font-metrics.descent) / Grid.pixel) * Grid.pixel);
+            preview := Text {
+                width: parent.width;
+                height: parent.height;
+                text: root.excerpt;
+                color: Palette.muted;
+                font-size: ChatText.detail;
+                wrap: word-wrap;
+                overflow: elide;
+                vertical-alignment: top;
+            }
         }
         // A table's header and first row, equal columns, one line each.
         if root.artifact.head.length > 0: VerticalLayout {
@@ -240,7 +253,7 @@ export component ArtifactCard inherits Rectangle {
         if root.artifact.kind == "plan" || root.artifact.kind == "workflow_run": ProgressBody { artifact: root.artifact; tint: root.tint; }
         // One elided line so compact cards stay tight while still keeping a
         // constant height if an active card's summary grows in place.
-        if root.artifact.summary != "" && root.artifact.preview == "": Text {
+        if root.artifact.summary != "" && root.excerpt == "": Text {
             text: root.artifact.summary;
             color: Palette.muted;
             font-size: ChatText.detail;
@@ -262,10 +275,10 @@ export component ArtifactCard inherits Rectangle {
         // Its keys as hints (a decision shows them, and its send's status,
         // in its own row), and how its action went. Reserve the row only on
         // interactive forms whose submission status arrives in place.
-        if root.artifact.kind != "decision" && root.artifact.kind != "question" && (root.artifact.hints.length > 0 || root.artifact.status-text != "" || root.artifact.kind == "html_form" || root.artifact.spec-state != ""): HorizontalLayout {
+        if root.artifact.kind != "decision" && root.artifact.kind != "question" && (root.show-hints || root.artifact.status-text != "" || root.interactive): HorizontalLayout {
             min-height: Grid.u9 * ChatText.scale;
             spacing: Space.room;
-            if root.artifact.hints.length > 0: HintRow { artifact: root.artifact; pane-id: root.pane-id; measuring: root.measuring; }
+            if root.show-hints: HintRow { artifact: root.artifact; pane-id: root.pane-id; measuring: root.measuring; }
             Text {
                 text: root.artifact.status-text;
                 color: root.artifact.status-tone == "danger" ? Palette.danger : root.artifact.status-tone == "success" ? Palette.success : Palette.muted;

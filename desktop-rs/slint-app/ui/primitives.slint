@@ -1,5 +1,5 @@
 import { ChromeText } from "theme.slint";
-import { Grid, Defaults } from "@beauty/tokens.slint";
+import { Grid, Defaults, Space } from "@beauty/tokens.slint";
 import { Design } from "design.slint";
 import { Palette, Look, ChatLook, Focus } from "theme.slint";
 
@@ -202,7 +202,7 @@ export component MessageBubble inherits Rectangle {
         background: root.glint.with-alpha(0.24 * root.arrival);
     }
     if root.reply && !root.highlighted && Design.editorial && !Design.borderless && !Design.ruled: Rectangle {
-        x: 0px;
+        x: -Space.tight;
         y: 0px;
         width: Grid.u1;
         height: parent.height;
