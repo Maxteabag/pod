@@ -22,7 +22,7 @@ import time
 from urllib.request import Request, urlopen
 
 WINDOW = (2400, 1500)
-# Inside the one-line editor, clear of the attach target and the send key.
+# Inside the one-line editor, clear of the attach target and the microphone.
 PATCH = (760, 86, 1000, 1392)
 SECONDS = 8
 HERE = Path(__file__).resolve()

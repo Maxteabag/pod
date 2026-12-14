@@ -234,13 +234,14 @@ impl Audit {
                     "wrong draft",
                 );
                 if scene == "composer" {
-                    let send = self.add("send", id("composer-send"));
-                    self.inside("send", send, composer);
+                    self.require(id("composer-send").is_none(), "unexpected Send button");
+                    let mic = self.add("mic", id("composer-voice"));
+                    self.inside("mic", mic, composer);
                     self.require(
-                        send.2 >= 32. && send.3 >= 32.,
-                        format!("send target {send:?} below 32px"),
+                        mic.2 >= 32. && mic.3 >= 32.,
+                        format!("mic target {mic:?} below 32px"),
                     );
-                    self.left(editor, send, "editor and send");
+                    self.left(editor, mic, "editor and mic");
                 }
                 if let Err(details) = row_overlap_checks::tiling() {
                     self.errors.push(details);
@@ -386,7 +387,7 @@ impl Audit {
             // Check both halves of the draft for glyphs in the theme's text
             // colour, allowing for antialiasing. The runner also checks growth.
             let check_ink =
-                name == "answer" || (name == "editor" && self.boxes.contains_key("send"));
+                name == "answer" || (name == "editor" && self.boxes.contains_key("mic"));
             let mut text_halves = [0u32; 2];
             for row in t.saturating_add(1)..b.saturating_sub(1) {
                 for col in l.saturating_add(1)..r.saturating_sub(1) {
@@ -447,10 +448,6 @@ impl Audit {
             if range < 24 {
                 self.errors
                     .push(format!("{name} lacks visible ink (luma range {range})"));
-            }
-            if name == "send" && accent_pixels < 24 {
-                self.errors
-                    .push(format!("send lacks theme accent ({accent_pixels} pixels)"));
             }
             if name == "transcript" && !textured && paper_pixels < 100 {
                 self.errors.push(format!(

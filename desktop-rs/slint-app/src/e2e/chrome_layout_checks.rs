@@ -394,13 +394,14 @@ fn scene(out: &str, theme: &'static str, compact: bool, stages: &mut Vec<Stage>)
     ));
     let out2 = out.to_owned();
     stages.push((
-        "chrome send",
+        "busy draft",
         Box::new(move |app, w, elapsed| {
-            if elapsed < Duration::from_millis(450) || element(w, "composer-send").is_none() {
+            if elapsed < Duration::from_millis(450) || app.active_draft() != "Check the layout" {
                 return false;
             }
-            controls(w, "composer-send");
-            shot(&out2, &format!("{theme}{suffix}-send"));
+            readout(w, &app.active_id());
+            controls(w, "composer-stop");
+            shot(&out2, &format!("{theme}{suffix}-draft"));
             app.set_draft_at(&app.active_id(), "", 0);
             check(control("/__control/agent", &json!({"session":view().session.to_string(),
                 "set":{"busy":false,"latest_state":"idle"}})).is_ok(), "return to idle for mic tooltip");

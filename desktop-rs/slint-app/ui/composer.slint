@@ -55,7 +55,7 @@ export component Composer inherits FocusScope {
             root.submit(event.modifiers.control);
             return accept;
         }
-        // Send's menu during a turn: the menu key or Shift+F10.
+        // Send choices during a turn: Menu, Shift+F10 or right-click on +.
         if (event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift)) {
             if (root.open-send-choices()) { return accept; }
         }
@@ -132,7 +132,7 @@ export component Composer inherits FocusScope {
             root.send(root.draft, queue);
         }
     }
-    // Opens Send's menu while the agent works and the Host offers the
+    // Opens the send menu while the agent works and the Host offers the
     // choices; false when there is nothing to offer.
     function open-send-choices() -> bool {
         if (!root.busy || !root.sendable || SendChoice.options.length == 0) { return false; }
@@ -179,7 +179,7 @@ export component Composer inherits FocusScope {
         send-body := Panel {
             opaque: true;
             accessible-role: list;
-            // i18n: composer, accessibility label of the menu of other ways to send (right-click on Send during a turn): send this typed message
+            // i18n: composer, accessibility label of the menu of other ways to send (right-click on + during a turn): send this typed message
             accessible-label: @tr("Send this message");
             height: send-scroll.height;
             choice-keys := FocusScope {
@@ -234,11 +234,12 @@ export component Composer inherits FocusScope {
     }
     // Leave space for the editor in narrow splits with several actions visible.
     property <length> action-size: Math.min(Grid.u18, Design.target);
+    property <length> tool-size: Look.keyboard-focus ? Palette.body-size * 1.6 : root.action-size;
     property <length> composer-side-air: Look.sheet-air;
     property <length> composer-span: Math.max(0px, root.width - 2 * (Design.clearance + root.composer-side-air));
-    property <bool> composer-voice-shown: root.recording || (root.voice-input && !root.busy && !root.sendable);
+    property <bool> composer-voice-shown: root.recording || (root.voice-input && !root.busy);
     property <length> editor-reserve: Math.max(Look.editor-minimum, Grid.u36, Math.min(Grid.u70, root.width * 0.20));
-    property <bool> stack-actions: !Look.keyboard-focus && root.active
+    property <bool> stack-actions: root.active
         && root.composer-span < root.editor-reserve + 2 * root.action-size + 2 * Design.gap;
 
     // Keyboard focus mode keeps the compact inline layout framed by [i] Insert.
@@ -344,13 +345,13 @@ export component Composer inherits FocusScope {
                 if root.stack-actions: Rectangle { height: editor.height; }
                 input-row := HorizontalLayout {
                     spacing: Look.keyboard-focus || root.stack-actions ? Space.tight : Design.gap;
-                    if !Look.keyboard-focus && root.active: VerticalLayout {
+                    if root.active: VerticalLayout {
                         horizontal-stretch: 0;
                         alignment: root.typing ? end : center;
                         ComposerTool {
                             anchor-top: frame.absolute-position.y;
-                            width: root.action-size;
-                            height: root.action-size;
+                            width: root.tool-size;
+                            height: root.tool-size;
                             tip-start: true;
                             icon: @image-url("icons/plus.svg");
                             // i18n: composer, accessibility label and tooltip of the universal "+" context menu button
@@ -360,6 +361,7 @@ export component Composer inherits FocusScope {
                             tint: root.any-mode-active ? Palette.accent : Palette.muted;
                             accessible-id: "composer-attach";
                             clicked => { plus-menu.show(); }
+                            context => { root.open-send-choices(); }
                         }
                     }
                     // Size from the same editor in every mode so the caret,
@@ -424,85 +426,53 @@ export component Composer inherits FocusScope {
                             }
                         }
                     }
-                    // Keep a single-line draft level with the actions. As the
-                    // editor grows, Send follows the last line.
-                    if !Look.keyboard-focus && root.active: VerticalLayout {
+                    // Recording takes precedence over Stop, even if a turn starts mid-recording.
+                    if root.active && (root.composer-voice-shown || (root.busy && !Look.keyboard-focus)): VerticalLayout {
                         horizontal-stretch: 0;
                         alignment: root.typing ? end : center;
-                        HorizontalLayout {
-                            spacing: Space.tight;
+                        if root.composer-voice-shown: ComposerTool {
+                            anchor-top: frame.absolute-position.y;
+                            width: root.tool-size;
+                            height: root.tool-size;
+                            icon: @image-url("icons/mic.svg");
+                            // i18n: composer, accessibility label and tooltip of the voice dictation button
+                            label: root.recording ? @tr("Stop and send") : @tr("Record a voice message");
+                            // i18n: Message composer, microphone tooltip toggling between starting and ending a recording
+                            tip: root.recording ? @tr("Stop and send") : @tr("Record a voice message");
+                            tint: root.recording ? Palette.danger : Palette.muted;
+                            accessible-id: "composer-voice";
+                            clicked => { root.talk(); }
+                        }
+                        if root.busy && !root.recording: ComposerKey {
+                            width: root.action-size;
                             height: root.action-size;
-                            if root.composer-voice-shown: ComposerTool {
+                            destructive: false;
+                            down: stop-touch.pressed;
+                            hovered: stop-touch.has-hover;
+                            accessible-id: "composer-stop";
+                            // i18n: Message composer, accessibility label for interrupting the current turn
+                            accessible-label: @tr("Stop");
+                            accessible-action-default => { root.stop(); }
+                            Image {
+                                source: @image-url("icons/stop.svg");
+                                width: Design.tactile ? Grid.u10 : Grid.optical13;
+                                height: self.width;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2 + parent.face-offset;
+                                colorize: Palette.danger;
+                                animate colorize { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                            }
+                            stop-touch := TooltipArea {
                                 anchor-top: frame.absolute-position.y;
-                                width: root.action-size;
-                                height: root.action-size;
-                                icon: @image-url("icons/mic.svg");
-                                // i18n: composer, accessibility label and tooltip of the voice dictation button
-                                label: root.recording ? @tr("Stop and send") : @tr("Record a voice message");
-                                // i18n: Message composer, microphone tooltip toggling between starting and ending a recording
-                                tip: root.recording ? @tr("Stop and send") : @tr("Record a voice message");
-                                tint: root.recording ? Palette.danger : Palette.muted;
-                                accessible-id: "composer-voice";
-                                clicked => { root.talk(); }
-                            }
-                            if root.busy && !root.sendable && !root.recording: ComposerKey {
-                                width: root.action-size;
-                                height: root.action-size;
-                                destructive: false;
-                                down: stop-touch.pressed;
-                                hovered: stop-touch.has-hover;
-                                accessible-id: "composer-stop";
-                                // i18n: Message composer, accessibility label for interrupting the current turn
-                                accessible-label: @tr("Stop");
-                                accessible-action-default => { root.stop(); }
-                                Image {
-                                    source: @image-url("icons/stop.svg");
-                                    width: Design.tactile ? Grid.u10 : Grid.optical13;
-                                    height: self.width;
-                                    x: (parent.width - self.width) / 2;
-                                    y: (parent.height - self.height) / 2 + parent.face-offset;
-                                    colorize: Palette.danger;
-                                    animate colorize { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                                }
-                                stop-touch := TooltipArea {
-                                    anchor-top: frame.absolute-position.y;
-                                    // i18n: Message composer, tooltip for interrupting the current turn, the optional value is a keyboard shortcut
-                                    tip: ComposerKeys.stop == "" ? @tr("Stop") : @tr("Stop · {}", ComposerKeys.stop);
-                                    mouse-cursor: pointer;
-                                    clicked => { root.stop(); }
-                                }
-                            }
-                            if root.sendable && !root.recording: ComposerKey {
-                                width: root.action-size;
-                                height: root.action-size;
-                                primary: true;
-                                down: send-touch.pressed;
-                                hovered: send-touch.has-hover;
-                                accessible-id: "composer-send";
-                                // i18n: Message composer, accessibility label for submitting the message
-                                accessible-label: @tr("Send");
-                                accessible-action-default => { if (root.sendable) { root.submit(false); } }
-                                Image {
-                                    source: @image-url("icons/send.svg");
-                                    width: Design.tactile ? Grid.u10 : Grid.u8;
-                                    height: self.width;
-                                    x: (parent.width - self.width) / 2;
-                                    y: (parent.height - self.height) / 2 + parent.face-offset;
-                                    colorize: Palette.accent-text;
-                                }
-                                send-touch := TooltipArea {
-                                    anchor-top: frame.absolute-position.y;
-                                    // i18n: composer, hover tooltip on the Standard-mode Send button
-                                    tip: root.busy ? @tr("Send · right-click to steer or queue") : @tr("Send");
-                                    mouse-cursor: pointer;
-                                    clicked => { root.submit(false); }
-                                    context => { root.open-send-choices(); }
-                                }
+                                // i18n: Message composer, tooltip for interrupting the current turn, the optional value is a keyboard shortcut
+                                tip: ComposerKeys.stop == "" ? @tr("Stop") : @tr("Stop · {}", ComposerKeys.stop);
+                                mouse-cursor: pointer;
+                                clicked => { root.stop(); }
                             }
                         }
                     }
-                    // Keyboard focus mode: inline Stop and Send right beside the editor.
-                    if Look.keyboard-focus && root.busy && !root.sendable && root.active: VerticalLayout {
+                    // Keyboard focus mode keeps the captioned Stop beside the editor.
+                    if Look.keyboard-focus && root.busy && !root.recording && root.active: VerticalLayout {
                         alignment: end;
                         TipButton {
                             anchor-top: frame.absolute-position.y;
@@ -521,25 +491,6 @@ export component Composer inherits FocusScope {
                             tint: Palette.danger;
                             accessible-id: "composer-stop";
                             clicked => { root.stop(); }
-                        }
-                    }
-                    if Look.keyboard-focus && root.sendable && root.active: VerticalLayout {
-                        alignment: end;
-                        TipButton {
-                            anchor-top: frame.absolute-position.y;
-                            width: Palette.body-size * 1.6;
-                            height: Palette.body-size * 1.6;
-                            icon: @image-url("icons/send.svg");
-                            // i18n: composer, accessibility label of the send button (verb: send the typed message)
-                            label: @tr("Send");
-                            // i18n: composer, tooltip of the send button (verb: send the typed message); {} is its key binding, e.g. Enter
-                            tip: @tr("Send · {}", ComposerKeys.send)
-                                // i18n: composer, added to the send button's tooltip during a turn: right-clicking the button opens other ways to send
-                                + (root.busy && SendChoice.options.length > 0 ? " · " + @tr("right-click for other ways") : "");
-                            tint: Palette.accent;
-                            accessible-id: "composer-send";
-                            clicked => { root.submit(false); }
-                            context => { root.open-send-choices(); }
                         }
                     }
                 }

@@ -77,12 +77,11 @@ export struct WaitingTurn {
 // them (commands.rs refresh_keys).
 export global ComposerKeys {
     in property <string> stop: "Ctrl+.";
-    in property <string> send: "Enter";
     in property <string> latest: "Ctrl+End";
     in property <string> send-now: "Ctrl+Shift+Enter";
 }
 
-// Send's menu during a turn (#920, on a Host with Send while working): the
+// Send choices during a turn (#920, on a Host with Send while working): the
 // two choices other than the Host's setting, for one message. Rust fills
 // the choices for the open chat's Host; the menu sets `once`, which the
 // send it makes carries and Rust clears.
@@ -116,7 +115,7 @@ export component TipButton inherits Rectangle {
     in property <string> caption;
     out property <length> captioned-width: root.caption == "" ? Grid.u16 : Grid.u3 + Grid.u7 + Grid.u2 + word.preferred-width + Grid.optical7;
     callback clicked();
-    // A right-click (Send's menu during a turn).
+    // A right-click (Send choices during a turn).
     callback context();
     // Override corner radius when hovered/pressed (kept 0px while transparent).
     in property <length> corner-radius: Look.r-chip;

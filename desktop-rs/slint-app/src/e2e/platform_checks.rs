@@ -32,7 +32,8 @@ pub(super) fn voice_check(out: String) {
             if !recording || !view().recording {
                 return false;
             }
-            check(true, "Ctrl+Shift+Space records for the open chat");
+            check(spoken_drawn("composer-voice") && !spoken_drawn("composer-send") && !spoken_drawn("composer-stop"),
+                "Ctrl+Shift+Space records and keeps only the recording action");
             shot(&out2, "voice-01-recording");
             true
         })),
@@ -40,7 +41,7 @@ pub(super) fn voice_check(out: String) {
             if elapsed < Duration::from_millis(400) {
                 return false;
             }
-            headless::press_with(&[Key::Control, Key::Shift], " ");
+            check(native_ui_checks::click("composer-voice"), "finish recording from the composer");
             true
         })),
         ("sent", Box::new(|_, _window, _| {

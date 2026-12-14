@@ -8,11 +8,14 @@ pub(super) fn composer_check(out: String) {
     use slint::platform::Key;
     let out2 = out.clone();
     let stages: Vec<Stage> = vec![
-        ("rachel open", Box::new(|app, _window, _| {
+        ("rachel open", Box::new(|app, window, _| {
             let open = app.engine.borrow().conversation("rachel").is_some_and(|c| !c.loading() && !c.rows().is_empty());
             if !open {
                 return false;
             }
+            // The buttons check covers Standard mode. Exercise the compact
+            // keyboard composer with the same fake upload and send paths.
+            crate::look::set_pref(&app_now(), window, "interactionmode", "keyboard");
             // The fake Host listens on loopback. Exercise the upload path
             // even though a loopback Host normally reads files in place.
             app.engine.borrow_mut().set_shared_filesystem(false);
@@ -29,11 +32,15 @@ pub(super) fn composer_check(out: String) {
             headless::type_text("draft one");
             true
         })),
-        ("typed", Box::new(|app, window, _| {
+        ("typed", Box::new(move |app, window, _| {
             if app_now().active_draft() != "draft one" {
                 return false;
             }
             check(report().composer_focused, "the composer has the keyboard");
+            check(window.global::<crate::Look>().get_keyboard_focus()
+                && spoken_drawn("composer-attach") && spoken_drawn("composer-voice") && !spoken_drawn("composer-send"),
+                "keyboard draft keeps Attach and Mic without Send");
+            shot(&out, "composer-keyboard-draft");
             check(app.engine.borrow().draft("rachel") == "draft one", "typing keeps the chat's draft");
             headless::press_with(&[Key::Control], "a");
             crate::platform::clipboard::copy("første\nandre").unwrap();
@@ -190,6 +197,19 @@ pub(super) fn composer_check(out: String) {
             let chip = view().attachments.row_data(0);
             let Some(chip) = chip.filter(|c| c.status == "ready") else { return false };
             check(chip.name.ends_with(".png") && app_now().active_draft().is_empty(), &format!("Ctrl+V with an image copied attaches it without typing: {}", chip.name));
+            check(!spoken_drawn("composer-send"), "an attachment alone does not add a Send button");
+            headless::press(Key::Return);
+            true
+        })),
+        ("attachment sent", Box::new(|_, _, _| {
+            let requests = sends();
+            if requests.len() < 2 || view().attachments.row_count() != 0 { return false; }
+            let uploads = posts("/upload");
+            let name = uploads.last().and_then(|r| r["body"]["name"].as_str()).unwrap_or_default();
+            check(requests.len() == 2 && name.ends_with(".png")
+                && requests[1]["body"]["text"] == format!("/srv/uploads/{name}")
+                && requests[1]["body"]["queue_if_busy"] == false,
+                "Enter sends just the uploaded path once and clears the attachment");
             headless::press_with(&[Key::Control], "e");
             true
         })),

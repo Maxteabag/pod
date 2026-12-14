@@ -1,5 +1,4 @@
-//! `--check composer-buttons`: the chat's action buttons do what their keys
-//! do. Send shows only with something to send and sends it, as Enter does;
+//! `--check composer-buttons`: Enter submits the draft without a Send button.
 //! Stop shows while the agent works and stops it, as Ctrl+. does; scrolled
 //! up from the end a jump-to-latest button floats over the chat (no row
 //! moves when it comes), a dot on it when a message arrives below while
@@ -112,7 +111,7 @@ thread_local! {
 
 /// Wrap enough lines to grow past even the tallest single-line action target.
 const LONG_DRAFT: &str = concat!(
-    "sent by the button, a draft long enough to wrap the composer onto several lines: ",
+    "sent by Enter, a draft long enough to wrap the composer onto several lines: ",
     "token bucket, leaky bucket, sliding window log, sliding window counter, clock skew, ",
     "race conditions, failure modes, observability and testing, with an example in every section. ",
     "Compare how the approaches respond to bursts, sustained demand and retries. ",
@@ -147,7 +146,7 @@ pub fn buttons_check(out: String) {
             headless::type_text(LONG_DRAFT);
             true
         })),
-        ("send shown", Box::new(move |_, window, elapsed| {
+        ("multiline draft", Box::new(move |_, window, elapsed| {
             if app_now().active_draft() != LONG_DRAFT || elapsed < Duration::from_millis(200) {
                 return false;
             }
@@ -156,15 +155,20 @@ pub fn buttons_check(out: String) {
             let (one, now) = (ONE_LINE.with(Cell::get), element("composer-editor").map_or(0.0, |e| e.size().height));
             check(one > 0.0 && now >= one * 1.8, &format!("the long draft grows the composer to several lines: {now} tall, one line {one}"));
             check_window_size_free(window, "with the composer grown to several lines");
-            check(drawn("composer-send"), "with text, the composer shows Send");
-            shot(&out1, "buttons-01-send");
-            check(press("composer-send"), "Send is pressed");
+            check(!drawn("composer-send") && drawn("composer-voice"), "typing leaves the microphone in place");
+            shot(&out1, "buttons-01-draft");
+            headless::press_with(&[slint::platform::Key::Shift], slint::platform::Key::Return);
+            headless::type_text("One more line.");
+            check(app_now().active_draft() == format!("{LONG_DRAFT}\nOne more line.") && sends().is_empty(),
+                "Shift+Enter inserts a newline without sending");
+            headless::press(slint::platform::Key::Return);
             true
         })),
         ("sent", Box::new(|_, window, elapsed| {
-            let sent = sends().iter().any(|s| s["body"]["text"].as_str().is_some_and(|t| t.contains("sent by the button")));
+            let requests = sends();
+            let sent = requests.len() == 1 && requests[0]["body"]["text"] == format!("{LONG_DRAFT}\nOne more line.");
             if !sent {
-                check(elapsed < Duration::from_secs(5), "Send sends the text, as Enter does");
+                check(elapsed < Duration::from_secs(5), "Enter sends the exact multiline draft once");
                 return elapsed >= Duration::from_secs(5);
             }
             check(app_now().active_draft().is_empty(), "and empties the composer");
