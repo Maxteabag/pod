@@ -73,19 +73,19 @@ fn collect(item: ItemRc, boxes: &mut BTreeMap<String, Box2>) {
         None
     };
     if let Some(name) = name {
-        if let Some(value) = name.strip_prefix("count-")
-            && value != "0"
-        {
+        if let Some(value) = name.strip_prefix("count-") {
+            let spoken = item.accessible_string_property(Property::Value);
             assert_eq!(
-                item.accessible_string_property(Property::Value).as_deref(),
-                Some(value)
+                spoken.as_deref().unwrap_or_default(),
+                if value == "0" { "" } else { value },
+                "accessible total for {name}"
             );
-            let expected = if value.parse::<i32>().unwrap() > 99 {
-                "99+"
-            } else {
-                value
+            let expected = match value.parse::<u32>().unwrap() {
+                0 => None,
+                1..=99 => Some(value),
+                _ => Some("99+"),
             };
-            assert_eq!(visible_label(&item).as_deref(), Some(expected));
+            assert_eq!(visible_label(&item).as_deref(), expected, "{name}");
         }
         let g = item.geometry();
         let p = item.map_to_window(g.origin);
@@ -257,14 +257,18 @@ fn wide_counts_leave_all_four_tiles_visible() {
     slint::platform::set_platform(Box::new(LabPlatform { window: sw.clone() })).unwrap();
     let window = LabWindow::new().unwrap();
     window.set_story("nav-rail".into());
+    // The real Artifacts role stays bare even with a six-digit library.
+    // Use the same glyph on a passive feed to exercise displayed totals.
     let counts = [0, 12, 99, 100, 314, 100_000];
-    window.set_rail_artifacts(100_000);
+    let library_total = 100_000;
+    window.set_rail_artifacts(library_total);
     let icons = counts.map(|badge| RailItem {
         icon_key: "artifacts".into(),
         accessible_id: format!("rail-count-{badge}").into(),
-        badge_kind: if badge == 100_000 { "artifacts" } else { "" }.into(),
-        badge: if badge == 100_000 { 0 } else { badge },
-        tip: "Artifacts".into(),
+        badge_kind: if badge == 0 { "artifacts" } else { "other" }.into(),
+        // Neither the library total nor a generic fallback may leak through.
+        badge: if badge == 0 { library_total } else { badge },
+        tip: if badge == 0 { "Artifacts" } else { "Items" }.into(),
         ..Default::default()
     });
     window.set_rail_primary(ModelRc::new(VecModel::from(icons.to_vec())));
@@ -314,15 +318,24 @@ fn wide_counts_leave_all_four_tiles_visible() {
             }
         }
     }
-    let largest = bounds(&window)["count-100000"];
-    sw.dispatch_event(WindowEvent::PointerMoved {
-        position: slint::LogicalPosition::new(70., largest.1 + largest.3 / 2.),
-    });
-    let _ = render_image(&sw, 140, 440, 2.);
-    assert_eq!(
-        window.global::<TooltipState>().get_text().as_str(),
-        "Artifacts · 100000"
-    );
+    let boxes = bounds(&window);
+    for (n, expected) in [
+        (0, "Artifacts"),
+        (99, "Items"),
+        (100, "Items · 100"),
+        (314, "Items · 314"),
+        (100_000, "Items · 100000"),
+    ] {
+        let rect = boxes[&format!("count-{n}")];
+        sw.dispatch_event(WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(70., rect.1 + rect.3 / 2.),
+        });
+        let _ = render_image(&sw, 140, 440, 2.);
+        assert_eq!(
+            window.global::<TooltipState>().get_text().as_str(),
+            expected
+        );
+    }
 }
 
 #[test]

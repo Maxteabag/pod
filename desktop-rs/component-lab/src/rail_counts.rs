@@ -36,14 +36,31 @@ fn totals_are_neutral_and_only_attention_feeds_use_the_alert_pair() {
         assert_eq!(palette.get_alert_text(), tint(p.accent_text));
         let image = render_image(&sw, 140, 440, 2.);
         let header = window.global::<Look>().get_header_height().round() as u32;
+        // Only the chat header shows a per-chat count. Compare the whole
+        // Artifacts button with the bare grid, including the former badge area.
+        let button_top = |i: usize| 16 + header + 4 + i as u32 * 44;
+        let reference = button_top(feeds.len());
         for (index, feed) in feeds.iter().enumerate() {
+            let row = button_top(index);
+            if *feed == "artifacts" {
+                for y in 0..40 * 2 {
+                    for x in 46 * 2..94 * 2 {
+                        assert_eq!(
+                            image.get_pixel(x, row * 2 + y),
+                            image.get_pixel(x, reference * 2 + y),
+                            "{id}: Artifacts should match the bare grid at {x},{y}"
+                        );
+                    }
+                }
+                continue;
+            }
             let (fill, ink) = match *feed {
                 "attention" | "intentions" => (p.accent, p.accent_text),
                 _ => (p.count_surface, p.count_text),
             };
             // 56dp rail centered at x=70, 4dp inset, 48×40 buttons, 4dp gap.
             // Sample inside the 16dp badge to avoid antialiased corners.
-            let top = 16 + header + 4 + index as u32 * 44 + 4;
+            let top = row + 4;
             let mut paper = 0;
             let mut digits = 0;
             for y in (top + 3) * 2..(top + 13) * 2 {
@@ -58,7 +75,6 @@ fn totals_are_neutral_and_only_attention_feeds_use_the_alert_pair() {
                     }
                 }
             }
-            let reference = 16 + header + 4 + feeds.len() as u32 * 44 + 4;
             for dy in 12..52 {
                 // Reserve a two-pixel optical gap between the translated
                 // four-tile mark and every count, including one digit.
@@ -73,7 +89,7 @@ fn totals_are_neutral_and_only_attention_feeds_use_the_alert_pair() {
                 for x in 62 * 2..78 * 2 {
                     assert_eq!(
                         image.get_pixel(x - 4, top * 2 + dy),
-                        image.get_pixel(x, reference * 2 + dy),
+                        image.get_pixel(x, (reference + 4) * 2 + dy),
                         "{id}/{feed}: count obscures the glyph at {x},{dy}"
                     );
                 }
