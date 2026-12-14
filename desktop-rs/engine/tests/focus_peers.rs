@@ -54,4 +54,19 @@ fn switching_away_from_either_host_discards_its_pending_selection() {
     let trace = (visits(&primary), visits(&peer));
     assert_eq!(trace.0, ["rachel", "rachel"], "{trace:?}");
     assert_eq!(trace.1, ["nova", "nova"], "{trace:?}");
+
+    // The window can call shutdown while the engine remains allocated.
+    peer.control(HOLD, json!({"path":"/select","once":true}));
+    d.engine.select("@fake-host-2/nova");
+    d.until("another peer request held", |_| {
+        peer.requests("HELD", "/select").len() == 2
+    });
+    d.engine.select("@fake-host-2/tia");
+    d.engine.shutdown();
+    peer.control(HOLD, json!({}));
+    d.until("last in-flight peer request applied", |_| {
+        visits(&peer).len() >= 3
+    });
+    d.settle(Duration::from_millis(150));
+    assert_eq!(visits(&peer), ["nova", "nova", "nova"]);
 }

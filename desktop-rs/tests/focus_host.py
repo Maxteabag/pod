@@ -13,6 +13,10 @@ class FocusHandler(host.Handler):
         if not self.authorized():
             return self.reply(401, {})
         host.record({"method": "POST", "path": self.path, "body": self.selection})
+        refusal = host.failures.get(self.path)
+        if refusal and refusal[1] > 0:
+            refusal[1] -= 1
+            return self.reply(refusal[0], refusal[2])
         return self.notification_reply(200, {"ok": True})
 
     def reply(self, status, body):
