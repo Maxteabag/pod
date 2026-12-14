@@ -240,13 +240,24 @@ fn separate_fold(button: &Node) -> bool {
     if kind(&layout) != "HorizontalLayout" || binding(button, "x").is_some() {
         return false;
     }
+    // A disclosure in the title inherits the portrait gap from the
+    // outer row. Neither intervening layout may override its position.
+    let Some(column) = elements(&layout).next().filter(|n| kind(n) == "VerticalLayout") else {
+        return false;
+    };
+    if binding(&layout, "x").is_some() || binding(&column, "x").is_some() {
+        return false;
+    }
+    let Some(layout) = elements(&column).next().filter(|n| kind(n) == "HorizontalLayout") else {
+        return false;
+    };
     let gap = match binding(&layout, "spacing").as_deref() {
         Some("root.column-gap") => elements(&layout).find_map(|row| binding(&row, "column-gap")),
         other => other.map(str::to_owned),
     };
     gap.is_some_and(|g| fold_gap(&g))
         && layout.children().filter_map(|n| n.child_node(K::Element))
-            .any(|sibling| kind(&sibling) == "AgentAvatar" && binding(&sibling, "x").is_none())
+            .next().is_some_and(|first| kind(&first) == "AgentAvatar" && binding(&first, "x").is_none())
 }
 
 fn reserves_ring(row: &Node, avatar: &Node) -> bool {
@@ -494,7 +505,7 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
     {
         report("C: draw the complete Story mask at its rasterized device size");
     }
-    if get("accessible-id").is_some_and(|id| id.starts_with(r#""fold-helpers:"#))
+    if get("accessible-id").is_some_and(|id| id.contains(r#""fold-helpers:"#))
         && !separate_fold(element)
     {
         report("C: reserve a separate helper toggle beside the portrait and its Story ring");
@@ -524,10 +535,17 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
             .find(|n| n.kind() == K::ConditionalElement)
             .and_then(|n| n.child_node(K::Expression))
             .map(|n| expression(&n));
-        if !matches!(condition.as_deref(),
-            Some("root.tight-row&&root.chat.unread" | "!root.tight-row&&root.chat.unread"))
-        {
-            report("C: keep unread status beside the name in compact and narrow rows");
+        let beside_work = elements(element).next().is_some_and(|line| {
+            kind(&line) == "HorizontalLayout"
+                && line.children().any(|n| {
+                    n.kind() == K::ConditionalElement
+                        && n.child_node(K::Expression).is_some_and(|e| expression(&e) == "root.chat.busy")
+                        && n.child_node(K::SubElement).and_then(|s| s.child_node(K::Element))
+                            .is_some_and(|e| kind(&e) == "WorkingPip")
+                })
+        });
+        if !beside_work || condition.as_deref() != Some("root.chat.unread&&!root.chat.busy") {
+            report("C: keep unread status in the working indicator slot when idle");
         }
     }
     if component == "Row"

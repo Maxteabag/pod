@@ -370,19 +370,31 @@ fn a_helper_toggle_must_clear_the_whole_story_ring() {
 }
 
 #[test]
-fn a_disclosure_is_a_sibling_of_the_ring_in_every_width_branch() {
+fn a_disclosure_follows_the_portrait_in_the_title_column() {
     let valid = r#"
         component Row inherits Rectangle {
             property <length> column-gap: root.tight ? Space.small : Space.normal;
             HorizontalLayout {
                 spacing: root.column-gap;
-                if root.has-helpers: Button { accessible-id: "fold-helpers:" + root.session; }
                 avatar := AgentAvatar {}
+                VerticalLayout {
+                    HorizontalLayout {
+                        if root.has-helpers: Button { accessible-id: "fold-helpers:" + root.session; }
+                    }
+                }
             }
         }"#;
     inspect(valid).unwrap();
     for source in [
         valid.replace("Space.small", "Space.pin"),
+        valid.replace("VerticalLayout {", "VerticalLayout { x: -Space.room;"),
+        r#"component Row inherits Rectangle {
+            HorizontalLayout {
+                spacing: Space.room;
+                if root.has-helpers: Button { accessible-id: "fold-helpers:" + root.session; }
+                avatar := AgentAvatar {}
+            }
+        }"#.to_owned(),
         valid.replace("Button {", "Button { x: avatar.x;"),
         valid.replace("AgentAvatar {", "AgentAvatar { x: -Space.room;"),
         valid.replace("HorizontalLayout", "Rectangle"),
@@ -401,15 +413,18 @@ fn a_disclosure_is_a_sibling_of_the_ring_in_every_width_branch() {
 }
 
 #[test]
-fn unread_status_moves_to_the_title_before_a_narrow_preview_can_clip_it() {
+fn unread_status_shares_the_title_slot_only_when_idle() {
     let row = r#"component Row inherits Rectangle {
-        HorizontalLayout { if root.tight-row && root.chat.unread: UnreadDot {} }
-        HorizontalLayout { if !root.tight-row && root.chat.unread: UnreadDot {} }
+        HorizontalLayout {
+            if root.chat.unread && !root.chat.busy: UnreadDot {}
+            if root.chat.busy: WorkingPip {}
+        }
     }"#;
     inspect(row).unwrap();
     for bad in [
-        row.replace("root.tight-row", "root.compact"),
-        row.replace("!root.tight-row && ", ""),
+        row.replace(" && !root.chat.busy", ""),
+        row.replace("!root.chat.busy", "root.tight-row"),
+        row.replace("if root.chat.busy", "} HorizontalLayout { if root.chat.busy"),
     ] {
         assert!(inspect(&bad).unwrap_err().contains("keep unread status"));
     }
