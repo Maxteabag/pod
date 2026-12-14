@@ -798,9 +798,8 @@ export component Pane inherits Rectangle {
         outgoing: true;
         arrival: Math.clamp(root.flight-t, 0, 1);
         clip: true;
-        rule-start: transcript.flight-insets.left * self.arrival;
         flown := Text {
-            x: parent.rule-start;
+            x: transcript.flight-insets.left * parent.arrival;
             y: transcript.flight-insets.top * parent.arrival;
             width: Math.max(Grid.pixel, parent.width - self.x - transcript.flight-insets.right * parent.arrival);
             text: root.flown-text;

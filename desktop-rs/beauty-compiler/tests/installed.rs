@@ -88,12 +88,12 @@ fn nested_fields_have_closed_vocabularies() {
 }
 
 #[test]
-fn editorial_prompts_stand_apart_even_without_their_hairline() {
+fn outgoing_fills_stand_apart_from_the_canvas_without_an_outline() {
     use beauty_compiler::{color::oklch, grammar::Stream, surfaces::raster};
 
     for theme in generate::catalog(Path::new("../core/src")) {
         let g = theme.grammar;
-        if g.stream != Stream::Editorial {
+        if g.stream == Stream::Log {
             continue;
         }
         let canvas = raster(&g, &theme.paint, 101, 51, 1., false);

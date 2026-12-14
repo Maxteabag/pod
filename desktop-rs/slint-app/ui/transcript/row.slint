@@ -211,7 +211,6 @@ export component TranscriptRow inherits TranscriptLane {
         outgoing: root.outgoing;
         property <length> user-slot: root.forkable ? root.action-slot : Grid.u13 * ChatText.scale;
         reply: root.reply-body;
-        rule-start: root.left-pad;
         highlighted: root.marked;
         min-width: !root.align-end ? root.envelope : !root.byline ? 0px
             : Math.min(root.envelope, 2 * root.side-pad + (root.byline-clock ? root.timed-room : root.author-room));
