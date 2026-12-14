@@ -247,12 +247,19 @@ fn field(w: &AppWindow, surface: Rect, draft: &str, at: usize, name: &str) -> Op
     Some(visible)
 }
 
-fn controls(app: &App, w: &AppWindow, name: &str, photo: bool) -> Option<Rect> {
+fn controls(app: &App, w: &AppWindow, name: &str, photo: bool) -> Option<()> {
     let surface = area(&format!("composer-surface:{}", app.active_id()))?;
     let editor = area("composer-editor");
     let attach = element("composer-attach")?;
-    let send = element("composer-send")?;
-    let (a, s) = (rect(&attach), rect(&send));
+    // The previous trial's send can leave the agent working during the next edit.
+    let (expected, absent) = if view().busy {
+        ("composer-stop", "composer-voice")
+    } else {
+        ("composer-voice", "composer-stop")
+    };
+    let action = element(expected)?;
+    check(element("composer-send").is_none() && element(absent).is_none(), &format!("{name} only {expected} on the right"));
+    let (a, s) = (rect(&attach), rect(&action));
     let size = w.window().size().to_logical(w.window().scale_factor());
     let screen = (0., 0., size.width, size.height);
     let lane = rows_from_top().last().and_then(|(id, _)| area(&format!("row:{id}")));
@@ -263,7 +270,7 @@ fn controls(app: &App, w: &AppWindow, name: &str, photo: bool) -> Option<Rect> {
     check(
         within(&surface, &screen)
             && disjoint(a, s)
-            && [attach, send].iter().all(|button| {
+            && [attach, action].iter().all(|button| {
                 let b = rect(button);
                 b.2 >= 32.
                     && b.3 >= 32.
@@ -272,7 +279,7 @@ fn controls(app: &App, w: &AppWindow, name: &str, photo: bool) -> Option<Rect> {
                     && button.accessible_label().is_some_and(|l| !l.is_empty())
                     && editor.is_some_and(|e| disjoint(e, b))
             }),
-        &format!("{name} separate on-screen Attach {a:?}, editor {editor:?} and Send {s:?}"),
+        &format!("{name} separate on-screen Attach {a:?}, editor {editor:?} and {expected} {s:?}"),
     );
     if photo {
         let remove = remove_button(w, surface);
@@ -281,7 +288,7 @@ fn controls(app: &App, w: &AppWindow, name: &str, photo: bool) -> Option<Rect> {
             &format!("{name} photo has a reachable Remove button {remove:?}"),
         );
     }
-    Some(s)
+    Some(())
 }
 
 fn crop(frame: &DynamicImage, r: Rect, scale: f32) -> Option<DynamicImage> {
@@ -560,8 +567,8 @@ fn trial(
                             &format!("{name} edit repainted {changed} columns beyond a lone caret"),
                         );
                     }
-                    let Some(send) = controls(app, w, &name, photo) else {
-                        return abort("missing the composer surface, Attach or Send");
+                    let Some(()) = controls(app, w, &name, photo) else {
+                        return abort("missing the composer surface, Attach or expected right action");
                     };
                     if app.active_session() != CHAT
                         || app.active_draft() != edited
@@ -572,11 +579,7 @@ fn trial(
                     {
                         return abort("wrong draft, destination, attachment or premature send");
                     }
-                    if photo {
-                        click_at(w, send.0 + send.2 / 2., send.1 + send.3 / 2.);
-                    } else {
-                        headless::press(Key::Return);
-                    }
+                    headless::press(Key::Return);
                     Step::Confirm
                 }
                 Step::Confirm => {

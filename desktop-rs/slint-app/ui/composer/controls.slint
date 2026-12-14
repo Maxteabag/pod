@@ -61,6 +61,7 @@ export component ComposerTool inherits ComposerKey {
     in property <length> anchor-top: self.absolute-position.y;
     in property <bool> tip-start;
     callback clicked();
+    callback context();
     down: key-touch.pressed;
     hovered: key-touch.has-hover;
     accessible-label: root.label;
@@ -80,5 +81,6 @@ export component ComposerTool inherits ComposerKey {
         tip-align: root.tip-start ? "start" : "end";
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+        context => { root.context(); }
     }
 }

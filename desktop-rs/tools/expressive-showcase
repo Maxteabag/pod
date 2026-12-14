@@ -251,7 +251,7 @@ def window_controls(args, binary):
         require(normal == case["normal"] and reduced == case["reduced"]
                 and abs(normal["delta"] - 2) < 0.3 and abs(reduced["delta"]) < 0.3, "key depth")
         controls.append(dict(name="A key that travels",
-            detail=f"The Tactile Send arrow moves {normal['delta']:g} logical pixels while pressed. "
+            detail=f"The Tactile Stop icon moves {normal['delta']:g} logical pixels while pressed. "
                    f"The target stays in place. Reduce Motion limits travel to {reduced['delta']:g} pixels.",
             beforeName="Resting", afterName="Held",
             before=embed(args.keys/"face-normal-rest.png"),

@@ -1,4 +1,4 @@
-//! Use the real Send button. Cancel the press outside the target so this
+//! Use the busy composer’s Stop button. Cancel the press outside the target so this
 //! check cannot submit a message or change the rest of the picker fixture.
 use crate::e2e::{Rect, Stage, check, live_checks, native_ui_checks::element, posts, rect};
 use crate::{AppWindow, Palette, headless};
@@ -10,10 +10,10 @@ use slint::{
 use std::{fs, time::Duration};
 
 fn key() -> Option<Rect> {
-    element("composer-send").as_ref().map(rect)
+    element("composer-stop").as_ref().map(rect)
 }
 
-fn arrow(w: &AppWindow, out: &str, state: &str, bounds: Rect) -> Result<f32, String> {
+fn glyph(w: &AppWindow, out: &str, state: &str, bounds: Rect) -> Result<f32, String> {
     let path = format!("{out}/key-{state}.png");
     headless::save_frame(&path)?;
     let frame = image::open(&path).map_err(|e| e.to_string())?.into_rgb8();
@@ -22,13 +22,13 @@ fn arrow(w: &AppWindow, out: &str, state: &str, bounds: Rect) -> Result<f32, Str
     let (x, y, width, height) = bounds;
     let (l, t, r, b) = (px(x), px(y), px(x + width), px(y + height));
     if r > frame.width() || b > frame.height() || r <= l || b <= t {
-        return Err(format!("offscreen Send key {bounds:?}"));
+        return Err(format!("offscreen Stop key {bounds:?}"));
     }
     image::imageops::crop_imm(&frame, l, t, r - l, b - t)
         .to_image()
         .save(format!("{out}/face-{state}.png"))
         .map_err(|e| e.to_string())?;
-    let fg = w.global::<Palette>().get_accent_text();
+    let fg = w.global::<Palette>().get_danger();
     let mut sum = 0;
     let mut count = 0;
     // Sample the middle half to exclude the key's rim, floor and corners.
@@ -47,7 +47,7 @@ fn arrow(w: &AppWindow, out: &str, state: &str, bounds: Rect) -> Result<f32, Str
         }
     }
     if count < 16 {
-        return Err(format!("{state}: missing Send arrow ({count} pixels)"));
+        return Err(format!("{state}: missing Stop icon ({count} pixels)"));
     }
     Ok(sum as f32 / count as f32 / factor)
 }
@@ -62,7 +62,7 @@ pub(super) fn exercise(stages: &mut Vec<Stage>, out: &str) {
                 if elapsed<Duration::from_millis(400) {return false}
                 let Some(area)=key() else{return false};
                 let position=LogicalPosition::new(area.0+area.2/2.,area.1+area.3/2.);
-                let first=arrow(w,&out,&format!("{mode}-rest"),area);
+                let first=glyph(w,&out,&format!("{mode}-rest"),area);
                 headless::pointer_move(position.x,position.y);
                 w.window().dispatch_event(WindowEvent::PointerPressed {position,button:PointerEventButton::Left});
                 start=Some((headless::frames_drawn(),area,first,elapsed));
@@ -70,7 +70,7 @@ pub(super) fn exercise(stages: &mut Vec<Stage>, out: &str) {
             }
             let (frame,area,baseline,since)=start.as_ref().unwrap();
             if headless::frames_drawn() <= *frame || elapsed-*since<Duration::from_millis(400){return false}
-            let held=arrow(w,&out,&format!("{mode}-pressed"),*area);
+            let held=glyph(w,&out,&format!("{mode}-pressed"),*area);
             check(key().as_ref()==Some(area),"held key keeps its hit target");
             let expected=if !reduced && w.global::<crate::Design>().get_tactile(){2.}else{0.};
             let delta=match (baseline,&held) {
@@ -78,7 +78,7 @@ pub(super) fn exercise(stages: &mut Vec<Stage>, out: &str) {
                 _=>None
             };
             check(w.global::<crate::ChatLook>().get_reduced_motion()==reduced && delta.is_some_and(|dy|(dy-expected).abs() < 0.3),
-                &format!("{mode} Send travel {delta:?}, expected {expected}px ({baseline:?}, {held:?})"));
+                &format!("{mode} Stop travel {delta:?}, expected {expected}px ({baseline:?}, {held:?})"));
             let stats=json!({"reduced":reduced,"expected":expected,"delta":delta,"hitBox":area});
             fs::write(format!("{out}/key-{mode}.json"),stats.to_string()).unwrap();
             let position=LogicalPosition::new(area.0-24.,area.1-24.);
@@ -96,8 +96,8 @@ pub(super) fn exercise(stages: &mut Vec<Stage>, out: &str) {
                 return false;
             }
             check(
-                posts("/send").is_empty() && app.active_draft() == super::DRAFT,
-                "cancelled key did not send or clear the draft",
+                posts("/stop").is_empty() && posts("/send").is_empty() && app.active_draft() == super::DRAFT,
+                "cancelled key did not stop, send or clear the draft",
             );
             true
         }),

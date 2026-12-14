@@ -163,7 +163,8 @@ impl Walk {
             5 => {
                 assert_eq!(app.active_draft(), self.prompt);
                 assert!(hub.get_instant_open() && !hub.get_instant_launching());
-                click(w, "composer-send");
+                assert!(item(w, "composer-send").is_none());
+                headless::press(slint::platform::Key::Return);
             }
             6 => {
                 if hub.get_instant_open() || app.active_session() == self.original {
@@ -206,7 +207,8 @@ impl Walk {
             9 => {
                 assert!(!app.active_draft().is_empty());
                 assert!(app.engine.borrow().draft("pair:a1:a2").is_empty());
-                center(w, "composer-send");
+                center(w, "composer-editor");
+                assert!(item(w, "composer-send").is_none());
                 self.shot("editable-over-pair");
                 crate::launch_view::close_instant(&app, w);
             }

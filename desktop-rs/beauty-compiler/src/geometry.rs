@@ -229,11 +229,8 @@ impl Frame {
             .flatten();
         let avatar = require("sidebar-avatar:rachel");
         let row = require("row-Rachel");
-        let action = require(if self.scene == "composer" {
-            "composer-send"
-        } else {
-            "composer-stop"
-        });
+        // The dense fixture keeps the agent busy while the draft grows.
+        let action = require("composer-stop");
         let attach = require("composer-attach");
         let editor = require("composer-editor");
         if self.scene == "workspace" {
@@ -248,6 +245,9 @@ impl Frame {
                     errors.push(format!("meter and model contact: {a:?}, {b:?}"));
                 }
             }
+        }
+        if self.item("composer-send").is_some() {
+            errors.push("unexpected Send button".into());
         }
         if let Some(label) = title {
             self.check_header(label, subtitle, screen, &mut errors);
