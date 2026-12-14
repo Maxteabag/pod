@@ -745,3 +745,6 @@ async fn switching_host_drops_an_unsent_selection_and_does_not_delay_the_new_hos
     assert!(timeout(Duration::from_millis(150), old.accept()).await.is_err());
     assert!(replies.try_recv().is_err());
 }
+
+#[path = "clients/focus.rs"]
+mod focus;
