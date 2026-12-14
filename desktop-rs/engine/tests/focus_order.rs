@@ -129,3 +129,19 @@ fn an_artifact_keeps_the_underlying_chat_focus() {
     assert_eq!(d.engine.selected_session(), "mike");
     release(&host, &mut d, &["rachel", "mike"]);
 }
+
+#[test]
+fn quiet_agents_leave_no_agent_focus_waiting() {
+    let host = Host::start_fixture("focus-quiet", "focus_host.py", &[]);
+    host.control("/__control/add-agent", json!({"session":"quiet"}));
+    host.control(
+        "/__control/agent",
+        json!({"session":"quiet","set":{"is_janitor":true}}),
+    );
+    let mut d = held_start(&host, false);
+    assert!(d.engine.roster().find("quiet").unwrap().janitor);
+    d.engine.select("quiet");
+    assert_eq!(d.engine.selected_session(), "quiet");
+    d.engine.select("rachel");
+    release(&host, &mut d, &["rachel", "rachel"]);
+}
