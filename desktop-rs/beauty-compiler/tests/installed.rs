@@ -88,6 +88,29 @@ fn nested_fields_have_closed_vocabularies() {
 }
 
 #[test]
+fn editorial_prompts_stand_apart_even_without_their_hairline() {
+    use beauty_compiler::{color::oklch, grammar::Stream, surfaces::raster};
+
+    for theme in generate::catalog(Path::new("../core/src")) {
+        let g = theme.grammar;
+        if g.stream != Stream::Editorial {
+            continue;
+        }
+        let canvas = raster(&g, &theme.paint, 101, 51, 1., false);
+        assert!(!canvas.is_empty());
+        for &pixel in canvas.as_chunks::<3>().0 {
+            let fill = std::array::from_fn(|i| {
+                let base = f64::from(pixel[i]);
+                let tint = f64::from(theme.paint.bubble[i + 1]);
+                (base + (tint - base) * g.surface_opacity).round() as u8
+            });
+            let step = (oklch(fill).0 - oklch(pixel).0).abs();
+            assert!(step >= 0.035, "{} prompt ΔL {step}", theme.spec["id"]);
+        }
+    }
+}
+
+#[test]
 fn a_borderless_card_must_be_distinguishable_from_the_canvas() {
     for mut doc in generate::catalog(Path::new("../core/src"))
         .into_iter()
@@ -95,10 +118,10 @@ fn a_borderless_card_must_be_distinguishable_from_the_canvas() {
     {
         doc.spec.insert("id".into(), json!("installed-copy"));
         doc.spec["bubble"] = doc.spec["window"].clone();
-        // The unused role is harmless in an open editorial layout.
-        doc.spec["grammar"]["stream"] = json!("editorial");
+        // A log identifies the sender with its prompt marker.
+        doc.spec["grammar"]["stream"] = json!("log");
         validate(doc.spec.clone()).unwrap();
-        for stream in ["bubble", "tactile"] {
+        for stream in ["bubble", "tactile", "editorial"] {
             doc.spec["grammar"]["stream"] = json!(stream);
             let error = validate(doc.spec.clone()).expect_err("invisible card was accepted");
             assert!(

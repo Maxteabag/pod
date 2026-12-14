@@ -417,9 +417,8 @@ pub fn proof(spec: &Object, g: &Grammar) -> Result<Proof, String> {
         light(canvas),
         borderless(g),
     )?;
-    // An outgoing card has its own fill. In streams that expose the
-    // canvas directly this unused token need not define a visible edge.
-    if borderless(g) && matches!(g.stream, Stream::Bubble | Stream::Tactile) {
+    // Only log streams use a prompt marker instead of the outgoing fill.
+    if borderless(g) && g.stream != Stream::Log {
         report.adjacent([&window, &bubble], light(canvas), true)?;
     }
     let panels = [&window, &sunken, &raised, &control, &bubble];

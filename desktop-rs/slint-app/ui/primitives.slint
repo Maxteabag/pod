@@ -141,23 +141,25 @@ export component MessageBubble inherits Rectangle {
     in property <length> rule-start;
     property <bool> message: root.outgoing || root.reply;
     property <bool> card: root.message && (Design.bubbles || Design.tactile);
-    property <bool> rim: root.card && !Design.borderless && !root.highlighted;
+    property <bool> prompt: root.outgoing && !root.card && !Design.log;
+    property <bool> rim: (root.card || root.prompt) && !Design.borderless && !root.highlighted;
     property <bool> elevated: root.card && Design.bubbles && !Look.keyboard-focus && Design.elevation > 0px;
     property <color> glint: Palette.light ? Palette.sunken : Palette.chrome-text;
     // Only the verified surface gets the material opacity. Text and actions
     // stay opaque. The recessed readout uses a solid sunken backing.
     background: root.highlighted ? Palette.accent.with-alpha(0.14)
         : Design.log && root.outgoing ? Palette.accent.with-alpha(0.075)
-        : !root.card ? transparent
         : root.outgoing ? Palette.bubble.transparentize(1 - Design.surface-opacity * root.arrival)
+        : !root.card ? transparent
         : Design.tactile || Design.recessed ? Palette.sunken
         : Palette.raised.transparentize(1 - Design.surface-opacity);
     border-width: root.highlighted ? Math.max(Grid.u1, Design.stroke) : root.rim ? Design.stroke * root.arrival : 0px;
     border-color: root.highlighted ? Palette.accent
+        : root.prompt ? Palette.border.with-alpha(0.35)
         : Design.tactile ? Palette.rule
         : Design.glass ? Palette.chrome-text.with-alpha(Palette.light ? 0.18 : 0.25)
         : root.outgoing ? Palette.accent.with-alpha(0.32) : Palette.rule;
-    property <length> corner: !root.card ? (root.highlighted ? Design.inner : 0px)
+    property <length> corner: !root.card ? (root.highlighted || root.prompt ? Design.inner : 0px)
         : Look.keyboard-focus ? Look.radius / 3 : Design.tactile ? Design.inner : Design.radius;
     border-radius: root.corner * root.arrival + Design.radius * (1 - root.arrival);
     // Diffuse the card silhouette only. The moving transcript needs no
@@ -199,14 +201,14 @@ export component MessageBubble inherits Rectangle {
         height: Grid.pixel;
         background: root.glint.with-alpha(0.24 * root.arrival);
     }
-    if root.message && !root.highlighted && Design.editorial && !Design.borderless && !Design.ruled: Rectangle {
+    if root.reply && !root.highlighted && Design.editorial && !Design.borderless && !Design.ruled: Rectangle {
         x: 0px;
         y: 0px;
         width: Grid.u1;
         height: parent.height;
-        background: root.outgoing ? Palette.rule.with-alpha(root.arrival) : Palette.accent;
+        background: Palette.accent;
     }
-    if root.message && Design.editorial && Design.ruled && !Design.borderless && !root.highlighted: Rectangle {
+    if root.reply && Design.editorial && Design.ruled && !Design.borderless && !root.highlighted: Rectangle {
         x: root.rule-start;
         y: parent.height - self.height;
         width: Math.max(0px, parent.width - self.x);
