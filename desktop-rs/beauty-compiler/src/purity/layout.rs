@@ -430,6 +430,25 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
     {
         report("A: header controls need Space.normal above and below, including divider clearance");
     }
+    // A bare icon beside the New chat button looks like part of the pane
+    // divider. Both actions need a visible resting surface in flat themes.
+    if component == "Sidebar"
+        && matches!(
+            get("accessible-id").as_deref(),
+            Some(r#""sidebar-new-chat""# | r#""sidebar-filter-toggle""#)
+        )
+    {
+        if ty != "Button" || get("subtle").is_some_and(|value| value != "false") {
+            report("A: keep New chat and Search framed even on ruled and borderless sidebars");
+        }
+        if element.descendants().any(|child| {
+            child.kind() == K::Element
+                && kind(&child) == "SectionHeader"
+                && binding(&child, "font-family").as_deref() != Some("Palette.chrome-family")
+        }) {
+            report("A: use the interface font for the New chat label");
+        }
+    }
     if component == "Sidebar"
         && ty == "HorizontalLayout"
         && element
