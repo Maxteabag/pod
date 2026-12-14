@@ -63,6 +63,9 @@ fn read_after_creation(out: String, from_reply: bool) {
                 {
                     return false;
                 }
+                if from_reply && !super::hover_message(cut) {
+                    return false;
+                }
                 let Some(hit) = frame(&button) else {
                     return false;
                 };
@@ -83,9 +86,9 @@ fn read_after_creation(out: String, from_reply: bool) {
                         hit.2 >= 16.0
                             && hit.3 >= 16.0
                             && hit.0 >= 0.0
-                            && hit.0 + hit.2 <= bubble.0 - 1.0,
+                            && hit.0 >= bubble.0 && hit.0 + hit.2 <= bubble.0 + bubble.2 + 0.5,
                         &format!(
-                            "reply fork is visible before hover and outside selectable text: {hit:?} {bubble:?}"
+                            "hover reveals the reply fork inside the row: {hit:?} {bubble:?}"
                         ),
                     );
                 }
@@ -238,6 +241,7 @@ pub fn branch_check(out: String) {
             "message action",
             Box::new(move |app, _, elapsed| {
                 if !app.engine.borrow().branches_offered(SESSION)
+                    || !super::hover_message("r1")
                     || frame("msg-fork:r1").is_none()
                     || !app.engine.borrow().branch_ready(SESSION)
                     || app.engine.borrow().log_waiting(SESSION)
@@ -260,19 +264,16 @@ pub fn branch_check(out: String) {
                     hit.2 >= 16.0
                         && hit.3 >= 16.0
                         && hit.0 >= 0.0
-                        && hit.0 + hit.2 <= bubble.0 + 0.5
-                        && copy.is_none_or(|other| hit.0 + hit.2 <= other.0 + 0.5),
+                        && copy.is_some_and(|other| hit.0 + hit.2 <= other.0 + 0.5),
                     &format!(
-                        "the fork control fits outside the text and copy control {hit:?} {copy:?} {bubble:?}"
+                        "the user fork sits beside Copy {hit:?} {copy:?} {bubble:?}"
                     ),
                 );
-                shot(&controls, "01-controls");
                 check(
-                    ["r1", "r2", "r3", "r4"]
-                        .iter()
-                        .all(|id| frame(&format!("msg-fork:{id}")).is_some()),
-                    "all four messages offer a fork before hover",
+                    ["r2", "r3", "r4"].iter().all(|id| frame(&format!("msg-fork:{id}")).is_none()),
+                    "unhovered messages keep their fork actions hidden",
                 );
+                shot(&controls, "01-controls");
                 click(hit);
                 let engine = app.engine.borrow();
                 check(

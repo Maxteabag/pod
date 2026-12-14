@@ -48,7 +48,7 @@ pub fn sibling_check(out: String) {
         (
             "first cut",
             Box::new(|app, _, _| {
-                if !app.engine.borrow().branch_ready(SESSION) || frame("msg-fork:r1").is_none() {
+                if !app.engine.borrow().branch_ready(SESSION) || !super::hover_message("r1") || frame("msg-fork:r1").is_none() {
                     return false;
                 }
                 check(press("msg-fork:r1"), "fork the first question");
@@ -74,7 +74,7 @@ pub fn sibling_check(out: String) {
             Box::new(|app, _, _| {
                 if view().session != SESSION
                     || !app.engine.borrow().branch_ready(SESSION)
-                    || frame("msg-fork:r3").is_none()
+                    || !super::hover_message("r3") || frame("msg-fork:r3").is_none()
                 {
                     return false;
                 }

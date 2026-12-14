@@ -200,11 +200,12 @@ fn arrange_part(key: &str, turn: &Object, settled: bool, last: bool, timed: bool
             }
             let mut kept: Vec<Entry> = Vec::with_capacity(entries.len() + 1);
             let mut below: Vec<Entry> = Vec::new();
-            for (i, entry) in entries.into_iter().enumerate() {
+            for (i, mut entry) in entries.into_iter().enumerate() {
                 let folds = is_folded[i];
                 if i < first_work || (!folds && spoken(&entry)) {
                     kept.push(entry);
                 } else if open || !folds {
+                    entry.work_child = folds;
                     below.push(entry);
                 }
             }

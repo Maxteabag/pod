@@ -9,6 +9,16 @@ import { BlockBridge } from "blocks.slint";
 
 // i18n-screen: chat
 
+// Centre the guide under the accordion mark, half a glyph past its inset.
+export component WorkGuide inherits Rectangle {
+    in property <length> gap;
+    x: ((Look.keyboard-focus ? Space.tight : Space.room) + Grid.u3) * ChatText.scale - self.width / 2;
+    y: -root.gap;
+    width: Grid.optical1_5;
+
+    background: Palette.muted.with-alpha(0.28);
+}
+
 // One tool call with details on request.
 export component ToolCard inherits Rectangle {
     in property <ToolRow> tool;
