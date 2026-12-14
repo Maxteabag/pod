@@ -386,6 +386,27 @@ fn clearance_survives_sheet_padding_and_scaled_headers() {
 }
 
 #[test]
+fn sidebar_actions_keep_their_surfaces_and_interface_type() {
+    let actions = r#"component Sidebar inherits Rectangle {
+        Button {
+            accessible-id: "sidebar-new-chat";
+            SectionHeader { font-family: Palette.chrome-family; }
+        }
+        if root.compact: Button { accessible-id: "sidebar-filter-toggle"; }
+    }"#;
+    for id in ["sidebar-new-chat", "sidebar-filter-toggle"] {
+        let binding = format!(r#"accessible-id: "{id}";"#);
+        rejects_change(
+            "A:",
+            actions,
+            &binding,
+            &format!("{binding} subtle: Design.ruled || Design.borderless;"),
+        );
+    }
+    rejects_change("A:", actions, "Palette.chrome-family", "Palette.display-family");
+}
+
+#[test]
 fn density_cannot_consume_the_story_outset() {
     let row = "component Row inherits Rectangle {
         clip: true;
