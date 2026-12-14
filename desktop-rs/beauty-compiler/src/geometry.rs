@@ -398,9 +398,12 @@ mod tests {
     fn the_frame_audit_rejects_contacts_even_if_a_theme_has_good_contrast() {
         let fixture = serde_json::json!({
             "scene":"workspace","theme":"sample","layout":"wide","deviceScale":2,"scale":1,
-            "frame":1,"pane":"a","stroke":2,"header":54,
+            "frame":1,"pane":"a","stroke":2,"header":56,
             "items":{
-                "pane-name:a":[340,8,100,18],"pane-subtitle:a":[340,28,120,14],
+                "header-sidebar-toggle:a":[268,12,32,32],
+                "pane-name:a":[340,19,65,18],"pane-subtitle:a":[421,19,134,18],
+                "header-policy:a":[563,18,88,20],"pane-skills:a":[659,14,60,28],
+                "pane-artifacts:a":[723,14,101,28],"chat-menu:a":[830,12,32,32],
                 "composer-surface:a":[400,700,600,60],"row:trip-end":[400,422,600,100],
                 "sidebar-new-chat":[8,6,240,40],"sidebar-search-box":[8,62,240,34],
                 "sidebar-avatar:rachel":[12,127,44,44],"row-Rachel":[4,120,248,60],
@@ -409,9 +412,19 @@ mod tests {
             }
         });
         let mut f: Frame = serde_json::from_value(fixture).unwrap();
-        assert!(f.faults(1360., 850.).is_empty());
+        let issues = f.faults(1360., 850.);
+        assert!(
+            issues.is_empty(),
+            "the inline policy layout must pass: {issues:?}"
+        );
         for (item, axis, shift, label) in [
             ("pane-subtitle:a", 1, -4., "subtitle"),
+            ("pane-subtitle:a", 1, 20., "subtitle"),
+            ("pane-subtitle:a", 0, -17., "subtitle"),
+            ("pane-subtitle:a", 2, 9., "header"),
+            ("header-policy:a", 0, 10., "header"),
+            ("pane-skills:a", 1, 3., "header"),
+            ("pane-artifacts:a", 2, 10., "header"),
             ("composer-meter:a", 1, -4., "baseline"),
             ("composer-stop", 0, 6., "clearance"),
             ("composer-editor", 2, -170., "draft space"),
