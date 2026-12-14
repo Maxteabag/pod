@@ -1,6 +1,7 @@
 //! Layout contracts over parsed Slint elements. Check fixed bounds here.
 //! The headless chrome check measures the final boxes and pixels where the
 //! answer depends on the font, viewport, data, or an ancestor in another file.
+mod meter;
 mod placeholders;
 
 use i_slint_compiler::parser::{SyntaxKind as K, SyntaxNode as Node};
@@ -379,6 +380,20 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
     if component == "Design" && get("header-air").is_some_and(|p| p != "Space.normal") {
         report("A: keep Space.normal on both sides of the header target");
     }
+    // The status id belongs to the accessible wrapper. Check the actual
+    // text because clipping and elision have identical layout bounds.
+    if component == "PaneHeader"
+        && matches!(ty.as_str(), "Text" | "ControlLabel")
+        && (get("text").as_deref() == Some("root.header-info")
+            || get("accessible-id").is_some_and(|id| id.contains("\"pane-name:")))
+        && (get("overflow").as_deref() != Some("elide")
+            || get("wrap").is_some_and(|wrap| wrap != "no-wrap"))
+    {
+        report(
+            "header elision · shorten the name and status on their shared line before the action pills",
+        );
+    }
+    meter::check(element, component, report);
     if component == "Look"
         && get("header-height").is_some_and(|h| {
             let standard = h

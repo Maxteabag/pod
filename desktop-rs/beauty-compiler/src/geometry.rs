@@ -109,6 +109,68 @@ impl Frame {
             .filter(|b| b.2 > 0. && b.3 > 0.)
     }
 
+    // Reported coordinates are absolute, so use the actual title center.
+    // A workspace with a tab strip can start well below the window origin.
+    fn check_header(
+        &self,
+        title: Box2,
+        note: Option<Box2>,
+        screen: Box2,
+        errors: &mut Vec<String>,
+    ) {
+        let epsilon = 0.51 / self.device_scale;
+        let level = |b: Box2| {
+            (b.center_y() - title.center_y()).abs() <= epsilon
+                && b.3 <= self.header + epsilon
+                && screen.inset(b) >= -epsilon
+        };
+        if title.3 + epsilon < 13. * self.scale * 1.2 || !level(title) {
+            errors.push(format!(
+                "header name outside its scaled line at {}×: {title:?}",
+                self.scale
+            ));
+        }
+        if let Some(toggle) = self.item("header-sidebar-toggle:")
+            && (!level(toggle) || toggle.right() + 8. > title.0 + epsilon)
+        {
+            errors.push(format!(
+                "header toggle crowds the name: {toggle:?} vs {title:?}"
+            ));
+        }
+        let mut end = title.right();
+        if let Some(note) = note {
+            if note.3 + epsilon < 10.5 * self.scale * 1.2
+                || !level(note)
+                || note.0 < end + 8. - epsilon
+            {
+                errors.push(format!(
+                    "header subtitle must sit beside the name: {title:?} vs {note:?}"
+                ));
+            }
+            end = note.right();
+        }
+        // The policy chip and the set of visible actions vary independently.
+        // Keep the text gutter even when the first pill has no caption.
+        let mut gap = 8.;
+        for (id, after) in [
+            ("header-policy:", 8.),
+            ("pane-skills:", 4.),
+            ("pane-artifacts:", 2.),
+            ("chat-menu:", 0.),
+        ] {
+            if let Some(item) = self.item(id) {
+                if !level(item) || item.0 < end + gap - epsilon {
+                    errors.push(format!(
+                        "header {id} off center or before x={}: {item:?}",
+                        end + gap
+                    ));
+                }
+                end = item.right();
+                gap = after;
+            }
+        }
+    }
+
     pub fn faults(&self, width: f32, height: f32) -> Vec<String> {
         let mut errors = vec![];
         let screen = Box2(0., 0., width, height);
@@ -188,23 +250,7 @@ impl Frame {
             }
         }
         if let Some(label) = title {
-            let mut bottom = label.bottom();
-            if label.3 + epsilon < 13. * self.scale * 1.2 {
-                errors.push(format!(
-                    "header name too short at {}×: {label:?}",
-                    self.scale
-                ));
-            }
-            if let Some(note) = subtitle {
-                if note.3 + epsilon < 10.5 * self.scale * 1.2 || note.1 < bottom - epsilon {
-                    errors.push(format!("header subtitle crowded: {label:?} vs {note:?}"));
-                }
-                bottom = note.bottom();
-            }
-            // A title alone and a title + note share the same vertical centre.
-            if bottom - label.1 > self.header + epsilon {
-                errors.push(format!("header type exceeds {:.1}px bar", self.header));
-            }
+            self.check_header(label, subtitle, screen, &mut errors);
         }
         if let Some(outer) = surface {
             if let Some(text) = editor {
@@ -398,9 +444,12 @@ mod tests {
     fn the_frame_audit_rejects_contacts_even_if_a_theme_has_good_contrast() {
         let fixture = serde_json::json!({
             "scene":"workspace","theme":"sample","layout":"wide","deviceScale":2,"scale":1,
-            "frame":1,"pane":"a","stroke":2,"header":54,
+            "frame":1,"pane":"a","stroke":2,"header":56,
             "items":{
-                "pane-name:a":[340,8,100,18],"pane-subtitle:a":[340,28,120,14],
+                "header-sidebar-toggle:a":[268,12,32,32],
+                "pane-name:a":[340,19,65,18],"pane-subtitle:a":[421,19,134,18],
+                "header-policy:a":[563,18,88,20],"pane-skills:a":[659,14,60,28],
+                "pane-artifacts:a":[723,14,101,28],"chat-menu:a":[830,12,32,32],
                 "composer-surface:a":[400,700,600,60],"row:trip-end":[400,422,600,100],
                 "sidebar-new-chat":[8,6,240,40],"sidebar-search-box":[8,62,240,34],
                 "sidebar-avatar:rachel":[12,127,44,44],"row-Rachel":[4,120,248,60],
@@ -409,9 +458,19 @@ mod tests {
             }
         });
         let mut f: Frame = serde_json::from_value(fixture).unwrap();
-        assert!(f.faults(1360., 850.).is_empty());
+        let issues = f.faults(1360., 850.);
+        assert!(
+            issues.is_empty(),
+            "the inline policy layout must pass: {issues:?}"
+        );
         for (item, axis, shift, label) in [
             ("pane-subtitle:a", 1, -4., "subtitle"),
+            ("pane-subtitle:a", 1, 20., "subtitle"),
+            ("pane-subtitle:a", 0, -17., "subtitle"),
+            ("pane-subtitle:a", 2, 9., "header"),
+            ("header-policy:a", 0, 10., "header"),
+            ("pane-skills:a", 1, 3., "header"),
+            ("pane-artifacts:a", 2, 10., "header"),
             ("composer-meter:a", 1, -4., "baseline"),
             ("composer-stop", 0, 6., "clearance"),
             ("composer-editor", 2, -170., "draft space"),
