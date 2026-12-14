@@ -24,7 +24,7 @@ fn valid(app: &App, playing: &Playing) -> bool {
 }
 
 pub(super) fn reusable(app: &App, playing: &Playing) -> bool {
-    playing.state.failed.is_none() && (playing.video.is_some() || playing.ticker.is_some())
+    playing.state.failed.is_none() && (playing.video.is_some() || playing.video_source.is_some() || playing.ticker.is_some())
         && valid(app, playing)
 }
 
@@ -89,7 +89,7 @@ pub(crate) fn show_card(app: &App, id: &str, request: Request, quick: bool) {
     }
 
     let bridge = window.global::<PlaybackBridge>();
-    if !bridge.get_has_rate() || (!quick && !floating::toggle()) {
+    if (!bridge.get_has_rate() && !bridge.get_has_system_player()) || (!quick && !floating::toggle()) {
         let error = bridge.get_message();
         super::close();
         let why = if error.is_empty() {

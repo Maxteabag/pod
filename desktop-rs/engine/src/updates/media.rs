@@ -98,9 +98,7 @@ impl Engine {
             key: key.into(),
         });
         let owner = self.form_owner_mut(id)?;
-        if owner.updates.items_pending.contains_key(id)
-            || (owner.watches_media(id) && owner.updates.media.as_ref().is_some_and(|w| w.pending.is_some()))
-        {
+        if owner.refreshing_media(id) {
             return None;
         }
         owner.updates.media = Some(Watch {
@@ -109,6 +107,17 @@ impl Engine {
             pending: None,
         });
         Some(card)
+    }
+
+    /// A click can arrive while the visible card's revision is being
+    /// checked. Let the caller wait without relaxing the watch's guard.
+    pub fn media_card_refreshing(&self, session: &str, id: &str) -> bool {
+        self.media_owner(session).is_some_and(|owner| owner.refreshing_media(id))
+    }
+
+    fn refreshing_media(&self, id: &str) -> bool {
+        self.updates.items_pending.contains_key(id)
+            || (self.watches_media(id) && self.updates.media.as_ref().is_some_and(|w| w.pending.is_some()))
     }
 
     pub fn media_card_current(&self, card: &Arc<MediaCard>) -> bool {

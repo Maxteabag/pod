@@ -81,25 +81,15 @@ pub fn to_physical_bounds(
     } else {
         1.0
     };
-    let mut x = (bounds.x.max(0.0) * scale).round() as i32;
-    let mut y = (bounds.y.max(0.0) * scale).round() as i32;
-    let mut width = (bounds.width.max(1.0) * scale).round().max(1.0) as u32;
-    let mut height = (bounds.height.max(1.0) * scale).round().max(1.0) as u32;
-
-    if window_width > 0 {
-        let max_x = window_width.saturating_sub(1) as i32;
-        x = x.clamp(0, max_x);
-        let avail_w = window_width.saturating_sub(x as u32);
-        width = width.min(avail_w);
-    }
-    if window_height > 0 {
-        let max_y = window_height.saturating_sub(1) as i32;
-        y = y.clamp(0, max_y);
-        let avail_h = window_height.saturating_sub(y as u32);
-        height = height.min(avail_h);
-    }
-
-    PhysicalBounds { x, y, width, height }
+    let edge = |position: f64, limit: u32| {
+        let pixel = (position * scale).round() as u32;
+        pixel.min(if limit == 0 { i32::MAX as u32 } else { limit.min(i32::MAX as u32) })
+    };
+    let x = edge(bounds.x, window_width);
+    let y = edge(bounds.y, window_height);
+    let right = edge(bounds.x + bounds.width, window_width);
+    let bottom = edge(bounds.y + bounds.height, window_height);
+    PhysicalBounds { x: x as i32, y: y as i32, width: right.saturating_sub(x), height: bottom.saturating_sub(y) }
 }
 
 /// Result of reconciling the embedded WebView with the current panel state.
@@ -152,7 +142,7 @@ mod imp {
         webview: WebView,
         url: String,
         allowed_url: std::sync::Arc<std::sync::Mutex<std::sync::Arc<str>>>,
-        phys: PhysicalBounds,
+        geometry: Geometry,
         zoom: f64,
         visible: bool,
         #[cfg(target_os = "linux")]
@@ -185,6 +175,12 @@ mod imp {
         slint::Timer::single_shot(std::time::Duration::ZERO, move || {
             if !QUEUED.replace(false) { return; }
             let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
+            // Wry activates the application when constructing an AppKit
+            // child, including a hidden one. Background prewarming must wait.
+            #[cfg(target_os = "macos")]
+            if window.window().with_winit_window(|w| w.has_focus()) != Some(true) {
+                return;
+            }
             if window.global::<crate::ChatLook>().get_window_shown()
                 && !window.window().is_minimized()
                 && clarp_core::prefs::in_panel_webview_enabled(app.engine.borrow().settings())
@@ -234,13 +230,30 @@ mod imp {
         })
     }
 
-    fn window_physical_bounds(window: &AppWindow, bounds: PreviewBounds) -> PhysicalBounds {
-        let slint_win = window.window();
-        let scale = f64::from(slint_win.scale_factor());
-        let size = slint_win.size();
-        to_physical_bounds(bounds, scale, size.width, size.height)
+    #[derive(Clone, Copy, PartialEq)]
+    struct Geometry {
+        phys: PhysicalBounds,
+        // Wry converts physical pixels to AppKit points using the current
+        // backingScaleFactor, independently of Slint's user scale.
+        #[cfg(target_os = "macos")]
+        backing_scale: Option<f64>,
+        #[cfg(target_os = "macos")]
+        parent_height: u32,
     }
 
+    fn geometry(window: &slint::Window, bounds: PreviewBounds) -> Geometry {
+        let size = window.size();
+        Geometry {
+            phys: to_physical_bounds(bounds, f64::from(window.scale_factor()), size.width, size.height),
+            #[cfg(target_os = "macos")]
+            backing_scale: window.with_winit_window(|w| w.scale_factor()),
+            #[cfg(target_os = "macos")]
+            parent_height: size.height,
+        }
+    }
+
+    // Wry 0.53 uses top-left physical pixels on Windows. On macOS it
+    // converts them to points and flips Y for an unflipped parent NSView.
     fn to_rect(phys: PhysicalBounds) -> Rect {
         Rect {
             position: PhysicalPosition::new(phys.x, phys.y).into(),
@@ -251,9 +264,11 @@ mod imp {
     /// True when the active Slint window exposes a native parent handle that
     /// `wry::WebViewBuilder::build_as_child` can embed into.
     pub fn is_supported(window: &AppWindow) -> bool {
-        let raw = window
-            .window()
-            .with_winit_window(|w| w.window_handle().ok().map(|h| h.as_raw()))
+        supports_window(window.window())
+    }
+
+    pub(crate) fn supports_window(window: &slint::Window) -> bool {
+        let raw = window.with_winit_window(|w| w.window_handle().ok().map(|h| h.as_raw()))
             .flatten();
         match raw {
             #[cfg(target_os = "macos")]
@@ -489,6 +504,133 @@ mod imp {
         webview.set_bounds(to_rect(phys)).map_err(|e| e.to_string())
     }
 
+    fn hide(webview: &WebView) {
+        if let Err(error) = webview.set_visible(false) {
+            eprintln!("clarp-slint: webview hide failed: {error}");
+        }
+        // On AppKit the first responder is independent of window activation.
+        // On WebView2 this moves focus out of the hidden controller.
+        #[cfg(not(target_os = "linux"))]
+        let _ = webview.focus_parent();
+    }
+
+    fn build_child(
+        window: &slint::Window,
+        bounds: PhysicalBounds,
+        url: &str,
+        visible: bool,
+        configure: impl for<'a> FnOnce(WebViewBuilder<'a>) -> WebViewBuilder<'a>,
+    ) -> Result<WebView, String> {
+        // WebView2 still needs an on-disk user-data folder in InPrivate mode.
+        // Its default lives next to the executable, including in Program Files.
+        #[cfg(target_os = "windows")]
+        let mut context = {
+            let dir = clarp_core::media::cache_dir().ok_or("No cache folder for WebView2")?.join("webview2");
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            wry::WebContext::new(Some(dir))
+        };
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            window.with_winit_window(|w| {
+                #[cfg(target_os = "windows")]
+                let builder = WebViewBuilder::new_with_web_context(&mut context);
+                #[cfg(not(target_os = "windows"))]
+                let builder = WebViewBuilder::new();
+                configure(builder
+                    .with_incognito(true)
+                    .with_url(url)
+                    .with_bounds(to_rect(bounds))
+                    .with_transparent(false)
+                    .with_focused(false)
+                    .with_visible(visible)
+                    .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
+                    .with_download_started_handler(|_, _| false))
+                .build_as_child(w)
+            })
+        })).map_err(|_| "WebView panicked while mounting".to_owned())?
+            .ok_or_else(|| UNAVAILABLE_HINT.to_owned())?.map_err(|e| e.to_string())
+    }
+
+    #[cfg(target_os = "linux")]
+    struct VideoGtk(slint::Timer);
+
+    #[cfg(target_os = "linux")]
+    impl Drop for VideoGtk {
+        fn drop(&mut self) {
+            self.0.stop();
+            flush_gtk();
+            if let Some(display) = gtk::gdk::Display::default() {
+                // GTK and winit use separate X connections. Complete the
+                // child's unmap and destroy before winit closes its parent.
+                display.sync();
+            }
+        }
+    }
+
+    pub(crate) struct VideoChild {
+        webview: WebView,
+        geometry: Geometry,
+        visible: bool,
+        #[cfg(target_os = "linux")]
+        _pump: VideoGtk,
+    }
+
+    impl VideoChild {
+        pub fn new(
+            window: &slint::Window,
+            bounds: PreviewBounds,
+            page: &str,
+            receive: impl Fn(&str) + 'static,
+        ) -> Result<Self, String> {
+            #[cfg(target_os = "linux")]
+            ensure_gtk()?;
+            let geometry = geometry(window, bounds);
+            let allowed = page.to_owned();
+            let ipc_page = allowed.clone();
+            let webview = build_child(window, geometry.phys, page, false, |builder| {
+                builder.with_background_color((0, 0, 0, 255))
+                    .with_navigation_handler(move |url| url == allowed)
+                    .with_ipc_handler(move |request| {
+                        if request.uri() == ipc_page.as_str() {
+                            receive(request.body());
+                        }
+                    })
+            })?;
+            Ok(Self { webview, geometry, visible: false, #[cfg(target_os = "linux")] _pump: VideoGtk(start_gtk_pump()) })
+        }
+
+        pub fn update(&mut self, window: &slint::Window, bounds: PreviewBounds) -> Result<(), String> {
+            let geometry = geometry(window, bounds);
+            if geometry != self.geometry {
+                apply_bounds(&self.webview, geometry.phys)?;
+                self.geometry = geometry;
+            }
+            if !self.visible {
+                self.webview.set_visible(true).map_err(|e| e.to_string())?;
+                self.visible = true;
+            }
+            Ok(())
+        }
+
+        pub fn hide(&mut self) {
+            if self.visible {
+                hide(&self.webview);
+                self.visible = false;
+            }
+        }
+
+        pub fn script(&self, script: &str) {
+            if let Err(error) = self.webview.evaluate_script(script) {
+                eprintln!("clarp-slint: video WebView script failed: {error}");
+            }
+        }
+    }
+
+    impl Drop for VideoChild {
+        fn drop(&mut self) {
+            self.hide();
+        }
+    }
+
     pub fn displays(url: &str) -> bool {
         LIVE.with(|slot| slot.borrow().as_ref().is_some_and(|page| page.url == url))
     }
@@ -524,7 +666,9 @@ mod imp {
     pub fn teardown() {
         let was_alive = LIVE.with(|l| {
             if let Some(live) = l.borrow_mut().take() {
-                let _ = live.webview.set_visible(false);
+                if live.visible {
+                    hide(&live.webview);
+                }
                 drop(live);
                 #[cfg(target_os = "linux")]
                 flush_gtk();
@@ -539,18 +683,19 @@ mod imp {
     }
 
     pub fn set_bounds(window: &AppWindow, bounds: PreviewBounds) {
-        let phys = window_physical_bounds(window, bounds);
+        let geometry = geometry(window.window(), bounds);
+        let phys = geometry.phys;
         if !phys.is_usable() {
             return;
         }
         LIVE.with(|l| {
             if let Some(live) = l.borrow_mut().as_mut()
-                && phys != live.phys
+                && geometry != live.geometry
             {
                 if let Err(error) = apply_bounds(&live.webview, phys) {
                     eprintln!("clarp-slint: webview set_bounds failed: {error}");
                 } else {
-                    live.phys = phys;
+                    live.geometry = geometry;
                 }
             }
         });
@@ -578,7 +723,8 @@ mod imp {
             return MountOutcome::TornDown;
         }
 
-        let phys = window_physical_bounds(window, bounds);
+        let geometry = geometry(window.window(), bounds);
+        let phys = geometry.phys;
 
         // Hide without spawning when on Source tab, covered by an overlay,
         // or before the panel has measurable geometry.
@@ -587,7 +733,7 @@ mod imp {
                 if let Some(live) = l.borrow_mut().as_mut()
                     && live.visible
                 {
-                    let _ = live.webview.set_visible(false);
+                    hide(&live.webview);
                     live.visible = false;
                     #[cfg(target_os = "linux")]
                     {
@@ -632,19 +778,22 @@ mod imp {
                 }
             }
             let became_visible = !live.visible;
+            if geometry != live.geometry || became_visible {
+                if let Err(error) = apply_bounds(&live.webview, phys) {
+                    eprintln!("clarp-slint: webview set_bounds failed: {error}");
+                    return false;
+                }
+                live.geometry = geometry;
+            }
             if became_visible {
-                let _ = live.webview.set_visible(true);
+                if let Err(error) = live.webview.set_visible(true) {
+                    eprintln!("clarp-slint: webview show failed: {error}");
+                    return false;
+                }
                 live.visible = true;
                 #[cfg(target_os = "linux")]
                 if live.gtk_pump.is_none() {
                     live.gtk_pump = Some(start_gtk_pump());
-                }
-            }
-            if phys != live.phys || became_visible {
-                if let Err(error) = apply_bounds(&live.webview, phys) {
-                    eprintln!("clarp-slint: webview set_bounds failed: {error}");
-                } else {
-                    live.phys = phys;
                 }
             }
             let desired_zoom = compute_zoom(window, &live.webview, zoom);
@@ -672,16 +821,8 @@ mod imp {
 
         let allowed_url = std::sync::Arc::new(std::sync::Mutex::new(std::sync::Arc::<str>::from(url)));
         let nav_allowed = allowed_url.clone();
-        let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            window.window().with_winit_window(|w| {
-                let builder = WebViewBuilder::new()
-                    .with_incognito(true)
-                    .with_url(url)
-                    .with_bounds(to_rect(phys))
-                    .with_transparent(false)
-                    .with_background_color((255, 255, 255, 255))
-                    .with_focused(false)
-                    .with_visible(url != "about:blank")
+        let built = build_child(window.window(), phys, url, url != "about:blank", |builder| {
+                let builder = builder.with_background_color((255, 255, 255, 255))
                     .with_navigation_handler(move |target| {
                         let current = nav_allowed
                             .lock()
@@ -704,9 +845,7 @@ mod imp {
                             }
                             clarp_core::links::WebViewNavigation::Deny => false,
                         }
-                    })
-                    .with_new_window_req_handler(|_url, _features| wry::NewWindowResponse::Deny)
-                    .with_download_started_handler(|_url, _path| false);
+                    });
                 #[cfg(target_os = "linux")]
                 let builder = if url == "about:blank" {
                     // Stop idle GTK ticks once the empty document finishes.
@@ -735,12 +874,11 @@ mod imp {
                 } else {
                     builder
                 };
-                builder.build_as_child(w)
-            })
-        }));
+                builder
+        });
 
         match built {
-            Ok(Some(Ok(webview))) => {
+            Ok(webview) => {
                 #[cfg(target_os = "linux")]
                 configure_linux_surface(&webview);
                 let _ = apply_bounds(&webview, phys);
@@ -752,7 +890,7 @@ mod imp {
                         webview,
                         url: url.to_owned(),
                         allowed_url,
-                        phys,
+                        geometry,
                         zoom: applied_zoom,
                         visible: url != "about:blank",
                         #[cfg(target_os = "linux")]
@@ -761,15 +899,11 @@ mod imp {
                 });
                 MountOutcome::Active
             }
-            Ok(Some(Err(error))) => {
+            Err(error) => {
                 eprintln!("clarp-slint: embedded webview unavailable: {error}");
                 MountOutcome::Fallback(UNAVAILABLE_HINT)
             }
-            Ok(None) => MountOutcome::Fallback(UNAVAILABLE_HINT),
-            Err(_) => {
-                eprintln!("clarp-slint: embedded webview panicked while mounting; falling back to summary");
-                MountOutcome::Fallback(UNAVAILABLE_HINT)
-            }
+
         }
     }
 }
@@ -826,6 +960,9 @@ mod imp {
         }
     }
 }
+
+#[cfg(feature = "embedded-webview")]
+pub(crate) use imp::{VideoChild, supports_window};
 
 #[cfg(feature = "e2e")]
 pub(crate) use imp::{prepare_test_child, test_blank_ready, test_visit};

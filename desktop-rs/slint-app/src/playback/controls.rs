@@ -167,7 +167,7 @@ fn preview(seconds: f64, start: bool) {
     NOW.with(|slot| {
         let mut now = slot.borrow_mut();
         let Some(p) = now.as_mut() else { return };
-        if p.state.failed.is_some() || (p.video.is_none() && p.ticker.is_none()) {
+        if p.state.failed.is_some() || (p.video.is_none() && p.ticker.is_none() && !p.web_video()) {
             return;
         }
         let duration = if p.state.duration > 0.0 {
@@ -242,14 +242,18 @@ pub(super) fn cycle_rate() -> bool {
     let rate = NOW.with(|slot| {
         let mut now = slot.borrow_mut();
         let p = now.as_mut()?;
-        if p.state.failed.is_some() || (p.video.is_none() && p.ticker.is_none()) {
+        if p.state.failed.is_some() || (p.video.is_none() && p.ticker.is_none() && !p.web_video()) {
             return None;
         }
         p.rate = next_rate(p.rate);
         if let Some(player) = &p.video {
             player.set_speed(p.rate);
-        } else {
+        } else if p.ticker.is_some() {
             crate::platform::audio::with(|audio| audio.set_media_rate(&p.artifact, p.rate));
+        }
+        #[cfg(feature = "embedded-webview")]
+        if let Some(web) = &p.web {
+            web.script(&format!("playback.rate({})", p.rate));
         }
         Some(p.rate)
     });
