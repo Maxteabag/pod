@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use beauty_compiler::grammar::Avatar;
+use beauty_compiler::{geometry::Box2, grammar::Avatar};
 use serde_json::json;
 use slint::{ComponentHandle, Model};
 
@@ -213,9 +213,22 @@ fn story_edges(out: &str, stage: &str, window: &crate::AppWindow, logical: f32, 
     check(missing == 0, &format!("{stage}: {shape:?} ring missing {missing} opaque pixels"));
 }
 
-fn story_case(out: String, theme: &'static str, shape: Avatar, compact: bool, density: &'static str, pad: f32) -> Stage {
+fn disclosure(stage: &str, window: &crate::AppWindow) -> Option<Rect> {
+    let element = |id| super::native_ui_checks::element(id).as_ref().map(super::rect);
+    let box_of = |(x, y, w, h): Rect| Box2(x, y, w, h);
+    let row = super::explorer_row("Rachel")?;
+    let face = element("sidebar-avatar:rachel")?;
+    let fold = element("fold-helpers:rachel")?;
+    let outset = window.global::<crate::AvatarArt>().get_ring_outset();
+    check(box_of(row).portrait_disclosure(box_of(face), box_of(fold), outset, scale(window)),
+          &format!("{stage}: helper toggle {fold:?} clears portrait {face:?} and {outset}px ring inside {row:?}"));
+    Some(fold)
+}
+
+fn story_case(out: String, theme: &'static str, shape: Avatar, compact: bool, density: &'static str, pad: f32, grouped: bool) -> Stage {
     let logical = if compact { LARGE_COMPACT } else { LARGE_ROW };
-    let stage = format!("story-{theme}-{}-{density}", if compact { "compact" } else { "expanded" });
+    let prefix = if grouped { "group" } else { "story" };
+    let stage = format!("{prefix}-{theme}-{}-{density}", if compact { "compact" } else { "expanded" });
     let mut started = false;
     let mut ready = None;
     ("story edges", Box::new(move |app, window, _| {
@@ -231,6 +244,7 @@ fn story_case(out: String, theme: &'static str, shape: Avatar, compact: bool, de
         }
         let ringed = window.get_chats().iter().any(|r| {
             r.session == "rachel" && r.story_unseen && r.portrait.size().width == logical as u32
+                && (!grouped || r.fold_count > 0)
         });
         if !ringed || scale(window) != 1. || window.get_explorer_compact() != compact
             || window.global::<crate::Look>().get_density_pad() != pad || app.engine.borrow().reading_theme() != theme
@@ -243,6 +257,9 @@ fn story_case(out: String, theme: &'static str, shape: Avatar, compact: bool, de
             return false;
         }
         story_edges(&out, &stage, window, logical, shape);
+        if grouped {
+            check(disclosure(&stage, window).is_some(), &format!("{stage}: the group exposes a fold target and portrait"));
+        }
         true
     }))
 }
@@ -261,8 +278,21 @@ fn story_stages(out: &str, stages: &mut Vec<Stage>) {
     for (theme, shape) in [("cyber-terminal", Avatar::Tile), ("tokyo-neon", Avatar::Soft), ("hacker", Avatar::Round)] {
         for compact in [true, false] {
             for (density, pad) in [("compact", -4.), ("comfortable", 0.), ("spacious", 5.)] {
-                stages.push(story_case(out.to_owned(), theme, shape, compact, density, pad));
+                stages.push(story_case(out.to_owned(), theme, shape, compact, density, pad, false));
             }
+        }
+    }
+    // A helper disclosure shares the live row with the Story. A correct
+    // mask can still be covered by the later button in the scene graph.
+    stages.push(("add a helper under the Story", Box::new(|_, window, _| {
+        window.invoke_choose_scope("all".into());
+        let helper = json!({"session":"mike", "set":{"role":"helper","parent_agent_id":"a1","helper_state":"working"}});
+        check(control("/__control/agent", &helper).is_ok(), "Mike joins Rachel's row as a helper");
+        true
+    })));
+    for (theme, shape) in [("cyber-terminal", Avatar::Tile), ("tokyo-neon", Avatar::Soft), ("hacker", Avatar::Round)] {
+        for compact in [true, false] {
+            stages.push(story_case(out.to_owned(), theme, shape, compact, "compact", -4., true));
         }
     }
 }
