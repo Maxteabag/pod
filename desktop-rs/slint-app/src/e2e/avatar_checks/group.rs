@@ -1,0 +1,184 @@
+//! Check independent pointer targets on the same row as a visible Story.
+use super::{accent_pixel, capture, disclosure, row_portrait, scale, side};
+use crate::e2e::{Rect, Stage, app_now, check, explorer_row, native_ui_checks, rect};
+use crate::{AvatarArt, Palette, StoryViewerBridge, headless};
+use slint::{ComponentHandle, Model};
+use std::time::Duration;
+
+fn fractional(out: String, compact: bool, dpi: f32) -> Stage {
+    let layout = if compact { "compact" } else { "narrow" };
+    let name = format!("fold-{layout}-{dpi}x");
+    let mut started = false;
+    let mut ready = None;
+    (
+        "fractional Story beside helper toggle",
+        Box::new(move |app, window, elapsed| {
+            if !started {
+                app.engine
+                    .borrow_mut()
+                    .set_reading_theme("obsidian-frost-dark");
+                let handle = app_now();
+                crate::look::set_pref(&handle, window, "explorerwidth", "180");
+                crate::look::set_pref(
+                    &handle,
+                    window,
+                    "compactexplorer",
+                    if compact { "on" } else { "off" },
+                );
+                crate::look::set_pref(&handle, window, "avatarsize", "medium");
+                crate::platform::desktop::set_ui_scale(dpi);
+                started = true;
+                return false;
+            }
+            let art = window.global::<AvatarArt>();
+            let size = if compact {
+                art.get_compact()
+            } else {
+                art.get_row()
+            };
+            if (scale(window) - dpi).abs() > 0.01
+                || elapsed < Duration::from_millis(450)
+                || app.engine.borrow().reading_theme() != "obsidian-frost-dark"
+                || window.get_explorer_compact() != compact
+                || row_portrait(window, "rachel") != side(size, dpi)
+                || !window
+                    .get_chats()
+                    .iter()
+                    .any(|c| c.session == "rachel" && c.story_unseen && c.fold_count == 1)
+            {
+                return false;
+            }
+            let frame = headless::frames_drawn();
+            if frame == *ready.get_or_insert(frame) {
+                return false;
+            }
+            let row = explorer_row("Rachel").unwrap_or_default();
+            check(
+                row.2 > 0. && row.2 < 220.,
+                &format!("{name}: narrow or compact live row {row:?}"),
+            );
+            check(
+                disclosure(&name, window).is_some(),
+                &format!("{name}: separate disclosure"),
+            );
+            let Some((image, (x, y, n))) = capture(&out, &name, window, &["Rachel"], size) else {
+                check(false, &format!("{name}: missing portrait"));
+                return true;
+            };
+            // The separately device-rounded portrait and ring may differ by
+            // an odd number of pixels. Count opaque colour along each normal.
+            let accent = window.global::<Palette>().get_accent();
+            let mut edges = [0; 4];
+            for d in 1..=(art.get_ring_outset() * dpi).ceil() as u32 + 1 {
+                let (cx, cy) = (x + n / 2, y + n / 2);
+                let points = [
+                    (x.saturating_sub(d), cy),
+                    (x + n + d - 1, cy),
+                    (cx, y.saturating_sub(d)),
+                    (cx, y + n + d - 1),
+                ];
+                for (count, (a, b)) in edges.iter_mut().zip(points) {
+                    *count += u32::from(accent_pixel(&image, a, b, accent));
+                }
+            }
+            let minimum = (2. * dpi - 0.5).floor() as u32;
+            check(
+                edges.iter().all(|n| *n >= minimum),
+                &format!("{name}: fractional Story edges {edges:?}, minimum {minimum}"),
+            );
+            true
+        }),
+    )
+}
+
+pub(super) fn stages(out: &str, stages: &mut Vec<Stage>) {
+    for dpi in [1.25, 1.5] {
+        for compact in [false, true] {
+            stages.push(fractional(out.to_owned(), compact, dpi));
+        }
+    }
+    let previous = std::rc::Rc::new(std::cell::Cell::new(Rect::default()));
+    let before = previous.clone();
+    stages.push((
+        "click the fold control",
+        Box::new(move |_, w, _| {
+            let row = explorer_row("Rachel").unwrap_or_default();
+            before.set(row);
+            check(
+                w.get_chats()
+                    .iter()
+                    .any(|c| c.session == "rachel" && c.folded),
+                "Rachel starts folded",
+            );
+            check(
+                native_ui_checks::click("fold-helpers:rachel"),
+                "click the helper disclosure beside the Story",
+            );
+            true
+        }),
+    ));
+    stages.push((
+        "unfold independently of the Story",
+        Box::new(move |_, w, elapsed| {
+            if !w.get_chats().iter().any(|c| c.session == "mike")
+                || elapsed < Duration::from_millis(250)
+            {
+                return false;
+            }
+            let row = explorer_row("Rachel").unwrap_or_default();
+            check(
+                (row.3 - previous.get().3).abs() < 0.5 && w.get_overlay().is_empty(),
+                &format!("unfolding preserves the row height and leaves Stories closed: {row:?}"),
+            );
+            check(
+                w.get_chats()
+                    .iter()
+                    .any(|c| c.session == "rachel" && !c.folded && c.story_unseen),
+                "disclosure does not consume the Story",
+            );
+            check(
+                native_ui_checks::click("fold-helpers:rachel"),
+                "collapse the helper independently",
+            );
+            true
+        }),
+    ));
+    stages.push((
+        "click the lower part of the portrait",
+        Box::new(|_, w, elapsed| {
+            if !w
+                .get_chats()
+                .iter()
+                .any(|c| c.session == "rachel" && c.folded && c.story_unseen)
+                || elapsed < Duration::from_millis(250)
+            {
+                return false;
+            }
+            let Some(item) = native_ui_checks::element("sidebar-avatar:rachel") else {
+                return false;
+            };
+            let (x, y, width, height) = rect(&item);
+            headless::click(x + 0.35 * width, y + 0.72 * height);
+            true
+        }),
+    ));
+    stages.push((
+        "portrait opens Stories without unfolding",
+        Box::new(|_, w, elapsed| {
+            let viewer = w.global::<StoryViewerBridge>();
+            let opened =
+                w.get_overlay() == crate::stories_view::OVERLAY && viewer.get_session() == "rachel";
+            if !opened && elapsed < Duration::from_secs(2) {
+                return false;
+            }
+            check(
+                opened
+                    && w.get_chats()
+                        .iter()
+                        .any(|c| c.session == "rachel" && c.folded),
+                "the lower portrait opens Rachel's Story and keeps the helper folded",
+            );
+            true
+        }),
+    ));
+}

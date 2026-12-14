@@ -8,6 +8,8 @@
 //! Needs the fake Host (Rachel's portrait is a flat blue, so its edge can
 //! be measured; Mike gets a real one).
 
+mod group;
+
 use std::time::Duration;
 
 use beauty_compiler::{geometry::Box2, grammar::Avatar};
@@ -444,5 +446,6 @@ pub fn avatars_check(out: String) {
         })),
     ];
     story_stages(&out, &mut stages);
+    group::stages(&out, &mut stages);
     run_stages(stages);
 }
