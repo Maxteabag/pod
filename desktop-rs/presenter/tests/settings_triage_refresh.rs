@@ -505,3 +505,19 @@ fn refresh_compact_width_saved_hosts_and_ancestor_chains() {
     assert_eq!(chains.get("h2").map(Vec::as_slice), Some(&["h1", "root"][..]));
     assert!(chains.get("cyc1").is_some_and(|c| c.len() <= 2));
 }
+
+#[test]
+fn compact_minimum_keeps_a_one_letter_chat_visible_beside_both_job_counts() {
+    for avatar in [26., 32., 38.] {
+        let width = compute_compact_width([("W", 0), ("I", 0)], 16., avatar);
+        let queued = compute_compact_width([("W", 0), ("I", 1)], 16., avatar);
+        // One held row can acquire a disclosure, two 9+ counts and a
+        // working pip before the next permitted width update.
+        let frame = 2. * 12.;
+        let leading = 20. + 2. * 6. + avatar;
+        let marks = 2. * (12. + 2. + 13.) + 10. + 3. * 2.;
+        let label = width - frame - leading - marks;
+        assert!(label >= 18., "only {label}px left at {width}px with avatar {avatar}px");
+        assert_eq!(queued - width, 22.);
+    }
+}
