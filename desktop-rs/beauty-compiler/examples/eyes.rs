@@ -83,6 +83,27 @@ fn header_crop(title: Box2, text_end: f32, height: f32) -> Box2 {
     Box2(left, top, 296_f32.max(text_end - left + 12.), height)
 }
 
+// Readout ids also occur in archived composer rows. Only controls crossing
+// the header's centreline bound the clear span used to detect a stray rim.
+fn header_sample(frame: &Frame, text_end: f32) -> Option<(u32, u32, u32)> {
+    let toggle = frame.item("header-sidebar-toggle:")?;
+    let y = toggle.1 + toggle.3 / 2.;
+    let first = [
+        "composer-level:",
+        "composer-meter:",
+        "composer-model:",
+        "pane-skills:",
+        "pane-artifacts:",
+    ]
+    .into_iter()
+    .filter_map(|key| frame.item(key))
+    .filter(|b| b.1 <= y && y < b.bottom())
+    .map(|b| b.0)
+    .reduce(f32::min)?;
+    let pixel = |v: f32| (v * frame.device_scale).round() as u32;
+    Some((pixel(text_end + 24.), pixel(first - 24.), pixel(y)))
+}
+
 fn capture(dir: &Path, scene: &str) -> Result<Value, Box<dyn std::error::Error>> {
     let read = |ext| dir.join(format!("{scene}.{ext}"));
     let f: Frame = serde_json::from_slice(&fs::read(read("json"))?)?;
@@ -143,14 +164,10 @@ fn capture(dir: &Path, scene: &str) -> Result<Value, Box<dyn std::error::Error>>
                 .fold(title.right(), f32::max);
             (title, end)
         });
-        if let (Some(toggle), Some((_, text_end)), Some(actions)) = (
-            f.item("header-sidebar-toggle:"),
-            identity,
-            f.item("pane-skills:").or_else(|| f.item("pane-artifacts:")),
-        ) {
-            let start = ((text_end + 24.) * scale).round() as u32;
-            let end = (((actions.0 - 24.) * scale).round() as u32).min(image.width());
-            let centre = ((toggle.1 + toggle.3 / 2.) * scale).round() as u32;
+        if let Some((_, text_end)) = identity
+            && let Some((start, end, centre)) = header_sample(&f, text_end)
+        {
+            let end = end.min(image.width());
             if end > start + 96 && centre > 8 && centre + 8 < image.height() {
                 let peak = (centre - 2..=centre + 2)
                     .map(|row| {
@@ -407,4 +424,38 @@ fn inline_header_crop_contains_the_last_letter_at_large_type() {
         assert!(crop.0 <= title.0 - 40. && crop.right() >= end + 12.);
         assert_eq!((crop.1, crop.bottom()), (0., height));
     }
+}
+
+#[test]
+fn rim_sample_stops_before_the_first_control_on_the_header_line() {
+    // Swiss Editorial at 125%. Sampling up to Skills also counts the
+    // model and meter lettering on a perfectly clear header.
+    let mut frame: Frame = serde_json::from_value(json!({
+        "scene":"workspace", "theme":"swiss-editorial", "layout":"compact",
+        "deviceScale":2, "scale":1.25, "frame":1, "pane":"a", "stroke":1, "header":58,
+        "items":{
+            "header-sidebar-toggle:a":[273,13,32,32],
+            "composer-meter:a":[877,13,174,32],
+            "composer-model:a":[1057,13,68,32],
+            "pane-skills:a":[1129,15,67,28],
+            "pane-artifacts:a":[1200,15,114,28]
+        }
+    }))
+    .unwrap();
+    let sample = |f: &Frame| header_sample(f, 459.);
+    assert_eq!(sample(&frame), Some((966, 1706, 58)));
+    frame
+        .items
+        .insert("composer-level:a".into(), Box2(811., 23., 58., 12.));
+    assert_eq!(sample(&frame), Some((966, 1574, 58)));
+    frame.items.remove("composer-level:a");
+    frame.items.remove("composer-meter:a");
+    assert_eq!(sample(&frame), Some((966, 2066, 58)));
+    // A legacy model picker below the transcript does not hide the rim.
+    frame
+        .items
+        .insert("composer-model:a".into(), Box2(820., 792., 68., 32.));
+    assert_eq!(sample(&frame), Some((966, 2210, 58)));
+    frame.items.remove("pane-skills:a");
+    assert_eq!(sample(&frame), Some((966, 2352, 58)));
 }
