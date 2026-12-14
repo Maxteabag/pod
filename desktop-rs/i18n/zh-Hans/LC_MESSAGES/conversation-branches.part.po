@@ -79,8 +79,8 @@ msgid "Fork · Source unavailable"
 msgstr "分叉 · 来源不可用"
 
 #. branch link to an independent chat
-msgid "Fork → {}"
-msgstr "分叉 → {}"
+msgid "Fork › {}"
+msgstr "分叉 › {}"
 
 #. branch link to the original agent
 msgid "Forked from {}"

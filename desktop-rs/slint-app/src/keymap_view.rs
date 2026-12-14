@@ -174,9 +174,9 @@ pub fn hints(app: &App, window: &AppWindow) -> Vec<(String, String)> {
         let action = current_action(&editor);
         let mut out = vec![
             // i18n: key-binding editor, shortcut bar: the arrows move between actions (noun)
-            pair("↑↓", tr!("Action")),
+            pair("Up/Down", tr!("Action")),
             // i18n: key-binding editor, shortcut bar: the arrows move between key contexts, where a key works (noun)
-            pair("←→", tr!("Context")),
+            pair("Left/Right", tr!("Context")),
             // i18n: key-binding editor, shortcut bar: Enter adds a key to the action (verb phrase)
             pair("Enter", tr!("Add key")),
         ];

@@ -275,7 +275,7 @@ export component SkillsInspector inherits Modal {
                     spacing: Space.normal;
                     TextButton {
                         // i18n: Loaded Skills & Tools detail view, button returning to the full list of skills
-                        text: @tr("← Back to list");
+                        text: @tr("Back to list");
                         clicked => { SkillsInspectorBridge.clear-selection(); }
                     }
                     Rectangle { horizontal-stretch: 1; }
@@ -303,10 +303,15 @@ export component SkillsInspector inherits Modal {
                                 horizontal-stretch: 1;
                                 spacing: Space.normal;
                                 alignment: start;
+                                if SkillsInspectorBridge.selected-row.kind == "mcp": Image {
+                                    source: @image-url("icons/bolt.svg");
+                                    width: ChromeText.body;
+                                    height: ChromeText.body;
+                                    colorize: Palette.accent;
+                                    accessible-role: none;
+                                }
                                 Text {
-                                    text: SkillsInspectorBridge.selected-row.kind == "mcp"
-                                        ? "⚡ " + SkillsInspectorBridge.selected-row.name
-                                        : SkillsInspectorBridge.selected-row.name;
+                                    text: SkillsInspectorBridge.selected-row.name;
                                     color: Palette.text;
                                     font-size: ChromeText.body;
                                     font-weight: 600;
@@ -333,7 +338,13 @@ export component SkillsInspector inherits Modal {
                                     padding-left: Space.small;
                                     padding-right: Space.small;
                                     spacing: Space.tight;
-                                    Text { text: "🔒"; font-size: ChromeText.micro; vertical-alignment: center; }
+                                    Image {
+                                        source: @image-url("icons/lock.svg");
+                                        width: ChromeText.micro;
+                                        height: ChromeText.micro;
+                                        colorize: Palette.muted;
+                                        accessible-role: none;
+                                    }
                                     Text {
                                         // i18n: Loaded Skills & Tools inspector pill indicating an organization-required locked skill or MCP tool
                                         text: @tr("Required");
@@ -505,8 +516,15 @@ export component SkillsInspector inherits Modal {
                                 horizontal-stretch: 1;
                                 spacing: Space.small;
                                 alignment: start;
+                                if item.kind == "mcp": Image {
+                                    source: @image-url("icons/bolt.svg");
+                                    width: ChromeText.detail;
+                                    height: ChromeText.detail;
+                                    colorize: Palette.accent;
+                                    accessible-role: none;
+                                }
                                 Text {
-                                    text: item.kind == "mcp" ? "⚡ " + item.name : item.name;
+                                    text: item.name;
                                     color: Palette.text;
                                     font-size: ChromeText.label;
                                     font-weight: 600;
@@ -533,7 +551,13 @@ export component SkillsInspector inherits Modal {
                                     padding-left: Space.small;
                                     padding-right: Space.small;
                                     spacing: Space.tight;
-                                    Text { text: "🔒"; font-size: ChromeText.micro; vertical-alignment: center; }
+                                    Image {
+                                        source: @image-url("icons/lock.svg");
+                                        width: ChromeText.micro;
+                                        height: ChromeText.micro;
+                                        colorize: Palette.muted;
+                                        accessible-role: none;
+                                    }
                                     Text {
                                         // i18n: Loaded Skills & Tools inspector pill indicating an organization-required locked skill or MCP tool
                                         text: @tr("Required");

@@ -140,9 +140,9 @@ pub(crate) fn item_entry(item: &Object, options: &Options) -> Entry {
                 .iter()
                 .map(|s| {
                     let mark = match text(s, "status") {
-                        "completed" => "✓",
-                        "in_progress" => "▸",
-                        _ => "○",
+                        "completed" => "[x]",
+                        "in_progress" => "[>]",
+                        _ => "[ ]",
                     };
                     format!("{mark} {}", text(s, "text"))
                 })

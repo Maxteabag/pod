@@ -104,10 +104,11 @@ export component CheckPill inherits Rectangle {
 // A text action that toggles or opens something inline.
 export component LinkButton inherits Rectangle {
     in property <string> text;
+    in property <image> icon;
     in property <bool> enabled: true;
     callback clicked();
     height: Grid.u15;
-    min-width: label.preferred-width + Grid.u10;
+    min-width: content.preferred-width + Grid.u10;
     border-radius: Look.keyboard-focus ? Design.fine : Design.control;
     border-width: Grid.pixel;
     border-color: touch.has-hover && root.enabled ? Palette.accent.with-alpha(0.45) : Palette.border;
@@ -115,11 +116,23 @@ export component LinkButton inherits Rectangle {
     accessible-role: button;
     accessible-label: root.text;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
-    label := Text {
-        text: root.text;
-        color: root.enabled ? Palette.chrome-text : Palette.faint;
-        font-size: ChromeText.detail;
-        font-weight: 500;
+    content := HorizontalLayout {
+        alignment: center;
+        spacing: Space.small;
+        if root.icon.width > 0: Image {
+            source: root.icon;
+            width: ChromeText.detail;
+            height: ChromeText.detail;
+            colorize: label.color;
+            accessible-role: none;
+        }
+        label := Text {
+            text: root.text;
+            color: root.enabled ? Palette.chrome-text : Palette.faint;
+            font-size: ChromeText.detail;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
     }
     touch := TouchArea {
         enabled: root.enabled;

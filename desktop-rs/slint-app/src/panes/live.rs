@@ -66,7 +66,7 @@ impl App {
             } else {
                 None
             };
-            let (status, busy, key) = crate::live_view::status_with_stop_key(&engine, &session, stop_ref);
+            let (status, busy, key, state) = crate::live_view::status_with_stop_key(&engine, &session, stop_ref);
             let rows = engine.conversation(&session).map_or(&[][..], |c| c.rows());
             if let Some(live) = crate::live_view::present(&engine, &session, rows, &self.expanded.borrow()) {
                 // A durable row in an entry's place is the chat's, not the clock's.
@@ -111,9 +111,10 @@ impl App {
                 }
             }
             drop(engine);
-            if pane.view.live_status != status.as_str() || pane.view.live_busy != busy {
+            if pane.view.live_status != status.as_str() || pane.view.live_busy != busy || pane.view.live_state != state.as_str() || pane.view.live_stop_key != key.as_str() {
                 motion_changed |= pane.view.live_busy != busy;
                 pane.view.live_status = status.into();
+                pane.view.live_state = state.into();
                 pane.view.live_busy = busy;
                 pane.view.live_stop_key = key.into();
                 let view = self.pane_view(pane);

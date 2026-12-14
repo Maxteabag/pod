@@ -268,7 +268,7 @@ fn sync_version_bridge(
         let stats = if add == 0 && del == 0 {
             String::new()
         } else {
-            format!("{} → Unsaved · +{add} −{del}", base.label)
+            format!("{} › Unsaved · +{add} −{del}", base.label)
         };
         (lines, stats)
     } else if idx > 0 {
@@ -276,9 +276,9 @@ fn sync_version_bridge(
         let cur = &history[idx];
         let (lines, add, del) = compute_unified_diff(&prev.text, &cur.text);
         let stats = if add == 0 && del == 0 {
-            format!("{} → {} · no changes", prev.label, cur.label)
+            format!("{} › {} · no changes", prev.label, cur.label)
         } else {
-            format!("{} → {} · +{add} −{del}", prev.label, cur.label)
+            format!("{} › {} · +{add} −{del}", prev.label, cur.label)
         };
         (lines, stats)
     } else {

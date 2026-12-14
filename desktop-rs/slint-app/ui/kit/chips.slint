@@ -76,6 +76,8 @@ export component Badge inherits Rectangle {
     in property <string> label;
     in property <string> tone: "muted";
     in property <bool> dot: false;
+    in property <image> icon;
+    in property <bool> show-icon;
 
     property <color> fg:
         root.tone == "good" ? Palette.success
@@ -97,6 +99,7 @@ export component Badge inherits Rectangle {
         padding-right: Space.normal;
         spacing: Space.small;
         alignment: center;
+        if root.show-icon: Image { source: root.icon; width: ChromeText.note; height: ChromeText.note; colorize: root.fg; accessible-role: none; }
         if root.dot: Rectangle {
             width: Grid.u3;
             height: Grid.u3;

@@ -454,7 +454,7 @@ export component Sidebar inherits Surface {
         // Each label is its own row, not one row's text swapped: the swap
         // could leave the longer label's tail drawn behind the shorter one.
         if !root.showing-archive && !root.showing-pairs && !root.minimal: ListSwitch {
-            glyph: "↔";
+            icon: @image-url("icons/swap.svg");
             // i18n: chat list, row that opens the list of conversations between agents (agent-to-agent rooms) (noun)
             label: root.compact || root.width < 17 * ChromeText.body ? @tr("Rooms") : @tr("Agent conversations");
             unread-label: @tr("Unread");
@@ -473,7 +473,7 @@ export component Sidebar inherits Surface {
             clicked => { root.showing-pairs = true; }
         }
         if !root.showing-archive && root.showing-pairs: ListSwitch {
-            glyph: "‹";
+            icon: @image-url("icons/chevron-left.svg");
             // i18n: agent conversations list, row at the top that goes back to the normal chat list (verb phrase)
             label: @tr("Back to chats");
             count: "";
@@ -589,14 +589,14 @@ export component Sidebar inherits Surface {
           }
         }
         if !root.showing-pairs && !root.showing-archive && !root.minimal: ListSwitch {
-            glyph: "≡";
+            icon: @image-url("icons/history.svg");
             // i18n: chat list, row at the bottom that opens the list of archived chats (adjective used as a list name; a count follows)
             label: @tr("Archived");
             count: root.archived-count;
             clicked => { root.show-archive(true); }
         }
         if !root.showing-pairs && root.showing-archive: ListSwitch {
-            glyph: "‹";
+            icon: @image-url("icons/chevron-left.svg");
             // i18n: archived chats list, row at the bottom that goes back to the normal chat list (verb phrase)
             label: @tr("Back to chats");
             count: root.archived-count;

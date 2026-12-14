@@ -339,19 +339,18 @@ export global ArtifactLook {
         if (kind == "workflow_run" || kind == "code_change") { return Palette.accent; }
         return Palette.link;
     }
-    public pure function glyph(kind: string) -> string {
-        if (kind == "countdown") { return "◷"; }
-        if (kind == "plan") { return "☰"; }
-        if (kind == "decision" || kind == "question") { return "?"; }
-        if (kind == "html_form" || kind == "render_spec") { return "▤"; }
-        if (kind == "code_change") { return "±"; }
-        if (kind == "data") { return "▦"; }
-        if (kind == "audio") { return "♪"; }
-        if (kind == "video") { return "▶"; }
-        if (kind == "release") { return "⬢"; }
-        if (kind == "directory") { return "▭"; }
-        if (kind == "file") { return "▣"; }
-        if (kind == "workflow_run") { return "⟳"; }
-        return "¶";
+    public pure function icon(kind: string) -> image {
+        if (kind == "countdown") { return @image-url("../icons/clock.svg"); }
+        if (kind == "plan") { return @image-url("../icons/queue.svg"); }
+        if (kind == "decision" || kind == "question") { return @image-url("../icons/decision.svg"); }
+        if (kind == "html_form" || kind == "render_spec" || kind == "file") { return @image-url("../icons/select-text.svg"); }
+        if (kind == "code_change") { return @image-url("../icons/terminal.svg"); }
+        if (kind == "data" || kind == "native_ui") { return @image-url("../icons/rail-dashboards.svg"); }
+        if (kind == "audio") { return @image-url("../icons/music.svg"); }
+        if (kind == "video") { return @image-url("../icons/play.svg"); }
+        if (kind == "release") { return @image-url("../icons/release.svg"); }
+        if (kind == "directory") { return @image-url("../icons/folder.svg"); }
+        if (kind == "workflow_run") { return @image-url("../icons/refresh.svg"); }
+        return @image-url("../icons/artifacts.svg");
     }
 }

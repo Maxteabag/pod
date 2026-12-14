@@ -79,8 +79,8 @@ msgid "Fork · Source unavailable"
 msgstr "फ़ोर्क · स्रोत उपलब्ध नहीं"
 
 #. branch link to an independent chat
-msgid "Fork → {}"
-msgstr "फ़ोर्क → {}"
+msgid "Fork › {}"
+msgstr "फ़ोर्क › {}"
 
 #. branch link to the original agent
 msgid "Forked from {}"

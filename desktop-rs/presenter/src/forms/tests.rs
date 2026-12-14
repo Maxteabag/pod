@@ -147,7 +147,7 @@ fn a_v2_form_draws_its_chart_table_and_buttons_side_by_side() {
     assert_eq!(
         rows[1].leaf.table.rows[0],
         (
-            vec![("one".to_owned(), -1), ("✓".to_owned(), 1)],
+            vec![("one".to_owned(), -1), ("+".to_owned(), 1)],
             "Host: one, Healthy: Yes".to_owned()
         )
     );

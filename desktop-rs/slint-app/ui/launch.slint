@@ -114,7 +114,13 @@ component ContactRow inherits Rectangle {
             y: (parent.height - self.height) / 2;
             border-radius: Design.card;
             background: Palette.accent;
-            Text { text: "✓"; color: Palette.accent-text; font-size: ChromeText.hint; font-weight: 700; }
+            Image {
+                source: @image-url("icons/check.svg");
+                width: ChromeText.hint;
+                height: ChromeText.hint;
+                colorize: Palette.accent-text;
+                accessible-role: none;
+            }
         }
     }
 }
@@ -275,7 +281,7 @@ export component NewSessionHub inherits Modal {
                     alignment: start;
                     // i18n: New Session dialog, section caption above the backend choices (noun: the agent CLI that runs the agent), written in capitals where the script has them
                     Caption { text: @tr("BACKEND"); }
-                    if Look.keyboard-focus && Look.keyboard-hints: KeyTag { text: "ctrl+← →"; }
+                    if Look.keyboard-focus && Look.keyboard-hints: KeyTag { text: "Ctrl+Left/Right"; }
                 }
                 Rectangle {
                     vertical-stretch: 0;
@@ -383,7 +389,7 @@ export component NewSessionHub inherits Modal {
                     spacing: Space.room;
                     // i18n: New Session dialog, section caption above the contact cards (noun: the agent contact to start), written in capitals where the script has them
                     Caption { text: @tr("CONTACT"); }
-                    if Look.keyboard-focus && Look.keyboard-hints: KeyTag { text: "↑↓"; }
+                    if Look.keyboard-focus && Look.keyboard-hints: KeyTag { text: "Up/Down"; }
                     Rectangle { horizontal-stretch: 1; }
                     if Look.keyboard-focus && Look.keyboard-hints && !LaunchHub.new-contact: KeyTag { text: "ctrl+t"; }
                     if !LaunchHub.new-contact: CheckPill {

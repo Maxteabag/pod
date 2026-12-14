@@ -111,7 +111,8 @@ export component ArtifactPanelSteerBar inherits Rectangle {
             alignment: start;
             CanvasActionPill {
                 // i18n: living canvas highlight-to-rewrite button inserting quoted selection into chat
-                label: @tr("✦ Revise selection");
+                icon: @image-url("../icons/sparkle.svg");
+                label: @tr("Revise selection");
                 active: true;
                 key-id: "canvas-revise-selection";
                 clicked => {

@@ -35,11 +35,11 @@ msgid_plural "+{n} more"
 msgstr[0] "+{n} और"
 msgstr[1] "+{n} और"
 
-#. Settings page, key help beside the title; 1/2, the arrows, Enter, −+, ⌫, ⇧⌫, / and Esc are keys left as is; each word says what its key does (switch scope, move, change, adjust, reset, reset the section, search, go back)
+#. Settings page, key help beside the title; 1/2, the arrows, Enter, −+, Backspace, Shift+Backspace, / and Esc are keys left as is; each word says what its key does (switch scope, move, change, adjust, reset, reset the section, search, go back)
 msgid ""
-"1/2 scope · ↑↓ move · Enter change · ←→ / −+ adjust · ⌫ reset · ⇧⌫ section · / search · Esc back"
+"1/2 scope · Up/Down move · Enter change · Left/Right / −+ adjust · Backspace reset · Shift+Backspace section · / search · Esc back"
 msgstr ""
-"1/2 दायरा · ↑↓ ऊपर-नीचे · Enter बदलें · ←→ / −+ घटाएं-बढ़ाएं · ⌫ रीसेट करें · ⇧⌫ सेक्शन रीसेट करें · / खोजें · Esc वापस जाएं"
+"1/2 दायरा · Up/Down ऊपर-नीचे · Enter बदलें · Left/Right / −+ घटाएं-बढ़ाएं · Backspace रीसेट करें · Shift+Backspace सेक्शन रीसेट करें · / खोजें · Esc वापस जाएं"
 
 #. chat, quiet line where hidden messages between agents were: more than 100 of them
 msgid "100+ messages between agents"
@@ -4342,8 +4342,8 @@ msgid "Open {}"
 msgstr "{} खोलें"
 
 #. artifact side panel header, open artifact in system browser or default OS viewer
-msgid "Open ↗"
-msgstr "खोलें ↗"
+msgid "Open externally"
+msgstr "बाहरी ऐप में खोलें"
 
 #. artifact side panel toast after opening an artifact in an external app
 msgid "Opened externally"
@@ -8548,18 +8548,18 @@ msgid "“{}”"
 msgstr "“{}”"
 
 #. chat, wide table, clickable hint above it once scrolled to the end: scrolls back to the first columns; the arrow points left
-msgid "← back to the start"
-msgstr "← शुरुआत पर वापस जाएं"
+msgid "back to the start"
+msgstr "शुरुआत पर वापस जाएं"
 
 #. process output view, line under the log while scrolled up; {n} is how many lines the view is above the newest; "End" is the keyboard key that jumps back to the newest line (keep the key name as the key is labelled)
-msgid "↑ {n} line back · End for the latest"
-msgid_plural "↑ {n} lines back · End for the latest"
-msgstr[0] "↑ {n} लाइन ऊपर · नवीनतम के लिए End"
-msgstr[1] "↑ {n} लाइनें ऊपर · नवीनतम के लिए End"
+msgid "{n} line back · End for the latest"
+msgid_plural "{n} lines back · End for the latest"
+msgstr[0] "{n} लाइन ऊपर · नवीनतम के लिए End"
+msgstr[1] "{n} लाइनें ऊपर · नवीनतम के लिए End"
 
 #. Settings > Keyboard, the keys that move around the settings page; key names stay as they are, "search" and "default" say what / and Delete do
-msgid "↑↓ / Tab · Home / End · / search · Delete default"
-msgstr "↑↓ / Tab · Home / End · / खोजें · Delete डिफ़ॉल्ट"
+msgid "Up/Down / Tab · Home / End · / search · Delete default"
+msgstr "Up/Down / Tab · Home / End · / खोजें · Delete डिफ़ॉल्ट"
 
 #. Settings page, key help beside the title; the arrows, Enter, −+, ⌫, ⇧⌫, / and Esc are keys left as is; each word says what its key does (move, change, adjust, reset, reset the section, search, go back: verbs, "section" short for reset the section)
 msgid ""
@@ -8568,23 +8568,23 @@ msgstr ""
 "↑↓ ऊपर-नीचे · Enter बदलें · ←→ / −+ घटाएं-बढ़ाएं · ⌫ रीसेट करें · ⇧⌫ सेक्शन रीसेट करें · / खोजें · Esc वापस जाएं"
 
 #. Ctrl+K, the key hint line while a setting's options are listed; key names stay, the words say what each key does
-msgid "↑↓ move · Enter chooses · Esc back to everything"
-msgstr "↑↓ ऊपर-नीचे · Enter चुनता है · Esc सब पर वापस"
+msgid "Up/Down move · Enter chooses · Esc back to everything"
+msgstr "Up/Down ऊपर-नीचे · Enter चुनता है · Esc सब पर वापस"
 
 #. Ctrl+R recent agents list, the key hint line at the bottom; key names stay, the words say what each key does (verbs)
 #. contact picker, hint line: arrows move, Enter opens, Esc closes (keys stay as they are)
-msgid "↑↓ move · Enter open · Esc close"
-msgstr "↑↓ ऊपर-नीचे · Enter खोलें · Esc बंद करें"
+msgid "Up/Down move · Enter open · Esc close"
+msgstr "Up/Down ऊपर-नीचे · Enter खोलें · Esc बंद करें"
 
 #. quick switcher, key help under the list; ↑↓, Enter and Esc are key names left as is; move/run/switch/close are verbs
-msgid "↑↓ move · Enter run or switch · Esc close"
-msgstr "↑↓ ऊपर-नीचे · Enter चलाएं या स्विच करें · Esc बंद करें"
+msgid "Up/Down move · Enter run or switch · Esc close"
+msgstr "Up/Down ऊपर-नीचे · Enter चलाएं या स्विच करें · Esc बंद करें"
 
 #. Ctrl+K command palette, the key hint line at the bottom; key names stay, the words say what each key does
 msgid ""
-"↑↓ move · Enter runs a command, switches a setting or lists its choices · Esc close"
+"Up/Down move · Enter runs a command, switches a setting or lists its choices · Esc close"
 msgstr ""
-"↑↓ ऊपर-नीचे · Enter कमांड चलाता है, सेटिंग बदलता है या उसके विकल्प दिखाता है · Esc बंद करें"
+"Up/Down ऊपर-नीचे · Enter कमांड चलाता है, सेटिंग बदलता है या उसके विकल्प दिखाता है · Esc बंद करें"
 
 #. chat, wide table, clickable hint above it: scrolls the table sideways to its end; {n} is how many columns it has; the arrow points right
 msgid "→ {n} column"
@@ -8593,8 +8593,8 @@ msgstr[0] "→ {n} कॉलम"
 msgstr[1] "→ {n} कॉलम"
 
 #. Settings page, key help beside the title while the search field has focus; ↓, Enter and Esc are key names left as is; "results" means go to the results, "clear" empties the search (verb)
-msgid "↓ / Enter results · Esc clear"
-msgstr "↓ / Enter नतीजे · Esc साफ़ करें"
+msgid "Down / Enter results · Esc clear"
+msgstr "Down / Enter नतीजे · Esc साफ़ करें"
 
 #. composer, short label at the left of the live transcript preview while voice is recorded; the dot stays
 msgid "● Live"
@@ -8605,8 +8605,8 @@ msgid "● Recording · Ctrl+Shift+Space sends"
 msgstr "● रिकॉर्डिंग हो रही है · Ctrl+Shift+Space से भेजें"
 
 #. artifact overflow menu toggle revealing the bottom revise bar
-msgid "✦ Revise"
-msgstr "✦ संशोधित करें"
+msgid "Revise"
+msgstr "संशोधित करें"
 
 #. decision card, answer button that declines, when the agent names none
 #. table card, a yes/no cell
@@ -10427,8 +10427,8 @@ msgid "Managed ({})"
 msgstr "प्रबंधित ({})"
 
 #. Loaded Skills & Tools detail view, button returning to the full list of skills
-msgid "← Back to list"
-msgstr "← सूची पर वापस जाएँ"
+msgid "Back to list"
+msgstr "सूची पर वापस जाएँ"
 
 #. Loaded Skills & Tools detail view, button copying the skill or MCP server identifier
 msgid "Copy ID"

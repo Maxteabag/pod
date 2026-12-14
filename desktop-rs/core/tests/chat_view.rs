@@ -146,7 +146,7 @@ fn a_stalled_turn_says_so_in_the_box_and_holds_stop() {
     assert!(boxed[0].expandable, "it still opens to its steps");
     // With no key bound, Stop still shows.
     let unbound = chat_view::running_box(&[fold], "t-2", &chat_view::BoxLook { stop_key: String::new(), ..look.clone() });
-    assert!(!unbound[0].stop.is_empty());
+    assert_eq!((unbound[0].status.as_str(), unbound[0].stop.as_str()), (chat_view::STALLED, ""));
     // A stall that clears gives the box back its words.
     let cleared = chat_view::running_box(&[], "t-2", &chat_view::BoxLook { stall: None, ..look });
     assert_eq!((cleared[0].title.as_str(), cleared[0].stop.as_str()), ("Running npm test…", ""));

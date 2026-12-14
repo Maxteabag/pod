@@ -129,12 +129,24 @@ export component ComposerPlusMenuBody inherits Rectangle {
                 padding-left: Space.room;
                 padding-right: Space.room;
                 spacing: Space.normal;
-                Text { text: "✦"; color: MentionBridge.mode-plan ? Palette.accent : Palette.muted; font-size: ChromeText.detail; vertical-alignment: center; }
+                Image {
+                    source: @image-url("../icons/sparkle.svg");
+                    width: ChromeText.detail;
+                    height: ChromeText.detail;
+                    colorize: MentionBridge.mode-plan ? Palette.accent : Palette.muted;
+                    accessible-role: none;
+                }
                 // i18n: composer mode chip: Plan mode
                 Text { text: @tr("Plan"); color: Palette.text; font-size: ChromeText.detail; font-weight: MentionBridge.mode-plan ? 600 : 400; vertical-alignment: center; }
                 // i18n: composer mode chip subtitle for Plan mode
                 Text { text: @tr("Scope steps first"); color: Palette.faint; font-size: ChromeText.note; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                if MentionBridge.mode-plan: Text { text: "✓"; color: Palette.accent; font-size: ChromeText.detail; font-weight: 700; vertical-alignment: center; }
+                if MentionBridge.mode-plan: Image {
+                    source: @image-url("../icons/check.svg");
+                    width: ChromeText.detail;
+                    height: ChromeText.detail;
+                    colorize: Palette.accent;
+                    accessible-role: none;
+                }
             }
             pm-plan := TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.mode-plan = !MentionBridge.mode-plan; } }
         }
@@ -153,12 +165,24 @@ export component ComposerPlusMenuBody inherits Rectangle {
                 padding-left: Space.room;
                 padding-right: Space.room;
                 spacing: Space.normal;
-                Text { text: "◫"; color: MentionBridge.mode-canvas ? Palette.accent : Palette.muted; font-size: ChromeText.detail; vertical-alignment: center; }
+                Image {
+                    source: @image-url("../icons/artifacts.svg");
+                    width: ChromeText.detail;
+                    height: ChromeText.detail;
+                    colorize: MentionBridge.mode-canvas ? Palette.accent : Palette.muted;
+                    accessible-role: none;
+                }
                 // i18n: composer mode chip: Canvas mode
                 Text { text: @tr("Canvas"); color: Palette.text; font-size: ChromeText.detail; font-weight: MentionBridge.mode-canvas ? 600 : 400; vertical-alignment: center; }
                 // i18n: composer mode chip subtitle for Canvas mode
                 Text { text: @tr("Draft in side panel"); color: Palette.faint; font-size: ChromeText.note; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                if MentionBridge.mode-canvas: Text { text: "✓"; color: Palette.accent; font-size: ChromeText.detail; font-weight: 700; vertical-alignment: center; }
+                if MentionBridge.mode-canvas: Image {
+                    source: @image-url("../icons/check.svg");
+                    width: ChromeText.detail;
+                    height: ChromeText.detail;
+                    colorize: Palette.accent;
+                    accessible-role: none;
+                }
             }
             pm-canvas := TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.mode-canvas = !MentionBridge.mode-canvas; } }
         }
@@ -177,12 +201,24 @@ export component ComposerPlusMenuBody inherits Rectangle {
                 padding-left: Space.room;
                 padding-right: Space.room;
                 spacing: Space.normal;
-                Text { text: "◎"; color: MentionBridge.mode-research ? Palette.accent : Palette.muted; font-size: ChromeText.detail; vertical-alignment: center; }
+                Image {
+                    source: @image-url("../icons/rail-search.svg");
+                    width: ChromeText.detail;
+                    height: ChromeText.detail;
+                    colorize: MentionBridge.mode-research ? Palette.accent : Palette.muted;
+                    accessible-role: none;
+                }
                 // i18n: composer mode chip: Deep Research mode
                 Text { text: @tr("Deep Research"); color: Palette.text; font-size: ChromeText.detail; font-weight: MentionBridge.mode-research ? 600 : 400; vertical-alignment: center; }
                 // i18n: composer mode chip subtitle for Deep Research mode
                 Text { text: @tr("Multi-source"); color: Palette.faint; font-size: ChromeText.note; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                if MentionBridge.mode-research: Text { text: "✓"; color: Palette.accent; font-size: ChromeText.detail; font-weight: 700; vertical-alignment: center; }
+                if MentionBridge.mode-research: Image {
+                    source: @image-url("../icons/check.svg");
+                    width: ChromeText.detail;
+                    height: ChromeText.detail;
+                    colorize: Palette.accent;
+                    accessible-role: none;
+                }
             }
             pm-research := TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.mode-research = !MentionBridge.mode-research; } }
         }

@@ -199,7 +199,7 @@ fn signature_changes_whenever_visible_entry_fields_change() {
 fn inactive_port_returns_none_and_not_ticking() {
     let port = FakeLivePort::default();
     assert!(present_unpaced(&port, "s1", &[], &HashSet::new(), 1_000, "Ctrl+.").is_none());
-    assert_eq!(status_line(&port, "s1", 1_000, "Ctrl+."), (String::new(), false, String::new()));
+    assert_eq!(status_line(&port, "s1", 1_000, "Ctrl+."), (String::new(), false, String::new(), String::new()));
     assert!(!ticking(&port, "s1"));
     assert!(!running_box_shown(&port, "s1"));
     assert!(!veils(&port, "s1"));

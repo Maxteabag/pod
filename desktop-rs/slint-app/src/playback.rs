@@ -723,7 +723,7 @@ pub fn refresh_overlays(app: &crate::App) {
         } else {
             let agent = engine.roster().find(target);
             let busy = agent.is_some_and(|a| a.busy);
-            let (live_text, live_busy, _) = crate::live_view::status(&engine, target);
+            let (live_text, live_busy, _, _) = crate::live_view::status(&engine, target);
             let active = busy || live_busy;
             if !active {
                 (false, String::new(), -1.0f32)

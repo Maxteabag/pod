@@ -287,15 +287,14 @@ export component TranscriptRow inherits TranscriptLane {
                 }
             }
         }
-        if root.terminal-prompt: Text {
+        if root.terminal-prompt: Image {
             x: root.side-pad + root.margin;
             y: root.top-pad;
-            width: root.prompt-width;
+            width: Math.min(root.prompt-width, ChatText.body);
             height: ChatText.body * Design.leading;
-            text: "❯";
-            font-size: ChatText.body;
-            color: Palette.accent;
-            vertical-alignment: center;
+            source: @image-url("../icons/chevron-right.svg");
+            image-fit: contain;
+            colorize: Palette.accent;
             accessible-role: none;
         }
         if root.byline: MessageByline {

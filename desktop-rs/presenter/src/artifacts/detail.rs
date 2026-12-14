@@ -83,7 +83,7 @@ pub fn project_card_hints(
         // i18n: audio card, key hint label: arrow keys move back or forward in the audio (imperative verb)
         hints.push(hint(
             &format!("{}/{}", key_for("artifact-back"), key_for("artifact-forward"))
-                .replace("Left/Right", "←/→"),
+                .replace("Left/Right", "Left/Right"),
             // i18n: Artifact details, playback shortcut label for moving backward or forward in audio
             &tr!("verb" => "Seek"),
             "seek",
@@ -224,24 +224,24 @@ pub fn project_artifact_detail(
             let state_head = tr!("plan table" => "State");
             let mut rows = vec![format!("| {step} | {state_head} |"), "|---|---|".to_owned()];
             for (depth, i) in plan_items(plan) {
-                let (mark, state) = match text(&i, "status").as_str() {
+                let state = match text(&i, "status").as_str() {
                     // i18n: plan viewer, a step's state: finished
-                    "completed" => ("✓", tr!("plan step" => "done")),
+                    "completed" => tr!("plan step" => "done"),
                     // i18n: plan viewer, a step's state: being worked on
-                    "in_progress" => ("▶", tr!("plan step" => "under way")),
+                    "in_progress" => tr!("plan step" => "under way"),
                     // i18n: plan viewer, a step's state: stuck or failed
-                    "blocked" | "failed" => ("✕", tr!("plan step" => "blocked")),
+                    "blocked" | "failed" => tr!("plan step" => "blocked"),
                     // i18n: plan viewer, a step's state: not started
-                    _ => ("○", tr!("plan step" => "to do")),
+                    _ => tr!("plan step" => "to do"),
                 };
                 let detail = text(&i, "detail");
-                let indent = "↳ ".repeat(depth);
+                let indent = "  ".repeat(depth);
                 let state = if detail.is_empty() {
                     state
                 } else {
                     format!("{state} · *{}*", cell(detail))
                 };
-                rows.push(format!("| {indent}{mark} {} | {state} |", cell(text(&i, "title"))));
+                rows.push(format!("| {indent}{} | {state} |", cell(text(&i, "title"))));
             }
             let mut lines = rows;
             lines.extend(goal_history_lines(plan, hydration));
@@ -374,7 +374,7 @@ pub fn project_artifact_detail(
                             c.clone(),
                             format!(
                                 "{} {v}",
-                                "━".repeat(((v.abs() / top) * 24.0).round() as usize)
+                                "=".repeat(((v.abs() / top) * 24.0).round() as usize)
                             ),
                         ]
                     })

@@ -228,9 +228,9 @@ export component Settings inherits Rectangle {
                         accessible-id: "settings-key-legend";
                         text: search.has-focus
                             // i18n: Settings page, key help beside the title while the search field has focus; ↓, Enter and Esc are key names left as is; "results" means go to the results, "clear" empties the search (verb)
-                            ? @tr("↓ / Enter results · Esc clear")
+                            ? @tr("Down / Enter results · Esc clear")
                             // i18n: Settings page, key help beside the title; 1/2, the arrows, Enter, −+, ⌫, ⇧⌫, / and Esc are keys left as is; each word says what its key does (switch scope, move, change, adjust, reset, reset the section, search, go back)
-                            : @tr("1/2 scope · ↑↓ move · Enter change · ←→ / −+ adjust · ⌫ reset · ⇧⌫ section · / search · Esc back");
+                            : @tr("1/2 scope · Up/Down move · Enter change · Left/Right / −+ adjust · Backspace reset · Shift+Backspace section · / search · Esc back");
                         color: Palette.muted;
                         font-size: ChromeText.note;
                         vertical-alignment: center;
@@ -579,11 +579,22 @@ export component Settings inherits Rectangle {
                                     vertical-alignment: center;
                                 }
                             }
-                            if row.description != "" && row.kind != "changelog": Text {
-                                text: row.warning != "" ? "⚠ " + row.warning : row.sample.tagline != "" ? row.sample.tagline : row.description;
-                                color: row.warning != "" ? Palette.warning : Palette.muted;
-                                font-size: ChromeText.detail;
-                                overflow: elide;
+                            if row.description != "" && row.kind != "changelog": HorizontalLayout {
+                                spacing: Space.small;
+                                if row.warning != "": Image {
+                                    source: @image-url("icons/warning.svg");
+                                    width: ChromeText.detail;
+                                    height: ChromeText.detail;
+                                    colorize: Palette.warning;
+                                    accessible-role: none;
+                                }
+                                Text {
+                                    text: row.warning != "" ? row.warning : row.sample.tagline != "" ? row.sample.tagline : row.description;
+                                    color: row.warning != "" ? Palette.warning : Palette.muted;
+                                    font-size: ChromeText.detail;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
                             }
                         }
                         // Changed from its default: a dot (Backspace resets it).
@@ -646,12 +657,13 @@ export component Settings inherits Rectangle {
                                     min-width: Grid.u28;
                                     font-size: ChromeText.hint;
                                     font-weight: 500;
-                                    text: row.sample.present ? row.detail + " ▾" : row.detail;
+                                    text: row.detail;
                                     overflow: elide;
                                     color: Palette.text;
                                     horizontal-alignment: center;
                                     vertical-alignment: center;
                                 }
+                                if row.sample.present: Image { source: @image-url("icons/chevron-down.svg"); width: ChromeText.hint; height: ChromeText.hint; colorize: Palette.muted; accessible-role: none; }
                                 Rectangle {
                                     width: Grid.u14;
                                     height: Grid.u13;
@@ -704,11 +716,12 @@ export component Settings inherits Rectangle {
                                 vertical-alignment: center;
                                 overflow: elide;
                             }
-                            Text {
-                                text: row.on ? "▾" : "▸";
-                                color: Palette.accent;
-                                font-size: ChromeText.control;
-                                vertical-alignment: center;
+                            Image {
+                                source: row.on ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
+                                width: ChromeText.control;
+                                height: ChromeText.control;
+                                colorize: Palette.accent;
+                                accessible-role: none;
                             }
                         }
                         if row.kind == "action": HorizontalLayout {

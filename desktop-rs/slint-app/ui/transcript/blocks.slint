@@ -691,9 +691,9 @@ export component Block inherits VerticalLayout {
                     height: parent.height;
                     text: table-box.last < table-box.count - 1
                         // i18n: chat, wide table, clickable hint under it: pages sideways to more columns; {} is how many columns remain to the right; arrow points right
-                        ? @tr("→ {} more", table-box.count - 1 - table-box.last)
+                        ? @tr("{} more", table-box.count - 1 - table-box.last)
                         // i18n: chat, wide table, clickable hint under it once scrolled to the end: scrolls back to the first columns; the arrow points left
-                        : @tr("← back to the start");
+                        : @tr("back to the start");
                     color: hint-touch.has-hover ? Palette.accent : Palette.muted;
                     font-size: ChatText.detail;
                     vertical-alignment: center;
@@ -821,7 +821,7 @@ export component Block inherits VerticalLayout {
                         emphasised: true;
                         clicked => { ArtifactBridge.image-clicked(root.pane-id, root.block.key, root.block.image-ticket, index); }
                     }
-                    if root.block.gallery: KeyHint { key: "←/→"; label: ""; emphasised: true; }
+                    if root.block.gallery: KeyHint { key: "Left/Right"; label: ""; emphasised: true; }
                 }
             }
             if !picture.loaded: Text {

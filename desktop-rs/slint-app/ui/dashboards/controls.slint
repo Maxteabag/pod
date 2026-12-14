@@ -9,12 +9,13 @@ import { DashBlockView, NativeBridge } from "models.slint";
 // surface instead of executing shortcuts belonging to the selected chat.
 export component NativeButton inherits Rectangle {
     in property <string> text;
+    in property <image> icon;
     in property <bool> primary;
     in property <bool> danger;
     in property <bool> enabled: true;
     callback clicked();
     height: Math.max(Design.target, ChromeText.detail * Design.ui-leading + Space.medium);
-    preferred-width: label.preferred-width + Grid.u12;
+    preferred-width: label.preferred-width + Grid.u12 + (root.icon.width > 0 ? ChromeText.detail + Space.small : 0px);
     min-width: Grid.u18;
     border-radius: Look.r-control;
     border-width: keys.has-focus ? Math.max(Space.pin, Design.stroke) : Design.stroke;
@@ -26,9 +27,17 @@ export component NativeButton inherits Rectangle {
     accessible-id: "native-control:" + root.text;
     accessible-enabled: root.enabled;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
-    label := Text {
+    if root.icon.width > 0: Image {
+        source: root.icon;
+        width: ChromeText.detail;
+        height: ChromeText.detail;
         x: Grid.u3;
-        width: Math.max(0px, parent.width - Grid.u6);
+        colorize: label.color;
+        accessible-role: none;
+    }
+    label := Text {
+        x: Grid.u3 + (root.icon.width > 0 ? ChromeText.detail + Space.small : 0px);
+        width: Math.max(0px, parent.width - self.x - Grid.u3);
         text: root.text;
         color: !root.enabled ? Palette.faint : root.primary ? Palette.accent-text
             : root.danger ? Palette.danger : Palette.chrome-text;
@@ -162,13 +171,23 @@ export component NativeTable inherits VerticalLayout {
                 accessible-action-default => { if (root.block.sortable) { NativeBridge.sort(root.artifact, root.block.key, i); } }
                 Text {
                     x: Grid.u4;
-                    width: parent.width - Grid.u8;
-                    text: title + (root.block.sort-column == i ? (root.block.descending ? "  ↓" : "  ↑") : root.block.sortable ? "  ↕" : "");
+                    width: Math.max(0px, parent.width - Grid.u8 - (root.block.sortable ? ChromeText.detail : 0px));
+                    text: title;
                     font-size: ChromeText.detail;
                     font-weight: Design.weight;
                     color: root.block.sort-column == i ? Palette.accent : Palette.chrome-text;
                     vertical-alignment: center;
                     overflow: elide;
+                }
+                if root.block.sortable: Image {
+                    source: root.block.sort-column != i ? @image-url("../icons/sort.svg")
+                        : root.block.descending ? @image-url("../icons/chevron-down.svg")
+                        : @image-url("../icons/chevron-up.svg");
+                    width: ChromeText.detail;
+                    height: ChromeText.detail;
+                    x: parent.width - Grid.u4 - self.width;
+                    colorize: root.block.sort-column == i ? Palette.accent : Palette.muted;
+                    accessible-role: none;
                 }
                 hit := TouchArea {
                     enabled: root.block.sortable;
