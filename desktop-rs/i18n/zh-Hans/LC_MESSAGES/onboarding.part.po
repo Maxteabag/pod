@@ -31,12 +31,12 @@ msgid "Record a voice message"
 msgstr "录制语音消息"
 
 #. composer, notice above the editor while voice is recorded; the dot stays; "sends" means pressing it sends the recording
-msgid "● Recording · Click the mic to send"
-msgstr "● 正在录音 · 点击麦克风发送"
+msgid "Recording · Click the mic to send"
+msgstr "正在录音 · 点击麦克风发送"
 
 #. composer, short label at the left of the live transcript preview while voice is recorded; the dot stays
-msgid "● Mic to send"
-msgstr "● 点击麦克风发送"
+msgid "Mic to send"
+msgstr "点击麦克风发送"
 
 #. Connection page first-run card heading above one-line install command
 msgid "Setting up your own computer?"

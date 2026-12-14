@@ -63,7 +63,7 @@ pub(crate) fn history(
     presenter::history(engine, session, rows, expanded, live)
 }
 
-pub(crate) fn status(engine: &Engine, session: &str) -> (String, bool, String) {
+pub(crate) fn status(engine: &Engine, session: &str) -> (String, bool, String, String) {
     status_with_stop_key(engine, session, None)
 }
 
@@ -71,7 +71,7 @@ pub(crate) fn status_with_stop_key(
     engine: &Engine,
     session: &str,
     stop: Option<&str>,
-) -> (String, bool, String) {
+) -> (String, bool, String, String) {
     let owned;
     let key = match stop {
         Some(s) => s,
@@ -80,8 +80,8 @@ pub(crate) fn status_with_stop_key(
             &owned
         }
     };
-    let (line, busy, key) = presenter::status_line(engine, session, now_ms(), key);
-    (engine.tier_status(session, line), busy, key)
+    let (line, busy, key, state) = presenter::status_line(engine, session, now_ms(), key);
+    (engine.tier_status(session, line), busy, key, state)
 }
 
 pub(crate) fn stop_key(engine: &Engine) -> String {

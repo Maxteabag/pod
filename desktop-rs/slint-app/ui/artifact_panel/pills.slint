@@ -108,12 +108,13 @@ export component AuxTabPill inherits Rectangle {
 // Compact pill button used in Canvas steering, version, and export strips.
 export component CanvasActionPill inherits Rectangle {
     in property <string> label;
+    in property <image> icon;
     in property <bool> primary;
     in property <bool> active;
     in property <string> key-id;
     callback clicked();
     height: Grid.u12;
-    width: lbl.preferred-width + Grid.u8;
+    width: content.preferred-width + Grid.u8;
     border-radius: Look.r-chip;
     background: root.primary
         ? (touch.pressed ? Palette.accent.darker(0.14) : touch.has-hover ? Palette.accent.brighter(0.08) : Palette.accent)
@@ -128,13 +129,24 @@ export component CanvasActionPill inherits Rectangle {
     accessible-id: root.key-id;
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
-    lbl := Text {
-        text: root.label;
-        color: root.primary ? Palette.window : root.active ? Palette.accent : Palette.chrome-text;
-        font-size: ChromeText.note;
-        font-weight: root.primary || root.active ? 600 : 500;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    content := HorizontalLayout {
+        alignment: center;
+        spacing: Space.small;
+        if root.icon.width > 0: Image {
+            source: root.icon;
+            width: ChromeText.note;
+            height: ChromeText.note;
+            colorize: root.primary ? Palette.window : root.active ? Palette.accent : Palette.chrome-text;
+            accessible-role: none;
+        }
+        Text {
+            text: root.label;
+            color: root.primary ? Palette.window : root.active ? Palette.accent : Palette.chrome-text;
+            font-size: ChromeText.note;
+            font-weight: root.primary || root.active ? 600 : 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
     }
     touch := TouchArea {
         mouse-cursor: pointer;

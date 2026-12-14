@@ -109,7 +109,13 @@ export component InstantCanvas inherits Rectangle {
                     padding-right: Space.room;
                     spacing: Space.small;
                     Text { text: LaunchHub.instant-backend-label; min-width: 0px; overflow: elide; color: Palette.text; font-size: ChromeText.detail; font-weight: 600; vertical-alignment: center; }
-                    Text { text: "↻"; color: Palette.faint; font-size: ChromeText.note; vertical-alignment: center; }
+                    Image {
+                        source: @image-url("../icons/refresh.svg");
+                        width: ChromeText.note;
+                        height: ChromeText.note;
+                        colorize: Palette.faint;
+                        accessible-role: none;
+                    }
                 }
                 inst-llm-touch := TouchArea { mouse-cursor: pointer; clicked => { LaunchHub.instant-cycle-backend(); } }
             }
@@ -170,7 +176,13 @@ export component InstantCanvas inherits Rectangle {
                         vertical-alignment: center;
                         overflow: elide;
                     }
-                    Text { text: "▾"; color: Palette.faint; font-size: ChromeText.micro; vertical-alignment: center; }
+                    Image {
+                        source: @image-url("../icons/chevron-down.svg");
+                        width: ChromeText.micro;
+                        height: ChromeText.micro;
+                        colorize: Palette.faint;
+                        accessible-role: none;
+                    }
                 }
                 inst-per-touch := TouchArea { mouse-cursor: pointer; clicked => { root.open-persona-popup(); } }
             }

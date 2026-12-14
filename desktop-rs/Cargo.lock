@@ -631,8 +631,10 @@ version = "0.1.0"
 dependencies = [
  "i-slint-compiler",
  "image",
+ "proc-macro2",
  "serde",
  "serde_json",
+ "syn 2.0.119",
  "toml 1.1.6+spec-1.1.0",
  "ttf-parser",
 ]

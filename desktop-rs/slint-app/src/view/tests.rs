@@ -272,7 +272,7 @@ fn a_resolved_decision_shows_as_its_receipt_not_the_prompt() {
     assert_eq!(slint::Model::row_count(&row.blocks), 0, "no prompt text");
     assert_eq!(row.receipt.key, "receipt:m1");
     assert_eq!(row.receipt.question, "Deploy to production?");
-    assert_eq!((row.receipt.outcome.as_str(), row.receipt.tone.as_str(), row.receipt.mark.as_str()), ("Declined", "danger", "✕"));
+    assert_eq!((row.receipt.outcome.as_str(), row.receipt.tone.as_str(), row.receipt.mark.as_str()), ("Declined", "danger", "close"));
     assert_eq!(row.receipt.artifact_id, "art-42");
     assert_eq!(row.receipt.kind, "DECISION");
     let plain = [Message::from_json(serde_json::json!({"id": "m2", "role": "user", "text": "The user chose: accepted."}).as_object().unwrap())];

@@ -103,7 +103,13 @@ export component FontPicker inherits Rectangle {
                             accessible-checked: FontBridge.monospace-only;
                             // i18n: font picker, accessibility label of the checkbox that lists only fixed-width (monospace) fonts
                             accessible-label: @tr("Monospace only");
-                            if FontBridge.monospace-only: Text { text: "✓"; color: Palette.accent-text; font-size: ChromeText.note; horizontal-alignment: center; vertical-alignment: center; }
+                            if FontBridge.monospace-only: Image {
+                                source: @image-url("icons/check.svg");
+                                width: ChromeText.note;
+                                height: ChromeText.note;
+                                colorize: Palette.accent-text;
+                                accessible-role: none;
+                            }
                         }
                         // i18n: font picker, label beside the checkbox that lists only fixed-width (monospace) fonts
                         Text { text: @tr("Monospace only"); color: mono.has-hover ? Palette.text : Palette.chrome-text; font-size: ChromeText.detail; vertical-alignment: center; }
@@ -187,7 +193,13 @@ export component FontPicker inherits Rectangle {
                         }
                         // i18n: font picker, small tag after a font's name: the font is fixed-width (short for monospace)
                         if font.monospace: Text { text: @tr("mono"); color: Palette.muted; font-size: ChromeText.note; vertical-alignment: center; }
-                        if font.saved: Text { text: "✓"; color: Palette.accent; font-size: ChromeText.label; vertical-alignment: center; }
+                        if font.saved: Image {
+                            source: @image-url("icons/check.svg");
+                            width: ChromeText.label;
+                            height: ChromeText.label;
+                            colorize: Palette.accent;
+                            accessible-role: none;
+                        }
                     }
                 }
             }

@@ -96,28 +96,36 @@ export component ChatMenuPopup inherits Rectangle {
       if ChatMenu.submenu == "coordination": VerticalLayout {
           for choice in ChatMenu.coordination-choices: ChatMenuItem {
               id: "chat-menu-coordination:" + choice.value;
-              text: (choice.current ? "✓  " : "     ") + choice.label;
+              text: choice.label;
+              checkable: true;
+              checked: choice.current;
               clicked => { ChatMenu.pick("coordination", choice.value); }
           }
       }
       if ChatMenu.submenu == "view": VerticalLayout {
           for choice in ChatMenu.view-choices: ChatMenuItem {
               id: "chat-menu-view:" + choice.value;
-              text: (choice.current ? "✓  " : "     ") + choice.label;
+              text: choice.label;
+              checkable: true;
+              checked: choice.current;
               clicked => { ChatMenu.pick("view", choice.value); }
           }
       }
       if ChatMenu.submenu == "snooze": VerticalLayout {
           for choice in ChatMenu.snooze-choices: ChatMenuItem {
               id: "chat-menu-snooze:" + choice.value;
-              text: (choice.current ? "✓  " : "     ") + choice.label;
+              text: choice.label;
+              checkable: true;
+              checked: choice.current;
               clicked => { ChatMenu.pick("snooze", choice.value); }
           }
       }
       if ChatMenu.submenu == "activity": VerticalLayout {
           for choice in ChatMenu.activity-choices: ChatMenuItem {
               id: "chat-menu-activity:" + choice.value;
-              text: (choice.current ? "✓  " : "     ") + choice.label;
+              text: choice.label;
+              checkable: true;
+              checked: choice.current;
               clicked => { ChatMenu.pick("activity", choice.value); }
           }
       }

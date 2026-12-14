@@ -524,7 +524,7 @@ pub fn open_contacts(app: &Rc<App>, window: &AppWindow, restore_composer: Option
     // i18n: contact picker, empty state
     window.set_switcher_empty(tr!("No idle contacts").into());
     // i18n: contact picker, hint line: arrows move, Enter opens, Esc closes (keys stay as they are)
-    window.set_switcher_hint(tr!("↑↓ move · Enter open · Esc close").into());
+    window.set_switcher_hint(tr!("Up/Down move · Enter open · Esc close").into());
     crate::commands::refresh_switcher(app, window);
 }
 

@@ -326,24 +326,24 @@ pub fn status_line(view: &LiveView, host_now_ms: i64) -> Option<StatusLine> {
             let label = if headline.is_empty() { tool.map(|t| text(t, "label")).unwrap_or_default().to_owned() } else { headline.to_owned() };
             let more = int(activity, "running_tools").unwrap_or(0) - 1;
             let extra = if more > 0 { format!(" +{more}") } else { String::new() };
-            (format!("● {label}{}{extra}", since(started)), true)
+            (format!("{label}{}{extra}", since(started)), true)
         }
         // i18n: chat, status line under a running turn: the agent is thinking (verb, ongoing); a timer may follow
-        "thinking" => (format!("◌ {}{}", if headline.is_empty() { tr!("Thinking") } else { headline.to_owned() }, since(turn_started)), true),
+        "thinking" => (format!("{}{}", if headline.is_empty() { tr!("Thinking") } else { headline.to_owned() }, since(turn_started)), true),
         // i18n: chat, status line under a running turn: the agent is writing its reply (verb, ongoing); a timer may follow
-        "responding" => (format!("◌ {}{}", tr!("Responding"), since(turn_started)), true),
+        "responding" => (format!("{}{}", tr!("Responding"), since(turn_started)), true),
         // i18n: chat, status line under a running turn: the agent is shortening its context (verb, ongoing); a timer may follow
-        "compacting" => (format!("◌ {}{}", tr!("Compacting"), since(turn_started)), true),
+        "compacting" => (format!("{}{}", tr!("Compacting"), since(turn_started)), true),
         // Held for the machine: an ordinary working turn (no words of its own).
         // i18n: chat, status line under a running turn: the agent is working (verb, ongoing); a timer may follow
-        "limited" if crate::chat_view::held_for_the_machine(activity) => (format!("◌ {}{}", tr!("Working"), since(turn_started)), true),
-        "limited" => (format!("◌ {}", if headline.is_empty() { crate::chat_view::limited_words(activity) } else { headline.to_owned() }), true),
+        "limited" if crate::chat_view::held_for_the_machine(activity) => (format!("{}{}", tr!("Working"), since(turn_started)), true),
+        "limited" => (if headline.is_empty() { crate::chat_view::limited_words(activity) } else { headline.to_owned() }, true),
         // i18n: chat, status line: the agent is waiting for the user's answer
-        "waiting" => (format!("◆ {}", if headline.is_empty() { tr!("Waiting for you") } else { headline.to_owned() }), false),
+        "waiting" => (if headline.is_empty() { tr!("Waiting for you") } else { headline.to_owned() }, false),
         // i18n: chat, status line: the turn was stopped before it finished (past participle)
-        "interrupted" => (format!("■ {}", tr!("Interrupted")), false),
+        "interrupted" => (tr!("Interrupted"), false),
         // i18n: chat, status line: the agent keeps working on something in the background after its turn
-        "background" => (format!("◇ {}", if headline.is_empty() { tr!("Working in the background") } else { headline.to_owned() }), false),
+        "background" => (if headline.is_empty() { tr!("Working in the background") } else { headline.to_owned() }, false),
         // An unknown state is ignored.
         _ => return None,
     };

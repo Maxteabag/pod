@@ -169,7 +169,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                     padding-left: Space.normal;
                     padding-right: Space.normal;
                     spacing: Space.tight;
-                    Text { text: "←"; color: Palette.chrome-text; font-size: ChromeText.detail; font-weight: 600; vertical-alignment: center; }
+                    Text { text: "‹"; color: Palette.chrome-text; font-size: ChromeText.detail; font-weight: 600; vertical-alignment: center; }
                     // i18n: artifact side panel, short back-to-list label
                     Text { text: @tr("All"); color: Palette.chrome-text; font-size: ChromeText.note; font-weight: 500; vertical-alignment: center; }
                 }
@@ -254,7 +254,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
             if ArtifactPanelBridge.mode != "list" && (ArtifactPanelBridge.browser || ArtifactPanelBridge.can-open-external): CanvasActionPill {
                 y: (parent.height - self.height) / 2;
                 // i18n: artifact side panel header, open artifact in system browser or default OS viewer
-                label: @tr("Open ↗");
+                label: @tr("Open externally");
                 key-id: "artifact-panel-open-external";
                 clicked => {
                     root.export-menu-open = false;
@@ -374,7 +374,8 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                     }
                     if ArtifactPanelBridge.editable: CanvasActionPill {
                         // i18n: artifact overflow menu toggle revealing the bottom revise bar
-                        label: @tr("✦ Revise");
+                        icon: @image-url("../icons/sparkle.svg");
+                        label: @tr("Revise");
                         active: ArtifactPanelBridge.revise-open;
                         key-id: "artifact-panel-revise-toggle";
                         clicked => {
@@ -426,7 +427,8 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                     }
                     CanvasActionPill {
                         // i18n: export menu item: ask agent to generate a spoken audio overview of this artifact
-                        label: @tr("✦ Create Audio Overview");
+                        icon: @image-url("../icons/sparkle.svg");
+                        label: @tr("Create Audio Overview");
                         key-id: "export-audio-overview";
                         clicked => {
                             root.export-menu-open = false;
@@ -574,7 +576,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                         Rectangle {
                             height: Grid.u11;
                             y: Grid.u1;
-                            width: ver-lbl.preferred-width + Grid.u5;
+                            width: ver-content.preferred-width + Grid.u5;
                             border-radius: Design.chip;
                             background: vpick-touch.has-hover ? Palette.hover : transparent;
                             accessible-role: button;
@@ -584,13 +586,23 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                                 root.export-menu-open = false;
                                 root.version-menu-open = !root.version-menu-open;
                             }
-                            ver-lbl := Text {
-                                text: ArtifactPanelBridge.version-label + (root.version-menu-open ? " ▴" : " ▾");
-                                color: Palette.chrome-text;
-                                font-size: ChromeText.caption;
-                                font-weight: 600;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
+                            ver-content := HorizontalLayout {
+                                alignment: center;
+                                spacing: Space.small;
+                                Text {
+                                    text: ArtifactPanelBridge.version-label;
+                                    color: Palette.chrome-text;
+                                    font-size: ChromeText.caption;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+                                Image {
+                                    source: root.version-menu-open ? @image-url("../icons/chevron-up.svg") : @image-url("../icons/chevron-down.svg");
+                                    width: ChromeText.caption;
+                                    height: ChromeText.caption;
+                                    colorize: Palette.chrome-text;
+                                    accessible-role: none;
+                                }
                             }
                             vpick-touch := TouchArea {
                                 mouse-cursor: pointer;

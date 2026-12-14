@@ -145,7 +145,7 @@ fn candidates_exclude_janitors_and_route_skips_self_session() {
     assert_eq!(list.len(), 2);
     assert!(route(&list, "s1", "@Alice hi").is_none());
     assert_eq!(route(&list, "s1", "@Bob hi").unwrap().session, "s2");
-    assert_eq!(sent_to(&list, "s1", "@Alice hi"), "→ Alice");
+    assert_eq!(sent_to(&list, "s1", "@Alice hi"), "› Alice");
     assert_eq!(sent_to(&list, "s1", "@Bob hi"), "");
 }
 

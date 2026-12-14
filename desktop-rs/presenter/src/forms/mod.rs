@@ -39,7 +39,7 @@ pub fn table_leaf(table: &Table, separator: char) -> TableLeaf {
                 .iter()
                 .zip(&table.columns)
                 .map(|(cell, column)| match cell {
-                    Cell::Flag(true) => ("✓".to_owned(), 1),
+                    Cell::Flag(true) => ("+".to_owned(), 1),
                     Cell::Flag(false) => ("–".to_owned(), 0),
                     other => (Table::words(other, column, separator), -1),
                 })

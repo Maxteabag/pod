@@ -139,9 +139,9 @@ pub(crate) fn summarize_thinking_group(steps: &[ThinkingStep]) -> ThinkingGroupS
             _ => tool_n += 1,
         }
         let glyph = if matches!(step.status.as_str(), "running" | "pending") {
-            "●"
+            "[>]"
         } else {
-            "✓"
+            "[x]"
         };
         let detail = if !step.secondary.is_empty() {
             format!("{glyph} {} · {}", step.title, step.secondary)
@@ -204,6 +204,6 @@ mod thinking_group_tests {
         assert!(summary.running);
         assert_eq!(summary.title, "Thinking · 2 steps");
         assert_eq!(summary.phase_summary, "Running test suite");
-        assert!(summary.step_lines[1].starts_with("● "));
+        assert!(summary.step_lines[1].starts_with("[>] "));
     }
 }

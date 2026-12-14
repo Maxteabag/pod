@@ -93,7 +93,7 @@ export component PaneStatusStrip inherits VerticalLayout {
         }
     }
     if root.pane.stall == "" && root.pane.live-status != "" && ChatLook.live-status-line: live-status-bar := Rectangle {
-        property <bool> is-stopped: root.pane.live-status.starts-with("■");
+        property <bool> is-stopped: root.pane.live-state == "interrupted";
         background: Look.keyboard-focus ? Palette.window : transparent;
         height: Grid.u14;
         accessible-role: text;
@@ -135,6 +135,17 @@ export component PaneStatusStrip inherits VerticalLayout {
                         }
                     }
                 }
+            }
+            if Look.keyboard-focus || !live-status-bar.is-stopped: Image {
+                source: root.pane.live-state == "interrupted" ? @image-url("../icons/stop.svg")
+                    : root.pane.live-state == "waiting" ? @image-url("../icons/diamond.svg")
+                    : root.pane.live-state == "tool" ? @image-url("../icons/circle-filled.svg")
+                    : root.pane.live-state == "background" ? @image-url("../icons/work.svg")
+                    : @image-url("../icons/circle-empty.svg");
+                width: ChromeText.detail;
+                height: ChromeText.detail;
+                colorize: root.pane.live-busy ? Palette.chrome-text : live-status-bar.is-stopped ? Palette.warning : Palette.muted;
+                accessible-role: none;
             }
             if Look.keyboard-focus || !live-status-bar.is-stopped: Text {
                 text: root.pane.live-status;

@@ -51,7 +51,7 @@ export component Switcher inherits Rectangle {
     in property <string> empty-text: @tr("No matching command, setting or Host");
     // What the keys do, under the list.
     // i18n: quick switcher, key help under the list; ↑↓, Enter and Esc are key names left as is; move/run/switch/close are verbs
-    in property <string> hint: @tr("↑↓ move · Enter run or switch · Esc close");
+    in property <string> hint: @tr("Up/Down move · Enter run or switch · Esc close");
     // A value pill is highlighted when it says the setting is on or the row
     // is the current choice; the value comes from Rust in either language.
     // i18n: quick switcher, value pill on a setting row: the setting is switched on (adjective)
@@ -247,9 +247,10 @@ export component Switcher inherits Rectangle {
                                 unread: row.group == "unread";
                                 active: row.group == "active";
                             }
-                            if !row.sample.present && row.kind != "agent": Text {
+                            if !row.sample.present && row.kind == "host": Image { source: @image-url("icons/swap.svg"); width: ChromeText.body; height: ChromeText.body; colorize: Palette.faint; accessible-role: none; }
+                            if !row.sample.present && row.kind != "agent" && row.kind != "host": Text {
                                 font-size: ChromeText.body;
-                                text: row.kind == "contact" ? "+" : row.kind == "message" ? "“" : row.kind == "host" ? "↔" : "›";
+                                text: row.kind == "contact" ? "+" : row.kind == "message" ? "“" : "›";
                                 color: Palette.faint;
                                 vertical-alignment: center;
                                 horizontal-alignment: center;

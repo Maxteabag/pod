@@ -10,6 +10,7 @@ export struct ChatRow {
     session: string,
     name: string,
     initial: string,
+    conversation: bool,
     stamp: string,
     preview: string,
     tier: string,
@@ -184,7 +185,7 @@ component RoomTotal inherits Text {
 
 // One entry row ("Agent conversations", "Archived") that swaps the list.
 export component ListSwitch inherits SelectableRow {
-    in property <string> glyph;
+    in property <image> icon;
     in property <string> label;
     in property <string> count;
     in property <int> unread;
@@ -223,7 +224,7 @@ export component ListSwitch inherits SelectableRow {
         padding-left: root.stacked ? Grid.u3 : Space.medium;
         padding-right: root.stacked ? Grid.u3 : Space.medium;
         spacing: root.stacked ? Grid.u2 : Space.room;
-        Text { font-size: ChromeText.body; text: root.glyph; color: Palette.muted; vertical-alignment: center; }
+        Image { source: root.icon; width: ChromeText.body; height: ChromeText.body; colorize: Palette.muted; accessible-role: none; }
         if root.stacked && root.count != "" && (root.unread == 0 || root.count != "\{root.unread}"): RoomTotal { text: root.count; }
         Text {
             font-size: root.stacked ? ChromeText.detail : ChromeText.body;
@@ -493,6 +494,8 @@ export component Row inherits Rectangle {
             portrait: root.chat.portrait;
             name: root.chat.name;
             initial: root.chat.initial;
+            show-fallback-icon: root.chat.conversation;
+            fallback-icon: @image-url("../icons/swap.svg");
             initial-color: Palette.chrome-text;
             ringed: root.has-story || root.attention;
             ring-color: root.chat.story-unseen || root.attention ? Palette.accent : Palette.border;
@@ -738,7 +741,13 @@ export component Row inherits Rectangle {
                     min-width: 0px;
                     horizontal-stretch: 1;
                 }
-                if root.chat.muted: Text { text: "⊘"; color: Palette.faint; font-size: ChromeText.detail; }
+                if root.chat.muted: Image {
+                    source: @image-url("../icons/rail-muted.svg");
+                    width: ChromeText.detail;
+                    height: ChromeText.detail;
+                    colorize: Palette.faint;
+                    accessible-role: none;
+                }
                 if root.chat.queued > 0: RevealText {
                     text: root.chat.queue-paused
                         // i18n: chat list, small warning on a chat row: how many messages wait in its queue, and the queue is paused; {n} is the number of messages
@@ -780,12 +789,21 @@ export component Row inherits Rectangle {
                 accessible-role: button;
                 // i18n: chat list, line under a chat row (and its accessibility label) that folds or unfolds the finished helper agents of that chat; {n} is how many helpers are done
                 accessible-label: @tr("{n} helper done" | "{n} helpers done" % root.chat.done-count);
-                Text {
-                    x: 0;
-                    // i18n: chat list, line under a chat row that folds or unfolds the finished helper agents of that chat; {n} is how many helpers are done
-                    text: (root.chat.done-expanded ? "▾ " : "▸ ") + @tr("{n} helper done" | "{n} helpers done" % root.chat.done-count);
-                    color: done-touch.has-hover ? Palette.muted : Palette.faint;
-                    font-size: ChromeText.note;
+                HorizontalLayout {
+                    spacing: Space.small;
+                    Image {
+                        source: root.chat.done-expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
+                        width: ChromeText.note;
+                        height: ChromeText.note;
+                        colorize: Palette.muted;
+                        accessible-role: none;
+                    }
+                    Text {
+                        // i18n: chat list, line under a chat row that folds or unfolds the finished helper agents of that chat; {n} is how many helpers are done
+                        text: @tr("{n} helper done" | "{n} helpers done" % root.chat.done-count);
+                        color: done-touch.has-hover ? Palette.muted : Palette.faint;
+                        font-size: ChromeText.note;
+                    }
                 }
                 accessible-action-default => { root.done-toggled(root.chat.done-parent); }
                 done-touch := TouchArea {

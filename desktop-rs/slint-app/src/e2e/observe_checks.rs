@@ -56,7 +56,7 @@ pub fn observe_check(out: String) {
         last.set(Instant::now());
         let engine = app.engine.borrow();
         let view = engine.live_view(&session);
-        let (status, busy, key) = crate::live_view::status(&engine, &session);
+        let (status, busy, key, _) = crate::live_view::status(&engine, &session);
         let rows = engine.conversation(&session).map_or(0, |c| c.rows().len());
         let activity = view.map(|v| v.activity().get("state").and_then(|s| s.as_str()).unwrap_or("").to_owned()).unwrap_or_default();
         println!(

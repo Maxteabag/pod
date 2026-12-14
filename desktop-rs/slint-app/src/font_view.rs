@@ -42,10 +42,10 @@ thread_local! {
 
 /// The picker's keys: (keys shown, label, action, chords).
 const KEYS: &[(&str, &str, &str, &[&str])] = &[
-    ("↑↓", "Move", "move", &["Up", "Down"]),
+    ("Up/Down", "Move", "move", &["Up", "Down"]),
     ("Enter", "Choose", "choose", &["Return"]),
     ("Ctrl+M", "Monospace only", "monospace", &["Ctrl+M"]),
-    ("Ctrl+↑↓", "Size", "size", &["Ctrl+Up", "Ctrl+Down"]),
+    ("Ctrl+Up/Down", "Size", "size", &["Ctrl+Up", "Ctrl+Down"]),
     ("Ctrl+R", "Theme default", "reset", &["Ctrl+R"]),
     ("Esc", "Cancel", "cancel", &["Escape"]),
 ];
