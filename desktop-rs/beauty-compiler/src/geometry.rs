@@ -8,6 +8,20 @@ pub fn picker_limit(viewport_height: f32) -> f32 {
     (0.55 * viewport_height).min(340.)
 }
 
+/// Use the half-coverage contour for the bounds of an antialiased
+/// shape. Project onto the paper-to-ink segment in the renderer's byte
+/// space and reject pixels of a different colour, allowing for rounding.
+pub fn status_ink(pixel: [u8; 3], paper: [u8; 3], ink: [u8; 3]) -> bool {
+    let difference = |v: [u8; 3]| v.into_iter().zip(paper).map(|(a, b)| f32::from(a) - f32::from(b));
+    let strength: f32 = difference(ink).map(|d| d * d).sum();
+    if strength == 0. {
+        return false;
+    }
+    let dot: f32 = difference(pixel).zip(difference(ink)).map(|(p, d)| p * d).sum();
+    let alpha = (dot / strength).min(1.);
+    alpha >= 0.5 && difference(pixel).zip(difference(ink)).all(|(p, d)| (p - alpha * d).abs() <= 3.)
+}
+
 #[derive(Clone, Copy, Debug, Deserialize)]
 pub struct Box2(pub f32, pub f32, pub f32, pub f32);
 
@@ -35,6 +49,40 @@ impl Box2 {
         scale.is_finite()
             && scale > 0.
             && label.is_some_and(|b| b.2 > 0. && b.3 > 0. && self.inset(b) >= -0.51 / scale)
+    }
+
+    /// A filled status dot has a square ink box centered inside its lane
+    /// with clear space on both sides, independent of font metrics.
+    pub fn status_dot(self, ink: Self, pixels: usize, scale: f32) -> bool {
+        let pixel = 1. / scale;
+        let area = ink.2 * ink.3 * scale * scale;
+        self.shows(Some(ink), scale)
+            && ink.2.min(ink.3) >= 6. - pixel * 0.5
+            && (ink.2 - ink.3).abs() <= pixel
+            && ink.0 >= self.0 + pixel
+            && ink.right() <= self.right() - pixel
+            && ((ink.0 + ink.2 / 2.) - (self.0 + self.2 / 2.)).abs() <= pixel
+            && (ink.center_y() - self.center_y()).abs() <= pixel
+            && (0.5..0.95).contains(&(pixels as f32 / area))
+    }
+
+    /// Reserve the full Story silhouette even before the first Story arrives.
+    /// A separate disclosure needs its own target inside the same row.
+    pub fn portrait_disclosure(self, face: Self, fold: Self, outset: f32, scale: f32) -> bool {
+        let ring = face.pad(outset);
+        let slack = 0.51 / scale;
+        outset.is_finite()
+            && outset >= 0.
+            && face.2 > 0.
+            && face.3 > 0.
+            && self.shows(Some(ring), scale)
+            && self.shows(Some(fold), scale)
+            && fold.2 >= 20. - slack
+            && fold.3 >= 20. - slack
+            && (fold.right() + 2. <= ring.0 + slack
+                || ring.right() + 2. <= fold.0 + slack
+                || fold.bottom() + 2. <= ring.1 + slack
+                || ring.bottom() + 2. <= fold.1 + slack)
     }
 
     /// A meter moved out of a folded keyboard composer shares the

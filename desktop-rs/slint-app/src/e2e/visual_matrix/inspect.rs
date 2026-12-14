@@ -169,11 +169,17 @@ impl Audit {
         self.require(id("rail-new-chat").is_none(), "duplicate rail New chat");
         let search = self.add("sidebar-search", id("sidebar-search-box"));
         self.inside("search", search, sidebar);
-        self.left(search, new_chat, "search and New chat");
+        let gap = new_chat.0 - (search.0 + search.2);
         self.require(
             (new_chat.2 - new_chat.3).abs() <= 0.5
-                && (search.1 + search.3 / 2. - new_chat.1 - new_chat.3 / 2.).abs() <= 0.5,
-            format!("square New chat {new_chat:?} beside search {search:?}"),
+                && gap >= 6. - 0.01
+                && (search.1 - new_chat.1).abs() <= 0.5
+                && (search.3 - new_chat.3).abs() <= 0.5,
+            format!("square New chat {new_chat:?} beside search {search:?}, gap {gap}"),
+        );
+        self.require(
+            search.2 >= target - 1. && search.3 >= target - 1.,
+            "undersized search target",
         );
         if id("explorer-scopes").is_some() {
             let mut previous = None;
@@ -374,6 +380,7 @@ impl Audit {
         let accent = palette.get_accent();
         let paper = palette.get_window();
         let ink = palette.get_text();
+        let control = palette.get_control();
         for (name, &(x, y, width, height)) in &self.boxes {
             let px = |n: f32| (n * scale).round() as u32;
             let (l, t) = (px(x), px(y));
@@ -384,6 +391,7 @@ impl Audit {
             // Trim the outermost pixel so a border alone cannot supply ink.
             let mut histogram = [0u32; 256];
             let (mut accent_pixels, mut paper_pixels) = (0, 0);
+            let mut search_fill = 0u32;
             // Check both halves of the draft for glyphs in the theme's text
             // colour, allowing for antialiasing. The runner also checks growth.
             let check_ink =
@@ -406,6 +414,9 @@ impl Audit {
                         && blue.abs_diff(ink.blue()) <= 24
                     {
                         text_halves[usize::from(row >= t + (b - t) / 2)] += 1;
+                    }
+                    if name == "sidebar-search" && near(control) {
+                        search_fill += 1;
                     }
                     if near(accent) {
                         accent_pixels += 1;
@@ -442,6 +453,17 @@ impl Audit {
                 {
                     self.errors
                         .push(format!("{name} lacks body text pixels {text_halves:?}"));
+                }
+            }
+            // The magnifier alone has high contrast on bare paper. Require a
+            // real idle field surface behind it, excluding the outer stroke.
+            if name == "sidebar-search" {
+                let area = r.saturating_sub(l + 2) * b.saturating_sub(t + 2);
+                stats["control"] = json!(search_fill);
+                if area == 0 || search_fill * 2 < area {
+                    self.errors.push(format!(
+                        "unframed sidebar Search: {search_fill}/{area} control pixels"
+                    ));
                 }
             }
             self.pixels.insert(name.clone(), stats);

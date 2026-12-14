@@ -3,7 +3,7 @@
 use crate::e2e::{Rect, check, native_ui_checks::element, rect, shot};
 use slint::ComponentHandle;
 
-fn record(window: &crate::AppWindow, out: &str, name: &str, pane: &str) {
+pub(super) fn record(window: &crate::AppWindow, out: &str, name: &str, pane: &str) {
     shot(out, name);
     let path = format!("{out}/{name}.png");
     let pixels = image::open(path).unwrap().into_rgb8();

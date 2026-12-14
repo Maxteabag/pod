@@ -24,3 +24,13 @@ opt-level = 3
 opt-level = 2
 [profile.test.package.clarp-input]
 opt-level = 2
+
+# clarp-slint compiles a large generated Slint module. Raising release codegen
+# parallelism and setting opt-level = 2 on clarp-slint alone cuts release build
+# time and peak LLVM memory across Linux, macOS, and Windows while keeping hot
+# crates (Skia, Slint runtime, image codecs, presenter, engine) at opt-level = 3.
+[profile.release]
+codegen-units = 32
+
+[profile.release.package.clarp-slint]
+opt-level = 2
