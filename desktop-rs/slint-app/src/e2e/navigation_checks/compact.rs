@@ -346,3 +346,77 @@ pub(super) fn short_names(stages: &mut Vec<Stage>, out: String) {
         true
     })));
 }
+
+// Exercise the shared rail and both states of the disclosure with real
+// roster changes. The working parent also has an unread notification.
+pub(super) fn helper_rail(stages: &mut Vec<Stage>, out: String) {
+    stages.push(("busy parent beside a plain row", Box::new(|_, _, _| {
+        let send = |path, body| check(control(path, &body).is_ok(), &format!("fixture: {body}"));
+        send("/__control/jobs", json!({"jobs":[], "event":{"type":"background-job-updated",
+            "job":{"job_id":"w1-short","agent_id":"a1","status":"completed"}}}));
+        send("/__control/agent", json!({"session":"rachel","set":{"persona":"Rachel"}}));
+        send("/__control/agent", json!({"session":"mike","set":{"persona":"Mike","role":"agent",
+            "parent_agent_id":"","helper_state":"","busy":true,"latest_state":"working"}}));
+        for name in ["Anna", "Ben", "Chris"] {
+            let session = name.to_lowercase();
+            send("/__control/add-agent", json!({"session":session,"persona":name,"announce":false}));
+            send("/__control/agent", json!({"session":session,"set":{"role":"helper",
+                "parent_agent_id":"a2","helper_state":"running","busy":true}}));
+        }
+        true
+    })));
+    stages.push(("news during work", Box::new(|_, w, _| {
+        if !w.get_chats().iter().any(|r| r.session == "mike" && r.busy && r.fold_count == 3) {
+            return false;
+        }
+        let news = json!({"type":"user-notification","session":"mike","persona":"Mike","preview":"news"});
+        check(control("/__control/event", &news).is_ok(), "Mike has news during work");
+        true
+    })));
+    for (theme, folded) in [("lemon-pop", true), ("obsidian-frost-dark", false)] {
+        let folder = out.clone();
+        let mut started = false;
+        stages.push((theme, Box::new(move |app, w, elapsed| {
+            if !started {
+                app.engine.borrow_mut().set_reading_theme(theme);
+                crate::pump();
+                started = true;
+                return false;
+            }
+            if elapsed < Duration::from_millis(600) || app.engine.borrow().reading_theme() != theme
+                || !w.get_chats().iter().any(|r| r.session == "mike" && r.busy && r.unread
+                    && r.running_helpers == 3 && r.folded == folded)
+            {
+                return false;
+            }
+            let area = |id| native_ui_checks::element(id).as_ref().map(rect);
+            let plain = area("sidebar-avatar:rachel");
+            let parent = area("sidebar-avatar:mike");
+            check(matches!((plain, parent), (Some(a), Some(b)) if a.0 == b.0),
+                &format!("{theme}: same avatar rail {plain:?} and {parent:?}"));
+            let fold = area("fold-helpers:mike");
+            let pip = area("sidebar-busy:mike");
+            let count = compact_marks().into_iter().find(|m| m.0 == "compact-helpers" && m.1 == "3");
+            check(matches!((&count, fold, pip), (Some(m), Some(f), Some(p))
+                    if within(&m.2, &f) && f.0 + f.2 <= p.0),
+                &format!("{theme}: count {count:?} inside toggle {fold:?} before light {pip:?}"));
+            let row = native_ui_checks::element("sidebar-row:mike").unwrap();
+            let dots = i_slint_backend_testing::ElementQuery::from_root(w)
+                .match_predicate(|e| e.type_name().is_some_and(|name| name == "UnreadDot"))
+                .find_all();
+            check(row.accessible_description().is_some_and(|s| s.contains("Unread messages"))
+                    && !dots.iter().any(|dot| within(&rect(dot), &rect(&row))),
+                "the busy row announces unread without drawing a second dot");
+            shot(&folder, theme);
+            if folded {
+                if let Some((_, _, (x, y, width, height))) = count {
+                    headless::click(x + width / 2., y + height / 2.);
+                }
+            } else {
+                check(matches!((area("sidebar-avatar:anna"), parent), (Some(a), Some(b)) if a.0 > b.0),
+                    "clicking the count reveals an indented helper");
+            }
+            true
+        })));
+    }
+}

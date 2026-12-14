@@ -407,6 +407,13 @@ pub(super) fn sidebar_check(out: String) {
             }
             check(window.get_sidebar_cursor() == "rachel", "Left on a sub-agent folds its chat and moves the cursor up to it");
             headless::press(Key::RightArrow);
+            true
+        })),
+        ("unfold with Right", Box::new(|_, window, _| {
+            if !window.get_chats().iter().any(|row| row.session == "mike" && row.depth == 1) {
+                return false;
+            }
+            check(true, "Right reveals the helper beneath its parent");
             let done = serde_json::json!({"session": "mike", "set": {"helper_state": "done"}});
             check(control("/__control/agent", &done).is_ok(), "Mike finishes");
             true
@@ -473,10 +480,10 @@ pub(super) fn sidebar_check(out: String) {
             if kinds != [("compact-helpers", "1"), ("compact-processes", "2")] {
                 return false;
             }
-            check(true, "Rachel's compact row marks one running helper and two processes, each with its own icon and count");
+            check(true, "Rachel's compact row marks one running helper and two processes separately");
             let turning = spinners(true);
             check(turning.iter().any(|s| within(s, &marks[1].2)), &format!("the processes mark is a turning spinner, not an hourglass: {turning:?} in {:?}", marks[1].2));
-            check(!turning.iter().chain(spinners(false).iter()).any(|s| within(s, &marks[0].2)), "the helpers mark keeps the agent glyph");
+            check(!turning.iter().chain(spinners(false).iter()).any(|s| within(s, &marks[0].2)), "the helper count has no spinner");
             let processes = marks[1].2;
             click_at(window, processes.0 + processes.2 / 2.0, processes.1 + processes.3 / 2.0);
             let titles: Vec<String> = window.global::<crate::ProcessesBridge>().get_jobs().iter().map(|j| j.title.to_string()).collect();
@@ -748,6 +755,7 @@ pub(super) fn sidebar_check(out: String) {
         })),
     ];
     stages.extend(rest);
-    compact::short_names(&mut stages, out);
+    compact::short_names(&mut stages, out.clone());
+    compact::helper_rail(&mut stages, out);
     run_stages(stages);
 }
