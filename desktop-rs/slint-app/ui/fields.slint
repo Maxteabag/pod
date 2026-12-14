@@ -152,6 +152,13 @@ export component Editor inherits Rectangle {
     }
 }
 
+struct ComposerTextLayout {
+    width: length,
+    font-size: length,
+    font-family: string,
+    wrap: TextWrap,
+}
+
 // A multi-line editor with no box of its own (the composer): the text on
 // the region's background, scrolling to keep the cursor in view, as
 // TextEditBase does.
@@ -169,6 +176,29 @@ export component PlainEditor inherits Rectangle {
     // Share the optical center between a hint and the first typed line.
     property <length> cap: input.font-metrics.cap-height > 0px
         ? input.font-metrics.cap-height : input.font-size * 0.75;
+    property <Point> caret-position;
+    property <int> caret-offset: -1;
+    property <ComposerTextLayout> measured-layout;
+    property <string> measured-text;
+    property <bool> caret-position-current: root.text == "" || (
+        root.caret-offset == input.cursor-position-byte-offset
+        && root.measured-text == root.text
+        && root.measured-layout.width == input.width
+        && root.measured-layout.font-size == input.font-size
+        && root.measured-layout.font-family == input.font-family
+        && root.measured-layout.wrap == input.wrap);
+    property <bool> show-caret: input.has-focus && input.enabled && !input.has-selection
+        && ChatLook.window-shown && input.preedit-text == "" && root.caret-position-current;
+    property <bool> playful-caret: !Design.log && Design.playful;
+    property <bool> blink-caret: Design.log || root.playful-caret;
+    property <length> caret-width: Design.log ? Grid.u4 : root.playful-caret ? Grid.optical3 : Design.glass || Design.tactile ? Grid.u1 : Grid.optical1_5;
+    property <int> caret-blinks;
+    changed show-caret => { root.caret-blinks = 0; }
+    caret-timer := Timer {
+        interval: root.playful-caret ? 650ms : 520ms;
+        running: root.show-caret && root.blink-caret && !ChatLook.reduced-motion && root.caret-blinks < 8;
+        triggered => { root.caret-blinks += 1; }
+    }
     pure function line-y(available: length, line: length) -> length {
         let rise = Math.clamp((input.font-metrics.ascent - root.cap) / 2, 0px, Grid.optical1_5);
         return Math.max(0px, (available - line) / 2 - rise);
@@ -200,18 +230,61 @@ export component PlainEditor inherits Rectangle {
             single-line: false;
             wrap: word-wrap;
             color: Palette.text;
+            // Keep the native caret for IME or until the renderer reports
+            // the new insertion point after a reflow or programmatic edit.
+            text-cursor-width: input.preedit-text == "" && root.caret-position-current ? 0px : Grid.optical1_5;
             selection-background-color: Palette.selection;
             selection-foreground-color: Palette.selected-text;
             page-height: scroll.height;
             accessible-role: none;
             edited => { root.edited(self.text); }
             cursor-position-changed(cpos) => {
+                if (self.preedit-text == "") {
+                    root.caret-position = cpos;
+                    root.caret-offset = self.cursor-position-byte-offset;
+                    root.measured-text = self.text;
+                    root.measured-layout = {
+                        width: self.width,
+                        font-size: self.font-size,
+                        font-family: self.font-family,
+                        wrap: self.wrap,
+                    };
+                    root.caret-blinks = 0;
+                    if (caret-timer.running) { caret-timer.restart(); }
+                }
                 root.cursor-moved(self.cursor-position-byte-offset);
                 if (cpos.y + scroll.content-y < 0px) {
                     scroll.content-y = min(0px, -cpos.y);
                 } else if (cpos.y + scroll.content-y > scroll.height - Grid.u10) {
                     scroll.content-y = min(0px, max(scroll.height - self.height, scroll.height - cpos.y - Grid.u10));
                 }
+            }
+        }
+        // This paints over the insertion cell and leaves focus, hit testing
+        // and text selection with the editor. Scroll with the same viewport.
+        if root.show-caret: Rectangle {
+            x: Math.max(0px, Math.min(scroll.width - self.width, root.text == "" ? 0px : root.caret-position.x));
+            y: input.y + (root.text == "" ? 0px : root.caret-position.y) + (self.line-height - self.height) / 2;
+            property <length> line-height: Math.max(input.font-size, input.font-metrics.ascent + Math.abs(input.font-metrics.descent));
+            width: root.caret-width;
+            height: Design.log ? self.line-height : Math.max(root.cap, self.line-height - Grid.u1);
+            opacity: !root.blink-caret || ChatLook.reduced-motion || Math.mod(root.caret-blinks, 2) == 0
+                ? 1.0 : root.playful-caret ? 0.5 : 0.0;
+            animate opacity { duration: !root.playful-caret ? 0ms : Design.feedback; easing: ease-in-out; }
+            if Design.glass && !Design.log: Rectangle {
+                x: -Grid.u1;
+                y: -Grid.u1;
+                width: parent.width + 2 * Grid.u1;
+                height: parent.height + 2 * Grid.u1;
+                border-radius: self.width / 2;
+                background: @linear-gradient(90deg, transparent 0%, Palette.accent.with-alpha(0.35) 50%, transparent 100%);
+            }
+            Rectangle {
+                width: parent.width;
+                height: parent.height;
+                border-radius: Design.log ? 0px : root.playful-caret || Design.glass || Design.tactile ? self.width / 2 : 0px;
+                background: Design.log ? Palette.accent.with-alpha(0.57)
+                    : Design.editorial && !Design.glass ? Palette.text : Palette.accent;
             }
         }
     }

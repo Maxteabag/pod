@@ -218,6 +218,9 @@ fn watch_window() {
     use slint::winit_030::{WinitWindowAccessor, winit::event::WindowEvent, EventResult};
     let Some(window) = crate::window() else { return };
     use slint::ComponentHandle;
+    if let Some(focused) = window.window().with_winit_window(|native| native.has_focus()) {
+        FOCUSED.with(|state| state.set(focused));
+    }
     let mut caret = caret::Caret::default();
     window.window().on_winit_window_event(move |native, event| {
         if matches!(event, WindowEvent::RedrawRequested) {
