@@ -137,6 +137,10 @@ impl Engine {
         {
             return;
         }
+        // A new connection retires any earlier focus intent. The completion
+        // of the current credential lookup enters connect_endpoint directly
+        // so a click on its cached roster keeps its explicit status.
+        self.cancel_pending_focus();
         self.connect_endpoint();
     }
 
@@ -250,7 +254,6 @@ impl Engine {
     }
 
     pub(crate) fn reset_for_reconnect(&mut self) {
-        self.cancel_pending_focus();
         self.reset_send_settings_requests();
         self.reset_visible_read_attempts();
         // The old stream's queued disconnect will expire with its

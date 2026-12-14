@@ -65,6 +65,7 @@ impl Engine {
         // A credential lookup may leave this engine without an endpoint
         // for a while. Retire canvas callbacks before clearing the identity.
         self.suspend_native();
+        self.cancel_pending_focus();
         self.api.retire_media();
         self.release_pending_reads();
         self.set_avatar_scope(None, false);
@@ -176,6 +177,7 @@ impl Engine {
         } else if self.primary_lookup_pending() {
             // A second blank Connect can supersede the first before either
             // installs an endpoint. Its reply needs a distinct generation.
+            self.cancel_pending_focus();
             self.api.retire_media();
         }
         let generation = self.api.media_generation();
