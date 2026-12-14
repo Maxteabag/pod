@@ -25,38 +25,45 @@ fn condition(node: &Node) -> Option<String> {
 
 fn header(node: &Node, parent: &Node) -> bool {
     if named(node, "header-meter") {
-        return matches(
-            node,
-            &[
-                (
-                    "accessible-id",
-                    r#"self.visible?"composer-meter:"+root.pane.id:"""#,
-                ),
-                (
-                    "visible",
-                    r#"!root.tiny&&Look.keyboard-focus&&!Look.keyboard-hints&&root.pane.meter!="""#,
-                ),
-                ("x", "header-status.x+header-status.width+Space.normal"),
-                ("y", CENTER),
-                ("height", "header-name.height"),
-                (
-                    "width",
-                    "self.visible?Math.min(16*self.font-size,root.text-room/2):0px",
-                ),
-            ],
-        ) && matches(
-            parent,
-            &[
-                (
-                    "accessory",
-                    "Math.max(header-policy.width,header-meter.width)",
-                ),
-                (
-                    "identity-room",
-                    "Math.max(0px,self.text-room-(self.accessory>0px?self.accessory+Space.normal:0px))",
-                ),
-            ],
+        // Warnings must survive when the hint bar is hidden. An always
+        // visible Keyboard readout already covers that state.
+        let visible = matches!(
+            binding(node, "visible").as_deref(),
+            Some(
+                r#"!root.tiny&&Look.keyboard-focus&&!Look.keyboard-hints&&root.pane.meter!="""#
+                    | r#"!root.tiny&&Look.keyboard-focus&&root.pane.meter!="""#
+            )
         );
+        return visible
+            && matches(
+                node,
+                &[
+                    (
+                        "accessible-id",
+                        r#"self.visible?"composer-meter:"+root.pane.id:"""#,
+                    ),
+                    ("x", "header-status.x+header-status.width+Space.normal"),
+                    ("y", CENTER),
+                    ("height", "header-name.height"),
+                    (
+                        "width",
+                        "self.visible?Math.min(16*self.font-size,root.text-room/2):0px",
+                    ),
+                ],
+            )
+            && matches(
+                parent,
+                &[
+                    (
+                        "accessory",
+                        "Math.max(header-policy.width,header-meter.width)",
+                    ),
+                    (
+                        "identity-room",
+                        "Math.max(0px,self.text-room-(self.accessory>0px?self.accessory+Space.normal:0px))",
+                    ),
+                ],
+            );
     }
     let guard = condition(node);
     // With no subtitle the meter can follow the name directly.
@@ -103,12 +110,21 @@ pub(super) fn check(node: &Node, component: &str, report: &mut impl FnMut(&str))
         && elements(node).next().is_some_and(|parent| match component {
             "PaneHeader" => header(node, &parent),
             "ComposerReadout" => {
-                id == r#""composer-meter:"+root.pane-id"#
-                    && matches(&parent, &[("height", "root.action-size"), ("y", CENTER)])
-                    && matches(
-                        node,
-                        &[("width", "parent.width"), ("height", "parent.height")],
-                    )
+                matches!(
+                    id.as_str(),
+                    r#""composer-meter:"+root.pane-id"#
+                        | r#"root.meter!=""?"composer-meter:"+root.pane-id:"""#
+                ) && matches(
+                    &parent,
+                    &[
+                        ("visible", r#"root.meter!="""#),
+                        ("height", "root.action-size"),
+                        ("y", CENTER),
+                    ],
+                ) && matches(
+                    node,
+                    &[("width", "parent.width"), ("height", "parent.height")],
+                )
             }
             _ => false,
         });
