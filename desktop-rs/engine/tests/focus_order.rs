@@ -364,6 +364,8 @@ fn cached_click(host: &Host) -> Driver {
     )
     .unwrap();
     let mut settings = clarp_core::settings::Settings::in_memory();
+    clarp_core::hosts::remember(&mut settings, &host.base, "Cached Host");
+    clarp_core::hosts::set_identity(&mut settings, &host.base, "", "fake-host-1");
     settings.set("credentials/backend", "file");
     settings.set("credentials/file", file.to_str().unwrap());
     use clarp_net::credentials::Backend;
@@ -420,4 +422,37 @@ fn a_replacement_connection_cannot_inherit_a_cached_click() {
         assert!(writes(&host, "POST").is_empty());
         assert!(host.requests("POST", "/chat-read").is_empty());
     }
+}
+
+#[test]
+fn a_cached_click_does_not_follow_a_reused_address_to_another_host() {
+    let host = Host::start_fixture(
+        "focus-reused-address",
+        "focus_host.py",
+        &["--chat-read-cursor"],
+    );
+    host.control(
+        "/__control/server-id",
+        json!({"server_id":"replacement-host"}),
+    );
+    let mut d = cached_click(&host);
+    d.until("new Host owns the same address", |e| {
+        e.server_id() == "replacement-host" && e.connected() && e.roster().find("mike").is_some()
+    });
+    d.settle(Duration::from_millis(250));
+    assert!(
+        writes(&host, "POST").is_empty(),
+        "cached visit delivered to replacement: {:?}",
+        writes(&host, "POST")
+    );
+    d.engine.select("mike");
+    d.until("a new click belongs to the replacement", |_| {
+        !writes(&host, "APPLIED").is_empty()
+    });
+    assert_eq!(writes(&host, "POST"), ["mike"]);
+    assert_eq!(
+        host.requests("POST", "/select")[0]["body"],
+        json!({"session":"mike","read":false})
+    );
+    assert!(host.requests("POST", "/chat-read").is_empty());
 }
