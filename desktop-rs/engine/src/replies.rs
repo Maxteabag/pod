@@ -148,6 +148,11 @@ impl Engine {
             let previous_id = before.iter().find(|host| host.url == self.base_url).map_or("", |host| host.server_id.as_str());
             let id = json::string(object, "server_id");
             let cache_identity_changed = self.identify_transcript_cache(previous_id, id.trim());
+            // A cached click belongs to the saved Host. The same address
+            // and session name may now identify a different conversation.
+            if !previous_id.is_empty() && previous_id != id.trim() {
+                self.cancel_pending_focus();
+            }
             clarp_core::hosts::remember(&mut self.settings, &self.base_url, &self.server_name);
             clarp_core::hosts::set_identity(&mut self.settings, &self.base_url, "", &id);
             if clarp_core::hosts::list(&self.settings) != before {
