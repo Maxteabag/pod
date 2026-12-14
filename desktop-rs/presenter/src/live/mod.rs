@@ -174,13 +174,13 @@ fn work_clock(conversation: bool, elapsed: i64) -> String {
     }
 }
 
-fn working_entry(trace: &str, conversation: bool, elapsed: i64) -> Entry {
+fn working_entry(trace: &str, meta: String) -> Entry {
     Entry {
         key: format!("live:fold:{trace}"),
         kind: Kind::Fold,
         status: "running".to_owned(),
         title: live_present::work_title(true, None, 0).unwrap_or_default(),
-        meta: work_clock(conversation, elapsed),
+        meta,
         ..Entry::default()
     }
 }
@@ -201,7 +201,7 @@ pub fn present_unpaced(
     if !port.live_active(session) {
         if let Some((trace, elapsed)) = local {
             return Some(Presented {
-                entries: vec![working_entry(trace, conversation, elapsed)],
+                entries: vec![working_entry(trace, work_clock(conversation, elapsed))],
                 turn_id: trace.to_owned(),
                 ..Presented::default()
             });
@@ -230,11 +230,7 @@ pub fn present_unpaced(
     let main_line = port.chat_main_turn_line(session);
     if conversation {
         if running && !presented.turn_id.is_empty() {
-            let started = view
-                .turn()
-                .and_then(|t| t.get("started_at_ms"))
-                .and_then(|v| v.as_i64());
-            let clock = started
+            let clock = presented.started_at_ms
                 .map(|at| live_present::clock(host_now - at))
                 .unwrap_or_default();
             let title = chat_view::running(&chat_view::status_words(view.activity()));
@@ -293,14 +289,15 @@ pub fn present_unpaced(
     // turn. The same key survives the first real turn and its first tool.
     if !running {
         if let Some((trace, elapsed)) = local {
-            presented.entries.push(working_entry(trace, conversation, elapsed));
+            presented.entries.push(working_entry(trace, work_clock(conversation, elapsed)));
         }
-    } else if let Some((trace, elapsed)) = local.filter(|(id, _)| *id == presented.turn_id) {
-        if let Some(fold) = presented.entries.iter_mut().find(|e| e.kind == Kind::Fold && e.status == "running") {
-            fold.meta = work_clock(conversation, elapsed);
-        } else if presented.entries.is_empty() {
-            presented.entries.push(working_entry(trace, conversation, elapsed));
-        }
+    } else if let Some((trace, _)) = local.filter(|(id, _)| *id == presented.turn_id)
+        && presented.entries.is_empty()
+    {
+        let meta = presented.started_at_ms
+            .map(|started| work_clock(conversation, host_now - started))
+            .unwrap_or_default();
+        presented.entries.push(working_entry(trace, meta));
     }
     // Keep the transport step on the same row, including in modes that
     // normally show each item separately. Real thoughts can then replace

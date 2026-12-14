@@ -221,11 +221,11 @@ fn fold_keys(folded: &Folded) -> Vec<String> {
 }
 
 fn before() -> String {
-    format!("live:fold:{T}@{S2}")
+    format!("live:fold:{T}")
 }
 
 fn working() -> String {
-    format!("live:fold:{T}")
+    format!("live:fold:{T}@{S2}")
 }
 
 fn title(p: &Presented, key: &str) -> String {
@@ -276,6 +276,32 @@ fn grouped_work_after_the_steered_message_goes_below_it_in_every_state() {
 }
 
 #[test]
+fn a_steered_message_starts_a_new_collapsed_work_row() {
+    let rows = log_rows(true, false);
+    let mut opts = live_options(Mode::Grouped);
+    opts.expanded.insert(before());
+    opts.host_now_ms = ECHO_AT;
+    let view = live(true, false);
+    let find_fold = |p: &Presented, key: &str| p.entries.iter().find(|e| e.key == key).unwrap().clone();
+
+    let shown = present(&view, &rows, &opts);
+    assert!(find_fold(&shown, &before()).expanded);
+    let fresh = find_fold(&shown, &working());
+    assert_eq!(fresh.meta, "0s");
+    assert_eq!(fresh.started_at_ms, Some(S2_AT));
+    assert!(fresh.expandable);
+    assert!(!fresh.expanded);
+    assert!(!shown.entries.iter().any(|e| e.key == "live:cx:echo"));
+
+    opts.expanded.insert(working());
+    opts.host_now_ms = S2_AT + 4_000;
+    let opened = present(&view, &rows, &opts);
+    assert_eq!(find_fold(&opened, &working()).meta, "4s");
+    assert!(find_fold(&opened, &working()).expanded);
+    assert!(opened.entries.iter().any(|e| e.key == "live:cx:echo" && e.work_child));
+}
+
+#[test]
 fn always_visible_each_step_keeps_its_time_place_against_the_steered_message() {
     let running = present(&live(true, false), &log_rows(true, false), &live_options(Mode::AlwaysVisible));
     assert_eq!(live_order(&running, &log_rows(true, false)), [S1, "live:cx:sleep", S2, "live:cx:echo"], "a step begun before the message stays above it");
@@ -296,17 +322,17 @@ fn always_visible_each_step_keeps_its_time_place_against_the_steered_message() {
 #[test]
 fn conversation_view_keeps_the_turn_whole_below_the_steered_message() {
     let running = present(&live(true, false), &log_rows(true, false), &live_options(Mode::Conversation));
-    assert_eq!(live_order(&running, &log_rows(true, false)), [S1, S2, working().as_str()], "one Running box below the message");
-    assert_eq!(title(&running, working().as_str()), "Working · 2 tools");
+    assert_eq!(live_order(&running, &log_rows(true, false)), [S1, S2, before().as_str()], "one Running box below the message");
+    assert_eq!(title(&running, before().as_str()), "Working · 2 tools");
 
     let rows = log_rows(true, true);
     let folded = history(&rows, Mode::Conversation);
-    assert_eq!(folded.folds.iter().map(|f| f.key.as_str()).collect::<Vec<_>>(), [working()], "the turn's work stays one piece");
+    assert_eq!(folded.folds.iter().map(|f| f.key.as_str()).collect::<Vec<_>>(), [before()], "the turn's work stays one piece");
     // Conversation view leaves a finished turn's work out; its reply stays.
     let reply: Vec<String> = history_order(&rows, &folded).into_iter().filter(|id| !id.starts_with("live:")).collect();
     assert_eq!(reply, [S1, S2, ANSWER, S3]);
     let settled = present(&live(true, true), &rows, &live_options(Mode::Conversation));
-    assert!(settled.entries.iter().all(|e| e.kind != Kind::Fold || e.key == working()));
+    assert!(settled.entries.iter().all(|e| e.kind != Kind::Fold || e.key == before()));
 }
 
 #[test]
@@ -340,10 +366,10 @@ fn with_read_into_a_message_stamped_inside_the_turn_without_it_does_not_split_it
     // read into it (it waited, or a fork answered it): no cut.
     for rows in [log_rows(true, true), read_into(log_rows(true, true), "another-turn")] {
         let folded = history_on(&rows, Mode::Grouped, true);
-        assert_eq!(fold_keys(&folded), [working()], "the turn's work stays one piece");
+        assert_eq!(fold_keys(&folded), [before()], "the turn's work stays one piece");
         let order = history_order(&rows, &folded);
         let at = |key: &str| order.iter().position(|k| k == key);
-        assert!(at(working().as_str()) < at(S2), "the work stays above the message: {order:?}");
+        assert!(at(before().as_str()) < at(S2), "the work stays above the message: {order:?}");
     }
 }
 
@@ -371,8 +397,8 @@ fn with_read_into_a_turn_begun_without_a_trace_splits_at_its_turn_id() {
         }
     }
     let folded = history_on(&rows, Mode::Grouped, true);
-    let before = format!("live:fold:{TT}@{S2}");
-    let working = format!("live:fold:{TT}");
+    let before = format!("live:fold:{TT}");
+    let working = format!("live:fold:{TT}@{S2}");
     assert_eq!(fold_keys(&folded), [before.clone(), working.clone()]);
     assert_eq!(history_order(&rows, &folded), [S1, before.as_str(), S2, working.as_str(), ANSWER, S3]);
 }
@@ -383,15 +409,15 @@ fn a_message_read_at_the_turns_start_is_no_split_point_a_steer_is() {
     // belongs with the turn's own message.
     let start = read_at(log_rows(true, true), T, "start");
     assert_eq!(start.iter().find(|r| r.id == S2).map(|r| r.read_into_at.as_str()), Some("start"));
-    assert_eq!(fold_keys(&history_on(&start, Mode::Grouped, true)), [working()], "read at the start: one piece");
+    assert_eq!(fold_keys(&history_on(&start, Mode::Grouped, true)), [before()], "read at the start: one piece");
     let steer = read_at(log_rows(true, true), T, "steer");
-    assert!(fold_keys(&history_on(&steer, Mode::Grouped, true)).contains(&before()), "a steer splits");
+    assert!(fold_keys(&history_on(&steer, Mode::Grouped, true)).contains(&working()), "a steer splits");
 
     // Live: read_rows_at says the same word per read_rows entry.
     for (word, split) in [("start", false), ("steer", true)] {
         let rows = log_rows(true, false);
         let running = present(&live_at(true, false, Some(word)), &rows, &live_options(Mode::Grouped));
         let keys: Vec<String> = running.entries.iter().map(|e| e.key.clone()).collect();
-        assert_eq!(keys.contains(&before()), split, "live, read at {word}: {keys:?}");
+        assert_eq!(keys.contains(&working()), split, "live, read at {word}: {keys:?}");
     }
 }
