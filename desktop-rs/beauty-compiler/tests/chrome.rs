@@ -403,7 +403,12 @@ fn sidebar_actions_keep_their_surfaces_and_interface_type() {
             &format!("{binding} subtle: Design.ruled || Design.borderless;"),
         );
     }
-    rejects_change("A:", actions, "Palette.chrome-family", "Palette.display-family");
+    rejects_change(
+        "A:",
+        actions,
+        "Palette.chrome-family",
+        "Palette.display-family",
+    );
 }
 
 #[test]
