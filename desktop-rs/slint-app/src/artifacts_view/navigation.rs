@@ -519,6 +519,9 @@ pub fn selected(app: &App) -> Option<String> {
 /// the latest message never sends the reader to a card far up. Only these
 /// keypresses move the reader to a card.
 pub fn step(app: &App, direction: i32) {
+    if let Some(window) = crate::window() {
+        window.global::<ArtifactBridge>().set_keyboard_navigation(true);
+    }
     let ids = selectables(app);
     let cursor = app.artifact_cursor.borrow().clone();
     let at = selected(app).and_then(|selected| ids.iter().position(|i| *i == selected));
