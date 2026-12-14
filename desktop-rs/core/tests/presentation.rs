@@ -401,3 +401,33 @@ fn streamed_token_announces_only_its_rows() {
     rows[58].tools = vec![json!({"name": "Bash", "summary": "step 56"})];
     assert_eq!(present(&rows, &mut settings, Some(lookup)).rows.len(), after.rows.len());
 }
+
+#[test]
+fn silent_coordination_turns_form_one_expandable_group_until_visible_text() {
+    let mut rows = Vec::new();
+    for i in 0..8 {
+        let mut tool = tool_row(&format!("call-{i}"), "Read", "");
+        tool.origin = "agent".into();
+        tool.trace_id = format!("turn-{i}");
+        tool.tool_details_available = true;
+        rows.push(tool);
+        if i < 7 {
+            rows.push(Message { id: format!("empty-{i}"), role: "assistant".into(), ..Default::default() });
+        }
+    }
+    let mut settings = Settings { activity_mode: GROUPED, ..Default::default() };
+    let p = present(&rows, &mut settings, None);
+    assert_eq!(p.rows.len(), 1);
+    assert_eq!(p.rows[0].group_label, "8 tool calls");
+    assert_eq!(p.rows[0].activity_count, 8);
+    assert_eq!(p.rows[0].group_ids.len(), 8);
+    assert_eq!(p.index_of_message(&rows, "call-7"), Some(0));
+    settings.toggle_group("call-0");
+    rows.push(Message { id: "answer".into(), role: "assistant".into(), display_text: "Done".into(), ..Default::default() });
+    rows.push(tool_row("later", "Read", ""));
+    let p = present(&rows, &mut settings, None);
+    assert_eq!(p.rows.len(), 3);
+    assert_eq!(p.rows[0].tools.len(), 8);
+    assert_eq!(p.rows[1].body, "Done");
+    assert!(!p.rows[2].group_expanded);
+}

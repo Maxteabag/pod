@@ -21,7 +21,7 @@ fn verb(category: &str, status: &str, label: &str) -> Option<String> {
         // i18n: chat, tool row title: a shell command that was stopped (past tense)
         "exec" if stopped => tr!("Stopped {}", label),
         // i18n: chat, tool row title: a shell command that ran (past tense)
-        "exec" if done => tr!("Ran {}", label),
+        "exec" if done => tr!("Ran {}", crate::live_present::command_label(label)),
         // i18n: chat, tool row title: a shell command that is running now
         "exec" => tr!("Running {}", label),
         // i18n: chat, tool row title: a file the agent read (past tense)

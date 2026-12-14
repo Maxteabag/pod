@@ -93,6 +93,10 @@ fn own_turn(message: &Message) -> bool {
     message.origin.is_empty() || message.origin == "user"
 }
 
+fn call_count(m: &Message) -> i32 {
+    i32::from(m.activity).max(m.activity_count).max(m.tools.len() as i32).max(m.display_cells.len() as i32)
+}
+
 fn lifecycle_placeholder(message: &Message) -> bool {
     message.tool_name == "thinking" || message.tool_name == "compacting"
 }
@@ -148,25 +152,31 @@ impl<'a, M: AsMessage> Pass<'a, M> {
             })
             .collect();
         let settings: &'a Settings = settings;
-        let grouped = rows
-            .iter()
-            .zip(&inline)
-            .map(|(row, &inline)| {
-                let message = row.as_message();
-                if inline || settings.activity_mode == HIDE_WHEN_DONE {
-                    return false;
-                }
-                if message.activity {
-                    return !lifecycle_placeholder(message);
-                }
-                if !own_turn(message) || message.automated {
-                    return false;
-                }
-                message.role == "assistant"
-                    && message.display_text.is_empty()
-                    && (message.activity_count > 0 || !message.tools.is_empty() || !message.display_cells.is_empty())
-            })
-            .collect();
+        let mut grouped = vec![false; rows.len()];
+        let mut last_call = None;
+        for (i, row) in rows.iter().enumerate() {
+            let m = row.as_message();
+            if inline[i] || settings.activity_mode == HIDE_WHEN_DONE {
+                last_call = None;
+                continue;
+            }
+            // Grouped also folds silent coordination. Group old retains its
+            // existing boundary for messages dispatched by another agent.
+            let assistant = m.role == "assistant" && !m.automated
+                && (settings.activity_mode != GROUP_OLD || own_turn(m))
+                && m.display_text.trim().is_empty()
+                && m.turn_error.is_none() && m.failure_kind.is_empty();
+            let call = if m.activity { !lifecycle_placeholder(m) } else { assistant && call_count(m) > 0 };
+            if call {
+                // Bridge blank turns only between real calls so the first
+                // call keeps its expansion key and empty rows count as zero.
+                let start = last_call.map_or(i, |previous| previous + 1);
+                grouped[start..=i].fill(true);
+                last_call = Some(i);
+            } else if !assistant || m.activity || !m.text.trim().is_empty() || m.kind == "live" || m.hidden_before.is_some() {
+                last_call = None;
+            }
+        }
         Self { rows, settings, inline, grouped }
     }
 
@@ -193,10 +203,7 @@ impl<'a, M: AsMessage> Pass<'a, M> {
         }
         let count: i32 = self.rows[rows.clone()]
             .iter()
-            .map(|row| {
-                let m = row.as_message();
-                i32::from(m.activity).max(m.activity_count).max(m.tools.len() as i32).max(m.display_cells.len() as i32)
-            })
+            .map(|row| call_count(row.as_message()))
             .sum();
         if count == 0 {
             return String::new();
@@ -266,13 +273,7 @@ impl<'a, M: AsMessage> Pass<'a, M> {
                 activity: false,
                 tools,
                 display_cells,
-                activity_count: members
-                    .iter()
-                    .map(|row| {
-                        let m = row.as_message();
-                        1.max(m.activity_count).max(m.tools.len() as i32).max(m.display_cells.len() as i32)
-                    })
-                    .sum(),
+                activity_count: members.iter().map(|row| call_count(row.as_message())).sum(),
                 group_ids: members
                     .iter()
                     .map(AsMessage::as_message)

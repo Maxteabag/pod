@@ -78,6 +78,16 @@ fn frame(id: &str) -> Option<(f32, f32, f32, f32)> {
     })
 }
 
+/// Reveal the action bar with a real pointer move before clicking or
+/// invoking the fork's accessibility action.
+fn hover_message(id: &str) -> bool {
+    let Some((x, y, width, height)) = frame(&format!("row:{id}")) else {
+        return false;
+    };
+    crate::headless::pointer_move(x + width / 2.0, y + height / 2.0);
+    true
+}
+
 /// #727: the rows `ids` are drawn as one bordered box, in that order: the
 /// first its top band, the last its bottom one, the bands joined edge to
 /// edge with one left and right side, and each row's own drawing inside

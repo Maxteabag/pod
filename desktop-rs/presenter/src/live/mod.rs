@@ -139,7 +139,9 @@ fn busy_box(
         .unwrap_or_default();
     let main_line = port.chat_main_turn_line(session);
     let key = if trace.is_empty() {
-        "busy".to_owned()
+        // Older Hosts can report busy before sending the turn trace.
+        let prompt = rows.iter().rev().find(|row| row.role == "user").map_or("", |row| row.id.as_str());
+        format!("busy:{session}:{prompt}:{}", agent.turn_started_at.unwrap_or_default())
     } else {
         trace.clone()
     };
@@ -451,6 +453,7 @@ pub fn signature(entry: &Entry) -> String {
         entry.row,
         entry.stop
     );
+    if entry.work_child { out.push_str("|child"); }
     out
 }
 

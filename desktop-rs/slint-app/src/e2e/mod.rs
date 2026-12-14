@@ -221,6 +221,9 @@ fn finish() {
 }
 
 fn shot(out: &str, name: &str) {
+    if std::env::var("CLARP_CHECK_SHOTS").is_ok_and(|names| !names.split(',').any(|n| n == name)) {
+        return;
+    }
     let path = format!("{out}/{name}.png");
     let saved = headless::save_frame(&path);
     check(saved.is_ok(), &format!("captured {name} {}", saved.err().unwrap_or_default()));
