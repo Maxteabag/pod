@@ -4,7 +4,7 @@ use std::time::Duration;
 use clarp_core::presentation::{ALWAYS_VISIBLE, GROUPED};
 use slint::{Model, platform::Key};
 
-use crate::e2e::{Stage, check, click_at, labelled, report, run_stages, shot};
+use crate::e2e::{Stage, check, click_at, labelled, native_ui_checks::element as control, rect as area, report, run_stages, shot, within};
 use crate::{AppWindow, SettingRow, headless};
 
 const STAMPS: &str = "conversation/timestampsVisible";
@@ -125,6 +125,7 @@ fn host_status(w: &AppWindow) {
 pub(in crate::e2e) fn settings_check(out: String) {
     let (client, host) = (out.clone(), out.clone());
     let jumps = out.clone();
+    let narrow = out.clone();
     let stages: Vec<Stage> = vec![
         ("ready", Box::new(|app, _, _| {
             if !app.engine.borrow().conversation("rachel").is_some_and(|c| !c.rows().is_empty())
@@ -262,7 +263,8 @@ pub(in crate::e2e) fn settings_check(out: String) {
             headless::press("2");
             true
         })),
-        ("connected host", Box::new(move |_, w, _| {
+        ("connected host", Box::new(move |_, w, elapsed| {
+            if elapsed < Duration::from_millis(350) { return false; }
             host_status(w);
             check_descriptions(w.get_setting_rows().iter());
             check_group(w, "disclosure:audio-advanced", &["voice-fallback"], false);
@@ -408,8 +410,42 @@ pub(in crate::e2e) fn settings_check(out: String) {
             headless::press_with(&[Key::Control], "b");
             true
         })),
-        ("sidebar restored", Box::new(|_, w, _| {
+        ("sidebar restored", Box::new(|app, w, _| {
+            use slint::ComponentHandle;
             check(w.get_sidebar_visible(), "Ctrl+B shows the sidebar again");
+            app.engine.borrow_mut().set_reading_theme("cyber-terminal");
+            crate::pump();
+            w.window().set_size(slint::LogicalSize::new(740., 640.));
+            headless::press_with(&[Key::Control], ",");
+            true
+        })),
+        ("last category starts below the two visible rows", Box::new(move |_, w, elapsed| {
+            if w.get_surface() != "settings" || elapsed < Duration::from_millis(450) { return false; }
+            let viewport = control("settings-categories").as_ref().map(area);
+            let last = control("settings-category:client").as_ref().map(area);
+            check(viewport.zip(last).is_some_and(|(v,t)| t.1 >= v.1 + v.3),
+                &format!("Client & File on a third row {last:?} below {viewport:?}"));
+            if let Some((x,y,width,height)) = viewport {
+                headless::wheel(x + width / 2., y + height / 2., -160.);
+            }
+            true
+        })),
+        ("reach the final category", Box::new(move |_, _, elapsed| {
+            if elapsed < Duration::from_millis(650) { return false; }
+            let viewport = control("settings-categories").as_ref().map(area);
+            let last = control("settings-category:client").as_ref().map(area);
+            let list = control("settings-list").as_ref().map(area);
+            let reached = viewport.zip(last).zip(list).is_some_and(|((v,t), l)| within(&t,&v) && v.1 + v.3 < l.1);
+            check(reached, &format!("Client & File scrolled into its own viewport {last:?} {viewport:?} {list:?}"));
+            shot(&narrow, "settings-04-categories");
+            if reached && let Some((x,y,width,height)) = last {
+                headless::click(x + width / 2., y + height / 2.);
+            }
+            true
+        })),
+        ("open the final category", Box::new(|_, w, _| {
+            check(w.get_settings_category() == "client" && w.get_setting_rows().row_count() > 0,
+                "the scrolled category accepts a pointer click and opens Client & File");
             true
         })),
     ];
