@@ -237,10 +237,29 @@ fn a_shortcut_must_still_fit_at_larger_type() {
             Rectangle {{ width: {label}.preferred-width + Grid.u6; height: Grid.u11; }}
         }}"
         );
-        assert!(inspect(&row).unwrap_err().contains("grow with their text"));
+        let enough = format!("{label}.preferred-height + Space.small");
+        for broken in [
+            row.clone(),
+            row.replace("Grid.u11", &format!("Math.min(Grid.u11, {enough})")),
+            row.replace(
+                "Grid.u11",
+                &format!("Math.max(Grid.u11, {enough}) - Space.pin"),
+            ),
+            row.replace(
+                "Grid.u11",
+                &format!("{label}.preferred-height + Space.tight"),
+            ),
+        ] {
+            assert!(
+                inspect(&broken)
+                    .unwrap_err()
+                    .contains("grow with their text")
+            );
+        }
+        inspect(&row.replace("Grid.u11", &format!("Math.max(Grid.u11, {enough})"))).unwrap();
         inspect(&row.replace(
             "Grid.u11",
-            &format!("Math.max(Grid.u11, {label}.preferred-height + Space.small)"),
+            &format!("{label}.preferred-height + Space.normal"),
         ))
         .unwrap();
     }

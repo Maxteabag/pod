@@ -116,10 +116,19 @@ export component Switcher inherits Rectangle {
     // A click outside the panel closes it.
     TouchArea { clicked => { root.dismissed(); } }
     panel := Rectangle {
-        width: Math.min(Grid.u290, root.width - Grid.u16);
+        // Keep a short key guide on one line when the window has room.
+        // Longer guides wrap at the same width used for measurement.
+        guide := Text {
+            visible: false;
+            font-size: ChromeText.note;
+            text: root.hint;
+        }
+        property <length> guide-width: Math.ceil(guide.preferred-width / Grid.u2) * Grid.u2 + 2 * Space.medium;
+        width: Math.max(0px, Math.min(root.width - Grid.u16, Math.clamp(self.guide-width, Grid.u290, Grid.u320)));
+        property <length> tab-height: Math.max(Grid.u14, 1.5 * ChromeText.detail + Space.small);
         property <length> ceiling: Math.max(0px, Math.min(Grid.u260, root.height - Grid.u40));
         property <length> fixed: 2 * Space.room + Grid.u20 + Space.small
-            + (root.tabs.length > 0 ? Grid.u14 + Space.small : 0px);
+            + (root.tabs.length > 0 ? self.tab-height + Space.small : 0px);
         property <length> help-space: Math.max(0px, self.ceiling - self.fixed - root.row-height - 2 * Space.small);
         property <length> note-space: Math.min(self.help-space, note-size.preferred-height);
         property <length> hint-space: Math.min(self.help-space - self.note-space, hint-size.preferred-height);
@@ -189,7 +198,7 @@ export component Switcher inherits Rectangle {
                     edited(text) => { root.edited(text); }
                 }
                 if root.tabs.length > 0: HorizontalLayout {
-                    height: Grid.u14;
+                    height: panel.tab-height;
                     spacing: Space.tight;
                     alignment: start;
                     for count[index] in root.tabs: Rectangle {
@@ -320,7 +329,7 @@ export component Switcher inherits Rectangle {
                                 if row.kind != "message": Text { font-size: ChromeText.body; text: row.label; color: Palette.text; overflow: elide; }
                                 if row.kind == "message": Text { text: row.label; color: Palette.muted; font-size: ChromeText.note; overflow: elide; }
                                 if row.kind == "message": Rectangle {
-                                    height: Grid.u8;
+                                    height: Math.max(Grid.u8, 1.5 * ChromeText.detail);
                                     clip: true;
                                     StyledText {
                                         x: 0;
@@ -342,12 +351,17 @@ export component Switcher inherits Rectangle {
                             }
                             if row.value != "": Rectangle {
                                 y: (parent.height - self.height) / 2;
-                                height: Grid.u10;
-                                width: row.sample.present ? Math.min(value-text.preferred-width + Grid.u7, panel.width * 0.3)
-                                    : value-text.preferred-width + Grid.u7;
+                                height: Math.max(Grid.u10, value-text.preferred-height + Space.small);
+                                width: Math.min(value-text.preferred-width + 2 * Space.normal, panel.width * 0.3);
+                                accessible-role: text;
+                                accessible-id: "switcher-value:" + index;
+                                accessible-label: row.value;
                                 border-radius: Design.card;
                                 background: row.value == "On" || row.value == "Current" || row.value == root.on-text || row.value == root.current-text ? Palette.accent : Palette.sunken;
                                 value-text := Text {
+                                    x: Space.normal;
+                                    width: Math.max(0px, parent.width - 2 * self.x);
+                                    accessible-role: none;
                                     text: row.value;
                                     overflow: elide;
                                     color: row.value == "On" || row.value == "Current" || row.value == root.on-text || row.value == root.current-text ? Palette.accent-text : Palette.text;
@@ -367,13 +381,17 @@ export component Switcher inherits Rectangle {
                             }
                             if row.key != "": Rectangle {
                                 y: (parent.height - self.height) / 2;
-                                height: Grid.u11;
-                                width: key-cap.preferred-width + Grid.u6;
+                                height: Math.max(Grid.u11, key-cap.preferred-height + Space.small);
+                                width: key-cap.preferred-width + 2 * Space.normal;
+                                accessible-role: text;
+                                accessible-id: "switcher-key:" + index;
+                                accessible-label: row.key;
                                 border-radius: Look.keyboard-focus ? Design.fine : Design.chip;
                                 background: Palette.window;
                                 border-width: Grid.pixel;
                                 border-color: Palette.rule;
                                 key-cap := Text {
+                                    accessible-role: none;
                                     text: row.key;
                                     color: Look.keyboard-focus ? Palette.accent : Palette.muted;
                                     font-family: Palette.code-family;
