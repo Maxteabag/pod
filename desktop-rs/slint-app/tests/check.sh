@@ -237,6 +237,7 @@ SH
 fi
 [ "$name" = host-software-update ] && export CLARP_TEST_HOST_UPDATE=1
 fixture=tests/fake_host.py
+[ "$name" = decision-snooze ] && fixture=tests/decision_host.py
 [ "$name" = agent-dialogs ] && fixture=tests/queue_host.py
 [ "$name" = upload-image ] && export CLARP_TEST_UPLOAD_IMAGE=1
 if [ "$name" = tiers ]; then
