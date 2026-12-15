@@ -1,6 +1,10 @@
 //! Fresh fake Host and real window per gallery walk. Set CLARP_CHECK_THEME
 //! to a catalog ID and CLARP_CHECK_SCALE to the desired UI percentage.
+mod feeds;
+mod launch;
+mod library;
 mod options;
+mod overlays;
 
 use super::*;
 
@@ -47,6 +51,10 @@ pub(super) fn start(name: &str, out: String) {
     ];
     match name {
         "gallery-options" => options::stages(&mut stages, &out),
+        "gallery-library" => library::stages(&mut stages, &out),
+        "gallery-launch" => launch::stages(&mut stages, &out),
+        "gallery-feeds" => feeds::stages(&mut stages, &out),
+        "gallery-overlays" => overlays::stages(&mut stages, &out),
         _ => panic!("unknown gallery walk {name}"),
     }
     run_stages(stages);
