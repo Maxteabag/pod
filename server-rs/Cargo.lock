@@ -311,6 +311,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "clarp-e2e"
+version = "0.0.1"
+dependencies = [
+ "base64 0.22.1",
+ "ring",
+ "serde",
+ "serde_json",
+ "ureq",
+ "url",
+ "zeroize",
+]
+
+[[package]]
 name = "clarp-experience"
 version = "0.0.1"
 dependencies = [
@@ -348,6 +361,7 @@ name = "clarp-host"
 version = "0.0.1"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "brotli",
  "bytes",
  "clarp-actor",
@@ -358,6 +372,7 @@ dependencies = [
  "clarp-codec",
  "clarp-connector",
  "clarp-dashboards",
+ "clarp-e2e",
  "clarp-experience",
  "clarp-feature-sdk",
  "clarp-goals-domain",
@@ -420,6 +435,7 @@ dependencies = [
  "ureq",
  "url",
  "webpki-roots 1.0.12",
+ "zeroize",
  "zstd",
 ]
 

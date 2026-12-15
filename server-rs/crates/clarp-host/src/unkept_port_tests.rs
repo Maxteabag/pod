@@ -118,6 +118,7 @@ impl Place {
         let gallery = crate::gallery::Store::open(table, blobs.clone()).unwrap();
         let gallery = crate::gallery::Writer::start(gallery).unwrap();
         crate::edge::App {
+            e2e_identity: None,
             client_events: crate::client_events::Desk::new(
                 self.dir.join("client-events.sqlite"),
             ),

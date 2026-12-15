@@ -227,6 +227,8 @@ mod polling_and_payloads;
 mod prompt_diet;
 #[path = "host/provider_tasks.rs"]
 mod provider_tasks;
+#[path = "host/privacy_e2e/mod.rs"]
+mod privacy_e2e;
 #[path = "host/publish_window.rs"]
 mod publish_window;
 #[path = "host/question_cards.rs"]

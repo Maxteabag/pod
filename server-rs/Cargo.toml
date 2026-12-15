@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/clarp-host",
+    "crates/clarp-e2e",
     "crates/clarp-child",
     "crates/clarp-actor",
     "crates/clarp-backend",
@@ -52,6 +53,7 @@ edition = "2024"
 publish = false
 
 [workspace.dependencies]
+clarp-e2e = { path = "crates/clarp-e2e" }
 clarp-child = { path = "crates/clarp-child" }
 clarp-ports = { path = "crates/clarp-ports" }
 clarp-codec = { path = "crates/clarp-codec" }
