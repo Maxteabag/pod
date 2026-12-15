@@ -13,6 +13,7 @@ pub const MANAGED_AGY_ENV: &str = "CLARP_AGY_MANAGED_TURN";
 /// its conversation.
 pub const OWN_SECRETS: &[&str] = &[
     "CLARP_HOST_TOKEN",
+    "CLARP_HOST_TOKEN_FILE",
     "CLARP_HOST_TOKEN_ALIASES",
     "POD_HOST_TOKEN",
     // A launch order can supply the tool credentials scoped to this Host.

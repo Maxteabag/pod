@@ -2,6 +2,7 @@ use super::*;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use clarp_e2e::tunnel::{ClientHandshake, E2eSession, HostIdentity, http};
 use futures_util::{SinkExt as _, StreamExt as _};
+use std::os::unix::fs::OpenOptionsExt as _;
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use tokio::net::{TcpListener as AsyncListener, TcpStream as AsyncStream};
 use tokio_tungstenite::{
@@ -11,10 +12,12 @@ use tokio_tungstenite::{
 
 const CODEX: &str = r#"#!/usr/bin/env python3
 import json
+import os
 import sys
 
 if sys.argv[1:2] != ["exec"]:
     sys.exit(0)
+assert "CLARP_HOST_TOKEN_FILE" not in os.environ
 assert "ECIT-PAYROLL-SECRET-99421" in sys.stdin.read()
 for event in [
     {"type": "thread.started", "thread_id": "00000000-0000-7000-8000-000000000919"},
@@ -276,6 +279,143 @@ async fn messages_and_upload(
         (200, ARTIFACT.to_vec())
     );
     socket.close(None).await.unwrap();
+}
+
+#[tokio::test]
+async fn file_token_enables_tunnel_without_reaching_agent_environment() {
+    let place = Place::new("privacy-file-token");
+    let identity = HostIdentity::generate().unwrap();
+    let secret = place.root.join("identity");
+    std::fs::write(&secret, identity.seed()).unwrap();
+    let token_file = place.root.join("admin-token");
+    writeln!(
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&token_file)
+            .unwrap(),
+        "{ADMIN}\r"
+    )
+    .unwrap();
+    let codex = place.root.join("codex");
+    program(&codex, CODEX);
+
+    // The usual Host fixture always sets CLARP_HOST_TOKEN for its requests.
+    let startup_log = place.root.join("host.stderr");
+    let process = place
+        .host_command()
+        .args(["--listen", "127.0.0.1:0", "--launcher", "direct"])
+        .args(["--lane-limits-default", "fixed", "--no-lane-pressure"])
+        .arg("--data")
+        .arg(place.root.join("data"))
+        .arg("--run")
+        .arg(place.root.join("run"))
+        .arg("--cwd")
+        .arg(place.root.join("work"))
+        .arg("--network-down-file")
+        .arg(place.network_down())
+        .env_remove("CLARP_HOST_TOKEN")
+        .env("CLARP_HOST_TOKEN_FILE", &token_file)
+        .env("POD_E2E_IDENTITY_FILE", &secret)
+        .env("CLARP_CODEX_PROGRAM", &codex)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(std::fs::File::create(&startup_log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut host = Host {
+        process,
+        address: String::new(),
+        token: ADMIN.into(),
+        heard: Arc::default(),
+    };
+    wait_for("the file-token Host to listen", || {
+        let log = std::fs::read_to_string(&startup_log).unwrap();
+        assert!(host.process.try_wait().unwrap().is_none(), "{log}");
+        if let Some(address) = log
+            .lines()
+            .find_map(|line| line.strip_prefix("clarp-host listens on "))
+        {
+            host.address = address.to_owned();
+            return true;
+        }
+        false
+    });
+
+    assert_eq!(host.get("/peers"), json!([]));
+    assert_eq!(host.ask_as("", "GET", "/agents/snapshot", None).0, 401);
+    let info = host.get("/server-info");
+    assert_eq!(info["contract"]["features"]["e2e_tunnel_v1"], 256);
+    let (token, _) = pair(&host, "File token fixture phone", "full");
+    let agent = host.post("/agents", json!({"name":"File token", "backend":"codex"}));
+    let relay = Relay::start(host.address.clone()).await;
+    messages_and_upload(
+        &relay,
+        info["server_id"].as_str().unwrap(),
+        identity.public_key().unwrap(),
+        &token,
+        agent["session"].as_str().unwrap(),
+    )
+    .await;
+}
+
+#[test]
+fn invalid_file_token_settings_prevent_startup() {
+    let place = Place::new("privacy-file-token-invalid");
+    let path = place.root.join("admin-token");
+    for (contents, path_supplied, env_token, expected) in [
+        (None, false, "", "CLARP_HOST_TOKEN_FILE must name a file"),
+        (None, true, "", "cannot read CLARP_HOST_TOKEN_FILE"),
+        (Some(Vec::new()), true, "", "CLARP_HOST_TOKEN_FILE is empty"),
+        (
+            Some(b"\r\n".to_vec()),
+            true,
+            "",
+            "CLARP_HOST_TOKEN_FILE is empty",
+        ),
+        (
+            Some(vec![b'x'; 4097]),
+            true,
+            "",
+            "CLARP_HOST_TOKEN_FILE exceeds 4096 bytes",
+        ),
+        (
+            Some(vec![0xff]),
+            true,
+            "",
+            "CLARP_HOST_TOKEN_FILE must contain UTF-8",
+        ),
+        (
+            Some(ADMIN.as_bytes().to_vec()),
+            true,
+            ADMIN,
+            "set only one of CLARP_HOST_TOKEN and CLARP_HOST_TOKEN_FILE",
+        ),
+    ] {
+        if let Some(contents) = contents {
+            std::fs::write(&path, contents).unwrap();
+        }
+        let mut command = place.host_command();
+        command
+            .args(["--listen", "127.0.0.1:0"])
+            .arg("--data")
+            .arg(place.root.join("data"))
+            .env_remove("CLARP_HOST_TOKEN")
+            .env(
+                "CLARP_HOST_TOKEN_FILE",
+                if path_supplied { path.to_str().unwrap() } else { "" },
+            );
+        if !env_token.is_empty() {
+            command.env("CLARP_HOST_TOKEN", env_token);
+        }
+        let output = command.ended();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(output.status.code(), Some(2), "{stderr}");
+        assert!(stderr.contains(expected), "{stderr}");
+        assert!(!stderr.contains("clarp-host listens on "));
+        assert!(!stderr.contains(ADMIN));
+    }
 }
 
 #[tokio::test]

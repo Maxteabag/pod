@@ -54,6 +54,14 @@ paired device tokens. Host contract 256 advertises `e2e_tunnel_v1` when enabled.
 direct socket and the Host’s relay connector share the same socket handler. A reverse
 proxy must pass the upgrade and binary frames through.
 
+For enclave deployments, write the administrator token to a mode-0600 file on
+enclave-private tmpfs and set `CLARP_HOST_TOKEN_FILE` to its path. Leave
+`CLARP_HOST_TOKEN` unset. The Host accepts files of up to 4096 bytes and strips
+trailing CR and LF. With `CLARP_HOST_TOKEN` unset or empty, an empty file path
+or an unreadable, empty, oversized or non-UTF-8 file prevents startup. Setting
+both variables to non-empty values also prevents startup. The Host removes
+`CLARP_HOST_TOKEN_FILE` from child process environments.
+
 The signed ephemeral-DH handshake uses X25519, Ed25519 and SHA-256. There are two
 messages:
 

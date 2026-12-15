@@ -88,6 +88,7 @@ fn a_shim_is_started_with_everything_its_turn_needs() {
 #[test]
 fn a_shim_is_never_given_the_hosts_own_secrets() {
     assert!(crate::OWN_SECRETS.contains(&"CLARP_HOST_TOKEN"));
+    assert!(crate::OWN_SECRETS.contains(&"CLARP_HOST_TOKEN_FILE"));
     assert!(crate::OWN_SECRETS.contains(&"CLARP_PUSH_CREDENTIAL"));
     for launcher in ["direct", "systemd"] {
         let command = Launcher::by_name(launcher, PathBuf::from("/bin/clarp-shim"))

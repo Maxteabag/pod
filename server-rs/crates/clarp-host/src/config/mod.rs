@@ -4,7 +4,7 @@
 //! stores the logs, the compressor, the store of the files agents publish, the way shims are
 //! started. Changing one is a restart with a different word, not a change of code.
 
-use std::{fmt, net::SocketAddr};
+use std::{fmt, fs::File, io::Read, net::SocketAddr};
 
 use clarp_kernel::address::Local;
 use std::path::PathBuf;
@@ -250,7 +250,7 @@ pub const USAGE: &str = "usage: clarp-host [--data DIR] [--run DIR] [--listen AD
 [--whisper-compute KIND] [--speech-language CODE] [--speech-keys FILE] [--transcription-engine NAME]
 [--push-keys FILE] [--peers FILE] [--config DIR] [--intentions-auto-capture] [--modules-preset standard|minimal|full] [--org URL]
 [--static DIR] [--relay-config FILE] [--relay-also FILE ...]
-The administrator's token is read from CLARP_HOST_TOKEN. Additional administrator tokens can
+Set CLARP_HOST_TOKEN or CLARP_HOST_TOKEN_FILE to provide the administrator's token. Additional administrator tokens can
 be listed in CLARP_HOST_TOKEN_ALIASES, separated by commas. The tools use the primary token
 to derive their own credential. This Host's push relay credential is read from CLARP_PUSH_CREDENTIAL. The key of an engine that listens
 over the network is looked up in the file --speech-keys names, then in ELEVEN_API_KEY. A ring is
@@ -269,6 +269,39 @@ pub use gateway::{EffectiveGateway, GatewayConfig, HostMode};
 pub use paths::{directories, home, requested_working_dir, stand_in, typed_path, working_dir, name_config_dir};
 pub(crate) use paths::{CONFIG_FILE, host_config_file};
 use paths::{intentions_auto_capture_in, live_model_min_client_of, live_model_of, parse_bool_env};
+
+fn load_auth_token() -> Result<String, String> {
+    const MAX_TOKEN_FILE_BYTES: u64 = 4096;
+
+    let token = std::env::var_os("CLARP_HOST_TOKEN").filter(|value| !value.is_empty());
+    let path = std::env::var_os("CLARP_HOST_TOKEN_FILE");
+    if let Some(token) = token {
+        if path.is_some_and(|value| !value.is_empty()) {
+            return Err("set only one of CLARP_HOST_TOKEN and CLARP_HOST_TOKEN_FILE".into());
+        }
+        return Ok(token.into_string().unwrap_or_default());
+    }
+    let Some(path) = path else {
+        return Ok(String::new());
+    };
+    if path.is_empty() {
+        return Err("CLARP_HOST_TOKEN_FILE must name a file".into());
+    }
+
+    let mut bytes = Vec::new();
+    File::open(path)
+        .and_then(|file| file.take(MAX_TOKEN_FILE_BYTES + 1).read_to_end(&mut bytes))
+        .map_err(|error| format!("cannot read CLARP_HOST_TOKEN_FILE: {error}"))?;
+    if bytes.len() as u64 > MAX_TOKEN_FILE_BYTES {
+        return Err(format!("CLARP_HOST_TOKEN_FILE exceeds {MAX_TOKEN_FILE_BYTES} bytes"));
+    }
+    let token = String::from_utf8(bytes).map_err(|_| "CLARP_HOST_TOKEN_FILE must contain UTF-8")?;
+    let token = token.trim_end_matches(['\r', '\n']);
+    if token.is_empty() {
+        return Err("CLARP_HOST_TOKEN_FILE is empty".into());
+    }
+    Ok(token.to_owned())
+}
 
 impl Config {
     pub(crate) fn administrator_aliases(&self) -> &[String] {
@@ -609,7 +642,7 @@ impl Config {
             codec,
             launcher,
             shim,
-            auth_token: std::env::var("CLARP_HOST_TOKEN").unwrap_or_default(),
+            auth_token: load_auth_token()?,
             auth_token_aliases: AdministratorAliases(
                 std::env::var("CLARP_HOST_TOKEN_ALIASES")
                     .unwrap_or_default()
