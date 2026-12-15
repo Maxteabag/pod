@@ -52,6 +52,7 @@ impl Engine {
                 }
                 if connected {
                     // Live at once, or after a catch-up round (`outage.rs`).
+                    self.host_update_connected();
                     self.refresh_notification_features();
                     self.outage_stream_connected();
                 } else if self.sse.running() {

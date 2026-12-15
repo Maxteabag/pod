@@ -73,6 +73,7 @@ impl Engine {
         self.token.clear();
         self.sse.stop();
         self.server_info_loaded = false;
+        self.reset_host_update();
         self.reset_form_events();
         self.retire_cache_work();
         self.reset_outage();

@@ -34,7 +34,7 @@ import { FindBridge } from "find_bar.slint";
 import { ThemeSample } from "theme-sample.slint";
 export { ThemeSample }
 import { Switcher, SwitcherRow } from "switcher.slint";
-import { Settings, SettingRow } from "settings.slint";
+import { Settings, SettingRow, HostUpdateCardData } from "settings.slint";
 import { KeymapRow, SavedHostRow } from "dialogs.slint";
 export { KeymapRow, SavedHostRow }
 import { PreviewBanner, PreviewWindow, PreviewVersion } from "preview.slint";
@@ -95,7 +95,7 @@ import { PrefEditor, Swatch } from "prefs.slint";
 export { PrefEditor, Swatch }
 export { ProfileBridge, ProfileInfo, PlanItem, PromptItem, NamedItem, NotifyChoice, ProfileArtifact, TransitChoice, MediaItem, VoiceBridge, VoiceItem, OrchestratorBridge, DisplayCell, CellLine, ArtifactItem, ArtifactBridge, CardHint, FormLeaf, FormRow, FormChart, FormChartMark, FormChartTick, FormChartDot, FormChartKey, FormTable, FormTableColumn, FormTableCell, FormTableRow }
 export { ScrollBook, MeasureRow, VimBridge, DraftMirror, ChatMenu, ChatChoice, BranchLink, FindBridge, RowMenu, RowChoice }
-export { Palette, Focus, ChatLook, Motion, SendFlight, Look, ChatRow, MessageRow, ErrorCard, ErrorAction, ReceiptRow, MessageBlock, CodeMark, MessageImage, TableRow, ToolRow, WidgetPalette, Attachment, PaneView, SplitView, WorkspaceTab, SwitcherRow, SettingRow, PreviewWindow, PreviewVersion }
+export { Palette, Focus, ChatLook, Motion, SendFlight, Look, ChatRow, MessageRow, ErrorCard, ErrorAction, ReceiptRow, MessageBlock, CodeMark, MessageImage, TableRow, ToolRow, WidgetPalette, Attachment, PaneView, SplitView, WorkspaceTab, SwitcherRow, SettingRow, HostUpdateCardData, PreviewWindow, PreviewVersion }
 export { AttentionView, JobView, ArtifactView, TeamView, TeamMessageView, TeamMemberView, ProcessJob, ProcessHelper }
 
 export component AppWindow inherits Window {
@@ -268,6 +268,7 @@ export component AppWindow inherits Window {
     in-out property <string> settings-scope: "client";
     in property <string> settings-host-label;
     in property <bool> settings-host-connected;
+    in property <bool> host-update-available;
     in-out property <string> settings-category: "all";
     out property <bool> settings-search-focused: settings.search-focused;
     public function focus-settings-search() { settings.focus-search(); }
@@ -427,6 +428,7 @@ export component AppWindow inherits Window {
                     surface: root.surface;
                     attention: root.attention;
                     intentions-attention: root.intentions-attention;
+                    host-update-available: root.host-update-available;
                     artifacts-open: ArtifactPanelBridge.open;
                     artifacts-count: ArtifactsLibraryBridge.total-count;
                     muted: root.muted;
@@ -574,6 +576,7 @@ export component AppWindow inherits Window {
                             scope: root.settings-scope;
                             host-label: root.settings-host-label;
                             host-connected: root.settings-host-connected;
+                            host-update-available: root.host-update-available;
                             category: root.settings-category;
                             searched(text) => { root.settings-searched(text); }
                             scope-chosen(scope) => { root.settings-scope-chosen(scope); }

@@ -3,7 +3,7 @@
 //! layer can queue them onto its own thread; nothing here depends on Qt.
 
 mod api;
-pub use api::connectors;
+pub use api::{HostUpdateStart, HostUpdateStatus, connectors};
 pub mod credentials;
 pub mod device;
 pub mod live_transcribe;

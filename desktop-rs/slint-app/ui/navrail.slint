@@ -107,6 +107,7 @@ export component NavRail inherits Rectangle {
     in property <string> surface: "chats";
     in property <int> attention;
     in property <int> intentions-attention;
+    in property <bool> host-update-available;
     in property <bool> artifacts-open;
     in property <int> artifacts-count;
     in property <bool> muted;
@@ -221,8 +222,12 @@ export component NavRail inherits Rectangle {
             height: root.target;
             icon-key: item.icon-key;
             muted: root.muted;
-            accessible-id: item.accessible-id;
-            tip: item.icon-key == "voice"
+            accessible-id: item.action == "settings" ? "rail-settings" : item.accessible-id;
+            property <bool> update-badge: item.action == "settings" && root.host-update-available;
+            badge: self.update-badge ? 1 : item.badge;
+            alert-badge: self.update-badge;
+            tip: self.update-badge ? @tr("Settings · Host update available")
+                : item.icon-key == "voice"
                 ? (root.muted
                     // i18n: navigation rail, tooltip of the speaker button while spoken replies are off (a state); Ctrl+M toggles it, key names left as is
                     ? @tr("Voice replies muted (Ctrl+M)")
