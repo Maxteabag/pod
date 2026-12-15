@@ -532,6 +532,14 @@ fn a_small_bubble_percentage_cannot_consume_the_message_column() {
 fn a_compact_clock_needs_room_below_the_actual_copy_target() {
     let row = include_str!("../../slint-app/ui/transcript/row.slint");
     inspect(row).unwrap();
+    // Keep the normal parent width and delete the entire extension.
+    let start = row
+        .find("width: parent.width + (parent.y + self.y")
+        .unwrap();
+    let end = start + row[start..].find(';').unwrap();
+    let mut truncated = row.to_owned();
+    truncated.replace_range(start..end, "width: parent.width");
+    assert!(inspect(&truncated).unwrap_err().contains("entire button"));
     for (from, to, rule) in [
         (
             "root.outgoing && root.lane < Grid.u48",
