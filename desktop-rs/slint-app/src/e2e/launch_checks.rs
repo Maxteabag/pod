@@ -1,6 +1,8 @@
 //! The launch dialogs' checks (`--check launch`, `--check agent-dialogs`),
 //! driven through keys as a person would, against the fake Host.
 
+mod queue;
+
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -63,6 +65,10 @@ pub(super) fn launch_check(out: String) {
     let personas = json!({"personas": [{"id": "p", "name": "Paula"}, {"id": "q", "name": "Quinn", "description": "Research"}, {"id": "r", "name": "Rosa"}]});
     let (o1, o2, o3, o4, o5, o6, o7, o8) = (out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone());
     let stages: Vec<Stage> = vec![
+        ("keyboard launch", Box::new(|_, window, _| {
+            crate::look::set_pref(&app_now(), window, "interactionmode", "keyboard");
+            true
+        })),
         ("ready", Box::new(move |app, _window, _| {
             let open = app.engine.borrow().conversation("rachel").is_some_and(|c| !c.rows().is_empty());
             if !open || !report().composer_focused {
@@ -95,7 +101,7 @@ pub(super) fn launch_check(out: String) {
             check(window.get_keyboard_mode() == "LAUNCH", &format!("Ctrl+N opens the hub in its own keyboard state: {}", window.get_keyboard_mode()));
             check(hub.get_providers().row_count() == 2 && hub.get_provider_index() == 0, "the provider marks show the catalog, Claude first");
             check(names(window) == ["Paula", "Quinn", "Rosa"], &format!("every idle contact is a card: {:?}", names(window)));
-            check(hub.get_current() == 0 && hub.get_confirm_label() == "Create session · Enter", "the first card is selected, ready to start");
+            check(hub.get_current() == 0 && hub.get_confirm_label() == "Create chat · Enter", "the first card is selected, ready to start");
             check(hub.get_directory() == "/tmp", &format!("the directory is the Host's default: {}", hub.get_directory()));
             shot(&o1, "launch-01-hub");
             headless::press_with(&[Key::Control], Key::RightArrow);
@@ -431,7 +437,7 @@ pub(super) fn agent_dialogs_check(out: String) {
     let project = terminal_log.parent().map(|p| p.join("project")).unwrap_or_default();
     let project2 = project.clone();
     let log2 = terminal_log.clone();
-    let stages: Vec<Stage> = vec![
+    let mut stages: Vec<Stage> = vec![
         ("ready", Box::new(|app, _window, _| {
             let open = app.engine.borrow().conversation("rachel").is_some_and(|c| !c.rows().is_empty());
             if !open || !report().composer_focused {
@@ -589,55 +595,9 @@ pub(super) fn agent_dialogs_check(out: String) {
             window.global::<AgentDialogs>().invoke_queue_open(view().session);
             true
         })),
-        ("queue open", Box::new(move |_, window, elapsed| {
-            let dialogs = window.global::<AgentDialogs>();
-            if window.get_overlay() != "queue" || dialogs.get_queue_items().row_count() != 2 || !waited(elapsed, 300) {
-                return false;
-            }
-            check(dialogs.get_queue_title() == "Rachel", &format!("the queue dialog names the chat: {}", dialogs.get_queue_title()));
-            check(!report().composer_focused, "and takes the keyboard from the composer behind it");
-            shot(&o4, "agent-dialogs-04-queue");
-            dialogs.invoke_queue_save("q1".into(), "sooner".into());
-            true
-        })),
-        ("queue edited", Box::new(|_, window, _| {
-            let first = window.global::<AgentDialogs>().get_queue_items().row_data(0).map(|i| i.text.to_string()).unwrap_or_default();
-            if first != "sooner" {
-                return false;
-            }
-            check(requests("PUT", "/turn-queue/q1").first().is_some_and(|r| r["body"] == json!({"text": "sooner"})), "Save edits the queued turn");
-            // A dirty local editor must never become a draft for the
-            // next message when the first row is sent or removed.
-            let Some((x,y,width,height))=super::labelled("Queued message") else {return false;};
-            headless::click(x+width/2.,y+height/2.);
-            headless::press_with(&[slint::platform::Key::Control],"a");
-            headless::type_text("unsaved for q1");
-            true
-        })),
-        ("queued unsaved draft",Box::new(|_,window,elapsed|{
-            if elapsed < Duration::from_millis(300){return false;}
-            check(queued_editor_text(window).as_deref()==Some("unsaved for q1"),"the first queue editor contains an unsaved change");
-            window.global::<AgentDialogs>().invoke_queue_send("q1".into());
-            true
-        })),
-        ("queue sent", Box::new(|_, window, elapsed| {
-            if elapsed<Duration::from_millis(300) || window.global::<AgentDialogs>().get_queue_items().row_count() != 1 {
-                return false;
-            }
-            check(!requests("POST", "/turn-queue/q1/send").is_empty(), "Send now sends it ahead of the queue");
-            let shown = queued_editor_text(window);
-            check(shown.as_deref()==Some("and this"), &format!("the remaining draft belongs to q2: {shown:?}"));
-            window.global::<AgentDialogs>().invoke_queue_delete("q2".into());
-            true
-        })),
-        ("queue deleted", Box::new(|_, window, _| {
-            if window.global::<AgentDialogs>().get_queue_items().row_count() != 0 {
-                return false;
-            }
-            check(requests("DELETE", "/turn-queue/q2").len() == 1, "Delete removes it");
-            headless::press(Key::Escape);
-            true
-        })),
+    ];
+    stages.extend(queue::stages(o4));
+    let rest: Vec<Stage> = vec![
         ("queue closed", Box::new(|_, window, _| {
             if !window.get_overlay().is_empty() {
                 return false;
@@ -756,14 +716,6 @@ pub(super) fn agent_dialogs_check(out: String) {
             true
         })),
     ];
+    stages.extend(rest);
     run_stages(stages);
-}
-
-fn queued_editor_text(w: &crate::AppWindow) -> Option<String> {
-    use i_slint_backend_testing::ElementQuery;
-    ElementQuery::from_root(w)
-        .match_predicate(|e| e.accessible_label().as_deref() == Some("Queued message") && e.size().width>0.)
-        .find_first()
-        .and_then(|e|e.accessible_value())
-        .map(|s|s.to_string())
 }
