@@ -785,7 +785,10 @@ export component Row inherits Rectangle {
                 accessible-id: "row-moved";
                 accessible-label: root.chat.moved;
             }
-            if !root.compact && root.chat.activity != "": Text {
+            // A chat with no messages uses its live status as the preview.
+            // Keep a distinct activity and always retain idle warnings.
+            if !root.compact && root.chat.activity != ""
+                && (!root.chat.busy || root.chat.activity != root.chat.preview): Text {
                 min-width: 0px;
                 text: root.chat.activity;
                 color: root.chat.busy ? Palette.muted : Palette.warning;
