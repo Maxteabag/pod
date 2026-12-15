@@ -4,6 +4,7 @@
 //! `AgentDialogs` global shows the state kept here.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use clarp_core::json;
@@ -29,6 +30,7 @@ struct Dialogs {
     submitting: bool,
     mode: String,
     queue_session: String,
+    queue_drafts: HashMap<String, SharedString>,
     focus_request: i32,
 }
 
@@ -88,13 +90,19 @@ fn show(app: &App, window: &AppWindow) {
             .filter_map(Value::as_object)
             .map(|item| {
                 let id = json::string(item, "queue_id");
+                let id = if id.is_empty() { json::string(item, "id") } else { id };
+                let text: SharedString = json::string(item, "text").into();
                 QueuedTurn {
-                    id: if id.is_empty() { json::string(item, "id") } else { id }.into(),
-                    text: json::string(item, "text").into(),
+                    draft: s.queue_drafts.get(id.as_str()).cloned().unwrap_or_else(|| text.clone()),
+                    id: id.into(),
+                    text,
                     stamp: json::string(item, "enqueued_at").into(),
                 }
             })
             .collect();
+        // Unsent edits follow their message through refreshes and reordering.
+        // Acknowledgements and removals retire only the affected draft.
+        s.queue_drafts.retain(|id, draft| items.iter().any(|row| row.id == id.as_str() && row.text != *draft));
         crate::model_sync::sync_model_rc(&globals.get_queue_items(), items, |m| globals.set_queue_items(m));
     });
 }
@@ -200,7 +208,10 @@ pub fn open_queue(app: &Rc<App>, window: &AppWindow, session: &str) {
     if session.is_empty() {
         return;
     }
-    state(|s| s.queue_session = session.to_owned());
+    state(|s| {
+        s.queue_drafts.clear();
+        s.queue_session = session.to_owned();
+    });
     open_overlay(app, window, QUEUE);
     app.engine.borrow_mut().load_turn_queue(session);
     pump_now(app);
@@ -217,7 +228,10 @@ fn close(app: &Rc<App>, window: &AppWindow) {
         return;
     }
     if [RENAME, ASSIGN, QUEUE].contains(&name.as_str()) {
-        state(|s| s.submitting = false);
+        state(|s| {
+            s.submitting = false;
+            s.queue_drafts.clear();
+        });
         close_overlay(app, window);
     }
 }
@@ -301,6 +315,13 @@ pub fn wire(window: &AppWindow) {
         pump_now(app);
         show(app, window);
     }));
+    globals.on_queue_edited(|id, text| {
+        if !id.is_empty() {
+            state(|s| {
+                s.queue_drafts.insert(id.to_string(), text);
+            });
+        }
+    });
     globals.on_queue_save(|id, text| with_window(|app, _| {
         app.engine.borrow_mut().update_queued_turn(&id, &text);
         pump_now(app);

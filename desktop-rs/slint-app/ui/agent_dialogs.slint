@@ -13,6 +13,7 @@ import { Modal } from "dialogs.slint";
 export struct QueuedTurn {
     id: string,
     text: string,
+    draft: string,
     stamp: string,
 }
 
@@ -46,6 +47,7 @@ export global AgentDialogs {
     // A composer's queue line asks for its chat's queue.
     callback queue-open(string);
     callback queue-refresh();
+    callback queue-edited(string, string);
     callback queue-save(string, string);
     callback queue-send(string);
     // The queue strip's Steer now and take-over Send now (`queue_steer`).
@@ -267,6 +269,18 @@ export component AssignAgentDialog inherits Modal {
 component QueueRow inherits Rectangle {
     in property <QueuedTurn> item;
     in property <bool> loading;
+    // The ListView can reuse one editor for several successive queue IDs.
+    // Editing a TextEdit breaks its initial text binding. Explicitly load
+    // the draft for this message before a save can target it.
+    property <string> loaded-id;
+    function load-draft() {
+        if (root.loaded-id != root.item.id || editor.text != root.item.draft) {
+            editor.text = root.item.draft;
+        }
+        root.loaded-id = root.item.id;
+    }
+    init => { root.load-draft(); }
+    changed item => { root.load-draft(); }
     border-radius: Look.keyboard-focus ? Design.fine : Design.card;
     background: Palette.window;
     border-width: Grid.pixel;
@@ -276,7 +290,7 @@ component QueueRow inherits Rectangle {
         padding: Space.room;
         spacing: Space.normal;
         editor := Editor {
-            text: root.item.text;
+            edited => { AgentDialogs.queue-edited(root.loaded-id, self.text); }
             wrap: word-wrap;
             font-size: ChromeText.detail;
             min-height: Grid.u27;
@@ -297,8 +311,9 @@ component QueueRow inherits Rectangle {
                 icon: @image-url("icons/check.svg");
                 // i18n: Queued messages dialog, one message's icon button: saves the edited text of the queued message (verb)
                 label: @tr("Save");
-                enabled: !root.loading && editor.text != "" && editor.text != root.item.text;
-                clicked => { AgentDialogs.queue-save(root.item.id, editor.text); }
+                enabled: !root.loading && root.loaded-id != "" && root.loaded-id == root.item.id
+                    && editor.text != "" && editor.text != root.item.text;
+                clicked => { AgentDialogs.queue-save(root.loaded-id, editor.text); }
             }
             IconButton {
                 icon: @image-url("icons/send.svg");
@@ -328,6 +343,8 @@ export component QueueDialog inherits Modal {
     // Holds the keyboard while open, so typing never reaches the composer behind.
     FocusScope {
         property <int> request: AgentDialogs.focus-request;
+        property <int> entries: AgentDialogs.queue-items.length;
+        changed entries => { if (self.entries == 0) { self.focus(); } }
         init => { if (AgentDialogs.focus-target == "queue") { self.focus(); } }
         changed request => { if (AgentDialogs.focus-target == "queue") { self.focus(); } }
     }
