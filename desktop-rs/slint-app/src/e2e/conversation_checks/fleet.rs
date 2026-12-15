@@ -214,6 +214,23 @@ pub fn fleet_check(out: String) {
                         && sessions.iter().any(|s| s == "agent-2"),
                     "watch includes the finished helper with low quota",
                 );
+                super::super::gallery::edges::header(window);
+                let watch = frame("front-desk-watch").expect("the active scope");
+                let quiet = frame("front-desk-focus").expect("the notification preference");
+                check(
+                    watch.1 + watch.3 + 3.9 <= quiet.1 || watch.0 + watch.2 + 3.9 <= quiet.0,
+                    &format!("separate space for the active filter {watch:?} and notification mode {quiet:?}"),
+                );
+                let scale = window.window().scale_factor();
+                let image = headless::frame_rgb();
+                let accent = window.global::<crate::Palette>().get_accent();
+                let px = |v: f32| (v * scale).round() as u32;
+                let center = px(quiet.1 + quiet.3 / 2.);
+                let loud = (px(quiet.0)..px(quiet.0 + quiet.2)).filter(|&x| {
+                    image.get_pixel_checked(x, center).is_some_and(|p| p.0 == [accent.red(),accent.green(),accent.blue()])
+                }).count();
+                check(loud * 2 < px(quiet.2) as usize,
+                    "enabled notification preference stays quieter than the current Watch filter");
                 shot(&second, "fleet-watch");
                 check(press("front-desk-copy"), "copy status without sending");
                 true
