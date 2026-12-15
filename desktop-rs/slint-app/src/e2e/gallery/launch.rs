@@ -175,66 +175,69 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 }),
                 &format!("first contact fits inside the window: {card:?}"),
             );
-            use i_slint_backend_testing::ElementQuery;
-            let selector = ElementQuery::from_root(w)
-                .match_predicate(|e| {
-                    e.accessible_label().as_deref() == Some("Effort")
-                        && e.accessible_value().is_some_and(|v| !v.is_empty())
-                        && e.size().width > 0.
-                })
-                .find_first();
-            if let Some(field) = selector {
-                let (x, y, width, height) = rect(&field);
-                headless::click(x + width / 2., y + height / 2.);
-            } else {
-                check(false, "Effort dropdown missing");
-            }
+            open_effort(w);
         },
     ));
-    stages.push(capture(out, "launch-effort", dropdown_open, |_| {}));
-    let mut contact = None;
-    stages.push((
-        "preview another effort",
-        Box::new(move |_, w, elapsed| {
-            if !dropdown_open(w) || elapsed < Duration::from_millis(300) {
-                return false;
-            }
-            let hub = w.global::<LaunchHub>();
-            if let Some(first) = contact {
-                check(
-                    hub.get_current() == first && hub.get_effort_index() == 3,
-                    "preview leaves the contact and effort unchanged",
-                );
-                headless::press(Key::Return);
-                return true;
-            }
-            contact = Some(hub.get_current());
+    stages.push(capture(out, "launch-effort", dropdown_open, |_| {
+        headless::press(Key::UpArrow);
+    }));
+    stages.push(settled("commit the previewed effort", |w| {
+        let hub = w.global::<LaunchHub>();
+        check(
+            dropdown_open(w) && hub.get_current() == 0 && hub.get_effort_index() == 3,
+            "preview leaves the contact and effort unchanged",
+        );
+        headless::press(Key::Return);
+    }));
+    stages.push(settled("confirm the current model", |w| {
+        let hub = w.global::<LaunchHub>();
+        check(
+            !dropdown_open(w)
+                && w.get_overlay() == "new-session"
+                && hub.get_effort_index() == 2
+                && hub.get_current() == 0
+                && requests("POST", "/agents").is_empty(),
+            "Return commits Medium without starting a chat",
+        );
+        focus(w, "Effort");
+        hub.invoke_model_chosen(hub.get_model_index());
+        check(
+            hub.get_effort_index() == 2,
+            "confirming the same model keeps Medium",
+        );
+        open_effort(w);
+    }));
+    stages.push(settled("replace an option during preview", |w| {
+        let hub = w.global::<LaunchHub>();
+        check(dropdown_open(w), "effort reopens");
+        if dropdown_open(w) {
             headless::press(Key::UpArrow);
-            false
-        }),
-    ));
-    stages.push((
-        "close advanced options",
-        Box::new(|_, w, elapsed| {
-            if dropdown_open(w) || elapsed < Duration::from_millis(200) {
-                return false;
+            // A catalog refresh can replace the row between movement and Return.
+            let labels = hub.get_effort_labels();
+            if labels.row_count() > 1 {
+                labels.set_row_data(1, "Replacement".into());
+                headless::press(Key::Return);
             }
-            let hub = w.global::<LaunchHub>();
-            check(
-                w.get_overlay() == "new-session"
-                    && hub.get_effort_index() == 2
-                    && requests("POST", "/agents").is_empty(),
-                "Return commits Medium without starting a chat",
-            );
-            hub.invoke_model_chosen(hub.get_model_index());
-            check(
-                hub.get_effort_index() == 2,
-                "confirming the same model keeps Medium",
-            );
-            hub.invoke_cancel();
-            true
-        }),
-    ));
+        }
+    }));
+    stages.push(settled("discard the replaced option", |w| {
+        let hub = w.global::<LaunchHub>();
+        check(
+            hub.get_effort_index() == 2 && requests("POST", "/agents").is_empty(),
+            "Return cannot choose a replacement label at a stale index",
+        );
+        if dropdown_open(w) {
+            headless::press(Key::Escape);
+        }
+    }));
+    stages.push(settled("return to Effort", |w| {
+        focus(w, "Effort");
+        check(
+            !dropdown_open(w) && w.get_overlay() == "new-session",
+            "Escape closes only the selector",
+        );
+        w.global::<LaunchHub>().invoke_cancel();
+    }));
 
     stages.push((
         "named start choices",
@@ -408,5 +411,22 @@ fn check_servers(w: &crate::AppWindow, indices: std::ops::Range<usize>) {
             "server choices have separate targets",
         );
         prior.push(bounds);
+    }
+}
+
+fn open_effort(w: &crate::AppWindow) {
+    use i_slint_backend_testing::ElementQuery;
+    let selector = ElementQuery::from_root(w)
+        .match_predicate(|e| {
+            e.accessible_label().as_deref() == Some("Effort")
+                && e.accessible_value().is_some_and(|v| !v.is_empty())
+                && e.size().width > 0.
+        })
+        .find_first();
+    if let Some(field) = selector {
+        let (x, y, width, height) = rect(&field);
+        headless::click(x + width / 2., y + height / 2.);
+    } else {
+        check(false, "Effort dropdown missing");
     }
 }
