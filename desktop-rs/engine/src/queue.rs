@@ -389,7 +389,11 @@ impl Engine {
             // The Host's queue is the truth: a count the agent list kept from
             // an older revision follows it (a stale strip never lingers).
             let revision = json::integer(object, "queue_revision").max(json::integer(object, "revision"));
-            self.roster.apply_queue_truth(session, self.queue.items.len() as i32, self.queue.paused, revision);
+            // A queue read can be the only notice of a change. Publish it
+            // to the sidebar even if no queue-updated event reaches us.
+            let count = self.queue.items.len() as i32;
+            let paused = self.queue.paused;
+            self.mutate_roster(|r| r.apply_queue_truth(session, count, paused, revision));
             // Nothing left waiting: nothing left refused.
             if self.queue.items.is_empty() && self.queue.refused_session == session {
                 self.queue.refused.clear();
