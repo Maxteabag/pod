@@ -535,7 +535,7 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
     }
     if component == "AvatarArt"
         && get("ring-clearance").is_some()
-        && get("ring-outset").as_deref() != Some("Math.max(Grid.optical3,Grid.u1+Grid.device)")
+        && get("ring-outset").as_deref() != Some("Math.max(Grid.optical3,Grid.u1+self.device-pixel)")
     {
         report("C: reserve a device pixel between the portrait and its Story stroke");
     }
