@@ -92,7 +92,28 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 && hub.get_instant_open()
                 && !hub.get_instant_backend_label().is_empty()
         },
-        |w| w.global::<LaunchHub>().invoke_open_advanced_launch(),
+        |_| {
+            check(
+                native_ui_checks::click("instant-persona-pill"),
+                "open the persona chooser",
+            )
+        },
+    ));
+    stages.push(capture(
+        out,
+        "launch-personas",
+        |w| w.global::<LaunchHub>().get_instant_personas().row_count() >= 4 && dropdown_open(w),
+        |_| headless::click(120., 640.),
+    ));
+    stages.push((
+        "open advanced options",
+        Box::new(|_, w, elapsed| {
+            if dropdown_open(w) || elapsed < Duration::from_millis(200) {
+                return false;
+            }
+            w.global::<LaunchHub>().invoke_open_advanced_launch();
+            true
+        }),
     ));
 
     stages.push((
@@ -139,8 +160,34 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 }),
                 &format!("first contact fits inside the window: {card:?}"),
             );
-            w.global::<LaunchHub>().invoke_cancel();
+            use i_slint_backend_testing::ElementQuery;
+            let selector = ElementQuery::from_root(w)
+                .match_predicate(|e| {
+                    e.accessible_label().as_deref() == Some("Effort")
+                        && e.accessible_value().is_some_and(|v| !v.is_empty())
+                        && e.size().width > 0.
+                })
+                .find_first();
+            if let Some(field) = selector {
+                let (x, y, width, height) = rect(&field);
+                headless::click(x + width / 2., y + height / 2.);
+            } else {
+                check(false, "Effort dropdown missing");
+            }
         },
+    ));
+    stages.push(capture(out, "launch-effort", dropdown_open, |_| {
+        headless::click(360., 195.)
+    }));
+    stages.push((
+        "close advanced options",
+        Box::new(|_, w, elapsed| {
+            if dropdown_open(w) || elapsed < Duration::from_millis(200) {
+                return false;
+            }
+            w.global::<LaunchHub>().invoke_cancel();
+            true
+        }),
     ));
 
     stages.push((

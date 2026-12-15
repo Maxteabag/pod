@@ -16,13 +16,13 @@ WALKS = {
     "options": ["effort"],
     "feeds": ["feeds-" + name for name in ("updates", "report", "teams", "members", "budgets")],
     "library": ["library-" + name for name in ("side", "native", "artifacts", "dashboard")],
-    "launch": ["launch-01-new-chat", "launch-02-hub", "launch-03-start-agent", "launch-04-profile", "launch-05-backends"],
+    "launch": ["launch-01-new-chat", "launch-personas", "launch-02-hub", "launch-effort", "launch-03-start-agent", "launch-04-profile", "launch-05-backends"],
     "overlays": ["overlays-01-summon", "overlays-02-targets", "overlays-03-voices", "overlays-04-story", "overlays-05-story-video"],
-    "menus": ["menu-" + name for name in ("context", "chat", "workspace", "attachment", "search", "palette", "fonts")],
+    "menus": ["menu-" + name for name in ("snooze", "context", "chat", "workspace", "attachment", "search", "palette", "fonts")],
     "findbar": ["findbar-01-compact", "findbar-02-narrow"],
     "panebar": ["panebar-draft", "panebar-draft-narrow", "panebar-more", "panebar-terminal"],
     "errorbar": ["errorbar-half", "errorbar-narrow", "errorbar-copied"],
-    "queuebar": ["queuebar-split", "queuebar-split-large"],
+    "queuebar": ["queuebar-split", "queuebar-split-large", "queuebar-delivery"],
 }
 
 

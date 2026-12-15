@@ -13,6 +13,12 @@ mod queuebar;
 
 use super::*;
 
+fn dropdown_open(w: &crate::AppWindow) -> bool {
+    !i_slint_core::window::WindowInner::from_pub(w.window())
+        .active_popups()
+        .is_empty()
+}
+
 pub(super) fn start(name: &str, out: String) {
     let mut stages: Vec<Stage> = vec![
         (
