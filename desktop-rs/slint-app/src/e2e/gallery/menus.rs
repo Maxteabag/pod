@@ -62,8 +62,42 @@ fn frame(
 
 pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push((
+        "open Rachel's sidebar menu",
+        Box::new(|_, w, _| {
+            use slint::platform::{PointerEventButton, WindowEvent};
+            let Some(row) = element("sidebar-row:rachel") else {
+                return false;
+            };
+            let (x, y, width, height) = rect(&row);
+            let position = slint::LogicalPosition::new(x + width / 2., y + height / 2.);
+            headless::pointer_move(position.x, position.y);
+            let button = PointerEventButton::Right;
+            w.window()
+                .dispatch_event(WindowEvent::PointerPressed { position, button });
+            w.window()
+                .dispatch_event(WindowEvent::PointerReleased { position, button });
+            true
+        }),
+    ));
+    stages.push(frame(
+        out,
+        "menu-snooze",
+        |_| element("row-menu").is_some(),
+        |w| {
+            let menu = rect(&element("row-menu").unwrap());
+            for item in w.global::<crate::RowMenu>().get_choices().iter() {
+                let target = element(&format!("row-menu:{}", item.value)).map(|e| rect(&e));
+                check(
+                    target.is_some_and(|r| r.2 > 0. && r.3 >= 24. && within(&r, &menu)),
+                    &format!("snooze {} {target:?} within {menu:?}", item.label),
+                );
+            }
+            headless::press(Key::Escape);
+        },
+    ));
+    stages.push((
         "open context menu",
-        Box::new(|_, _, _| click("composer-attach")),
+        Box::new(|_, _, _| element("row-menu").is_none() && click("composer-attach")),
     ));
     stages.push(frame(
         out,

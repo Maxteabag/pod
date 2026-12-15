@@ -109,4 +109,63 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             }),
         ));
     }
+    stages.push((
+        "focus the working pane",
+        Box::new(|app, _, _| {
+            app.focus_composer();
+            true
+        }),
+    ));
+    stages.push((
+        "enter a follow-up",
+        Box::new(|_, _, _| {
+            if !report().composer_focused {
+                return false;
+            }
+            headless::type_text("Also check Friday.");
+            true
+        }),
+    ));
+    stages.push((
+        "open the delivery menu",
+        Box::new(|_, _, elapsed| {
+            if elapsed < Duration::from_millis(280)
+                || app_now().active_draft() != "Also check Friday."
+            {
+                return false;
+            }
+            headless::press_with(&[slint::platform::Key::Shift], slint::platform::Key::F10);
+            true
+        }),
+    ));
+    let out = out.to_owned();
+    stages.push((
+        "inspect alternative sends",
+        Box::new(move |_, w, elapsed| {
+            if elapsed < Duration::from_millis(350) || !dropdown_open(w) {
+                return false;
+            }
+            let options = w.global::<crate::SendChoice>().get_options();
+            check(options.row_count() == 2, "two one-off delivery actions");
+            for option in options.iter() {
+                let id = format!("send-choice:{}", option.value);
+                let target = native_ui_checks::element(&id).map(|e| rect(&e));
+                check(
+                    target.is_some_and(|r| r.2 > 0. && r.3 >= 24.),
+                    &format!("{id} {target:?}"),
+                );
+            }
+            shot(&out, "queuebar-delivery");
+            headless::press(slint::platform::Key::Escape);
+            true
+        }),
+    ));
+    stages.push((
+        "dismiss delivery menu",
+        Box::new(|_, w, _| {
+            !dropdown_open(w)
+                && report().composer_focused
+                && app_now().active_draft() == "Also check Friday."
+        }),
+    ));
 }
