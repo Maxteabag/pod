@@ -280,3 +280,19 @@ fn the_selected_path_can_scroll_inside_the_field() {
     );
     rejects(fields, "self.caret-x = position.x;", "", "text viewport");
 }
+
+#[test]
+fn launch_mcp_choices_measure_names_and_wrapped_lines() {
+    let start = include_str!("../../slint-app/ui/launch/start_dialog.slint");
+    for measure in ["names.preferred-width", "lines.preferred-height"] {
+        rejects(start, measure, "Grid.u15", "full MCP name");
+    }
+}
+
+#[test]
+fn open_selector_receives_navigation_before_the_hub_can_submit() {
+    let controls = include_str!("../../slint-app/ui/agent_controls.slint");
+    for key in ["Key.UpArrow", "Key.DownArrow", "Key.Return", "Key.Escape"] {
+        rejects(controls, key, "Key.Delete", "keyboard navigation");
+    }
+}
