@@ -232,7 +232,7 @@ pub fn branch_check(out: String) {
         ),
         (
             "single header before forking",
-            Box::new(move |app, _, elapsed| {
+            Box::new(move |app, window, elapsed| {
                 let id = app.active_id();
                 let pane = view();
                 if !pane.view_switch || !pane.history_offered || !pane.branch_ready || pane.meter.is_empty()
@@ -256,6 +256,20 @@ pub fn branch_check(out: String) {
                         .all(|role| frame(&format!("{role}:{id}")).is_none()),
                     "ordinary chat keeps healthy context, view, and history out of the header",
                 );
+                let look = window.global::<crate::Look>();
+                let design = window.global::<crate::Design>();
+                if design.get_glass() && (look.get_unit() - 1.).abs() < 0.01 {
+                    let search = frame("sidebar-search-box").unwrap_or_default();
+                    let plus = frame("sidebar-new-chat").unwrap_or_default();
+                    let band = look.get_header_height();
+                    check((40. ..=42.).contains(&band)
+                        && (30. ..=32.).contains(&search.3)
+                        && (30. ..=32.).contains(&plus.3)
+                        && (center(search) - center(plus)).abs() < 0.5
+                        && (center(plus) - center(name)).abs() < 0.5,
+                        &format!("glass header {band}px aligns Search {search:?}, New chat {plus:?} and identity {name:?}"));
+                }
+                check(frame(&format!("pane-portrait:{id}")).is_none(), "the chat header shows only the agent name");
                 shot(&header, "quiet-header");
                 check(press(&format!("chat-menu:{id}")), "open the chat menu");
                 true
