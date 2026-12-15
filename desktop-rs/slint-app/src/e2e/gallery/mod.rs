@@ -12,6 +12,7 @@ pub(super) mod options;
 mod overlays;
 mod panebar;
 mod queuebar;
+mod scrollbars;
 pub(super) mod sheets;
 mod values;
 
@@ -85,7 +86,12 @@ pub(super) fn start(name: &str, out: String) {
             }),
         ),
     ];
+    use scrollbars::Scene;
     match name {
+        "gallery-scroll-models" => scrollbars::stages(&mut stages, &out, Scene::Models),
+        "gallery-scroll-chat" => scrollbars::stages(&mut stages, &out, Scene::Chat),
+        "gallery-scroll-jobs" => scrollbars::stages(&mut stages, &out, Scene::Jobs),
+        "gallery-scroll-keys" => scrollbars::stages(&mut stages, &out, Scene::Keys),
         "gallery-sheets" => sheets::stages(&mut stages, &out),
         "gallery-values" => values::stages(&mut stages, &out),
         "gallery-options" => options::stages(&mut stages, &out),
