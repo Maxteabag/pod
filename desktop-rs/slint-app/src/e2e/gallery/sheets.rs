@@ -41,6 +41,28 @@ fn help(w: &AppWindow) {
     );
 }
 
+fn end_of_help(w: &AppWindow) {
+    let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let Some(panel) = chrome_layout_checks::descendant(&tree, "help") else {
+        return check(false, "End kept the help visible");
+    };
+    let dialog = w.global::<DialogsBridge>();
+    let groups = dialog.get_help_groups();
+    let last = groups.row_data(groups.row_count() - 1).expect("last group");
+    let item = last
+        .items
+        .row_data(last.items.row_count() - 1)
+        .expect("last action");
+    let footer = errorbar::label_bounds(&panel, &dialog.get_help_footer());
+    let action = errorbar::label_bounds(&panel, &item.label);
+    check(
+        footer
+            .zip(action)
+            .is_some_and(|(f, a)| a.1 + a.3 <= f.1 + 1.),
+        &format!("End reveals the last action {action:?} and the footer {footer:?}"),
+    );
+}
+
 /// The form leaves one gap above its actions, even when the last line
 /// is a short field. Measure the actual input inside that field.
 pub(in crate::e2e) fn form(name: &str, last: &str) {
@@ -59,7 +81,7 @@ pub(in crate::e2e) fn form(name: &str, last: &str) {
 }
 
 pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
-    let (keys, list, chosen) = (out.to_owned(), out.to_owned(), out.to_owned());
+    let [keys, last, list, chosen] = std::array::from_fn(|_| out.to_owned());
     stages.push((
         "key help",
         Box::new(|_, w, _| {
@@ -75,6 +97,43 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             }
             help(w);
             shot(&keys, "keys");
+            headless::press(Key::PageDown);
+            true
+        }),
+    ));
+    stages.push((
+        "jump to the last group",
+        Box::new(|_, _, _| {
+            headless::press(Key::End);
+            true
+        }),
+    ));
+    stages.push((
+        "inspect the end of help",
+        Box::new(move |_, w, elapsed| {
+            if elapsed < Duration::from_millis(300) {
+                return false;
+            }
+            end_of_help(w);
+            if w.window()
+                .size()
+                .to_logical(w.window().scale_factor())
+                .height
+                < 600.
+            {
+                shot(&last, "keys-end");
+            }
+            headless::press(Key::Home);
+            true
+        }),
+    ));
+    stages.push((
+        "back to the first group",
+        Box::new(|_, w, elapsed| {
+            if elapsed < Duration::from_millis(300) {
+                return false;
+            }
+            help(w);
             headless::press(Key::Escape);
             true
         }),
