@@ -333,7 +333,7 @@ export component Switcher inherits Rectangle {
                         }
                         HorizontalLayout {
                             padding-left: Space.medium;
-                            padding-right: Space.large;
+                            padding-right: result.below && root.wrap-settings ? Space.gutter : Space.large;
                             spacing: Space.room;
                             // Marks the interface font draws itself: a mark it
                             // lacks has the first row that shows it search every
