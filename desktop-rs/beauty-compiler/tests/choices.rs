@@ -209,6 +209,31 @@ fn unpadded_replies_need_a_search_mark_outside_the_ink() {
 }
 
 #[test]
+fn search_tint_and_accent_rail_both_leave_room_for_letters() {
+    let src = include_str!("../../slint-app/ui/primitives.slint");
+    inspect(src).unwrap();
+    for (at, bad) in [
+        ("!root.card || Design.borderless", "!root.card"),
+        ("Space.tight : Space.room", "Space.tight : Space.tight"),
+        ("x: -self.lead", "x: 0px"),
+        (
+            "parent.width + self.lead + root.mark-outset",
+            "parent.width",
+        ),
+        (
+            "parent.width - self.width : 0px",
+            "parent.width - self.width - Space.normal : Space.normal",
+        ),
+        ("Grid.pixel : Space.pin", "Grid.pixel : Space.medium"),
+    ] {
+        let changed = src.replace(at, bad);
+        assert_ne!(src, changed);
+        let message = inspect(&changed).unwrap_err();
+        assert!(message.contains("search"), "{at}: {message}");
+    }
+}
+
+#[test]
 fn a_warning_cannot_crowd_out_the_chat_name() {
     let source = "component Row {
         VerticalLayout {
