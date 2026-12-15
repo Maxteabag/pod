@@ -2,8 +2,9 @@ use super::*;
 use beauty_compiler::geometry::Box2;
 use i_slint_core::{
     accessibility::AccessibleStringProperty,
+    item_rendering::{PlainOrStyledText, RenderString},
     item_tree::ItemRc,
-    items::{StyledTextItem, TextInput},
+    items::{StyledTextItem, TextInput, TextWrap},
     window::WindowInner,
 };
 
@@ -11,6 +12,29 @@ pub(super) enum Clock {
     Keyboard,
     Twelve,
     TwentyFour,
+}
+
+// A log can use a proportional reading face. Ask the renderer how much
+// space the actual five letters need before wrapping.
+fn greeting_width(item: &ItemRc) -> Option<f32> {
+    let adapter = item.window_adapter()?;
+    let measure = |label: std::pin::Pin<&dyn RenderString>| {
+        let greeting = match label.text() {
+            PlainOrStyledText::Plain(s) => s == "Hello",
+            PlainOrStyledText::Styled(s) => i_slint_core::styled_text::get_raw_text(&s) == "Hello",
+        };
+        greeting.then(|| {
+            adapter
+                .renderer()
+                .text_size(label, item, None, TextWrap::NoWrap)
+                .width
+        })
+    };
+    if let Some(input) = item.downcast::<TextInput>() {
+        measure(input.as_pin_ref())
+    } else {
+        measure(item.downcast::<StyledTextItem>()?.as_pin_ref())
+    }
 }
 
 /// The shortest split must still fit a full greeting and timestamp.
@@ -45,17 +69,17 @@ pub(super) fn compact_prompt(window: &crate::AppWindow, chat: Box2, clock: Clock
             .map(bounds)
     };
     let copy = find("msg-copy:r1");
-    let mut prose = None;
+    let mut greeting = None;
     row_overlap_checks::visit(&question, &mut |item| {
         if item.is_visible()
-            && (item.downcast::<TextInput>().is_some()
-                || item.downcast::<StyledTextItem>().is_some())
             && bounds(item).2 > 0.
+            && let Some(width) = greeting_width(item)
         {
-            prose = Some(bounds(item));
+            greeting = Some((bounds(item), width));
         }
-        prose.is_some()
+        greeting.is_some()
     });
+    let (prose, required) = greeting.unzip();
     let body = window.global::<crate::Palette>().get_body_size()
         * window.global::<crate::Look>().get_zoom();
     // A stock short word should not split off its final letter when an
@@ -63,12 +87,15 @@ pub(super) fn compact_prompt(window: &crate::AppWindow, chat: Box2, clock: Clock
     check(
         row.shows(prose, scale)
             && chat.shows(copy, scale)
-            && prose.is_some_and(|text| {
+            && greeting.is_some_and(|(text, width)| {
                 text.3 <= body * 1.65 + 0.51 / scale
                     && copy.is_some_and(|target| text.separates(target, -0.01))
-                    && (!keyboard || !design.get_log() || text.fits_mono_ascii(5, body))
+                    && width > 0.
+                    && width <= text.2 + 0.51 / scale
             }),
-        &format!("one-line greeting in {row:?}: prose {prose:?} with Copy {copy:?}"),
+        &format!(
+            "one-line greeting in {row:?}: prose {prose:?} needs {required:?} with Copy {copy:?}"
+        ),
     );
     let expected = match clock {
         Clock::TwentyFour => "10:00",
