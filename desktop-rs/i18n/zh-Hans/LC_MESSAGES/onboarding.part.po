@@ -70,7 +70,15 @@ msgstr "使用工作账号登录"
 msgid "Company address (e.g. acme.com)"
 msgstr "公司地址（如 acme.com）"
 
-#. Connection page, state pill: the Host refused the token or code (adjective)
+#. Connection status while retrying an interrupted connection to a Host.
+msgid "Reconnecting…"
+msgstr "正在重新连接…"
+
+#. Connection status when the desktop cannot reach the Host.
+msgid "Offline"
+msgstr "离线"
+
+#. Connection status when credentials have expired or were refused.
 msgid "Sign in again"
 msgstr "重新登录"
 

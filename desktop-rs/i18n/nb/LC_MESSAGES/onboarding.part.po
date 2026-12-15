@@ -70,7 +70,15 @@ msgstr "Logg inn via jobben"
 msgid "Company address (e.g. acme.com)"
 msgstr "Bedriftsadresse (f.eks. acme.com)"
 
-#. Connection page, state pill: the Host refused the token or code (adjective)
+#. Connection status while retrying an interrupted connection to a Host.
+msgid "Reconnecting…"
+msgstr "Kobler til på nytt…"
+
+#. Connection status when the desktop cannot reach the Host.
+msgid "Offline"
+msgstr "Frakoblet"
+
+#. Connection status when credentials have expired or were refused.
 msgid "Sign in again"
 msgstr "Logg inn på nytt"
 

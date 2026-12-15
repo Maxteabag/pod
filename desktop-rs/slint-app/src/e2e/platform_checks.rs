@@ -540,6 +540,11 @@ pub(super) fn connection_check(out: String) {
     fn base() -> String {
         std::env::var("CLARP_BASE_URL").unwrap_or_default()
     }
+    fn visible_status(words: &str) {
+        let expected = clarp_core::i18n::translate("", words, "", None, &[]);
+        let actual = super::native_ui_checks::element("connection-status").and_then(|v| v.accessible_label());
+        check(actual.as_deref() == Some(expected.as_str()), &format!("connection state {actual:?} reads {expected}"));
+    }
     let stages: Vec<Stage> = vec![
         ("live", Box::new(|app, window, _| {
             if app.engine.borrow().connection_state() != "live" {
@@ -553,6 +558,7 @@ pub(super) fn connection_check(out: String) {
                 return false;
             }
             check(window.global::<crate::ConnectionBridge>().get_base_url() == clarp_core::settings::normalized_base_url(&base()), "the page shows this Host");
+            visible_status("Connected");
             shot(&out2, "connection-01");
             window.global::<crate::ConnectionBridge>().invoke_connect_host(base().into(), "wrong-token".into());
             true
@@ -561,6 +567,7 @@ pub(super) fn connection_check(out: String) {
             if app.engine.borrow().connection_state() != "unauthorized" {
                 return false;
             }
+            visible_status("Sign in again");
             check(true, "a wrong token is refused");
             crate::window().expect("window").global::<crate::ConnectionBridge>().invoke_connect_host(base().into(), "probe-token".into());
             true
@@ -569,6 +576,7 @@ pub(super) fn connection_check(out: String) {
             if app.engine.borrow().connection_state() != "live" {
                 return false;
             }
+            visible_status("Connected");
             check(true, "the right token connects");
             crate::window().expect("window").global::<crate::ConnectionBridge>().invoke_pair_host(base().into(), "123456".into());
             true

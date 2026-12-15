@@ -37,3 +37,42 @@ fn a_dialog_cannot_show_the_raw_connection_code() {
     }
     inspect(r#"component Card inherits Rectangle { Text { text: "Live preview"; } }"#).unwrap();
 }
+
+#[test]
+fn the_dot_is_the_only_status_surface_and_the_words_are_accessible() {
+    let indicator = include_str!("../../slint-app/ui/kit/connection_status.slint");
+    inspect(indicator).unwrap();
+    for (source, replacement, why) in [
+        (
+            "inherits Rectangle {",
+            "inherits Rectangle { background: Palette.success.with-alpha(0.2);",
+            "tinted backgrounds",
+        ),
+        ("width: Grid.u3;", "width: Grid.u4;", "round 6px"),
+        (
+            "border-radius: self.width / 2;",
+            "border-radius: 0px;",
+            "round 6px",
+        ),
+        (
+            "Palette.success : Palette.warning",
+            "Palette.success : Palette.success",
+            "success or warning",
+        ),
+        (
+            "color: Palette.muted;",
+            "color: Palette.success;",
+            "muted connection label",
+        ),
+        (
+            "accessible-label: caption.text;",
+            "accessible-label: root.state;",
+            "accessible name",
+        ),
+    ] {
+        let changed = indicator.replace(source, replacement);
+        assert_ne!(indicator, changed, "missing mutation site {source}");
+        let errors = inspect(&changed).unwrap_err();
+        assert!(errors.contains(why), "{errors}");
+    }
+}

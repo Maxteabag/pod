@@ -3,6 +3,7 @@ import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { OrgGovBridge } from "org/enterprise_models.slint";
 import { FirstSteps, ComputerSetup } from "first_steps.slint";
+import { ConnectionStatus } from "kit/connection_status.slint";
 import { ScrollView, ListView, TextEdit } from "std-widgets.slint";
 import { Field, Editor } from "fields.slint";
 import { TextButton } from "kit/buttons.slint";
@@ -504,58 +505,63 @@ export component ConnectionPage inherits Modal {
             }
             if !OrgGovBridge.managed-host-busy && root.error != "": Text { text: root.error; color: Palette.danger; font-size: ChromeText.note; wrap: word-wrap; }
             Rectangle { height: Space.tight; }
-            HorizontalLayout {
-                spacing: Space.normal;
-                cross-axis-alignment: center;
-                Rectangle {
-                    width: pill.preferred-width + Grid.u8;
-                    height: Math.max(Grid.u12, pill.preferred-height + 2 * Space.tight);
-                    border-radius: Design.card;
-                    background: root.state == "live" ? Palette.success.with-alpha(0.2) : Palette.warning.with-alpha(0.2);
-                    // The connection state in the reader's language; an unknown
-                    // state is shown as the engine names it.
-                    pill := Text {
-                        accessible-id: "connection-status";
-                        accessible-role: text;
-                        accessible-label: self.text;
-                        text:
-                            // i18n: Connection page, state pill: connected and up to date (adjective)
-                            root.state == "live" ? @tr("live")
-                            // i18n: Connection page, state pill: connecting to the Host now (a state)
-                            : root.state == "connecting" ? @tr("connecting")
-                            // i18n: Connection page, state pill: the connection dropped and is being made again (a state)
-                            : root.state == "reconnecting" ? @tr("reconnecting")
-                            // i18n: Connection page, state pill: the Host cannot be reached (adjective)
-                            : root.state == "offline" ? @tr("offline")
-                            // i18n: Connection page, state pill: the Host refused the token or code (adjective)
-                            : root.state == "unauthorized" ? @tr("Sign in again")
-                            // i18n: Connection status during exchange of the one-time pairing code
-                            : root.state == "pairing" ? @tr("Pairing…")
-                            : root.state;
-                        color: root.state == "live" ? Palette.success : Palette.warning;
-                        font-size: ChromeText.note;
-                    }
+            // Keep the primary action at the trailing edge. When space is
+            // tight, wrap whole actions before squeezing the status text.
+            actions := Rectangle {
+                property <length> line: Grid.u16;
+                property <length> gap: Space.normal;
+                property <length> last-two: submit-btn.width + (forget-btn.visible ? forget-btn.width + self.gap : 0px);
+                property <bool> split-key: self.last-two > self.width;
+                property <bool> split-cancel: cancel-btn.visible
+                    && cancel-btn.width + self.gap + self.last-two > self.width;
+                property <length> first-width: self.split-cancel ? cancel-btn.width
+                    : self.split-key ? forget-btn.width
+                    : self.last-two + (cancel-btn.visible ? cancel-btn.width + self.gap : 0px);
+                property <length> first-y: status.visible && status.width + Space.medium + self.first-width > self.width
+                    ? status.height + self.gap : 0px;
+                height: submit-btn.y + submit-btn.height;
+                status := ConnectionStatus {
+                    accessible-id: "connection-status";
+                    state: root.state;
+                    room: parent.width;
+                    x: 0px;
+                    y: actions.first-y > 0px ? 0px : (actions.line - self.height) / 2;
                 }
-                Rectangle { horizontal-stretch: 1; }
-                // i18n: Connection page, button (verb): close the page without connecting
-                if root.can-cancel || root.state == "live" || root.show-first-run: TextButton { accessible-id: "connection-cancel"; text: @tr("Cancel"); clicked => { root.cancel(); } }
-                if root.repair-target == "" && root.switch-from == "" && root.stored && server.text == root.base-url: TextButton {
+                cancel-btn := TextButton {
+                    visible: root.can-cancel || root.state == "live" || root.show-first-run;
+                    enabled: self.visible;
+                    accessible-id: "connection-cancel";
+                    // i18n: Connection page, button (verb): close the page without connecting
+                    text: @tr("Cancel");
+                    width: self.min-width;
+                    x: parent.width - actions.first-width;
+                    y: actions.first-y;
+                    clicked => { root.cancel(); }
+                }
+                forget-btn := TextButton {
+                    visible: root.repair-target == "" && root.switch-from == "" && root.stored && server.text == root.base-url;
+                    accessible-id: "connection-forget";
                     // i18n: Connection page, button (verb phrase): delete the access token this computer has saved
                     text: @tr("Forget device key");
-                    accessible-id: "connection-forget";
                     danger: true;
-                    enabled: !root.connecting;
+                    width: self.min-width;
+                    x: parent.width - (actions.split-key ? self.width : actions.last-two);
+                    y: actions.first-y + (actions.split-cancel ? actions.line + actions.gap : 0px);
+                    enabled: self.visible && !root.connecting;
                     clicked => { token.text = ""; code.text = ""; root.forget(); }
                 }
-                TextButton {
+                submit-btn := TextButton {
                     accessible-id: "connection-submit";
                     // i18n: Connection page, main button while connecting (a state)
                     text: root.connecting ? @tr("Connecting…")
-                        // i18n: Connection page, when a code has been entered, the main action pairs the computer
+                        // i18n: Connection page, main button when a code has been entered, pairs the computer
                         : code.text != "" ? @tr("Pair")
                         // i18n: Connection page, main button to connect to a saved computer
                         : @tr("Connect");
                     primary: true;
+                    width: self.min-width;
+                    x: parent.width - self.width;
+                    y: forget-btn.y + (actions.split-key ? actions.line + actions.gap : 0px);
                     enabled: !root.connecting;
                     clicked => { root.submit(code.text != ""); }
                 }

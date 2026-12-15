@@ -70,7 +70,15 @@ msgstr "Connexion avec le compte professionnel"
 msgid "Company address (e.g. acme.com)"
 msgstr "Adresse de l’entreprise (ex. acme.com)"
 
-#. Connection page, state pill: the Host refused the token or code (adjective)
+#. Connection status while retrying an interrupted connection to a Host.
+msgid "Reconnecting…"
+msgstr "Reconnexion…"
+
+#. Connection status when the desktop cannot reach the Host.
+msgid "Offline"
+msgstr "Hors ligne"
+
+#. Connection status when credentials have expired or were refused.
 msgid "Sign in again"
 msgstr "Se reconnecter"
 

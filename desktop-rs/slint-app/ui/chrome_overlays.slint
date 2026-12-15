@@ -1,3 +1,4 @@
+import { ConnectionStatus } from "kit/connection_status.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Design } from "design.slint";
 import { Space, Grid, Defaults } from "@beauty/tokens.slint";
@@ -93,29 +94,11 @@ export component ShortcutBar inherits Rectangle {
             max-width: Grid.u180;
             overflow: elide;
         }
-        Text {
+        ConnectionStatus {
             accessible-id: "shortcut-status";
-            accessible-role: text;
-            accessible-label: self.text;
-            // The engine's state code, in the user's language (the same
-            // words as the Connection page's pill).
-            text:
-                // i18n: status bar, connection state: connected and up to date (adjective)
-                root.connection == "live" ? @tr("live")
-                // i18n: status bar, connection state: connecting to the Host now (a state)
-                : root.connection == "connecting" ? @tr("connecting")
-                // i18n: status bar, connection state: the connection dropped and is being made again (a state)
-                : root.connection == "reconnecting" ? @tr("reconnecting")
-                // i18n: status bar, connection state: the Host cannot be reached (adjective)
-                : root.connection == "offline" ? @tr("offline")
-                // i18n: status bar, connection state: the Host refused the token or code (adjective)
-                : root.connection == "unauthorized" ? @tr("unauthorized")
-                // i18n: status bar, connection state: a pairing code is being exchanged with the Host (a state)
-                : root.connection == "pairing" ? @tr("pairing")
-                : root.connection;
-            color: root.connection == "live" ? Palette.success : Palette.warning;
-            font-size: ChromeText.note;
-            vertical-alignment: center;
+            state: root.connection;
+            room: Math.max(0px, root.width - 2 * Space.normal);
+            y: (root.height - self.height) / 2;
         }
     }
 }
