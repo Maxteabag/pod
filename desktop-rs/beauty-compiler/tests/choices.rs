@@ -264,3 +264,29 @@ fn a_shortcut_must_still_fit_at_larger_type() {
         .unwrap();
     }
 }
+
+#[test]
+fn forms_and_keyboard_help_must_adapt_to_their_content() {
+    for name in ["RenameAgentDialog", "AssignAgentDialog", "SkillsInspector"] {
+        let form = format!("component {name} inherits Modal {{ card-height: Grid.u125; }}");
+        assert!(inspect(&form).unwrap_err().contains("visible form"));
+        inspect(&form.replace("Grid.u125", "form.preferred-height")).unwrap();
+    }
+    let filters = "component SkillsInspector inherits Modal {
+        card-height: body.preferred-height;
+        HorizontalLayout { Chip { } }
+    }";
+    assert!(inspect(filters).unwrap_err().contains("category grid"));
+    let old = r#"component HelpOverlay {
+        Rectangle {
+            accessible-id: "help";
+            height: content.preferred-height;
+            HorizontalLayout { Text { text: item.keys; min-width: Grid.u36; } }
+        }
+    }"#;
+    let issues = inspect(old).unwrap_err();
+    assert!(
+        issues.contains("bound keyboard help") && issues.contains("shared key-width"),
+        "{issues}"
+    );
+}
