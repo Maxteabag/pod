@@ -109,7 +109,7 @@ fn sidebar_padding(row: &Node, pad: &str) -> bool {
     if pad == "root.action-inset" {
         return elements(row).last().is_some_and(|root| {
             binding(&root, "action-inset").as_deref()
-                == Some("Look.keyboard-focus?Grid.u2+root.frame-air:Design.header-air")
+                == Some("Look.keyboard-focus?Grid.u2+root.frame-air:Space.normal")
                 && binding(&root, "frame-air").as_deref()
                     == Some("Math.max(Look.border-width,Look.focus-border-width)+Space.small")
         });
@@ -415,8 +415,8 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
     if component == "Design" && get("clearance").is_some_and(|p| p != "Space.small") {
         report("A: the fallback clearance must cover the thickest stroke and four pixels of air");
     }
-    if component == "Design" && get("header-air").is_some_and(|p| p != "Space.normal") {
-        report("A: keep Space.normal on both sides of the header target");
+    if component == "Design" && get("header-air").is_some_and(|p| p != "Space.tight") {
+        report("A: keep Space.tight above and below the header target");
     }
     // The status id belongs to the accessible wrapper. Check the actual
     // text because clipping and elision have identical layout bounds.
@@ -433,6 +433,11 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
     }
     meter::check(element, component, report);
     if component == "Look"
+        && get("header-target").is_some_and(|target| !has_bound(&target, "Math.max(", "Grid.u16"))
+    {
+        report("A: header targets must be at least Grid.u16 tall");
+    }
+    if component == "Look"
         && get("header-height").is_some_and(|h| {
             let standard = h
                 .strip_prefix(
@@ -443,7 +448,7 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
             standard != floor && !has_bound(standard, "Math.max(", floor)
         })
     {
-        report("A: header controls need Space.normal above and below, including divider clearance");
+        report("A: header controls need Space.tight above and below, including divider clearance");
     }
     // The inline search field and New chat need visible resting surfaces
     // even on ruled and borderless sidebars.

@@ -355,8 +355,8 @@ fn clearance_survives_sheet_padding_and_scaled_headers() {
     );
     rejects_change(
         "A:",
-        "global Design { out property <length> header-air: Space.normal; }",
-        "Space.normal",
+        "global Design { out property <length> header-air: Space.tight; }",
+        "Space.tight",
         "Space.pin",
     );
     rejects_change(
@@ -366,21 +366,23 @@ fn clearance_survives_sheet_padding_and_scaled_headers() {
         "Space.tight",
     );
     let look = "global Look {
+        out property <length> header-target: Math.max(Grid.u16, self.keyboard-focus ? Design.target : 0px, Grid.u12);
         out property <length> header-height: self.keyboard-focus ? Math.max(Grid.u16, self.header-stack + 2 * Space.pin)
-            : Math.max(Grid.u22, self.header-target + 2 * Design.header-air, self.header-stack + 2 * Space.small);
+            : Math.max(Grid.u21, self.header-target + 2 * Design.header-air, self.header-stack + 2 * Space.pin);
     }";
     rejects_change("A:", look, "2 * Design.header-air", "Design.header-air");
-    rejects_change("A:", look, "Math.max(Grid.u22", "Math.min(Grid.u22");
+    rejects_change("A:", look, "Math.max(Grid.u21", "Math.min(Grid.u21");
+    rejects_change("A:", look, "Math.max(Grid.u16, self.keyboard-focus", "Math.max(Grid.u15, self.keyboard-focus");
     let sidebar = r#"component Sidebar inherits Rectangle {
         property <length> frame-air: Math.max(Look.border-width, Look.focus-border-width) + Space.small;
-        property <length> action-inset: Look.keyboard-focus ? Grid.u2 + root.frame-air : Design.header-air;
+        property <length> action-inset: Look.keyboard-focus ? Grid.u2 + root.frame-air : Space.normal;
         HorizontalLayout {
             padding-left: root.action-inset;
             padding-right: root.action-inset;
             Button { accessible-id: "sidebar-new-chat"; }
         }
     }"#;
-    rejects_change("A:", sidebar, "Design.header-air", "Space.pin");
+    rejects_change("A:", sidebar, "Space.normal", "Space.pin");
     rejects_change("A:", sidebar, "Space.small", "Space.pin");
     rejects_change("A:", sidebar, "root.frame-air", "Grid.pixel");
 }

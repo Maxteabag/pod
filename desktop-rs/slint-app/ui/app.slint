@@ -572,7 +572,6 @@ export component AppWindow inherits Window {
                             new-agent => { root.run-command("new"); }
                             open-terminal(id) => { root.pane-activated(id); root.run-command("agent-terminal"); }
                             talk(id) => { root.pane-activated(id); root.run-command("talk"); }
-                            toggle-sidebar => { root.run-command("sidebar"); }
                         }
                         settings := Settings {
                             visible: root.surface == "settings";

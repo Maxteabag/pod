@@ -1,7 +1,7 @@
 //! Forking messages and switching saved conversations.
 use super::{SESSION, Stage, check, control, frame, has, posts, press, run_stages, shot, view};
 use serde_json::json;
-use slint::Model;
+use slint::{ComponentHandle, Model};
 use std::time::Duration;
 
 /// A fork's first read can fail after creation has succeeded. Recover the
@@ -19,6 +19,11 @@ pub fn branch_reply_check(out: String) {
 fn click(area: (f32, f32, f32, f32)) {
     crate::headless::click(area.0 + area.2 / 2.0, area.1 + area.3 / 2.0);
     crate::headless::pointer_exit();
+}
+
+pub(super) fn fork_from_mark(app: &crate::App, window: &crate::AppWindow, id: &str) -> bool {
+    app.reveal_message(SESSION, id, None)
+        && crate::commands::run(&super::app_now(), window, "fork-message")
 }
 
 fn read_after_creation(out: String, from_reply: bool) {
@@ -51,12 +56,7 @@ fn read_after_creation(out: String, from_reply: bool) {
         ),
         (
             "fork from a reply or chat",
-            Box::new(move |app, _, elapsed| {
-                let button = if from_reply {
-                    format!("msg-fork:{cut}")
-                } else {
-                    format!("fork-chat:{}", app.active_id())
-                };
+            Box::new(move |app, window, elapsed| {
                 if !app.engine.borrow().branch_ready(SESSION)
                     || !has("r4")
                     || elapsed < Duration::from_millis(300)
@@ -64,45 +64,30 @@ fn read_after_creation(out: String, from_reply: bool) {
                     return false;
                 }
                 if from_reply {
-                    if !super::hover_message(cut) {
-                        return false;
-                    }
-                } else if frame(&button).is_none() {
-                    press(&format!("chat-menu:{}", app.active_id()));
-                    return false;
-                }
-                let Some(hit) = frame(&button) else {
-                    return false;
-                };
-                let label = super::element(&button)
-                    .and_then(|item| item.accessible_label())
-                    .unwrap_or_default();
-                let language = clarp_core::i18n::current();
-                check(
-                    // i18n: expected label of the message or chat fork button
-                    label == clarp_core::tr!("Fork from here").as_str(),
-                    &format!("fork button in {language} announces {label}"),
-                );
-                if from_reply {
-                    let Some(bubble) = frame("row:r2") else {
+                    shot(&trigger, "00-target");
+                    check(fork_from_mark(app, window, cut), "the keyboard command forks from the marked reply");
+                } else {
+                    let button = format!("fork-chat:{}", app.active_id());
+                    let Some(hit) = frame(&button) else {
+                        press(&format!("chat-menu:{}", app.active_id()));
                         return false;
                     };
+                    let label = super::element(&button)
+                        .and_then(|item| item.accessible_label())
+                        .unwrap_or_default();
+                    let language = clarp_core::i18n::current();
                     check(
-                        hit.2 >= 16.0
-                            && hit.3 >= 16.0
-                            && hit.0 >= 0.0
-                            && hit.0 >= bubble.0 && hit.0 + hit.2 <= bubble.0 + bubble.2 + 0.5,
-                        &format!(
-                            "hover reveals the reply fork inside the row: {hit:?} {bubble:?}"
-                        ),
+                        // i18n: expected label of the chat menu’s fork button
+                        label == clarp_core::tr!("Fork from here").as_str(),
+                        &format!("fork button in {language} announces {label}"),
                     );
+                    shot(&trigger, "00-target");
+                    click(hit);
                 }
-                shot(&trigger, "00-target");
-                click(hit);
                 check(
                     app.engine.borrow().branch_pending(SESSION)
                         || !posts("/agents/rachel/branch").is_empty(),
-                    &format!("one pointer click on {button} dispatched a branch"),
+                    "the selected action dispatched a branch",
                 );
                 true
             }),
@@ -203,7 +188,7 @@ fn read_after_creation(out: String, from_reply: bool) {
 pub fn branch_check(out: String) {
     const ALTERNATIVE: &str = "What about an hourly run instead?";
     let (before, controls, after, fleet) = (out.clone(), out.clone(), out.clone(), out.clone());
-    let (saved, confirm) = (out.clone(), out);
+    let (saved, confirm, header, menu) = (out.clone(), out.clone(), out.clone(), out);
     let mut ready_frame = None;
     let stages: Vec<Stage> = vec![
         (
@@ -238,70 +223,110 @@ pub fn branch_check(out: String) {
                     control("/__control/chat-view", &json!({"on":true,"branches":true})).is_ok(),
                     "enable branches in the fixture",
                 );
+                check(control("/__control/agent", &json!({"session": SESSION, "set": {
+                    "model": "gemini-4-neon", "context_tokens": 50_000, "context_window": 1_000_000
+                }})).is_ok(), "seed the context readout");
                 app.engine.borrow_mut().reconnect();
                 true
             }),
         ),
         (
             "single header before forking",
-            Box::new(|app, _, _| {
+            Box::new(move |app, window, elapsed| {
                 let id = app.active_id();
+                let pane = view();
+                if !pane.view_switch || !pane.history_offered || !pane.branch_ready || pane.meter.is_empty()
+                    || elapsed < Duration::from_millis(350)
+                {
+                    return false;
+                }
                 let Some(name) = frame(&format!("pane-name:{id}")) else { return false };
-                let Some(detail) = frame(&format!("chat-detail:{id}")) else { return false };
-                let Some(history) = frame(&format!("saved-chats:{id}")) else { return false };
+                let Some(model) = frame(&format!("composer-model:{id}")) else { return false };
+                let Some(skills) = frame(&format!("pane-skills:{id}")) else { return false };
                 let center = |r: super::super::Rect| r.1 + r.3 / 2.;
                 check(
-                    name.0 + name.2 <= detail.0 && detail.0 + detail.2 <= history.0
-                        && (center(name) - center(detail)).abs() <= 1.
-                        && (center(detail) - center(history)).abs() <= 1.,
-                    "view switch and Saved chats have separate targets in the name's header row",
+                    name.0 + name.2 <= model.0 && model.0 + model.2 <= skills.0
+                        && (center(name) - center(model)).abs() <= 1.
+                        && (center(model) - center(skills)).abs() <= 1.,
+                    "the header aligns the name, model picker and Skills",
                 );
                 check(
-                    ["pane-subtitle", "branch-jump", "branch-compare", "fork-chat"].iter()
+                    ["pane-subtitle", "branch-jump", "branch-compare", "fork-chat",
+                        "chat-detail", "saved-chats", "composer-meter"].iter()
                         .all(|role| frame(&format!("{role}:{id}")).is_none()),
-                    "an ordinary chat has no host subtitle or branch strip actions",
+                    "ordinary chat keeps healthy context, view, and history out of the header",
                 );
+                let look = window.global::<crate::Look>();
+                let design = window.global::<crate::Design>();
+                if design.get_glass() && (look.get_unit() - 1.).abs() < 0.01 {
+                    let search = frame("sidebar-search-box").unwrap_or_default();
+                    let plus = frame("sidebar-new-chat").unwrap_or_default();
+                    let band = look.get_header_height();
+                    check((40. ..=42.).contains(&band)
+                        && (30. ..=32.).contains(&search.3)
+                        && (30. ..=32.).contains(&plus.3)
+                        && (center(search) - center(plus)).abs() < 0.5
+                        && (center(plus) - center(name)).abs() < 0.5,
+                        &format!("glass header {band}px aligns Search {search:?}, New chat {plus:?} and identity {name:?}"));
+                }
+                check(frame(&format!("pane-portrait:{id}")).is_none()
+                    && frame(&format!("header-sidebar-toggle:{id}")).is_none(),
+                    "the agent name is the only control on the left of the chat header");
+                shot(&header, "quiet-header");
+                check(press(&format!("chat-menu:{id}")), "open the chat menu");
                 true
             }),
         ),
         (
-            "message action",
-            Box::new(move |app, _, elapsed| {
-                if !app.engine.borrow().branches_offered(SESSION)
-                    || !super::hover_message("r1")
-                    || frame("msg-fork:r1").is_none()
-                    || !app.engine.borrow().branch_ready(SESSION)
+            "chat menu before forking",
+            Box::new(move |app, window, elapsed| {
+                if elapsed < Duration::from_millis(150) {
+                    return false;
+                }
+                let id = app.active_id();
+                check(frame(&format!("chat-menu-context:{id}")).is_none(),
+                    "the chat menu leaves context details in the agent profile");
+                check(frame(&format!("saved-chats:{id}")).is_none(),
+                    "Saved chats is available through the agent profile");
+                let entries = ["chat-menu-search".to_owned(), "chat-menu-view".to_owned(),
+                    format!("fork-chat:{id}"), "chat-menu-profile".to_owned()];
+                let rows: Vec<_> = entries.iter().filter_map(|entry| frame(entry)).collect();
+                check(rows.len() == entries.len() && rows.windows(2).all(|p|
+                    p[0].1 + p[0].3 <= p[1].1),
+                    &format!("the chat menu fits Search, Chat view, Fork and Agent profile: {rows:?}"));
+                shot(&menu, "quiet-header-menu");
+                crate::chat_menu::close(window);
+                true
+            }),
+        ),
+        (
+            "hover and fork command",
+            Box::new(move |app, window, elapsed| {
+                if !app.engine.borrow().branch_ready(SESSION)
                     || app.engine.borrow().log_waiting(SESSION)
                     || elapsed < Duration::from_millis(300)
                 {
                     return false;
                 }
-                check(
-                    super::row("r1").is_some_and(|row| row.branch_revision == "1"),
-                    "the clicked row holds the first Host revision",
-                );
-                let hit = frame("msg-fork:r1").unwrap();
-                let bubble = frame("row:r1").unwrap();
-                let copy = frame("msg-copy:r1");
-                check(
-                    hit.2 >= 16.0
-                        && hit.3 >= 16.0
-                        && hit.0 >= 0.0
-                        && copy.is_some_and(|other| hit.0 + hit.2 <= other.0 + 0.5),
-                    &format!(
-                        "the user fork sits beside Copy {hit:?} {copy:?} {bubble:?}"
-                    ),
-                );
-                check(
-                    ["r2", "r3", "r4"].iter().all(|id| frame(&format!("msg-fork:{id}")).is_none()),
-                    "unhovered messages keep their fork actions hidden",
-                );
+                for id in ["r2", "r1"] {
+                    check(
+                        super::hover_message(id)
+                            && super::element(&format!("msg-copy:{id}"))
+                                .is_some_and(|item| item.computed_opacity() > 0.)
+                            && frame(&format!("msg-fork:{id}")).is_none(),
+                        &format!("{id} exposes Copy on hover with no Fork button"),
+                    );
+                }
                 shot(&controls, "01-controls");
-                click(hit);
+                check(
+                    super::row("r1").is_some_and(|row| row.branch_revision == "1")
+                        && fork_from_mark(app, window, "r1"),
+                    "the keyboard command forks the marked first revision",
+                );
                 let engine = app.engine.borrow();
                 check(
                     engine.branch_pending(SESSION) || !posts("/agents/rachel/branch").is_empty(),
-                    &format!("the click dispatched a branch (error {:?})", engine.error()),
+                    &format!("the command dispatched a branch (error {:?})", engine.error()),
                 );
                 true
             }),
@@ -415,8 +440,9 @@ pub fn branch_check(out: String) {
                     &format!("cut is marked in the focused source after {} ms", elapsed.as_millis()),
                 );
                 check(
-                    press(&format!("chat-detail:{}", app.active_id())),
-                    "toggle detail on this chat",
+                    press(&format!("chat-menu:{}", app.active_id()))
+                        && press("chat-menu-view") && press("chat-menu-view:conversation"),
+                    "choose Conversation from the chat menu",
                 );
                 let helper = json!({
                     "session": "mike",
@@ -450,20 +476,46 @@ pub fn branch_check(out: String) {
                     "watch reveals the helper itself",
                 );
                 shot(&fleet, "03-watch");
+                let source = app.active_id();
+                let Some(fork) = window.get_panes().iter()
+                    .find(|pane| pane.shown && pane.session == "fork-2") else { return false };
+                app.engine.borrow_mut().with_panes(|tree| tree.focus_pane(&fork.id));
+                crate::pump();
+                check(app.active_id() == fork.id, "the fork is active before opening the source profile");
                 check(
-                    press(&format!("saved-chats:{}", app.active_id())),
-                    "open saved chats from the header",
+                    press(&format!("chat-menu:{source}")) && press("chat-menu-profile"),
+                    "open the inactive source pane’s profile from its chat menu",
                 );
+                check(app.active_id() == source && app.session_of(&fork.id) == "fork-2",
+                    "opening the source profile does not replace the fork’s chat");
+                true
+            }),
+        ),
+        (
+            "profile offers saved chats",
+            Box::new(|_, window, _| {
+                if window.get_overlay() != "profile"
+                    || window.global::<crate::ProfileBridge>().get_info().session != SESSION
+                {
+                    return false;
+                }
+                let Some(button) = frame("profile-saved-chats") else { return false };
+                click(button);
+                check(window.get_overlay().is_empty(), "Saved chats closes the profile");
                 true
             }),
         ),
         (
             "saved chats",
-            Box::new(move |_, _, elapsed| {
+            Box::new(move |app, window, elapsed| {
                 if frame("history-row:hist-first").is_none() || elapsed < Duration::from_millis(350)
                 {
                     return false;
                 }
+                let menu = window.global::<crate::ChatMenu>();
+                check(window.get_history_visible() && menu.get_open() == app.active_id()
+                    && menu.get_history_owner() == SESSION,
+                    "the history drawer belongs to the source pane and agent");
                 shot(&saved, "04-saved-chats");
                 check(
                     press("history-row:hist-first"),
@@ -475,7 +527,6 @@ pub fn branch_check(out: String) {
         (
             "hide the armed confirmation",
             Box::new(|app, window, elapsed| {
-                use slint::ComponentHandle;
                 if frame("history-confirm").is_none() || elapsed < Duration::from_millis(200) {
                     return false;
                 }

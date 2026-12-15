@@ -179,12 +179,8 @@ impl Frame {
                 self.scale
             ));
         }
-        if let Some(toggle) = self.item("header-sidebar-toggle:")
-            && (!level(toggle) || toggle.right() + 8. > title.0 + epsilon)
-        {
-            errors.push(format!(
-                "header toggle crowds the name: {toggle:?} vs {title:?}"
-            ));
+        if self.item("header-sidebar-toggle:").is_some() {
+            errors.push("sidebar toggle duplicates the navigation rail in the chat header".into());
         }
         let mut end = title.right();
         if let Some(note) = note {
@@ -202,7 +198,9 @@ impl Frame {
         // Keep the text gutter even when the first pill has no caption.
         let mut gap = 8.;
         for (id, after) in [
+            ("composer-meter:", 8.),
             ("header-policy:", 8.),
+            ("composer-model:", 4.),
             ("pane-skills:", 4.),
             ("pane-artifacts:", 2.),
             ("chat-menu:", 0.),
@@ -281,17 +279,7 @@ impl Frame {
         let attach = require("composer-attach");
         let editor = require("composer-editor");
         if self.scene == "workspace" {
-            let meter = require("composer-meter:");
-            let model = require("composer-model:");
-            if let (Some(a), Some(b)) = (meter, model) {
-                let delta = (a.center_y() - b.center_y()).abs();
-                if delta > epsilon {
-                    errors.push(format!("meter baseline off by {delta:.2}px"));
-                }
-                if b.0 - a.right() < 2. - epsilon {
-                    errors.push(format!("meter and model contact: {a:?}, {b:?}"));
-                }
-            }
+            require("composer-model:");
         }
         if self.item("composer-send").is_some() {
             errors.push("unexpected Send button".into());
@@ -346,8 +334,8 @@ impl Frame {
         if let (Some(button), Some(field)) = (new_chat, search) {
             for (name, rect) in [("New chat", button), ("search", field)] {
                 let gap = (self.header - rect.bottom() - self.stroke).min(rect.1);
-                if gap < 6. - epsilon {
-                    errors.push(format!("{name} header clearance {gap:.2}px, needs 6px"));
+                if gap < 2. - epsilon || rect.3 < 32. - epsilon {
+                    errors.push(format!("{name} header clearance {gap:.2}px or target height {:.2}px is too small", rect.3));
                 }
             }
             if (button.2 - button.3).abs() > epsilon {
@@ -498,17 +486,16 @@ mod tests {
     fn the_frame_audit_rejects_contacts_even_if_a_theme_has_good_contrast() {
         let fixture = serde_json::json!({
             "scene":"workspace","theme":"sample","layout":"wide","deviceScale":2,"scale":1,
-            "frame":1,"pane":"a","stroke":2,"header":56,
+            "frame":1,"pane":"a","stroke":2,"header":42,
             "items":{
-                "header-sidebar-toggle:a":[268,12,32,32],
-                "pane-name:a":[340,19,65,18],"pane-subtitle:a":[421,19,134,18],
-                "header-policy:a":[563,18,88,20],"pane-skills:a":[659,14,60,28],
-                "pane-artifacts:a":[723,14,101,28],"chat-menu:a":[830,12,32,32],
+                "pane-name:a":[340,12,65,18],"pane-subtitle:a":[421,12,134,18],
+                "header-policy:a":[563,11,88,20],"composer-model:a":[659,5,148,32],
+                "pane-skills:a":[813,7,60,28],
+                "pane-artifacts:a":[877,7,101,28],"chat-menu:a":[984,5,32,32],
                 "composer-surface:a":[400,700,600,60],"row:trip-end":[400,422,600,100],
-                "sidebar-new-chat":[208,8,40,40],"sidebar-search-box":[8,8,194,40],
+                "sidebar-new-chat":[216,5,32,32],"sidebar-search-box":[8,5,202,32],
                 "sidebar-avatar:rachel":[12,127,44,44],"row-Rachel":[4,120,248,60],
-                "composer-editor":[460,710,180,40],"composer-attach":[408,710,40,40],"composer-stop":[952,710,40,40],
-                "composer-meter:a":[660,714,148,32],"composer-model:a":[816,710,120,40]
+                "composer-editor":[460,710,180,40],"composer-attach":[408,710,40,40],"composer-stop":[952,710,40,40]
             }
         });
         let mut f: Frame = serde_json::from_value(fixture).unwrap();
@@ -525,7 +512,8 @@ mod tests {
             ("header-policy:a", 0, 10., "header"),
             ("pane-skills:a", 1, 3., "header"),
             ("pane-artifacts:a", 2, 10., "header"),
-            ("composer-meter:a", 1, -4., "baseline"),
+            ("composer-model:a", 1, -4., "header composer-model"),
+            ("composer-model:a", 2, 8., "header pane-skills"),
             ("composer-stop", 0, 6., "clearance"),
             ("composer-editor", 2, -170., "draft space"),
             ("composer-editor", 0, -26., "draft overlaps"),

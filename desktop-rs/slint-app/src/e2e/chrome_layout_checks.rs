@@ -52,24 +52,19 @@ fn screen(w: &AppWindow) -> Rect {
 }
 
 fn readout(w: &AppWindow, pane: &str) {
-    let design = w.global::<Design>();
     let frame = bounds(w, &format!("composer-surface:{pane}"));
-    let meter = bounds(w, &format!("composer-meter:{pane}"));
     let model = bounds(w, &format!("composer-model:{pane}"));
+    let skills = bounds(w, &format!("pane-skills:{pane}"));
     let title = bounds(w, &format!("pane-name:{pane}"));
     let stop = bounds(w, "composer-stop");
     let scale = w.window().scale_factor();
     check(
-        [meter, model].iter().all(|&r| inside(r, screen(w)) && (center(r) - center(title)).abs() * scale <= 1.)
-            && title.0 + title.2 <= meter.0 && meter.0 + meter.2 <= model.0
-            && model.1 + model.3 < frame.1,
-        &format!("B header title {title:?}, meter {meter:?}, model {model:?}"),
+        inside(model, screen(w)) && (center(model) - center(title)).abs() * scale <= 1.
+            && title.0 + title.2 <= model.0 && model.0 + model.2 <= skills.0
+            && model.1 + model.3 < frame.1
+            && element(w, &format!("composer-meter:{pane}")).is_none(),
+        &format!("B header title {title:?}, model {model:?}, skills {skills:?}"),
     );
-    if design.get_tactile() && element(w, &format!("composer-level:{pane}")).is_some() {
-        let level = bounds(w, &format!("composer-level:{pane}"));
-        check(level.0 + level.2 <= meter.0 && (center(level) - center(title)).abs() * scale <= 1.,
-            "B segmented level precedes meter in header");
-    }
     check(inside(stop, frame) && stop.2 <= 36. && (center(stop) - center(frame)).abs() * scale <= 1.
         && element(w, "composer-voice").is_none() && element(w, "composer-send").is_none(),
         &format!("B single compact Stop {stop:?} centered in {frame:?}"));
@@ -168,6 +163,8 @@ fn sidebar(w: &AppWindow) {
     check(element(w, "rail-new-chat").is_none(), "no New chat on the activity bar");
     check(
         (button.2 - button.3).abs() < 0.5 && (center(button) - center(search)).abs() < 0.5
+            && (button.3 - search.3).abs() < 0.5 && button.3 >= 32.
+            && (center(button) - header / 2.).abs() < 0.5
             && button.0 - search.0 - search.2 >= 6. - 0.01,
         &format!("square New chat {button:?} beside search {search:?}"),
     );
@@ -179,7 +176,8 @@ fn sidebar(w: &AppWindow) {
             chat.0.min(panel.0 + panel.2) - stroke - r.0 - r.2,
         ];
         check(
-            inside(r, panel) && gaps.iter().all(|&g| g >= 6. - 0.01),
+            inside(r, panel) && gaps[..2].iter().all(|&g| g >= 2. - 0.01)
+                && gaps[2..].iter().all(|&g| g >= 6. - 0.01),
             &format!("A {id} divider clearance {gaps:?} at {r:?}"),
         );
     }
@@ -584,10 +582,10 @@ pub(super) fn start(out: String) {
                 return false;
             }
             drop(engine);
-            let Some(pill) = element(w, &format!("composer-model:{}", app.active_id())) else {
+            let Some(model) = element(w, &format!("composer-model:{}", app.active_id())) else {
                 return false;
             };
-            pill.invoke_accessible_default_action();
+            model.invoke_accessible_default_action();
             let labels = w.global::<MentionBridge>().get_model_labels();
             check(
                 labels

@@ -29,7 +29,7 @@ export global Design {
     in property <float> surface-opacity: 1;
     in property <length> clearance: Space.small;
     out property <length> composer-radius: self.inner + self.clearance;
-    out property <length> header-air: Space.normal;
+    out property <length> header-air: Space.tight;
     in-out property <length> viewport-height: Grid.u410;
     out property <bool> borderless: self.panel-chrome == "borderless";
     out property <bool> tactile: self.stream == "tactile";

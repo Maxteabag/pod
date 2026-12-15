@@ -6,9 +6,9 @@ import { ChatMenu, ChatMenuItem, PaneView } from "models.slint";
 
 export component ChatMenuPopup inherits Rectangle {
     in property <PaneView> pane;
-    in property <bool> history-in-menu;
+    in property <length> available-height;
     callback open-terminal();
-  height: menu-list.preferred-height;
+  height: Math.min(root.available-height, menu-list.preferred-height);
   border-radius: Look.keyboard-focus ? Design.fine : Design.card;
   border-width: Grid.pixel;
   border-color: Palette.border;
@@ -18,7 +18,15 @@ export component ChatMenuPopup inherits Rectangle {
   drop-shadow-color: Palette.shadow.with-alpha(0.220);
   // Clicks inside stay inside.
   TouchArea { }
-  menu-list := VerticalLayout {
+  Flickable {
+    width: parent.width;
+    height: parent.height;
+    content-width: self.width;
+    content-height: menu-list.preferred-height;
+    interactive: self.content-height > self.height;
+    menu-list := VerticalLayout {
+      width: root.width;
+      height: self.preferred-height;
       padding: Look.keyboard-focus ? Space.tight : Space.small;
       spacing: Look.keyboard-focus ? 0px : Space.pin;
       if ChatMenu.submenu != "": ChatMenuItem {
@@ -36,13 +44,6 @@ export component ChatMenuPopup inherits Rectangle {
           key: "Ctrl+F";
           clicked => { ChatMenu.search-in-chat(); }
       }
-      if ChatMenu.submenu == "" && ChatMenu.coordination-shown: ChatMenuItem {
-          id: "chat-menu-coordination";
-          // i18n: chat's ⋯ menu, item that opens the choice of how messages between agents show in this chat (noun phrase)
-          text: @tr("Messages between agents");
-          value: ChatMenu.coordination-label;
-          clicked => { ChatMenu.submenu = "coordination"; }
-      }
       if ChatMenu.submenu == "" && ChatMenu.view-shown: ChatMenuItem {
           id: "chat-menu-view";
           // i18n: chat's ⋯ menu, item that opens the choice of how this chat is shown (noun)
@@ -50,17 +51,18 @@ export component ChatMenuPopup inherits Rectangle {
           value: ChatMenu.view-label;
           clicked => { ChatMenu.submenu = "view"; }
       }
-      if ChatMenu.submenu == "" && root.history-in-menu && root.pane.history-offered: ChatMenuItem {
-          id: "saved-chats:" + root.pane.id;
-          // i18n: archived conversations of the same agent
-          text: @tr("Saved chats");
-          clicked => { ChatMenu.open-history(root.pane.id); }
-      }
       if ChatMenu.submenu == "" && root.pane.branches-offered && root.pane.branch-ready && root.pane.messages.length > 0: ChatMenuItem {
           id: "fork-chat:" + root.pane.id;
           // i18n: create a separate conversation through the latest stored message
           text: root.pane.fork-pending ? @tr("Forking…") : @tr("Fork from here");
           clicked => { ChatMenu.open = ""; ChatMenu.fork-from(root.pane.id, "", ""); }
+      }
+      if ChatMenu.submenu == "" && ChatMenu.coordination-shown: ChatMenuItem {
+          id: "chat-menu-coordination";
+          // i18n: chat's ⋯ menu, item that opens the choice of how messages between agents show in this chat (noun phrase)
+          text: @tr("Messages between agents");
+          value: ChatMenu.coordination-label;
+          clicked => { ChatMenu.submenu = "coordination"; }
       }
       if ChatMenu.submenu == "" && ChatMenu.activity-shown: ChatMenuItem {
           id: "chat-menu-activity";
@@ -142,5 +144,6 @@ export component ChatMenuPopup inherits Rectangle {
               clicked => { ChatMenu.pick("activity", choice.value); }
           }
       }
+    }
   }
 }
