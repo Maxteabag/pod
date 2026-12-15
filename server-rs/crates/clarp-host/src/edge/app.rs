@@ -26,6 +26,7 @@ use super::*;
 /// Everything a handler can reach.
 #[derive(Clone)]
 pub struct App {
+    pub e2e_identity: Option<Arc<clarp_e2e::tunnel::HostIdentity>>,
     pub capture: Arc<crate::diagnostics::Capture>,
     pub client_events: Arc<crate::client_events::Desk>,
     pub controller_actions: Arc<crate::controller_actions::Desk>,
@@ -158,7 +159,7 @@ pub fn router(app: App) -> Router {
     if app.config.data_dir.join("connectors.sqlite").is_file() {
         let _ = crate::oauth_connectors::broker(&app);
     }
-    Router::new()
+    let inner = Router::new()
         .route("/server-info", get(server_info))
         .route("/host/start", get(host_start))
         .route("/host/activity", get(crate::org::activity::get))
@@ -292,7 +293,8 @@ pub fn router(app: App) -> Router {
             (app.capture.clone(), app.clock.clone()),
             crate::diagnostics::request,
         ))
-        .with_state(app)
+        .with_state(app.clone());
+    crate::privacy_e2e::at_edge(app, inner)
 }
 
 
