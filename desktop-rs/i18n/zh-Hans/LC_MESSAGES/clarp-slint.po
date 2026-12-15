@@ -2974,8 +2974,8 @@ msgid "Language"
 msgstr "语言"
 
 #. Settings > Agent picture size, an option: the size's name and its size in pixels
-msgid "Large · 52 px"
-msgstr "大 · 52 px"
+msgid "Large · 60 px"
+msgstr "大 · 60 px"
 
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It draws the whole window one step larger, the chats included.
 msgid "Larger"
@@ -3302,8 +3302,8 @@ msgid "Medium"
 msgstr "中"
 
 #. Settings > Agent picture size, an option: the size's name and its size in pixels
-msgid "Medium · 44 px"
-msgstr "中 · 44 px"
+msgid "Medium · 52 px"
+msgstr "中 · 52 px"
 
 #. Settings > Kept processes, a setting's name, the row label (a number). What it does: Minimum free memory kept in auto mode.
 msgid "Memory kept free"

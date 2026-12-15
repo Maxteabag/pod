@@ -1,14 +1,14 @@
 import { ControlLabel } from "theme.slint";
 import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
-import { Space, Grid } from "@beauty/tokens.slint";
+import { Defaults, Space, Grid } from "@beauty/tokens.slint";
 import { Palette, Look, Motion } from "theme.slint";
 
 // Rust sets the portrait sizes from Settings and makes each soft outline
 // at its device size, using the same silhouette as the portrait.
 export global AvatarArt {
-    in property <length> row: Grid.u22;
-    in property <length> compact: Grid.u16;
+    in property <length> row: Defaults.portrait-row;
+    in property <length> compact: Defaults.portrait-compact;
     in property <length> card: Grid.u20;
     in property <float> corner-ratio: 1;
     // The Story stroke and its gap sit outside the portrait. Leave room

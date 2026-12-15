@@ -135,6 +135,12 @@ pub fn slint(root: &Path, out: &Path) {
         )
         .unwrap();
     }
+    for (role, diameter) in [
+        ("portrait-row", crate::geometry::PORTRAIT_ROW),
+        ("portrait-compact", crate::geometry::PORTRAIT_COMPACT),
+    ] {
+        writeln!(code, "    out property <length> {role}: {diameter}px;").unwrap();
+    }
     // Neutral matte and content colours for photographs, video and PDF pages.
     code.push_str(
         r#"

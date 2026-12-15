@@ -136,6 +136,20 @@ pub(super) fn sync_rows(model: &VecModel<ChatRow>, rows: Vec<ChatRow>) {
 }
 
 impl App {
+    /// Portrait-only refreshes replace images in place. Refit on an
+    /// explicit size or compact mode change, even without a new roster.
+    pub(crate) fn refit_compact_sidebar(&self, window: &AppWindow) {
+        self.compact_width_initialized.set(false);
+        if window.get_explorer_compact() && self.chats.row_count() > 0 {
+            let chats: Vec<_> = self.chats.iter().collect();
+            let width = compact_width(window, &chats, avatar_view::sizes(self).compact);
+            if (window.get_explorer_compact_width() - width).abs() >= 0.5 {
+                window.set_explorer_compact_width(width);
+            }
+            self.compact_width_initialized.set(true);
+        }
+    }
+
     /// The chat list, through the same search/scope/nesting rules as the
     /// Qt sidebar (`clarp_core::sidebar`).
     pub(super) fn chat_rows(&self, engine: &Engine, window: &AppWindow) -> Vec<ChatRow> {

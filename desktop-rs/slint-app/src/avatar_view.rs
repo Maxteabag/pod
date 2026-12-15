@@ -17,6 +17,7 @@ use std::collections::HashSet;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
+use beauty_compiler::geometry::{PORTRAIT_COMPACT, PORTRAIT_ROW};
 use beauty_compiler::grammar::Avatar;
 use clarp_core::media::{avatar_corner_ratio, device_side, sized_portrait_path};
 use clarp_engine::{Change, PortraitFiles};
@@ -44,8 +45,8 @@ pub struct Sizes {
 /// with their labels and sizes; medium is the default.
 pub const CHOICES: &[(&str, &str, Sizes)] = &[
     ("small", "Small", Sizes { row: 36.0, compact: 28.0, card: 34.0 }),
-    ("medium", "Medium", Sizes { row: 44.0, compact: 32.0, card: 40.0 }),
-    ("large", "Large", Sizes { row: 52.0, compact: 38.0, card: 48.0 }),
+    ("medium", "Medium", Sizes { row: PORTRAIT_ROW, compact: PORTRAIT_COMPACT, card: 40.0 }),
+    ("large", "Large", Sizes { row: 60.0, compact: 48.0, card: 48.0 }),
 ];
 const DEFAULT: usize = 1;
 
@@ -90,6 +91,7 @@ pub fn apply(app: &App, window: &AppWindow) {
     }
     if (art.get_compact() - sizes.compact).abs() > f32::EPSILON {
         art.set_compact(sizes.compact);
+        app.refit_compact_sidebar(window);
     }
     if (art.get_card() - sizes.card).abs() > f32::EPSILON {
         art.set_card(sizes.card);
