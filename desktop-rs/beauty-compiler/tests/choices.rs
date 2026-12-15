@@ -460,3 +460,42 @@ fn a_small_bubble_percentage_cannot_consume_the_message_column() {
         assert!(inspect(&bad).unwrap_err().contains("reserve a short word"));
     }
 }
+
+#[test]
+fn a_compact_clock_needs_room_below_the_actual_copy_target() {
+    let row = include_str!("../../slint-app/ui/transcript/row.slint");
+    inspect(row).unwrap();
+    for (from, to, rule) in [
+        (
+            "root.outgoing && root.lane < Grid.u48",
+            "root.align-end && root.lane < Grid.u48",
+            "in every compact stream",
+        ),
+        (
+            "root.align-end && root.content-width < root.clock-width",
+            "root.align-end && root.content-width < ChatText.note",
+            "in every compact stream",
+        ),
+        (
+            "root.narrow-prompt || root.content-width < root.clock-width",
+            "root.narrow-prompt",
+            "in every compact stream",
+        ),
+        (
+            "parent.y >= root.copy-top + root.action-size",
+            "parent.y >= root.action-size",
+            "entire button",
+        ),
+        (
+            "Math.min(root.lane, root.clock-width)",
+            "root.content-width",
+            "full lane",
+        ),
+    ] {
+        assert!(row.contains(from), "missing fixture: {from}");
+        assert!(
+            inspect(&row.replace(from, to)).unwrap_err().contains(rule),
+            "{from}"
+        );
+    }
+}
