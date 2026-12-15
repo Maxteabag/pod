@@ -115,6 +115,8 @@ fn removing_the_live_translation_cannot_expose_an_engine_code() {
 fn modal_children_cannot_take_the_entire_windows_size() {
     let source = include_str!("../../slint-app/ui/dialogs.slint");
     inspect(source).unwrap();
+    let fixed = source.replace("fields.preferred-height + root.footer-height", "Grid.u180");
+    assert!(inspect(&fixed).unwrap_err().contains("visible fields"));
     for (from, to) in [
         ("root.visible-card-width", "parent.width"),
         ("root.visible-card-height", "parent.height"),
