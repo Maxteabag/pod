@@ -43,6 +43,7 @@ export component SettingsCategories inherits ScrollView {
     in property <[{ id: string, label: string }]> tabs;
     in property <string> active;
     callback choose(string);
+    accessible-id: "settings-categories";
     property <length> gap: Space.small;
     property <length> minimum: measure.preferred-width + 2 * Space.room;
     property <int> capacity: Math.max(1, Math.floor((root.width - Space.normal + root.gap) / (root.minimum + root.gap)));

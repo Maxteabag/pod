@@ -28,8 +28,8 @@ fn find(root: &ItemRc, id: &str) -> Option<ItemRc> {
 }
 
 // An accessible name survives clipping. Shape the actual text in its own font.
-pub(super) fn label_fits(button: &ItemRc, label: &str) -> bool {
-    let mut fits = false;
+pub(super) fn label_bounds(button: &ItemRc, label: &str) -> Option<Rect> {
+    let mut matched = None;
     visit(button, &mut |item| {
         if !item.is_visible() {
             return true;
@@ -62,14 +62,18 @@ pub(super) fn label_fits(button: &ItemRc, label: &str) -> bool {
         };
         if let Some(t) = item.downcast::<SimpleText>() {
             let t = t.as_pin_ref();
-            fits |= t.text() == label && measure(t, RenderText::wrap(t));
+            if t.text() == label && measure(t, RenderText::wrap(t)) {
+                matched = Some(area);
+            }
         } else if let Some(t) = item.downcast::<ComplexText>() {
             let t = t.as_pin_ref();
-            fits |= t.text() == label && measure(t, RenderText::wrap(t));
+            if t.text() == label && measure(t, RenderText::wrap(t)) {
+                matched = Some(area);
+            }
         }
-        fits
+        matched.is_some()
     });
-    fits
+    matched
 }
 
 fn inspect(w: &AppWindow, share: f32, scene: &str) {
@@ -116,7 +120,7 @@ fn inspect(w: &AppWindow, share: f32, scene: &str) {
             separate
                 && within(&area, &bounds(&card))
                 && within(&area, &bounds(&chat))
-                && label_fits(&button, label),
+                && label_bounds(&button, label).is_some(),
             &format!(
                 "{label} fits its target {area:?}, card {:?} and chat {:?}",
                 bounds(&card),
