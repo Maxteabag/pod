@@ -1,6 +1,7 @@
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
-import { ListView, ScrollView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
+import { ListScrollbar } from "kit/list_scrollbar.slint";
 import { Field, Editor } from "fields.slint";
 import { SelectBox } from "agent_controls.slint";
 import { IconButton, TextButton } from "kit/buttons.slint";
@@ -278,11 +279,13 @@ export component NewSessionHub inherits Modal {
         }
         VerticalLayout {
             padding-left: Space.section;
-            padding-right: Space.section;
+            // The outer rail takes the rest of the section inset.
+            padding-right: Space.section - Space.large;
             padding-top: root.vertical-pad;
             padding-bottom: root.vertical-pad;
             spacing: root.section-gap;
             HorizontalLayout {
+                padding-right: Space.large;
                 vertical-stretch: 0;
                 spacing: Space.room;
                 // i18n: New Session dialog, title (noun: a new chat to start)
@@ -303,26 +306,30 @@ export component NewSessionHub inherits Modal {
             Rectangle {
                 min-height: 0px;
                 vertical-stretch: 1;
-                body := ScrollView {
+                body := Flickable {
                     x: 0px;
-                    width: parent.width + Space.large;
+                    y: 0px;
+                    width: parent.width - Space.large;
                     height: parent.height;
-                    horizontal-scrollbar-policy: always-off;
-                    content-width: self.visible-width;
-                    content-height: Math.max(self.visible-height, fields.min-height);
+                    mouse-drag-pan-enabled: false;
+                    content-width: self.width;
+                    content-height: Math.max(self.height, fields.min-height);
                     pure function target(active: bool, top: length, span: length) -> LaunchFocus {
-                        return { active: active, top: top - self.absolute-position.y - self.content-y,
-                            span: span, viewport: self.visible-height };
+                        return { active: active, top: top - fields.absolute-position.y,
+                            span: span, viewport: self.height };
                     }
                     function reveal(area: LaunchFocus) {
                         if (area.active && area.viewport > 0px) {
-                            self.content-y = Look.reveal(self.content-y, area.top,
+                            // Changing focus can already have started a smooth scroll.
+                            // Replace that motion before revealing the field and its row.
+                            let offset = Look.reveal(self.content-y, area.top,
                                 Math.min(area.span, area.viewport), area.viewport, self.content-height);
+                            self.scroll-to({ x: 0px, y: -offset }, ScrollBehavior.instant);
                         }
                     }
                     fields := VerticalLayout {
                         x: 0px;
-                        width: body.visible-width - Space.large;
+                        width: body.width;
                         height: body.content-height;
                         spacing: root.section-gap;
                         if !LaunchHub.connected: HorizontalLayout {
@@ -559,6 +566,12 @@ export component NewSessionHub inherits Modal {
                         if !LaunchHub.connected: Rectangle { vertical-stretch: 1; }
                     }
                 }
+                ListScrollbar {
+                    x: parent.width - self.width;
+                    height: body.height;
+                    total: body.content-height;
+                    offset <=> body.content-y;
+                }
             }
             if LaunchHub.error != "": LaunchError {
                 message: LaunchHub.error;
@@ -568,6 +581,7 @@ export component NewSessionHub inherits Modal {
             if LaunchHub.connected && !LaunchHub.choosing-directory: HorizontalLayout {
                 vertical-stretch: 0;
                 spacing: Space.normal;
+                padding-right: Space.large;
                 alignment: end;
                 // i18n: New Session dialog, footer cancel button
                 TextButton { text: @tr("Cancel"); clicked => { LaunchHub.cancel(); } }
