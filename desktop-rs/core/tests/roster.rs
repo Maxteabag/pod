@@ -345,7 +345,7 @@ fn first_session_prefers_a_working_agent() {
 }
 
 #[test]
-fn tree_order_matches_the_team_walk() {
+fn tree_order_handles_orphans_cycles_and_sibling_rank() {
     let node = |id: &str, parent: &str, rank| TreeNode { id: id.into(), parent_id: parent.into(), rank };
     let nodes = [node("child", "root", 0), node("root", "", 0), node("orphan", "gone", 0),
                  node("grand", "child", 0), node("x", "y", 0), node("y", "x", 0)];

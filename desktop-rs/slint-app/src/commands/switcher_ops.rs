@@ -270,7 +270,7 @@ pub fn close_switcher(app: &App, window: &AppWindow, restore: Option<bool>) {
         restore.unwrap_or(state.restore_composer)
     };
     window.set_switcher_open(false);
-    // Over Updates, Teams or Settings the keyboard goes back to that page:
+    // Over Updates or Settings the keyboard goes back to that page:
     // the chats' composer is hidden there, and a key for it goes nowhere.
     if !surface_takes_keyboard(window) {
         if restore {
@@ -283,12 +283,11 @@ pub fn close_switcher(app: &App, window: &AppWindow, restore: Option<bool>) {
 }
 
 /// Gives the keyboard to the page showing in place of the chats (Updates,
-/// Teams, Settings); false while the chats show.
+/// Settings); false while the chats show.
 pub(super) fn surface_takes_keyboard(window: &AppWindow) -> bool {
     match window.get_surface().as_str() {
         "updates" => window.invoke_focus_updates(),
         "artifacts" => window.invoke_focus_artifacts_library(),
-        "teams" => window.invoke_focus_teams(),
         "intentions" => window.invoke_focus_intentions(),
         "dashboards" => window.invoke_focus_dashboards(),
         "organization" => window.invoke_focus_organization(),
@@ -419,7 +418,7 @@ pub fn switcher_chosen(app: &Rc<App>, window: &AppWindow, index: i32) {
             return;
         }
         switcher::Kind::Command => {
-            let leaves = ["quick-new-agent", "rename-agent", "new", "connection", "orchestrator", "updates", "artifacts-library", "teams", "intentions", "dashboards", "organization", "settings"];
+            let leaves = ["quick-new-agent", "rename-agent", "new", "connection", "orchestrator", "updates", "artifacts-library", "intentions", "dashboards", "organization", "settings"];
             if leaves.contains(&item.target.as_str()) {
                 restore = false;
             }
@@ -537,7 +536,7 @@ pub fn close_overlay(app: &App, window: &AppWindow) {
         show_hints(app, window);
         return;
     }
-    // ---- updates and teams
+    // ---- updates
     if !surface_takes_keyboard(window) {
         app.focus_composer();
     }

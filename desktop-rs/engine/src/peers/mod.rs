@@ -4,7 +4,7 @@
 //! snapshot, event stream, chats, sends and stops), owned here and pumped
 //! with the primary; nothing is relayed between Hosts.
 //!
-//! The primary stays what it was: new chats, the Oracle, Teams, janitors and
+//! The primary stays what it was: new chats, the Oracle, janitors and
 //! Host settings act on it. A peer's chats are addressed as
 //! `@<server_id>/<session>` (`clarp_core::all_hosts`), and every per-chat
 //! method hands such a chat to its peer (`on_peer!`), so opening, reading,

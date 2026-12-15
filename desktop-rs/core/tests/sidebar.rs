@@ -127,7 +127,7 @@ fn sidebar_nests_helpers_and_collapses_finished_ones() {
         helper_row("stray", "deleted", "running", 400)]));
     assert_eq!(v.sessions(), ["other", "parent", "live", "failed", "stray"]);
     assert_eq!(v.sidebar.depth("failed"), 1);
-    // The orphan stays discoverable at the top level, like a team cycle.
+    // The orphan stays discoverable at the top level.
     assert_eq!(v.sidebar.depth("stray"), 0);
     // The "2 helpers done" line rides on the last visible row above them.
     let footers = v.sidebar.footers("failed");

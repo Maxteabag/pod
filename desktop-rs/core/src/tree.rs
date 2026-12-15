@@ -1,5 +1,4 @@
-//! The depth-first walk TeamsPanel.qml uses for `parent_team_id`, keyed on
-//! any parent id. Port of the C++ client's `TreeOrder.h`.
+//! Depth-first ordering for rows linked by parent id.
 
 use std::collections::HashMap;
 

@@ -301,7 +301,7 @@ export component Sidebar inherits Surface {
                 // i18n: chat list compact view switcher: agent-to-agent conversations
                 label: @tr("Rooms");
                 count: root.rooms.length;
-                icon: @image-url("icons/rail-teams.svg");
+                icon: @image-url("icons/rooms.svg");
                 on: root.showing-pairs;
                 clicked => { root.show-pairs(true); }
             }

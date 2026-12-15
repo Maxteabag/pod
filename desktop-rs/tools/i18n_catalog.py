@@ -227,7 +227,7 @@ def theme_messages() -> list[Message]:
             for field_name, note in (("label", "preset name"), ("detail", "description of its typography and palette")):
                 text = theme[field_name]
                 if field_name == "label" and text == "Teams":
-                    continue  # The theme name is a proper noun, unlike the Teams page.
+                    continue  # The theme name is a proper noun.
                 where = f"{rel}#{theme['id']}.{field_name}"
                 result.append(Message("", text, comments=[f"Appearance, {theme['label']} theme, {note}"],
                                       places=[where], screen="settings"))

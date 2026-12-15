@@ -285,7 +285,6 @@ fn is_coalesceable_get(url: &Url) -> bool {
             | ("send-settings", None, None)
             | ("orchestrator", Some("settings"), None)
             | ("voices", None, None)
-            | ("teams", None, None)
             | ("intentions", None, None)
             | ("dashboards", None, None)
             | ("diagnostics", Some("health"), None)

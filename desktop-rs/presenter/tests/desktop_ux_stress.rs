@@ -636,7 +636,6 @@ fn stress_04_rapid_100_cycle_pane_chat_switch_and_refresh_coalescing() {
         assert!(!plan.look_prefs);
         assert!(!plan.settings_page);
         assert!(!plan.updates_surface);
-        assert!(!plan.teams_surface);
         assert!(!plan.profile_surface);
         assert!(!plan.publications_surface);
 

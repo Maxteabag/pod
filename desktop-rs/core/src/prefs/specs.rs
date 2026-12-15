@@ -400,10 +400,10 @@ const SPECS_A: &[Spec] = &[
     Spec {
         name: "navrail",
         key: "appearance/navRail",
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: The icon rail on the far left (Chats, Updates, Teams, Settings)
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: The icon rail on the far left (Chats, Updates, Settings)
         label: en::tr!("Activity bar"),
         // i18n: Settings page and Ctrl+K, the line under the preference “Activity bar” saying what it does.
-        description: en::tr!("The icon rail on the far left (Chats, Updates, Teams, Settings)"),
+        description: en::tr!("The icon rail on the far left (Chats, Updates, Settings)"),
         aliases: &["navigation rail", "nav rail", "left bar", "icons", "rail", "activity bar", "hide", "show", "toggle"],
         section: LAYOUT,
         kind: toggle(false),

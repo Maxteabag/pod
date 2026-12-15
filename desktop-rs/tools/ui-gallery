@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 THEMES = ["obsidian-frost-dark", "studio-light", "cyber-terminal", "hacker", "lemon-pop"]
 WALKS = {
     "options": ["effort"],
-    "feeds": ["feeds-" + name for name in ("updates", "report", "teams", "members", "budgets")],
+    "feeds": ["feeds-" + name for name in ("updates", "report", "members", "budgets")],
     "library": ["library-" + name for name in ("side", "native", "artifacts", "dashboard")],
     "launch": ["launch-01-new-chat", "launch-personas", "launch-02-hub", "launch-effort", "launch-03-start-agent", "launch-04-profile", "launch-05-backends"],
     "overlays": ["overlays-01-summon", "overlays-02-targets", "overlays-03-voices", "overlays-04-story", "overlays-05-story-video"],
