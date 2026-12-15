@@ -99,7 +99,7 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
             let separate = element.descendants().any(|n| {
                 n.kind() == K::Element
                     && named(&n, "greeting")
-                    && matches(&n, &[("width", "root.stage-w")])
+                    && matches(&n, &[("x", "0px"), ("width", "root.stage-w")])
             });
             if !separate
                 || !binding(element, "width").is_some_and(|width| {

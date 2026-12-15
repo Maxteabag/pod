@@ -266,6 +266,7 @@ export component InstantCanvas inherits Rectangle {
         content-width: self.visible-width;
         content-height: Math.max(self.visible-height, greeting.preferred-height);
         greeting := VerticalLayout {
+            x: 0px;
             width: root.stage-w;
             height: self.preferred-height;
             y: Math.max(0px, (root.height - self.height) / 2 - stage.y);

@@ -286,6 +286,7 @@ export component NewSessionHub inherits Modal {
                 min-height: 0px;
                 vertical-stretch: 1;
                 body := ScrollView {
+                    x: 0px;
                     width: parent.width + Space.room;
                     height: parent.height;
                     horizontal-scrollbar-policy: always-off;
@@ -303,6 +304,7 @@ export component NewSessionHub inherits Modal {
                     changed visible-height => { self.reveal-input(); }
                     changed content-height => { self.reveal-input(); }
                     fields := VerticalLayout {
+                        x: 0px;
                         width: body.visible-width - Space.room;
                         height: body.content-height;
                         spacing: root.section-gap;
