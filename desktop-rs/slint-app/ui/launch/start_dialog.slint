@@ -26,16 +26,17 @@ component ModeButton inherits LinkButton {
 // Leave room for the icon and a useful path or server name in each column.
 component ChoiceGrid inherits Rectangle {
     in property <int> count;
+    in property <length> cell-height: Grid.u15;
     in property <length> minimum: Grid.u80;
     property <int> columns: Math.max(1, Math.min(root.count, Math.floor((self.width + Space.small) / (root.minimum + Space.small))));
     property <int> rows: Math.ceil(root.count / root.columns);
     out property <length> span: (self.width + Space.small) / self.columns - Space.small;
-    height: self.rows * (Grid.u15 + Space.small) - Space.small;
+    height: self.rows * (root.cell-height + Space.small) - Space.small;
     public pure function cell-x(index: int) -> length {
         return Math.mod(index, root.columns) * (root.span + Space.small);
     }
     public pure function cell-y(index: int) -> length {
-        return Math.floor(index / root.columns) * (Grid.u15 + Space.small);
+        return Math.floor(index / root.columns) * (root.cell-height + Space.small);
     }
     @children
 }
@@ -231,13 +232,40 @@ export component StartAgentDialog inherits Modal {
                         accessible-label: StartAgent.tiered ? @tr("Tier") : @tr("Model");
                         selected => { StartAgent.model-chosen(self.current-index); }
                     }
-                    if StartAgent.mcp-servers.length > 0: VerticalLayout {
+                    if StartAgent.mcp-servers.length > 0: server-section := VerticalLayout {
                         spacing: Space.tight;
                         // i18n: Start agent dialog, label above the checkboxes of MCP servers the agent gets (noun); MCP stays untranslated
                         Label { text: @tr("MCP servers"); }
-                        ChoiceGrid {
+                        servers := ChoiceGrid {
                             count: StartAgent.mcp-servers.length;
+                            // Budget the check, its gap, both insets and the widest name.
+                            // A name wider than the whole lane wraps in one column.
+                            property <length> chrome: Grid.u8 + Space.small + 2 * Space.normal;
+                            minimum: Math.max(Grid.u80, names.preferred-width + self.chrome + Grid.pixel);
+                            cell-height: Math.max(Grid.u15, lines.preferred-height + Space.small);
+                            names := VerticalLayout {
+                                visible: false;
+                                for entry in StartAgent.mcp-servers: Text {
+                                    text: entry.name;
+                                    font-size: ChromeText.detail;
+                                }
+                            }
+                            lines := HorizontalLayout {
+                                visible: false;
+                                for entry in StartAgent.mcp-servers: Text {
+                                    width: Math.max(Grid.pixel, servers.span - servers.chrome);
+                                    text: entry.name;
+                                    wrap: word-wrap;
+                                    font-size: ChromeText.detail;
+                                }
+                            }
                             for server[index] in StartAgent.mcp-servers: CheckPill {
+                                accessible-id: "start-server:" + index;
+                                height: servers.cell-height;
+                                server-choice: true;
+                                changed has-focus => {
+                                    if (self.has-focus) { form.reveal(server-section.y + servers.y + self.y, self.height); }
+                                }
                                 x: parent.cell-x(index);
                                 y: parent.cell-y(index);
                                 cell-width: parent.span;

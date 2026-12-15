@@ -84,7 +84,21 @@ export component LaunchError inherits Rectangle {
 export component CheckPill inherits Rectangle {
     in property <string> text;
     in property <bool> checked;
+    in property <bool> server-choice;
+    out property <bool> has-focus: keys.has-focus;
     callback toggled();
+    border-width: keys.has-focus ? Grid.pixel : 0px;
+    border-color: Palette.accent;
+    keys := FocusScope {
+        enabled: root.server-choice;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) {
+                if (!event.repeat) { root.toggled(); }
+                return accept;
+            }
+            reject
+        }
+    }
     height: Grid.u15;
     in property <length> cell-width: row.preferred-width;
     width: root.cell-width;
@@ -116,7 +130,8 @@ export component CheckPill inherits Rectangle {
         label := Text {
             text: root.text;
             min-width: 0px;
-            overflow: elide;
+            wrap: root.server-choice ? word-wrap : no-wrap;
+            overflow: root.server-choice ? clip : elide;
             color: Palette.chrome-text;
             font-size: ChromeText.detail;
             vertical-alignment: center;
