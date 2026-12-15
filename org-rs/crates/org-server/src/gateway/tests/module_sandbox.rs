@@ -8,7 +8,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
-use axum::middleware::{Next, from_fn};
+use axum::middleware::{from_fn, Next};
 use axum::routing::post;
 use reqwest::{Client, Method};
 use rusqlite::params;
@@ -64,9 +64,13 @@ impl Host {
         fs::create_dir_all(&folder).unwrap();
         let config = folder.join("config");
         fs::create_dir_all(&config).unwrap();
-        fs::write(config.join("config.toml"), format!(
+        fs::write(
+            config.join("config.toml"),
+            format!(
             "[gateway]\nenabled=true\nmanaged_mode=true\nbase_url={org:?}\napi_key={host_token:?}\n"
-        )).unwrap();
+        ),
+        )
+        .unwrap();
         let token = org_core::random_token_hex(24);
         let log = folder.join("host.log");
         let log_file = File::create(&log).unwrap();
@@ -476,13 +480,11 @@ async fn real_process_modules_and_intentions() {
             .any(|r| r["outcome"] == "ignored")
     })
     .await;
-    assert!(
-        host.get(ITEMS).await["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|i| i["id"] == alpha_id && i["status"] != "verified_done")
-    );
+    assert!(host.get(ITEMS).await["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|i| i["id"] == alpha_id && i["status"] != "verified_done"));
     host.send(&alpha, "Alpha verify with evidence please.")
         .await;
     host.wait(ITEMS, |v| {
@@ -507,13 +509,11 @@ async fn real_process_modules_and_intentions() {
     })
     .await;
     let idle = host.get(MODULE).await;
-    assert!(
-        idle["janitors"][1]["run_log"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|r| r["outcome"] == "flagged" && r["tokens_used"] == 0)
-    );
+    assert!(idle["janitors"][1]["run_log"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["outcome"] == "flagged" && r["tokens_used"] == 0));
     host.patch(
         "capture",
         json!({"hook":"on_turn_finished","debounce_seconds":0}),
@@ -624,12 +624,11 @@ async fn real_process_modules_and_intentions() {
             .map(|a| a.total)
             .sum::<u64>()
     );
-    assert!(
-        tags.lock()
-            .unwrap()
-            .iter()
-            .all(|(tier, ceiling)| tier == ceiling && tier != "global")
-    );
+    assert!(tags
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|(tier, ceiling)| tier == ceiling && tier != "global"));
     let disable = host
         .request(
             Method::POST,

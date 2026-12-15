@@ -248,7 +248,9 @@ async fn put_org_policy(
         org_core::control::recheck(conn, &headers, &principal)?;
         if policy.modules.is_none() {
             let previous: OrgPolicy = get_meta_conn(conn, "org_policy")?
-                .map(|raw| serde_json::from_str(&raw)).transpose()?.unwrap_or_default();
+                .map(|raw| serde_json::from_str(&raw))
+                .transpose()?
+                .unwrap_or_default();
             policy.modules = previous.modules;
         }
         set_meta_conn(conn, "org_policy", &serde_json::to_string(&policy)?)?;
@@ -689,7 +691,10 @@ async fn groups(State(state): State<AppState>, session: Session) -> Result<Respo
     })
 }
 
-fn merge_module_policy(existing: &mut org_core::models::ModulePolicy, mut incoming: org_core::models::ModulePolicy) {
+fn merge_module_policy(
+    existing: &mut org_core::models::ModulePolicy,
+    mut incoming: org_core::models::ModulePolicy,
+) {
     use org_core::models::Management;
     let rank = |management| match management {
         Management::UserManaged => 0,
@@ -711,21 +716,28 @@ fn merge_module_policy(existing: &mut org_core::models::ModulePolicy, mut incomi
     }
 }
 
-pub(crate) fn resolve_modules(conn: &rusqlite::Connection, principal: &Principal, org: &str)
-    -> Result<std::collections::BTreeMap<String, org_core::models::ModulePolicy>, ApiError>
-{
+pub(crate) fn resolve_modules(
+    conn: &rusqlite::Connection,
+    principal: &Principal,
+    org: &str,
+) -> Result<std::collections::BTreeMap<String, org_core::models::ModulePolicy>, ApiError> {
     let policy: OrgPolicy = get_meta_conn(conn, "org_policy")?
-        .map(|raw| serde_json::from_str(&raw)).transpose()?.unwrap_or_default();
+        .map(|raw| serde_json::from_str(&raw))
+        .transpose()?
+        .unwrap_or_default();
     let mut modules = policy.modules.unwrap_or_default();
     for value in modules.values_mut() {
         value.org_name = Some(org.to_owned());
         value.group_name = None;
     }
     for slug in &principal.groups {
-        let group: Option<(String, String)> = conn.query_row(
-            "SELECT name, policy_json FROM groups WHERE slug = ?1", [slug],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        ).optional()?;
+        let group: Option<(String, String)> = conn
+            .query_row(
+                "SELECT name, policy_json FROM groups WHERE slug = ?1",
+                [slug],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
         if let Some((name, raw)) = group {
             let group: GroupPolicy = serde_json::from_str(&raw)?;
             for (id, mut value) in group.modules.unwrap_or_default() {

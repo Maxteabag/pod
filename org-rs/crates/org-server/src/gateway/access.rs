@@ -72,7 +72,12 @@ impl Member {
         .map_err(|_| unavailable())?
     }
 
-    pub async fn bind(self, adapter: Adapter, effort: bool, tag: Option<super::janitor::Tag>) -> Result<Arc<Call>, ApiError> {
+    pub async fn bind(
+        self,
+        adapter: Adapter,
+        effort: bool,
+        tag: Option<super::janitor::Tag>,
+    ) -> Result<Arc<Call>, ApiError> {
         spawn_blocking(move || {
             self.check(&adapter, effort, true, tag.as_ref())?;
             let credential = adapter.credential().ok_or_else(unavailable)?;
@@ -102,7 +107,13 @@ impl Member {
         .map_err(|_| unavailable())?
     }
 
-    fn check(&self, adapter: &Adapter, effort: bool, admission: bool, tag: Option<&super::janitor::Tag>) -> Result<(), ApiError> {
+    fn check(
+        &self,
+        adapter: &Adapter,
+        effort: bool,
+        admission: bool,
+        tag: Option<&super::janitor::Tag>,
+    ) -> Result<(), ApiError> {
         self.state.db.with_conn(|conn| {
             let tx = conn.unchecked_transaction()?;
             let principal = current(&tx, &self.token)?;
@@ -156,9 +167,13 @@ pub(super) struct Delivery {
 impl Delivery {
     pub(super) async fn check(self: &Arc<Self>) -> Result<(), ApiError> {
         let permit = self.clone();
-        spawn_blocking(move || permit.member.check(&permit.adapter, permit.effort, false, permit.tag.as_ref()))
-            .await
-            .map_err(|_| unavailable())?
+        spawn_blocking(move || {
+            permit
+                .member
+                .check(&permit.adapter, permit.effort, false, permit.tag.as_ref())
+        })
+        .await
+        .map_err(|_| unavailable())?
     }
 }
 
@@ -207,7 +222,8 @@ impl Call {
                 )?;
                 call.reservation.set(hold).map_err(|_| unavailable())?;
             }
-            call.member.check(&call.adapter, call.effort, admission, call.tag.as_ref())
+            call.member
+                .check(&call.adapter, call.effort, admission, call.tag.as_ref())
         })
         .await
         .map_err(|_| unavailable())?
@@ -233,7 +249,10 @@ impl Call {
                 &call.member.state,
                 usage::Event {
                     event_id: &call.event,
-                    janitor: call.tag.as_ref().map(|tag| (tag.module.as_str(), tag.janitor.as_str())),
+                    janitor: call
+                        .tag
+                        .as_ref()
+                        .map(|tag| (tag.module.as_str(), tag.janitor.as_str())),
                     user_id: &call.member.user,
                     group_slug: None,
                     service: service.name(),
