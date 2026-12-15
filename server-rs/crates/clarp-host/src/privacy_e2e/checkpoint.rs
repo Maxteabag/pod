@@ -12,6 +12,10 @@ use clarp_e2e::vault::{self, Kek, MAX_RECORD, Unlock, Vault};
 use serde::Deserialize;
 use zeroize::Zeroizing;
 
+const USAGE: &str = "usage: clarp-host e2e keygen|public-key FILE\n\
+    clarp-host e2e seal CONFIG RECORD SOURCE DESTINATION [--generation N] [--alias NAME]\n\
+    clarp-host e2e open CONFIG RECORD SOURCE DESTINATION [--min-generation N] [--alias NAME]";
+
 pub fn identity_from_environment(authenticated: bool) -> Result<Option<Arc<HostIdentity>>, String> {
     let Some(path) = std::env::var_os("POD_E2E_IDENTITY_FILE") else {
         return Ok(None);
@@ -66,7 +70,7 @@ struct Checkpoint {
 }
 
 impl Checkpoint {
-    fn seal(&self, record: &str, source: &Path, destination: &Path) -> Result<(), String> {
+    fn seal(&self, args: &CheckpointArgs<'_>) -> Result<(), String> {
         let released = self
             .skr
             .as_ref()
@@ -76,32 +80,44 @@ impl Checkpoint {
         let kid = self.skr.as_ref().map(skr::Config::key_id);
         let recovery = self.recovery()?;
         let contents =
-            vault::read_bounded(source, MAX_RECORD).map_err(|error| error.to_string())?;
-        Vault::create(kid.as_deref().zip(released.as_ref()), recovery.as_ref())
-            .and_then(|vault| vault.write(destination, record, &contents))
-            .map_err(|error| error.to_string())
+            vault::read_bounded(args.source, MAX_RECORD).map_err(|error| error.to_string())?;
+        Vault::create_checkpoint(
+            kid.as_deref().zip(released.as_ref()),
+            recovery.as_ref(),
+            args.generation.unwrap_or(1),
+            args.alias,
+        )
+        .and_then(|vault| vault.write(args.destination, args.record, &contents))
+        .map_err(|error| error.to_string())
     }
 
-    fn open(&self, record: &str, source: &Path, destination: &Path) -> Result<(), String> {
-        let (vault, contents) = if let Some(config) = &self.skr {
-            let kek = config.release().map_err(|error| error.to_string())?;
-            Vault::read(
-                source,
-                record,
-                Unlock::Skr {
-                    kid: &config.key_id(),
-                    kek: &kek,
-                },
+    fn open(&self, args: &CheckpointArgs<'_>) -> Result<(), String> {
+        let read = |unlock: Unlock<'_>| {
+            Vault::read_checkpoint(
+                args.source,
+                args.record,
+                unlock,
+                args.generation,
+                args.alias,
             )
+            .map_err(|error| match error {
+                clarp_e2e::Error::Policy => "checkpoint generation or alias rejected".into(),
+                error => error.to_string(),
+            })
+        };
+        let (_, contents) = if let Some(config) = &self.skr {
+            let kek = config.release().map_err(|error| error.to_string())?;
+            read(Unlock::Skr {
+                kid: &config.key_id(),
+                kek: &kek,
+            })
         } else {
             let kek = self
                 .recovery()?
                 .ok_or("checkpoint has no configured key slot")?;
-            Vault::read(source, record, Unlock::Recovery(&kek))
-        }
-        .map_err(|error| error.to_string())?;
-        drop(vault);
-        vault::atomic_write(destination, &[&contents]).map_err(|error| error.to_string())
+            read(Unlock::Recovery(&kek))
+        }?;
+        vault::atomic_write(args.destination, &[&contents]).map_err(|error| error.to_string())
     }
 
     fn recovery(&self) -> Result<Option<Kek>, String> {
@@ -112,20 +128,82 @@ impl Checkpoint {
     }
 }
 
+struct CheckpointArgs<'a> {
+    config: &'a Path,
+    record: &'a str,
+    source: &'a Path,
+    destination: &'a Path,
+    generation: Option<u64>,
+    alias: Option<&'a str>,
+}
+
+impl<'a> CheckpointArgs<'a> {
+    fn parse(verb: &str, args: &'a [String]) -> Result<Self, String> {
+        let generation_flag = if verb == "seal" {
+            "--generation"
+        } else {
+            "--min-generation"
+        };
+        let mut positional = Vec::new();
+        let mut generation = None;
+        let mut alias = None;
+        let mut args = args.iter().map(String::as_str);
+        while let Some(arg) = args.next() {
+            if arg == "--" {
+                positional.extend(args);
+                break;
+            }
+            match arg {
+                "--alias" if alias.is_none() => {
+                    alias = Some(
+                        args.next()
+                            .filter(|value| !value.is_empty() && !value.starts_with("--"))
+                            .ok_or("--alias requires a name")?,
+                    );
+                }
+                flag if flag == generation_flag && generation.is_none() => {
+                    generation = Some(
+                        args.next()
+                            .and_then(|value| value.parse().ok())
+                            .ok_or_else(|| format!("{generation_flag} requires a u64"))?,
+                    );
+                }
+                _ if arg.starts_with("--") => return Err(USAGE.into()),
+                _ => positional.push(arg),
+            }
+        }
+        let &[config, record, source, destination] = positional.as_slice() else {
+            return Err(USAGE.into());
+        };
+        Ok(Self {
+            config: Path::new(config),
+            record,
+            source: Path::new(source),
+            destination: Path::new(destination),
+            generation,
+            alias,
+        })
+    }
+}
+
 pub fn command(args: &[String]) -> Result<Option<String>, String> {
     match args {
         [verb, file] if verb == "keygen" => keygen(Path::new(file)).map(Some),
-        [verb, file] if verb == "public-key" => public_key(&HostIdentity::from_seed(read_key(Path::new(file))?)).map(Some),
-        [verb, config, record, source, destination] if matches!(verb.as_str(), "seal" | "open") => {
-            let raw = vault::read_bounded(Path::new(config), 32768).map_err(|error| error.to_string())?;
-            let config: Checkpoint = serde_json::from_slice(&raw).map_err(|_| "invalid E2E checkpoint configuration")?;
+        [verb, file] if verb == "public-key" => {
+            public_key(&HostIdentity::from_seed(read_key(Path::new(file))?)).map(Some)
+        }
+        [verb, args @ ..] if matches!(verb.as_str(), "seal" | "open") => {
+            let args = CheckpointArgs::parse(verb, args)?;
+            let raw = vault::read_bounded(args.config, 32768).map_err(|error| error.to_string())?;
+            let config: Checkpoint =
+                serde_json::from_slice(&raw).map_err(|_| "invalid E2E checkpoint configuration")?;
             if verb == "seal" {
-                config.seal(record, Path::new(source), Path::new(destination))?;
+                config.seal(&args)?;
             } else {
-                config.open(record, Path::new(source), Path::new(destination))?;
+                config.open(&args)?;
             }
             Ok(None)
         }
-        _ => Err("usage: clarp-host e2e keygen|public-key FILE, or e2e seal|open CONFIG RECORD SOURCE DESTINATION".into()),
+        _ => Err(USAGE.into()),
     }
 }

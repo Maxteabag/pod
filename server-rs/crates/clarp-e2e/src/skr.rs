@@ -60,11 +60,11 @@ impl Policy {
         }
     }
 
-    /// Configure this as the immutable release policy of the versioned Managed HSM key.
+    /// Configure this as the immutable release policy of the versioned HSM-backed key.
     pub fn release_policy(&self, issuer: &str) -> serde_json::Value {
         json!({
             "anyOf": [{
-                "authority": issuer,
+                "authority": issuer_without_slash(issuer),
                 "allOf": [
                     {"claim": "x-ms-attestation-type", "equals": "sevsnpvm"},
                     {"claim": "x-ms-sevsnpvm-is-debuggable", "equals": false},
@@ -120,7 +120,7 @@ impl Config {
     }
 
     /// The sidecar initiates a second, fresh attestation bound to its own RSA release key.
-    /// Managed HSM must enforce the same policy on that attestation independently.
+    /// The vault must enforce the same policy on that attestation independently.
     pub fn release(&self) -> Result<Kek> {
         self.validate()?;
         let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -150,8 +150,8 @@ impl Config {
                 kid: &self.kid,
             },
         )?;
-        let jwk: Jwk = serde_json::from_str(&released.key).map_err(|_| Error::Sidecar)?;
-        jwk.kek()
+        let jwk: Jwk = serde_json::from_str(&released.key.0).map_err(|_| Error::Sidecar)?;
+        jwk.kek(&self.akv_endpoint, &self.kid)
     }
 
     fn validate(&self) -> Result<()> {
@@ -168,7 +168,8 @@ impl Config {
         if !self.sidecar.ip().is_loopback()
             || !versioned
             || !hostname(&self.maa_endpoint, ".attest.azure.net")
-            || !hostname(&self.akv_endpoint, ".managedhsm.azure.net")
+            || !(hostname(&self.akv_endpoint, ".vault.azure.net")
+                || hostname(&self.akv_endpoint, ".managedhsm.azure.net"))
         {
             return Err(Error::Policy);
         }
@@ -181,6 +182,8 @@ impl Config {
             || issuer.path() != "/"
             || issuer.query().is_some()
             || issuer.fragment().is_some()
+            || issuer_without_slash(&self.issuer).strip_prefix("https://")
+                != Some(self.maa_endpoint.as_str())
         {
             return Err(Error::Policy);
         }
@@ -211,6 +214,10 @@ impl Config {
             .duration_since(UNIX_EPOCH)
             .map_err(|_| Error::Policy)?
             .as_secs();
+        self.verify_claims(&claims, now, runtime_data)
+    }
+
+    fn verify_claims(&self, claims: &Claims, now: u64, runtime_data: &[u8]) -> Result<()> {
         let mut reportdata = String::with_capacity(128);
         for byte in digest(&SHA256, runtime_data)
             .as_ref()
@@ -221,10 +228,10 @@ impl Config {
             use std::fmt::Write;
             write!(reportdata, "{byte:02x}").map_err(|_| Error::Policy)?;
         }
-        if claims.iss != self.issuer
+        if issuer_without_slash(&claims.iss) != issuer_without_slash(&self.issuer)
             || claims.nbf > now
             || now >= claims.exp
-            || claims.reportdata != reportdata
+            || !claims.reportdata.eq_ignore_ascii_case(&reportdata)
         {
             return Err(Error::Policy);
         }
@@ -272,6 +279,10 @@ fn hostname(value: &str, suffix: &str) -> bool {
         })
 }
 
+fn issuer_without_slash(issuer: &str) -> &str {
+    issuer.strip_suffix('/').unwrap_or(issuer)
+}
+
 fn decode(text: &str) -> Result<Vec<u8>> {
     URL_SAFE_NO_PAD
         .decode(text)
@@ -298,41 +309,237 @@ struct ReleaseRequest<'a> {
 
 #[derive(Deserialize)]
 struct Released {
-    key: String,
-}
-
-impl Drop for Released {
-    fn drop(&mut self) {
-        use zeroize::Zeroize;
-        self.key.zeroize();
-    }
+    key: SecretString,
 }
 
 #[derive(Deserialize)]
 struct Jwk {
     kty: String,
-    k: String,
+    n: Option<String>,
+    e: Option<String>,
+    k: Option<SecretString>,
+    d: Option<SecretString>,
+    p: Option<SecretString>,
+    q: Option<SecretString>,
+    // CRT parameters are unused and discarded by deserialization.
+}
+
+// A field owns its zeroizing string even if deserialization of another field fails.
+#[derive(Deserialize)]
+#[serde(from = "String")]
+struct SecretString(Zeroizing<String>);
+
+impl From<String> for SecretString {
+    fn from(component: String) -> Self {
+        Self(Zeroizing::new(component))
+    }
+}
+
+impl SecretString {
+    fn decode(&self, min_len: usize) -> Result<Zeroizing<Vec<u8>>> {
+        let mut bytes = Zeroizing::new(vec![0; base64::decoded_len_estimate(self.0.len())]);
+        let len = URL_SAFE_NO_PAD
+            .decode_slice(self.0.as_bytes(), &mut bytes)
+            .map_err(|_| Error::Policy)?;
+        bytes.truncate(len);
+        if bytes.len() < min_len || bytes.first() == Some(&0) {
+            return Err(Error::Policy);
+        }
+        Ok(bytes)
+    }
 }
 
 impl Jwk {
-    fn kek(&self) -> Result<Kek> {
-        if self.kty != "oct" {
-            return Err(Error::Policy);
+    fn kek(&self, endpoint: &str, kid: &str) -> Result<Kek> {
+        match self.kty.as_str() {
+            "oct" => self.oct_kek(),
+            "RSA" => self.derive_rsa_kek(endpoint, kid).map(Kek::from_bytes),
+            _ => Err(Error::Policy),
         }
+    }
+
+    fn oct_kek(&self) -> Result<Kek> {
         let mut key = Zeroizing::new([0; 32]);
+        let k = self.k.as_ref().ok_or(Error::Policy)?;
         let len = URL_SAFE_NO_PAD
-            .decode_slice(&self.k, key.as_mut())
+            .decode_slice(k.0.as_bytes(), key.as_mut())
             .map_err(|_| Error::Policy)?;
         if len != key.len() {
             return Err(Error::Policy);
         }
         Ok(Kek::from_bytes(key))
     }
+
+    fn derive_rsa_kek(&self, endpoint: &str, kid: &str) -> Result<crate::Secret> {
+        let public = |component: Option<&str>| {
+            URL_SAFE_NO_PAD
+                .decode(component.ok_or(Error::Policy)?)
+                .map_err(|_| Error::Policy)
+        };
+        let n = public(self.n.as_deref())?;
+        let e = public(self.e.as_deref())?;
+        if n.len() < 256
+            || n[0] == 0
+            || (n.len() == 256 && n[0] < 0x80)
+            || e.is_empty()
+            || e[0] == 0
+            || e[e.len() - 1] & 1 == 0
+            || e == [1]
+        {
+            return Err(Error::Policy);
+        }
+        let d = self.d.as_ref().ok_or(Error::Policy)?.decode(256)?;
+        let p = self.p.as_ref().ok_or(Error::Policy)?.decode(128)?;
+        let q = self.q.as_ref().ok_or(Error::Policy)?.decode(128)?;
+        let mut material = Zeroizing::new(Vec::with_capacity(12 + d.len() + p.len() + q.len()));
+        for component in [d, p, q] {
+            let len = u32::try_from(component.len()).map_err(|_| Error::Policy)?;
+            material.extend_from_slice(&len.to_be_bytes());
+            material.extend_from_slice(&component);
+        }
+        crate::derive(
+            b"clarp-e2e-skr-rsa-v1",
+            &material,
+            &[b"kek", endpoint.as_bytes(), kid.as_bytes()],
+        )
+    }
 }
 
-impl Drop for Jwk {
-    fn drop(&mut self) {
-        use zeroize::Zeroize;
-        self.k.zeroize();
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    const MAA: &str = "sharedweu.weu.attest.azure.net";
+    const ISSUER: &str = "https://sharedweu.weu.attest.azure.net";
+    const VAULT: &str = "privacy.vault.azure.net";
+    const KID: &str = "pod-test/58e134f16bc6343d34f6d134ad165c59";
+    const RSA: &str = include_str!("../tests/fixtures/skr-rsa2048.json");
+
+    fn config() -> Config {
+        Config {
+            sidecar: "127.0.0.1:8080".parse().unwrap(),
+            maa_endpoint: MAA.into(),
+            issuer: format!("{ISSUER}/"),
+            akv_endpoint: VAULT.into(),
+            kid: KID.into(),
+            policy: Policy::try_from("ab".repeat(32)).unwrap(),
+            maa_key: MaaKey {
+                kid: String::new(),
+                n: String::new(),
+                e: String::new(),
+            },
+        }
+    }
+
+    #[test]
+    fn accepts_only_azure_vault_hosts_and_pinned_maa_origin() {
+        let mut config = config();
+        config.validate().unwrap();
+        config.akv_endpoint = "privacy.managedhsm.azure.net".into();
+        config.validate().unwrap();
+        for endpoint in [
+            "vault.azure.net",
+            "privacy.vault.azure.net.example.org",
+            "example.org",
+            "https://privacy.vault.azure.net",
+            "privacy.vault.azure.net:443",
+        ] {
+            config.akv_endpoint = endpoint.into();
+            assert!(matches!(config.validate(), Err(Error::Policy)));
+        }
+        config.akv_endpoint = VAULT.into();
+        for issuer in [
+            "http://sharedweu.weu.attest.azure.net",
+            "https://another.weu.attest.azure.net",
+            "https://sharedweu.weu.attest.azure.net/other",
+        ] {
+            config.issuer = issuer.into();
+            assert!(matches!(config.validate(), Err(Error::Policy)));
+        }
+        config.issuer = ISSUER.into();
+        config.sidecar = "192.0.2.1:8080".parse().unwrap();
+        assert!(matches!(config.validate(), Err(Error::Policy)));
+        config.sidecar = "127.0.0.1:8080".parse().unwrap();
+        config.kid = "pod-test".into();
+        assert!(matches!(config.validate(), Err(Error::Policy)));
+    }
+
+    #[test]
+    fn rsa_kek_matches_hkdf_vector_and_is_bound_to_vault_and_key_version() {
+        // Generated test-only 2048-bit key. Compare to an independently computed HKDF.
+        let jwk: Jwk = serde_json::from_str(RSA).unwrap();
+        let key = jwk.derive_rsa_kek(VAULT, KID).unwrap();
+        let expected = [
+            0x0d, 0x3e, 0xe8, 0xf7, 0xff, 0x2d, 0x86, 0x1e, 0x82, 0x29, 0xf5, 0x03, 0x41, 0x38,
+            0xbe, 0x84, 0xfd, 0x5f, 0x51, 0xf5, 0x42, 0x4e, 0x09, 0xb0, 0x8d, 0xc6, 0xb8, 0xc0,
+            0xe3, 0xac, 0xb9, 0x68,
+        ];
+        assert_eq!(*key, expected);
+        assert_ne!(
+            *jwk.derive_rsa_kek("other.vault.azure.net", KID).unwrap(),
+            expected
+        );
+        assert_ne!(
+            *jwk.derive_rsa_kek(VAULT, "pod-test/68e134f16bc6343d34f6d134ad165c59")
+                .unwrap(),
+            expected
+        );
+    }
+
+    #[test]
+    fn rejects_public_only_rsa_and_each_short_component() {
+        let mut public: Jwk = serde_json::from_str(RSA).unwrap();
+        public.d = None;
+        public.p = None;
+        public.q = None;
+        assert!(matches!(public.kek(VAULT, KID), Err(Error::Policy)));
+
+        for (name, length) in [("n", 255), ("d", 255), ("p", 127), ("q", 127)] {
+            let mut fixture: serde_json::Value = serde_json::from_str(RSA).unwrap();
+            fixture[name] = json!(URL_SAFE_NO_PAD.encode(vec![0x80; length]));
+            let jwk: Jwk = serde_json::from_value(fixture).unwrap();
+            assert!(matches!(jwk.kek(VAULT, KID), Err(Error::Policy)));
+        }
+    }
+
+    #[test]
+    fn accepts_existing_octet_jwk_format() {
+        let fixture = json!({"kty": "oct", "k": URL_SAFE_NO_PAD.encode([42; 32])});
+        let jwk: Jwk = serde_json::from_value(fixture).unwrap();
+        assert!(jwk.kek("privacy.managedhsm.azure.net", KID).is_ok());
+    }
+
+    #[test]
+    fn accepts_maa_claims_and_rejects_mismatched_evidence() {
+        let config = config();
+        let valid = json!({
+            "iss": ISSUER, "nbf": 99, "exp": 101,
+            "x-ms-attestation-type": "sevsnpvm",
+            "x-ms-compliance-status": "azure-compliant-uvm",
+            "x-ms-sevsnpvm-is-debuggable": false,
+            "x-ms-sevsnpvm-hostdata": "ab".repeat(32),
+            "x-ms-sevsnpvm-reportdata": format!(
+                "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD{}",
+                "00".repeat(32)
+            )
+        });
+        let verify = |value| {
+            let claims = serde_json::from_value(value).unwrap();
+            config.verify_claims(&claims, 100, b"abc")
+        };
+        verify(valid.clone()).unwrap();
+        for (name, invalid) in [
+            ("iss", json!("https://another.weu.attest.azure.net")),
+            ("nbf", json!(101)),
+            ("exp", json!(100)),
+            ("x-ms-sevsnpvm-is-debuggable", json!(true)),
+            ("x-ms-sevsnpvm-hostdata", json!("ac".repeat(32))),
+            ("x-ms-sevsnpvm-reportdata", json!("00".repeat(64))),
+        ] {
+            let mut claims = valid.clone();
+            claims[name] = invalid;
+            assert!(matches!(verify(claims), Err(Error::Policy)), "{name}");
+        }
     }
 }
