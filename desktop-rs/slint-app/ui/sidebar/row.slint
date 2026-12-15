@@ -412,6 +412,10 @@ export component Row inherits Rectangle {
     callback restore();
     property <bool> has-story: root.chat.story-unseen || root.chat.story-seen;
     property <bool> attention: Look.show-attention-numbers && root.chat.queue > 0;
+    // With no prior message, the preview can be the live status itself.
+    // Draw it just once on the full-width line, clear of any queue label.
+    property <bool> status-preview: root.chat.busy && root.chat.activity != ""
+        && root.chat.activity == root.chat.preview;
     property <length> avatar-size: root.compact ? AvatarArt.compact : AvatarArt.row;
     property <length> inset-y: Design.ruled || Look.keyboard-focus ? 0px
         : root.elevated ? Space.tight : Design.slot ? Space.pin : Grid.pixel;
@@ -747,10 +751,10 @@ export component Row inherits Rectangle {
                     accessible-label: root.lineage;
                 }
             }
-            if !root.compact: HorizontalLayout {
+            if !root.compact && (!root.status-preview || root.chat.muted || root.chat.queued > 0): HorizontalLayout {
                 min-width: 0px;
                 spacing: Space.small;
-                Text {
+                if !root.status-preview: Text {
                     text: root.chat.preview;
                     color: Palette.muted;
                     font-size: ChromeText.detail;
@@ -785,14 +789,11 @@ export component Row inherits Rectangle {
                 accessible-id: "row-moved";
                 accessible-label: root.chat.moved;
             }
-            // A chat with no messages uses its live status as the preview.
-            // Keep a distinct activity and always retain idle warnings.
-            if !root.compact && root.chat.activity != ""
-                && (!root.chat.busy || root.chat.activity != root.chat.preview): Text {
+            if !root.compact && root.chat.activity != "": Text {
                 min-width: 0px;
                 text: root.chat.activity;
                 color: root.chat.busy ? Palette.muted : Palette.warning;
-                font-size: ChromeText.note;
+                font-size: root.status-preview ? ChromeText.detail : ChromeText.note;
                 overflow: elide;
             }
             if root.separate-stamp: Text {
