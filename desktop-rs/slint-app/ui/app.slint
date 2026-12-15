@@ -395,6 +395,11 @@ export component AppWindow inherits Window {
             focus-on-click: false;
             capture-key-pressed(event) => {
                 if (TooltipState.text != "") { TooltipState.dismiss(); }
+                // A workspace menu owns Escape before any chat shortcut.
+                if (event.text == Key.Escape && sidebar.workspace-menu-open) {
+                    sidebar.workspace-menu-open = false;
+                    return accept;
+                }
                 if (root.history-visible) {
                     if (event.text == Key.Escape) {
                         root.close-history();

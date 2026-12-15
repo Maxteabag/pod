@@ -14,7 +14,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
     callback trigger-skills();
 
     background: Palette.raised;
-    border-radius: Look.r-card;
+    border-radius: Look.r-menu;
     border-width: Grid.pixel;
     border-color: Palette.border;
     drop-shadow-blur: Look.keyboard-focus ? 0px : Grid.u10;
@@ -29,7 +29,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
         // Upload / Attach file
         Rectangle {
             height: Grid.u16;
-            border-radius: Look.r-chip;
+            border-radius: Look.r-option;
             background: pm-file.pressed ? Palette.control : pm-file.has-hover ? Palette.hover : transparent;
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: button;
@@ -37,6 +37,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
             // i18n: Message composer menu, accessibility label for choosing a file to include
             accessible-label: @tr("Attach file");
             HorizontalLayout {
+                cross-axis-alignment: center;
                 padding-left: Space.room;
                 padding-right: Space.room;
                 spacing: Space.room;
@@ -49,7 +50,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
         // Attach folder / workspace path
         Rectangle {
             height: Grid.u16;
-            border-radius: Look.r-chip;
+            border-radius: Look.r-option;
             background: pm-folder.pressed ? Palette.control : pm-folder.has-hover ? Palette.hover : transparent;
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: button;
@@ -57,6 +58,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
             // i18n: Message composer menu, accessibility label for adding a folder or workspace location
             accessible-label: @tr("Attach folder or workspace path");
             HorizontalLayout {
+                cross-axis-alignment: center;
                 padding-left: Space.room;
                 padding-right: Space.room;
                 spacing: Space.room;
@@ -69,7 +71,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
         // Paste image / Capture screenshot
         Rectangle {
             height: Grid.u16;
-            border-radius: Look.r-chip;
+            border-radius: Look.r-option;
             background: pm-img.pressed ? Palette.control : pm-img.has-hover ? Palette.hover : transparent;
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: button;
@@ -77,6 +79,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
             // i18n: Message composer menu, accessibility label for inserting a clipboard image or screenshot
             accessible-label: @tr("Paste image or capture screenshot");
             HorizontalLayout {
+                cross-axis-alignment: center;
                 padding-left: Space.room;
                 padding-right: Space.room;
                 spacing: Space.room;
@@ -89,7 +92,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
         // Browse "/" Skills
         Rectangle {
             height: Grid.u16;
-            border-radius: Look.r-chip;
+            border-radius: Look.r-option;
             background: pm-skills.pressed ? Palette.control : pm-skills.has-hover ? Palette.hover : transparent;
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: button;
@@ -97,6 +100,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
             // i18n: Message composer menu, accessibility label for adding a saved skill to the prompt
             accessible-label: @tr("Insert skill");
             HorizontalLayout {
+                cross-axis-alignment: center;
                 padding-left: Space.room;
                 padding-right: Space.room;
                 spacing: Space.room;
@@ -109,6 +113,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
         }
         Rectangle { height: Grid.pixel; background: Palette.rule; }
         HorizontalLayout {
+                cross-axis-alignment: center;
             padding-left: Space.room;
             padding-top: Space.tight;
             padding-bottom: Space.pin;
@@ -118,7 +123,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
         // Plan mode toggle
         Rectangle {
             height: Grid.u15;
-            border-radius: Look.r-chip;
+            border-radius: Look.r-option;
             background: pm-plan.pressed ? Palette.accent.with-alpha(0.22) : MentionBridge.mode-plan ? Palette.accent.with-alpha(0.14) : pm-plan.has-hover ? Palette.hover : transparent;
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: checkbox;
@@ -127,6 +132,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
             accessible-label: @tr("Plan mode");
             accessible-checked: MentionBridge.mode-plan;
             HorizontalLayout {
+                cross-axis-alignment: center;
                 padding-left: Space.room;
                 padding-right: Space.room;
                 spacing: Space.normal;
@@ -154,7 +160,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
         // Canvas mode toggle
         Rectangle {
             height: Grid.u15;
-            border-radius: Look.r-chip;
+            border-radius: Look.r-option;
             background: pm-canvas.pressed ? Palette.accent.with-alpha(0.22) : MentionBridge.mode-canvas ? Palette.accent.with-alpha(0.14) : pm-canvas.has-hover ? Palette.hover : transparent;
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: checkbox;
@@ -163,6 +169,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
             accessible-label: @tr("Canvas mode");
             accessible-checked: MentionBridge.mode-canvas;
             HorizontalLayout {
+                cross-axis-alignment: center;
                 padding-left: Space.room;
                 padding-right: Space.room;
                 spacing: Space.normal;
@@ -190,7 +197,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
         // Deep Research mode toggle
         Rectangle {
             height: Grid.u15;
-            border-radius: Look.r-chip;
+            border-radius: Look.r-option;
             background: pm-research.pressed ? Palette.accent.with-alpha(0.22) : MentionBridge.mode-research ? Palette.accent.with-alpha(0.14) : pm-research.has-hover ? Palette.hover : transparent;
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: checkbox;
@@ -199,6 +206,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
             accessible-label: @tr("Deep Research mode");
             accessible-checked: MentionBridge.mode-research;
             HorizontalLayout {
+                cross-axis-alignment: center;
                 padding-left: Space.room;
                 padding-right: Space.room;
                 spacing: Space.normal;
@@ -324,7 +332,7 @@ export component ComposerModelMenuBody inherits Rectangle {
     }
 
     background: Palette.raised;
-    border-radius: Look.r-card;
+    border-radius: Look.r-menu;
     border-width: Grid.pixel;
     border-color: Palette.border;
     drop-shadow-blur: Look.keyboard-focus ? 0px : Grid.u10;
@@ -383,7 +391,8 @@ export component ComposerModelMenuBody inherits Rectangle {
             picker-stack := VerticalLayout {
                 width: picker-scroll.visible-width;
                 height: self.preferred-height;
-                padding-right: Space.gutter;
+                padding-left: Space.small;
+                padding-right: picker-scroll.content-height > picker-scroll.visible-height ? Space.gutter : Space.small;
                 spacing: Space.small;
                 backend-grid := PickerGrid {
                     // i18n: composer model popover caption: AI harness / provider
@@ -409,7 +418,7 @@ export component ComposerModelMenuBody inherits Rectangle {
                     for m-label[mi] in MentionBridge.model-labels: Rectangle {
                         height: root.picker-row-height;
                         property <bool> picker-highlight: root.picker-navigating && root.picker-cursor == root.picker-first-model + mi;
-                        border-radius: Look.r-chip;
+                        border-radius: Look.r-option;
                         border-width: self.picker-highlight ? Grid.pixel : 0px;
                         border-color: Palette.focus;
                         background: m-touch.pressed ? Palette.control : self.picker-highlight ? Palette.hover
@@ -471,7 +480,7 @@ export component ComposerModelMenuBody inherits Rectangle {
                 Rectangle { height: Grid.pixel; background: Palette.rule; }
                 picker-profile-row := Rectangle {
                     height: root.picker-row-height;
-                    border-radius: Look.r-chip;
+                    border-radius: Look.r-option;
                     border-width: root.picker-navigating && root.picker-cursor == root.picker-profile ? Grid.pixel : 0px;
                     border-color: Palette.focus;
                     background: prof-touch.pressed ? Palette.control : prof-touch.has-hover ? Palette.hover : transparent;

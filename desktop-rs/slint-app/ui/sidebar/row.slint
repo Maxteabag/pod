@@ -224,6 +224,7 @@ export component ListSwitch inherits SelectableRow {
         padding-left: root.stacked ? Grid.u3 : Space.medium;
         padding-right: root.stacked ? Grid.u3 : Space.medium;
         spacing: root.stacked ? Grid.u2 : Space.room;
+        cross-axis-alignment: center;
         Image { source: root.icon; width: ChromeText.body; height: ChromeText.body; colorize: Palette.muted; accessible-role: none; }
         if root.stacked && root.count != "" && (root.unread == 0 || root.count != "\{root.unread}"): RoomTotal { text: root.count; }
         Text {

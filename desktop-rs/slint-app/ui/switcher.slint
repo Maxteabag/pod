@@ -116,7 +116,9 @@ export component Switcher inherits Rectangle {
     TouchArea { clicked => { root.dismissed(); } }
     panel := Rectangle {
         width: Math.min(Grid.u290, root.width - Grid.u16);
-        height: Math.min(Grid.u260, root.height - Grid.u40);
+        height: Math.min(Grid.u260, root.height - Grid.u40,
+            Grid.u60 + (root.tabs.length > 0 ? Grid.u17 : 0px)
+                + Math.max(1, root.rows.length) * root.row-height);
         x: (root.width - self.width) / 2;
         property <length> open-y: Math.min(Grid.u65, root.height * 0.14);
         y: root.visible ? self.open-y : self.open-y - Grid.u4;
@@ -186,6 +188,7 @@ export component Switcher inherits Rectangle {
                         animate background { duration: Design.feedback; easing: ease-out; }
                         accessible-role: AccessibleRole.tab;
                         accessible-id: "search-tab:" + index;
+                        clip: true;
                         accessible-label: self.label;
                         accessible-action-default => { root.tab-chosen(index); }
                         tab-text := Text {
@@ -196,6 +199,8 @@ export component Switcher inherits Rectangle {
                             vertical-alignment: center;
                         }
                         Rectangle {
+                            x: Math.min(parent.border-radius, parent.height / 2);
+                            width: Math.max(0px, parent.width - 2 * self.x);
                             y: parent.height - Grid.u1;
                             height: Grid.u1;
                             background: index == root.tab ? Palette.accent : transparent;
@@ -212,6 +217,7 @@ export component Switcher inherits Rectangle {
                 }
                 list := ListView {
                     vertical-stretch: 1;
+                    changed visible-height => { root.reveal-current(); }
                     for row[index] in root.rows: Rectangle {
                         height: root.row-height;
                         border-radius: Look.keyboard-focus ? Design.fine : Design.control;
@@ -247,7 +253,7 @@ export component Switcher inherits Rectangle {
                                 unread: row.group == "unread";
                                 active: row.group == "active";
                             }
-                            if !row.sample.present && row.kind == "host": Image { source: @image-url("icons/swap.svg"); width: ChromeText.body; height: ChromeText.body; colorize: Palette.faint; accessible-role: none; }
+                            if !row.sample.present && row.kind == "host": Image { y: (parent.height - self.height) / 2; source: @image-url("icons/swap.svg"); width: ChromeText.body; height: ChromeText.body; colorize: Palette.faint; accessible-role: none; }
                             if !row.sample.present && row.kind != "agent" && row.kind != "host": Text {
                                 font-size: ChromeText.body;
                                 text: row.kind == "contact" ? "+" : row.kind == "message" ? "“" : "›";
@@ -377,7 +383,7 @@ export component Switcher inherits Rectangle {
                 }
             }
         }
-        FocusRing { shown: Focus.mode == "modal"; }
+        FocusRing { border-radius: parent.border-radius; shown: Focus.mode == "modal"; }
     }
     // Switching lists can keep the same index while changing row height.
     changed current => { root.reveal-current(); }

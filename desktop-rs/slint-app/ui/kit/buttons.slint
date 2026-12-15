@@ -126,13 +126,14 @@ export component TextButton inherits Rectangle {
 
     height: Grid.u16;
     min-width: label.preferred-width + Grid.u12;
+    horizontal-stretch: 0;
     border-radius: Look.r-control;
     border-width: Grid.pixel;
     border-color: root.primary ? (root.enabled ? Palette.accent : Palette.border)
         : root.danger ? Palette.danger.with-alpha(0.35)
         : touch.has-hover && root.enabled ? Palette.accent.with-alpha(0.45)
         : Palette.border;
-    background: !root.enabled ? (root.primary ? Palette.accent.with-alpha(0.35) : Palette.sunken)
+    background: !root.enabled ? Palette.sunken
         : root.primary ? (touch.pressed ? Palette.accent.darker(0.14) : touch.has-hover ? Palette.accent.darker(0.06) : Palette.accent)
         : root.danger ? (touch.pressed ? Palette.danger-surface.darker(0.12) : touch.has-hover ? Palette.danger-surface : Palette.control)
         : touch.pressed ? Palette.control.darker(0.12) : touch.has-hover ? Palette.hover : Palette.control;
@@ -146,7 +147,7 @@ export component TextButton inherits Rectangle {
     label := ControlLabel {
         slot-height: root.height;
         text: root.text;
-        color: !root.enabled ? (root.primary ? Palette.accent-text.with-alpha(0.7) : Palette.faint)
+        color: !root.enabled ? Palette.muted
             : root.primary ? Palette.accent-text
             : root.danger ? Palette.danger
             : Palette.chrome-text;

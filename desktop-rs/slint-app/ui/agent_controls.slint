@@ -97,7 +97,7 @@ export component SelectBox inherits Rectangle {
             width: parent.width;
             height: parent.height;
             background: Palette.raised;
-            border-radius: Look.keyboard-focus ? Design.chip : Design.card;
+            border-radius: Look.r-menu;
             border-width: Grid.pixel;
             border-color: Palette.border;
             drop-shadow-blur: Grid.u10;
@@ -115,7 +115,7 @@ export component SelectBox inherits Rectangle {
                     spacing: Space.pin;
                     for item[idx] in root.model: Rectangle {
                         height: Grid.u15;
-                        border-radius: Look.keyboard-focus ? Design.fine : Design.chip;
+                        border-radius: Look.r-option;
                         background: idx == root.current-index ? Palette.accent.with-alpha(0.14)
                             : item-touch.has-hover ? Palette.hover : transparent;
                         accessible-role: list-item;
@@ -205,7 +205,7 @@ export component ToggleRow inherits HorizontalLayout {
             y: (parent.height - self.height) / 2;
             width: Grid.u7;
             height: Grid.u7;
-            border-radius: Design.control;
+            border-radius: Look.inner-radius(parent.border-radius, parent.height, self.y);
             background: root.checked ? Palette.accent-text : Palette.muted;
             animate x { duration: Design.feedback; easing: ease-out; }
         }
