@@ -1971,6 +1971,8 @@ class Handler(BaseHTTPRequestHandler):
                 "authorization": self.headers.get("Authorization", ""),
                 "last_event_id": self.headers.get("Last-Event-ID", ""), "client": self.headers.get("X-Clarp-Client", ""),
                 "range": self.headers.get("Range", ""), "at": time.time()})
+        if url.path == "/server-info" and self.headers.get("Authorization") == "Bearer long-refusal":
+            return self.reply(401, {"message": "Device approval is required.\n" * 12 + "Check the saved Host."})
         if not self.authorized():
             return self.reply(401, {"error": "unauthorized"})
         failure = failures.get(url.path)

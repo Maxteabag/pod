@@ -76,6 +76,7 @@ fn feedback(w: &AppWindow) {
 
 pub(super) fn extend(stages: &mut Vec<Stage>, out: String) {
     let refused = out.clone();
+    let long = out.clone();
     stages.push((
         "enable the saved peer",
         Box::new(|app, w, _| {
@@ -139,6 +140,65 @@ pub(super) fn extend(stages: &mut Vec<Stage>, out: String) {
             check_states(w, "Sign in again", false);
             feedback(w);
             shot(&refused, "connection-refused");
+            w.global::<ConnectionBridge>().invoke_repair_peer(
+                peer_url().into(),
+                peer_url().into(),
+                "long-refusal".into(),
+                false,
+            );
+            true
+        }),
+    ));
+    stages.push((
+        "retry below a multiline refusal",
+        Box::new(move |_, w, t| {
+            let message = w.global::<ConnectionBridge>().get_dialog_error();
+            if t < Duration::from_millis(450) || !message.contains("Check the saved Host.") {
+                return false;
+            }
+            let card = element("connection-card").map(|e| rect(&e));
+            for id in ["connection-cancel", "connection-submit"] {
+                let action = element(id).map(|e| rect(&e));
+                check(
+                    card.zip(action).is_some_and(|(box_, a)| within(&a, &box_)),
+                    &format!("long refusal leaves {id} {action:?} inside {card:?}"),
+                );
+            }
+            check(
+                element("connection-feedback")
+                    .and_then(|e| e.accessible_label())
+                    .as_deref()
+                    == Some(message.as_str()),
+                "the full refusal stays accessible",
+            );
+            shot(&long, "connection-long");
+            check(
+                click("connection-submit"),
+                "retry before resizing the window",
+            );
+            true
+        }),
+    ));
+    stages.push((
+        "retry reached only the saved peer",
+        Box::new(|app, w, t| {
+            if t < Duration::from_millis(450) {
+                return false;
+            }
+            check(
+                app.engine
+                    .borrow()
+                    .repair_state(&peer_url())
+                    .is_some_and(|(s, e)| {
+                        s == "unauthorized" && !e.is_empty() && !e.contains("Check the saved Host.")
+                    })
+                    && peer_requests("GET", "/server-info")
+                        .iter()
+                        .filter(|r| r["authorization"] == "Bearer wrong-token")
+                        .count()
+                        == 2,
+                "retry sent the edited key twice only to the peer",
+            );
             hold(true);
             w.window().set_size(slint::LogicalSize::new(1280., 800.));
             true
