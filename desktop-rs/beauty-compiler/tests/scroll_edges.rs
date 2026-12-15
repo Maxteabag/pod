@@ -183,6 +183,12 @@ fn short_launch_sheets_preserve_the_contact_and_both_actions() {
     );
     rejects(
         hub,
+        "ScrollBehavior.instant",
+        "ScrollBehavior.smooth",
+        "pending focus motion",
+    );
+    rejects(
+        hub,
         "changed visible-height => { self.reveal-contact(); }",
         "",
         "selected contact",

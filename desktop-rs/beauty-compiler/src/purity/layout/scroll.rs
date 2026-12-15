@@ -71,13 +71,12 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
     match (component, ty) {
         ("NewSessionHub", "ProviderMark" | "SelectBox") => {
             if !elements(element).any(|p| {
-                kind(&p) == "ScrollView"
+                kind(&p) == "Flickable"
+                    && matches(&p, &[("height", "parent.height")])
                     && binding(&p, "content-height").is_some()
-                    && (matches(&p, &[("min-height", "0px")])
-                        || (matches(&p, &[("height", "parent.height")])
-                            && elements(&p)
-                                .next()
-                                .is_some_and(|frame| matches(&frame, &[("min-height", "0px")]))))
+                    && elements(&p)
+                        .next()
+                        .is_some_and(|frame| matches(&frame, &[("min-height", "0px")]))
             }) {
                 report("let launch choices scroll before they displace the actions");
             }
@@ -85,8 +84,14 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
         ("NewSessionHub" | "StartAgentDialog", "TextButton")
             if matches(element, &[("primary", "true")]) =>
         {
-            if elements(element).any(|p| kind(&p) == "ScrollView") {
+            if elements(element).any(|p| matches!(kind(&p).as_str(), "ScrollView" | "Flickable")) {
                 report("keep the launch action outside the scrolling fields");
+            }
+        }
+        ("NewSessionHub", "Flickable") if named(element, "body") => {
+            let body = expression(element);
+            if !body.contains("self.scroll-to(") || !body.contains("ScrollBehavior.instant") {
+                report("replace pending focus motion when revealing launch fields");
             }
         }
         ("NewSessionHub", "ListView") if named(element, "cards") => {
