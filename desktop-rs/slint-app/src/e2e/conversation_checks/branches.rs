@@ -267,9 +267,9 @@ pub fn branch_check(out: String) {
                 );
                 check(
                     ["pane-subtitle", "branch-jump", "branch-compare", "fork-chat",
-                        "chat-detail", "saved-chats", "composer-meter", "chat-menu-context"].iter()
+                        "chat-detail", "saved-chats", "composer-meter"].iter()
                         .all(|role| frame(&format!("{role}:{id}")).is_none()),
-                    "ordinary chat keeps context, view, and history in the menu",
+                    "ordinary chat keeps healthy context, view, and history out of the header",
                 );
                 shot(&header, "quiet-header");
                 check(press(&format!("chat-menu:{id}")), "open the chat menu");
@@ -283,14 +283,14 @@ pub fn branch_check(out: String) {
                     return false;
                 }
                 let id = app.active_id();
-                let context = format!("chat-menu-context:{id}");
-                check(super::element(&context).and_then(|item| item.accessible_label()).as_deref() == Some("context 50K/1M · 5%"),
-                    "the chat menu shows the full healthy context reading");
-                let entries = [context, "chat-menu-view".to_owned(), format!("saved-chats:{id}"), format!("fork-chat:{id}")];
+                check(frame(&format!("chat-menu-context:{id}")).is_none(),
+                    "the chat menu leaves context details in the agent profile");
+                let entries = ["chat-menu-search".to_owned(), "chat-menu-view".to_owned(),
+                    format!("saved-chats:{id}"), format!("fork-chat:{id}")];
                 let rows: Vec<_> = entries.iter().filter_map(|entry| frame(entry)).collect();
                 check(rows.len() == entries.len() && rows.windows(2).all(|p|
                     p[0].1 + p[0].3 <= p[1].1),
-                    &format!("the chat menu fits Context, Chat view, Saved chats and Fork: {rows:?}"));
+                    &format!("the chat menu fits Search, Chat view, Saved chats and Fork: {rows:?}"));
                 shot(&menu, "quiet-header-menu");
                 crate::chat_menu::close(window);
                 true
