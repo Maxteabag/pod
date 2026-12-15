@@ -259,13 +259,14 @@ export component InstantCanvas inherits Rectangle {
     stage := ScrollView {
         x: header.x;
         y: header.y + header.height + Space.medium;
-        width: root.stage-w;
+        // Leave the starter outlines on the header grid and scroll in the margin.
+        width: root.stage-w + Space.medium;
         height: Math.max(0px, root.height - self.y);
         horizontal-scrollbar-policy: always-off;
         content-width: self.visible-width;
         content-height: Math.max(self.visible-height, greeting.preferred-height);
         greeting := VerticalLayout {
-            width: stage.visible-width;
+            width: root.stage-w;
             height: self.preferred-height;
             y: Math.max(0px, (root.height - self.height) / 2 - stage.y);
             spacing: Space.inset;

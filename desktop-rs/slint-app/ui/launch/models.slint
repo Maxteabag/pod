@@ -61,7 +61,9 @@ export component KeyTag inherits Text {
 export component LaunchError inherits Rectangle {
     in property <string> message;
     in property <length> message-size: ChromeText.detail;
-    height: Math.min(detail.preferred-height, Grid.u36);
+    in property <bool> compact;
+    property <length> line: detail.font-metrics.ascent - detail.font-metrics.descent;
+    height: Math.min(detail.preferred-height, root.compact ? 2 * self.line : Grid.u36);
     scroll := ScrollView {
         horizontal-scrollbar-policy: always-off;
         content-width: self.visible-width;

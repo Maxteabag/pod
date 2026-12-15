@@ -177,7 +177,7 @@ fn short_launch_sheets_preserve_the_contact_and_both_actions() {
     let hub = include_str!("../../slint-app/ui/launch.slint");
     rejects(
         hub,
-        "body := ScrollView {\n                min-height: 0px;",
+        "body := ScrollView {\n                    min-height: 0px;",
         "body := ScrollView {",
         "launch choices",
     );
