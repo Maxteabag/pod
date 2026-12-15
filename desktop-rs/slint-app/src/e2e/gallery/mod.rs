@@ -9,6 +9,7 @@ pub(super) mod labels;
 mod launch;
 mod library;
 mod menus;
+mod marks;
 pub(super) mod options;
 mod overlays;
 mod panebar;
@@ -104,6 +105,7 @@ pub(super) fn start(name: &str, out: String) {
         "gallery-overlays" => overlays::stages(&mut stages, &out),
         "gallery-errorbar" => errorbar::stages(&mut stages, &out),
         "gallery-findbar" => findbar::stages(&mut stages, &out),
+        "gallery-marks" => marks::stages(&mut stages, &out),
         "gallery-menus" => menus::stages(&mut stages, &out),
         "gallery-panebar" => panebar::stages(&mut stages, &out),
         "gallery-queuebar" => queuebar::stages(&mut stages, &out),
