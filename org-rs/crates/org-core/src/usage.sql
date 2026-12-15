@@ -58,3 +58,9 @@ CREATE TABLE IF NOT EXISTS usage_inflight_clock (
     deadline_ms INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX IF NOT EXISTS usage_inflight_deadline ON usage_inflight_clock(clock_id, deadline_ms);
+
+CREATE TABLE IF NOT EXISTS usage_janitor_tags (
+    event_id TEXT PRIMARY KEY REFERENCES usage_ledger(event_id) ON DELETE CASCADE,
+    module_id TEXT NOT NULL,
+    janitor_id TEXT NOT NULL
+) STRICT;

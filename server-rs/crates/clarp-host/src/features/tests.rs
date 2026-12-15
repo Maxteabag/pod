@@ -58,6 +58,7 @@ fn build_probe(_: &FeatureBuild<'_>) -> Result<Arc<dyn PodHostFeature>, String> 
 const PROBE_CATALOG: &[FeatureEntry] = &[FeatureEntry {
     descriptor: FeatureDescriptor {
         module: Module::Stories,
+        package: clarp_feature_sdk::nutrition::Package::EMPTY,
         capabilities: &["stories"],
         event_kinds: &EventKinds::NONE,
         shared_parts: &[],
@@ -252,6 +253,7 @@ fn a_feature_that_cannot_build_stops_the_composition() {
     const REFUSING: &[FeatureEntry] = &[FeatureEntry {
         descriptor: FeatureDescriptor {
             module: Module::Stories,
+            package: clarp_feature_sdk::nutrition::Package::EMPTY,
             capabilities: &[],
             event_kinds: &EventKinds::NONE,
             shared_parts: &[],

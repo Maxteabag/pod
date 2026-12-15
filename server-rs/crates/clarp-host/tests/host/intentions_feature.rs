@@ -30,7 +30,7 @@ send("result", subtype="success", is_error=False, result="Noted.")
 #[test]
 fn registered_intentions_serves_its_routes_command_and_manifest_key() {
     let place = Place::new("intentions-feature-on");
-    let host = place.start_with("", &[]);
+    let host = place.start_with("", &["--modules-preset", "full"]);
 
     let info = host.get("/server-info");
     assert!(

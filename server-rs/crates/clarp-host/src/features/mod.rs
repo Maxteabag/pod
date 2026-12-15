@@ -47,6 +47,8 @@ pub mod intentions;
 pub mod janitors;
 pub mod meetings;
 pub mod oracle;
+mod packages;
+pub mod package_control;
 pub mod speech;
 pub mod stories;
 pub mod voice;
@@ -231,6 +233,7 @@ pub const CATALOG: &[FeatureEntry] = &[
     FeatureEntry {
         descriptor: FeatureDescriptor {
             module: Module::Calls,
+            package: packages::CALLS,
             capabilities: calls::CAPABILITIES,
             event_kinds: &calls::EVENT_KINDS,
             shared_parts: &[speech::GENERATION_KEY, speech::SPEECH_KEY],
@@ -243,6 +246,7 @@ pub const CATALOG: &[FeatureEntry] = &[
     FeatureEntry {
         descriptor: FeatureDescriptor {
             module: Module::CarMode,
+            package: packages::CARMODE,
             capabilities: events_only::CAPABILITIES,
             event_kinds: &events_only::CAR_MODE_EVENTS,
             shared_parts: &[],
@@ -255,6 +259,7 @@ pub const CATALOG: &[FeatureEntry] = &[
     FeatureEntry {
         descriptor: FeatureDescriptor {
             module: Module::Dashboards,
+            package: packages::DASHBOARDS,
             capabilities: dashboards::CAPABILITIES,
             event_kinds: &dashboards::EVENT_KINDS,
             shared_parts: &[],
@@ -267,6 +272,7 @@ pub const CATALOG: &[FeatureEntry] = &[
     FeatureEntry {
         descriptor: FeatureDescriptor {
             module: Module::Flic,
+            package: packages::FLIC,
             capabilities: events_only::CAPABILITIES,
             event_kinds: &events_only::FLIC_EVENTS,
             shared_parts: &[],
@@ -279,6 +285,7 @@ pub const CATALOG: &[FeatureEntry] = &[
     FeatureEntry {
         descriptor: FeatureDescriptor {
             module: Module::Goals,
+            package: packages::GOALS,
             capabilities: goals::CAPABILITIES,
             event_kinds: &goals::EVENT_KINDS,
             shared_parts: &[],
@@ -291,6 +298,7 @@ pub const CATALOG: &[FeatureEntry] = &[
     FeatureEntry {
         descriptor: FeatureDescriptor {
             module: Module::Intentions,
+            package: packages::INTENTIONS,
             capabilities: intentions::CAPABILITIES,
             event_kinds: &intentions::EVENT_KINDS,
             shared_parts: &[],
@@ -303,6 +311,7 @@ pub const CATALOG: &[FeatureEntry] = &[
     FeatureEntry {
         descriptor: FeatureDescriptor {
             module: Module::Janitors,
+            package: packages::JANITORS,
             capabilities: janitors::CAPABILITIES,
             event_kinds: &janitors::EVENT_KINDS,
             shared_parts: &[],
@@ -315,6 +324,7 @@ pub const CATALOG: &[FeatureEntry] = &[
     FeatureEntry {
         descriptor: FeatureDescriptor {
             module: Module::Meetings,
+            package: packages::MEETINGS,
             capabilities: meetings::CAPABILITIES,
             event_kinds: &meetings::EVENT_KINDS,
             shared_parts: &[speech::SPEECH_KEY],
@@ -327,6 +337,7 @@ pub const CATALOG: &[FeatureEntry] = &[
     FeatureEntry {
         descriptor: FeatureDescriptor {
             module: Module::Oracle,
+            package: packages::ORACLE,
             capabilities: oracle::CAPABILITIES,
             event_kinds: &oracle::EVENT_KINDS,
             shared_parts: &[],
@@ -339,6 +350,7 @@ pub const CATALOG: &[FeatureEntry] = &[
     FeatureEntry {
         descriptor: FeatureDescriptor {
             module: Module::Podcasts,
+            package: packages::PODCASTS,
             capabilities: events_only::CAPABILITIES,
             event_kinds: &events_only::PODCASTS_EVENTS,
             shared_parts: &[],
@@ -351,6 +363,7 @@ pub const CATALOG: &[FeatureEntry] = &[
     FeatureEntry {
         descriptor: FeatureDescriptor {
             module: Module::Stories,
+            package: packages::STORIES,
             capabilities: stories::CAPABILITIES,
             event_kinds: &stories::EVENT_KINDS,
             shared_parts: &[],
@@ -363,6 +376,7 @@ pub const CATALOG: &[FeatureEntry] = &[
     FeatureEntry {
         descriptor: FeatureDescriptor {
             module: Module::Voice,
+            package: packages::VOICE,
             capabilities: voice::CAPABILITIES,
             event_kinds: &voice::EVENT_KINDS,
             shared_parts: &[speech::GENERATION_KEY, speech::SPEECH_KEY],
@@ -375,6 +389,7 @@ pub const CATALOG: &[FeatureEntry] = &[
     FeatureEntry {
         descriptor: FeatureDescriptor {
             module: Module::Watch,
+            package: packages::WATCH,
             capabilities: events_only::CAPABILITIES,
             event_kinds: &events_only::WATCH_EVENTS,
             shared_parts: &[],
@@ -396,6 +411,9 @@ pub const CATALOG_DESCRIPTORS: [FeatureDescriptor; CATALOG.len()] = {
     }
     out
 };
+
+#[derive(Clone)]
+pub(crate) struct PackagePolicyCtx(pub App);
 
 /// The features this Host runs, decided once at boot from its `[modules]`.
 #[derive(Default)]
@@ -487,7 +505,21 @@ impl HostFeatureRegistry {
     /// The routes of every registered feature, to be merged into the Host's router.
     pub fn routes(&self) -> Router<App> {
         self.features.iter().fold(Router::new(), |router, feature| {
-            router.merge(feature.routes())
+            let id = feature.id();
+            let routes = feature.routes();
+            if !routes.has_routes() {
+                return router;
+            }
+            router.merge(routes.route_layer(axum::middleware::from_fn(
+                move |request: axum::extract::Request, next: axum::middleware::Next| async move {
+                    let blocked = request.extensions().get::<PackagePolicyCtx>()
+                        .is_some_and(|ctx| !package_control::module_allowed(&ctx.0, id));
+                    if blocked {
+                        return axum::response::IntoResponse::into_response(axum::http::StatusCode::NOT_FOUND);
+                    }
+                    next.run(request).await
+                },
+            )))
         })
     }
 

@@ -15,6 +15,7 @@ use crate::events::EventPrefixPolicy;
 pub struct FeatureDescriptor {
     /// Canonical module identifier from `clarp-protocol`.
     pub module: Module,
+    pub package: crate::nutrition::Package,
     /// `GET /server-info` `FEATURES` capability keys owned by this feature (withheld while off).
     pub capabilities: &'static [&'static str],
     /// Hub event ownership policy used to filter `/events` even while the feature is disabled.

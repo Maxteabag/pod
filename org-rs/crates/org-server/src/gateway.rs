@@ -4,6 +4,7 @@ mod access;
 mod config;
 pub(crate) use config::credentials;
 mod meter;
+mod janitor;
 mod request;
 mod response;
 mod stream;
@@ -132,11 +133,12 @@ async fn dispatch(
     let config = config
         .filter(|c| c.enabled(service))
         .ok_or_else(unavailable)?;
+    let tag = janitor::Tag::read(&parts.headers, service)?;
     let incoming = Incoming::read(service, &parts.headers, body).await?;
     let adapter = config
         .select(service, incoming.profile())
         .ok_or_else(forbidden)?;
-    let call = member.bind(adapter.clone(), incoming.effort()).await?;
+    let call = member.bind(adapter.clone(), incoming.effort(), tag).await?;
     let target = adapter
         .target(service, config.mock_loopback)
         .await

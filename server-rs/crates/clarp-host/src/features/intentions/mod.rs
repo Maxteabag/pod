@@ -18,6 +18,8 @@
 
 mod cli;
 mod live;
+mod inference;
+mod janitor;
 mod observer;
 pub(super) mod routes;
 
@@ -79,9 +81,13 @@ impl PodHostFeature for Intentions {
     }
 
     fn start_workers(&self, ctx: &FeatureContext<'_>) {
-        if self.auto_capture {
-            self.observer.get_or_init(|| observer::start(ctx.app));
-        }
+        let legacy = self.auto_capture
+            && !super::package_control::managed(ctx.app)
+            && std::env::var_os("POD_JANITOR_LOCAL_URL").is_none()
+            && std::env::var_os("POD_JANITOR_API_URL").is_none()
+            && std::env::var_os("POD_JANITOR_CODEX_SUBSCRIPTION_HOME").is_none();
+        self.observer.get_or_init(|| observer::start(ctx.app, legacy));
+        tokio::spawn(janitor::idle_loop(ctx.app.clone()));
     }
 
     fn listens(&self) -> bool {

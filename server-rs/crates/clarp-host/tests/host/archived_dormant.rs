@@ -741,7 +741,7 @@ fn dormant_slim_boot_view_shrinks_goals_and_preserves_full_api_parity() {
     );
 
     // Start Host with long idle retirement while seeding multi-plan + multi-document goal state.
-    let host = place.start_in("", &[], &[("CLARP_ACTIVE_IDLE_RETIRE_SECS", "120")]);
+    let host = place.start_in("", &["--modules-preset", "full"], &[("CLARP_ACTIVE_IDLE_RETIRE_SECS", "120")]);
 
     // Plan 1: completed durable goal with 60 checkpoints, large step details, and 4 large documents.
     let created1 = goal(
@@ -956,7 +956,7 @@ fn dormant_slim_boot_view_shrinks_goals_and_preserves_full_api_parity() {
     let agent_dir = place.root.join("data/agents").join(agent_id);
     let boot_view_path = agent_dir.join("boot-view.json");
     let _ = std::fs::remove_file(&boot_view_path);
-    let host_retire = place.start_in("", &[], &[("CLARP_ACTIVE_IDLE_RETIRE_SECS", "1")]);
+    let host_retire = place.start_in("", &["--modules-preset", "full"], &[("CLARP_ACTIVE_IDLE_RETIRE_SECS", "1")]);
     let pid_retire = host_retire.process.id();
     wait_for(
         "slim agent to retire and write slim v2 boot-view.json",
@@ -993,7 +993,7 @@ fn dormant_slim_boot_view_shrinks_goals_and_preserves_full_api_parity() {
     // Cold-restart from slim v2 boot-view.json: agent must stay dormant on hot fleet reads with
     // 100% exact API parity.
     drop(host_retire);
-    let host2 = place.start_in("", &[], &[("CLARP_ACTIVE_IDLE_RETIRE_SECS", "1")]);
+    let host2 = place.start_in("", &["--modules-preset", "full"], &[("CLARP_ACTIVE_IDLE_RETIRE_SECS", "1")]);
     let pid2 = host2.process.id();
     wait_for("fast-booted slim agent view ready", || {
         let arts = host2.get(&format!(

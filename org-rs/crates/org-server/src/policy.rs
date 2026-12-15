@@ -229,7 +229,7 @@ async fn put_org_policy(
     State(state): State<AppState>,
     principal: Principal,
     headers: HeaderMap,
-    Json(policy): Json<OrgPolicy>,
+    Json(mut policy): Json<OrgPolicy>,
 ) -> Result<Json<Value>, ApiError> {
     if !principal.is_org_admin() {
         return Err(ApiError::forbidden(
@@ -244,10 +244,14 @@ async fn put_org_policy(
         ));
     }
 
-    let policy_json = serde_json::to_string(&policy)?;
     let rev = state.db.write(|conn| {
         org_core::control::recheck(conn, &headers, &principal)?;
-        set_meta_conn(conn, "org_policy", &policy_json)?;
+        if policy.modules.is_none() {
+            let previous: OrgPolicy = get_meta_conn(conn, "org_policy")?
+                .map(|raw| serde_json::from_str(&raw)).transpose()?.unwrap_or_default();
+            policy.modules = previous.modules;
+        }
+        set_meta_conn(conn, "org_policy", &serde_json::to_string(&policy)?)?;
         let rev = bump_policy_revision_conn(conn)?;
         record_audit(
             conn,
@@ -277,7 +281,7 @@ async fn put_group_policy(
     principal: Principal,
     headers: HeaderMap,
     Path(slug): Path<String>,
-    Json(policy): Json<GroupPolicy>,
+    Json(mut policy): Json<GroupPolicy>,
 ) -> Result<Json<Value>, ApiError> {
     if !principal.is_admin_of_group(&slug) {
         return Err(ApiError::forbidden(
@@ -288,14 +292,14 @@ async fn put_group_policy(
 
     let rev = state.db.write(|conn| {
         org_core::control::recheck(conn, &headers, &principal)?;
-        let group_row: Option<(String, String)> = conn
+        let group_row: Option<(String, String, String)> = conn
             .query_row(
-                "SELECT id, data_classification FROM groups WHERE slug = ?1",
+                "SELECT id, data_classification, policy_json FROM groups WHERE slug = ?1",
                 params![slug],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
-        let Some((group_id, current_group_class)) = group_row else {
+        let Some((group_id, current_group_class, previous)) = group_row else {
             return Err(ApiError::not_found("group_not_found", "group not found"));
         };
 
@@ -321,6 +325,10 @@ async fn put_group_policy(
             next_group_class = requested_class.clone();
         }
 
+        if policy.modules.is_none() {
+            let previous: GroupPolicy = serde_json::from_str(&previous)?;
+            policy.modules = previous.modules;
+        }
         let policy_json = serde_json::to_string(&policy)?;
         conn.execute(
             "UPDATE groups SET policy_json = ?1, data_classification = ?2 WHERE id = ?3",
@@ -494,6 +502,7 @@ fn etag_matches(if_none_match: &str, etag: &str) -> bool {
 }
 
 struct BundleData {
+    modules: std::collections::BTreeMap<String, org_core::models::ModulePolicy>,
     revision: u64,
     effective_classification: String,
     require_local_stt: bool,
@@ -514,6 +523,7 @@ async fn get_bundle(
     let (
         principal,
         BundleData {
+            modules,
             revision,
             effective_classification,
             require_local_stt,
@@ -540,6 +550,7 @@ async fn get_bundle(
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
 
+        let modules = resolve_modules(conn, &principal, &state.org_name)?;
         let mut effective_class = org_policy.data_classification.clone();
         let mut require_local_stt = org_policy.require_local_stt;
         let mut group_rules: Vec<GroupPolicyRule> = Vec::new();
@@ -587,6 +598,7 @@ async fn get_bundle(
         Ok((
             principal,
             BundleData {
+                modules,
                 revision,
                 effective_classification: effective_class,
                 require_local_stt,
@@ -602,7 +614,7 @@ async fn get_bundle(
     })?;
 
     // Compute deterministic ETag over the stable bundle content (excluding issued_at).
-    let stable_for_etag = json!({
+    let mut stable_for_etag = json!({
         "org_id": state.org_id,
         "revision": revision,
         "user_id": principal.user_id,
@@ -618,6 +630,9 @@ async fn get_bundle(
         "skills": skills,
         "mcp_servers": mcp_servers,
     });
+    if !modules.is_empty() {
+        stable_for_etag["modules"] = json!(modules);
+    }
     let etag_hash = sha256_hex(&canonical_json_bytes(&stable_for_etag));
     let etag_value = format!("\"{}\"", &etag_hash[..24]);
 
@@ -672,4 +687,57 @@ async fn groups(State(state): State<AppState>, session: Session) -> Result<Respo
         )
             .into_response())
     })
+}
+
+fn merge_module_policy(existing: &mut org_core::models::ModulePolicy, mut incoming: org_core::models::ModulePolicy) {
+    use org_core::models::Management;
+    let rank = |management| match management {
+        Management::UserManaged => 0,
+        Management::OrgDefault => 1,
+        Management::OrgRequired => 2,
+        Management::OrgBlocked => 3,
+    };
+    let allowed = match (existing.allowed_tiers.take(), incoming.allowed_tiers.take()) {
+        (Some(a), Some(b)) => Some(a.intersection(&b).copied().collect()),
+        (a, b) => a.or(b),
+    };
+    if rank(incoming.management) > rank(existing.management) {
+        std::mem::swap(existing, &mut incoming);
+    }
+    existing.allowed_tiers = allowed;
+    existing.locked_fields.extend(incoming.locked_fields);
+    for (id, config) in incoming.janitor_defaults {
+        existing.janitor_defaults.entry(id).or_insert(config);
+    }
+}
+
+pub(crate) fn resolve_modules(conn: &rusqlite::Connection, principal: &Principal, org: &str)
+    -> Result<std::collections::BTreeMap<String, org_core::models::ModulePolicy>, ApiError>
+{
+    let policy: OrgPolicy = get_meta_conn(conn, "org_policy")?
+        .map(|raw| serde_json::from_str(&raw)).transpose()?.unwrap_or_default();
+    let mut modules = policy.modules.unwrap_or_default();
+    for value in modules.values_mut() {
+        value.org_name = Some(org.to_owned());
+        value.group_name = None;
+    }
+    for slug in &principal.groups {
+        let group: Option<(String, String)> = conn.query_row(
+            "SELECT name, policy_json FROM groups WHERE slug = ?1", [slug],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ).optional()?;
+        if let Some((name, raw)) = group {
+            let group: GroupPolicy = serde_json::from_str(&raw)?;
+            for (id, mut value) in group.modules.unwrap_or_default() {
+                value.org_name = Some(org.to_owned());
+                value.group_name = Some(name.clone());
+                if let Some(existing) = modules.get_mut(&id) {
+                    merge_module_policy(existing, value);
+                } else {
+                    modules.insert(id, value);
+                }
+            }
+        }
+    }
+    Ok(modules)
 }

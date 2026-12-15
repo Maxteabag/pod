@@ -113,6 +113,8 @@ pub struct ModelProfile {
     pub default: bool,
     #[serde(default)]
     pub local_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub residency: Option<clarp_protocol::module_policy::Tier>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub supports_effort: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -214,6 +216,8 @@ pub struct PolicyBundle {
     pub skills: Vec<OrgSkill>,
     #[serde(default)]
     pub mcp_servers: Vec<OrgMcpServer>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub modules: std::collections::BTreeMap<String, clarp_protocol::module_policy::ModulePolicy>,
     pub signature: String,
 }
 

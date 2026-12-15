@@ -620,6 +620,11 @@ pub(crate) fn routes_for<P: ManagedSkillsPort>() -> Router<P> {
 }
 
 async fn changed(app: &App, shelf: Shelf, skill: String, enabled: bool) -> Result<Value, ApiError> {
+    if crate::features::CATALOG_DESCRIPTORS.iter()
+        .any(|d| d.package.instructions.contains(&skill.as_str()))
+    {
+        return Err(ApiError::new(StatusCode::CONFLICT, "Change this skill through its module"));
+    }
     let _one = app.skill_links.lock().await;
     let path = app.config.data_dir.join("install.json");
     let seed = app.config.skills_chosen_before.clone();

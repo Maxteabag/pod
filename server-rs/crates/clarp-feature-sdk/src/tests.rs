@@ -24,6 +24,7 @@ const STORIES_EVENTS: EventKinds = EventKinds {
 const SAMPLE_CATALOG: &[FeatureDescriptor] = &[
     FeatureDescriptor {
         module: Module::Calls,
+        package: crate::nutrition::Package::EMPTY,
         capabilities: &[],
         event_kinds: &EventPrefixPolicy {
             exact: &["agent-ring", "group-call"],
@@ -37,6 +38,7 @@ const SAMPLE_CATALOG: &[FeatureDescriptor] = &[
     },
     FeatureDescriptor {
         module: Module::CarMode,
+        package: crate::nutrition::Package::EMPTY,
         capabilities: &[],
         event_kinds: &EventPrefixPolicy {
             exact: &[],
@@ -50,6 +52,7 @@ const SAMPLE_CATALOG: &[FeatureDescriptor] = &[
     },
     FeatureDescriptor {
         module: Module::Dashboards,
+        package: crate::nutrition::Package::EMPTY,
         capabilities: &[],
         event_kinds: &EventPrefixPolicy {
             exact: &[],
@@ -63,6 +66,7 @@ const SAMPLE_CATALOG: &[FeatureDescriptor] = &[
     },
     FeatureDescriptor {
         module: Module::Flic,
+        package: crate::nutrition::Package::EMPTY,
         capabilities: &[],
         event_kinds: &EventPrefixPolicy {
             exact: &[],
@@ -76,6 +80,7 @@ const SAMPLE_CATALOG: &[FeatureDescriptor] = &[
     },
     FeatureDescriptor {
         module: Module::Goals,
+        package: crate::nutrition::Package::EMPTY,
         capabilities: &[],
         event_kinds: &EventPrefixPolicy {
             exact: &[],
@@ -89,6 +94,7 @@ const SAMPLE_CATALOG: &[FeatureDescriptor] = &[
     },
     FeatureDescriptor {
         module: Module::Intentions,
+        package: crate::nutrition::Package::EMPTY,
         capabilities: &[],
         event_kinds: &EventPrefixPolicy {
             exact: &[],
@@ -102,6 +108,7 @@ const SAMPLE_CATALOG: &[FeatureDescriptor] = &[
     },
     FeatureDescriptor {
         module: Module::Janitors,
+        package: crate::nutrition::Package::EMPTY,
         capabilities: &["janitor_scheduled_tasks", "janitor_adaptive_intervals"],
         event_kinds: &EventPrefixPolicy {
             exact: &[],
@@ -115,6 +122,7 @@ const SAMPLE_CATALOG: &[FeatureDescriptor] = &[
     },
     FeatureDescriptor {
         module: Module::Meetings,
+        package: crate::nutrition::Package::EMPTY,
         capabilities: &[],
         event_kinds: &EventPrefixPolicy {
             exact: &[],
@@ -128,6 +136,7 @@ const SAMPLE_CATALOG: &[FeatureDescriptor] = &[
     },
     FeatureDescriptor {
         module: Module::Oracle,
+        package: crate::nutrition::Package::EMPTY,
         capabilities: &["oracle", "oracle_handoff"],
         event_kinds: &ORACLE_EVENTS,
         shared_parts: &[],
@@ -136,6 +145,7 @@ const SAMPLE_CATALOG: &[FeatureDescriptor] = &[
     },
     FeatureDescriptor {
         module: Module::Podcasts,
+        package: crate::nutrition::Package::EMPTY,
         capabilities: &[],
         event_kinds: &EventPrefixPolicy {
             exact: &[],
@@ -149,6 +159,7 @@ const SAMPLE_CATALOG: &[FeatureDescriptor] = &[
     },
     FeatureDescriptor {
         module: Module::Stories,
+        package: crate::nutrition::Package::EMPTY,
         capabilities: &[],
         event_kinds: &STORIES_EVENTS,
         shared_parts: &[],
@@ -157,6 +168,7 @@ const SAMPLE_CATALOG: &[FeatureDescriptor] = &[
     },
     FeatureDescriptor {
         module: Module::Voice,
+        package: crate::nutrition::Package::EMPTY,
         capabilities: &[],
         event_kinds: &EventPrefixPolicy {
             exact: &["audio", "tts-error"],
@@ -170,6 +182,7 @@ const SAMPLE_CATALOG: &[FeatureDescriptor] = &[
     },
     FeatureDescriptor {
         module: Module::Watch,
+        package: crate::nutrition::Package::EMPTY,
         capabilities: &[],
         event_kinds: &EventPrefixPolicy {
             exact: &[],
@@ -270,6 +283,7 @@ fn catalog_audit_catches_missing_duplicate_baseline_and_overlapping_claims() {
     let bad = [
         FeatureDescriptor {
             module: Module::Core,
+            package: crate::nutrition::Package::EMPTY,
             capabilities: &["cap-x"],
             event_kinds: &BAD_EVENTS_A,
             shared_parts: &[],
@@ -278,6 +292,7 @@ fn catalog_audit_catches_missing_duplicate_baseline_and_overlapping_claims() {
         },
         FeatureDescriptor {
             module: Module::Stories,
+            package: crate::nutrition::Package::EMPTY,
             capabilities: &["cap-x"],
             event_kinds: &BAD_EVENTS_B,
             shared_parts: &[],
@@ -286,6 +301,7 @@ fn catalog_audit_catches_missing_duplicate_baseline_and_overlapping_claims() {
         },
         FeatureDescriptor {
             module: Module::Stories,
+            package: crate::nutrition::Package::EMPTY,
             capabilities: &[],
             event_kinds: &EventPrefixPolicy::NONE,
             shared_parts: &[],

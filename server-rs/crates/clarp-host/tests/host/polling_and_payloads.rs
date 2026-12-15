@@ -635,7 +635,7 @@ fn agents_snapshot_slims_archived_rows_and_honors_include_archived_false() {
 #[test]
 fn intentions_bounds_uncaptured_activity_and_supports_include_uncaptured_false() {
     let place = Place::new("intentions-bound");
-    let host = place.start();
+    let host = place.start_with("", &["--modules-preset", "full"]);
     let session = host.new_agent("Planner");
 
     // Seed 30 unlinked plans with long titles.

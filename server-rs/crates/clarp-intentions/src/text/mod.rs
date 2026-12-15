@@ -25,6 +25,9 @@ pub fn normalize_status(raw: &str) -> &'static str {
         "blocked" | "paused" | "failed" | "limited" | "usage_limited" | "budget_limited" => {
             "blocked"
         }
+        "possibly_dropped" => "possibly_dropped",
+        "waiting_on_you" => "waiting_on_you",
+        "verified_done" => "verified_done",
         "done" | "completed" | "complete" | "answered" | "closed_with_evidence" => "done",
         "closed" | "closed_superseded" | "superseded" | "cancelled" | "canceled" | "merged" => {
             "closed"
@@ -35,12 +38,12 @@ pub fn normalize_status(raw: &str) -> &'static str {
 
 pub fn status_rank(status: &str) -> u8 {
     match status {
-        "blocked" => 0,
+        "blocked" | "waiting_on_you" | "possibly_dropped" => 0,
         "verify" => 1,
         "active" => 2,
         "triaged" => 3,
         "captured" => 4,
-        "done" => 5,
+        "done" | "verified_done" => 5,
         "closed" => 6,
         _ => 7,
     }
@@ -66,7 +69,7 @@ pub fn compute_progress(
         Some(clamp_progress(completed_steps as f64 / total_steps as f64))
     } else if let Some(explicit) = explicit_progress {
         Some(clamp_progress(explicit))
-    } else if status == "done" && has_evidence {
+    } else if matches!(status, "done" | "verified_done") && has_evidence {
         Some(1.0)
     } else {
         None

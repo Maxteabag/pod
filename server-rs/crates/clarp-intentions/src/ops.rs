@@ -44,7 +44,8 @@ pub fn apply_upsert_record(
             merged_evidence = merge_evidence(&merged_evidence, incoming);
         }
 
-        if target_status == "done" && merged_evidence.is_empty() && !force_without_evidence {
+        if merged_evidence.is_empty()
+            && (target_status == "verified_done" || (target_status == "done" && !force_without_evidence)) {
             return Err(evidence_required_error());
         }
 
@@ -105,7 +106,7 @@ pub fn apply_upsert_record(
         if target_status != old_status {
             let history_note = if !note.is_empty() {
                 note
-            } else if target_status == "done"
+            } else if matches!(target_status.as_str(), "done" | "verified_done")
                 && existing.evidence.is_empty()
                 && force_without_evidence
             {
@@ -141,7 +142,8 @@ pub fn apply_upsert_record(
         if let Some(extra) = req.append_evidence {
             evidence = merge_evidence(&evidence, extra);
         }
-        if status == "done" && evidence.is_empty() && !force_without_evidence {
+        if evidence.is_empty()
+            && (status == "verified_done" || (status == "done" && !force_without_evidence)) {
             return Err(evidence_required_error());
         }
         let owner_session = req.owner_session.unwrap_or_default().trim().to_string();
@@ -167,7 +169,7 @@ pub fn apply_upsert_record(
         }
         let history_note = if !note.is_empty() {
             note
-        } else if status == "done" && evidence.is_empty() && force_without_evidence {
+        } else if matches!(status.as_str(), "done" | "verified_done") && evidence.is_empty() && force_without_evidence {
             "Marked done without evidence (explicit override)".to_string()
         } else {
             String::new()
@@ -387,7 +389,7 @@ pub fn apply_promote_record(
 
     let status = if let Some(raw_status) = req.status.as_deref().filter(|s| !s.trim().is_empty()) {
         let normalized = normalize_status(raw_status);
-        if normalized == "done" {
+        if matches!(normalized, "done" | "verified_done") {
             return Err(evidence_required_error());
         }
         normalized.to_string()

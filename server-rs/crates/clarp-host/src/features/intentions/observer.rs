@@ -14,6 +14,7 @@ use clarp_intentions::text::agent_message_asks_question;
 use clarp_kernel::conversation::Entry;
 use tokio::sync::mpsc;
 
+use super::janitor::{self, Row};
 use crate::edge::App;
 use crate::features::HostEvent;
 use crate::fleet::Member;
@@ -29,6 +30,9 @@ struct ObserverCursor {
     revision: u64,
     begins_after: u64,
     last_agent_message_was_question: bool,
+    pending_reply: Option<(u64, Row)>,
+    ack_turns: HashSet<u64>,
+    conversation: String,
 }
 
 #[derive(Default)]
@@ -96,8 +100,12 @@ impl Inbox {
         let signal = match event {
             HostEvent::Published(published) => match published.preview.as_ref() {
                 Some(preview)
-                    if preview.kind == PreviewKind::TranscriptUpdated
-                        && !preview.agent_id.is_empty() =>
+                    if matches!(
+                        preview.kind,
+                        PreviewKind::TranscriptUpdated
+                            | PreviewKind::AgentActivity
+                            | PreviewKind::AgentState
+                    ) && !preview.agent_id.is_empty() =>
                 {
                     Signal::Dirty(preview.agent_id.clone())
                 }
@@ -113,11 +121,11 @@ impl Inbox {
 
 /// Starts the out-of-band intentions observer task: committed human messages of awake agents
 /// are classified off the async runtime and captured into `items.json`.
-pub(super) fn start(app: &App) -> Inbox {
+pub(super) fn start(app: &App, legacy: bool) -> Inbox {
     let started_ms = app.clock.now_ms();
     let (signals, inbox) = mpsc::channel(INBOX);
     let overflowed = Arc::new(AtomicBool::new(false));
-    let observer = Observer::new(app.clone(), started_ms);
+    let observer = Observer::new(app.clone(), started_ms, legacy);
     tokio::spawn(observer.run(inbox, overflowed.clone()));
     Inbox {
         signals,
@@ -130,15 +138,19 @@ struct Observer {
     started_ms: i64,
     cursors: HashMap<String, ObserverCursor>,
     seen: SeenMessageIds,
+    legacy: bool,
+    chats: HashMap<String, mpsc::UnboundedSender<Row>>,
 }
 
 impl Observer {
-    fn new(app: App, started_ms: i64) -> Self {
+    fn new(app: App, started_ms: i64, legacy: bool) -> Self {
         Self {
             app,
             started_ms,
             cursors: HashMap::new(),
             seen: SeenMessageIds::default(),
+            legacy,
+            chats: HashMap::new(),
         }
     }
 
@@ -168,7 +180,10 @@ impl Observer {
             for agent_id in pending {
                 self.observe_agent(&agent_id, &mut captures).await;
             }
-            if !captures.is_empty() {
+            if !captures.is_empty()
+                && super::super::package_control::runtime_config(&self.app, "intentions", "capture")
+                    .is_some()
+            {
                 let root = super::root(&self.app);
                 let _ =
                     tokio::task::spawn_blocking(move || capture_batch_at(&root, &captures)).await;
@@ -221,6 +236,7 @@ impl Observer {
         };
         let Some(member) = member else {
             self.cursors.remove(agent_id);
+            self.chats.remove(agent_id);
             return;
         };
         if member.record.deleted_at_ms.is_some()
@@ -235,8 +251,8 @@ impl Observer {
 
         let which = Which::WithoutAutomatedOrCoordination;
         let mut cursor = match self.cursors.remove(agent_id) {
-            Some(existing) => existing,
-            None => {
+            Some(existing) if existing.conversation == member.record.conversation_id => existing,
+            _ => {
                 let Ok(page) = member.agent.tail(OBSERVER_PAGE, which).await else {
                     return;
                 };
@@ -244,9 +260,12 @@ impl Observer {
                     revision: 0,
                     begins_after: page.begins_after,
                     last_agent_message_was_question: false,
+                    conversation: member.record.conversation_id.clone(),
+                    ..Default::default()
                 };
                 self.process_entries(&member, &page.entries, &mut fresh, captures);
                 fresh.revision = next_cursor_revision(0, &page);
+                self.emit_settled_reply(&member, &mut fresh);
                 self.cursors.insert(agent_id.to_string(), fresh);
                 return;
             }
@@ -265,6 +284,8 @@ impl Observer {
                     revision: 0,
                     begins_after: tail_page.begins_after,
                     last_agent_message_was_question: false,
+                    conversation: member.record.conversation_id.clone(),
+                    ..Default::default()
                 };
                 self.process_entries(&member, &tail_page.entries, &mut cursor, captures);
                 cursor.revision = next_cursor_revision(0, &tail_page);
@@ -278,7 +299,38 @@ impl Observer {
                 break;
             }
         }
+        self.emit_settled_reply(&member, &mut cursor);
         self.cursors.insert(agent_id.to_string(), cursor);
+    }
+
+    fn queue(&mut self, agent_id: &str, row: Row) {
+        let sender = self.chats.entry(agent_id.to_owned()).or_insert_with(|| {
+            let (send, receive) = mpsc::unbounded_channel();
+            tokio::spawn(janitor::run_chat(
+                self.app.clone(),
+                agent_id.to_owned(),
+                receive,
+            ));
+            send
+        });
+        let _ = sender.send(row);
+    }
+
+    fn emit_settled_reply(&mut self, member: &Member, cursor: &mut ObserverCursor) {
+        let view = member.agent.view();
+        if let Some(settled) = view.status.last.as_ref()
+            && cursor
+                .pending_reply
+                .as_ref()
+                .is_some_and(|(turn, _)| *turn <= settled.id.0)
+            && let Some((turn, row)) = cursor.pending_reply.take()
+            && !cursor.ack_turns.remove(&turn)
+            && self
+                .seen
+                .insert(format!("{}:reply:{}", member.record.agent_id, row.id))
+        {
+            self.queue(&member.record.agent_id, row);
+        }
     }
 
     fn process_entries(
@@ -301,6 +353,21 @@ impl Observer {
                 Entry::Reply(reply) => {
                     cursor.last_agent_message_was_question =
                         agent_message_asks_question(&reply.text);
+                    if !self.legacy
+                        && version.coordination.is_none()
+                        && version.ts_ms >= self.started_ms
+                    {
+                        cursor.pending_reply = Some((
+                            reply.turn,
+                            Row {
+                                conversation: member.record.conversation_id.clone(),
+                                id: reply.id.clone(),
+                                text: reply.text.clone(),
+                                at_ms: version.ts_ms,
+                                user: false,
+                            },
+                        ));
+                    }
                 }
                 Entry::Imported(imported) if imported.row["role"] == "assistant" => {
                     cursor.last_agent_message_was_question = imported.row["text"]
@@ -327,6 +394,33 @@ impl Observer {
                     let last_was_question = cursor.last_agent_message_was_question;
                     cursor.last_agent_message_was_question = false;
                     if version.ts_ms < self.started_ms {
+                        continue;
+                    }
+                    if !self.legacy {
+                        if let Some(turn) = version
+                            .read_into
+                            .as_ref()
+                            .map(|into| into.turn)
+                            .or(version.turn_number)
+                        {
+                            if clarp_intentions::text::is_trivial_prompt(&message.text)
+                                && version.read_into.is_none()
+                            {
+                                cursor.ack_turns.insert(turn);
+                            } else if !clarp_intentions::text::is_trivial_prompt(&message.text) {
+                                cursor.ack_turns.remove(&turn);
+                            }
+                        }
+                        self.queue(
+                            &member.record.agent_id,
+                            Row {
+                                text: message.text.clone(),
+                                id: message_id,
+                                at_ms: version.ts_ms,
+                                user: true,
+                                conversation: member.record.conversation_id.clone(),
+                            },
+                        );
                         continue;
                     }
                     captures.push(IngressCapture {

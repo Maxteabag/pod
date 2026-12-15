@@ -1,3 +1,4 @@
+pub use clarp_protocol::module_policy::{Management, ModulePolicy, Tier};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,6 +64,8 @@ pub struct GroupPolicyRule {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OrgPolicy {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modules: Option<std::collections::BTreeMap<String, ModulePolicy>>,
     #[serde(default)]
     pub rules: Vec<PolicyRule>,
     #[serde(default)]
@@ -82,6 +85,7 @@ impl Default for OrgPolicy {
             denied_tools: Vec::new(),
             denied_domains: Vec::new(),
             data_classification: default_classification(),
+            modules: Default::default(),
             require_local_stt: false,
         }
     }
@@ -89,6 +93,8 @@ impl Default for OrgPolicy {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct GroupPolicy {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modules: Option<std::collections::BTreeMap<String, ModulePolicy>>,
     #[serde(default)]
     pub rules: Vec<PolicyRule>,
     #[serde(default)]
@@ -159,6 +165,8 @@ pub struct ModelProfile {
     pub default: bool,
     #[serde(default)]
     pub local_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub residency: Option<Tier>,
     // Keep older signed profiles byte-for-byte stable when effort is absent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub supports_effort: bool,

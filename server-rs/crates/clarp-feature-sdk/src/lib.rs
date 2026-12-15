@@ -18,6 +18,7 @@
 
 pub mod audit;
 pub mod descriptor;
+pub mod nutrition;
 pub mod events;
 
 pub use audit::{CatalogViolation, FeatureBoundaryAudit, SourceLineAuditReport};

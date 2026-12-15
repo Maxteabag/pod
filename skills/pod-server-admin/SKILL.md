@@ -563,3 +563,9 @@ Keep plaintext input and restored files on trusted storage. A configured SKR
 checkpoint must obtain policy-approved key release before it can open.
 See `docs/security/privacy-and-e2e.md` in the Host repository for provisioning,
 storage and attestation requirements.
+
+## Optional modules
+
+A Host advertising `first_class_modules` at contract 257 serves `GET /modules` and `GET /modules/{id}` to its owner. These describe the native client surfaces, shipped skill files and their token counts, org policy, janitor settings, and recent usage even while the module is disabled.
+
+The owner can set the desired installation with `POST /modules/{id}/enable` or `POST /modules/{id}/disable`. The Host reports whether a restart is pending. A required or blocked module follows its signed Organization policy. The owner can edit a module janitor through `PATCH /modules/{id}/janitors/{janitor_id}` and restore its effective defaults with `POST /modules/{id}/janitors/{janitor_id}/reset`. Agents can tell the owner where to review these settings. Support for a dedicated Modules settings view depends on the installed client.

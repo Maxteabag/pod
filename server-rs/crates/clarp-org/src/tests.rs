@@ -115,6 +115,7 @@ fn sample_bundle(classification: &str, revision: u64) -> PolicyBundle {
                 enabled: true,
             },
         ],
+        modules: Default::default(),
         signature: String::new(),
     }
 }
@@ -406,6 +407,7 @@ fn legacy_bundle_deserializes_with_defaults_and_managed_routing_roundtrips()
                 description: "Default enterprise model".to_string(),
                 default: true,
                 local_only: false,
+                residency: None,
                 supports_effort: false,
                 upstream_model: None,
             },
@@ -415,6 +417,7 @@ fn legacy_bundle_deserializes_with_defaults_and_managed_routing_roundtrips()
                 description: "On-prem confidential model".to_string(),
                 default: false,
                 local_only: true,
+                residency: None,
                 supports_effort: false,
                 upstream_model: None,
             },

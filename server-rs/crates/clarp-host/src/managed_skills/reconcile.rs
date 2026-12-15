@@ -114,7 +114,7 @@ async fn keep_reconciling(app: App, mut held: tokio::sync::OwnedMutexGuard<()>, 
             steps.mark("shelf");
             let path = config.data_dir.join("install.json");
             let seed = config.skills_chosen_before.as_deref();
-            let done = shelf.reconcile(&path, seed, &mut steps);
+            let done = shelf.reconcile(&path, seed, &config.modules, &mut steps);
             (done, steps)
         })
         .await
@@ -196,7 +196,7 @@ pub(crate) async fn repair_links(app: &App) -> Result<RepairSummary, String> {
         let path = config.data_dir.join("install.json");
         let seed = config.skills_chosen_before.as_deref();
         let mut steps = Steps::none();
-        match shelf.reconcile(&path, seed, &mut steps) {
+        match shelf.reconcile(&path, seed, &config.modules, &mut steps) {
             Ok(done) => Ok(RepairSummary {
                 managed: true,
                 linked: done.linked,
@@ -226,6 +226,7 @@ impl Shelf {
         &self,
         path: &Path,
         seed: Option<&Path>,
+        modules: &crate::modules::ModulesConfig,
         steps: &mut Steps,
     ) -> Result<Reconciled, NotReconciled> {
         let items = self.items().map_err(|Malformed| NotReconciled::Manifest)?;
@@ -239,6 +240,15 @@ impl Shelf {
         state.skills =
             rules::enrolled_with(&state.skills_on, &state.skills_off, &items, &mut found)
                 .map_err(|Malformed| NotReconciled::Manifest)?;
+        for descriptor in &crate::features::CATALOG_DESCRIPTORS {
+            for &skill in descriptor.package.instructions {
+                state.skills.retain(|name| name != skill);
+                if modules.is_enabled(descriptor.module) && self.has_source(skill) {
+                    state.skills.push(skill.to_owned());
+                }
+            }
+        }
+        state.skills.sort_unstable();
         steps.mark("choices");
         let roots = self.written_roots();
 

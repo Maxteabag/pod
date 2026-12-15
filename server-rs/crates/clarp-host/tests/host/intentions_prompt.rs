@@ -116,9 +116,8 @@ fn default_send_captures_zero_intentions_writes_no_disk_and_injects_zero_prompt_
     assert!(second_blocks[0].contains(actionable_2), "{second_blocks:?}");
     assert_no_intention_prompt_tax(&second_blocks);
 
-    // Default auto_capture is off: zero captured intentions and no items.json written.
-    let listed = host.get("/intentions");
-    assert_eq!(listed["items"].as_array().unwrap().len(), 0, "{listed}");
+    // A fresh Host has no Intentions route or intentions store.
+    assert_eq!(host.ask("GET", "/intentions", None).0, 404);
     assert!(
         !items_file.exists(),
         "items.json must not be created when auto_capture is disabled"
@@ -263,7 +262,7 @@ fn opt_in_observer_captures_committed_turns_out_of_band_without_worker_prompt_ta
 #[test]
 fn intentions_crud_works_and_never_wakes_dormant_archived_agents() {
     let place = Place::new("intentions-crud-dormant");
-    drop(place.start());
+    drop(place.start_with("", &["--modules-preset", "full"]));
     let work = place.root.join("work");
     std::fs::create_dir_all(&work).unwrap();
 
@@ -284,7 +283,7 @@ fn intentions_crud_works_and_never_wakes_dormant_archived_agents() {
         );
     }
 
-    let host = place.start();
+    let host = place.start_with("", &["--modules-preset", "full"]);
     let pid = host.process.id();
     let active_session = host.new_agent("Active");
     let before_threads = count_agent_threads(pid);

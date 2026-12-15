@@ -64,6 +64,7 @@ pty-process.workspace = true
 regex.workspace = true
 ring.workspace = true
 rusqlite.workspace = true
+tiktoken-rs = "0.7"
 # A lane that does not let go is signalled through a handle on its process (`pidfd`), which
 # nix does not offer without unsafe code.
 # The socket a unit hands the Host on its standard input is taken through it too (issue 935).
