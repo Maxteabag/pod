@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use clarp_presenter::launch::{self as presenter, StartState};
 use serde_json::Value;
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model};
 
 use crate::commands::open_overlay;
 use crate::{App, AppWindow, McpChoice, PastRow, StartAgent, pump_now};
@@ -98,15 +98,23 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
     globals.set_model_index(vm.model_index);
     globals.set_effort_labels(strings(vm.effort_labels));
     globals.set_effort_index(vm.effort_index);
-    globals.set_mcp_servers(model(
-        vm.mcp_servers
-            .into_iter()
-            .map(|m| McpChoice {
-                on: m.on,
-                name: m.name.into(),
-            })
-            .collect(),
-    ));
+    // Keep keyboard focus on the same checkbox when its check changes.
+    // A replacement or reordering must not give that focus to a different server.
+    let servers: Vec<_> = vm.mcp_servers
+        .into_iter()
+        .map(|m| McpChoice {
+            on: m.on,
+            name: m.name.into(),
+        })
+        .collect();
+    let current = globals.get_mcp_servers();
+    if current.row_count() == servers.len()
+        && current.iter().zip(&servers).all(|(a, b)| a.name == b.name)
+    {
+        crate::model_sync::sync_model_rc(&current, servers, |rows| globals.set_mcp_servers(rows));
+    } else {
+        globals.set_mcp_servers(model(servers));
+    }
     globals.set_can_resume(vm.can_resume);
     globals.set_can_fork(vm.can_fork);
     globals.set_mode(vm.mode.into());

@@ -86,13 +86,16 @@ pub fn wire(window: &AppWindow) {
             hub(|s| {
                 let models = presenter::choices(&app.engine.borrow().models_for_backend(&s.backend));
                 let offset = i32::from(s.backend != clarp_core::catalog::GATEWAY);
-                s.model = if index < offset {
+                let model = if index < offset {
                     String::new()
                 } else {
                     models.get((index - offset) as usize)
                         .map(|choice| choice.0.clone()).unwrap_or_default()
                 };
-                s.effort.clear();
+                if s.model != model {
+                    s.model = model;
+                    s.effort.clear();
+                }
             });
             show(app, window);
         })
@@ -223,24 +226,29 @@ pub fn wire(window: &AppWindow) {
             let backend = presenter::providers(&*app.engine.borrow())
                 .get(index as usize)
                 .map(|b| b.0.clone());
-            if let Some(backend) = backend {
+            if let Some(backend) = backend
+                && start_state(|s| s.backend != backend)
+            {
                 start_state(|s| {
                     s.backend = backend;
                     s.model.clear();
                     s.effort.clear();
                 });
+                set_mode(app, window, "fresh");
             }
-            set_mode(app, window, "fresh");
         })
     });
     start.on_model_chosen(|index| {
         with_window(|app, window| {
             start_state(|s| {
-                s.model = presenter::raw_choices(&app.engine.borrow().models_for_backend(&s.backend))
+                let model = presenter::raw_choices(&app.engine.borrow().models_for_backend(&s.backend))
                     .get(index as usize)
                     .map(|m| m.0.clone())
                     .unwrap_or_default();
-                s.effort.clear();
+                if s.model != model {
+                    s.model = model;
+                    s.effort.clear();
+                }
             });
             show_start(app, window);
         })

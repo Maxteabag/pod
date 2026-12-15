@@ -226,6 +226,11 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     && requests("POST", "/agents").is_empty(),
                 "Return commits Medium without starting a chat",
             );
+            hub.invoke_model_chosen(hub.get_model_index());
+            check(
+                hub.get_effort_index() == 2,
+                "confirming the same model keeps Medium",
+            );
             hub.invoke_cancel();
             true
         }),
@@ -260,6 +265,13 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 && start.get_effort_index() == 3
         },
         |w| {
+            let start = w.global::<StartAgent>();
+            start.invoke_backend_chosen(start.get_backend_index());
+            start.invoke_model_chosen(start.get_model_index());
+            check(
+                start.get_model_index() == 1 && start.get_effort_index() == 3,
+                "reconfirming Backend and Model keeps the Start selections",
+            );
             check_servers(w, 0..SERVERS.len());
             // From Name through Workspace, Backend, Effort and Model to
             // the second server, including a row below the first.
