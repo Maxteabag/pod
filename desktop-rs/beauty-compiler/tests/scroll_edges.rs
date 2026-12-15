@@ -1,0 +1,135 @@
+#![cfg(feature = "slint-audit")]
+use beauty_compiler::purity::inspect;
+
+// Mutate the same bindings that draw the desktop. A passing synthetic
+// component would say nothing about detached click targets in the window.
+fn rejects(source: &str, good: &str, bad: &str, reason: &str) {
+    inspect(source).unwrap();
+    let changed = source.replace(good, bad);
+    assert_ne!(changed, source, "missing mutation site {good}");
+    let errors = inspect(&changed).unwrap_err();
+    assert!(errors.contains(reason), "{errors}");
+}
+
+#[test]
+fn whole_menu_rows_leave_a_stationary_gutter() {
+    let ui = include_str!("../../slint-app/ui/agent_controls.slint");
+    rejects(
+        ui,
+        "Math.min(8, root.model.length) * Grid.u16 + Space.room",
+        "Math.min(root.model.length * Grid.u16 + Grid.u5, Grid.u138)",
+        "whole rows",
+    );
+    rejects(
+        ui,
+        " - (root.model.length > 8 ? Space.large : 0px)",
+        "",
+        "scrollbar gutter",
+    );
+    rejects(
+        ui,
+        "margin: Space.small;",
+        "margin: Space.pin;",
+        "scrollbar gutter",
+    );
+}
+
+#[test]
+fn controls_cannot_share_the_scrollbar_hit_target() {
+    let keys = include_str!("../../slint-app/ui/dialogs.slint");
+    rejects(
+        keys,
+        "root.rows.length * Grid.u18 > self.height ? Space.large",
+        "root.rows.length * Grid.u18 > self.height ? Space.room",
+        "scrollbar gutter",
+    );
+    let jobs = include_str!("../../slint-app/ui/processes.slint");
+    rejects(
+        jobs,
+        "process-scroll.visible-width - Space.large",
+        "process-scroll.visible-width",
+        "stop actions",
+    );
+    rejects(
+        jobs,
+        "margin: Space.normal;",
+        "margin: 0px;",
+        "scrollbar gutter",
+    );
+    rejects(
+        jobs,
+        "vertical-scrollbar-policy: always-off",
+        "vertical-scrollbar-policy: always-on",
+        "scrollbar gutter",
+    );
+}
+
+#[test]
+fn chat_drag_and_paint_share_the_inset_travel() {
+    let ui = include_str!("../../slint-app/ui/transcript/overlays.slint");
+    rejects(
+        ui,
+        "root.end-inset + root.travel * root.scroll-place",
+        "(parent.height - self.height) * root.scroll-place",
+        "both ends",
+    );
+    rejects(
+        ui,
+        "self.height - 2 * self.end-inset",
+        "self.height",
+        "inset span",
+    );
+    rejects(
+        ui,
+        "Math.max(Grid.pixel, root.travel)",
+        "Math.max(Grid.pixel, parent.height - parent.thumb-height)",
+        "seek with",
+    );
+    rejects(
+        ui,
+        "Look.inner-radius(parent.border-radius, parent.width, root.end-inset)",
+        "self.width / 2",
+        "both ends",
+    );
+}
+
+#[test]
+fn inactive_native_ink_and_arrow_overlap_are_rejected() {
+    let rail = include_str!("../../slint-app/ui/kit/list_scrollbar.slint");
+    rejects(
+        rail,
+        "background: Palette.muted;",
+        "background: Palette.control;",
+        "verified thumb ink",
+    );
+    rejects(
+        rail,
+        "root.end-inset + root.travel * root.position",
+        "root.travel * root.position",
+        "arrow slots",
+    );
+}
+
+#[test]
+fn more_actions_must_wrap_to_the_available_width() {
+    let header = include_str!("../../slint-app/ui/artifact_panel/header.slint");
+    rejects(
+        header,
+        "room: formats.width;",
+        "room: Grid.unbounded;",
+        "wrap the audio action",
+    );
+    let pills = include_str!("../../slint-app/ui/artifact_panel/pills.slint");
+    rejects(
+        pills,
+        "height: Math.max(Grid.u12, caption.preferred-height + 2 * Space.tight);",
+        "height: Grid.u12;",
+        "entire wrapped action",
+    );
+    rejects(
+        pills,
+        "wrap: word-wrap;",
+        "wrap: no-wrap;",
+        "entire wrapped action",
+    );
+}
