@@ -48,8 +48,9 @@ pub(super) fn start(name: &str, out: String) {
         ),
         (
             "initial chat loaded",
-            Box::new(|app, _, elapsed| {
+            Box::new(|app, window, elapsed| {
                 elapsed >= Duration::from_millis(400)
+                    && window.global::<crate::Look>().get_zoom_note().is_empty()
                     && report().composer_focused
                     && app
                         .engine

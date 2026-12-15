@@ -28,7 +28,7 @@ fn find(root: &ItemRc, id: &str) -> Option<ItemRc> {
 }
 
 // An accessible name survives clipping. Shape the actual text in its own font.
-fn label_fits(button: &ItemRc, label: &str) -> bool {
+pub(super) fn label_fits(button: &ItemRc, label: &str) -> bool {
     let mut fits = false;
     visit(button, &mut |item| {
         if !item.is_visible() {

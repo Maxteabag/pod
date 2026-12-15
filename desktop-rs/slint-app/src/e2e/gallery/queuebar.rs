@@ -149,7 +149,26 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             check(options.row_count() == 2, "two one-off delivery actions");
             for option in options.iter() {
                 let id = format!("send-choice:{}", option.value);
+                use i_slint_core::{item_tree::ItemRc, window::WindowInner};
                 let target = native_ui_checks::element(&id).map(|e| rect(&e));
+                let option_fits = WindowInner::from_pub(w.window())
+                    .active_popups()
+                    .iter()
+                    .filter_map(|popup| {
+                        chrome_layout_checks::descendant(
+                            &ItemRc::new_root(popup.component.clone()),
+                            &id,
+                        )
+                    })
+                    .any(|button| {
+                        [option.label.as_str(), option.about.as_str()]
+                            .into_iter()
+                            .all(|words| errorbar::label_fits(&button, words))
+                    });
+                check(
+                    option_fits,
+                    &format!("title and description fit inside {id} {target:?}"),
+                );
                 check(
                     target.is_some_and(|r| r.2 > 0. && r.3 >= 24.),
                     &format!("{id} {target:?}"),
