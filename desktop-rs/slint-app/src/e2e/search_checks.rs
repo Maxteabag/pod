@@ -857,7 +857,7 @@ pub fn mention_check(out: String) {
         ("sent", Box::new(move |app, window, _| {
             let sent = sends().into_iter().find(|s| s["body"]["text"] == "@Mike status please");
             let Some(sent) = sent else { return false };
-            let marked = rows(window).iter().any(|r| r.author == "user" && r.meta == "→ Mike");
+            let marked = rows(window).iter().any(|r| r.author == "user" && r.meta == "› Mike");
             if app.engine.borrow().selected_session() != "mike" || !marked {
                 return false;
             }
