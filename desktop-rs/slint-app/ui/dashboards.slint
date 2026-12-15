@@ -173,12 +173,12 @@ export component Dashboards inherits Rectangle {
                     if DashboardsBridge.dashboards.length > 0: ListView {
                         vertical-stretch: 1;
                         for dash in DashboardsBridge.dashboards: Rectangle {
-                            height: Grid.u32;
-                            Rectangle {
+                            height: entry.height + 2 * Space.tight;
+                            entry := Rectangle {
                                 x: Grid.u4;
-                                y: Grid.u2;
+                                y: Space.tight;
                                 width: parent.width - Grid.u8;
-                                height: Grid.u28;
+                                height: Math.max(Grid.u28, details.preferred-height + Space.medium);
                                 border-radius: Look.r-control;
                                 background: dash.selected ? Palette.control : row-touch.has-hover ? Palette.hover : transparent;
                                 border-width: dash.selected ? Grid.pixel : 0px;
@@ -189,12 +189,13 @@ export component Dashboards inherits Rectangle {
                                     mouse-cursor: pointer;
                                     clicked => { DashboardsBridge.select(dash.id); }
                                 }
-                                VerticalLayout {
+                                details := VerticalLayout {
                                     padding-left: Space.room;
                                     padding-right: Space.room;
                                     alignment: center;
                                     spacing: Space.tight;
                                     HorizontalLayout {
+                                        cross-axis-alignment: center;
                                         spacing: Space.small;
                                         Text {
                                             text: dash.title;
@@ -239,19 +240,20 @@ export component Dashboards inherits Rectangle {
                 VerticalLayout {
                     // Active dashboard toolbar
                     if DashboardsBridge.selected-id != "": Rectangle {
-                        height: Grid.u25;
+                        height: Math.max(Grid.u25, heading.preferred-height + Space.medium);
                         background: Palette.raised;
                         HorizontalLayout {
                             padding-left: Space.large;
                             padding-right: Space.medium;
                             spacing: Space.normal;
-                            VerticalLayout {
+                            heading := VerticalLayout {
                                 horizontal-stretch: 1;
                                 alignment: center;
                                 spacing: Space.pin;
                                 HorizontalLayout {
                                     spacing: Space.normal;
                                     alignment: start;
+                                    cross-axis-alignment: center;
                                     Text {
                                         text: DashboardsBridge.active-title;
                                         color: Palette.text;
@@ -278,7 +280,7 @@ export component Dashboards inherits Rectangle {
                                 vertical-alignment: center;
                             }
                             if DashboardsBridge.active-kind == "html" && DashboardsBridge.html-has-content: IconTextButton {
-                                y: Grid.optical9;
+                                y: (parent.height - self.height) / 2;
                                 icon: @image-url("icons/external-link.svg");
                                 // i18n: Dashboard library, button opening a dashboard in an external browser
                                 text: @tr("Open in browser");
@@ -286,7 +288,7 @@ export component Dashboards inherits Rectangle {
                                 clicked => { DashboardsBridge.open-html-browser(); }
                             }
                             if !DashboardsBridge.confirm-delete: IconButton {
-                                y: Grid.optical11;
+                                y: (parent.height - self.height) / 2;
                                 icon: @image-url("icons/delete.svg");
                                 tint: Palette.danger;
                                 // i18n: Dashboard library, accessible name for the delete button
@@ -295,7 +297,7 @@ export component Dashboards inherits Rectangle {
                             }
                             if DashboardsBridge.confirm-delete: HorizontalLayout {
                                 height: Grid.u15;
-                                y: Grid.optical9;
+                                y: (parent.height - self.height) / 2;
                                 spacing: Space.small;
                                 TextButton {
                                     height: Grid.u15;

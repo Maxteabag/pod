@@ -315,11 +315,8 @@ component NativeBlock inherits VerticalLayout {
         content-height: choices.preferred-height;
         height: choices.preferred-height + (choices.preferred-width > self.width ? Grid.u10 : 0px);
 
-        function show-button(left: length, span: length) {
-            strip.content-x = Math.clamp(strip.content-x, -left,
-                Math.min(0px, strip.visible-width - left - Math.min(span, strip.visible-width)));
-        }
-
+        // Slint already scrolls each ancestor to reveal a new FocusScope.
+        // Setting content-x during the same focus change adds a second move.
         choices := VerticalLayout {
             width: strip.content-width;
             height: self.preferred-height;
@@ -333,7 +330,7 @@ component NativeBlock inherits VerticalLayout {
                 alignment: start;
                 for btn in root.block.actions: NativeButton {
                     text: btn.label;
-                    reveal => { strip.show-button(self.x, self.width); }
+                    width: Math.min(self.preferred-width, strip.visible-width);
                     primary: btn.style == "primary";
                     danger: btn.style == "destructive";
                     enabled: !root.busy && btn.action-index >= 0;
@@ -345,7 +342,7 @@ component NativeBlock inherits VerticalLayout {
                 alignment: start;
                 for item in root.block.choices: NativeButton {
                     text: item.label;
-                    reveal => { strip.show-button(self.x, self.width); }
+                    width: Math.min(self.preferred-width, strip.visible-width);
                     primary: root.block.active == item.key;
                     clicked => { NativeBridge.choose(root.artifact, root.block.key, item.key); }
                 }

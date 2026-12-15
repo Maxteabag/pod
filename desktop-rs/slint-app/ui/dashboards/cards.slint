@@ -14,7 +14,7 @@ export component DashToneBadge inherits Rectangle {
         : root.tone == "bad" ? Palette.danger
         : root.tone == "accent" ? Palette.accent
         : Palette.muted;
-    height: Grid.u11;
+    height: Math.max(Grid.u11, txt.preferred-height + Space.normal);
     width: txt.preferred-width + Grid.u8;
     border-radius: Look.r-chip;
     background: root.tint.with-alpha(0.16);
