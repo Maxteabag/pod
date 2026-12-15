@@ -89,6 +89,35 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
     {
         report("reserve a short word and both insets before applying the bubble width preference");
     }
+    // A short prompt can fit long before its AM/PM clock does. The
+    // clock needs either a separate line below the bubble or the space
+    // vacated by an inline Copy button, depending on the stream.
+    if component == "TranscriptRow" && get("footer-clock").is_some() {
+        let yields = |name| {
+            get(name).is_some_and(|expr| expr.contains("root.content-width<root.clock-width"))
+        };
+        if !yields("clock-below")
+            || !yields("shared-footer")
+            || !get("tiny-turn").is_some_and(|guard| guard.contains("root.outgoing"))
+        {
+            report("reserve the full clock below Copy in every compact stream");
+        }
+    }
+    if component == "TranscriptRow" && ty == "MessageTime" {
+        if let Some(width) = get("width")
+            && width.contains("root.icon-room")
+            && !width.contains("parent.y>=root.copy-top+root.action-size")
+        {
+            report("reuse Copy clearance only below the entire button");
+        }
+        if super::ancestors(node).any(|n| {
+            n.kind() == super::K::ConditionalElement
+                && super::expression(&n).starts_with("ifroot.clock-below:")
+        }) && get("min-width").as_deref() != Some("Math.min(root.lane,root.clock-width)")
+        {
+            report("size the separate clock against the full lane");
+        }
+    }
     if component == "TranscriptRow" && get("side-pad").is_some_and(|expr| cramped_bubble(&expr)) {
         report("keep at least 8px of bubble inset available in a narrow split");
     }
