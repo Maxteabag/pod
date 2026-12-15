@@ -119,7 +119,7 @@ fn error_edge(w: &AppWindow, end: bool) {
     }
 }
 
-fn focus(w: &AppWindow, label: &str) {
+pub(super) fn focus(w: &AppWindow, label: &str) {
     let inner = WindowInner::from_pub(w.window());
     let focused = inner.focus_item.borrow().upgrade();
     check(
@@ -157,7 +157,7 @@ fn actions(w: &AppWindow) -> Option<Rect> {
     actions.map(|(cancel, _)| cancel)
 }
 
-fn settled(name: &'static str, act: fn(&AppWindow)) -> Stage {
+pub(super) fn settled(name: &'static str, act: fn(&AppWindow)) -> Stage {
     (
         name,
         Box::new(move |_, w, t| {
