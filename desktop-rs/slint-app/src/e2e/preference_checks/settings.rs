@@ -122,9 +122,28 @@ fn host_status(w: &AppWindow) {
     check(row(w, "timestamps").is_none() && row(w, LAYOUT).is_none(), "Host excludes local chat and layout controls");
 }
 
+// ElementQuery skips fully clipped tabs. Locate the two painted rows
+// on each side of the wheel event using the shared Reading tab.
+fn visible_categories(scrolled: bool) {
+    let viewport = control("settings-categories").as_ref().map(area);
+    let tab = |id: &str| control(&format!("settings-category:{id}")).as_ref().map(area);
+    let (first, second, hidden) = if scrolled {
+        ("reading", "client", "all")
+    } else {
+        ("all", "reading", "client")
+    };
+    let (upper, lower, outside) = (tab(first), tab(second), tab(hidden));
+    let fits = viewport.zip(upper).zip(lower).is_some_and(|((v,a),b)| {
+        within(&a, &v) && within(&b, &v) && (a.0 - b.0).abs() <= 0.5 && a.1 + a.3 < b.1
+            && outside.is_none_or(|t| if scrolled { t.1 + t.3 <= v.1 } else { t.1 >= v.1 + v.3 })
+    });
+    check(fits, &format!("two visible rows {first} {upper:?}, {second} {lower:?} in {viewport:?}, {hidden} outside {outside:?}"));
+}
+
 pub(in crate::e2e) fn settings_check(out: String) {
     let (client, host) = (out.clone(), out.clone());
     let jumps = out.clone();
+    let initial_tabs = out.clone();
     let narrow = out.clone();
     let stages: Vec<Stage> = vec![
         ("ready", Box::new(|app, _, _| {
@@ -422,9 +441,8 @@ pub(in crate::e2e) fn settings_check(out: String) {
         ("last category starts below the two visible rows", Box::new(move |_, w, elapsed| {
             if w.get_surface() != "settings" || elapsed < Duration::from_millis(450) { return false; }
             let viewport = control("settings-categories").as_ref().map(area);
-            let last = control("settings-category:client").as_ref().map(area);
-            check(viewport.zip(last).is_some_and(|(v,t)| t.1 >= v.1 + v.3),
-                &format!("Client & File on a third row {last:?} below {viewport:?}"));
+            visible_categories(false);
+            shot(&initial_tabs, "settings-04-before-scroll");
             if let Some((x,y,width,height)) = viewport {
                 headless::wheel(x + width / 2., y + height / 2., -160.);
             }
@@ -433,6 +451,7 @@ pub(in crate::e2e) fn settings_check(out: String) {
         ("reach the final category", Box::new(move |_, _, elapsed| {
             if elapsed < Duration::from_millis(650) { return false; }
             let viewport = control("settings-categories").as_ref().map(area);
+            visible_categories(true);
             let last = control("settings-category:client").as_ref().map(area);
             let list = control("settings-list").as_ref().map(area);
             let reached = viewport.zip(last).zip(list).is_some_and(|((v,t), l)| within(&t,&v) && v.1 + v.3 < l.1);

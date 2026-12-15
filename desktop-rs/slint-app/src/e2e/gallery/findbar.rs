@@ -7,6 +7,44 @@ fn bounds(id: &str) -> Option<Rect> {
     native_ui_checks::element(id).as_ref().map(rect)
 }
 
+// Check both directions. Log entries and very narrow cards have no
+// room for a ring inside the row, so the mark lives in the gutter.
+fn mark(window: &crate::AppWindow, matched: Option<Rect>, outgoing: bool) {
+    let Some((x, y, width, h)) = matched else {
+        check(false, "marked row visible");
+        return;
+    };
+    let ink = window.global::<crate::Palette>().get_accent();
+    let scale = window.window().scale_factor();
+    let img = headless::frame_rgb();
+    let count = |column: f32| {
+        let col = (column * scale).floor() as u32;
+        ((y * scale).ceil() as u32..((y + h) * scale) as u32)
+            .filter(|&row| {
+                img.get_pixel_checked(col, row)
+                    .is_some_and(|p| p.0 == [ink.red(), ink.green(), ink.blue()])
+            })
+            .count()
+    };
+    let edge = if outgoing { x + width } else { x };
+    let sign = if outgoing { 1. } else { -1. };
+    let outside = count(edge + 3. * sign);
+    let inside = count(edge - sign);
+    let design = window.global::<crate::Design>();
+    let gutter = !(design.get_bubbles() || design.get_tactile()) || width < 150.;
+    let visible = if gutter {
+        outside >= 8 && inside < outside / 2
+    } else {
+        inside >= 8 && outside < inside / 2
+    };
+    check(
+        visible,
+        &format!(
+            "Search mark outgoing={outgoing} gutter={gutter} {matched:?} outside={outside} inside={inside}"
+        ),
+    );
+}
+
 pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push((
         "split beside Rachel",
@@ -106,32 +144,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                         .is_some_and(|(hit, control)| hit.1 >= control.1 + control.3 - 0.5),
                     &format!("highlight {matched:?} clears the find bar {bar:?}"),
                 );
-                // A ring placed on a flush reply cuts into its initial
-                // and footer. Require the solid mark in the outer gutter.
-                if let Some((x, y, width, h)) = matched
-                    && (window.global::<crate::Design>().get_log() || width < 150.)
-                {
-                    let ink = window.global::<crate::Palette>().get_accent();
-                    let scale = window.window().scale_factor();
-                    let img = headless::frame_rgb();
-                    let count = |column: f32| {
-                        let col = (column * scale).floor() as u32;
-                        ((y * scale).ceil() as u32..((y + h) * scale) as u32)
-                            .filter(|&row| {
-                                img.get_pixel_checked(col, row)
-                                    .is_some_and(|p| p.0 == [ink.red(), ink.green(), ink.blue()])
-                            })
-                            .count()
-                    };
-                    let outside = count(x - 3.);
-                    let inside = count(x + 1.);
-                    check(
-                        outside >= 8 && inside < outside / 2,
-                        &format!(
-                            "Search marks the gutter at x={x} outside={outside} inside={inside}"
-                        ),
-                    );
-                }
+                mark(window, matched, false);
                 shot(&out, name);
                 check(native_ui_checks::click("find-older"), "click older");
                 true
@@ -139,7 +152,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         ));
         stages.push((
             "navigate and close",
-            Box::new(|_, window, elapsed| {
+            Box::new(|app, window, elapsed| {
                 if elapsed < Duration::from_millis(300) {
                     return false;
                 }
@@ -147,6 +160,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     window.global::<FindBridge>().get_number() == 1,
                     "older match shown",
                 );
+                mark(window, bounds(&format!("row:{}", app.marked_row())), true);
                 check(native_ui_checks::click("find-close"), "click close");
                 true
             }),
