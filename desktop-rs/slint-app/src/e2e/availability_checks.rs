@@ -140,7 +140,8 @@ fn header_sample(out: String, case: &'static str, width: f32, status: &'static s
             pane.status = "working".into();
             pane.availability = status.into();
             pane.host = "fixture-host".into();
-            pane.meter = "context 198K/1M · 20%".into();
+            pane.meter = if case == "keyboard" { "context 850K/1M · 85%" } else { "context 198K/1M · 20%" }.into();
+            pane.meter_warn = case == "keyboard";
             w.global::<crate::MentionBridge>().set_policy_label(if case == "policy" { "Confidential" } else { "" }.into());
             w.set_panes(slint::ModelRc::new(slint::VecModel::from(vec![pane])));
             prepared = true;

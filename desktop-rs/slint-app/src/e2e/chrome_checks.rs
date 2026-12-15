@@ -149,7 +149,8 @@ pub(super) fn workspace_chrome(out: String) {
             check(chat.1 < old.1 && top < explorer && chat.3 - old.3 > 2. * folded,
                 &format!("Chat and Explorer move up and the transcript reclaims both labels and the footer: {old:?} → {chat:?}"));
             check(spoken_drawn(&format!("chat-menu:{}", app.active_id())), "the chat menu stays available");
-            meter_box(app, window);
+            check(!spoken_drawn(&format!("composer-meter:{}", app.active_id())),
+                "healthy context usage stays out of the Keyboard header");
             shot(&out, "keyboard-hints-off");
             headless::press_with(&[Key::Shift], ":");
             true
@@ -290,8 +291,8 @@ pub(super) fn workspace_chrome(out: String) {
         ("compact chat menu", Box::new(|app, _, elapsed| {
             if elapsed < Duration::from_millis(150) { return false; }
             let chat = rect(&element(&format!("chat:{}", app.active_id())));
-            let model = rect(&element("chat-menu-model"));
-            check(super::within(&model, &chat), "Model remains inside the menu in a minimum split");
+            let context = rect(&element(&format!("chat-menu-context:{}", app.active_id())));
+            check(super::within(&context, &chat), "Context remains inside the menu in a minimum split");
             headless::press(Key::Escape);
             let library = rect(&element(&format!("pane-artifacts:{}", app.active_id())));
             headless::click(library.0 + library.2 / 2., library.1 + library.3 / 2.);

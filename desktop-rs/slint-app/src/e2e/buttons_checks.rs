@@ -42,7 +42,7 @@ fn drawn(id: &str) -> bool {
 fn check_action_row(window: &crate::AppWindow, pane: &str) {
     check(!drawn("composer-voice") && !drawn("composer-send"), "Stop owns the busy slot");
     for ids in [
-        [format!("composer-meter:{pane}"), format!("pane-skills:{pane}")],
+        [format!("composer-model:{pane}"), format!("pane-skills:{pane}")],
         ["composer-attach".to_string(), "composer-stop".to_string()],
     ] {
         let scale = window.window().scale_factor();
@@ -337,9 +337,13 @@ pub fn buttons_check(out: String) {
             check(drawn(&format!("queue-strip:{pane}")), "the line is the open chat's");
             check(!drawn("queue-send:q1") && !drawn("queue-send:q2"), "one line, not a row for each message");
             check(view().chip_reason == clarp_core::send_while_working::CANT_STEER, &format!("with the dim reason: {:?}", view().chip_reason));
-            let meter = label(&format!("composer-meter:{pane}"));
-            check(meter == "context 198K/1M · 20%", &format!("the header shows the context meter: {meter:?}"));
-            check(!view().meter_warn, "20% of the context is no warning");
+            check(!drawn(&format!("composer-meter:{pane}")) && !view().meter_warn,
+                "20% context usage leaves the header quiet");
+            let menu = format!("chat-menu:{pane}");
+            check(press(&menu), "open the chat menu for context usage");
+            let meter = label(&format!("chat-menu-context:{pane}"));
+            check(meter == "context 198K/1M · 20%", &format!("the menu shows the full context reading: {meter:?}"));
+            check(press(&menu), "close the chat menu");
             check_action_row(window, &pane);
             check_window_size_free(window, "with the waiting line shown");
             shot(&out4, "buttons-04-queue-strip");
@@ -375,8 +379,13 @@ pub fn buttons_check(out: String) {
                 check(elapsed < Duration::from_secs(5), &format!("Show queue off hides the line, and the meter warns ({})", view().meter_warn));
                 return elapsed >= Duration::from_secs(5);
             }
-            let meter = label(&format!("composer-meter:{pane}"));
-            check(meter == "Claude 91% used  ·  context 850K/1M · 85%", &format!("the meter names the limit and the context: {meter:?}"));
+            let warning = label(&format!("composer-meter:{pane}"));
+            let menu = format!("chat-menu:{pane}");
+            check(press(&menu), "open the menu for quota and context details");
+            let meter = label(&format!("chat-menu-context:{pane}"));
+            check(!warning.is_empty() && warning == meter && meter == "Claude 91% used  ·  context 850K/1M · 85%",
+                &format!("the compact warning and menu expose the complete reading: {warning:?}, {meter:?}"));
+            check(press(&menu), "close the chat menu");
             check_action_row(window, &pane);
             shot(&out6, "buttons-06-meter-near");
             check(control("/__control/turn-queue", &json!({"session": "rachel", "items": [

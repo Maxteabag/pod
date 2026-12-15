@@ -240,7 +240,7 @@ pub fn branch_check(out: String) {
                 );
                 check(control("/__control/agent", &json!({"session": SESSION, "set": {
                     "model": "gemini-4-neon", "context_tokens": 50_000, "context_window": 1_000_000
-                }})).is_ok(), "seed the header context readout");
+                }})).is_ok(), "seed the context readout");
                 app.engine.borrow_mut().reconnect();
                 true
             }),
@@ -256,20 +256,20 @@ pub fn branch_check(out: String) {
                     return false;
                 }
                 let Some(name) = frame(&format!("pane-name:{id}")) else { return false };
-                let Some(meter) = frame(&format!("composer-meter:{id}")) else { return false };
+                let Some(model) = frame(&format!("composer-model:{id}")) else { return false };
                 let Some(skills) = frame(&format!("pane-skills:{id}")) else { return false };
                 let center = |r: super::super::Rect| r.1 + r.3 / 2.;
                 check(
-                    name.0 + name.2 <= meter.0 && meter.0 + meter.2 <= skills.0
-                        && (center(name) - center(meter)).abs() <= 1.
-                        && (center(meter) - center(skills)).abs() <= 1.,
-                    "the header aligns the name, context meter and Skills",
+                    name.0 + name.2 <= model.0 && model.0 + model.2 <= skills.0
+                        && (center(name) - center(model)).abs() <= 1.
+                        && (center(model) - center(skills)).abs() <= 1.,
+                    "the header aligns the name, model picker and Skills",
                 );
                 check(
                     ["pane-subtitle", "branch-jump", "branch-compare", "fork-chat",
-                        "chat-detail", "saved-chats", "composer-model"].iter()
+                        "chat-detail", "saved-chats", "composer-meter", "chat-menu-context"].iter()
                         .all(|role| frame(&format!("{role}:{id}")).is_none()),
-                    "ordinary chat has one header with model, view, and history out of the way",
+                    "ordinary chat keeps context, view, and history in the menu",
                 );
                 shot(&header, "quiet-header");
                 check(press(&format!("chat-menu:{id}")), "open the chat menu");
@@ -283,12 +283,14 @@ pub fn branch_check(out: String) {
                     return false;
                 }
                 let id = app.active_id();
-                let entries = ["chat-menu-model".to_owned(), "chat-menu-view".to_owned(),
-                    format!("saved-chats:{id}"), format!("fork-chat:{id}")];
+                let context = format!("chat-menu-context:{id}");
+                check(super::element(&context).and_then(|item| item.accessible_label()).as_deref() == Some("context 50K/1M · 5%"),
+                    "the chat menu shows the full healthy context reading");
+                let entries = [context, "chat-menu-view".to_owned(), format!("saved-chats:{id}"), format!("fork-chat:{id}")];
                 let rows: Vec<_> = entries.iter().filter_map(|entry| frame(entry)).collect();
                 check(rows.len() == entries.len() && rows.windows(2).all(|p|
-                    p[0].0 == p[1].0 && p[0].1 + p[0].3 <= p[1].1),
-                    &format!("the chat menu fits Model, Chat view, Saved chats and Fork: {rows:?}"));
+                    p[0].1 + p[0].3 <= p[1].1),
+                    &format!("the chat menu fits Context, Chat view, Saved chats and Fork: {rows:?}"));
                 shot(&menu, "quiet-header-menu");
                 crate::chat_menu::close(window);
                 true

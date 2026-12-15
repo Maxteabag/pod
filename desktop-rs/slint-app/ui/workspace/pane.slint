@@ -563,6 +563,8 @@ export component Pane inherits Rectangle {
             height: Look.header-height;
             background: root.background;
             pane: root.pane;
+            model-label: root.model-pill != "" ? root.model-pill : root.pane.active ? MentionBridge.model-pill-label : "";
+            open-picker(right) => { root.open-picker(right); }
             toggle-sidebar => { root.toggle-sidebar(); }
           }
           if root.branch-height > 0px: BranchStrip {
@@ -651,12 +653,6 @@ export component Pane inherits Rectangle {
             y: Look.keyboard-focus && Look.keyboard-hints ? Frame.top : root.pane-top + root.header-height + Grid.u2;
             pane: root.pane;
             available-height: Math.max(0px, parent.height - self.y - Space.tight);
-            model-label: root.model-pill != "" ? root.model-pill : root.pane.active ? MentionBridge.model-pill-label : "";
-            open-model => {
-                let right = self.x + self.width - root.pane-side;
-                ChatMenu.open = "";
-                root.open-picker(right);
-            }
             open-terminal => { root.open-terminal(); }
           }
         }

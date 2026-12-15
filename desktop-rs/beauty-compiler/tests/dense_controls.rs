@@ -206,7 +206,7 @@ fn the_hidden_hints_meter_can_follow_the_header_title() {
 fn inline_header_checks_the_live_meter_and_its_visibility_guard() {
     let ui = include_str!("../../slint-app/ui/workspace/pane_header.slint");
     inspect(ui).unwrap();
-    // Mutate only the normal Keyboard meter. Its accessible id is a
+    // Mutate only the normal header warning. Its accessible id is a
     // conditional binding, while the compact warning has a literal id.
     let (prefix, meter) = ui.split_once("header-meter := Text {").unwrap();
     for (from, to) in [
@@ -218,7 +218,8 @@ fn inline_header_checks_the_live_meter_and_its_visibility_guard() {
         ),
         ("root.text-room / 2", "0px"),
         ("vertical-alignment: center", "vertical-alignment: top"),
-        ("Look.keyboard-focus", "!Look.keyboard-focus"),
+        ("root.pane.meter-warn", "!root.pane.meter-warn"),
+        (r#"text: "!""#, "text: root.pane.meter"),
         ("self.visible ?", "!self.visible ?"),
         (
             "accessible-id: self.visible ?",
@@ -267,25 +268,14 @@ fn inline_header_does_not_exempt_the_compact_warning_or_composer() {
 }
 
 #[test]
-fn inline_header_allows_the_warning_with_or_without_the_hint_bar() {
-    // Both layouts must show warnings when hints are hidden. Showing the
-    // meter in all Keyboard layouts is fine, showing it only with hints is not.
+fn inline_header_warning_is_independent_of_interaction_mode_and_hints() {
     let ui = include_str!("../../slint-app/ui/workspace/pane_header.slint");
     let (before, meter) = ui.split_once("header-meter := Text {").unwrap();
-    let always = meter.replacen(" && !Look.keyboard-hints", "", 1);
-    for suffix in ["", " && !Look.keyboard-hints", " && Look.keyboard-hints"] {
-        let changed = always.replacen(
-            "Look.keyboard-focus",
-            &format!("Look.keyboard-focus{suffix}"),
-            1,
-        );
+    inspect(ui).unwrap();
+    for gate in ["Look.keyboard-focus", "Look.keyboard-hints", "!Look.keyboard-hints"] {
+        let changed = meter.replacen("visible: !root.tiny", &format!("visible: {gate} && !root.tiny"), 1);
         let sample = [before, "header-meter := Text {", &changed].concat();
-        let result = inspect(&sample);
-        if suffix == " && Look.keyboard-hints" {
-            assert!(result.is_err_and(|e| e.contains("meter baseline")));
-        } else {
-            result.unwrap();
-        }
+        assert!(inspect(&sample).is_err_and(|e| e.contains("meter baseline")));
     }
 }
 

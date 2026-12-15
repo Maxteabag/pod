@@ -25,15 +25,8 @@ fn condition(node: &Node) -> Option<String> {
 
 fn header(node: &Node, parent: &Node) -> bool {
     if named(node, "header-meter") {
-        // Warnings must survive when the hint bar is hidden. An always
-        // visible Keyboard readout already covers that state.
-        let visible = matches!(
-            binding(node, "visible").as_deref(),
-            Some(
-                r#"!root.tiny&&Look.keyboard-focus&&!Look.keyboard-hints&&root.pane.meter!="""#
-                    | r#"!root.tiny&&Look.keyboard-focus&&root.pane.meter!="""#
-            )
-        );
+        let visible = binding(node, "visible").as_deref()
+            == Some(r#"!root.tiny&&root.pane.meter-warn&&root.pane.meter!="""#);
         return visible
             && matches(
                 node,
@@ -45,9 +38,10 @@ fn header(node: &Node, parent: &Node) -> bool {
                     ("x", "header-status.x+header-status.width+Space.normal"),
                     ("y", CENTER),
                     ("height", "header-name.height"),
+                    ("text", r#""!""#),
                     (
                         "width",
-                        "self.visible?Math.min(16*self.font-size,root.text-room/2):0px",
+                        "self.visible?Math.min(Grid.u7,root.text-room/2):0px",
                     ),
                 ],
             )
@@ -56,7 +50,7 @@ fn header(node: &Node, parent: &Node) -> bool {
                 &[
                     (
                         "accessory",
-                        "Math.max(header-policy.width,header-meter.width)",
+                        "header-policy.width+header-meter.width+(header-policy.visible&&header-meter.visible?Space.normal:0px)",
                     ),
                     (
                         "identity-room",
@@ -85,7 +79,7 @@ fn header(node: &Node, parent: &Node) -> bool {
     // The compact warning fills a separate, vertically centered chip.
     guard.as_deref()
         == Some(
-            r#"root.tiny&&root.pane.meter!=""&&(root.pane.meter-warn||root.small-left>=Grid.u32)"#,
+            r#"root.tiny&&root.pane.meter-warn&&root.pane.meter!="""#,
         )
         && matches(
             parent,

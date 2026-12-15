@@ -89,6 +89,8 @@ component HeaderAction inherits Rectangle {
 export component PaneHeader inherits Rectangle {
     in property <PaneView> pane;
     property <string> header-info: root.pane.availability;
+    in property <string> model-label;
+    callback open-picker(length);
     callback toggle-sidebar();
     property <bool> compact-artifacts: self.width < Grid.u215;
     property <bool> show-skills-pill: !Look.keyboard-focus && self.width >= Grid.u190;
@@ -121,11 +123,12 @@ export component PaneHeader inherits Rectangle {
     property <length> readout-room: Math.max(0px, root.readout-end - header-name.x
         - Math.max(Grid.u75, self.identity-min) - Space.large
         - (header-policy.visible ? hdr-pol-row.preferred-width + Space.normal : 0px));
-    property <bool> has-readout: !Look.keyboard-focus && root.pane.meter != ""
-        && root.readout-room >= (root.pane.meter-warn ? Grid.u36 : Grid.u125);
+    property <bool> has-readout: root.model-label != ""
+        && root.readout-room >= (Look.keyboard-focus ? Grid.u125 : Grid.u36);
     property <length> actions-start: root.has-readout ? readout.x : root.readout-end;
     property <length> text-room: Math.max(0px, self.actions-start - Space.normal - header-name.x);
-    property <length> accessory: Math.max(header-policy.width, header-meter.width);
+    property <length> accessory: header-policy.width + header-meter.width
+        + (header-policy.visible && header-meter.visible ? Space.normal : 0px);
     property <length> identity-room: Math.max(0px, self.text-room - (self.accessory > 0px ? self.accessory + Space.normal : 0px));
     property <bool> show-info: !self.tiny && self.header-info != "" && self.identity-room >= Grid.u40;
     property <string> profile-tip: header-name.width < header-name.preferred-width || header-status.width < status-label.preferred-width
@@ -172,9 +175,10 @@ export component PaneHeader inherits Rectangle {
       y: (parent.height - self.height) / 2;
       action-size: Look.keyboard-focus ? Grid.u12 : Grid.u16;
       pane-id: root.pane.id;
-      meter: root.has-readout ? root.pane.meter : "";
-      meter-level: root.pane.meter-level;
-      meter-warn: root.pane.meter-warn;
+      model-label: root.has-readout ? root.model-label : "";
+      // i18n: chat header, accessibility label of the model and effort selector
+      model-description: root.pane.tiered ? self.model-label : @tr("Model: {}", self.model-label);
+      open-picker => { root.open-picker(self.x + self.width); }
     }
     if !Look.keyboard-focus: TipButton {
       x: root.narrow ? root.key-gap : root.edge-pad;
@@ -237,7 +241,7 @@ export component PaneHeader inherits Rectangle {
       clicked => { ProfileBridge.open-for-pane(root.pane.id); }
       accessible-action-default => { self.dismiss(); ProfileBridge.open-for-pane(root.pane.id); }
     }
-    if root.tiny && root.pane.meter != "" && (root.pane.meter-warn || root.small-left >= Grid.u32): Rectangle {
+    if root.tiny && root.pane.meter-warn && root.pane.meter != "": Rectangle {
       // Always signal a real warning, even when there is not enough
       // room for a percentage. The profile tip retains the full reading.
       property <length> free: root.small-left - header-avatar.x - header-avatar.width - Space.tight;
@@ -330,23 +334,27 @@ export component PaneHeader inherits Rectangle {
         accessible-role: none;
       }
     }
-    // In keyboard mode, the meter follows the inline status.
+    // The full reading is in the chat menu. Keep a compact warning near the identity.
+    if header-meter.visible: Rectangle {
+      x: header-meter.x;
+      y: (parent.height - self.height) / 2;
+      width: header-meter.width;
+      height: Grid.u8;
+      border-radius: Math.min(Design.chip, self.height / 2);
+      background: Palette.warning;
+    }
     header-meter := Text {
-      visible: !root.tiny && Look.keyboard-focus && root.pane.meter != "";
+      visible: !root.tiny && root.pane.meter-warn && root.pane.meter != "";
       x: header-status.x + header-status.width + Space.normal;
       y: (parent.height - self.height) / 2;
-      width: self.visible ? Math.min(16 * self.font-size, root.text-room / 2) : 0px;
+      width: self.visible ? Math.min(Grid.u7, root.text-room / 2) : 0px;
       height: header-name.height;
-      // When the warning comes from account quota, never substitute a
-      // healthy context percentage. Hover and accessibility keep the full text.
-      property <bool> quota-warning: root.pane.meter-warn && root.pane.meter-level < 80;
-      text: self.width >= 14 * self.font-size ? root.pane.meter
-          : self.quota-warning || (root.pane.meter-warn && self.width < 3 * self.font-size) ? "!"
-          : root.pane.meter-level >= 0 ? root.pane.meter-level + "%" : root.pane.meter;
-      color: root.pane.meter-warn ? Palette.warning : Palette.faint;
-      font-weight: root.pane.meter-warn ? 700 : 400;
+      text: "!";
+      color: Palette.window;
+      font-weight: 700;
       font-size: ChromeText.note;
       vertical-alignment: center;
+      horizontal-alignment: center;
       overflow: elide;
       accessible-role: text;
       accessible-id: self.visible ? "composer-meter:" + root.pane.id : "";
@@ -357,7 +365,7 @@ export component PaneHeader inherits Rectangle {
     // restrictive org policy such as confidential_local is active).
     header-policy := Rectangle {
       visible: !Look.keyboard-focus && MentionBridge.policy-label != "" && root.width >= Grid.u280;
-      x: header-status.x + header-status.width + Space.normal;
+      x: header-meter.x + (header-meter.visible ? header-meter.width + Space.normal : 0px);
       y: (parent.height - self.height) / 2;
       width: self.visible ? Math.min(hdr-pol-row.preferred-width, root.text-room * 0.4) : 0px;
       height: Grid.u10;
