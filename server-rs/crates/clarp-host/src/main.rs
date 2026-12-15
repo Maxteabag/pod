@@ -390,6 +390,7 @@ async fn serve(config: Config) -> Result<(), String> {
         log_cache: Arc::default(),
         pair_cache: Arc::default(),
         tool_calls: Arc::default(),
+        server_updates: Arc::default(),
         org,
         ears: {
             // The engines that listen. The Host's own loads its model from now on; answers

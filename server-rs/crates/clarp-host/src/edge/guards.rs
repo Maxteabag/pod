@@ -9,7 +9,7 @@ use serde_json::json;
 
 use crate::tools::{self, ToolAnswer, ToolCall};
 
-use super::{ApiError, App, Principal};
+use super::{ApiError, App, Presented, Principal};
 
 /// The controls of a chat, by their paths: what is asked of an agent a person speaks to.
 const CHAT_CONTROLS: [&str; 24] = [
@@ -286,9 +286,19 @@ pub(super) fn has_owner_token(app: &App, principal: &Principal) -> bool {
 pub(super) async fn run_tool(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    Extension(presented): Extension<Presented>,
     seen: Option<Extension<crate::owner_token_log::Seen>>,
     Json(call): Json<ToolCall>,
-) -> Json<ToolAnswer> {
+) -> Result<Json<ToolAnswer>, ApiError> {
+    if matches!(call.tool.as_str(), "pod-admin" | "clarp-admin")
+        && call.argv.first().is_some_and(|arg| arg == "update")
+        && !crate::server_update::authenticated(&app, presented)
+    {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            crate::server_update::AUTH_REQUIRED,
+        ));
+    }
     let owner_token = has_owner_token(&app, &principal);
     if let Some(Extension(seen)) = seen {
         let turn = call
@@ -309,13 +319,13 @@ pub(super) async fn run_tool(
         .get(crate::turn_identity::TURN_ENV)
         .map_or("", String::as_str);
     let scope = format!("{caller_scope}:{owner_token}:{}:{turn_scope}", call.tool);
-    Json(
+    Ok(Json(
         app.tool_calls
             .run_idempotent(&scope, call.call_id.as_deref(), || {
                 tools::run(&app, &call, owner_token)
             })
             .await,
-    )
+    ))
 }
 
 // ---- the stream of events: `edge/events.rs` ----

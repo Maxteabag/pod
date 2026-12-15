@@ -64,7 +64,7 @@ backup		usage: pod-admin backup [-h] {create,verify,restore} ...
 backup create	--out	usage: pod-admin backup create [-h] [--db-only] [path]
 backup verify		usage: pod-admin backup verify [-h] path
 backup restore	--data	usage: pod-admin backup restore [-h] [--data DIR] [--json] path
-update	--ref	usage: pod-admin update [-h] [--ref REF] [--allow-older-schema]
+update		usage: pod-admin update [-h]
 rollback		usage: pod-admin rollback [-h] [--allow-older-schema] [version]
 agent		usage: pod-admin agent [-h] {archive,create,fork,helper-state,provider,transit} ...
 agent archive	--session	usage: pod-admin agent archive [-h] --session SESSION [--restore]
