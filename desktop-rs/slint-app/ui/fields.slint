@@ -15,6 +15,7 @@ export component Field inherits Rectangle {
     in property <bool> read-only <=> inner.read-only;
     in property <bool> clearable: false;
     in property <bool> search-icon: false;
+    in property <bool> follow-caret: false;
     in property <length> font-size: ChromeText.label;
     out property <bool> has-focus: inner.has-focus;
     callback accepted();
@@ -71,10 +72,22 @@ export component Field inherits Rectangle {
             accessible-role: none;
         }
         inner := TextInput {
-            x: 0px;
+            // A long folder name can end outside the field even with the
+            // correct cursor offset. Pan the text inside the fixed clip.
+            property <length> caret-x;
+            property <length> previous-x;
+            property <length> caret-room: self.text-cursor-width + Grid.pixel;
+            x: root.follow-caret ? Look.reveal(self.previous-x, self.caret-x, self.caret-room,
+                parent.width, self.width) : 0px;
             y: Look.field-shift(root.placeholder-text, self.font-size, parent.height,
                 self.font-metrics.ascent, self.font-metrics.descent);
-            width: parent.width;
+            width: root.follow-caret ? Math.max(parent.width, self.preferred-width + self.caret-room) : parent.width;
+            cursor-position-changed(position) => {
+                if (root.follow-caret) {
+                    self.previous-x = self.x;
+                    self.caret-x = position.x;
+                }
+            }
             height: parent.height;
             single-line: true;
             vertical-alignment: center;
