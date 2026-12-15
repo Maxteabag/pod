@@ -10,6 +10,7 @@ export component SelectBox inherits Rectangle {
     in-out property <int> current-index: 0;
     in property <bool> enabled: true;
     out property <bool> has-focus: focus-scope.has-focus;
+    out property <bool> value-clipped: display.preferred-width > display.width;
     out property <string> current-value: root.current-index >= 0 && root.current-index < root.model.length ? root.model[root.current-index] : "";
     callback selected(string);
     height: Grid.u16;
@@ -60,7 +61,7 @@ export component SelectBox inherits Rectangle {
         padding-left: Space.medium;
         padding-right: Space.room;
         spacing: Space.normal;
-        Text {
+        display := Text {
             text: root.current-value;
             color: root.enabled ? Palette.text : Palette.faint;
             font-size: ChromeText.hint;

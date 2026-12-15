@@ -214,6 +214,7 @@ export component ArtifactCard inherits Rectangle {
         }
         // iOS's release row: the revision large, its state marked.
         if root.artifact.kind == "release": HorizontalLayout {
+            cross-axis-alignment: center;
             spacing: Space.normal;
             Text { text: root.artifact.revision; color: Palette.text; font-family: Palette.code-family; font-size: ChatText.body; font-weight: 600; overflow: elide; horizontal-stretch: 1; }
             Image {
