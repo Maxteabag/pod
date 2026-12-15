@@ -78,8 +78,7 @@ fn frame(id: &str) -> Option<(f32, f32, f32, f32)> {
     })
 }
 
-/// Reveal the action bar with a real pointer move before clicking or
-/// invoking the fork's accessibility action.
+/// Reveal the action bar with a real pointer move.
 fn hover_message(id: &str) -> bool {
     let Some((x, y, width, height)) = frame(&format!("row:{id}")) else {
         return false;
@@ -220,7 +219,7 @@ pub fn conversation_view_check(out: String) {
             check(hover_message("f-1"), "hover the reply to reveal the full action pill");
             true
         })),
-        ("show work", Box::new(move |app, _window, elapsed| {
+        ("show work", Box::new(move |_app, _window, elapsed| {
             if !has("w-1") || elapsed < Duration::from_millis(300) {
                 return false;
             }
@@ -229,8 +228,8 @@ pub fn conversation_view_check(out: String) {
             check(at("u-1") < at("f-1") && at("f-1") + 1 == at("w-1") && at("w-1") + 1 == at("w-2") && at("w-2") < at("u-2"),
                 &format!("the turn's left-out rows show under its reply, in their order (#727): {ids:?}"));
             let boxed = one_box(&["w-1", "w-2"]);
-            check(app.engine.borrow().branches_offered(SESSION) && frame("msg-fork:w-2").is_none(),
-                "the same work box includes a tool row without a fork action");
+            check(frame("msg-fork:f-1").is_none() && frame("msg-fork:w-2").is_none(),
+                "the reply and its tools have no message-level Fork action");
             check(boxed.is_ok(), &format!("inside one bordered box, as on iOS: {boxed:?}"));
             check(row("f-1").is_some_and(|r| r.work_box.is_empty()) && row("u-2").is_some_and(|r| r.work_box.is_empty()), "the reply and the next message are outside it");
             check(row("f-1").is_some_and(|r| r.work_open), "the reply's Show work is lit (it folds them again)");

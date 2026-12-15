@@ -32,11 +32,8 @@ export component Transcript inherits FocusScope {
     in property <string> backend;
     in property <bool> multi-speaker;
     in property <string> agent-name;
-    in property <bool> branches-offered;
-    in property <bool> branch-ready;
     in property <string> branch-cut;
     in property <string> cut-revision;
-    callback fork-from(string, string);
     in property <bool> pane-shown: true;
     in property <bool> pane-active;
     in property <[MeasureRow]> measure;
@@ -134,10 +131,7 @@ export component Transcript inherits FocusScope {
         vertical-scrollbar-policy: always-off;
         for row[index] in root.rows: TranscriptRow {
             message: row;
-            branches-offered: root.branches-offered;
-            branch-ready: root.branch-ready;
             branch-cut: root.branch-cut != "" && row.id == root.branch-cut && row.branch-revision == root.cut-revision;
-            fork-from(id, revision) => { root.fork-from(id, revision); }
             pane-id: root.pane-id;
             pane-active: root.pane-active;
             picture-anchor: root.top-index;
@@ -239,12 +233,11 @@ export component Transcript inherits FocusScope {
         width: list.visible-width;
         measure: root.measure;
         pane-id: root.pane-id;
-        branches-offered: root.branches-offered;
         backend: root.backend;
         multi-speaker: root.multi-speaker;
         agent-name: root.agent-name;
     }
-    property <string> layout-key: (list.visible-width / Grid.pixel) + "/" + (Palette.body-size * Look.zoom / Grid.pixel) + "/" + Design.layout-key + "/" + Look.generation + "/" + (ChatLook.plan-preflight-controls ? "1" : "0") + "/" + (root.branches-offered ? "fork" : "plain");
+    property <string> layout-key: (list.visible-width / Grid.pixel) + "/" + (Palette.body-size * Look.zoom / Grid.pixel) + "/" + Design.layout-key + "/" + Look.generation + "/" + (ChatLook.plan-preflight-controls ? "1" : "0");
     changed layout-key => { ScrollBook.relayout(root.pane-id); }
 
     // The scrollbar. The chat's height is the sum of its rows' measured

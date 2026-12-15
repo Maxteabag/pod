@@ -21,6 +21,11 @@ fn click(area: (f32, f32, f32, f32)) {
     crate::headless::pointer_exit();
 }
 
+pub(super) fn fork_from_mark(app: &crate::App, window: &crate::AppWindow, id: &str) -> bool {
+    app.reveal_message(SESSION, id, None)
+        && crate::commands::run(&super::app_now(), window, "fork-message")
+}
+
 fn read_after_creation(out: String, from_reply: bool) {
     let (trigger, loading, failed) = (out.clone(), out.clone(), out);
     let (cut, count) = if from_reply {
@@ -51,12 +56,7 @@ fn read_after_creation(out: String, from_reply: bool) {
         ),
         (
             "fork from a reply or chat",
-            Box::new(move |app, _, elapsed| {
-                let button = if from_reply {
-                    format!("msg-fork:{cut}")
-                } else {
-                    format!("fork-chat:{}", app.active_id())
-                };
+            Box::new(move |app, window, elapsed| {
                 if !app.engine.borrow().branch_ready(SESSION)
                     || !has("r4")
                     || elapsed < Duration::from_millis(300)
@@ -64,45 +64,30 @@ fn read_after_creation(out: String, from_reply: bool) {
                     return false;
                 }
                 if from_reply {
-                    if !super::hover_message(cut) {
-                        return false;
-                    }
-                } else if frame(&button).is_none() {
-                    press(&format!("chat-menu:{}", app.active_id()));
-                    return false;
-                }
-                let Some(hit) = frame(&button) else {
-                    return false;
-                };
-                let label = super::element(&button)
-                    .and_then(|item| item.accessible_label())
-                    .unwrap_or_default();
-                let language = clarp_core::i18n::current();
-                check(
-                    // i18n: expected label of the message or chat fork button
-                    label == clarp_core::tr!("Fork from here").as_str(),
-                    &format!("fork button in {language} announces {label}"),
-                );
-                if from_reply {
-                    let Some(bubble) = frame("row:r2") else {
+                    shot(&trigger, "00-target");
+                    check(fork_from_mark(app, window, cut), "the keyboard command forks from the marked reply");
+                } else {
+                    let button = format!("fork-chat:{}", app.active_id());
+                    let Some(hit) = frame(&button) else {
+                        press(&format!("chat-menu:{}", app.active_id()));
                         return false;
                     };
+                    let label = super::element(&button)
+                        .and_then(|item| item.accessible_label())
+                        .unwrap_or_default();
+                    let language = clarp_core::i18n::current();
                     check(
-                        hit.2 >= 16.0
-                            && hit.3 >= 16.0
-                            && hit.0 >= 0.0
-                            && hit.0 >= bubble.0 && hit.0 + hit.2 <= bubble.0 + bubble.2 + 0.5,
-                        &format!(
-                            "hover reveals the reply fork inside the row: {hit:?} {bubble:?}"
-                        ),
+                        // i18n: expected label of the chat menu’s fork button
+                        label == clarp_core::tr!("Fork from here").as_str(),
+                        &format!("fork button in {language} announces {label}"),
                     );
+                    shot(&trigger, "00-target");
+                    click(hit);
                 }
-                shot(&trigger, "00-target");
-                click(hit);
                 check(
                     app.engine.borrow().branch_pending(SESSION)
                         || !posts("/agents/rachel/branch").is_empty(),
-                    &format!("one pointer click on {button} dispatched a branch"),
+                    "the selected action dispatched a branch",
                 );
                 true
             }),
@@ -299,43 +284,33 @@ pub fn branch_check(out: String) {
             }),
         ),
         (
-            "message action",
-            Box::new(move |app, _, elapsed| {
-                if !app.engine.borrow().branches_offered(SESSION)
-                    || !super::hover_message("r1")
-                    || frame("msg-fork:r1").is_none()
-                    || !app.engine.borrow().branch_ready(SESSION)
+            "hover and fork command",
+            Box::new(move |app, window, elapsed| {
+                if !app.engine.borrow().branch_ready(SESSION)
                     || app.engine.borrow().log_waiting(SESSION)
                     || elapsed < Duration::from_millis(300)
                 {
                     return false;
                 }
-                check(
-                    super::row("r1").is_some_and(|row| row.branch_revision == "1"),
-                    "the clicked row holds the first Host revision",
-                );
-                let hit = frame("msg-fork:r1").unwrap();
-                let bubble = frame("row:r1").unwrap();
-                let copy = frame("msg-copy:r1");
-                check(
-                    hit.2 >= 16.0
-                        && hit.3 >= 16.0
-                        && hit.0 >= 0.0
-                        && copy.is_some_and(|other| hit.0 + hit.2 <= other.0 + 0.5),
-                    &format!(
-                        "the user fork sits beside Copy {hit:?} {copy:?} {bubble:?}"
-                    ),
-                );
-                check(
-                    ["r2", "r3", "r4"].iter().all(|id| frame(&format!("msg-fork:{id}")).is_none()),
-                    "unhovered messages keep their fork actions hidden",
-                );
+                for id in ["r2", "r1"] {
+                    check(
+                        super::hover_message(id)
+                            && super::element(&format!("msg-copy:{id}"))
+                                .is_some_and(|item| item.computed_opacity() > 0.)
+                            && frame(&format!("msg-fork:{id}")).is_none(),
+                        &format!("{id} exposes Copy on hover with no Fork button"),
+                    );
+                }
                 shot(&controls, "01-controls");
-                click(hit);
+                check(
+                    super::row("r1").is_some_and(|row| row.branch_revision == "1")
+                        && fork_from_mark(app, window, "r1"),
+                    "the keyboard command forks the marked first revision",
+                );
                 let engine = app.engine.borrow();
                 check(
                     engine.branch_pending(SESSION) || !posts("/agents/rachel/branch").is_empty(),
-                    &format!("the click dispatched a branch (error {:?})", engine.error()),
+                    &format!("the command dispatched a branch (error {:?})", engine.error()),
                 );
                 true
             }),
