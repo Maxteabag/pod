@@ -9,6 +9,15 @@ impl Box2 {
         w > 0. && h > 0. && self.2 >= w + 16. && self.3 >= h + 6.
     }
 
+    /// A focused option must be on screen as a whole, even when the
+    /// scroller is moving. Keep the requested breathing room on both ends.
+    pub fn shows_choice(self, option: Self, margin: f32, scale: f32) -> bool {
+        margin.is_finite()
+            && margin >= 0.
+            && self.shows(Some(option), scale)
+            && (option.0 - self.0).min(self.right() - option.right()) >= margin - 0.51 / scale
+    }
+
     /// The profile is measured against the actual inset frame, not the
     /// pane behind it. Check the first painted column as well as its box.
     pub fn header_insets(
@@ -63,6 +72,20 @@ impl Box2 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_focused_choice_cannot_lose_its_first_letters_or_touch_the_dialog_edge() {
+        let strip = Box2(539., 133., 293., 60.);
+        let panel = Box2(20., 72., 620., 71.);
+        for scale in [1., 1.25, 2.] {
+            assert!(!strip.shows_choice(Box2(451., 133., 271., 41.), 0., scale));
+            assert!(strip.shows_choice(Box2(561., 133., 271., 41.), 0., scale));
+            assert!(!panel.shows_choice(Box2(543., 72., 97., 43.), 8., scale));
+            assert!(!panel.shows_choice(Box2(20., 72., 73., 43.), 8., scale));
+            assert!(panel.shows_choice(Box2(529., 72., 97., 43.), 8., scale));
+        }
+        assert!(!Box2(0., 0., 183., 22.).fits_choice((166., 25.74)));
+    }
 
     #[test]
     fn the_first_letter_and_both_controls_stay_inside_the_glass() {
