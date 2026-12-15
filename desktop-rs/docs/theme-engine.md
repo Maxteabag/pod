@@ -292,7 +292,7 @@ smaller case with `--theme cyber-terminal --walk queuebar`. Repeat either
 option to include more cases. `--jobs 3` runs three isolated windows at
 once. Set `CLARP_CHECK_PROFILE=release` for a prebuilt release binary.
 
-The default gallery runs ten walks on five presets in a 1280 × 800 window.
+The default gallery runs eleven walks on five presets in a 1280 × 800 window.
 Each starts its own fixture, private bus and scratch profile. The gallery
 includes the composer, right-click and keyboard menus, new chat and model
 selectors, profiles, Updates, organization, dashboards, artifacts,
@@ -301,7 +301,9 @@ the bridge model directly, including the organization owner and the
 posterless Story. They verify the rendered interface, with no sign-in or
 media service required. The queue walk deliberately switches the chrome
 from 100% to 150% in a 30% split. `--percent` changes the initial chrome
-and chat zoom independently of the device scale.
+and chat zoom independently of the device scale. The `values` walk steps
+between two Host settings with the same prefix. It verifies their full
+labels and the selection request on an isolated fixture. It uses no audio.
 
 Inspect the PNGs alongside `manifest.json`. The manifest records the
 binary hash, each captured image hash and failures. A missing capture,
