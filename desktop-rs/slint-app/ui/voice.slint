@@ -34,7 +34,9 @@ export global VoiceBridge {
 export component VoiceDialog inherits Modal {
     card-width: Grid.u280;
     property <length> voice-height: Math.max(Grid.u27, ChromeText.label + ChromeText.micro + Space.section);
-    card-height: Math.min(Grid.u340, Grid.u74 + Math.max(1, VoiceBridge.voices.length) * (self.voice-height + Space.normal));
+    property <length> heading-space: 2 * Space.panel + 3 * Space.gutter + Look.header-target + ChromeText.detail;
+    card-height: Math.min(Grid.u340, self.heading-space
+        + Math.max(1, VoiceBridge.voices.length) * (self.voice-height + Space.normal));
     dismissed => { VoiceBridge.close(); }
     // Holds the keyboard while the lazily-mounted dialog shows so Escape reaches the window.
     holder := FocusScope { width: 0; height: 0; }
