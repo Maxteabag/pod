@@ -273,6 +273,46 @@ The core `theme_proofs` example emits JSON. With that output and the matrix,
 the captures and builds the offline comparison with FFmpeg. Add
 `--studio DIR` for the screenshots from the separate `theme-studio` check.
 
+## Inspect the interactive controls
+
+The desktop checks option widths in two places. The Slint audit rejects
+a growing horizontal choice list with no measured rows or scroll range.
+It also checks that the input to the picker grid includes the label
+measurement and two horizontal insets. The headless driver shapes the
+actual glyphs, including the selected weight. Every ordinary effort needs
+at least 8 logical pixels per side, 6 additional pixels of height and a
+gap to its neighbours. The keyboard walk visits the last wrapped row,
+checks its viewport and verifies the exact choice sent to a fake Host.
+
+On the Linux build machine, use the same prebuilt `clarp-slint` binary
+with the `e2e` feature as for the visual matrix. Run `tools/ui-gallery OUT`
+from `desktop-rs` with a new directory for each run. The fixture expects
+the checkout's `static/avatars` folder alongside `desktop-rs`. Select a
+smaller case with `--theme cyber-terminal --walk queuebar`. Repeat either
+option to include more cases. `--jobs 3` runs three isolated windows at
+once. Set `CLARP_CHECK_PROFILE=release` for a prebuilt release binary.
+
+The default gallery runs ten walks on five presets in a 1280 × 800 window.
+Each starts its own fixture, private bus and scratch profile. The gallery
+includes the composer, right-click and keyboard menus, new chat and model
+selectors, profiles, Updates, Teams, organization, dashboards, artifacts,
+Quick Summon, voice and Stories. The data is synthetic. A few checks set
+the bridge model directly, including the organization owner and the
+posterless Story. They verify the rendered interface, with no sign-in or
+media service required. The queue walk deliberately switches the chrome
+from 100% to 150% in a 30% split. `--percent` changes the initial chrome
+and chat zoom independently of the device scale.
+
+Inspect the PNGs alongside `manifest.json`. The manifest records the
+binary hash, each captured image hash and failures. A missing capture,
+wrong image size, failed app check or changed binary fails the driver.
+The checks include named controls, individual menu arcs, action insets,
+typed and highlighted search text, and clickable rows in compact panes.
+They do not establish that every translation, custom font or window size
+fits. When adding a surface, capture a populated example and a constrained
+one, include its expected frame names in `tools/ui-gallery`, and check the
+actual text, bounds and resulting action. A clipped label can still have
+a complete accessibility name.
 
 ## Dense layout checks
 
