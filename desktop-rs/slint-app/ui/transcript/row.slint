@@ -131,8 +131,11 @@ export component TranscriptRow inherits TranscriptLane {
     // fits in the outer margin or the remaining lane. Other streams keep
     // the same two edges for both authors and place Copy inside the lane.
     property <bool> align-end: root.outgoing && Design.bubbles;
-    property <length> action-size: Grid.u12 * ChatText.scale;
-    property <length> action-slot: Grid.u14 * ChatText.scale;
+    // At the smallest pane widths the outside Copy key keeps a 24px
+    // target and a separate hover bridge without scaling up with the font.
+    property <bool> tiny-turn: root.align-end && root.lane < Grid.u48;
+    property <length> action-size: root.tiny-turn ? Grid.u12 : Grid.u12 * ChatText.scale;
+    property <length> action-slot: root.tiny-turn ? root.action-size + Space.pin : Grid.u14 * ChatText.scale;
     property <length> tree-indent: (Space.room + Grid.u6 + Space.normal) * ChatText.scale;
     property <length> available: Math.max(Grid.pixel, root.lane);
     property <length> envelope: !root.align-end ? root.available
@@ -146,7 +149,10 @@ export component TranscriptRow inherits TranscriptLane {
     property <bool> terminal-prompt: Design.log && root.outgoing && root.authored;
     // In a minimum split the prompt, text and copy target share one line.
     property <bool> narrow-prompt: root.terminal-prompt && root.envelope < Grid.u75 * ChatText.scale;
-    property <length> prompt-width: root.narrow-prompt ? Grid.u7 * ChatText.scale : ChatText.body * 1.5;
+    // Give short words three em before widening the leading chevron.
+    property <length> prompt-width: root.narrow-prompt
+        ? Math.clamp(root.envelope - root.action-size - 3 * ChatText.body - Grid.pixel,
+            Space.room * ChatText.scale, Grid.u7 * ChatText.scale) : ChatText.body * 1.5;
     property <bool> side-byline: root.byline && Design.editorial && Design.ruled && !Design.borderless
         && root.lane >= Grid.u210 * ChatText.scale;
     property <bool> inside-copy: root.outgoing && root.has-icons && !root.align-end;
@@ -168,7 +174,7 @@ export component TranscriptRow inherits TranscriptLane {
     // Rounded messages can use the proportional inset even in a
     // minimum split. Their Copy action is already outside the bubble.
     property <length> side-pad: root.narrow-prompt || !root.padded ? 0px
-        : Math.min(root.message-x * ChatText.scale, root.envelope / 8,
+        : Math.min(root.message-x * ChatText.scale, root.tiny-turn ? Math.max(Space.normal, root.envelope / 8) : root.envelope / 8,
             root.list-width < Grid.u75 && !Design.bubbles ? Space.tight : root.envelope);
     property <length> left-pad: root.side-pad + root.margin + (root.message.live.work-child ? root.tree-indent : 0px) + (root.terminal-prompt ? root.prompt-width : 0px);
     property <length> right-pad: root.side-pad + root.icon-room;
@@ -619,8 +625,8 @@ export component TranscriptRow inherits TranscriptLane {
             }
             Image {
                 source: root.copied ? @image-url("../icons/check.svg") : @image-url("../icons/copy.svg");
-                width: Grid.optical13 * ChatText.scale;
-                height: Grid.optical13 * ChatText.scale;
+                width: root.tiny-turn ? Math.min(Grid.u8, Grid.optical13 * ChatText.scale) : Grid.optical13 * ChatText.scale;
+                height: self.width;
                 colorize: root.copied ? Palette.success : user-copy-touch.has-hover ? Palette.accent : Palette.muted;
             }
             user-copy-touch := TouchArea {
