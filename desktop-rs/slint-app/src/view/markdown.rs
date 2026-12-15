@@ -256,6 +256,8 @@ pub(crate) fn message_block(block: &clarp_engine::blocks::Block, literal: bool) 
         Block::Quote(markdown) => {
             let (parsed, plain) = styled_and_plain(markdown, false);
             let raw = get_raw_text(&parsed).into_owned();
+            // Preserve inline emphasis when only the search marks go away.
+            let plain = plain && (raw == markdown.as_str() || HIGHLIGHT.with_borrow(Option::is_none));
             MessageBlock {
                 kind: "quote".into(),
                 styled: parsed,
