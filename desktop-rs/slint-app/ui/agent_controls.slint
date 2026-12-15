@@ -1,3 +1,4 @@
+import { ListScrollbar } from "kit/list_scrollbar.slint";
 import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -92,7 +93,8 @@ export component SelectBox inherits Rectangle {
         x: 0px;
         y: root.height + Grid.u2;
         width: Math.max(root.width, Grid.u90);
-        height: Math.min(root.model.length * Grid.u16 + Grid.u5, Grid.u138);
+        // Two six-pixel insets, with a two-pixel gap only between rows.
+        height: Math.min(8, root.model.length) * Grid.u16 + Space.room;
         close-policy: close-on-click-outside;
         Rectangle {
             width: parent.width;
@@ -105,14 +107,17 @@ export component SelectBox inherits Rectangle {
             drop-shadow-offset-y: Grid.u3;
             drop-shadow-color: Palette.shadow.with-alpha(0.220);
             clip: true;
-            ScrollView {
-                width: parent.width;
-                height: parent.height;
+            choices := ScrollView {
+                x: Space.small;
+                y: Space.small;
+                width: parent.width - 2 * self.x - (root.model.length > 8 ? Space.large : 0px);
+                height: parent.height - 2 * self.y;
+                vertical-scrollbar-policy: always-off;
+                horizontal-scrollbar-policy: always-off;
                 content-width: self.visible-width;
                 content-height: list-col.preferred-height;
                 list-col := VerticalLayout {
-                    width: parent.width;
-                    padding: Space.small;
+                    width: choices.visible-width;
                     spacing: Space.pin;
                     for item[idx] in root.model: Rectangle {
                         height: Grid.u15;
@@ -153,6 +158,13 @@ export component SelectBox inherits Rectangle {
                         }
                     }
                 }
+            }
+            ListScrollbar {
+                margin: Space.small;
+                x: parent.width - self.margin - self.width;
+                height: choices.visible-height;
+                total: choices.content-height;
+                offset <=> choices.content-y;
             }
         }
     }
