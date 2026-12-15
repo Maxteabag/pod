@@ -351,10 +351,15 @@ export component ConnectionPage inherits Modal {
     }
     property <bool> show-first-run: root.hosts.length == 0 && root.state != "live" && root.repair-target == "";
     card-width: Grid.u280;
-    card-height: (root.show-first-run ? Grid.u365 : Grid.u275) + (root.hosts.length > 0 ? Grid.u14 + root.hosts.length * Grid.u24 : 0px);
+    card-height: fields.preferred-height;
     dismissed => { if (root.can-cancel || root.state == "live" || root.show-first-run) { root.cancel(); } }
     ScrollView {
-        VerticalLayout {
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        content-height: fields.preferred-height;
+        fields := VerticalLayout {
+            width: Math.max(Grid.pixel, Math.min(root.card-width, root.width - Grid.u20));
+            height: self.preferred-height;
             padding: Space.panel;
             spacing: Space.room;
             // i18n: Connection page, title (verb phrase); Pod is the product name
@@ -378,9 +383,10 @@ export component ConnectionPage inherits Modal {
             // At most six (the app sends no more); Ctrl+K finds every saved Host.
             for host in root.hosts: HorizontalLayout {
                 visible: root.repair-target == "" && host.url != root.switch-from;
-                height: self.visible ? Grid.u20 : 0px;
+                height: self.visible ? Math.max(Grid.u20, saved-name.preferred-height) : 0px;
                 spacing: Space.normal;
-                VerticalLayout {
+                cross-axis-alignment: center;
+                saved-name := VerticalLayout {
                     horizontal-stretch: 1;
                     alignment: center;
                     Text {
@@ -476,13 +482,13 @@ export component ConnectionPage inherits Modal {
                 accessible-label: self.text;
             }
             if !OrgGovBridge.managed-host-busy && root.error != "": Text { text: root.error; color: Palette.danger; font-size: ChromeText.note; wrap: word-wrap; }
-            Rectangle { vertical-stretch: 1; }
+            Rectangle { height: Space.tight; }
             HorizontalLayout {
                 spacing: Space.normal;
+                cross-axis-alignment: center;
                 Rectangle {
                     width: pill.preferred-width + Grid.u8;
-                    height: Grid.u12;
-                    y: Grid.u2;
+                    height: Math.max(Grid.u12, pill.preferred-height + 2 * Space.tight);
                     border-radius: Design.card;
                     background: root.state == "live" ? Palette.success.with-alpha(0.2) : Palette.warning.with-alpha(0.2);
                     // The connection state in the reader's language; an unknown

@@ -19,7 +19,7 @@ component BudgetEditor inherits OrgCard {
         text: @tr("Member or group");
         color: Palette.muted;
     }
-    SelectBox {
+    target := SelectBox {
         accessible-id: "budget-target";
         // i18n: Usage and budgets, choose the member or group this cap applies to
         accessible-label: @tr("Member or group");
@@ -28,7 +28,7 @@ component BudgetEditor inherits OrgCard {
         current-index <=> OrgConsole.target-index;
         selected(value) => { OrgConsole.choose-target(self.current-index); }
     }
-    if OrgConsole.target-index >= 0: ConsoleText {
+    if OrgConsole.target-index >= 0 && target.value-clipped: ConsoleText {
         text: OrgConsole.targets[OrgConsole.target-index];
         color: Palette.muted;
     }
