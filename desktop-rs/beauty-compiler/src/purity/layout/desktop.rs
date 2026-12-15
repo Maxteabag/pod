@@ -150,6 +150,22 @@ fn reply_pill(pill: &Node) -> bool {
 pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {
     let get = |key| binding(node, key);
     match component {
+        "LiveItem" if node.parent().is_some_and(|p| p.kind() == K::Component) => {
+            if get("border-width").as_deref()
+                != Some("root.selected||(root.calm-accordion&&!Design.borderless)?Grid.pixel:0px")
+            {
+                report("a borderless work row needs an outline only for keyboard selection");
+            }
+        }
+        "LiveItem"
+            if ty == "HorizontalLayout"
+                && children(node)
+                    .any(|child| binding(&child, "text").as_deref() == Some("root.live.title")) =>
+        {
+            if get("height").as_deref() != Some("Grid.u10*ChatText.scale") {
+                report("keep the live title one line high and lay out any subtitle separately");
+            }
+        }
         "UnreadDot" if node.parent().is_some_and(|p| p.kind() == K::Component) => {
             if !matches(
                 node,
