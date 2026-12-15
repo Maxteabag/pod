@@ -183,7 +183,39 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
                 report("reserve a scrollbar gutter beside the chat starters");
             }
         }
+        ("StartAgentDialog", "CheckPill") => {
+            let grid = elements(element).next();
+            if !grid.is_some_and(|g| {
+                kind(&g) == "ChoiceGrid"
+                    && binding(&g, "minimum").is_some_and(|v| v.contains("names.preferred-width"))
+                    && binding(&g, "cell-height")
+                        .is_some_and(|v| v.contains("lines.preferred-height"))
+                    && matches(
+                        element,
+                        &[("cell-width", "parent.span"), ("text", "server.name")],
+                    )
+            }) {
+                report("fit the full MCP name before sharing a row");
+            }
+        }
         ("SelectBox", "PopupWindow") => {
+            if !element.descendants().any(|child| {
+                if child.kind() != K::Element || kind(&child) != "FocusScope" {
+                    return false;
+                }
+                let source = expression(&child);
+                [
+                    "self.focus()",
+                    "Key.DownArrow",
+                    "Key.UpArrow",
+                    "Key.Return",
+                    "Key.Escape",
+                ]
+                .iter()
+                .all(|key| source.contains(key))
+            }) {
+                report("keep keyboard navigation inside the open selector");
+            }
             if !matches(
                 element,
                 &[(
