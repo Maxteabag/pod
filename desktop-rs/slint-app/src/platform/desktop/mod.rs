@@ -383,8 +383,11 @@ fn watch_window() {
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
-                if state.is_pressed() && *button == slint::winit_030::winit::event::MouseButton::Left {
-                    pane_press();
+                if state.is_pressed() {
+                    let (x, y) = scale::last_pointer_pos();
+                    let scale = native.scale_factor();
+                    let position = slint::LogicalPosition::new(x as f32 / scale, y as f32 / scale);
+                    pane_press(position, *button == slint::winit_030::winit::event::MouseButton::Left);
                 }
                 note_input();
                 // On Linux X11/XWayland, clicking back onto Slint after clicking
@@ -400,7 +403,8 @@ fn watch_window() {
             }
             WindowEvent::Touch(touch) => {
                 if touch.phase == slint::winit_030::winit::event::TouchPhase::Started {
-                    pane_press();
+                    let scale = native.scale_factor();
+                    pane_press(slint::LogicalPosition::new(touch.location.x as f32 / scale, touch.location.y as f32 / scale), true);
                 }
                 note_input();
             }
@@ -410,10 +414,12 @@ fn watch_window() {
     });
 }
 
-/// Let the hovered pane take focus even if a child handles the press.
-pub(crate) fn pane_press() {
+/// Observe the press before the child handles it. Never consume it.
+pub(crate) fn pane_press(position: slint::LogicalPosition, primary: bool) {
     use slint::Model;
-    if let Some(window) = crate::window() && window.get_splits().row_count() > 0 {
+    let Some(window) = crate::window() else { return };
+    crate::find_view::pressed(&window, position);
+    if primary && window.get_splits().row_count() > 0 {
         window.set_pane_press(window.get_pane_press().wrapping_add(1));
     }
 }

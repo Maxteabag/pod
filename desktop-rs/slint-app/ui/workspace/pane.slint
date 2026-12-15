@@ -151,8 +151,15 @@ export component Pane inherits Rectangle {
         }
         if (root.reveal-request-seen != root.pane.reveal-request) {
             root.reveal-request-seen = root.pane.reveal-request;
-            transcript.reveal(root.pane.reveal-index);
+            if (root.pane.marked != "") { transcript.reveal(root.pane.reveal-index); }
         }
+    }
+    // Start the reading interval after the ListView settles. Each reveal,
+    // even of the same message, first stops this pane's previous timer.
+    Timer {
+        interval: 3200ms;
+        running: root.pane.marked != "" && !transcript.revealing;
+        triggered => { FindBridge.expire-mark(root.pane.id, root.reveal-request-seen); }
     }
     // A mounted split can take the keyboard with its focus border.
     // Only newly shown or enabled targets need the extra event-loop tick.

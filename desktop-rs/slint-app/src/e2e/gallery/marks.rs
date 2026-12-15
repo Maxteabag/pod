@@ -12,13 +12,22 @@ fn row() -> Option<Rect> {
     element("row:packing").as_ref().map(rect)
 }
 
+fn question_is_marked() -> bool {
+    // The plain prompt becomes styled while it contains a matched word.
+    app_now()
+        .active_messages()
+        .and_then(|model| model.iter().find(|row| row.id == "question"))
+        .and_then(|row| row.blocks.row_data(0))
+        .is_some_and(|block| !block.plain)
+}
+
 fn jump() {
     crate::search_view::reveal(&app_now(), "mike", "packing");
 }
 
 // Sample the actual accent on a flush reply. A tint behind the first
 // letter cannot supply the solid rail outside it, nor can a word underline.
-fn rail(window: &AppWindow, (x, y, _, h): Rect, shown: bool) {
+fn rail(window: &AppWindow, (x, y, width, h): Rect, shown: bool) {
     let design = window.global::<crate::Design>();
     if design.get_bubbles() || design.get_tactile() {
         return;
@@ -28,7 +37,9 @@ fn rail(window: &AppWindow, (x, y, _, h): Rect, shown: bool) {
     let accent = window.global::<crate::Palette>().get_accent();
     let ink = [accent.red(), accent.green(), accent.blue()];
     let px = |v: f32| (v * scale).round() as u32;
-    let mut columns = (px(x - 14.)..px(x + 2.)).filter(|&col| {
+    let right = design.get_log();
+    let edge = if right { x + width } else { x };
+    let mut columns = (px(edge - 14.)..px(edge + 14.)).filter(|&col| {
         let count = (px(y)..px(y + h))
             .filter(|&line| {
                 paint
@@ -38,7 +49,11 @@ fn rail(window: &AppWindow, (x, y, _, h): Rect, shown: bool) {
             .count();
         count > px(h) as usize / 2
     });
-    let gap = columns.next_back().map(|c| x - (c + 1) as f32 / scale);
+    let gap = if right {
+        columns.next().map(|c| c as f32 / scale - edge)
+    } else {
+        columns.next_back().map(|c| edge - (c + 1) as f32 / scale)
+    };
     check(
         if shown {
             gap.is_some_and(|g| g >= 7.5)
@@ -234,6 +249,18 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 return false;
             }
             shot(&shots, "jump-03-find");
+            check(question_is_marked(), "the matching prompt has a word mark");
+            check(click("find-field"), "click the search field itself");
+            true
+        }),
+    ));
+    stages.push((
+        "the field keeps the current result",
+        Box::new(|app, _, _| {
+            check(
+                app.marked_row() == "packing",
+                "clicking inside Find is not a dismissal",
+            );
             check(click("find-older"), "click Older");
             true
         }),
@@ -256,8 +283,8 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         "return to the same search",
         Box::new(|app, w, _| {
             check(
-                app.marked_row().is_empty() && report().composer_focused,
-                "leaving Find clears the mark and keeps the first click",
+                app.marked_row().is_empty() && !question_is_marked() && report().composer_focused,
+                "leaving Find removes the row and word marks and keeps the first click",
             );
             check(
                 w.global::<FindBridge>().get_text() == "route" && click("find-newer"),
@@ -273,8 +300,8 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 return false;
             }
             check(
-                app.marked_row() == "packing",
-                "stepping after a click renews the highlight",
+                app.marked_row() == "packing" && question_is_marked(),
+                "stepping after a click renews the row and word highlights",
             );
             check(click("find-close"), "close the search");
             true
@@ -284,9 +311,44 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         "search closed",
         Box::new(|app, w, _| {
             check(
-                !w.global::<FindBridge>().get_open() && app.marked_row().is_empty(),
+                !w.global::<FindBridge>().get_open()
+                    && app.marked_row().is_empty()
+                    && !question_is_marked(),
                 "closing Find removes the mark",
             );
+            true
+        }),
+    ));
+
+    stages.push((
+        "edit before leaving Find",
+        Box::new(|_, _, _| {
+            headless::press_with(&[Key::Control], "f");
+            true
+        }),
+    ));
+    stages.push((
+        "leave before debounce",
+        Box::new(|_, w, _| {
+            if !crate::find_view::focused(w) {
+                return false;
+            }
+            headless::type_text("route");
+            check(click("composer-editor"), "leave before the lookup is due");
+            true
+        }),
+    ));
+    stages.push((
+        "late results stay quiet",
+        Box::new(|app, w, elapsed| {
+            if elapsed < Duration::from_millis(800) || w.global::<FindBridge>().get_total() != 2 {
+                return false;
+            }
+            check(
+                report().composer_focused && app.marked_row().is_empty() && !question_is_marked(),
+                "a late result updates the count without scrolling or highlighting",
+            );
+            check(click("find-close"), "close the quiet search");
             true
         }),
     ));

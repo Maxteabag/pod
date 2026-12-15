@@ -31,6 +31,8 @@ export global FindBridge {
     callback older();
     callback newer();
     callback close();
+    // Only retire the reveal that started this pane's timer.
+    callback expire-mark(string, int);
     callback focus-changed(bool);
 }
 

@@ -8,12 +8,16 @@
 //! newer, and closes on × or Escape. Enter goes up (older), Shift+Enter
 //! down; at either end the arrow is off (no wrap). Typing asks again a
 //! moment after the last key and shows the newest match. Every matching
-//! message has the words marked; the one shown also has its ring. Closing
-//! takes the marks away and leaves the chat where it is.
+//! message has the words marked. The current row gets a brief highlight.
+//! Clicking away clears both and leaves the query available for the next
+//! step. Closing takes all marks away and leaves the chat where it is.
 //!
 //! The Host holding the chat lists its matching messages (`/search` with
 //! `session`); a Host without message search has the loaded messages
 //! searched here.
+
+mod press;
+pub(crate) use press::pressed;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -38,6 +42,8 @@ struct Find {
     current: Option<String>,
     /// Typed words: the newest match is shown once they are answered.
     newest: bool,
+    /// A press outside keeps the query and position, but releases its ink.
+    quiet: bool,
     /// The pane showed the chat (it may still be opening).
     seen: bool,
 }
@@ -81,7 +87,7 @@ fn hex(color: slint::Color) -> String {
 
 /// The words the bar marks in pane `pane` on `session`, if it shows there.
 pub fn highlight(pane: &str, session: &str) -> Option<crate::view::Highlight> {
-    let terms = FIND.with(|f| f.borrow().as_ref().filter(|f| f.pane == pane && f.session == session && !f.terms.is_empty()).map(|f| f.terms.clone()))?;
+    let terms = FIND.with(|f| f.borrow().as_ref().filter(|f| f.pane == pane && f.session == session && !f.quiet && !f.terms.is_empty()).map(|f| f.terms.clone()))?;
     let color = COLOR.with(|c| c.borrow().clone());
     let open = if color.is_empty() { "<u>".to_owned() } else { format!("<font color=\"{color}\"><u>") };
     let close = if color.is_empty() { "</u>".to_owned() } else { "</u></font>".to_owned() };
@@ -117,7 +123,9 @@ pub fn open(app: &Rc<App>, window: &AppWindow) -> bool {
     let pane = app.active_id().to_string();
     crate::search_view::forget_failed_jump();
     let same = FIND.with(|f| f.borrow().as_ref().is_some_and(|f| f.pane == pane && f.session == session));
-    if !same {
+    if same {
+        quiet(app, false);
+    } else {
         close_quietly(app, None);
         set_color(window);
         FIND.with(|f| *f.borrow_mut() = Some(Find { pane: pane.clone(), session, seen: true, ..Find::default() }));
@@ -148,7 +156,7 @@ pub fn open_at(app: &Rc<App>, window: &AppWindow, query: &str, session: &str, id
     let terms = clarp_core::chat_find::terms(&asked);
     let seen = app.active_session() == session;
     FIND.with(|f| {
-        *f.borrow_mut() = Some(Find { pane: pane.clone(), session: session.to_owned(), asked: asked.clone(), terms, current: Some(id.to_owned()), newest: false, seen });
+        *f.borrow_mut() = Some(Find { pane: pane.clone(), session: session.to_owned(), asked: asked.clone(), terms, current: Some(id.to_owned()), newest: false, quiet: false, seen });
     });
     let bridge = window.global::<FindBridge>();
     bridge.set_text(asked.clone().into());
@@ -167,8 +175,30 @@ fn rows_again(app: &App, session: &str) {
     app.refresh(&[Change::Conversation(session.to_owned())]);
 }
 
+/// Dismiss without moving the field or stealing the click from the
+/// editor. A late search answer may update the count, never the viewport.
+fn quiet(app: &App, value: bool) {
+    let session = FIND.with_borrow_mut(|slot| {
+        let find = slot.as_mut()?;
+        if find.quiet == value {
+            return None;
+        }
+        find.quiet = value;
+        if value {
+            find.newest = false;
+        }
+        (!find.terms.is_empty()).then(|| find.session.clone())
+    });
+    if let Some(session) = session {
+        rows_again(app, &session);
+    }
+}
+
 /// The words in the field changed: asked once the typing pauses.
 fn edited(text: &str) {
+    if let Some(app) = crate::app() {
+        quiet(&app, false);
+    }
     // The field's words stay on the bridge: a bar drawn again shows them.
     if let Some(window) = crate::window() {
         window.global::<FindBridge>().set_text(text.into());
@@ -202,13 +232,14 @@ fn ask(app: &Rc<App>, window: &AppWindow, words: &str) {
         find.asked = words.to_owned();
         find.terms = clarp_core::chat_find::terms(words);
         find.current = None;
-        find.newest = !words.is_empty();
+        find.newest = !words.is_empty() && !find.quiet;
         Some(find.session.clone())
     }) else {
         return;
     };
     let pane = FIND.with(|f| f.borrow().as_ref().map(|f| f.pane.clone())).unwrap_or_default();
-    app.clear_marked(&pane);
+    crate::search_view::cancel_reveal(Some(&pane));
+    app.clear_marked(&pane, None);
     app.engine.borrow_mut().find_in_chat(&session, words);
     pump_now(app);
     rows_again(app, &session);
@@ -308,6 +339,7 @@ fn go(app: &Rc<App>, window: &AppWindow, step: isize) {
     };
     let Some(next) = next else { return };
     let id = results.ids[next].clone();
+    quiet(app, false);
     FIND.with(|f| {
         if let Some(find) = f.borrow_mut().as_mut() {
             find.current = Some(id.clone());
@@ -337,7 +369,8 @@ fn close_quietly(app: &App, keep: Option<&str>) {
     MATCHED.with(|m| m.borrow_mut().clear());
     let Some(find) = FIND.with(|f| f.borrow_mut().take()) else { return };
     if keep != Some(find.pane.as_str()) {
-        app.clear_marked(&find.pane);
+        crate::search_view::cancel_reveal(Some(&find.pane));
+        app.clear_marked(&find.pane, None);
     }
     app.engine.borrow_mut().find_in_chat(&find.session, "");
     rows_again(app, &find.session);
@@ -445,6 +478,11 @@ pub fn wire(window: &AppWindow) {
     bridge.on_older(with(older));
     bridge.on_newer(with(newer));
     bridge.on_close(with(close));
+    bridge.on_expire_mark(|pane, request| {
+        if let Some(app) = crate::app() {
+            app.clear_marked(&pane, Some(request));
+        }
+    });
     bridge.on_focus_changed(|focused| {
         FOCUSED.with(|f| f.set(focused));
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {

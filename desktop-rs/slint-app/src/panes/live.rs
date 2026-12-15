@@ -178,6 +178,7 @@ impl App {
                 };
                 let session = text(row, "session");
                 if pane.session != session {
+                    pane.forget_mark();
                     // Another chat: stash the previous chat's parsed rows and
                     // measured heights so switching back is instant, then
                     // restore any cached state for the newly selected session.
@@ -291,6 +292,9 @@ impl App {
             let preference = changes.iter().any(|c| matches!(c, Change::Preferences | Change::Roster)) && pane.presented_with != Some(presentation);
             let identity_changed = changes.iter().any(|c| matches!(c, Change::Roster))
                 && self.engine.borrow().transcript_identity(&session) != pane.presented_identity();
+            if identity_changed || !pane.view.shown {
+                pane.forget_mark();
+            }
             let rebound_images = (pane.has_images || pane.rows.has_uploads)
                 && !pane.rows.images_current(&self.engine.borrow(), &session);
             let full_conv = fresh
@@ -374,8 +378,7 @@ impl App {
                                 || clarp_core::branches::exact(chat.rows(), &mark.message_id, mark.message_revision).is_none()
                         }))
                 {
-                    pane.branch_mark = None;
-                    pane.marked = Default::default();
+                    pane.forget_mark();
                 }
             }
             pane.view = self.pane_view(pane);
