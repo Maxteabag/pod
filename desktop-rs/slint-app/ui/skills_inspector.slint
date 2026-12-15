@@ -99,6 +99,10 @@ export component SkillsInspector inherits Modal {
     changed notice-only => { if (root.visible) { root.focus-search(); } }
     card-id: "skills-card";
     card-width: Grid.u360;
+    // A scrolling detail page can grow to fit its children. Bound the
+    // badge against the card viewport independently of that content.
+    property <length> badge-limit: Math.max(Grid.u10, (Math.min(root.card-width,
+        root.width - Grid.u20) - 2 * Space.wide) * 0.34);
     card-height: root.notice-only ? content.preferred-height : Grid.u310;
     dismissed => { SkillsInspectorBridge.close(); }
 
@@ -337,7 +341,7 @@ export component SkillsInspector inherits Modal {
                             }
                             ProvenanceBadge {
                                 y: (parent.height - self.height) / 2;
-                                limit: parent.width * 0.34;
+                                limit: root.badge-limit;
                                 label: SkillsInspectorBridge.selected-row.badge-label;
                                 tone: SkillsInspectorBridge.selected-row.badge-tone;
                             }
@@ -568,7 +572,7 @@ export component SkillsInspector inherits Modal {
                             }
                             ProvenanceBadge {
                                 y: (parent.height - self.height) / 2;
-                                limit: parent.width * 0.34;
+                                limit: root.badge-limit;
                                 label: item.badge-label;
                                 tone: item.badge-tone;
                             }
