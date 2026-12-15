@@ -60,7 +60,7 @@ pub struct Entry {
     pub meta: String,
     /// The second line: the explanation, or with explanations off the command.
     pub secondary: String,
-    /// Keep room for a second line in a Running box or while a tool awaits an explanation.
+    /// Keep room for a second line while a tool awaits an explanation.
     pub reserve_secondary: bool,
     /// The explanation is on its way: the reserved line says so.
     pub explaining: bool,

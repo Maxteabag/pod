@@ -371,8 +371,8 @@ export component LiveItem inherits Rectangle {
         && ArtifactBridge.keyboard-navigation && Focus.mode == "pane";
     property <bool> running: root.live.status == "running" || root.live.status == "pending" || root.live.status == "stalled";
     property <bool> is-accordion: root.live.kind == "fold" || root.live.kind == "thinking_group";
-    // Keep the Running box's height with the single line centered.
-    property <bool> center-title: root.live.kind == "fold" && root.live.reserve && root.live.secondary == "";
+    // A tool can reserve a line while waiting for its explanation.
+    property <bool> show-secondary: root.live.secondary != "" || root.live.reserve;
     property <length> secondary-height: Grid.optical17 * ChatText.scale;
     // Only while it works, is drawn (not measured), the window shows and
     // motion is not reduced: nothing else asks for frames. A row scrolled
@@ -388,7 +388,7 @@ export component LiveItem inherits Rectangle {
     property <bool> calm-accordion: !Look.keyboard-focus
         && (root.is-accordion || (root.live.kind == "explore" && !root.running));
     border-radius: root.calm-accordion ? Math.max(Grid.u4, Design.control) * ChatText.scale : root.selected || self.boxed ? Design.chip : 0px;
-    border-width: root.selected ? Grid.pixel : root.calm-accordion ? Grid.pixel : 0px;
+    border-width: root.selected || (root.calm-accordion && !Design.borderless) ? Grid.pixel : 0px;
     // A timer tick replaces LiveRow, including its elapsed text. Drive
     // transitions only on actual colour changes so that the clock cannot
     // restart a whole-card animation every second.
@@ -433,8 +433,7 @@ export component LiveItem inherits Rectangle {
         spacing: (root.calm-accordion ? Space.tight : Space.pin) * ChatText.scale;
         HorizontalLayout {
             spacing: Space.normal * ChatText.scale;
-            height: Grid.u10 * ChatText.scale + (root.center-title ? root.secondary-height
-                + (root.calm-accordion ? Space.tight : Space.pin) * ChatText.scale : 0px);
+            height: Grid.u10 * ChatText.scale;
             if root.calm-accordion: Image {
                 source: BackendIcons.icon(root.backend);
                 width: Grid.u6 * ChatText.scale;
@@ -541,11 +540,10 @@ export component LiveItem inherits Rectangle {
                 clicked => { ArtifactBridge.keyboard-navigation = false; ArtifactBridge.open(root.live.key); }
             }
         }
-        // Under the label, indented past the mark (omitted when empty so collapsed pills stay vertically symmetric).
-        if root.live.secondary != "" || (root.live.reserve && !root.center-title) || root.live.lines.length > 0: VerticalLayout {
+        if root.show-secondary || root.live.lines.length > 0: VerticalLayout {
             padding-left: (root.calm-accordion ? Space.section : Space.large) * ChatText.scale;
             spacing: Space.pin * ChatText.scale;
-            if root.live.secondary != "" || (root.live.reserve && !root.center-title): Text {
+            if root.show-secondary: Text {
                 height: root.secondary-height;
                 text: root.live.secondary != "" ? root.live.secondary : root.live.explaining
                     // i18n: chat, running step row, faint line under the step while its plain-language explanation is being written

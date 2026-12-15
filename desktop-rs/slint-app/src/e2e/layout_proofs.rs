@@ -296,7 +296,7 @@ pub(super) fn actions(w: &AppWindow, id: &str, label: &str, long_reply: bool) {
     );
 }
 
-/// Measure the LiveItem itself, without the transcript gap or any work band.
+/// Measure the `LiveItem` itself, without the transcript gap or any work band.
 pub(super) fn running_header(w: &AppWindow, row: &crate::MessageRow, selected: bool) {
     use i_slint_core::accessibility::AccessibleStringProperty as Property;
     let label = format!("{} {}", row.live.title, row.live.meta);
