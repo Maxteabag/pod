@@ -23,7 +23,7 @@ WALKS = {
     "feeds": ["feeds-" + name for name in ("updates", "report", "members", "budgets")],
     "dashboard": ["dashboard", "dashboard-tab", "dashboard-action", "filters", "last"],
     "library": ["library-" + name for name in ("side", "native", "artifacts", "dashboard")],
-    "launch-fit": ["new-chat", "contacts", "launch-error", "error-end", "search-return"],
+    "launch-fit": ["new-chat", "last-starter", "contacts", "launch-error", "error-end", "search-return"],
     "launch": ["launch-01-new-chat", "launch-personas", "launch-02-hub", "launch-effort", "launch-03-start-agent", "launch-04-profile", "launch-05-backends"],
     "overlays": ["overlays-01-summon", "overlays-02-targets", "overlays-03-voices", "overlays-04-story", "overlays-05-story-video"],
     "menus": ["menu-" + name for name in ("snooze", "context", "chat", "workspace", "attachment", "search", "palette", "fonts")],

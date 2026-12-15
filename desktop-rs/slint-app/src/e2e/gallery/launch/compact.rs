@@ -4,7 +4,7 @@ use crate::AppWindow;
 use i_slint_core::{
     accessibility::AccessibleStringProperty as Property,
     item_tree::ItemRc,
-    items::{ComplexText, Flickable, SimpleText},
+    items::{ComplexText, Flickable, SimpleText, TouchArea},
     window::WindowInner,
 };
 use slint::platform::Key;
@@ -36,12 +36,48 @@ fn region(w: &AppWindow, matches: impl Fn(&ItemRc) -> bool) -> Option<(Rect, Vec
     bounds
 }
 
+// The narrow painted thumb expands on hover. Its full pointer area
+// must remain beside the control even before that animation starts.
+fn track(w: &AppWindow, clip: Rect) -> Option<Rect> {
+    let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let mut found = None;
+    row_overlap_checks::visit(&root, &mut |item| {
+        if let Some(touch) = item.downcast::<TouchArea>()
+            && touch.as_pin_ref().enabled()
+            && item.is_visible()
+        {
+            let a = row_overlap_checks::rect(item);
+            if (a.1 - clip.1).abs() < 1.
+                && (a.3 - clip.3).abs() < 1.
+                && (a.0 + a.2 - clip.0 - clip.2).abs() < 1.
+                && (1.0..=32.).contains(&a.2)
+            {
+                found = Some(a);
+            }
+        }
+        found.is_some()
+    });
+    found
+}
+
+fn contact_bounds(w: &AppWindow, index: usize) -> Option<(Rect, Vec<Rect>)> {
+    let card = w.global::<LaunchHub>().get_rows().row_data(index)?;
+    region(w, |item| {
+        item.accessible_string_property(Property::Label).as_ref() == Some(&card.name)
+    })
+}
+
 fn contact(w: &AppWindow, index: usize) {
     let hub = w.global::<LaunchHub>();
-    let card = hub.get_rows().row_data(index).expect("fixture contact");
-    let bounds = region(w, |item| {
-        item.accessible_string_property(Property::Label).as_ref() == Some(&card.name)
-    });
+    let bounds = contact_bounds(w, index);
+    if let Some((row, clips)) = &bounds
+        && let Some(bar) = track(w, clips[0])
+    {
+        check(
+            row.0 + row.2 + 1. <= bar.0,
+            &format!("contact {row:?} clear of scrollbar {bar:?}"),
+        );
+    }
     check(
         hub.get_current() == index as i32
             && bounds.as_ref().is_some_and(|(row, clips)| {
@@ -121,6 +157,19 @@ fn actions(w: &AppWindow) -> Option<Rect> {
     actions.map(|(cancel, _)| cancel)
 }
 
+fn settled(name: &'static str, act: fn(&AppWindow)) -> Stage {
+    (
+        name,
+        Box::new(move |_, w, t| {
+            if t < Duration::from_millis(350) {
+                return false;
+            }
+            act(w);
+            true
+        }),
+    )
+}
+
 pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
     fixture(stages);
     stages.push(capture(
@@ -148,28 +197,36 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
             }
         },
     ));
-    stages.push((
-        "last starter",
-        Box::new(|_, w, t| {
-            if t < Duration::from_millis(400) {
-                return false;
-            }
-            let bounds = region(w, |item| {
-                row_overlap_checks::id_of(item).as_deref() == Some("instant-starter-4")
+    stages.push(settled("hover beside final starter", |w| {
+        if let Some((_, clips)) = region(w, |it| {
+            row_overlap_checks::id_of(it).as_deref() == Some("instant-starter-4")
+        }) {
+            let area = clips[0];
+            headless::pointer_move(area.0 + area.2 - 7., area.1 + area.3 / 2.);
+        }
+    }));
+    stages.push(capture(
+        out,
+        "last-starter",
+        |_| true,
+        |w| {
+            let bounds = region(w, |it| {
+                row_overlap_checks::id_of(it).as_deref() == Some("instant-starter-4")
             });
+            let bar = bounds.as_ref().and_then(|(_, clips)| track(w, clips[0]));
             check(
                 bounds.as_ref().is_some_and(|(starter, clips)| {
                     let stage = clips[0];
-                    within(starter, &stage) && stage.0 + stage.2 >= starter.0 + starter.2 + 10.
+                    let edge = bar.map_or(stage.0 + stage.2 - 14., |b| b.0);
+                    within(starter, &stage) && edge >= starter.0 + starter.2 + 1.
                 }),
-                &format!("scrolling reveals the last starter clear of the track {bounds:?}"),
+                &format!("last starter {bounds:?} clears the hovered track {bar:?}"),
             );
             check(
                 native_ui_checks::click("instant-more-options"),
                 "open the full sheet",
             );
-            true
-        }),
+        },
     ));
     stages.push((
         "open model settings",
@@ -240,31 +297,36 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
             contact(w, 3);
             error_edge(w, true);
             actions(w);
-            headless::press_with(&[Key::Shift], Key::Backtab);
+            if let Some(((x, y, width, height), _)) = contact_bounds(w, 3) {
+                headless::wheel(x + width / 2., y + height / 2., 1600.);
+            }
         },
     ));
-    stages.push((
-        "shorten the sheet with Effort focused",
-        Box::new(|_, w, t| {
-            if t < Duration::from_millis(300) {
-                return false;
-            }
-            w.window()
-                .set_size(slint::LogicalSize::new(viewport_of(w).2, 350.));
-            true
-        }),
-    ));
-    stages.push((
-        "tab back into search",
-        Box::new(|_, w, t| {
-            if t < Duration::from_millis(350) {
-                return false;
-            }
-            focus(w, "Effort");
-            headless::press(Key::Tab);
-            true
-        }),
-    ));
+    stages.push(settled("wheel away from the active row", |w| {
+        check(
+            contact_bounds(w, 0).is_some_and(|(row, clips)| within(&row, &clips[0]))
+                && w.global::<LaunchHub>().get_current() == 3,
+            "wheel to the first contact without changing selection",
+        );
+        headless::press_with(&[Key::Shift], Key::Backtab);
+    }));
+    stages.push(settled("return from Effort without resizing", |w| {
+        focus(w, "Effort");
+        headless::press(Key::Tab);
+    }));
+    stages.push(settled("selected contact follows focus", |w| {
+        focus(w, "Search contacts");
+        contact(w, 3);
+        headless::press_with(&[Key::Shift], Key::Backtab);
+    }));
+    stages.push(settled("shorten the sheet with Effort focused", |w| {
+        w.window()
+            .set_size(slint::LogicalSize::new(viewport_of(w).2, 350.));
+    }));
+    stages.push(settled("tab back into search", |w| {
+        focus(w, "Effort");
+        headless::press(Key::Tab);
+    }));
     stages.push(capture(
         out,
         "search-return",
@@ -277,17 +339,10 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
             }
         },
     ));
-    stages.push((
-        "confirm pointer dismissal",
-        Box::new(|_, w, t| {
-            if t < Duration::from_millis(350) {
-                return false;
-            }
-            check(
-                w.get_overlay().is_empty(),
-                "Cancel remains clickable after scrolling the error",
-            );
-            true
-        }),
-    ));
+    stages.push(settled("confirm pointer dismissal", |w| {
+        check(
+            w.get_overlay().is_empty(),
+            "Cancel remains clickable after scrolling the error",
+        );
+    }));
 }
