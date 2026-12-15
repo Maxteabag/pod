@@ -1,12 +1,13 @@
 import { Space, Grid } from "@beauty/tokens.slint";
-import { ListView, ScrollView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
+import { ListScrollbar } from "../kit/list_scrollbar.slint";
 import { Field } from "../fields.slint";
 import { SelectBox } from "../agent_controls.slint";
 import { IconButton, TextButton } from "../kit/buttons.slint";
-import { Palette, ChromeText } from "../theme.slint";
+import { Palette, ChromeText, Look } from "../theme.slint";
 import { Modal } from "../dialogs.slint";
 
-import { LaunchError, CheckPill, LinkButton, StartAgent } from "models.slint";
+import { LaunchError, CheckPill, LinkButton, StartAgent, DirRow } from "models.slint";
 
 // i18n-screen: start agent
 
@@ -25,7 +26,8 @@ component ModeButton inherits LinkButton {
 // Leave room for the icon and a useful path or server name in each column.
 component ChoiceGrid inherits Rectangle {
     in property <int> count;
-    property <int> columns: Math.max(1, Math.min(root.count, Math.floor((self.width + Space.small) / (Grid.u80 + Space.small))));
+    in property <length> minimum: Grid.u80;
+    property <int> columns: Math.max(1, Math.min(root.count, Math.floor((self.width + Space.small) / (root.minimum + Space.small))));
     property <int> rows: Math.ceil(root.count / root.columns);
     out property <length> span: (self.width + Space.small) / self.columns - Space.small;
     height: self.rows * (Grid.u15 + Space.small) - Space.small;
@@ -38,14 +40,86 @@ component ChoiceGrid inherits Rectangle {
     @children
 }
 
+// Include the actual labels, star and insets in the column budget. Very
+// long paths can elide in one column. Their full path is always available.
+component FolderGrid inherits ChoiceGrid {
+    in property <[DirRow]> folders;
+    in property <image> icon;
+    in property <string> prefix;
+    callback chosen(string);
+    count: root.folders.length;
+    minimum: Math.max(Grid.u80, measure.preferred-width + 2 * Space.room + Grid.pixel
+        + (root.icon.width > 0 ? ChromeText.detail + Space.small : 0px));
+    measure := VerticalLayout {
+        visible: false;
+        for folder in root.folders: Text {
+            text: folder.label;
+            font-size: ChromeText.detail;
+            font-weight: 500;
+        }
+    }
+    for folder[index] in root.folders: LinkButton {
+        accessible-id: root.prefix + index;
+        x: root.cell-x(index);
+        y: root.cell-y(index);
+        cell-width: root.span;
+        icon: root.icon;
+        text: folder.label;
+        hint: folder.path;
+        clicked => { root.chosen(folder.path); }
+    }
+}
+
+// As in the contact picker, replace any remaining scroll motion when
+// focus moves and leave the entire scrollbar gutter clear of buttons.
+component StartForm inherits Rectangle {
+    in property <length> extent;
+    out property <length> lane: viewport.width;
+    min-height: 0px;
+    vertical-stretch: 1;
+    horizontal-stretch: 1;
+    public function reveal(top: length, span: length) {
+        if (viewport.height > 0px) {
+            let offset = Look.reveal(0px, top, Math.min(span + Space.tight, viewport.height),
+                viewport.height, viewport.content-height);
+            viewport.scroll-to({ x: 0px, y: -offset }, ScrollBehavior.instant);
+        }
+    }
+    viewport := Flickable {
+        x: 0px;
+        y: 0px;
+        width: Math.max(Grid.pixel, parent.width - Space.large);
+        height: parent.height;
+        mouse-drag-pan-enabled: false;
+        content-width: self.width;
+        content-height: Math.max(self.height, root.extent);
+        @children
+    }
+    ListScrollbar {
+        x: parent.width - self.width;
+        height: viewport.height;
+        total: viewport.content-height;
+        offset <=> viewport.content-y;
+    }
+}
+
 // Start an agent (or relaunch one): name, workspace with typed-path and
 // favourite suggestions, backend, effort, model, MCP servers for Claude,
 // and a fresh, resumed or forked conversation. Enter starts.
 export component StartAgentDialog inherits Modal {
     card-width: Grid.u310;
+    property <bool> short: root.height < Grid.u200;
+    property <length> vertical-pad: root.short ? Space.medium : Space.panel;
+    property <length> section-gap: root.short ? Space.small : Space.room;
+    function choose-folder(path: string) {
+        StartAgent.workspace-chosen(path);
+        workspace.focus();
+        workspace.cursor-to-end();
+        form.reveal(workspace.y, workspace.height);
+    }
     // The form scrolls inside the window cap with the actions always reachable.
     card-height: Math.min(Grid.u380, fields.preferred-height + title.preferred-height
-        + actions.preferred-height + 2 * Space.panel + 3 * Space.room + Grid.pixel
+        + actions.preferred-height + 2 * root.vertical-pad + 3 * root.section-gap + Grid.pixel
         + (StartAgent.error == "" ? 0px : Grid.u24));
     dismissed => { StartAgent.cancel(); }
     keys := FocusScope {
@@ -57,8 +131,11 @@ export component StartAgentDialog inherits Modal {
             reject
         }
         VerticalLayout {
-            padding: Space.panel;
-            spacing: Space.room;
+            padding-left: Space.panel;
+            padding-right: Space.panel;
+            padding-top: root.vertical-pad;
+            padding-bottom: root.vertical-pad;
+            spacing: root.section-gap;
             title := Text {
                 text: StartAgent.relaunch
                     // i18n: Start agent dialog, title when an existing agent is started again (an action: relaunch the agent)
@@ -69,17 +146,17 @@ export component StartAgentDialog inherits Modal {
                 font-size: ChromeText.subhead;
                 font-weight: 600;
             }
-            form := ScrollView {
-                vertical-stretch: 1;
-                min-height: 0px;
-                horizontal-scrollbar-policy: always-off;
-                content-width: self.visible-width;
-                content-height: fields.preferred-height;
+            form := StartForm {
+                extent: fields.preferred-height;
+                changed height => {
+                    if (workspace.has-focus) { self.reveal(workspace.y, workspace.height); }
+                }
                 fields := VerticalLayout {
-                    width: Math.max(Grid.pixel, Math.min(root.card-width, root.width - Grid.u20) - 2 * Space.panel);
+                    x: 0px;
+                    y: 0px;
+                    width: form.lane;
                     height: self.preferred-height;
                     spacing: Space.room;
-                    padding-right: Space.large;
                     // i18n: Start agent dialog, label above the field for the agent's name (noun)
                     Label { text: @tr("Name"); }
                     name := Field {
@@ -90,7 +167,8 @@ export component StartAgentDialog inherits Modal {
                         accessible-label: @tr("Name");
                         property <int> request: StartAgent.focus-request;
                         init => { self.focus(); }
-                        changed request => { form.content-y = 0px; self.focus(); }
+                        changed request => { form.reveal(0px, self.height); self.focus(); }
+                        changed has-focus => { if (self.has-focus) { form.reveal(0px, self.height); } }
                     }
                     // i18n: Start agent dialog, label above the field for the folder the agent works in (noun)
                     Label { text: @tr("Workspace"); }
@@ -101,29 +179,18 @@ export component StartAgentDialog inherits Modal {
                         // i18n: Start agent dialog, accessibility label of the field for the folder the agent works in (noun)
                         accessible-label: @tr("Workspace");
                         edited(text) => { StartAgent.workspace-edited(text); }
+                        changed has-focus => { if (self.has-focus) { form.reveal(self.y, self.height); } }
                     }
-                    if StartAgent.suggestions.length > 0: ChoiceGrid {
-                        count: StartAgent.suggestions.length;
-                        for path[index] in StartAgent.suggestions: LinkButton {
-                            accessible-id: "start-suggestion:" + index;
-                            x: parent.cell-x(index);
-                            y: parent.cell-y(index);
-                            cell-width: parent.span;
-                            text: path;
-                            clicked => { StartAgent.suggestion-chosen(index); form.content-y = 0px; }
-                        }
+                    if StartAgent.suggestions.length > 0: FolderGrid {
+                        folders: StartAgent.suggestions;
+                        prefix: "start-suggestion:";
+                        chosen(path) => { root.choose-folder(path); }
                     }
-                    if StartAgent.favorites.length > 0: ChoiceGrid {
-                        count: StartAgent.favorites.length;
-                        for path[index] in StartAgent.favorites: LinkButton {
-                            accessible-id: "start-favorite:" + index;
-                            x: parent.cell-x(index);
-                            y: parent.cell-y(index);
-                            cell-width: parent.span;
-                            icon: @image-url("../icons/star.svg");
-                            text: path;
-                            clicked => { StartAgent.favorite-chosen(index); form.content-y = 0px; }
-                        }
+                    if StartAgent.favorites.length > 0: FolderGrid {
+                        folders: StartAgent.favorites;
+                        prefix: "start-favorite:";
+                        icon: @image-url("../icons/star.svg");
+                        chosen(path) => { root.choose-folder(path); }
                     }
                     HorizontalLayout {
                         spacing: Space.room;
@@ -212,7 +279,7 @@ export component StartAgentDialog inherits Modal {
                     }
                 }
             }
-            if StartAgent.error != "": LaunchError { message: StartAgent.error; }
+            if StartAgent.error != "": LaunchError { message: StartAgent.error; compact: root.short; }
             Rectangle { height: Grid.pixel; background: Palette.border; }
             actions := HorizontalLayout {
                 spacing: Space.normal;

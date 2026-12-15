@@ -213,26 +213,10 @@ pub fn wire(window: &AppWindow) {
             });
         })
     });
-    start.on_suggestion_chosen(|index| {
-        with_window(|app, window| {
-            let path = app
-                .engine
-                .borrow()
-                .directory_suggestions()
-                .get(index as usize)
-                .cloned();
-            if let Some(path) = path {
-                choose_workspace(app, window, &path);
-            }
-        })
-    });
-    start.on_favorite_chosen(|index| {
-        with_window(|app, window| {
-            let path = app.engine.borrow().favorite_paths().get(index as usize).cloned();
-            if let Some(path) = path {
-                choose_workspace(app, window, &path);
-            }
-        })
+    // Choose the path of the painted button. A fresh directory listing
+    // may already have replaced the entry at its previous index.
+    start.on_workspace_chosen(|path| {
+        with_window(|app, window| choose_workspace(app, window, &path));
     });
     start.on_backend_chosen(|index| {
         with_window(|app, window| {

@@ -132,6 +132,8 @@ export component CheckPill inherits Rectangle {
 // A text action that toggles or opens something inline.
 export component LinkButton inherits Rectangle {
     in property <string> text;
+    in property <string> hint;
+    accessible-description: root.hint;
     in property <image> icon;
     in property <bool> enabled: true;
     callback clicked();
@@ -170,7 +172,7 @@ export component LinkButton inherits Rectangle {
         }
     }
     touch := TooltipArea {
-        tip: label.preferred-width > label.width ? root.text : "";
+        tip: root.hint != "" ? root.hint : label.preferred-width > label.width ? root.text : "";
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
@@ -266,8 +268,8 @@ export global StartAgent {
     in property <bool> relaunch;
     in-out property <string> name;
     in-out property <string> workspace;
-    in property <[string]> suggestions;
-    in property <[string]> favorites;
+    in property <[DirRow]> suggestions;
+    in property <[DirRow]> favorites;
     in property <[string]> backend-labels;
     in-out property <int> backend-index;
     in property <bool> tiered;
@@ -288,8 +290,7 @@ export global StartAgent {
     in property <string> error;
     in property <int> focus-request;
     callback workspace-edited(string);
-    callback suggestion-chosen(int);
-    callback favorite-chosen(int);
+    callback workspace-chosen(string);
     callback backend-chosen(int);
     callback model-chosen(int);
     callback effort-chosen(int);

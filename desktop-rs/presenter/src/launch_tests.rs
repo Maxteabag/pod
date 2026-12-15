@@ -173,6 +173,20 @@ fn directory_choices_fall_back_to_home_for_empty_query_and_empty_while_typed_loa
 }
 
 #[test]
+fn project_start_disambiguates_folders_without_changing_their_paths() {
+    let mut port = base_port();
+    port.suggestions = ["/work/east/app/src", "/work/notes/", "/"].map(String::from).into();
+    port.favorites = ["/work/west/app/src/", "/work/notes", "~/code"].map(String::from).into();
+    let vm = project_start(&port, &StartState::default());
+    let labels = |rows: &[DirRowVm]| rows.iter().map(|d| d.label.clone()).collect::<Vec<_>>();
+    assert_eq!(labels(&vm.suggestions), ["east/app/src", "notes", "/"]);
+    assert_eq!(labels(&vm.favorites), ["west/app/src", "notes", "code"]);
+    for (choices, paths) in [(&vm.suggestions, &port.suggestions), (&vm.favorites, &port.favorites)] {
+        assert!(choices.iter().map(|d| &d.path).eq(paths));
+    }
+}
+
+#[test]
 fn project_start_gates_mcp_servers_to_claude_and_resolves_past_session_titles() {
     let mut port = base_port();
     port.past = vec![json!({"session_id": "p1", "preview": "Refactor auth", "cwd": "/repo"})];

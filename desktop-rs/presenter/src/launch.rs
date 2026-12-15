@@ -118,8 +118,8 @@ pub struct PastRowVm {
 pub struct StartViewModel {
     pub resolved_backend: String,
     pub relaunch: bool,
-    pub suggestions: Vec<String>,
-    pub favorites: Vec<String>,
+    pub suggestions: Vec<DirRowVm>,
+    pub favorites: Vec<DirRowVm>,
     pub backend_labels: Vec<String>,
     pub backend_index: i32,
     pub model_labels: Vec<String>,
@@ -500,7 +500,35 @@ pub fn project_hub(
     }
 }
 
+/// Label each folder with its shortest unambiguous suffix across both
+/// lists. A favorite can also be suggested. Keep its exact Host path for
+/// the tooltip and for selection, including any trailing slash.
+fn workspace_choices(suggestions: &[String], favorites: &[String]) -> (Vec<DirRowVm>, Vec<DirRowVm>) {
+    use std::collections::{HashMap, HashSet};
+    let mut counts = HashMap::new();
+    let mut seen = HashSet::new();
+    for path in suggestions.iter().chain(favorites) {
+        let path = path.trim_end_matches('/');
+        if seen.insert(path) {
+            *counts.entry(path).or_insert(0usize) += 1;
+            for (i, _) in path.match_indices('/') {
+                *counts.entry(&path[i + 1..]).or_insert(0usize) += 1;
+            }
+        }
+    }
+    let row = |path: &String| {
+        let trimmed = path.trim_end_matches('/');
+        let label = trimmed.rmatch_indices('/')
+            .map(|(i, _)| &trimmed[i + 1..])
+            .find(|part| counts.get(part) == Some(&1))
+            .unwrap_or(if trimmed.is_empty() { path.as_str() } else { trimmed });
+        DirRowVm { path: path.clone(), label: label.to_owned() }
+    };
+    (suggestions.iter().map(row).collect(), favorites.iter().map(row).collect())
+}
+
 pub fn project_start(port: &dyn LaunchDataPort, state: &StartState) -> StartViewModel {
+    let (suggestions, favorites) = workspace_choices(&port.directory_suggestions(), &port.favorite_paths());
     let backends = providers(port);
     let resolved_backend =
         if (port.managed() || antigravity_label(&state.backend).is_none()) && !backends.iter().any(|(id, _)| *id == state.backend) {
@@ -561,12 +589,8 @@ pub fn project_start(port: &dyn LaunchDataPort, state: &StartState) -> StartView
         can_fork: port.backend_supports_fork(&resolved_backend),
         resolved_backend,
         relaunch: !state.replace_session.is_empty(),
-        suggestions: port
-            .directory_suggestions()
-            .iter()
-            .map(|p| path_label(p))
-            .collect(),
-        favorites: port.favorite_paths().iter().map(|p| path_label(p)).collect(),
+        suggestions,
+        favorites,
         mcp_servers,
         mode: state.mode.clone(),
         past_current,
