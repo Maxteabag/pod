@@ -4,6 +4,7 @@ pub(super) mod folders;
 
 use super::*;
 use crate::{LaunchHub, ProfileBridge, StartAgent, launch_view};
+use compact::{focus, settled};
 use serde_json::json;
 use slint::platform::Key;
 
@@ -259,7 +260,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 && start.get_effort_index() == 3
         },
         |w| {
-            check_servers(w);
+            check_servers(w, 0..SERVERS.len());
             // From Name through Workspace, Backend, Effort and Model to
             // the second server, including a row below the first.
             for _ in 0..6 {
@@ -267,37 +268,61 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             }
         },
     ));
+    let mut restore = None;
     stages.push((
-        "toggle the second server",
-        Box::new(|_, _, elapsed| {
-            if elapsed < Duration::from_millis(250) {
+        "shrink the form with keyboard focus on the second server",
+        Box::new(move |_, w, t| {
+            if t < Duration::from_millis(350) {
                 return false;
             }
-            headless::press(" ");
-            true
+            if let Some((original, resized)) = restore {
+                if t - resized < Duration::from_millis(350) {
+                    return false;
+                }
+                focus(w, SERVERS[1]);
+                check_servers(w, 1..2);
+                w.window().set_size(original);
+                return true;
+            }
+            focus(w, SERVERS[1]);
+            restore = Some((w.window().size(), t));
+            w.window().set_size(slint::LogicalSize::new(390., 280.));
+            false
         }),
     ));
-    stages.push((
-        "verify the selected server",
-        Box::new(|_, w, elapsed| {
-            if elapsed < Duration::from_millis(300) {
-                return false;
-            }
-            let start = w.global::<StartAgent>();
-            let enabled: Vec<_> = start
+    stages.push(settled("toggle the second server", |w| {
+        focus(w, SERVERS[1]);
+        headless::press(" ");
+    }));
+    stages.push(settled("verify the selected server", |w| {
+        focus(w, SERVERS[1]);
+        let enabled: Vec<_> = w
+            .global::<StartAgent>()
+            .get_mcp_servers()
+            .iter()
+            .filter(|s| s.on)
+            .map(|s| s.name.to_string())
+            .collect();
+        check(
+            enabled == [SERVERS[1]] && requests("POST", "/agents").is_empty(),
+            &format!("Space enables only the chosen MCP server: {enabled:?}"),
+        );
+        headless::press(" ");
+    }));
+    stages.push(settled("toggle again and advance", |w| {
+        check(
+            w.global::<StartAgent>()
                 .get_mcp_servers()
                 .iter()
-                .filter(|s| s.on)
-                .map(|s| s.name.to_string())
-                .collect();
-            check(
-                enabled == [SERVERS[1]] && requests("POST", "/agents").is_empty(),
-                &format!("Space enables only the chosen MCP server: {enabled:?}"),
-            );
-            start.invoke_cancel();
-            true
-        }),
-    ));
+                .all(|s| !s.on),
+            "a second Space clears the same server",
+        );
+        headless::press(Key::Tab);
+    }));
+    stages.push(settled("reach the third server", |w| {
+        focus(w, SERVERS[2]);
+        w.global::<StartAgent>().invoke_cancel();
+    }));
 
     stages.push((
         "open active profile",
@@ -345,11 +370,12 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     ));
 }
 
-fn check_servers(w: &crate::AppWindow) {
+fn check_servers(w: &crate::AppWindow, indices: std::ops::Range<usize>) {
     use i_slint_core::{item_tree::ItemRc, window::WindowInner};
     let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
     let mut prior = Vec::new();
-    for (index, name) in SERVERS.iter().enumerate() {
+    for index in indices {
+        let name = SERVERS[index];
         let id = format!("start-server:{index}");
         let Some(button) = chrome_layout_checks::descendant(&root, &id) else {
             check(false, &format!("missing {name}"));
