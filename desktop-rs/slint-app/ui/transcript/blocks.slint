@@ -515,7 +515,7 @@ export component Block inherits VerticalLayout {
             height: Space.pin;
             width: Math.min(code-viewport.width, Math.max(Space.large,
                 code-viewport.width * (code-viewport.width / Math.max(Grid.pixel, code-text.width))));
-            border-radius: Grid.pixel;
+            border-radius: Math.min(Design.fine, self.height / 2);
             background: Palette.faint;
         }
         if root.reader-line >= 0: ReaderMark {
