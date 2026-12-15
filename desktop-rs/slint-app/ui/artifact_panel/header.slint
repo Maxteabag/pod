@@ -12,17 +12,22 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
     in-out property <bool> version-menu-open;
     vertical-stretch: 0;
     background: Palette.window;
-    // Keep complete tab labels available at narrow splits. Fullscreen and
-    // Close stay pinned to their own lane while tabs reflow beside them.
-    height: Math.max(Look.header-height, strip.height + 2 * Space.small);
+    // Stack Fullscreen and Close when the side-by-side buttons would
+    // force another row of tabs. Keep both pinned clear of the labels.
+    property <length> pair-width: Math.max(canvas.natural + diffs.natural,
+        jobs.natural + terminal.natural) + Space.small;
+    property <bool> stack: self.pair-width + frame-actions.inline-width + Space.tight
+        + 2 * Space.normal > self.width;
+    property <length> edge: self.stack ? Space.tight : Space.normal;
+    height: Math.max(Look.header-height, Math.max(strip.height, frame-actions.height) + 2 * Space.small);
     strip := Rectangle {
         accessible-role: groupbox;
         accessible-id: "artifact-panel-strip";
-        width: Math.max(Grid.pixel, root.width - 2 * Space.normal - frame-actions.width - Space.tight);
+        width: Math.max(Grid.pixel, root.width - 2 * root.edge - frame-actions.width - Space.tight);
         property <length> line: Math.max(canvas.natural-height, diffs.natural-height,
             jobs.natural-height, terminal.natural-height);
         height: terminal.end-position.top + terminal.height;
-        x: Space.normal;
+        x: root.edge;
         y: (root.height - self.height) / 2;
         canvas := ToolGroup {
             room: strip.width;
@@ -44,6 +49,7 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
         diffs := ToolGroup {
             room: strip.width;
             shared-height: strip.line;
+            gap: root.stack ? Space.pin : Space.small;
             after: canvas.end-position;
             AuxTabPill {
                 // i18n: auxiliary side panel tab for workspace file diffs
@@ -62,6 +68,7 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
         jobs := ToolGroup {
             room: strip.width;
             shared-height: strip.line;
+            gap: root.stack ? Space.pin : Space.small;
             after: diffs.end-position;
             AuxTabPill {
                 // i18n: auxiliary side panel tab for running subagents and background jobs
@@ -80,6 +87,7 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
         terminal := ToolGroup {
             room: strip.width;
             shared-height: strip.line;
+            gap: root.stack ? Space.pin : Space.small;
             after: jobs.end-position;
             AuxTabPill {
                 // i18n: auxiliary side panel tab for recent shell command outputs
@@ -96,17 +104,15 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
             }
         }
     }
-    frame-actions := HorizontalLayout {
-        x: root.width - self.width - Space.normal;
+    frame-actions := Rectangle {
+        property <length> inline-width: expand.width + Space.pin + close.width;
+        x: root.width - self.width - root.edge;
         y: (root.height - self.height) / 2;
-        width: self.preferred-width;
-        height: self.preferred-height;
-        horizontal-stretch: 0;
-        spacing: Space.pin;
-        alignment: end;
-        // Fullscreen toggle (always reachable across every auxiliary tab)
-        BlockIcon {
-            y: (parent.height - self.height) / 2;
+        width: root.stack ? Math.max(expand.width, close.width) : self.inline-width;
+        height: root.stack ? expand.height + Space.tight + close.height : Math.max(expand.height, close.height);
+        expand := BlockIcon {
+            x: 0px;
+            y: 0px;
             accessible-id: "artifact-panel-fullscreen";
             size: Grid.optical15;
             icon: ArtifactPanelBridge.fullscreen ? @image-url("../icons/fullscreen-exit.svg") : @image-url("../icons/fullscreen.svg");
@@ -121,9 +127,9 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
                 ArtifactPanelBridge.fullscreen-changed(ArtifactPanelBridge.fullscreen);
             }
         }
-        // Close button (always reachable across every auxiliary tab)
-        BlockIcon {
-            y: (parent.height - self.height) / 2;
+        close := BlockIcon {
+            x: root.stack ? 0px : expand.width + Space.pin;
+            y: root.stack ? expand.height + Space.tight : 0px;
             accessible-id: "block-view-close";
             size: Grid.optical15;
             icon: @image-url("../icons/close.svg");
