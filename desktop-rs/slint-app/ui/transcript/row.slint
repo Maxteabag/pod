@@ -29,10 +29,12 @@ component TranscriptLane inherits HorizontalLayout {
     in property <length> view-bottom;
     in property <bool> measuring;
     in property <length> card-width;
+    in property <bool> clock-below;
     stack := VerticalLayout {
         accessible-role: list-item;
         accessible-id: root.measuring ? "" : "row:" + root.message.id;
-        spacing: Look.message-spacing * Look.zoom;
+        spacing: root.clock-below && root.message.artifacts.length == 0
+            ? Space.tight : Look.message-spacing * Look.zoom;
         @children
         for artifact in root.message.artifacts: VerticalLayout {
             width: root.card-width;
@@ -131,9 +133,9 @@ export component TranscriptRow inherits TranscriptLane {
     // fits in the outer margin or the remaining lane. Other streams keep
     // the same two edges for both authors and place Copy inside the lane.
     property <bool> align-end: root.outgoing && Design.bubbles;
-    // At the smallest pane widths the outside Copy key keeps a 24px
-    // target and a separate hover bridge without scaling up with the font.
-    property <bool> tiny-turn: root.align-end && root.lane < Grid.u48;
+    // In the smallest panes keep a 24px target in every stream and a
+    // separate hover bridge without growing either at the expense of prose.
+    property <bool> tiny-turn: root.outgoing && root.lane < Grid.u48;
     property <length> action-size: root.tiny-turn ? Grid.u12 : Grid.u12 * ChatText.scale;
     property <length> action-slot: root.tiny-turn ? root.action-size + Space.pin : Grid.u14 * ChatText.scale;
     property <length> tree-indent: (Space.room + Grid.u6 + Space.normal) * ChatText.scale;
@@ -187,6 +189,13 @@ export component TranscriptRow inherits TranscriptLane {
     // width. Give wrapping cards the width they will actually be drawn at.
     property <length> content-width: Math.max(Grid.pixel, root.envelope - root.left-pad - root.right-pad);
     property <bool> footer-clock: root.stamped && !root.byline-clock && !root.log-clock;
+    // The clock can be wider than a short message. In a bubble it
+    // can use the lane below the bubble, clear of the outer Copy key.
+    // With Copy inside a row, reclaim its column below the button.
+    clock-below: root.footer-clock && root.align-end && root.content-width < root.clock-width;
+    property <bool> shared-footer: root.inside-copy && !root.byline
+        && (root.narrow-prompt || root.content-width < root.clock-width);
+    property <length> copy-top: Math.max(0px, root.inset + (root.byline-line - root.action-size) / 2);
     property <bool> panel-actions: root.message.can-open-panel || root.message.artifacts.length > 0;
     property <bool> work-action: root.message.author != "user" && root.message.work-key != "";
     property <int> reply-actions: (root.has-icons ? 1 + (root.panel-actions ? 2 : 0) : 0)
@@ -224,6 +233,7 @@ export component TranscriptRow inherits TranscriptLane {
     padding-bottom: root.half-gap;
     alignment: root.align-end ? end : stretch;
     bubble := HoverBubble {
+        cross-axis-self-alignment: root.clock-below ? end : stretch;
         // Hidden outright while in flight; a fade is the only time a row
         // is drawn through a layer.
         visible: root.reveal > 0;
@@ -582,21 +592,18 @@ export component TranscriptRow inherits TranscriptLane {
                 accessible-id: root.measuring ? "" : "failure:" + root.message.id;
                 accessible-label: self.text;
             }
-            // Narrow panes move the stamp out of the text column. This
-            // fallback also covers regular cards and non-message rows.
-            // The Copy button reserves a column on the first line only.
-            // Recover that space below it without changing the prose width.
-            if root.footer-clock && root.narrow-prompt: Rectangle {
+            // On log prompts the right edge has no padding of its own.
+            if root.footer-clock && root.shared-footer: Rectangle {
                 height: compact-time.preferred-height;
                 compact-time := MessageTime {
                     x: 0px;
-                    width: parent.width + (parent.y >= root.action-size
-                        ? Math.max(0px, root.icon-room - Space.tight) : 0px);
+                    width: parent.width + (parent.y >= root.copy-top + root.action-size
+                        ? Math.max(0px, root.icon-room - (root.narrow-prompt ? Space.tight : 0px)) : 0px);
                     text: root.message.stamp;
                     row-id: root.measuring ? "" : root.message.id;
                 }
             }
-            if root.footer-clock && !root.narrow-prompt: MessageTime {
+            if root.footer-clock && !root.clock-below && !root.shared-footer: MessageTime {
                 text: root.message.stamp;
                 row-id: root.measuring ? "" : root.message.id;
                 horizontal-alignment: root.align-end ? right : left;
@@ -612,7 +619,7 @@ export component TranscriptRow inherits TranscriptLane {
             x: self.outside ? -root.action-slot : root.side-byline ? root.left-pad - Space.medium * ChatText.scale - self.width
                 : parent.width - self.width - root.side-pad - root.readout;
             y: root.align-end ? (parent.height - self.height) / 2
-                : Math.clamp(root.inset + (root.byline-line - self.height) / 2, 0px, Math.max(0px, parent.height - self.height));
+                : Math.min(root.copy-top, Math.max(0px, parent.height - self.height));
             width: root.action-size;
             height: root.action-size;
             border-radius: user-copy-touch.has-hover ? Design.chip : 0px;
@@ -787,5 +794,15 @@ export component TranscriptRow inherits TranscriptLane {
                 }
             }
         }
+    }
+    // This is part of the same measured row. The time can extend
+    // under the Copy column without widening a right-aligned bubble.
+    if root.clock-below: MessageTime {
+        min-width: Math.min(root.lane, root.clock-width);
+        max-width: root.lane;
+        opacity: root.reveal;
+        horizontal-alignment: right;
+        text: root.message.stamp;
+        row-id: root.measuring ? "" : root.message.id;
     }
 }
