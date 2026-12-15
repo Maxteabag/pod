@@ -161,6 +161,7 @@ turn_queue = {"rachel": [{"queue_id": "q1", "text": "later please"}, {"queue_id"
 create_mode = "modern"
 # The snapshot's personas (idle contacts); /__control/personas replaces them.
 personas = [{"id": "p", "name": "Paula"}]
+available_mcp_servers = [{"name": "github", "description": "GitHub"}]
 # /agent-model-options; /__control/catalog replaces it.
 model_options = {"backends": []}
 favorite_paths = ["/home/fake/src", "/home/fake/notes"]
@@ -2113,7 +2114,7 @@ class Handler(BaseHTTPRequestHandler):
                         agent["coordination_override"] = coordination["overrides"].get(agent["session"])
                 snapshot = {"agents": agents, "personas": personas,
                             "tool_explanations": tool_explanation_settings,
-                            "available_mcp_servers": [{"name": "github", "description": "GitHub"}]}
+                            "available_mcp_servers": list(available_mcp_servers)}
                 if roster_rows["active_only"] and query.get("include_archived") == "false":
                     snapshot["agents"] = [a for a in agents if a.get("archived_at") is None]
                     snapshot["archived_count"] = len(agents) - len(snapshot["agents"])
@@ -2757,6 +2758,8 @@ class Handler(BaseHTTPRequestHandler):
             global personas
             with state_lock:
                 personas = body.get("personas", [])
+                if "available_mcp_servers" in body:
+                    available_mcp_servers[:] = body["available_mcp_servers"]
             broadcast({"type": "agent-roster", "session": "", "kind": "updated"})
             return self.reply(200, {"ok": True})
         if url.path == "/__control/add-agent":
