@@ -75,9 +75,9 @@ pub(super) const AVATARS: &[(&str, &str)] = &[
     // i18n: Settings > Agent picture size, an option: the size's name and its size in pixels
     ("small", en::tr!("Small · 36 px")),
     // i18n: Settings > Agent picture size, an option: the size's name and its size in pixels
-    ("medium", en::tr!("Medium · 44 px")),
+    ("medium", en::tr!("Medium · 52 px")),
     // i18n: Settings > Agent picture size, an option: the size's name and its size in pixels
-    ("large", en::tr!("Large · 52 px")),
+    ("large", en::tr!("Large · 60 px")),
 ];
 pub(super) const SCROLLBARS: &[(&str, &str)] = &[
     // i18n: Settings > Scrollbar, an option: when scroll bars show

@@ -4,6 +4,11 @@ mod choices;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
+/// Default sidebar face diameters in logical pixels. Used for both the
+/// Slint defaults and the Rust decoder's medium size.
+pub const PORTRAIT_ROW: f32 = 52.;
+pub const PORTRAIT_COMPACT: f32 = 40.;
+
 /// Match Look.popup-limit, including the hard ceiling in a tall window.
 pub fn picker_limit(viewport_height: f32) -> f32 {
     (0.55 * viewport_height).min(340.)
