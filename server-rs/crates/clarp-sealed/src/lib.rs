@@ -129,8 +129,6 @@ pub const ABSENT: &[(&str, &str)] = &[
     ("CLARP_AUDIO_CENTRAL_PROVIDER", "model"),
     ("CLARP_AUDIO_CENTRAL_MODEL", "model"),
     ("CLARP_AUDIO_CENTRAL_LANGUAGE", "model"),
-    // Keep the default team leader quiet threshold unless the fixture chooses another.
-    ("CLAUDE_PWA_TEAM_LEADER_QUIET_PERIOD_SEC", "timing"),
     // A provider's key or credential.
     ("ANTHROPIC_API_KEY", "key"),
     ("OPENAI_API_KEY", "key"),

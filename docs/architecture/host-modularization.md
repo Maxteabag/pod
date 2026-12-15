@@ -42,7 +42,6 @@ flowchart TD
     subgraph L3["Layer 3: Standalone Domain Crates"]
         intentions["clarp-intentions"]
         dashboards["clarp-dashboards"]
-        teams["clarp-teams"]
         stories["clarp-stories"]
         janitors["clarp-janitors"]
         oracle["clarp-oracle"]
@@ -96,8 +95,6 @@ flowchart TD
     actor --> ports
     actor --> spool
 
-    teams --> kernel
-    teams --> ports
 
     shim --> hook
     shim --> tool_args
@@ -120,7 +117,6 @@ flowchart TD
     host --> shim
     host --> intentions
     host --> dashboards
-    host --> teams
     host --> stories
     host --> janitors
     host --> oracle
@@ -168,7 +164,6 @@ flowchart TD
 | 2 | `clarp-actor` | `crates/clarp-actor` | `clarp-backend`, `clarp-kernel`, `clarp-ports`, `clarp-spool` | Single-agent actor loop (without OS threads): admission, spool pumping, paging, conversation splitting, restart rejoin |
 | 3 | `clarp-intentions` | `crates/clarp-intentions` | *(none)* | Standalone intentions domain: text classification, status/progress rules, records, payloads, and store operations |
 | 3 | `clarp-dashboards` | `crates/clarp-dashboards` | *(none)* | Standalone dashboards domain: models, schema validation, and storage rules |
-| 3 | `clarp-teams` | `crates/clarp-teams` | `clarp-kernel`, `clarp-ports` | Standalone multi-agent teams desk, state machine, and `teams.db` persistence |
 | 3 | `clarp-stories` | `crates/clarp-stories` | *(none)* | Standalone stories domain: CLI parsing, media/90s video-cap & split plans, slide/group builders, grouping/filtering/recap policies |
 | 3 | `clarp-janitors` | `crates/clarp-janitors` | *(none)* | Standalone janitors domain: config/scope/revision rules, per-table book diffing, runner sleep-budget scheduling, run-state transitions, CLI payload builders |
 | 3 | `clarp-oracle` | `crates/clarp-oracle` | *(none)* | Standalone oracle domain: primary/status config contracts, voice-provider picker projection & language normalization, context/roster privacy policies, session query contract, ElevenLabs Realtime state machine |
@@ -210,7 +205,7 @@ The Host recognizes 19 canonical modules (`clarp_protocol::modules::Module::ALL`
 Each optional module implements `PodHostFeature: Send + Sync`:
 
 - **Identity & metadata:** `id()`, `is_core()`, `capabilities()` (entries in `edge::FEATURES` withheld from `GET /server-info` while disabled), and `event_kinds()` (`EventKinds` used by `hub` / `/events` filtering even when disabled).
-- **Typed service export:** `service() -> Option<Arc<dyn Any + Send + Sync>>`, looked up by type through `HostFeatureRegistry::service::<T>()` (e.g. `clarp_teams::Desk`, `calls::opening_launch::Gate`).
+- **Typed service export:** `service() -> Option<Arc<dyn Any + Send + Sync>>`, looked up by type through `HostFeatureRegistry::service::<T>()` (e.g. `calls::opening_launch::Gate`).
 - **HTTP mounting:** `routes() -> Router<App>`, merged into the Axum router inside all core auth/scope/privacy middleware. Disabled features mount zero routes and fall through to 404.
 - **Lifecycle hooks (in boot order):**
   1. `FeatureEntry::build(&FeatureBuild)` — runs once at boot inside `HostFeatureRegistry::compose` **only if enabled**. Disabled features are never constructed and open no databases or channels.
@@ -246,7 +241,6 @@ Before the registry is built, early boot code can query `features::wants_shared(
 | `oracle` | `features::oracle` | — | Yes | `start_workers` | — | `oracle`, `oracle_contact`, `oracle_direct_contact`, `oracle_context_memory`, `oracle_earcons`, `oracle_handoff`, `oracle_gemini_voice`, `oracle_internal_primary`, `oracle_eleven_realtime`, `oracle_eleven_norwegian_transcription` |
 | `podcasts` | `features::events_only` | — | — | — | — | *(none)* |
 | `stories` | `features::stories` | — | *(core)* | — | Agent tool: `clarp-story` | *(none)* |
-| `teams` | `features::teams` | — | Yes | `start_workers` | `clarp-admin leader-decision`; Service: `clarp_teams::Desk` | `teams` |
 | `voice` | `features::voice` | `GENERATION`, `SPEECH` | *(core)* | — | — | *(none)* |
 | `watch` | `features::events_only` | — | — | — | — | *(none)* |
 
@@ -268,7 +262,7 @@ Architectural boundaries in `server-rs/` are enforced by automated tests and wor
 | --- | --- | --- |
 | `the_boot_and_the_router_never_check_a_module` | `crates/clarp-host/src/features/tests.rs` | Delegates to `clarp_feature_sdk::FeatureBoundaryAudit::audit_no_module_checks` over `src/main.rs`, `src/edge.rs`, and all files under `src/edge/**`; fails if any file calls `is_enabled(Module::...)` or `modules.is_enabled(...)`. Forces all optional gating through `HostFeatureRegistry`. |
 | `no_workspace_source_file_exceeds_750_lines` | `crates/clarp-host/src/features/tests.rs` | Delegates to `clarp_feature_sdk::FeatureBoundaryAudit::audit_source_line_ceiling(crates_dir, 43, 750)` across **all 43 workspace crates** under `server-rs/crates/` (`*/src/**` including nested crates such as `clarp-kernel/provider-hook`, excluding `tests.rs`, `*_tests.rs`, and `tests/` subdirectories) and fails if any file exceeds **750 lines**. |
-| `standalone_feature_crates_never_depend_on_host_or_axum` | `crates/clarp-host/src/features/tests.rs` | Parses `[dependencies]`, `[dev-dependencies]`, `[build-dependencies]`, and target dependency tables in `clarp-feature-sdk` and all 24 standalone feature/domain crates (`clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-calls`, `clarp-meetings`, `clarp-artifacts`, `clarp-voice`, `clarp-goals-domain`, `clarp-org`, `clarp-vocabulary`, `clarp-dashboards`, `clarp-intentions`, `clarp-teams`, `clarp-schedules`, `clarp-skills`, `clarp-quota`, `clarp-privacy`, `clarp-push`, `clarp-hygiene`, `clarp-search`, `clarp-experience`, `clarp-transit`, `clarp-heard`, `clarp-connector`) and forbids `clarp-host` or `axum` dependencies (plus forbids `tokio` in all 24 pure synchronous crates) via `FeatureBoundaryAudit::audit_crate_dependencies`. |
+| `standalone_feature_crates_never_depend_on_host_or_axum` | `crates/clarp-host/src/features/tests.rs` | Parses `[dependencies]`, `[dev-dependencies]`, `[build-dependencies]`, and target dependency tables in `clarp-feature-sdk` and all 23 standalone feature/domain crates (`clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-calls`, `clarp-meetings`, `clarp-artifacts`, `clarp-voice`, `clarp-goals-domain`, `clarp-org`, `clarp-vocabulary`, `clarp-dashboards`, `clarp-intentions`, `clarp-schedules`, `clarp-skills`, `clarp-quota`, `clarp-privacy`, `clarp-push`, `clarp-hygiene`, `clarp-search`, `clarp-experience`, `clarp-transit`, `clarp-heard`, `clarp-connector`) and forbids `clarp-host` or `axum` dependencies (plus forbids `tokio` in all 24 pure synchronous crates) via `FeatureBoundaryAudit::audit_crate_dependencies`. |
 | `feature_catalog_full_parity_and_isolation` | `crates/clarp-host/src/features/tests.rs` | Verifies 1:1 parity between `clarp_protocol::modules::Module::OPTIONAL` and `CATALOG`/`CATALOG_DESCRIPTORS`, zero duplicate feature IDs or event prefixes/overlaps, and zero route-table panics when composing and mounting `all_enabled`, `minimal`, and every single-feature-enabled preset in isolation. |
 | `every_catalog_entry_builds_the_feature_it_describes` | `crates/clarp-host/src/features/tests.rs` | Runs `clarp_feature_sdk::FeatureBoundaryAudit::audit_catalog(&CATALOG_DESCRIPTORS)` (1:1 `Module::OPTIONAL` coverage, disjoint event prefix policies, unique capability/command/tool ownership) and verifies every built feature matches its static `FeatureDescriptor` and shared part keys. |
 | `child_commands` | `crates/clarp-host/tests/child_commands.rs` | Parses every production Rust source file in the workspace with `syn` (tracking `use ... as` and `type` aliases plus macro token trees) and forbids direct `Command::new` construction outside the explicit exempt files (`clarp-child`, `clarp-sealed`, `clarp-host/src/child.rs`, `clarp-shim`). All spawned processes inherit the sanitized Host child environment. |
@@ -342,7 +336,7 @@ Wave 11 decomposed the last 3 non-test source files exceeding 1,500 LOC anywhere
 
 ## 7. Fast Isolated Feature Test Workflow (43-Crate Workspace)
 
-Because `clarp-feature-sdk` and all 24 standalone domain crates (`clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-calls`, `clarp-meetings`, `clarp-artifacts`, `clarp-voice`, `clarp-goals-domain`, `clarp-org`, `clarp-vocabulary`, `clarp-dashboards`, `clarp-intentions`, `clarp-teams`, `clarp-schedules`, `clarp-skills`, `clarp-quota`, `clarp-privacy`, `clarp-push`, `clarp-hygiene`, `clarp-search`, `clarp-experience`, `clarp-transit`, `clarp-heard`, `clarp-connector`) carry zero `clarp-host` or `axum` dependencies, SDK and domain edits can be tested in seconds without recompiling `clarp-host`:
+Because `clarp-feature-sdk` and all 23 standalone domain crates (`clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-calls`, `clarp-meetings`, `clarp-artifacts`, `clarp-voice`, `clarp-goals-domain`, `clarp-org`, `clarp-vocabulary`, `clarp-dashboards`, `clarp-intentions`, `clarp-schedules`, `clarp-skills`, `clarp-quota`, `clarp-privacy`, `clarp-push`, `clarp-hygiene`, `clarp-search`, `clarp-experience`, `clarp-transit`, `clarp-heard`, `clarp-connector`) carry zero `clarp-host` or `axum` dependencies, SDK and domain edits can be tested in seconds without recompiling `clarp-host`:
 
 ```bash
 # Test the feature SDK or one standalone feature domain crate
@@ -369,7 +363,7 @@ server-rs/tools/test-feature transit
 server-rs/tools/test-feature heard
 server-rs/tools/test-feature connector
 
-# Test the feature SDK + all 24 standalone feature domain crates in one pass (25 crates)
+# Test the feature SDK + all 23 standalone feature domain crates in one pass (25 crates)
 server-rs/tools/test-feature --all
 
 # List supported standalone feature crates
@@ -435,7 +429,6 @@ server-rs/tools/test-feature --list
   - Inverted 4 optional feature routers behind narrow async port traits with thin `impl ...Port for App` production adapters and generic `routes_for<P: ...Port>() -> Router<P>` builders:
     - `DashboardsPort` (`features/dashboards/routes.rs`) — `/dashboards*`
     - `IntentionsPort` (`features/intentions/routes.rs`) — `/intentions*`
-    - `TeamsPort` (`features/teams/routes.rs`) — `/teams*`, `/team-nudging`
     - `OracleHandoffsPort` (`oracle/handoffs.rs`) — `/oracle/handoff`, `/oracle/connect`, `/oracle/handoffs/ack`
   - Added `crates/clarp-host/src/features/router_port_tests.rs` executing real Axum routers against in-memory mock ports via `tower::ServiceExt::oneshot` with **0 disk I/O, 0 SQLite, and 0 live sockets** to verify HTTP status codes, JSON wire contracts, validation errors, auth refusals, 503 storage mapping, and 404 disabled-feature fallthrough in milliseconds.
 - **Hot-Path Wire & Cache Performance (Zero Behavior Change):**

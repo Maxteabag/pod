@@ -81,7 +81,7 @@ impl Worker {
             let probe_since = now_ms.saturating_sub(QUIET_PROBE_MS);
             let view = self.view.borrow();
             let looks_quiet_24h = view.last_real_message_ms < probe_since
-                && view.team_activity_ms < probe_since
+                && view.last_activity_ms < probe_since
                 && view.latest_turn_start < probe_since
                 && view
                     .status
@@ -291,11 +291,7 @@ impl Worker {
             return;
         };
         let telling = self.setup.telling.clone();
-        let teams = self
-            .setup
-            .teams
-            .clone()
-            .map(|teams| teams as Arc<dyn clarp_actor::teams::Runtime>);
+        let turn_settings = Some(self.setup.turn_settings());
         let launch_defaults: Option<clarp_actor::LaunchDefaults> = if !self.setup.record.bound() {
             Some(Box::new(move |backend| telling.launch_defaults(backend)))
         } else {
@@ -312,17 +308,17 @@ impl Worker {
                 self.setup.backend.clone(),
                 log,
                 now,
-                teams,
+                turn_settings,
                 launch_defaults,
                 doing_transit,
             )
         } else {
-            Actor::open_with_teams(
+            Actor::open_with_settings(
                 self.setup.profile.clone(),
                 self.setup.backend.clone(),
                 log,
                 now,
-                teams,
+                turn_settings,
                 launch_defaults,
                 doing_transit,
             )

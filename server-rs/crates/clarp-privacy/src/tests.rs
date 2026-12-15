@@ -6,7 +6,6 @@ use crate::{
     About, AgentPrivacy, Asked, Binding, CLASSES, Change, Class, Names, Reader, Withheld,
     apply_reader_list, binding_card, class_of, effective_class, evaluate_named, may_read, must_ask,
     path_segments, percent_decode_segment, read_with, reader_card, reads_about, withheld_message,
-    withheld_update,
 };
 
 fn bound_agent<'a>(
@@ -240,12 +239,11 @@ fn policy_cards_binding_must_ask_and_serde_roundtrip() {
 }
 
 #[test]
-fn withheld_messages_updates_and_tool_verb_classification() {
+fn withheld_messages_and_tool_verb_classification() {
     let secret = bound_agent("b1", "vault", "Vault", "/h/a", "acme", &[]);
     let stranger = unbound_agent("s1", "stranger", "Stranger");
     assert!(withheld_message(&secret, &stranger).unwrap().contains("Vault sent you a message"));
     assert!(withheld_message(&stranger, &secret).is_none());
-    assert!(withheld_update(&secret, &stranger).unwrap().contains("words withheld"));
     for tool in ["pod-goal", "clarp-goal", "pod-agent-tasks", "clarp-agent-tasks"] {
         assert!(reads_about(tool, "status"));
     }

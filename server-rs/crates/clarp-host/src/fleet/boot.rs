@@ -24,7 +24,6 @@ use super::{
 
 /// Shared per-Host resources built once during fleet startup and reused across all agent setups.
 struct SharedSetup {
-    teams: Option<Arc<crate::features::teams::runtime::TurnTeams>>,
     network: Arc<dyn crate::network::Check>,
     cold_starts: Arc<crate::cold_starts::ColdStarts>,
     delegation_dir: String,
@@ -34,12 +33,6 @@ struct SharedSetup {
 impl SharedSetup {
     fn from_works(works: &Works) -> Self {
         Self {
-            teams: works.teams.as_ref().map(|desk| {
-                Arc::new(crate::features::teams::runtime::TurnTeams {
-                    desk: desk.clone(),
-                    hub: works.hub.clone(),
-                })
-            }),
             network: crate::network::checker(works.config.network_down_file.clone()),
             cold_starts: crate::cold_starts::shared(),
             delegation_dir: works
@@ -116,7 +109,6 @@ fn setup_with_shared(
         ),
     };
     Ok(Setup {
-        teams: shared.teams.clone(),
         versions: versions.clone(),
         delegation_rejoin: desk.for_worker(),
         runtime: works.runtime.clone(),

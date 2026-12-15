@@ -200,7 +200,7 @@ impl Worker {
             .live
             .as_ref()
             .map(|live| working_with(actor, live, &self.setup.hub));
-        use clarp_kernel::teams::runtime::routine;
+        let routine = |origin: &str| matches!(origin, "heartbeat" | "janitor" | "leader_tick");
         let prior = self.view.borrow().clone();
         let origin = status
             .live
@@ -234,7 +234,7 @@ impl Worker {
             .map_or(0, |row| row.ts_ms)
             .max(prior.last_real_message_ms);
         Some(Arc::new(View {
-            team_activity_ms: prior.team_activity_ms.max(at).max(last_real_message_ms),
+            last_activity_ms: prior.last_activity_ms.max(at).max(last_real_message_ms),
             last_real_message_ms,
             native_goal: self.native.goal(),
             latest_turn_start: actor.latest_turn_start(),

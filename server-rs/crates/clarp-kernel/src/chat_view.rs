@@ -67,3 +67,31 @@ pub fn imported_is_conversation(row: &Value) -> bool {
                     && row["phase"] == "final"
                     && row["tool_name"].as_str().unwrap_or_default().is_empty())))
 }
+
+const OPEN: &str = "--- Clarp team context ---";
+const CLOSE: &str = "--- End Clarp team context ---";
+
+/// Frames the reminder in the provider prompt, outside the visible chat.
+pub fn prompt_with_reminder(text: &str, reminder: &str) -> String {
+    if reminder.is_empty() {
+        return text.to_owned();
+    }
+    format!("{OPEN}\n{reminder}\n{CLOSE}\n\n{text}")
+}
+
+/// Provider-only context may appear in a tool's native history. It never belongs in a chat.
+pub fn strip_prompt_context(text: &str) -> Option<String> {
+    let (prefix, mut tail) = text.split_once(OPEN)?;
+    let (_, after) = tail.split_once(CLOSE)?;
+    let mut visible = prefix.to_owned();
+    tail = after;
+    while let Some((before, rest)) = tail.split_once(OPEN) {
+        let Some((_, after)) = rest.split_once(CLOSE) else {
+            break;
+        };
+        visible.push_str(before);
+        tail = after;
+    }
+    visible.push_str(tail);
+    Some(crate::python::strip(&visible).into())
+}

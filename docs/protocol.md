@@ -7,7 +7,7 @@ This is the contract between the Clarp server and any client: the PWA in
    loads a chat, stays in sync, sends, stops, and plays voice. Every client
    implements this layer and nothing here is optional.
 2. **Extension surfaces.** Everything else the server exposes: pairing, push
-   notifications, provider sign-in, artifacts, teams, transcription models,
+   notifications, provider sign-in, artifacts, transcription models,
    heartbeat settings, and so on. A client implements the ones
    its product needs. The native app implements most of them; the PWA
    implements none.
@@ -289,8 +289,7 @@ row to read).
       "backend_quota": null,
       "background_jobs": {"count": 0, "sub_agents": 0},
       "parent_agent_id": null, "role": "agent", "helper_state": null,
-      "child_count": 0, "running_children": 0,
-      "team_ids": []
+      "child_count": 0, "running_children": 0
     }
   ],
   "focus": "<agent_id or null>",
@@ -2390,7 +2389,7 @@ apply the broadcast, not re-post `/select`, or two clients loop.
     This covers `GET /log`, `/live`, `/turn-queue`, `/agent-goal`, `/task-plan(s)`,
     `/goal-ledger`, `/artifacts`, `/message-tool-details` and the rest.
   - Every JSON answer of a read of agents' words (`GET /agents/snapshot`,
-    `/agents/archived`, `/attention`, `/background-jobs`, `/teams/<id>/messages`, `/calls`,
+    `/agents/archived`, `/attention`, `/background-jobs`, `/calls`,
     `/status`, `/live`, `/orchestrator/decisions`, `/controller-actions`,
     `/oracle/delegations`, `/goal-ledger/delegations` and others) has each object that is
     the agent's with every text emptied, lists of texts emptied, and `words_withheld: true`;
@@ -2422,10 +2421,7 @@ apply the broadcast, not re-post `/select`, or two clients loop.
     answers `words_withheld: true`. A delayed prompt it schedules (`--delay`) for another agent
     goes out under its name when it is sent, whatever `--from` says; one to itself on this
     Host keeps its `--origin` (with `--server` it goes out under its name, and is refused). `clarp-admin prompt --server` from
-    it (or naming it as the sender) is refused (409 `bound_conversation`). Its `<team>`
-    updates reach such members' briefs (and a leader's tick) as "<name> posted an update
-    (words withheld: …)"; an update whose sender or reader the Host cannot place is
-    withheld the same way (the user's own posts always read).
+    it (or naming it as the sender) is refused (409 `bound_conversation`).
   - `POST /agent-provider` takes `add_readers` and `remove_readers` (lists of sessions or
     ids) and answers `readers` (sessions). From the owner the change is made at once. From
     an agent (its turn), `add_readers` makes one decision card per agent, in the asking
@@ -2855,7 +2851,6 @@ retired Python Host each surface came from, kept as a record.
 | Files and media | `POST /upload` (headers `X-Session`, `X-File-Name`, `X-Upload-ID`), `/media`, `/media/<id>/favorite`, `DELETE /media/<id>`, `/media/delete`, `/media/deleted`, `/agent-files`, `/agent-file` | `upload_results.py`, `media_store.py`, `agent_files.py` |
 | Artifacts and decisions | `/artifacts`, `/artifacts/<id>`, `/decisions`, `/decisions/<id>/resolve`, `/task-plan` | `artifacts.py`, `task_plans.py` |
 | Portraits and personas | `/agent-portraits`, `/agent-portrait-generation`, `/personas`, `/personas/update`, `/personalities/settings`, `/avatar-settings` | `agent_portraits.py`, `portrait_generation.py`, `personas.py`, `model_avatars.py` |
-| Teams | `/teams`, `/teams/<id>`, `/teams/<id>/members`, `/teams/<id>/messages`, `/team-nudging` | `team_store.py`, `team_leader.py` |
 | Autonomy | `/heartbeat/settings`, `/agent-heartbeat/status`, `/automation-settings`, `/herald/settings`, `/orchestrator/settings`, `/orchestrator/route-delegation` | `heartbeat.py`, `herald.py`, `orchestrator.py` |
 | Transcription | `/transcription-capabilities`, `/transcription-guidance`, `/transcription-models/install`, `/transcription-models/remove` | `transcription_models.py`, `vocab.py` |
 | Voice providers | `/tts/providers`, `/voice-catalog`, `/voice-preview`, `/cartesia-voices`, `/cartesia-voice-preview` | `voice_catalog.py` |
@@ -3667,7 +3662,7 @@ contract 0 and therefore older than any app minimum.
 
 Inside that window, features are negotiated per surface rather than by
 version. `/server-info` also carries `capabilities.features`, the product
-surfaces this Host implements (`teams`, `oracle`, `heartbeat`, …,
+surfaces this Host implements (`oracle`, `heartbeat`, …,
 `FEATURES` in `server-rs/crates/clarp-host/src/edge.rs`), so a client hides an entry point the Host
 lacks instead of showing a dead toggle; a Host that sends no block hides
 nothing. The same idea drives the per-surface catalogues: backends

@@ -23,7 +23,10 @@ fn rows<'a>(vectors: &'a Value, name: &str) -> &'a Vec<Value> {
 fn the_words_and_the_numbers_are_the_python_hosts() {
     let vectors = vectors();
     assert_eq!(vectors["ok"], heartbeat::OK);
-    assert_eq!(vectors["prompt"], heartbeat::PROMPT);
+    let legacy = vectors["prompt"].as_str().unwrap();
+    assert_ne!(legacy, heartbeat::PROMPT);
+    assert_eq!(heartbeat::current_prompt(legacy), heartbeat::PROMPT);
+    assert!(heartbeat::is_prompt(heartbeat::PROMPT));
     assert_eq!(vectors["restart_prefix"], heartbeat::RESTART_PREFIX);
     assert_eq!(vectors["interrupted_prefix"], heartbeat::INTERRUPTED_PREFIX);
     let numbers = &vectors["numbers"];

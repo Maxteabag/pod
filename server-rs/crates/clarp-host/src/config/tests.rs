@@ -351,7 +351,7 @@ fn intentions_auto_capture_defaults_off_and_opts_in_via_flag_env_or_config() {
 fn modules_config_reads_toml_and_cli_preset_and_defaults_to_full() {
     let default_cfg = parse(&[]).unwrap();
     assert_eq!(default_cfg.modules.preset(), crate::modules::Preset::Full);
-    assert_eq!(default_cfg.modules.manifest().len(), 19);
+    assert_eq!(default_cfg.modules.manifest().len(), 18);
 
     let standard_cli = parse(&["--modules-preset", "standard"]).unwrap();
     assert_eq!(

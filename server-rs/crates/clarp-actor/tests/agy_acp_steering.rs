@@ -101,7 +101,7 @@ impl World {
             .open(&self.profile.dir, standard_set("zstd").unwrap())
             .unwrap();
         let now = self.tick();
-        let (mut actor, out) = Actor::open_with_teams(
+        let (mut actor, out) = Actor::open_with_settings(
             self.profile.clone(),
             self.backend.clone(),
             log,

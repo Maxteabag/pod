@@ -264,7 +264,7 @@ fn bound_privacy_leaves_out_the_rows_a_withheld_agents_event_carries() {
 }
 
 #[test]
-fn bound_privacy_messages_and_team_updates_of_a_bound_agent_carry_no_words() {
+fn bound_privacy_messages_of_a_bound_agent_carry_no_words() {
     let bound = record("ada", "/homes/ada", "theirs");
     let twin = record("cid", "/homes/ada", "theirs");
     let free = record("ben", "", "");
@@ -272,8 +272,6 @@ fn bound_privacy_messages_and_team_updates_of_a_bound_agent_carry_no_words() {
     assert!(said.starts_with("ADA sent you a message."), "{said}");
     assert!(withheld_message(&bound, &twin).is_none());
     assert!(withheld_message(&free, &bound).is_none());
-    assert!(withheld_update(&bound, &free).is_some());
-    assert!(withheld_update(&bound, &twin).is_none());
 }
 
 fn is_test_attr(attrs: &[syn::Attribute]) -> bool {

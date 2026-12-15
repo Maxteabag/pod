@@ -47,7 +47,7 @@ CREATE INDEX IF NOT EXISTS item_key ON item(key, seq) WHERE key IS NOT NULL;
 ";
 
 /// Covering secondary and partial indexes added in schema version 2.
-/// - `item_kind_seq`: O(log N + K) single-kind reads (e.g. TEAM_EFFECT, MEDIA, SPEECH, ARTIFACT, SPOOL_CURSOR).
+/// - `item_kind_seq`: O(log N + K) single-kind reads (e.g. MEDIA, SPEECH, ARTIFACT, SPOOL_CURSOR).
 /// - `item_rows_seq`: O(log N + K) ordered chat-row pagination (`kind BETWEEN 100 AND 105`) without temp sorts.
 /// - `item_conv_seq`: O(log N + K) conversation-range pagination (`kind BETWEEN 100 AND 199`) without temp sorts.
 pub(crate) const INDEXES_V2: &str = "

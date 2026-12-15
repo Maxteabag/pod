@@ -11,9 +11,9 @@
 use sha1::{Digest, Sha1};
 
 /// The origins of turns that are talk between agents or routine: never told to the user.
-const AGENT_CHATTER: [&str; 3] = ["agent", "schedule", "heartbeat"];
+const AGENT_CHATTER: [&str; 4] = ["agent", "schedule", "heartbeat", "leader_tick"];
 /// The origins that may tell the user when automation is treated specially.
-const USER_FACING: [&str; 3] = ["user", "leader_tick", "watcher"];
+const USER_FACING: [&str; 2] = ["user", "watcher"];
 /// What a turn can end with that is meant for the user: something said aloud, or a written
 /// reply.
 const NOTIFYING: [&str; 2] = ["speak", "text-reply"];
@@ -42,7 +42,6 @@ pub struct Capabilities {
     pub can_chat: bool,
     /// The user muted it, or it is a helper, which reports to the agent that made it.
     pub muted: bool,
-    pub is_team_leader: bool,
     /// An agent that does maintenance and never speaks to the user.
     pub quiet: bool,
 }
@@ -53,7 +52,6 @@ impl Default for Capabilities {
             present: true,
             can_chat: true,
             muted: false,
-            is_team_leader: false,
             quiet: false,
         }
     }
@@ -95,7 +93,7 @@ fn suppress(reason: impl Into<String>) -> Decision {
 }
 
 /// Decides whether a turn that ended tells the user. `special_automation` is the owner's
-/// setting that only what a person or a team's leader began may tell.
+/// setting that allows turns from the user and watchers to notify.
 pub fn decide(
     origin: &str,
     turn: &Completed<'_>,
@@ -118,9 +116,6 @@ pub fn decide(
     if special_automation && !USER_FACING.contains(&origin) {
         let named = if origin.is_empty() { "unknown" } else { origin };
         return suppress(format!("not-user-facing-origin:{named}"));
-    }
-    if special_automation && origin == "leader_tick" && !agent.is_team_leader {
-        return suppress("leader-tick-non-leader");
     }
     let content = turn.content;
     if NOTIFYING.contains(&content) {

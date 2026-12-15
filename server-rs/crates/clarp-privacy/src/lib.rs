@@ -11,8 +11,7 @@ pub mod routes;
 
 pub use access::{
     AgentPrivacy, AsAgentPrivacy, OWNER_ONLY_MESSAGE, REFUSED, Reader, TOOL_REFUSED,
-    UNPLACED_UPDATE, may_read, read_with, reads_about, refusal_words, withheld_message,
-    withheld_update,
+    may_read, read_with, reads_about, refusal_words, withheld_message,
 };
 pub use policy::{
     ASKED, Asked, Binding, Change, ReadersChange, apply_reader_list, binding_card, must_ask,

@@ -35,8 +35,7 @@ let in (`readers` on its row, by agent id):
   "<name> sent you a message. Its words are withheld …", and its own `prompt` answers
   `words_withheld: true`: the recipient did not get the words. A `--delay` prompt it
   schedules for another agent goes out under its name too, whatever `--from` says. Send to
-  another Host (`--server`) is refused. Its `<team>` updates reach such teammates as
-  "<name> posted an update (words withheld …)".
+  another Host (`--server`) is refused.
 - A helper made with it as the parent (`pod-admin agent create --parent <it>`) is bound
   to the same home and provider and must run on the same backend (`codex` or `agy-acp`), so
   the helper reads its parent and its parent reads the helper.

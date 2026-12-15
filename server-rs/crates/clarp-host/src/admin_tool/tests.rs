@@ -69,10 +69,6 @@ fn admin_gap_help_reports_the_selected_command_without_dispatching() {
         ),
         ("request --help", "usage: pod-admin request [-h]"),
         ("reply -h", "usage: pod-admin reply [-h]"),
-        (
-            "leader-decision log --help",
-            "usage: pod-admin leader-decision log [-h]",
-        ),
     ] {
         let argv: Vec<_> = args.split_whitespace().map(str::to_string).collect();
         let answer = help(&argv).unwrap();

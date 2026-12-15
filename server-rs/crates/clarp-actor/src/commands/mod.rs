@@ -303,7 +303,7 @@ impl Actor {
             if row.row["role"] == "user"
                 && let Some(text) = row.row["text"]
                     .as_str()
-                    .and_then(clarp_kernel::teams::runtime::strip_prompt_context)
+                    .and_then(clarp_kernel::chat_view::strip_prompt_context)
             {
                 row.row["text"] = text.into();
             }

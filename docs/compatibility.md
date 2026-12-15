@@ -22,6 +22,7 @@ listed below.
 
 | Host contract | Min iOS contract | Host release | What changed |
 |---|---|---|---|
+| `256` (Rust only) | 1 | Teams retirement | Feature `teams_retired` marks removal of the Teams module, its endpoints and agent membership fields. |
 | `255` (Rust only) | 1 | Decision snooze | `decision_snooze` adds `POST /decisions/{id}/snooze`, an optional `snoozed_until` on decisions and `snoozed_items` in `GET /attention`. Pending decisions return to active attention when the snooze ends. |
 | `254` (Rust only) | 1 | Chat attachments | `upload_image` lets authenticated full clients fetch a session’s original image with `GET /upload-image/{session}/{name}` for Desktop thumbnails and full-size previews. |
 | `253` (Rust only) | 1 | Send feedback | Feature `agy_acp_startup` adds optional `startup_phase` to live activity and the optional `agy_acp_chat_lane` switch in lane settings. Existing clients continue to use the status headline. |

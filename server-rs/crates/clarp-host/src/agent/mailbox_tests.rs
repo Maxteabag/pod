@@ -129,7 +129,7 @@ async fn a_read_asked_before_the_glance_is_answered_from_it_while_the_opening_is
 fn agent_mailbox() -> (AgentHandle, mpsc::Receiver<Ask>) {
     let (tx, rx) = mpsc::channel();
     let (_, view) = watch::channel(Arc::new(View {
-        team_activity_ms: 0,
+        last_activity_ms: 0,
         last_real_message_ms: 0,
         native_goal: None,
         latest_turn_start: 0,

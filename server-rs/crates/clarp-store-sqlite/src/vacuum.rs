@@ -24,7 +24,7 @@ pub const BUSY_TIMEOUT_MS: i64 = 5_000;
 pub const LOG_CACHE_SIZE_KIB: i64 = -256;
 
 /// Bounded SQLite page cache size (negative = KiB) for small shared Host databases
-/// (`gallery.db`, `teams.db`, `playback-receipts.sqlite`, `client-events.sqlite`: 512 KiB).
+/// (`gallery.db`, `playback-receipts.sqlite`, `client-events.sqlite`: 512 KiB).
 pub const SMALL_DB_CACHE_SIZE_KIB: i64 = -512;
 
 /// Bounded SQLite page cache size (negative = KiB) for `fleet.db` (1 MiB).

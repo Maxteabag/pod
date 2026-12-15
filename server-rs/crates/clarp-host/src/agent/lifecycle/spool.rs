@@ -294,13 +294,7 @@ impl Worker {
             .map_err(|error| error.to_string())?;
         let telling = self.setup.telling.clone();
         let legacy_agy = self.setup.record.backend == clarp_backend::LEGACY_AGY;
-        let teams = self
-            .setup
-            .teams
-            .clone()
-            .map(|teams| teams as Arc<dyn clarp_actor::teams::Runtime>);
-        // An agent bound to a provider of its own takes no default of the Host's: the
-        // machine's models are not its provider's, and Codex takes its home's own.
+        let turn_settings = Some(self.setup.turn_settings());
         let launch_defaults: Option<clarp_actor::LaunchDefaults> = if !self.setup.record.bound() {
             Some(Box::new(move |backend| telling.launch_defaults(backend)))
         } else {
@@ -318,16 +312,16 @@ impl Worker {
                 self.setup.backend.clone(),
                 log,
                 self.now_ms(),
-                teams,
+                turn_settings,
                 launch_defaults,
                 legacy_agy,
             ),
-            None => Actor::open_with_teams(
+            None => Actor::open_with_settings(
                 self.setup.profile.clone(),
                 self.setup.backend.clone(),
                 log,
                 self.now_ms(),
-                teams,
+                turn_settings,
                 launch_defaults,
                 legacy_agy,
             ),

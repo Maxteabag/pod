@@ -187,8 +187,6 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/task-plan", Words(Query)),
     ("/task-plan/document", Words(Plan)),
     ("/task-plans", Words(Query)),
-    ("/teams", Words(Query)),
-    ("/teams/{id}/messages", Words(Query)),
     ("/terminal/{*named}", OwnerOnly(Segment(1))),
     ("/tool-explanations/settings", NoWords),
     ("/tool-explanations/stats", NoWords),

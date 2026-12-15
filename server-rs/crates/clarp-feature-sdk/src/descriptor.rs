@@ -28,7 +28,7 @@ pub struct FeatureDescriptor {
 }
 
 impl FeatureDescriptor {
-    /// Canonical module key (`"teams"`, `"oracle"`, ...).
+    /// Canonical module key (`"stories"`, `"oracle"`, ...).
     pub const fn id(&self) -> &'static str {
         self.module.key()
     }

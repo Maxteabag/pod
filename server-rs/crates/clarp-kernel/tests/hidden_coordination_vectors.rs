@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
 use clarp_kernel::hidden_coordination::{self as rules, Mode, Visibility};
-use clarp_kernel::teams::runtime::Brief;
+use clarp_kernel::chat_view::{View, prompt_with_reminder, strip_prompt_context};
 use serde_json::{Value, json};
 
 #[test]
@@ -45,21 +45,16 @@ fn coordination_choices_and_policy_follow_the_reference() {
 }
 
 #[test]
-fn launch_and_steering_prompts_keep_the_reference_envelope() {
-    let vectors: Value =
-        serde_json::from_str(include_str!("fixtures/hidden-coordination-vectors.json")).unwrap();
-    let prompts = vectors["prompts"].as_array().unwrap();
-    assert_eq!(prompts.len(), 2);
-    for row in prompts {
-        let text = |key: &str| row[key].as_str().unwrap();
-        let mut brief = Brief {
-            protocol: text("protocol").to_owned(),
-            digest: text("digest").to_owned(),
-            ids: Vec::new(),
-            ..Brief::default()
-        };
-        assert_eq!(brief.prompt(text("text")), row["steer"]);
-        brief.append_protocol(&rules::reminder("ivy", Some("Boss")));
-        assert_eq!(brief.prompt(text("text")), row["start"]);
+fn coordination_and_conversation_reminders_keep_the_reference_envelope() {
+    let coordination = rules::reminder("ivy", Some("Boss"));
+    let conversation = View::Conversation.reminder("ivy");
+    for reminder in [coordination, conversation] {
+        let prompt = prompt_with_reminder("hello", &reminder);
+        assert_eq!(
+            prompt,
+            format!("--- Clarp team context ---\n{reminder}\n--- End Clarp team context ---\n\nhello")
+        );
+        assert_eq!(strip_prompt_context(&prompt).as_deref(), Some("hello"));
     }
+    assert_eq!(prompt_with_reminder("hello", ""), "hello");
 }

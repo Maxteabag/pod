@@ -99,7 +99,6 @@ pub(super) fn apply_reply_signal(
     live: &mut LiveTurn,
     shown: &mut clarp_kernel::live::Hub,
     shown_events: &mut Vec<serde_json::Value>,
-    has_teams: bool,
     batch: &mut Batch<'_>,
     turn: TurnId,
     mut reply: clarp_kernel::conversation::Reply,
@@ -118,14 +117,7 @@ pub(super) fn apply_reply_signal(
     } else {
         live.speak
     };
-    let (text, idle) = kept_words(std::mem::take(&mut reply.text), &reply.origin);
-    reply.text = text;
-    if idle && has_teams {
-        teams::record_noop(batch, &reply.id, t)?;
-    }
-    if has_teams {
-        teams::capture(batch, &reply, t)?;
-    }
+    reply.text = kept(std::mem::take(&mut reply.text), &reply.origin);
     let followed = live.said.reply(
         &reply.id,
         !reply.text.trim().is_empty(),

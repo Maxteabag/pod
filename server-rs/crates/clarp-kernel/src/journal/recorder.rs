@@ -29,7 +29,6 @@ impl Recorder {
                 last_seq: 0,
                 conversation_seq: 0,
                 row_ts: 0,
-                team_effect_seq: 0,
                 floor: 0,
             });
         }
@@ -121,10 +120,6 @@ impl Recorder {
             .read_before(Seq::MAX, kind::ROWS, 1)?
             .last()
             .map_or(0, |item| item.ts_ms);
-        let team_effect_seq = log
-            .read_before(Seq::MAX, Kinds::only(kind::TEAM_EFFECT), 1)?
-            .last()
-            .map_or(0, |item| item.seq);
         let mut shown_waiting = HashSet::new();
         let mut waiting_answers = HashSet::new();
         for queued in agent.waiting() {
@@ -155,7 +150,6 @@ impl Recorder {
             last_seq,
             conversation_seq,
             row_ts,
-            team_effect_seq,
             floor,
         })
     }
@@ -173,7 +167,6 @@ impl Recorder {
             last_seq: self.last_seq,
             conversation_seq: self.conversation_seq,
             row_ts: self.row_ts,
-            team_effect_seq: self.team_effect_seq,
             floor: self.floor,
         }
     }
@@ -193,7 +186,6 @@ impl Recorder {
             last_seq: state.last_seq,
             conversation_seq: state.conversation_seq,
             row_ts: state.row_ts,
-            team_effect_seq: state.team_effect_seq,
             floor: state.floor,
         }
     }
@@ -313,10 +305,6 @@ impl Recorder {
         }
         batch.commit()?;
         Ok(Some(moved))
-    }
-
-    pub fn team_effect_seq(&self) -> Seq {
-        self.team_effect_seq
     }
 
     pub fn agent(&self) -> &Agent {

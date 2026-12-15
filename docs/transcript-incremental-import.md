@@ -595,8 +595,7 @@ reaches before it:
 A checkpoint is also refused (`effect_bearing_prefix`, counted as
 `bootstrap_effect`) while a turn before the boundary carries an effect that a
 full replay could repeat or change: a Codex sub-agent cell or an Agent/Task
-tool, a `<team>` block (capture follows the agent's current teams), or a
-dream prompt or dream output (a replayed `DREAMING_OK` acts on whichever run
+tool, or a dream prompt or dream output (a replayed `DREAMING_OK` acts on whichever run
 is active now). Heartbeat and leader-tick prompts and acks need no replay
 once their row is stored (see `_prefix_effects`). Nor does a Claude sub-agent
 cell: the one thing it reads outside the parent's bytes is which child

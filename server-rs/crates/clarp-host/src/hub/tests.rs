@@ -348,10 +348,6 @@ fn event_module_classifies_optional_modules_and_preserves_core_events() {
         Some(Module::Janitors)
     );
     assert_eq!(
-        event_module(&json!({"type": "team-updated", "team_id": "t1"})),
-        Some(Module::Teams)
-    );
-    assert_eq!(
         event_module(&json!({"type": "story-published", "id": "st1"})),
         Some(Module::Stories)
     );
@@ -385,12 +381,6 @@ fn event_module_classifies_optional_modules_and_preserves_core_events() {
     );
     // Every kind a feature declares, on every path it may come by.
     for (event, module) in [
-        (json!({"type": "teams-changed"}), Module::Teams),
-        (json!({"type": "team_message"}), Module::Teams),
-        (
-            json!({"type": "agent-roster", "kind": "team-joined"}),
-            Module::Teams,
-        ),
         (
             json!({"type": "agent-roster", "kind": "story-seen"}),
             Module::Stories,
@@ -468,10 +458,9 @@ fn module_filter_combines_host_config_and_query_and_never_excludes_core() {
     // Client query excludes optional modules and ignores unknown/core tokens.
     let query_filter = ModuleFilter::from_host_and_query(
         &full,
-        Some("teams, stories, voice, chats, core, settings, unknown_mod"),
+        Some("stories, voice, chats, core, settings, unknown_mod"),
     );
     assert!(!query_filter.is_pass_through());
-    assert!(!query_filter.allows(Some(Module::Teams)));
     assert!(!query_filter.allows(Some(Module::Stories)));
     assert!(!query_filter.allows(Some(Module::Voice)));
     assert!(query_filter.allows(Some(Module::Calls)));
@@ -484,7 +473,6 @@ fn module_filter_combines_host_config_and_query_and_never_excludes_core() {
     // Host standard profile disables optional modules automatically even with no query param.
     let standard = ModulesConfig::from_preset(crate::modules::Preset::Standard);
     let host_filter = ModuleFilter::from_host_and_query(&standard, None);
-    assert!(!host_filter.allows(Some(Module::Teams)));
     assert!(!host_filter.allows(Some(Module::Janitors)));
     assert!(!host_filter.allows(Some(Module::Voice)));
     assert!(!host_filter.allows(Some(Module::Calls)));

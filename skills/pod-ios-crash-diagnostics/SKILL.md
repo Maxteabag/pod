@@ -253,7 +253,7 @@ often than normal windows; aggregate emitted-sample medians and severe counts
 must not be described as time-weighted FPS or percentage of time degraded.
 Report sample count, capture range and screen alongside the measurements.
 Match the installed build to its exact
-release source. Severe FPS across Settings, Teams and Chats points at shared
+release source. Severe FPS across Settings and Chats points at shared
 root work, not just a conversation renderer. Keep system load, server latency,
 animation completion and main-thread execution separate.
 

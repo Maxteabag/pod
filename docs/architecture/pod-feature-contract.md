@@ -8,7 +8,7 @@
 
 ## 1. Purpose & Design Principle
 
-Pod ships with a minimal, always-on core (`chats`, `settings`, `core`) and a catalog of optional product capabilities (`updates`, `notifications`, `organization`, `voice`, `calls`, `oracle`, `meetings`, `teams`, `stories`, `dashboards`, `goals`, `intentions`, `janitors`, `podcasts`, `carMode`, `watch`, `flic`).
+Pod ships with a minimal, always-on core (`chats`, `settings`, `core`) and a catalog of optional product capabilities (`updates`, `notifications`, `organization`, `voice`, `calls`, `oracle`, `meetings`, `stories`, `dashboards`, `goals`, `intentions`, `janitors`, `podcasts`, `carMode`, `watch`, `flic`).
 
 Previously, optional features were guarded by scattered `if moduleEnabled(...)` checks across core UI, navigation bars, state stores, SSE dispatchers, and HTTP routers. That approach couples core to every optional feature, keeps disabled code paths allocated and subscribed, and turns core files into unmaintainable monoliths.
 
@@ -18,7 +18,7 @@ This contract establishes **true Inversion of Control (IoC)** via `PodFeature`:
 2. **Each optional feature implements `PodFeature`** in its own module/package/crate and registers its contributions into Core's slots when activated.
 3. **One Boot Composition Root** per platform resolves `activeModules = localEnabled ∩ hostManifest` and instantiates/registers **only** enabled features.
 4. **Disabled features do not exist at runtime**: they are never constructed, never registered, never polled, never subscribed to SSE events, and allocate zero runtime resources.
-5. **Core contains zero feature-name `if` branches**: no `if (moduleEnabled(INTENTIONS))`, no `if moduleEnabled(.dashboards)`, no `if modules.is_enabled(Module::Teams)` inside core UI, navigation, or dispatchers.
+5. **Core contains zero feature-name `if` branches**: no `if (moduleEnabled(INTENTIONS))`, no `if moduleEnabled(.dashboards)`, no `if modules.is_enabled(Module::Intentions)` inside core UI, navigation, or dispatchers.
 
 ---
 
@@ -38,7 +38,6 @@ All four platforms share one canonical module taxonomy aligned with `module_mani
 | `calls` | `calls` | `calls` | Optional | Voice & Live | 1:1 & group voice calls |
 | `oracle` | `oracle` | `oracle` | Optional | Voice & Live | Live voice delegation & scratchpad |
 | `meetings` | `meetings` | `meetings`, `meeting` | Optional | Voice & Live | Hands-free group meeting sessions |
-| `teams` | `teams` | `teams` | Optional | Workspace | Multi-agent team grouping & filters |
 | `stories` | `stories` | `stories` | Optional | Workspace | 24-hour visual story rings & viewer |
 | `dashboards` | `dashboards` | `dashboards` | Optional | Workspace | Custom native & HTML Host dashboards |
 | `goals` | `goals` | `goals` | Optional | Workspace | Durable goals, plans & progress sync |
@@ -362,7 +361,7 @@ CI and local pre-merge checks can verify zero regressions with a single `rg` che
 
 ```sh
 # Example (Android core UI files):
-rg -n 'moduleEnabled\s*\(\s*ClarpModule\.(ORGANIZATION|UPDATES|INTENTIONS|DASHBOARDS|TEAMS|STORIES|GOALS|JANITORS|PODCASTS|CALLS|MEETINGS|ORACLE|VOICE|CAR_MODE|WATCH|FLIC)' \
+rg -n 'moduleEnabled\s*\(\s*ClarpModule\.(ORGANIZATION|UPDATES|INTENTIONS|DASHBOARDS|STORIES|GOALS|JANITORS|PODCASTS|CALLS|MEETINGS|ORACLE|VOICE|CAR_MODE|WATCH|FLIC)' \
   app/src/main/kotlin/com/maxteabag/clarp/ClarpApp.kt \
   app/src/main/kotlin/com/maxteabag/clarp/ui/ChatsScreen.kt \
   app/src/main/kotlin/com/maxteabag/clarp/ui/PhoneSettingsPages.kt
@@ -379,4 +378,4 @@ As each platform migrates optional features onto `PodFeatureRegistry`, its core 
 | --- | --- | --- |
 | **Wave 1** | Spec + Android | Canonical `pod-feature-contract.md`; Android `:feature-api` + standalone `:feature-org` and `:feature-updates` modules + `PodFeatureRegistry` wiring in `:app` |
 | **Wave 2** | Host, Desktop, iOS | Implement `HostFeatureModule` registry in `server-rs`, `PodFeature` registry in `desktop-rs/core`, and `PodFeature` protocol + `FeatureCompositionRoot` in `clarp-ios` |
-| **Wave 3+** | All 4 platforms | Extract remaining optional features (`intentions`, `dashboards`, `teams`, `stories`, `goals`, `podcasts`, `voice`/`calls`/`meetings`/`oracle`, `watch`/`flic`) into standalone feature modules and enforce the zero-`if` lint gate across all core files |
+| **Wave 3+** | All 4 platforms | Extract remaining optional features (`intentions`, `dashboards`, `stories`, `goals`, `podcasts`, `voice`/`calls`/`meetings`/`oracle`, `watch`/`flic`) into standalone feature modules and enforce the zero-`if` lint gate across all core files |

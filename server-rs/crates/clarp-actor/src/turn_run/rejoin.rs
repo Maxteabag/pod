@@ -223,7 +223,7 @@ impl Actor {
                                 .separate
                                 .as_ref()
                                 .map_or_else(|| message.origin.clone(), |one| one.reply_origin());
-                            let (text, _) = kept_words(reply.text, &origin);
+                            let text = kept(reply.text, &origin);
                             // What its tools made said along the way is in the log already.
                             let _ = said.reply(
                                 &reply.id,

@@ -228,8 +228,8 @@ Limits to know:
   ids). Every other agent, another Host and a tool that cannot say whose turn it is gets its
   name and state and no words: its log, goals, artifacts and status fork are refused
   (`bound_conversation`, HTTP 403 or exit 77), its rows and events come with
-  `words_withheld: true`, and its messages (delayed ones too) and team updates arrive as
-  "sent you a message" / "posted an update" with the words withheld.
+  `words_withheld: true`, and its messages (delayed ones too) arrive as
+  "sent you a message" with the words withheld.
 
   ```bash
   pod-admin agent provider --session ada-1a2b --reader ben-3c4d   # the owner: done at once
@@ -309,7 +309,7 @@ What the Host enforces:
   `<agy_home>`.
 - Full `bound_privacy` applies identically to bound Codex agents: `cloud_speech` defaults
   off, Host-local STT only, neutral pushes and lock-screen chips, excluded from Host
-  background LLM calls, cross-agent read/search/message/team withholding (`403
+  background LLM calls, cross-agent read/search/message withholding (`403
   bound_conversation` / `words_withheld: true`) except for the owner, itself, agents bound
   to the same `(agy_home, agy_provider)`, and explicit `--reader` agents, helper inheritance
   (helpers must be `--backend agy-acp`; another backend is refused with `409 own_provider`),
