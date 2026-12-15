@@ -260,10 +260,14 @@ fn inspect(w: &AppWindow, scene: Scene, r: Rail, first: bool) {
         bar.bottom() - th.bottom()
     };
     let margin = bar.right() - th.right();
-    let expected = if scene == Scene::Chat { margin } else { 16. };
+    let expected = if scene == Scene::Chat { 4. } else { 16. };
     let actual = r.frame.clearance(r.thumb);
     check(
-        (gap - expected).abs() * scale <= 1. && margin >= 3.9 && th.2 >= 2. && actual > 0.,
+        (gap - expected).abs() * scale <= 1.
+            && margin >= 3.9
+            && th.2 >= 2.
+            && actual > 0.
+            && (scene != Scene::Chat || r.bar.scroll_end(r.thumb, first, scale)),
         &format!(
             "{scene:?} top={first} at {scale}x: end gap {gap}, right {margin}, rounded clearance {actual}, {r:?}"
         ),
@@ -293,7 +297,7 @@ fn inspect(w: &AppWindow, scene: Scene, r: Rail, first: bool) {
     let beside = at(th.0 - 2., y);
     check(
         tip.zip(beside)
-            .is_some_and(|(a, b)| a.into_iter().zip(b).any(|(a, b)| a.abs_diff(b) > 12)),
+            .is_some_and(|(a, b)| beauty_compiler::color::contrast(a, b) >= 3.),
         &format!("painted thumb tip {tip:?} beside track {beside:?}"),
     );
 }

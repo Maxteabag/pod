@@ -1,6 +1,7 @@
 //! Device-independent coordinates from the live Slint item tree. The same
 //! assertions run in the app harness and on the archived 2x captures.
 mod choices;
+mod scroll;
 pub mod desktop;
 mod spinner;
 pub use spinner::SpinnerInk;

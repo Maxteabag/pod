@@ -1,0 +1,149 @@
+//! Scroll tracks take real space, including over a list item's hit target.
+//! The window probe checks the rendered contours and wheel/drag endpoints.
+use super::{K, Node, binding, elements, expression, kind, length, matches, named};
+
+fn inset(element: &Node, edge: &str, minimum: f32) -> bool {
+    binding(element, edge)
+        .as_deref()
+        .and_then(length)
+        .is_some_and(|n| n >= minimum)
+}
+
+fn list_view(element: &Node, component: &str, report: &mut impl FnMut(&str)) {
+    // The same gutter must clear both the track and its rounded frame.
+    let margin = if component == "ProcessPopover" {
+        8.
+    } else {
+        6.
+    };
+    let reserved = match component {
+        "SelectBox" => "parent.width-2*self.x-(root.model.length>8?Space.large:0px)",
+        "KeymapEditor" => {
+            "parent.width-2*self.x-(root.rows.length*Grid.u18>self.height?Space.large:0px)"
+        }
+        _ => "Math.max(0px,parent.width-2*self.x)",
+    };
+    let rail = elements(element).next().is_some_and(|parent| {
+        parent
+            .children()
+            .filter_map(|n| n.child_node(K::Element))
+            .any(|n| kind(&n) == "ListScrollbar" && inset(&n, "margin", margin))
+    });
+    if !rail
+        || !inset(element, "x", margin)
+        || !inset(element, "y", margin)
+        || !matches(
+            element,
+            &[
+                ("vertical-scrollbar-policy", "always-off"),
+                ("width", reserved),
+            ],
+        )
+    {
+        report("reserve the list scrollbar gutter outside every action and inside the frame");
+    }
+    if component == "ProcessPopover"
+        && !element.descendants().any(|child| {
+            child.kind() == K::Element
+                && named(&child, "process-scroll-col")
+                && matches(
+                    &child,
+                    &[(
+                        "width",
+                        "Math.max(0px,process-scroll.visible-width-Space.large)",
+                    )],
+                )
+        })
+    {
+        report("keep process rows and stop actions out of the scrollbar");
+    }
+}
+
+pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {
+    match (component, ty) {
+        ("SelectBox", "PopupWindow") => {
+            if !matches(
+                element,
+                &[(
+                    "height",
+                    "Math.min(8,root.model.length)*Grid.u16+Space.room",
+                )],
+            ) {
+                report("size the choice popup by whole rows and both frame insets");
+            }
+        }
+        ("SelectBox", "ScrollView")
+        | ("KeymapEditor", "ListView")
+        | ("ProcessPopover", "ScrollView") => list_view(element, component, report),
+        ("ListScrollbar", "Rectangle") if named(element, "thumb") => {
+            if !matches(
+                element,
+                &[
+                    ("background", "Palette.muted"),
+                    ("y", "root.end-inset+root.travel*root.position"),
+                ],
+            ) {
+                report("use verified thumb ink and keep the arrow slots clear");
+            }
+        }
+        ("TranscriptScrollbar", "Rectangle") if named(element, "thumb") => {
+            if !matches(
+                element,
+                &[
+                    ("height", "root.thumb-height"),
+                    ("y", "root.end-inset+root.travel*root.scroll-place"),
+                    ("x", "parent.width-root.end-inset-self.width"),
+                    (
+                        "border-radius",
+                        "Look.inner-radius(parent.border-radius,parent.width,root.end-inset)",
+                    ),
+                ],
+            ) {
+                report("inset both ends of the chat thumb and use the drag travel");
+            }
+        }
+        ("TranscriptScrollbar", "Rectangle") if elements(element).next().is_none() => {
+            if !matches(
+                element,
+                &[
+                    ("end-inset", "Math.min(Space.tight,self.height/2)"),
+                    ("span", "self.height-2*self.end-inset"),
+                    ("travel", "self.span-self.thumb-height"),
+                    (
+                        "thumb-height",
+                        "Math.min(self.span,Math.max(Grid.u12,self.span*root.visible-height/Math.max(Grid.pixel,root.total)))",
+                    ),
+                ],
+            ) {
+                report("derive chat scrollbar travel from the inset span");
+            }
+        }
+        ("TranscriptScrollbar", "TouchArea") if named(element, "bar") => {
+            if !expression(element).contains("root.range/Math.max(Grid.pixel,root.travel)") {
+                report("seek with the same travel that positions the chat thumb");
+            }
+        }
+        ("Transcript", "TranscriptScrollbar") => {
+            if !matches(element, &[("y", "list.y"), ("height", "list.height")]) {
+                report("let the groove cover the viewport without a second inset");
+            }
+        }
+        ("ArtifactPanelCanvasHeader", _)
+            if binding(element, "key-id").as_deref() == Some("\"export-audio-overview\"") =>
+        {
+            if ty != "FlowAction" || !matches(element, &[("room", "formats.width")]) {
+                report("wrap the audio action inside the export menu");
+            }
+        }
+        ("FlowAction", "Text") if named(element, "caption") => {
+            if !matches(element,&[("wrap","word-wrap"),("width","Math.max(0px,root.width-self.x-Space.normal)")])
+                || !elements(element).any(|a|matches(&a,&[
+                    ("height","Math.max(Grid.u12,caption.preferred-height+2*Space.tight)"),
+                    ("width","Math.min(root.room,caption.preferred-width+root.leading+2*Space.normal)"),
+                ])) {
+                report("fit the entire wrapped action label and its margins");
+            }
+        }
+        _ => (),
+    }
+}
