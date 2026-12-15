@@ -83,6 +83,28 @@ fn error_edge(w: &AppWindow, end: bool) {
     }
 }
 
+fn focus(w: &AppWindow, label: &str) {
+    let inner = WindowInner::from_pub(w.window());
+    let focused = inner.focus_item.borrow().upgrade();
+    check(
+        focused.is_some_and(|item| {
+            let field = row_overlap_checks::rect(&item);
+            let ancestry = || chrome_layout_checks::ancestors(item.clone());
+            within(&field, &viewport_of(w))
+                && ancestry().any(|p| {
+                    p.accessible_string_property(Property::Label).as_deref() == Some(label)
+                })
+                && ancestry()
+                    .filter(|p| p.downcast::<Flickable>().is_some())
+                    .all(|p| within(&field, &row_overlap_checks::rect(&p)))
+        }),
+        &format!(
+            "visible keyboard focus on {label}: {}",
+            crate::platform::keyboard::focus_described(w.window())
+        ),
+    );
+}
+
 fn actions(w: &AppWindow) -> Option<Rect> {
     let label = w.global::<LaunchHub>().get_confirm_label();
     let actions = labelled("Cancel").zip(labelled(&label));
@@ -217,10 +239,45 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
         |w| {
             contact(w, 3);
             error_edge(w, true);
+            actions(w);
+            headless::press_with(&[Key::Shift], Key::Backtab);
+        },
+    ));
+    stages.push((
+        "shorten the sheet with Effort focused",
+        Box::new(|_, w, t| {
+            if t < Duration::from_millis(300) {
+                return false;
+            }
+            w.window()
+                .set_size(slint::LogicalSize::new(viewport_of(w).2, 350.));
+            true
+        }),
+    ));
+    stages.push((
+        "tab back into search",
+        Box::new(|_, w, t| {
+            if t < Duration::from_millis(350) {
+                return false;
+            }
+            focus(w, "Effort");
+            headless::press(Key::Tab);
+            true
+        }),
+    ));
+    stages.push((
+        "keep the active contact with search",
+        Box::new(|_, w, t| {
+            if t < Duration::from_millis(350) {
+                return false;
+            }
+            focus(w, "Search contacts");
+            contact(w, 3);
             if let Some(b) = actions(w) {
                 headless::click(b.0 + b.2 / 2., b.1 + b.3 / 2.);
             }
-        },
+            true
+        }),
     ));
     stages.push((
         "confirm pointer dismissal",
