@@ -108,7 +108,7 @@ export component ArtifactCard inherits Rectangle {
                     overflow: elide;
                 }
             }
-            if root.artifact.badge != "": Rectangle {
+            if root.artifact.badge != "" && !(root.artifact.kind == "release" && root.artifact.release-state == "failed"): Rectangle {
                 y: Grid.u1;
                 height: Grid.u9 * ChatText.scale;
                 width: badge-text.preferred-width + Grid.u6;
