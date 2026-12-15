@@ -95,6 +95,8 @@ pub(crate) fn styled(markdown: &str, literal: bool) -> slint::StyledText {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Highlight {
     pub terms: Vec<String>,
+    /// Keep the same blocks but remove the marks while Find is quiet.
+    pub visible: bool,
     pub open: String,
     pub close: String,
 }
@@ -114,7 +116,7 @@ pub(crate) fn with_highlight<R>(highlight: Option<&Highlight>, build: impl FnOnc
 /// `markdown` (parsed as `parsed`) with the find bar's words marked; None
 /// when none are, or when marking would change what the text says.
 fn highlighted(markdown: &str, parsed: &slint::StyledText) -> Option<slint::StyledText> {
-    let highlight = HIGHLIGHT.with(|h| h.borrow().clone())?;
+    let highlight = HIGHLIGHT.with_borrow(|h| h.as_ref().filter(|h| h.visible).cloned())?;
     let marked = clarp_core::chat_find::highlight_markdown(markdown, &highlight.terms, &highlight.open, &highlight.close);
     if marked == markdown {
         return None;
@@ -127,7 +129,7 @@ fn highlighted(markdown: &str, parsed: &slint::StyledText) -> Option<slint::Styl
 /// Positions in the original monospace lines, measured in the same font by Slint.
 fn code_marks(text: &str) -> ModelRc<crate::CodeMark> {
     HIGHLIGHT.with_borrow(|highlight| {
-        let Some(mark) = highlight else { return ModelRc::default() };
+        let Some(mark) = highlight.as_ref().filter(|m| m.visible) else { return ModelRc::default() };
         let mut marks = Vec::new();
         for (line_index, line) in text.split('\n').enumerate() {
             for range in clarp_core::chat_find::ranges(line, &mark.terms) {

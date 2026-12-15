@@ -97,6 +97,12 @@ fn row_signature(
     if has_images {
         let _ = write!(out, "@{image_revision}");
     }
+    // Find can restyle the last message without adding any new content.
+    // The key contains folded alphanumeric terms and our own style tag.
+    if !lit.is_empty() && lit.contains(row.id.as_str()) {
+        out.push('#');
+        out.push_str(lit_key);
+    }
     out.push('|');
     for (idx, a) in artifacts.iter().enumerate() {
         if idx > 0 {
@@ -133,9 +139,6 @@ fn row_signature(
         out.push_str(&crate::turn_error_view::signature(&row.error));
     }
     out.push('|');
-    if !lit.is_empty() && lit.contains(row.id.as_str()) {
-        out.push_str(lit_key);
-    }
     out
 }
 

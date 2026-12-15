@@ -87,11 +87,17 @@ fn hex(color: slint::Color) -> String {
 
 /// The words the bar marks in pane `pane` on `session`, if it shows there.
 pub fn highlight(pane: &str, session: &str) -> Option<crate::view::Highlight> {
-    let terms = FIND.with(|f| f.borrow().as_ref().filter(|f| f.pane == pane && f.session == session && !f.quiet && !f.terms.is_empty()).map(|f| f.terms.clone()))?;
+    // Keep matched rows in their existing rich-text layout until Find
+    // closes. Replacing the blocks on press can move a button under the pointer.
+    let (terms, visible) = FIND.with_borrow(|slot| {
+        slot.as_ref()
+            .filter(|f| f.pane == pane && f.session == session && !f.terms.is_empty())
+            .map(|f| (f.terms.clone(), !f.quiet))
+    })?;
     let color = COLOR.with(|c| c.borrow().clone());
     let open = if color.is_empty() { "<u>".to_owned() } else { format!("<font color=\"{color}\"><u>") };
     let close = if color.is_empty() { "</u>".to_owned() } else { "</u></font>".to_owned() };
-    Some(crate::view::Highlight { terms, open, close })
+    Some(crate::view::Highlight { terms, open, close, visible })
 }
 
 /// The bar shows (and in which pane, on which chat).
@@ -186,6 +192,8 @@ fn quiet(app: &App, value: bool) {
         find.quiet = value;
         if value {
             find.newest = false;
+        } else if find.terms.is_empty() {
+            find.terms = clarp_core::chat_find::terms(&find.asked);
         }
         (!find.terms.is_empty()).then(|| find.session.clone())
     });
@@ -218,6 +226,8 @@ fn edited(text: &str) {
 fn ask_pending(app: &Rc<App>, window: &AppWindow) -> bool {
     let Some(text) = PENDING.with(|p| p.borrow_mut().take()) else { return false };
     TIMER.with(|t| t.borrow_mut().take());
+    // An explicit navigation key supersedes a click away during debounce.
+    quiet(app, false);
     ask(app, window, &text);
     true
 }
@@ -230,7 +240,9 @@ fn ask(app: &Rc<App>, window: &AppWindow, words: &str) {
             return None;
         }
         find.asked = words.to_owned();
-        find.terms = clarp_core::chat_find::terms(words);
+        // A new debounced query can arrive after dismissal. It has no
+        // painted matches to preserve until the reader returns to Find.
+        find.terms = if find.quiet { Vec::new() } else { clarp_core::chat_find::terms(words) };
         find.current = None;
         find.newest = !words.is_empty() && !find.quiet;
         Some(find.session.clone())
@@ -262,7 +274,11 @@ fn after_answer(app: &Rc<App>) {
     if !results.answered || results.pending || results.query != find.asked {
         return;
     }
-    let newest = results.ids.last().cloned();
+    // The answer belongs to the initiating pane. Do not start a new
+    // jump on a different split, even if it shows the very same chat.
+    let newest = results.ids.last()
+        .filter(|_| app.active_id() == find.pane.as_str() && app.active_session() == find.session)
+        .cloned();
     FIND.with(|f| {
         if let Some(find) = f.borrow_mut().as_mut() {
             find.newest = false;
@@ -339,6 +355,14 @@ fn go(app: &Rc<App>, window: &AppWindow, step: isize) {
     };
     let Some(next) = next else { return };
     let id = results.ids[next].clone();
+    // A direct press on a Find arrow should act in the bar's own pane.
+    if app.active_id() != find.pane.as_str() {
+        app.engine.borrow_mut().with_panes(|p| p.focus_pane(&find.pane));
+        pump_now(app);
+    }
+    if app.active_id() != find.pane.as_str() || app.active_session() != find.session {
+        return;
+    }
     quiet(app, false);
     FIND.with(|f| {
         if let Some(find) = f.borrow_mut().as_mut() {
