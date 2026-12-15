@@ -303,7 +303,7 @@ export component SkillsInspector inherits Modal {
                 width: parent.width;
                 height: self.preferred-height;
                 spacing: Space.medium;
-                padding-right: Space.room;
+                padding-right: Space.large;
                 padding-bottom: Space.normal;
 
                 HorizontalLayout {
@@ -505,7 +505,7 @@ export component SkillsInspector inherits Modal {
                 height: self.preferred-height;
                 spacing: Space.normal;
                 alignment: start;
-                padding-right: Space.room;
+                padding-right: Space.large;
                 padding-bottom: Space.normal;
 
                 if SkillsInspectorBridge.supported && !SkillsInspectorBridge.loading && SkillsInspectorBridge.rows.length == 0: Rectangle {

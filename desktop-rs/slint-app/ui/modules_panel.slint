@@ -181,8 +181,15 @@ component ModuleRow inherits Rectangle {
             Heading { text: root.module.title; }
             DetailText { text: root.module.status; }
         }
-        if root.module.policy != "": Badge { text: root.module.policy; accent: true; }
-        Badge { text: root.module.cost; }
+        if root.module.policy != "": Badge {
+            text: root.module.policy;
+            accent: true;
+            border-radius: Look.inner-radius(root.border-radius, root.height, Space.medium);
+        }
+        Badge {
+            text: root.module.cost;
+            border-radius: Look.inner-radius(root.border-radius, root.height, Space.medium);
+        }
     }
     focus := FocusScope {
         key-pressed(event) => {
@@ -433,6 +440,8 @@ export component ModulesPanel inherits VerticalLayout {
         content-height: overview-content.preferred-height;
         overview-content := VerticalLayout {
             width: overview-scroll.visible-width;
+            padding-right: Space.large;
+            padding-bottom: Space.normal;
             height: self.preferred-height;
             spacing: Space.small;
             for module in ModulesBridge.catalogue: ModuleRow { module: module; }
@@ -446,6 +455,8 @@ export component ModulesPanel inherits VerticalLayout {
         content-height: edit-content.preferred-height;
         edit-content := JanitorEditor {
             width: edit-scroll.visible-width;
+            padding-right: Space.large;
+            padding-bottom: Space.normal;
             height: self.preferred-height;
             editor: ModulesBridge.editor;
         }
@@ -458,6 +469,8 @@ export component ModulesPanel inherits VerticalLayout {
         content-height: detail-content.preferred-height;
         detail-content := VerticalLayout {
             width: detail-scroll.visible-width;
+            padding-right: Space.large;
+            padding-bottom: Space.normal;
             height: self.preferred-height;
             spacing: Space.small;
             HorizontalLayout {

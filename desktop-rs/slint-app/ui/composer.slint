@@ -242,7 +242,10 @@ export component Composer inherits FocusScope {
         }
     }
     // Leave space for the editor in narrow splits with several actions visible.
-    property <length> action-size: Math.min(Grid.u18, Design.target);
+    // The stacked editor leaves two gaps around its zero-width slot.
+    // Keep both keys and their hover faces inside the padded frame.
+    property <length> action-size: Math.min(Grid.u18, Design.target,
+        Math.max(Grid.u12, root.composer-span / 2 - Space.tight));
     property <length> tool-size: Look.keyboard-focus ? Palette.body-size * 1.6 : root.action-size;
     property <length> composer-side-air: Look.sheet-air;
     property <length> composer-span: Math.max(0px, root.width - 2 * (Design.clearance + root.composer-side-air));
@@ -353,7 +356,8 @@ export component Composer inherits FocusScope {
                 // line above the keys. Never destroy and recreate its caret.
                 if root.stack-actions: Rectangle { height: editor.height; }
                 input-row := HorizontalLayout {
-                    spacing: Look.keyboard-focus || root.stack-actions ? Space.tight : Design.gap;
+                    spacing: root.stack-actions ? Math.clamp(root.composer-span / 2 - root.action-size, 0px, Space.tight)
+                        : Look.keyboard-focus ? Space.tight : Design.gap;
                     if root.active: VerticalLayout {
                         horizontal-stretch: 0;
                         alignment: root.typing ? end : center;
