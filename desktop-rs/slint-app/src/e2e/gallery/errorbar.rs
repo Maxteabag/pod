@@ -39,9 +39,13 @@ pub(super) fn label_fits(button: &ItemRc, label: &str) -> bool {
             let width = (wrap != TextWrap::NoWrap).then(|| LogicalLength::new(area.2));
             item.window_adapter().is_some_and(|adapter| {
                 let size = adapter.renderer().text_size(text, item, width, wrap);
-                within(&area, &bounds(button))
+                let fits = within(&area, &bounds(button))
                     && size.width <= area.2 + 1.
-                    && size.height <= area.3 + 1.
+                    && size.height <= area.3 + 1.;
+                if !fits {
+                    eprintln!("label overflow {label:?}, measured {size:?}, text box {area:?}, button {:?}", bounds(button));
+                }
+                fits
             })
         };
         if let Some(t) = item.downcast::<SimpleText>() {

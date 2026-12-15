@@ -627,3 +627,35 @@ impl Engine {
     // ---- changing agents -----------------------------------------------------------
 
 }
+
+#[cfg(test)]
+mod contact_visibility {
+    use super::*;
+
+    #[test]
+    fn acknowledged_start_leaves_the_idle_picker_before_the_next_snapshot() {
+        let mut engine = Engine::new(
+            crate::Config {
+                base_url: "http://127.0.0.1:1".into(),
+                token: "fixture".into(),
+                settings: Settings::in_memory(),
+                workspace_store: None,
+                keyring: false,
+                transcript_cache: None,
+                form_events: None,
+            },
+            || {},
+        )
+        .unwrap();
+        let roster = json!({"personas": [{"name": "Quinn"}, {"name": "Rosa"}]});
+        engine.lifecycle_snapshot(roster.as_object().unwrap());
+        assert_eq!(engine.matching_contacts("").len(), 2);
+        let reply = json!({
+            "session": "quinn-new",
+            "agent": {"agent_id": "q", "session": "quinn-new", "persona": "QUINN", "alive": true}
+        });
+        engine.created_agent("contact-create", reply.as_object().unwrap());
+        assert!(engine.matching_contacts("quinn").is_empty());
+        assert_eq!(engine.matching_contacts("")[0]["name"], "Rosa");
+    }
+}
