@@ -170,10 +170,13 @@ export component Composer inherits FocusScope {
         }
     }
 
+    // In a narrow split the reading lane can be smaller than the pane.
+    // Use the side margins for descriptions before adding more lines.
+    in property <length> pane-width: root.width;
     send-choices := PopupWindow {
-        x: root.width - self.width;
+        x: Math.max(root.width - self.width, (root.width - self.width) / 2);
         y: Math.max(-self.height - Grid.u2, Space.tight - root.absolute-position.y);
-        width: Math.min(Grid.u150, root.width);
+        width: Math.min(Grid.u150, Math.max(root.width, root.pane-width - 2 * Space.normal));
         height: send-body.height;
         close-policy: close-on-click-outside;
         send-body := Panel {

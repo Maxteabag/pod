@@ -296,12 +296,13 @@ export component ProcessPopover inherits Rectangle {
                         accessible-action-default => { root.job-opened(job.id); }
                         job-touch := TouchArea { mouse-cursor: pointer; clicked => { root.job-opened(job.id); } }
                         HorizontalLayout {
+                            cross-axis-alignment: center;
                             padding-left: Space.room;
                             padding-right: Space.small;
                             padding-top: Space.small;
                             padding-bottom: Space.small;
                             spacing: Space.normal;
-                            ProcessGlyph { y: Grid.pixel; glyph-size: Grid.optical13; kind: job.sub-agent ? "agent" : "process"; running: root.visible && job.can-stop; }
+                            ProcessGlyph { glyph-size: Grid.optical13; kind: job.sub-agent ? "agent" : "process"; running: root.visible && job.can-stop; }
                             VerticalLayout {
                                 horizontal-stretch: 1;
                                 spacing: Space.pin;
@@ -348,12 +349,13 @@ export component ProcessPopover inherits Rectangle {
                         accessible-label: @tr("Open {}", helper.name);
                         helper-touch := TouchArea { mouse-cursor: pointer; clicked => { root.helper-opened(helper.session); } }
                         HorizontalLayout {
+                            cross-axis-alignment: center;
                             padding-left: Space.room;
                             padding-right: Space.small;
                             padding-top: Space.small;
                             padding-bottom: Space.small;
                             spacing: Space.normal;
-                            ProcessGlyph { glyph-size: Grid.optical13; kind: "agent"; y: Grid.pixel; }
+                            ProcessGlyph { glyph-size: Grid.optical13; kind: "agent"; }
                             VerticalLayout {
                                 horizontal-stretch: 1;
                                 spacing: Space.pin;

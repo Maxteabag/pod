@@ -726,6 +726,7 @@ export component Pane inherits Rectangle {
             }
           }
           composer := Composer {
+            pane-width: parent.width;
             lifting-text: root.copying && !root.settled;
             x: Look.keyboard-focus ? Frame.side : (parent.width - self.width) / 2;
             y: composer-box.composer-top;
