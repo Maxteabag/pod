@@ -1,4 +1,4 @@
-pub use clarp_privacy::{TOOL_REFUSED, UNPLACED_UPDATE};
+pub use clarp_privacy::TOOL_REFUSED;
 
 use super::{AsAgentPrivacy, REFUSED, Withheld, refusal_words};
 use crate::edge::App;
@@ -8,12 +8,6 @@ use crate::fleet::AgentRecord;
 /// sender: that one came, and not what it says. `None` where it may read it.
 pub fn withheld_message(sender: &AgentRecord, recipient: &AgentRecord) -> Option<String> {
     clarp_privacy::withheld_message(&sender.as_agent_privacy(), &recipient.as_agent_privacy())
-}
-
-/// What a team member is given of an update a bound teammate posted, where it may not read
-/// that teammate; `None` where it may.
-pub fn withheld_update(sender: &AgentRecord, reader: &AgentRecord) -> Option<String> {
-    clarp_privacy::withheld_update(&sender.as_agent_privacy(), &reader.as_agent_privacy())
 }
 
 /// The refusal of a tool's read about a withheld agent: one named by its session or id, by a

@@ -188,7 +188,6 @@ fn server_info_says_what_a_host_can_do() {
     );
     // Legacy Host without `module_manifest`: every module stays available.
     assert!(!info.advertises_module_manifest());
-    assert!(info.has_module(clarp_protocol::modules::Module::Teams));
 
     // Host advertising `module_manifest` with a lean `modules` array round-trips losslessly.
     let with_manifest = r#"{"server_id":"s","previous_server_ids":[],"name":"lean","deployment_mode":"native","version":"abc","default_cwd":"/home/p",
@@ -198,7 +197,6 @@ fn server_info_says_what_a_host_can_do() {
     let info: ServerInfo = serde_json::from_str(with_manifest).unwrap();
     assert!(info.advertises_module_manifest());
     assert!(info.has_module(clarp_protocol::modules::Module::Updates));
-    assert!(!info.has_module(clarp_protocol::modules::Module::Teams));
     assert_eq!(
         info.modules.as_ref().unwrap().unknown_keys(),
         vec!["future_mod"]

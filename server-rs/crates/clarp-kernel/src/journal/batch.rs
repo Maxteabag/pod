@@ -12,13 +12,9 @@ impl Batch<'_> {
     /// Decides a command against the agent as this batch has moved it, and adds its events.
     /// A command the agent refuses adds nothing: the refusal is returned and the batch stands.
     pub fn command(&mut self, command: Command, now_ms: i64) -> Result<(), Refusal> {
-        let team_prompt = self.team_prompt_key(&command);
         let decision =
             self.work
                 .decide_with_transit_hold(command, now_ms, self.recorder.transit_held)?;
-        if let Some(key) = &team_prompt {
-            self.team_prompt_read(key, now_ms);
-        }
         for event in decision.events {
             match event_item(&event, now_ms) {
                 Ok(item) => {
@@ -222,13 +218,6 @@ impl Batch<'_> {
             self.recorder.floor = first_seq + at as Seq;
         }
         self.recorder.last_seq = last_seq;
-        if let Some(last) = self
-            .items
-            .iter()
-            .rposition(|item| item.kind == kind::TEAM_EFFECT)
-        {
-            self.recorder.team_effect_seq = first_seq + last as Seq;
-        }
         self.recorder.agent = self.work;
         for event in &self.events {
             self.recorder.experience.observe(event);

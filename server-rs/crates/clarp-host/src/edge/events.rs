@@ -32,7 +32,7 @@ pub(super) struct EventsQuery {
     /// too (feature `events_chat_previews`).
     pub(super) visible: Option<String>,
     /// Comma-separated optional module keys whose SSE frames should be skipped on this stream
-    /// (e.g. `teams,stories,dashboards,intentions,calls,voice,janitors`). Core events and
+    /// (e.g. `stories,dashboards,intentions,calls,voice,janitors`). Core events and
     /// heartbeats are never excluded.
     pub(super) exclude_modules: Option<String>,
 }

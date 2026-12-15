@@ -68,9 +68,7 @@ recorded_kinds! {
     const TRACE= 900;
     /// A coordination turn that the user joined. The original sender mark remains.
     const MIXED_TURN= 901;
-    const TEAM_PROMPT= 902;
-    const TEAM_EFFECT= 903;
-    const TEAM_CURSOR= 904;
+    // 902–904 were used by the retired Teams feature.
     /// The goal mirror and thread ownership for the persistent Codex lane.
     const NATIVE_GOAL= 905;
     /// An internal turn reservation, without a synthetic row in the conversation.

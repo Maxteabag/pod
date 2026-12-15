@@ -184,7 +184,6 @@ async fn shared_db_hygiene_truncates_bloated_wals_across_host_stores() {
     let root = dir.path();
 
     // Disabled / unopened desks must be clean no-ops that never create database files.
-    clarp_teams::Desk::disabled().maintain().unwrap();
     crate::audio::Desk::default()
         .maintain_playback()
         .await
@@ -238,19 +237,6 @@ async fn shared_db_hygiene_truncates_bloated_wals_across_host_stores() {
     assert_eq!(fs::metadata(&fleet_wal).map_or(0, |m| m.len()), 0);
     assert_eq!(fleet_kv.list("kept.test").unwrap().len(), 40);
     drop(fleet_kv);
-
-    // 2. teams.db via teams::Desk::maintain()
-    let teams_path = root.join("teams.db");
-    let teams_wal = root.join("teams.db-wal");
-    seed_kv_bloated_wal(&teams_path, "hygiene-pad", 40);
-    assert!(fs::metadata(&teams_wal).map_or(0, |m| m.len()) > 64 * 1024);
-    let teams_kv = clarp_store_sqlite::SqliteKeyValue::new()
-        .open(&teams_path)
-        .unwrap();
-    let teams_desk = clarp_teams::Desk::open(teams_kv).unwrap();
-    teams_desk.maintain().unwrap();
-    assert_eq!(fs::metadata(&teams_wal).map_or(0, |m| m.len()), 0);
-    drop(teams_desk);
 
     // 3. playback-receipts.sqlite via audio::Receipts::maintain()
     let pb_path = root.join("playback-receipts.sqlite");
@@ -325,7 +311,6 @@ async fn shared_db_hygiene_truncates_bloated_wals_across_host_stores() {
     // Verify user_version remained untouched across every database.
     for (path, expected_uv) in [
         (&fleet_path, 1_i64),
-        (&teams_path, 1_i64),
         (&pb_path, 1_i64),
         (&gallery_path, 1_i64),
         (&ce_path, 0_i64),

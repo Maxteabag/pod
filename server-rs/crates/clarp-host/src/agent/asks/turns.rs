@@ -209,16 +209,6 @@ impl Worker {
                     self.end_muse_lane();
                     self.end_acp_lane();
                     let _ = answer.send(false);
-                } else if actor.is_leader_tick()
-                    && !self
-                        .setup
-                        .teams
-                        .as_ref()
-                        .is_some_and(|teams| teams.nudge_allowed(&self.setup.record.agent_id))
-                {
-                    let refused = actor.refuse_leader_launch(turn, now)?;
-                    self.after(refused);
-                    let _ = answer.send(false);
                 } else {
                     let _ = answer.send(true);
                 }
@@ -234,17 +224,6 @@ impl Worker {
             } => {
                 if let Err(why) = actor.require_here() {
                     let _ = answer.send(Err(unavailable(&why)));
-                    return Ok(None);
-                }
-                if message.origin.name() == clarp_kernel::teams::runtime::LEADER_TICK
-                    && !self
-                        .setup
-                        .teams
-                        .as_ref()
-                        .is_some_and(|teams| teams.nudge_allowed(&self.setup.record.agent_id))
-                {
-                    let why = clarp_kernel::teams::runtime::NUDGE_DISABLED;
-                    let _ = answer.send(Err(Unavailable::new(why.into())));
                     return Ok(None);
                 }
                 let waits = matches!(while_busy, Busy::Planned(Plan::Wait(_)));

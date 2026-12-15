@@ -592,7 +592,6 @@ pub fn summary(
         // What the agent made: counted over the whole fleet, by whoever builds the list.
         "child_count": 0,
         "running_children": 0,
-        "team_ids": [],
         "schedules": [],
         "goal": null,
         "call_mode": "classic",

@@ -61,7 +61,6 @@ impl DormantLogSweepStats {
 pub struct SharedDbHygieneReport {
     pub fleet: bool,
     pub gallery: bool,
-    pub teams: bool,
     pub playback: bool,
     pub client_events: bool,
     pub search: bool,
@@ -71,7 +70,6 @@ impl SharedDbHygieneReport {
     pub fn all_ok(self) -> bool {
         self.fleet
             && self.gallery
-            && self.teams
             && self.playback
             && self.client_events
             && self.search

@@ -139,5 +139,5 @@ pub use policy::{
     change_readers, let_go, must_ask,
 };
 pub use tools::{
-    TOOL_REFUSED, UNPLACED_UPDATE, tool_blanked, tool_refused, withheld_message, withheld_update,
+    TOOL_REFUSED, tool_blanked, tool_refused, withheld_message,
 };

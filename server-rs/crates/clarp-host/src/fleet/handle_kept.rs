@@ -535,7 +535,6 @@ mod wal_reads_tests {
         )
         .unwrap();
         let works = crate::fleet::Works {
-            teams: None,
             runtime: tokio::runtime::Handle::current(),
             opening_gate: crate::calls::opening_launch::channel().0,
             config: Arc::new(config),

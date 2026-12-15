@@ -256,13 +256,13 @@ async fn catch_up_skips_excluded_module_events_while_keeping_core_events() {
             11,
             json!({"type": "agent-roster", "kind": "janitor-changed"}),
         ),
-        event(12, json!({"type": "team-updated", "team_id": "t1"})),
+        event(12, json!({"type": "goal-updated", "plan_id": "p1"})),
         event(13, json!({"type": "transcript-updated", "session": "s1"})),
         event(14, json!({"type": "artifact-updated", "artifact_id": "a1"})),
     ];
     let filter = crate::hub::ModuleFilter::from_host_and_query(
         &crate::modules::ModulesConfig::full(),
-        Some("voice,janitors,teams"),
+        Some("voice,janitors,goals"),
     );
     let mut frames = catch_up(missed, false, &|p: &Published| filter.allows(p.module));
     let hidden = |_: Arc<Published>| async { false };
@@ -281,7 +281,7 @@ async fn catch_up_skips_excluded_module_events_while_keeping_core_events() {
     );
     assert!(!out.iter().any(|f| f.contains("\"type\":\"audio\"")));
     assert!(!out.iter().any(|f| f.contains("janitor-changed")));
-    assert!(!out.iter().any(|f| f.contains("team-updated")));
+    assert!(!out.iter().any(|f| f.contains("goal-updated")));
 }
 
 #[tokio::test]
@@ -307,7 +307,7 @@ async fn live_events_stream_filters_excluded_modules_and_preserves_last_event_id
         live_change: None,
         chat_previews: None,
         visible: None,
-        exclude_modules: Some("teams,stories,dashboards,intentions,calls,voice,janitors".into()),
+        exclude_modules: Some("goals,stories,dashboards,intentions,calls,voice,janitors".into()),
     };
     let answer = events(
         State(app.clone()),
@@ -327,7 +327,7 @@ async fn live_events_stream_filters_excluded_modules_and_preserves_last_event_id
     // Publish suppressed optional-module events followed by core events.
     let _e1 = app
         .hub
-        .publish(json!({ "type": "team-updated", "team_id": "t1" }), now);
+        .publish(json!({ "type": "goal-updated", "plan_id": "p1" }), now);
     let _e2 = app
         .hub
         .publish(json!({ "type": "story-published", "id": "s1" }), now + 1);

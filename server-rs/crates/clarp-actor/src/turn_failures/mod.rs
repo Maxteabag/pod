@@ -359,20 +359,6 @@ pub(super) fn cut_off(
 /// answer to a heartbeat that says no more than that nothing is to be done is kept as one
 /// line that says so, and so is that word alone in any other turn
 /// ([`clarp_kernel::heartbeat::kept`]).
-/// The words a reply keeps, and whether it is a leader's tick that found nothing to do: such a
-/// tick says so in words of the Host's.
-pub(super) fn kept_words(text: String, origin: &Origin) -> (String, bool) {
-    let (text, idle) = if origin.name() == clarp_kernel::teams::runtime::LEADER_TICK {
-        match clarp_kernel::teams::runtime::leader_reply(&text) {
-            Some(text) => (text, false),
-            None => (clarp_kernel::teams::runtime::NOTHING_TO_DO.into(), true),
-        }
-    } else {
-        (text, false)
-    };
-    (kept(text, origin), idle)
-}
-
 pub(super) fn kept(text: String, origin: &Origin) -> String {
     if !text.contains(clarp_kernel::heartbeat::OK) {
         return text;
@@ -383,11 +369,7 @@ pub(super) fn kept(text: String, origin: &Origin) -> String {
 pub(super) fn show(drafts: &mut Vec<Draft>, turn: TurnId, origin: &Origin, live: LiveReply, ts_ms: i64) {
     let text = kept(live.text, origin);
     // An answer that is no answer is not shown while it is written.
-    if text.is_empty()
-        || text == clarp_kernel::heartbeat::NOTHING_TO_DO
-        || (origin.name() == clarp_kernel::teams::runtime::LEADER_TICK
-            && clarp_kernel::teams::runtime::leader_reply(&text).is_none())
-    {
+    if text.is_empty() || text == clarp_kernel::heartbeat::NOTHING_TO_DO {
         drafts.retain(|draft| draft.id != live.id);
         return;
     }

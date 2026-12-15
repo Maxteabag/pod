@@ -299,8 +299,7 @@ with its port (19 Nov 2026).
 | A message that was taken back out of the queue, sent again under the same id | taken as a new message | the same message, which was taken back: it does not run | An app mints an id once for each message. Not carried further |
 | What a heartbeat's turn counts as when the agent says more than one thing in it | activity as soon as one of its messages is more than an excused remark, also when its answer is that nothing is to be done (defect R28) | what its last answer says: nothing found when that is the token, activity when it says something else | An agent whose tool narrates would otherwise never be asked less often and never go dormant. Reported; counted on the owner's Host (see R28) |
 | An agent a keeper serves (a janitor that keeps heartbeats for the agents in its scope) | not given the fixed heartbeat, and its profile shows no next one | given the heartbeat like every agent that asked | The janitor that keeps heartbeats (the Heartbeat keeper, `heartbeat-decider`) does not run here: it is left out for now by the owner's decision of 19 Nov 2026 |
-| What wakes an agent whose heartbeat has backed off or gone dormant | its user speaking to it, its team moving, a promotion in a leader's memory | the same | The global promotion signal wakes ordinary agents as well as team leaders. |
-| Leader decision-memory command | `python3 scripts/leader_decision.py` uses the Python Host database. | `clarp-admin leader-decision` uses this Host’s Teams store and a running leader turn’s identity. | Both read the user-values document from Clarp’s platform configuration directory and keep promoted facts in the database. |
+| What wakes an agent whose heartbeat has backed off or gone dormant | its user speaking to it, its team moving, a promotion in a leader's memory | Its user speaking to it | Retired team activity and leader decisions no longer wake heartbeats. |
 | An agent whose heartbeat's own turn fails every time (its tool is broken, its account is out, its directory is gone) | given a heartbeat at every interval for ever: an agent whose turn was interrupted is tried again for eleven hours, the eleven hours are counted from the turn that was interrupted last, and a heartbeat's turn that fails is such a turn (issue 396 there; defect R50) | tried again for eleven hours from where its run of interruptions began, then left alone until a turn of it completes or a person speaks to it; its profile says so | Eleven hours are for a limit to pass, not a licence to try for ever. By the rule alone, an agent whose every heartbeat fails ten seconds in is given 232 heartbeats in five days; here it is 21, and none after the eleventh hour (`clarp-kernel` `tests/heartbeat_failing.rs`) |
 | The model an agent's row shows after a turn that was stopped | the model of the last answer in the tool's transcript | the model of the last completed turn | The same thing, read from what the Host has. A turn that was cut off may not have said its model yet |
 | A model an agent is set to that its tool does not have | refused for Codex when the Host has the list `codex debug models` gave it, and by `clarp-admin model` for every tool, from the catalogue the apps read | taken; the tool says so at the agent's next turn | The catalogue an app's picker reads is there (`GET /agent-model-options`), and a model named for an agent is not checked against it yet |
@@ -720,10 +719,6 @@ Issue 278. The Rust Host accepts a device's calendar result at
 result through its normal queue. The response window is 24 hours, up to the
 most recent 4,096 requests in the current Host process. The Host publishes
 `calendar-response` after admission.
-
-A full app can post `{"text":"..."}` to `POST /teams/{id}/messages` for an
-active team with communication enabled. The post is attributed to User in
-the feed and is available to current team members in their next team brief.
 
 `GET /task-plan` returns the most recently changed paused plan if the agent
 has no active plan. A plan revision publishes `task-plan-updated` with

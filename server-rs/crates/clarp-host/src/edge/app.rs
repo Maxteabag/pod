@@ -75,7 +75,6 @@ pub struct App {
     pub chip: Arc<crate::chip::Chip>,
     /// The prompts agents are sent at set times.
     pub schedules: Arc<crate::schedules::Desk>,
-    pub teams: Arc<clarp_teams::Desk>,
     /// The heartbeat: its settings, and what is remembered of each agent it wakes.
     pub heartbeat: Arc<crate::heartbeat::Desk>,
     /// The janitors: what is kept of each agent that has a job of maintenance.

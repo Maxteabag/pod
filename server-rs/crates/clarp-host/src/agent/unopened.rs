@@ -108,7 +108,7 @@ impl Unopened {
 /// which retires back to dormant state once idle if the agent remains archived.
 pub fn dormant(setup: Setup) -> AgentHandle {
     let (view_tx, view) = watch::channel(Arc::new(View {
-        team_activity_ms: setup.record.created_at_ms,
+        last_activity_ms: setup.record.created_at_ms,
         last_real_message_ms: 0,
         native_goal: None,
         latest_turn_start: 0,
@@ -157,7 +157,7 @@ pub fn prepare(setup: Setup) -> (AgentHandle, Unopened) {
     let (tx, rx) = mpsc::channel();
     let idle = never_ran();
     let (view_tx, view) = watch::channel(Arc::new(View {
-        team_activity_ms: setup.record.created_at_ms,
+        last_activity_ms: setup.record.created_at_ms,
         last_real_message_ms: 0,
         native_goal: None,
         latest_turn_start: 0,

@@ -297,7 +297,6 @@ fn report_types_summarize_and_roundtrip_dry_run_json() {
     let db = SharedDbHygieneReport {
         fleet: true,
         gallery: true,
-        teams: true,
         playback: true,
         client_events: true,
         search: true,

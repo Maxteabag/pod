@@ -70,9 +70,6 @@ async fn archived(
     let forks = crate::conversation_forks::Named::read();
     // What the snapshot adds to a row of its own, so that the row here is the same one.
     let (live_defaults, live_available) = app.calls.taking(&app).await;
-    let teams = app
-        .teams
-        .read(|teams, _| clarp_kernel::teams::memberships(teams));
     let context = edge::AgentRowContext {
         routing: &crate::config::EffectiveGateway::for_app(&app),
         directory: &directory,
@@ -89,7 +86,6 @@ async fn archived(
             .filter_map(|(_, agent_id)| {
                 let member = directory.by_id(agent_id)?;
                 let session = &member.record.session;
-                let team_ids = teams.get(agent_id).cloned().unwrap_or_default();
                 let call_mode = if live_defaults.contains(session) {
                     clarp_kernel::live_call::LIVE
                 } else {
@@ -98,7 +94,6 @@ async fn archived(
                 Some(edge::agent_row_typed(
                     member,
                     &context,
-                    team_ids,
                     live_available.contains(session),
                     call_mode,
                 ))
@@ -123,7 +118,6 @@ async fn archived(
             let member = directory.by_id(agent_id)?;
             let mut row = edge::agent_row(member, &context);
             let session = &member.record.session;
-            row["team_ids"] = json!(teams.get(agent_id).map_or(&[][..], Vec::as_slice));
             row["live_call_available"] = json!(live_available.contains(session));
             if live_defaults.contains(session) {
                 row["call_mode"] = json!(clarp_kernel::live_call::LIVE);

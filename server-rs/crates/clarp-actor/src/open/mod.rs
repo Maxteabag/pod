@@ -45,15 +45,15 @@ impl Actor {
         log: Box<dyn AgentLog>,
         now_ms: i64,
     ) -> Result<(Self, Outputs), ActorError> {
-        Self::open_with_teams(profile, backend, log, now_ms, None, None, false)
+        Self::open_with_settings(profile, backend, log, now_ms, None, None, false)
     }
 
-    pub fn open_with_teams(
+    pub fn open_with_settings(
         profile: Profile,
         backend: Arc<dyn Backend>,
         log: Box<dyn AgentLog>,
         now_ms: i64,
-        teams: Option<Arc<dyn teams::Runtime>>,
+        turn_settings: Option<TurnSettings>,
         launch_defaults: Option<LaunchDefaults>,
         transit_held: bool,
     ) -> Result<(Self, Outputs), ActorError> {
@@ -62,7 +62,7 @@ impl Actor {
             backend,
             log,
             now_ms,
-            teams,
+            turn_settings,
             launch_defaults,
             &mut Phases::off(),
         )?;
@@ -78,7 +78,7 @@ impl Actor {
         backend: Arc<dyn Backend>,
         log: Box<dyn AgentLog>,
         now_ms: i64,
-        teams: Option<Arc<dyn teams::Runtime>>,
+        turn_settings: Option<TurnSettings>,
         launch_defaults: Option<LaunchDefaults>,
         transit_held: bool,
     ) -> Result<(Self, Outputs), ActorError> {
@@ -89,7 +89,7 @@ impl Actor {
             profile,
             backend,
             recorder,
-            teams,
+            turn_settings,
             launch_defaults,
             snapshot.jobs,
             snapshot.provider_sessions,
@@ -210,7 +210,6 @@ impl Actor {
         // A recovered spool can finish a turn while opening. Fence its next
         // launch before reading that spool, not after the agent is open.
         actor.recorder.hold_for_transit(transit_held);
-        actor.open_team_effects()?;
         actor.open_goal_ledger(now_ms)?;
         actor.recover_imported_accounts(older_imports, now_ms)?;
         // The goals' check-ins that the apps were shown as the user's words are sent again,
@@ -340,7 +339,7 @@ impl Actor {
         backend: Arc<dyn Backend>,
         log: Box<dyn AgentLog>,
         now_ms: i64,
-        teams: Option<Arc<dyn teams::Runtime>>,
+        turn_settings: Option<TurnSettings>,
         launch_defaults: Option<LaunchDefaults>,
         phases: &mut Phases,
     ) -> Result<(Self, std::collections::BTreeMap<String, i64>), ActorError> {
@@ -352,7 +351,7 @@ impl Actor {
                 profile,
                 backend,
                 recorder,
-                teams,
+                turn_settings,
                 launch_defaults,
                 JobBook::new(),
                 std::collections::BTreeMap::new(),
@@ -545,7 +544,7 @@ impl Actor {
             profile,
             backend,
             recorder,
-            teams,
+            turn_settings,
             launch_defaults,
             jobs,
             provider_sessions,
@@ -563,7 +562,7 @@ impl Actor {
         profile: Profile,
         backend: Arc<dyn Backend>,
         recorder: Recorder,
-        teams: Option<Arc<dyn teams::Runtime>>,
+        turn_settings: Option<TurnSettings>,
         launch_defaults: Option<LaunchDefaults>,
         jobs: JobBook,
         provider_sessions: std::collections::BTreeMap<
@@ -583,8 +582,7 @@ impl Actor {
             .with_startup(backend.id() == "agy-acp");
         Self {
             launch_defaults,
-            teams,
-            team_effect_through: 0,
+            turn_settings,
             delegation,
             listener_heartbeat: None,
             pool: None,

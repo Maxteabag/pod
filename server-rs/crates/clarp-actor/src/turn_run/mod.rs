@@ -41,7 +41,6 @@ impl Actor {
         out: &mut Outputs,
         now_ms: i64,
     ) -> Result<(), ActorError> {
-        self.flush_teams()?;
         for effect in effects {
             match effect {
                 Effect::StartTurn { turn, message_seq } => {
@@ -101,7 +100,26 @@ impl Actor {
         out: &mut Outputs,
         now_ms: i64,
     ) -> Result<(), ActorError> {
-        let message = self.message_at(message_seq)?;
+        let mut message = self.message_at(message_seq)?;
+        // An upgrade may leave a retired leader check in the durable turn queue.
+        if message.origin.name() == "leader_tick" {
+            let mut batch = self.recorder.batch();
+            let command = Command::StartFailed {
+                turn,
+                reason: "Team leader checks have been retired".into(),
+            };
+            if batch.command(command, now_ms).is_ok() {
+                let effects = batch.commit()?.effects;
+                self.live = None;
+                self.carry_out(effects, out, now_ms)?;
+            }
+            return Ok(());
+        }
+        if message.origin.name() == "heartbeat"
+            && let std::borrow::Cow::Owned(prompt) = clarp_kernel::heartbeat::current_prompt(&message.text)
+        {
+            message.text = prompt;
+        }
         let origin_is_user = message.origin.is_user_send();
         let opening = if opening_message(&message) {
             let previous_unsent = attempt > 1
@@ -185,7 +203,7 @@ impl Actor {
             _ => None,
         };
         // Compaction takes the tool's own word alone. Native goal reservations are
-        // bare too: the lane sends no prompt, so it cannot deliver a team brief.
+        // bare too: the lane sends no prompt.
         let bare = message.origin == Origin::NativeGoal
             || matches!(&message.origin, Origin::Trigger { name } if name == COMPACTION);
         let preferences = self.launch_preferences(&message);
@@ -304,18 +322,7 @@ impl Actor {
         };
         let fork_note = self.fork_note(turn, bare || opening.is_some(), out, now_ms)?;
         let told = self.profile.told.as_ref().filter(|_| !bare);
-        let mut brief = if let Some(teams) = &self.teams
-            && !bare
-        {
-            teams.brief(
-                &self.profile.agent_id,
-                &self.profile.session,
-                message.origin.name(),
-            )
-        } else {
-            clarp_kernel::teams::runtime::Brief::default()
-        };
-        if self.profile.hides_coordination
+        let reminder = if !bare && self.profile.hides_coordination
             && told.is_some_and(|told| told.coordination_hidden)
             && let Ok(Some(agent_id)) = self.mark(turn.0)
         {
@@ -330,21 +337,16 @@ impl Actor {
                         sender.name.as_str()
                     }
                 });
-            let reminder =
-                clarp_kernel::hidden_coordination::reminder(&self.profile.session, sender);
-            brief.append_protocol(&reminder);
+            clarp_kernel::hidden_coordination::reminder(&self.profile.session, sender)
+        } else if bare {
+            String::new()
         } else {
-            brief.append_protocol(&brief.chat_view.reminder(&self.profile.session));
-        }
-        if self.teams.is_some() && !bare {
-            let key = clarp_kernel::journal::team_transit::launch_key(turn, attempt);
-            if !brief.ids.is_empty() || self.recorder.log().find(&key)?.is_some() {
-                let mut batch = self.recorder.batch();
-                batch.item(record_item(kind::TEAM_PROMPT, key, &brief.ids, 0)?);
-                batch.commit()?;
-            }
-        }
-        let prompt = brief.prompt(&prompt);
+            self.turn_settings
+                .as_ref()
+                .map(|settings| settings().chat_view.reminder(&self.profile.session))
+                .unwrap_or_default()
+        };
+        let prompt = clarp_kernel::chat_view::prompt_with_reminder(&prompt, &reminder);
         // What the agent's fork said and did while this session was busy opens its next turn.
         let prompt = match fork_note {
             Some(note) => format!("{note}\n\n{prompt}"),

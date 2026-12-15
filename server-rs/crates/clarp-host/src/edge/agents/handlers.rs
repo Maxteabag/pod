@@ -77,7 +77,6 @@ pub(in crate::edge) async fn one_agent(
                 alive_ms,
                 quota_epoch: quota_epoch_opt.unwrap_or(0),
                 seats_told: app.seats.told(),
-                teams_version: app.teams.version(),
                 calls_hash,
                 owners_stamp,
                 forks_stamp,
@@ -151,11 +150,6 @@ pub(in crate::edge) async fn one_agent(
         };
         let owners = app.mouth.owners_from(&directory);
         let forks = crate::conversation_forks::Named::read();
-        let team_ids = app.teams.read(|teams, _| {
-            clarp_kernel::teams::memberships(teams)
-                .remove(&agent_id)
-                .unwrap_or_default()
-        });
         let context = AgentRowContext {
             routing: &crate::config::EffectiveGateway::for_app(&app),
             directory: &directory,
@@ -168,7 +162,7 @@ pub(in crate::edge) async fn one_agent(
         };
         let mut row = if member.record.is_janitor {
             let jobs = crate::janitors::jobs(&app).await;
-            let mut row = agent_row_typed(member, &context, team_ids, false, "classic");
+            let mut row = agent_row_typed(member, &context, false, "classic");
             let job = jobs.get(&agent_id).map_or("", String::as_str);
             row.avatar_url = app.faces.janitor(clarp_kernel::janitors::portrait(job));
             row.model_avatar_url = row.archived_at.is_none().then(String::new);
@@ -180,7 +174,7 @@ pub(in crate::edge) async fn one_agent(
             } else {
                 "classic"
             };
-            agent_row_typed(member, &context, team_ids, live_call_available, call_mode)
+            agent_row_typed(member, &context, live_call_available, call_mode)
         };
         let under_way = crate::pictures::under_way(&app).await;
         if !under_way.is_empty()
