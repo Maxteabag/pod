@@ -10,7 +10,10 @@ pub(super) struct Arrival {
     pub total: u64,
 }
 
-pub(super) async fn start(arrivals: Arc<Mutex<Vec<Arrival>>>) -> (String, JoinHandle<()>) {
+pub(super) async fn start(
+    arrivals: Arc<Mutex<Vec<Arrival>>>,
+    expected_model: &'static str,
+) -> (String, JoinHandle<()>) {
     serve(Router::new().route("/v1/chat/completions", post(
         move |headers: HeaderMap, Json(body): Json<Value>| {
             let arrivals = arrivals.clone();
@@ -23,6 +26,7 @@ pub(super) async fn start(arrivals: Arc<Mutex<Vec<Arrival>>>) -> (String, JoinHa
                 };
                 let last = messages.last().unwrap()["content"].as_str().unwrap_or("");
                 let model = body["model"].as_str().unwrap();
+                assert_eq!(model, expected_model, "gateway forwarded to the wrong tier endpoint");
                 let input = serde_json::from_str::<Value>(last).ok()
                     .filter(|json| json["open_intentions"].is_array());
                 let (output, observed) = if let Some(input) = input {

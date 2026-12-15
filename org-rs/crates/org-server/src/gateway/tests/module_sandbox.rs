@@ -240,7 +240,9 @@ async fn real_process_modules_and_intentions() {
         .unwrap();
     let space = Sandbox::new();
     let arrivals = Arc::new(Mutex::new(Vec::new()));
-    let (provider_origin, upstream) = provider::start(arrivals.clone()).await;
+    let (local_origin, local) = provider::start(arrivals.clone(), "engine-local").await;
+    let (eu_origin, eu) = provider::start(arrivals.clone(), "engine-europe").await;
+    let (global_origin, global) = provider::start(arrivals.clone(), "engine-global").await;
     let adapter_key = space.path("adapter-credential");
     writeln!(
         OpenOptions::new()
@@ -252,7 +254,7 @@ async fn real_process_modules_and_intentions() {
         "{SECRET}"
     )
     .unwrap();
-    let adapter = |id, residency, local_only| {
+    let adapter = |id, residency, local_only, provider_origin: &str| {
         json!({
             "profile":id, "model":format!("engine-{id}"), "local_only":local_only, "residency":residency,
             "base_url":provider_origin,"token_file":adapter_key,
@@ -261,7 +263,9 @@ async fn real_process_modules_and_intentions() {
         })
     };
     let config = json!({"mock_loopback":true,"llm":[
-        adapter("local","local",true),adapter("europe","eu",false),adapter("global","global",false),
+        adapter("local","local",true,&local_origin),
+        adapter("europe","eu",false,&eu_origin),
+        adapter("global","global",false,&global_origin),
     ]});
     let org_dir = space.path("organization");
     fs::create_dir(&org_dir).unwrap();
@@ -351,6 +355,19 @@ async fn real_process_modules_and_intentions() {
             {"id":"global","label":"Global","residency":"global","upstream_model":"engine-global"}
         ],
     })), 200).await;
+    checked(
+        client
+            .post(format!("{org}/v1/chat/completions"))
+            .bearer_auth(&grant)
+            .header("x-pod-module-id", "intentions")
+            .header("x-pod-janitor-id", "capture")
+            .header("x-pod-janitor-tier", "local")
+            .header("x-pod-janitor-ceiling", "local")
+            .json(&chat("global", false)),
+        403,
+    )
+    .await;
+    assert!(arrivals.lock().unwrap().is_empty());
     let key = state.signing_key.public_key_b64();
     let start = |id| Host::start(&space, root, &org, &key, &grant, id);
     let host = start("member").await;
@@ -674,6 +691,8 @@ async fn real_process_modules_and_intentions() {
         "MODULE_SANDBOX burst_to_persist_ms={combined_ms} host_idle_rss_kib={idle_ram} host_peak_rss_kib={rss_peak} calls={} tokens={} upstream_latency_ms={latencies:?}",
         usage.0, usage.1
     );
-    upstream.abort();
+    local.abort();
+    eu.abort();
+    global.abort();
     org_task.abort();
 }
