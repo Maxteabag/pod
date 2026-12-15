@@ -93,7 +93,7 @@ fn show(app: &App, window: &AppWindow) {
                 let id = if id.is_empty() { json::string(item, "id") } else { id };
                 let text: SharedString = json::string(item, "text").into();
                 QueuedTurn {
-                    saving: engine.queued_turn_saving(&id),
+                    saving: engine.queued_turn_saving(&s.queue_session, &id),
                     draft: s.queue_drafts.get(id.as_str()).cloned().unwrap_or_else(|| text.clone()),
                     id: id.into(),
                     text,
@@ -350,7 +350,8 @@ pub fn wire(window: &AppWindow) {
     globals.on_queue_edited(|id, text| with_window(|_, window| draft(window, &id, text)));
     globals.on_queue_save(|id, text| with_window(|app, window| {
         let trimmed = text.trim();
-        if trimmed.is_empty() || app.engine.borrow().queued_turn_saving(&id) {
+        let session = state(|s| s.queue_session.clone());
+        if trimmed.is_empty() || app.engine.borrow().queued_turn_saving(&session, &id) {
             return;
         }
         draft(window, &id, trimmed.into());
