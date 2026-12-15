@@ -111,7 +111,6 @@ export component RenameAgentDialog inherits Modal {
         actions := HorizontalLayout {
             spacing: Space.normal;
             alignment: end;
-            // i18n: Rename contact dialog, cancel button (verb)
             TextButton {
                 // i18n: Agent dialogs, button closing the rename form without changing the name
                 text: @tr("Cancel");
@@ -272,7 +271,6 @@ export component AssignAgentDialog inherits Modal {
             actions := HorizontalLayout {
                 spacing: Space.normal;
                 alignment: end;
-                // i18n: Assign contact dialog, cancel button (verb)
                 TextButton {
                     // i18n: Agent dialogs, button abandoning the assignment choice
                     text: @tr("Cancel");

@@ -302,8 +302,12 @@ posterless Story. They verify the rendered interface, with no sign-in or
 media service required. The queue walk deliberately switches the chrome
 from 100% to 150% in a 30% split. `--percent` changes the initial chrome
 and chat zoom independently of the device scale. The `values` walk steps
-between two Host settings with the same prefix. It verifies their full
-labels and the selection request on an isolated fixture. It uses no audio.
+between two transcription modes with the same prefix. It verifies their
+full labels and the selection request on an isolated fixture. It uses no
+audio. The `sheets` walk navigates keyboard help to its last action and
+back, checks all six skill filters and selects the final one. The
+`findbar` walk measures both text insets inside a narrow chat bubble,
+independently of the gutter used to highlight the active result.
 
 Inspect the PNGs alongside `manifest.json`. The manifest records the
 binary hash, each captured image hash and failures. A missing capture,

@@ -16,7 +16,7 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
     {
         report("let the chat warning wrap on its own line without squeezing the name");
     }
-    if component == "Switcher"
+    if matches!(component, "Switcher" | "SettingValue")
         && ty == "Rectangle"
         && let Some(width) = binding(element, "width")
     {

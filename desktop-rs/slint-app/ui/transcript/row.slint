@@ -165,9 +165,11 @@ export component TranscriptRow inherits TranscriptLane {
     // Ruled and borderless layouts run prose flush to the lane. Keep
     // prompt text clear of its tinted edge, including during send flight.
     property <length> message-x: root.outgoing && Design.editorial ? Math.max(Space.medium, Design.message-x) : Design.message-x;
+    // Rounded messages can use the proportional inset even in a
+    // minimum split. Their Copy action is already outside the bubble.
     property <length> side-pad: root.narrow-prompt || !root.padded ? 0px
         : Math.min(root.message-x * ChatText.scale, root.envelope / 8,
-            root.list-width < Grid.u75 ? Space.tight : root.envelope);
+            root.list-width < Grid.u75 && !Design.bubbles ? Space.tight : root.envelope);
     property <length> left-pad: root.side-pad + root.margin + (root.message.live.work-child ? root.tree-indent : 0px) + (root.terminal-prompt ? root.prompt-width : 0px);
     property <length> right-pad: root.side-pad + root.icon-room;
     property <length> top-pad: root.inset + (root.byline && !root.side-byline
@@ -745,6 +747,7 @@ export component TranscriptRow inherits TranscriptLane {
                     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     accessible-role: button;
                     accessible-id: "work:" + root.message.id;
+                    // i18n: chat reply, label of the button to collapse or expand the agent's work
                     accessible-label: root.message.work-open ? @tr("Hide work") : @tr("Show work");
                     accessible-action-default => { ArtifactBridge.open(root.message.work-key); }
                     Image {
