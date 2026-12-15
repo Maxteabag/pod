@@ -146,18 +146,34 @@ export component PublicationsPanel inherits Rectangle {
                 }
             }
             // The kinds: 0 is everything.
-            HorizontalLayout {
-                padding-left: Space.gutter;
-                padding-right: Space.gutter;
-                padding-bottom: Space.normal;
-                spacing: Space.small;
-                alignment: start;
-                for filter[index] in PublicationsBridge.filters: Chip {
-                    label: filter.label;
-                    key: filter.key;
-                    active: filter.chosen;
-                    chip-height: 24 * Look.unit;
-                    clicked => { PublicationsBridge.choose-filter(index); }
+            filters := ScrollView {
+                min-width: 0px;
+                vertical-scrollbar-policy: always-off;
+                content-width: Math.max(self.visible-width, filter-row.preferred-width);
+                content-height: filter-row.preferred-height;
+                height: filter-row.preferred-height + (filter-row.preferred-width > self.width ? Grid.u10 : 0px);
+                filter-row := HorizontalLayout {
+                    width: filters.content-width;
+                    height: self.preferred-height;
+                    padding-left: Space.gutter;
+                    padding-right: Space.gutter;
+                    padding-bottom: Space.normal;
+                    spacing: Space.small;
+                    alignment: start;
+                    for filter[index] in PublicationsBridge.filters: Chip {
+                        label: filter.label;
+                        key: filter.key;
+                        active: filter.chosen;
+                        chip-height: 24 * Look.unit;
+                        // Digit shortcuts can select a chip beyond the viewport.
+                        changed active => {
+                            if (self.active) {
+                                filters.content-x = Math.clamp(filters.content-x, -self.x,
+                                    Math.min(0px, filters.visible-width - self.x - Math.min(self.width, filters.visible-width)));
+                            }
+                        }
+                        clicked => { PublicationsBridge.choose-filter(index); }
+                    }
                 }
             }
             Rectangle { height: Grid.pixel; background: Palette.border; }
