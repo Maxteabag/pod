@@ -435,3 +435,39 @@ fn sync_rows_updates_streaming_tail_block_in_place_without_replacing_outer_row()
     assert_eq!(model.row_data(0).unwrap().blocks, original_blocks);
 }
 
+
+#[test]
+fn quiet_find_keeps_plain_hits_selectable_and_links_interactive() {
+    use clarp_engine::blocks::Block;
+    use slint::Model;
+    let render = |visible| {
+        let find = super::Highlight {
+            terms: vec!["route".into()],
+            visible,
+            open: "<u>".into(),
+            close: "</u>".into(),
+        };
+        super::with_highlight(Some(&find), || {
+            let blocks = [
+                Block::Prose("Our route".into()),
+                Block::Prose("Second line".into()),
+                Block::Prose("Open the [route](https://example.com)".into()),
+                Block::Code { language: "rust".into(), text: "route()".into() },
+            ];
+            super::coalesce_plain_prose(blocks.iter().map(|b| super::message_block(b, false)).collect())
+        })
+    };
+    let active = render(true);
+    let quiet = render(false);
+    assert_eq!(active.len(), 4);
+    assert_eq!(quiet.len(), active.len());
+    for (a, b) in active.iter().zip(&quiet) {
+        assert_eq!(a.text, b.text);
+        assert_eq!(a.kind, b.kind);
+    }
+    assert_ne!(active[0].styled, quiet[0].styled);
+    assert!(!active[0].find_selectable && quiet[0].find_selectable);
+    assert!(!quiet[2].find_selectable && !quiet[2].plain);
+    assert_eq!(active[3].code_marks.row_count(), 1);
+    assert_eq!(quiet[3].code_marks.row_count(), 0);
+}

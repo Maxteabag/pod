@@ -41,6 +41,8 @@ export struct MessageBlock {
     // True when a prose/quote block has no inline formatting, links, or active
     // highlights and renders directly as a selectable read-only TextInput.
     plain: bool,
+    // A dismissed plain match is selectable but keeps the search layout.
+    find-selectable: bool,
     level: int,
     rows: [TableRow],
     // A table's columns: the characters each needs (view.rs

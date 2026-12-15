@@ -58,7 +58,7 @@ fn escape_unsupported_angle_tags(markdown: &str) -> String {
 pub(super) fn styled_and_plain(markdown: &str, literal: bool) -> (slint::StyledText, bool) {
     let plain_fallback = || slint::StyledText::from_plain_text(markdown);
     let parse = |m: &str| slint::StyledText::from_markdown(m).ok().map(|s| highlighted(m, &s).unwrap_or(s));
-    let marking = HIGHLIGHT.with(|h| h.borrow().is_some());
+    let marking = HIGHLIGHT.with_borrow(|h| h.as_ref().is_some_and(|h| h.visible));
     if literal {
         if marking {
             let m = clarp_engine::blocks::literal_markdown(markdown);
@@ -214,11 +214,15 @@ pub(crate) fn message_block(block: &clarp_engine::blocks::Block, literal: bool) 
         Block::Prose(markdown) => {
             let (parsed, plain) = styled_and_plain(markdown, literal);
             let raw = get_raw_text(&parsed).into_owned();
+            // A press on another match should start a selection in place.
+            // Keep Find's block boundaries and natural leading until close.
+            let quiet_match = plain && HIGHLIGHT.with_borrow(Option::is_some);
             MessageBlock {
                 kind: "prose".into(),
                 styled: parsed,
+                find_selectable: quiet_match && raw == markdown.as_str(),
                 text: raw.into(),
-                plain,
+                plain: plain && !quiet_match,
                 level: 0,
                 rows: empty(),
                 ..MessageBlock::default()

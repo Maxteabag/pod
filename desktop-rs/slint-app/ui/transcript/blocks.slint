@@ -233,7 +233,7 @@ export component Block inherits VerticalLayout {
     callback link-clicked(string);
     // A right-click on a code block: the message's own (its work).
     callback secondary-clicked();
-    property <bool> direct-prose: !root.measuring && (root.block.plain || root.selectable);
+    property <bool> direct-prose: !root.measuring && (root.block.plain || root.block.find-selectable || root.selectable);
     if root.editorial-system: HorizontalLayout {
         spacing: Space.medium * ChatText.scale;
         padding-top: Space.tight * ChatText.scale;
@@ -307,7 +307,7 @@ export component Block inherits VerticalLayout {
         wrap: word-wrap;
         font-family: root.body-family;
         font-size: root.body-size;
-        line-height-factor: root.body-size * Design.leading / Math.max(Grid.pixel, self.font-metrics.ascent - self.font-metrics.descent);
+        line-height-factor: root.block.find-selectable ? 1 : root.body-size * Design.leading / Math.max(Grid.pixel, self.font-metrics.ascent - self.font-metrics.descent);
         color: root.body-color;
         selection-background-color: Palette.selection;
         selection-foreground-color: Palette.selected-text;
