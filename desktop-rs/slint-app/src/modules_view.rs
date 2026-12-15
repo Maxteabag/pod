@@ -33,6 +33,16 @@ fn summary(module: &ModuleManifest, org: Option<&str>) -> ModuleSummary {
     }
 }
 
+// Keep the latest count, its unit and the time window together. A line
+// break before the final metric is easier to read than an isolated "h".
+// Translations without a group separator retain their own break points.
+fn usage_line(value: String) -> slint::SharedString {
+    let Some((earlier, recent)) = value.rsplit_once(" · ") else {
+        return value.into();
+    };
+    format!("{earlier} ·\u{a0}{}", recent.replace(' ', "\u{a0}")).into()
+}
+
 fn janitor_row(janitor: &Janitor) -> ModuleJanitor {
     let hook = &janitor.hook;
     let scope = match hook.scope.as_str() {
@@ -71,14 +81,13 @@ fn janitor_row(janitor: &Janitor) -> ModuleJanitor {
             budget.estimated_tokens_per_active_agent_day
         )
         .into(),
-        observed: tr!(
+        observed: usage_line(tr!(
             "Observed · {} avg tokens · {} runs · {} zero-token skips · {} tokens in 24 h",
             average,
             budget.observed_runs,
             budget.observed_skipped_zero_token,
             budget.observed_tokens_24h
-        )
-        .into(),
+        )),
         customized: janitor.customized,
         active: janitor.current_config.enabled,
         runs: model(

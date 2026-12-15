@@ -168,25 +168,42 @@ component ModuleRow inherits Rectangle {
     border-color: focus.has-focus ? Palette.accent : Palette.border;
     background: touch.has-hover ? Palette.hover : Palette.control;
 
+    // The two badges must not squeeze a name down to one character
+    // per line. Measure the actual strings in the current chrome face.
+    policy-size := DetailText { visible: false; wrap: no-wrap; text: root.module.policy; }
+    cost-size := DetailText { visible: false; wrap: no-wrap; text: root.module.cost; }
+    property <length> inline-width: 2 * Space.medium + Math.max(title.preferred-width, status.preferred-width)
+        + cost-size.preferred-width + 3 * Space.normal
+        + (root.module.policy == "" ? 0px : policy-size.preferred-width + 3 * Space.normal);
+    property <bool> stacked: root.inline-width > root.width;
     HorizontalLayout {
         padding-left: Space.medium;
         padding-right: Space.medium;
-        padding-top: Space.small;
-        padding-bottom: Space.small;
+        padding-top: root.stacked ? Space.medium : Space.small;
+        padding-bottom: root.stacked ? Space.medium : Space.small;
         spacing: Space.normal;
         cross-axis-alignment: center;
         VerticalLayout {
             horizontal-stretch: 1;
             spacing: Space.pin;
-            Heading { text: root.module.title; }
-            DetailText { text: root.module.status; }
+            title := Heading { text: root.module.title; }
+            status := DetailText { text: root.module.status; }
+            if root.stacked: VerticalLayout {
+                padding-top: Space.tight;
+                spacing: Space.pin;
+                if root.module.policy != "": DetailText {
+                    text: root.module.policy;
+                    color: Palette.accent;
+                }
+                DetailText { text: root.module.cost; }
+            }
         }
-        if root.module.policy != "": Badge {
+        if !root.stacked && root.module.policy != "": Badge {
             text: root.module.policy;
             accent: true;
             border-radius: Look.inner-radius(root.border-radius, root.height, Space.medium);
         }
-        Badge {
+        if !root.stacked: Badge {
             text: root.module.cost;
             border-radius: Look.inner-radius(root.border-radius, root.height, Space.medium);
         }
@@ -224,6 +241,7 @@ component JanitorEditor inherits VerticalLayout {
     HorizontalLayout {
         spacing: Space.normal;
         VerticalLayout {
+            spacing: Space.tight;
             visible: root.editor.uses-model;
             DetailText { text: root.editor.lock-debounce ? @tr("Debounce (seconds) · locked by policy") : @tr("Debounce (seconds)"); }
             debounce := Field {
@@ -234,6 +252,7 @@ component JanitorEditor inherits VerticalLayout {
             }
         }
         VerticalLayout {
+            spacing: Space.tight;
             visible: !root.editor.uses-model;
             DetailText { text: root.editor.lock-interval ? @tr("Interval (seconds) · locked by policy") : @tr("Interval (seconds)"); }
             interval := Field {
@@ -244,6 +263,7 @@ component JanitorEditor inherits VerticalLayout {
             }
         }
         VerticalLayout {
+            spacing: Space.tight;
             visible: !root.editor.uses-model;
             DetailText { text: root.editor.lock-idle ? @tr("Idle threshold (seconds) · locked by policy") : @tr("Idle threshold (seconds)"); }
             idle := Field {
@@ -259,6 +279,7 @@ component JanitorEditor inherits VerticalLayout {
         visible: root.editor.uses-model;
         spacing: Space.normal;
         VerticalLayout {
+            spacing: Space.tight;
             DetailText { text: root.editor.lock-model ? @tr("Model override · locked by policy") : @tr("Model override"); }
             model-id := Field {
                 input-id: "module-editor-model";
@@ -269,9 +290,11 @@ component JanitorEditor inherits VerticalLayout {
             }
         }
         VerticalLayout {
+            spacing: Space.tight;
             visible: root.editor.managed;
             DetailText { text: root.editor.lock-tier ? @tr("Residency tier · locked by policy") : @tr("Residency tier"); }
             tier := SelectBox {
+                height: Grid.u18;
                 accessible-label: @tr("Residency tier");
                 enabled: root.ready && !root.editor.lock-tier && root.editor.tiers.length > 0;
                 model: root.editor.tiers;
