@@ -344,7 +344,8 @@ narrows to 660 × 800 for the two Artifacts filter captures. The walk checks
 the agent name, shortcut labels, and selected chips after digit shortcuts
 and replacement of the filter model. To start with a narrow dashboard and
 large type, run `slint-app/tests/check.sh gallery-dashboard OUT` directly.
-It defaults to Cyber Terminal at 180% in an 850 × 800 window.
+It defaults to Cyber Terminal at 180% in an 850 × 800 logical window with
+a 1.25 device scale, which also exercises fractional focus bounds.
 
 The `scroll-models`, `scroll-keys` and `scroll-jobs` walks move to both
 ends of overflowing lists with the wheel and pointer. Each checks the

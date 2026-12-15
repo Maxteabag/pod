@@ -263,7 +263,7 @@ pub(super) fn run(out: String) {
             }),
         ),
         button("Nodes"),
-        button("▸   Node details"),
+        button("Node details"),
         (
             "filter focus",
             Box::new(|_, _, _| click("native-filter:id:5:nodes")),
@@ -595,7 +595,7 @@ pub(super) fn run(out: String) {
             }),
         ),
         button("Nodes"),
-        button("▸   Node details"),
+        button("Node details"),
         button("Probe node"),
         (
             "dashboard action",

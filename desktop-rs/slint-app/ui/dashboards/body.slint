@@ -317,6 +317,9 @@ component NativeBlock inherits VerticalLayout {
 
         // Slint already scrolls each ancestor to reveal a new FocusScope.
         // Setting content-x during the same focus change adds a second move.
+        // Leave slack for fractional coordinates. A viewport-wide button
+        // can round wider than the visible interval and never scroll in.
+        property <length> button-limit: Math.max(Grid.pixel, self.visible-width - Space.tight);
         choices := VerticalLayout {
             width: strip.content-width;
             height: self.preferred-height;
@@ -331,7 +334,7 @@ component NativeBlock inherits VerticalLayout {
                 cross-axis-alignment: center;
                 for btn in root.block.actions: NativeButton {
                     text: btn.label;
-                    width: Math.min(self.preferred-width, strip.visible-width);
+                    width: Math.min(self.preferred-width, strip.button-limit);
                     wrap-label: true;
                     primary: btn.style == "primary";
                     danger: btn.style == "destructive";
@@ -345,7 +348,7 @@ component NativeBlock inherits VerticalLayout {
                 cross-axis-alignment: center;
                 for item in root.block.choices: NativeButton {
                     text: item.label;
-                    width: Math.min(self.preferred-width, strip.visible-width);
+                    width: Math.min(self.preferred-width, strip.button-limit);
                     wrap-label: true;
                     primary: root.block.active == item.key;
                     clicked => { NativeBridge.choose(root.artifact, root.block.key, item.key); }
