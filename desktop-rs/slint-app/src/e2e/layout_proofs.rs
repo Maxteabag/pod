@@ -296,6 +296,52 @@ pub(super) fn actions(w: &AppWindow, id: &str, label: &str, long_reply: bool) {
     );
 }
 
+/// Measure the LiveItem itself, without the transcript gap or any work band.
+pub(super) fn running_header(w: &AppWindow, row: &crate::MessageRow, selected: bool) {
+    use i_slint_core::accessibility::AccessibleStringProperty as Property;
+    let label = format!("{} {}", row.live.title, row.live.meta);
+    let mut panel = None;
+    if let Some(parent) = descendant(&root(w), &format!("row:{}", row.id)) {
+        visit(&parent, &mut |item| {
+            if item.accessible_string_property(Property::Label).as_deref() == Some(label.as_str()) {
+                let width = item
+                    .downcast::<BasicBorderRectangle>()
+                    .map(|r| r.as_pin_ref().border_width())
+                    .or_else(|| {
+                        item.downcast::<BorderRectangle>()
+                            .map(|r| r.as_pin_ref().border_width())
+                    });
+                if let Some(width) = width {
+                    panel = Some((bounds(item), width.get()));
+                }
+            }
+            panel.is_some()
+        });
+    }
+    let Some((rect, stroke)) = panel else {
+        return check(false, &format!("missing painted running header {label}"));
+    };
+    let look = w.global::<Look>();
+    let zoom = w.global::<Palette>().get_body_size() * look.get_zoom() / 15.;
+    let compact = look.get_keyboard_focus();
+    let mut expected = if compact { 24. } else { 32. };
+    if !row.live.secondary.is_empty() {
+        expected += if compact { 19. } else { 21. };
+    }
+    let borderless = w.global::<Design>().get_borderless();
+    let want_border = selected || (!borderless && !compact);
+    check(
+        (rect.3 - expected * zoom).abs() <= 1.,
+        &format!("running header {label} at {zoom:.3}x fits {expected} units {rect:?}"),
+    );
+    check(
+        stroke == if want_border { 1. } else { 0. },
+        &format!(
+            "running header {label} selected={selected} borderless={borderless} stroke={stroke}"
+        ),
+    );
+}
+
 pub(super) fn work(w: &AppWindow, ids: &[&str]) -> Result<(), String> {
     let tree = root(w);
     let mut bands = vec![];
