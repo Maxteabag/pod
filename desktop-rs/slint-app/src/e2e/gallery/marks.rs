@@ -1,24 +1,29 @@
 //! A jump is a temporary reading cue. It must not rewrap the message,
 //! steal a pointer event, or leave the keyboard targeting a hidden mark.
+pub(super) mod navigation;
+
 use super::*;
 use crate::{AppWindow, FindBridge};
 use native_ui_checks::{click, element};
 use serde_json::json;
 use slint::platform::Key;
 
+const QUESTION: &str = "What do we need for the route?";
 const ARTICLE: &str = "Jan checked the packing list.\n\n1. Maps\n2. Boots\n3. A stove\n4. Water\n\nSafety and access are covered in the route notes.";
 
 fn row() -> Option<Rect> {
     element("row:packing").as_ref().map(rect)
 }
 
-fn question_is_marked() -> bool {
-    // The plain prompt becomes styled while it contains a matched word.
-    app_now()
-        .active_messages()
-        .and_then(|model| model.iter().find(|row| row.id == "question"))
-        .and_then(|row| row.blocks.row_data(0))
-        .is_some_and(|block| !block.plain)
+fn question_mark() -> Option<bool> {
+    let question = app_now()
+        .active_messages()?
+        .iter()
+        .find(|row| row.id == "question")?;
+    let block = question.blocks.row_data(0)?;
+    let original =
+        crate::view::message_block(clarp_engine::blocks::blocks(QUESTION).first()?, true);
+    Some(block.styled != original.styled)
 }
 
 fn jump() {
@@ -29,7 +34,14 @@ fn jump() {
 // letter cannot supply the solid rail outside it, nor can a word underline.
 fn rail(window: &AppWindow, (x, y, width, h): Rect, shown: bool) {
     let design = window.global::<crate::Design>();
-    if design.get_bubbles() || design.get_tactile() {
+    let text_scale = window.global::<crate::Palette>().get_body_size()
+        * window.global::<crate::Look>().get_zoom()
+        / 15.;
+    if (design.get_bubbles() || design.get_tactile())
+        && !design.get_borderless()
+        && width >= 150.
+        && design.get_message_x().min(design.get_message_y()) * text_scale >= 6.
+    {
         return;
     }
     let paint = headless::frame_rgb();
@@ -72,7 +84,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 control(
                     "/__control/turns",
                     &json!({"session":"mike","turns":[
-                      {"id":"question","role":"user","text":"What do we need for the route?"},
+                      {"id":"question","role":"user","text":QUESTION},
                       {"id":"packing","role":"assistant","text":ARTICLE},
                       {"id":"other","role":"user","text":"Thank you."}
                     ]}),
@@ -249,7 +261,10 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 return false;
             }
             shot(&shots, "jump-03-find");
-            check(question_is_marked(), "the matching prompt has a word mark");
+            check(
+                question_mark() == Some(true),
+                "the matching prompt has a word mark",
+            );
             check(click("find-field"), "click the search field itself");
             true
         }),
@@ -265,9 +280,11 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             true
         }),
     ));
+    let in_find = Rc::new(Cell::new(None));
+    let pressed = in_find.clone();
     stages.push((
         "clear inside Find",
-        Box::new(|app, w, elapsed| {
+        Box::new(move |app, w, elapsed| {
             if elapsed < Duration::from_millis(400) {
                 return false;
             }
@@ -275,16 +292,52 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 app.marked_row() == "question" && w.global::<FindBridge>().get_number() == 1,
                 "Older moves the highlight",
             );
-            check(click("composer-editor"), "leave the match with the pointer");
+            pressed.set(row());
+            let Some((x, y, width, h)) = element("row:other").as_ref().map(rect) else {
+                return false;
+            };
+            headless::pointer_move(x + width / 2., y + h / 2.);
             true
         }),
     ));
     stages.push((
-        "return to the same search",
-        Box::new(|app, w, _| {
+        "copy another message in one press",
+        Box::new(|_, _, elapsed| {
+            if elapsed < Duration::from_millis(250) {
+                return false;
+            }
             check(
-                app.marked_row().is_empty() && !question_is_marked() && report().composer_focused,
-                "leaving Find removes the row and word marks and keeps the first click",
+                click("msg-copy:other"),
+                "press Copy on the row below the numbered reply",
+            );
+            true
+        }),
+    ));
+    let shots = out.to_owned();
+    stages.push((
+        "return to the same search",
+        Box::new(move |app, w, elapsed| {
+            if elapsed < Duration::from_millis(350) {
+                return false;
+            }
+            check(
+                row().is_some() && row() == in_find.get(),
+                &format!(
+                    "no reflow under the pointer when Find goes quiet {:?} to {:?}",
+                    in_find.get(),
+                    row()
+                ),
+            );
+            shot(&shots, "jump-04-away");
+            let clipboard = std::env::var_os("CLARP_TEST_CLIPBOARD")
+                .and_then(|p| std::fs::read_to_string(p).ok());
+            check(
+                clipboard.as_deref() == Some("Thank you."),
+                "the original Copy target receives the first click",
+            );
+            check(
+                app.marked_row().is_empty() && question_mark() == Some(false),
+                "leaving Find removes both kinds of mark",
             );
             check(
                 w.global::<FindBridge>().get_text() == "route" && click("find-newer"),
@@ -300,7 +353,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 return false;
             }
             check(
-                app.marked_row() == "packing" && question_is_marked(),
+                app.marked_row() == "packing" && question_mark() == Some(true),
                 "stepping after a click renews the row and word highlights",
             );
             check(click("find-close"), "close the search");
@@ -313,7 +366,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             check(
                 !w.global::<FindBridge>().get_open()
                     && app.marked_row().is_empty()
-                    && !question_is_marked(),
+                    && question_mark() == Some(false),
                 "closing Find removes the mark",
             );
             true
@@ -345,7 +398,9 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 return false;
             }
             check(
-                report().composer_focused && app.marked_row().is_empty() && !question_is_marked(),
+                report().composer_focused
+                    && app.marked_row().is_empty()
+                    && question_mark() == Some(false),
                 "a late result updates the count without scrolling or highlighting",
             );
             check(click("find-close"), "close the quiet search");
