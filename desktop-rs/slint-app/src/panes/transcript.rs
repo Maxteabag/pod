@@ -525,7 +525,11 @@ impl App {
         pane.rows.bind_image_agent(&self.engine.borrow(), &pane.session);
         let source = image_host.as_deref().map(|host| crate::view::ChatImages::new(&self.engine.borrow(), &pane.session, host));
         let built = pane.rows.rows(&presented, always, &expanded, &pane.session, source, highlight.as_ref().map(|h| (h, &lit)));
-        let lit_key = highlight.as_ref().map(|h| format!("{}{}", h.terms.join(" "), h.open)).unwrap_or_default();
+        let lit_key = highlight.as_ref().map(|h| {
+            let mut key = h.terms.join(" ");
+            if h.visible { key.push_str(&h.open); }
+            key
+        }).unwrap_or_default();
         let has_receipt = built.iter().any(|r| !r.receipt.key.is_empty());
         let artifacts_by_id: std::collections::HashMap<&str, &serde_json::Value> = if has_receipt {
             session_artifacts

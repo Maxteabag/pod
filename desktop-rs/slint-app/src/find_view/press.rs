@@ -27,8 +27,14 @@ enum Hit {
 // can contain the same chat, and even unrelated chats can have equal IDs.
 fn hit(window: &AppWindow, point: LogicalPosition, marks: &[(String, String)]) -> Option<Hit> {
     let inner = WindowInner::from_pub(window.window());
+    let overlay = window.get_overlay();
+    let docked = matches!(overlay.as_str(), "report" | crate::block_view::OVERLAY)
+        && crate::artifact_panel::is_open(window);
     if window.get_surface() != "chats"
         || window.get_switcher_open()
+        || (!overlay.is_empty() && !docked)
+        || crate::artifact_panel::is_fullscreen(window)
+        || window.global::<crate::PlaybackBridge>().get_fullscreen()
         || !inner.active_popups().is_empty()
     {
         return None;
