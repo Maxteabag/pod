@@ -21,6 +21,10 @@ use crate::headless;
 const SESSION: &str = "steady";
 /// Turns of the long chat; each is several rows.
 const TURNS: usize = 240;
+/// Eight mixed turns produce 18 displayed rows with finished work folded.
+/// 55 cycles give only 990 visible rows. Keep the final complete cycle
+/// and check its last reply so a partial delivery cannot satisfy the walk.
+const FOLLOW_TURNS: usize = 56 * 8;
 /// A chat of one page (the app opens a chat with its latest 100 rows): the
 /// thumb is big enough here that a change in its size shows; in the long
 /// chat it is at its smallest.
@@ -658,17 +662,20 @@ pub(super) fn scrollbar_check(out: String) {
                     return false;
                 }
                 let mut turns = Vec::new();
-                for i in TURNS..TURNS + 200 {
+                for i in TURNS..FOLLOW_TURNS {
                     turn(SESSION, i, &mut turns);
                 }
                 check(control("/__control/upsert", &json!({"session": SESSION, "turns": turns})).is_ok(), &format!("the Host adds {} rows", turns.len()));
                 since = Some(Instant::now());
                 return false;
             };
-            let shown = rows(window).len();
+            let messages = rows(window);
+            let shown = messages.len();
+            let last_id = format!("{SESSION}-{}-a", FOLLOW_TURNS - 1);
+            let complete = messages.last().is_some_and(|row| row.id == last_id.as_str());
             let (_, (measured, waiting)) = app.measured_height("");
             // (The book counts the rows as of its last update.)
-            if (shown < 1000 || waiting > 0 || measured != shown) && elapsed < Duration::from_secs(12) {
+            if (!complete || shown < 1000 || waiting > 0 || measured != shown) && elapsed < Duration::from_secs(12) {
                 return false;
             }
             let took = *measured_at.get_or_insert_with(|| added.elapsed().as_millis());
@@ -683,7 +690,8 @@ pub(super) fn scrollbar_check(out: String) {
                 app.measure_rows();
             }
             let update = start.elapsed().as_micros() / 20;
-            println!("perf scrollbar: {shown} rows shown and measured within {took} ms of the Host adding them; one update of the book over them takes {update} µs (debug build)");
+            println!("perf scrollbar: {shown} rows shown and measured within {took} ms of the Host adding them; one update of the book over them takes {update} µs");
+            check(complete, &format!("the mixed transcript ends with {last_id}"));
             check(shown >= 1000 && waiting == 0 && measured == shown, &format!("a chat of {shown} rows is measured ({measured} measured, {waiting} waiting)"));
             let (visible, numbers) = super::scroll_checks::last_row_visible();
             check(visible && report().follows, &format!("a follower stays at the end as the rows arrive (follows {}): {numbers}", report().follows));
