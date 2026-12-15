@@ -4,7 +4,7 @@ import { Design } from "../design.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Look, ChatText } from "../theme.slint";
 import { ArtifactPanelBridge } from "models.slint";
-import { PanelTableCell, CanvasActionPill } from "pills.slint";
+import { PanelTableCell } from "pills.slint";
 
 export component ArtifactPanelTableView inherits Rectangle {
     vertical-stretch: 1;
@@ -95,6 +95,70 @@ export component ArtifactPanelImageView inherits VerticalLayout {
     }
 }
 
+// Pack complete actions, wrapping the label only when it needs a line of its own.
+component SteerAction inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> primary;
+    in property <bool> active;
+    in property <string> key-id;
+    in property <length> room;
+    in property <{right: length, top: length, bottom: length}> after;
+    callback clicked();
+
+    property <length> leading: root.icon.width > 0 ? ChromeText.note + Space.small : 0px;
+    property <length> next-x: root.after.right > 0px ? root.after.right + Space.small : 0px;
+    property <bool> new-line: root.next-x + root.width > root.room;
+    width: Math.min(root.room, caption.preferred-width + root.leading + 2 * Space.normal);
+    height: Math.max(Grid.u12, caption.preferred-height + 2 * Space.tight);
+    x: root.new-line ? 0px : root.next-x;
+    y: root.new-line ? root.after.bottom + Space.small : root.after.top;
+    out property <{right: length, top: length, bottom: length}> position: {
+        right: root.x + root.width, top: root.y,
+        bottom: Math.max(root.after.bottom, root.y + root.height),
+    };
+
+    border-radius: Look.r-chip;
+    background: root.primary
+        ? (touch.pressed ? Palette.accent.darker(0.14) : touch.has-hover ? Palette.accent.brighter(0.08) : Palette.accent)
+        : root.active
+            ? (touch.pressed ? Palette.accent.with-alpha(0.26) : Palette.accent.with-alpha(0.18))
+            : (touch.pressed ? Palette.control.darker(0.12) : touch.has-hover ? Palette.hover : Palette.control);
+    border-width: root.primary ? 0px : Grid.pixel;
+    border-color: root.active ? Palette.accent.with-alpha(0.5) : touch.has-hover ? Palette.accent.with-alpha(0.4) : Palette.border;
+    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    accessible-role: button;
+    accessible-id: root.key-id;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    if root.icon.width > 0: Image {
+        x: Space.normal;
+        y: (root.height - self.height) / 2;
+        source: root.icon;
+        width: ChromeText.note;
+        height: ChromeText.note;
+        colorize: caption.color;
+        accessible-role: none;
+    }
+    caption := Text {
+        x: Space.normal + root.leading;
+        width: Math.max(0px, root.width - self.x - Space.normal);
+        height: root.height;
+        text: root.label;
+        color: root.primary ? Palette.accent-text : root.active ? Palette.accent : Palette.chrome-text;
+        font-size: ChromeText.note;
+        font-weight: root.primary || root.active ? 600 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 export component ArtifactPanelSteerBar inherits Rectangle {
     vertical-stretch: 0;
     background: Palette.raised;
@@ -106,10 +170,11 @@ export component ArtifactPanelSteerBar inherits Rectangle {
         padding-top: Space.normal;
         padding-bottom: Space.normal;
         spacing: Space.small;
-        HorizontalLayout {
-            spacing: Space.small;
-            alignment: start;
-            CanvasActionPill {
+        presets := Rectangle {
+            width: Math.max(0px, root.width - 2 * Space.room);
+            height: fix.position.bottom;
+            revise := SteerAction {
+                room: presets.width;
                 // i18n: living canvas highlight-to-rewrite button inserting quoted selection into chat
                 icon: @image-url("../icons/sparkle.svg");
                 label: @tr("Revise selection");
@@ -119,7 +184,9 @@ export component ArtifactPanelSteerBar inherits Rectangle {
                     ArtifactPanelBridge.steer-canvas(ArtifactPanelBridge.steer-instruction, false);
                 }
             }
-            CanvasActionPill {
+            shorter := SteerAction {
+                room: presets.width;
+                after: revise.position;
                 // i18n: living canvas quick rewrite preset
                 label: @tr("Shorter");
                 key-id: "canvas-steer-shorter";
@@ -127,7 +194,9 @@ export component ArtifactPanelSteerBar inherits Rectangle {
                     ArtifactPanelBridge.steer-canvas("Make this more concise without losing key points.", false);
                 }
             }
-            CanvasActionPill {
+            clearer := SteerAction {
+                room: presets.width;
+                after: shorter.position;
                 // i18n: living canvas quick rewrite preset
                 label: @tr("Clearer");
                 key-id: "canvas-steer-clearer";
@@ -135,7 +204,9 @@ export component ArtifactPanelSteerBar inherits Rectangle {
                     ArtifactPanelBridge.steer-canvas("Rewrite for clarity and directness.", false);
                 }
             }
-            CanvasActionPill {
+            fix := SteerAction {
+                room: presets.width;
+                after: clearer.position;
                 // i18n: living canvas quick rewrite preset
                 label: @tr("Fix issues");
                 key-id: "canvas-steer-fix";
@@ -144,20 +215,22 @@ export component ArtifactPanelSteerBar inherits Rectangle {
                 }
             }
         }
-        HorizontalLayout {
-            spacing: Space.small;
+        entry := Rectangle {
+            width: Math.max(0px, root.width - 2 * Space.room);
+            height: Math.max(Grid.u14, steer-input.preferred-height + 2 * Space.tight, send.height);
             Rectangle {
-                horizontal-stretch: 1;
-                height: Grid.u14;
+                x: 0px;
+                width: Math.max(0px, send.x - Space.small);
+                height: entry.height;
                 border-radius: Design.control;
                 background: Palette.sunken;
                 border-width: Grid.pixel;
                 border-color: steer-input.has-focus ? Palette.accent : Palette.border;
                 clip: true;
                 steer-input := TextInput {
-                    x: Grid.u4;
+                    x: Design.input-inset;
                     y: 0px;
-                    width: Math.max(Grid.u20, parent.width - Grid.u8);
+                    width: Math.max(0px, parent.width - 2 * self.x);
                     height: parent.height;
                     vertical-alignment: center;
                     single-line: true;
@@ -174,8 +247,8 @@ export component ArtifactPanelSteerBar inherits Rectangle {
                     }
                 }
                 if ArtifactPanelBridge.steer-instruction == "": Text {
-                    x: Grid.u4;
-                    width: parent.width - Grid.u8;
+                    x: Design.input-inset;
+                    width: Math.max(0px, parent.width - 2 * self.x);
                     height: parent.height;
                     vertical-alignment: center;
                     // i18n: living canvas steering input placeholder
@@ -185,7 +258,9 @@ export component ArtifactPanelSteerBar inherits Rectangle {
                     overflow: elide;
                 }
             }
-            CanvasActionPill {
+            send := SteerAction {
+                room: entry.width / 2;
+                x: entry.width - self.width;
                 y: (parent.height - self.height) / 2;
                 // i18n: living canvas steering send button
                 label: @tr("Send");
