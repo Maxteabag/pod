@@ -20,6 +20,7 @@ export component RailIcon inherits Image {
     in property <string> icon-key;
     in property <bool> muted;
     source: root.icon-key == "chats" ? @image-url("icons/rail-chats.svg")
+        : root.icon-key == "sidebar" ? @image-url("icons/sidebar.svg")
         : root.icon-key == "search" ? @image-url("icons/rail-search.svg")
         : root.icon-key == "artifacts" ? @image-url("icons/artifacts.svg")
         : root.icon-key == "updates" ? @image-url("icons/rail-updates.svg")
@@ -146,7 +147,10 @@ export component NavRail inherits Rectangle {
     // their normal size when possible, then reduce the gap and scroll
     // to keep every control reachable at the minimum target size.
     property <int> action-count: root.primary-items.length + root.footer-items.length + 1;
-    property <length> room: root.height;
+    // Reserve one header-height slot before the indexed primary actions.
+    property <length> header-height: Look.header-height;
+    property <length> room: Math.max(0px, root.height - root.header-height);
+    property <length> primary-top: root.header-height + root.gap;
     property <length> gap: root.room >= root.action-count * (Grid.u12 + Space.tight) + 2 * Space.tight
         ? Space.tight : Space.pin;
     property <length> target: Math.clamp(
@@ -157,7 +161,7 @@ export component NavRail inherits Rectangle {
     // A resize should retain a visible selection. Let someone wheel
     // away to the footer until a different primary action is chosen.
     property <bool> follow-selection: true;
-    property <length> selected-top: root.gap + root.active-primary-index * root.pitch;
+    property <length> selected-top: root.primary-top + root.active-primary-index * root.pitch;
     function fit-offset() {
         if (root.follow-selection && root.active-primary-index >= 0 && track.height > 0px) {
             track.content-y = Look.reveal(track.content-y, root.selected-top - root.gap,
@@ -174,9 +178,9 @@ export component NavRail inherits Rectangle {
         x: 0px;
         y: 0px;
         width: root.width;
-        height: root.room;
+        height: root.height;
         content-width: self.width;
-        content-height: Math.max(self.height, root.action-count * root.pitch + 2 * root.gap);
+        content-height: Math.max(self.height, root.header-height + root.action-count * root.pitch + 2 * root.gap);
         interactive: self.content-height > self.height;
         changed height => { root.fit-offset(); }
         changed content-height => { root.fit-offset(); }
@@ -185,9 +189,20 @@ export component NavRail inherits Rectangle {
             root.follow-selection = self.content-height <= self.height || (y >= 0px && y + root.target <= self.height);
         }
 
+        RailButton {
+            x: Space.tight;
+            y: (root.header-height - self.height) / 2;
+            height: Math.min(Grid.u20, root.header-height - 2 * Space.pin);
+            icon-key: "sidebar";
+            accessible-id: "rail-sidebar-toggle";
+            tip: @tr("Toggle sidebar");
+            show-indicator: false;
+            clicked => { root.item-clicked("command", "sidebar"); }
+        }
+
         for item[index] in root.primary-items: RailButton {
             x: Space.tight;
-            y: root.gap + index * root.pitch;
+            y: root.primary-top + index * root.pitch;
             height: root.target;
             icon-key: item.icon-key;
             tip: item.tip;
@@ -209,7 +224,7 @@ export component NavRail inherits Rectangle {
             x: Space.tight;
             width: Grid.optical3;
             height: Grid.u10;
-            y: root.gap + Math.max(0, root.active-primary-index) * root.pitch + (root.target - self.height) / 2;
+            y: root.selected-top + (root.target - self.height) / 2;
             border-radius: Design.fine;
             background: Palette.accent;
             opacity: root.active-primary-index >= 0 ? 1 : 0;
