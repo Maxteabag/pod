@@ -193,6 +193,9 @@ pub(super) fn switcher_check(out: String) {
             let row = window.get_switcher_rows().iter().find(|r| r.label == "Activity bar");
             check(row.as_ref().is_some_and(|r| r.detail.contains("far left")), "with its description under it");
             check(row.as_ref().is_some_and(|r| r.value == "Off"), &format!("and its value: {:?}", row.as_ref().map(|r| r.value.clone())));
+            if let Some(index) = at {
+                gallery::labels::chip(window, &format!("switcher-value:{index}"), "Off");
+            }
             shot(&out3, "switcher-02-hide");
             window.invoke_switcher_moved(at.unwrap_or(0) as i32);
             headless::press(Key::Return);

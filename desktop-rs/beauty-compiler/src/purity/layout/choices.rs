@@ -24,8 +24,14 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
         // determines vertical clearance when interface type is enlarged.
         for label in ["key-cap", "value-text"] {
             if width.contains(&format!("{label}.preferred-width"))
-                && !binding(element, "height")
-                    .is_some_and(|h| h.contains(&format!("{label}.preferred-height+Space.small")))
+                && !binding(element, "height").is_some_and(|h| {
+                    ["Space.small", "Space.normal", "Space.room"]
+                        .iter()
+                        .any(|gap| {
+                            let need = format!("{label}.preferred-height+{gap}");
+                            h == need || super::has_bound(&h, "Math.max(", &need)
+                        })
+                })
             {
                 report("let switcher keycaps and values grow with their text");
             }

@@ -462,7 +462,6 @@ export component Row inherits Rectangle {
     accessible-id: "sidebar-row:" + root.chat.session;
     accessible-action-default => { if (!root.chat.archived) { root.clicked(); } }
     property <bool> tight-row: root.compact || root.width < Grid.u110;
-    property <bool> issue-below: root.tight-row && root.chat.watch != "";
     property <string> watch-id: (root.chat.needs-decision ? "fleet-watch:" : "fleet-issue:") + root.chat.session;
     property <bool> has-branches: root.chat.fork-origin != "" || root.chat.fork-count > 0;
     // i18n: the count of independent forks from the current conversation in the chat list
@@ -535,19 +534,6 @@ export component Row inherits Rectangle {
                     accessible-id: "fleet-issue:" + root.chat.session;
                     // i18n: a decision card is pending on this agent
                     accessible-label: @tr("Decision");
-                }
-                if !root.tight-row && root.chat.watch != "": ChromeLabel {
-                    min-width: 0px;
-                    max-width: root.width * 0.32;
-                    overflow: elide;
-                    vertical-alignment: center;
-                    text: root.chat.watch;
-                    color: Palette.warning;
-                    font-size: ChromeText.note;
-                    font-weight: 600;
-                    accessible-role: text;
-                    accessible-label: self.text;
-                    accessible-id: root.watch-id;
                 }
                 // The attention queue: 1 is where Ctrl+J goes next.
                 if root.attention: Badge {
@@ -716,8 +702,11 @@ export component Row inherits Rectangle {
                     accessible-description: root.chat.name;
                 }
             }
-            if root.issue-below: ChromeLabel {
+            // Keep names aligned when a warning arrives. Its whole
+            // text column is available even with a time and a work badge.
+            if root.chat.watch != "": ChromeLabel {
                 min-width: 0px;
+                wrap: word-wrap;
                 text: root.chat.watch;
                 color: Palette.warning;
                 font-size: ChromeText.note;

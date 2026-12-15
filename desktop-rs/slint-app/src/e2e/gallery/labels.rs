@@ -39,10 +39,29 @@ pub(in crate::e2e) fn quota(w: &AppWindow) {
     );
 }
 
+/// Measure the visible result by ID. Another row can show the same
+/// shortcut or value with different space available.
+pub(in crate::e2e) fn chip(w: &AppWindow, id: &str, text: &str) {
+    use beauty_compiler::geometry::Box2;
+    let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let Some(chip) = chrome_layout_checks::descendant(&tree, id) else {
+        return check(false, &format!("missing {id}"));
+    };
+    let (x, y, width, height) = row_overlap_checks::rect(&chip);
+    let area = Box2(x, y, width, height);
+    let shaped = options::text_size(&chip, text);
+    check(
+        chip.is_visible() && shaped.is_some_and(|s| area.fits_choice(s)),
+        &format!("{id} {text:?} fits with horizontal and vertical padding {shaped:?} in {area:?}"),
+    );
+}
+
 /// The regular English keyboard guide should fit one line on a laptop.
 /// On narrower windows or larger type, keep the whole wrapped explanation.
 pub(super) fn guide(w: &AppWindow) {
     let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let first = w.get_switcher_rows().row_data(0).expect("first command");
+    chip(w, "switcher-key:0", &first.key);
     let hint = w.get_switcher_hint();
     let mut shown = None;
     row_overlap_checks::visit(&tree, &mut |item| {
