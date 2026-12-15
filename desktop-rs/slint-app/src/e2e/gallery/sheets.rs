@@ -233,11 +233,22 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 "the required skill opens its detail view",
             );
             shot(&detail, "tools-detail");
-            if let Some((x, y, width, height)) = labelled("Back to list") {
-                headless::click(x + width / 2., y + height / 2.);
-            } else {
-                check(false, "the detail view has a return action");
+            let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+            let card = chrome_layout_checks::descendant(&tree, "skill-detail");
+            for words in [
+                "Brand style",
+                "Organization",
+                "Required",
+                "Identifier",
+                "Policy",
+            ] {
+                check(
+                    card.as_ref()
+                        .is_some_and(|c| errorbar::label_bounds(c, words).is_some()),
+                    &format!("detail text fits: {words}"),
+                );
             }
+            check(native_ui_checks::click("skills-back"), "click Back to list");
             true
         }),
     ));
