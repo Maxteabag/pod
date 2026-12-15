@@ -181,7 +181,20 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 "no stale popover behind the palette",
             );
             headless::press(Key::Escape);
-            app_now().focus_composer();
+            true
+        }),
+    ));
+    stages.push((
+        "one Escape closes the foreground palette",
+        Box::new(|app, w, elapsed| {
+            if elapsed < Duration::from_millis(250) {
+                return false;
+            }
+            check(
+                !w.get_switcher_open() && element("workspace-popover").is_none(),
+                "one Escape dismissed the palette without reopening Workspace",
+            );
+            app.focus_composer();
             true
         }),
     ));

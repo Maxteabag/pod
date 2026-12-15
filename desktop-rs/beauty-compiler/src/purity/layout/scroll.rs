@@ -81,6 +81,35 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
                 report("let launch choices scroll before they displace the actions");
             }
         }
+        ("StartAgentDialog", "Field") if named(element, "workspace") => {
+            // Scrolling to y=0 can leave only Name visible on short windows.
+            let reveal = elements(element).last().is_some_and(|dialog| {
+                dialog.children().any(|node| {
+                    node.kind() == K::Function && {
+                        let action = expression(&node);
+                        action.contains("StartAgent.workspace-chosen(")
+                            && action.contains("workspace.cursor-to-end()")
+                            && action.contains("form.reveal(workspace.y,workspace.height)")
+                    }
+                })
+            });
+            if !reveal {
+                report("reveal the selected workspace and its path ending");
+            }
+        }
+        ("StartAgentDialog", "FolderGrid")
+            if !expression(element).contains("chosen(path)=>{root.choose-folder(path)}") =>
+        {
+            report("route both folder lists through the workspace reveal");
+        }
+        ("FolderGrid", "LinkButton")
+            if !matches(
+                element,
+                &[("text", "folder.label"), ("hint", "folder.path")],
+            ) || !expression(element).contains("clicked=>{root.chosen(folder.path)}") =>
+        {
+            report("display, disclose and choose the same folder");
+        }
         ("NewSessionHub" | "StartAgentDialog", "TextButton")
             if matches(element, &[("primary", "true")]) =>
         {
