@@ -1,6 +1,8 @@
 //! Ownership and paint invariants. Live checks measure shaped strings,
 //! distances to the rounded edge and actual pixels under multiple themes.
-use super::{K, Node, binding, elements, kind, matches, named, visible_when};
+use super::{
+    K, Node, ancestors, binding, elements, expression, kind, matches, named, visible_when,
+};
 
 fn children(node: &Node) -> impl Iterator<Item = Node> + '_ {
     node.descendants().filter(|e| {
@@ -47,16 +49,19 @@ fn signals(row: &Node, report: &mut impl FnMut(&str)) {
     }
 }
 
-fn scope(frame: &Node) -> bool {
-    let Some(track) = children(frame).find(|e| named(e, "scope-track")) else {
+fn scope(track: &Node) -> bool {
+    let Some(frame) = elements(track).next() else {
         return false;
     };
-    let Some(pad) = binding(&track, "padding") else {
+    if !named(&frame, "scope-frame") || kind(track) != "HorizontalLayout" {
+        return false;
+    }
+    let Some(pad) = binding(track, "padding") else {
         return false;
     };
     super::length(&pad).is_some_and(|p| p >= 2.)
         && ["client-tab", "host-tab"].iter().all(|name| {
-            children(&track).find(|tab| named(tab, name)).is_some_and(|tab| {
+            children(track).find(|tab| named(tab, name)).is_some_and(|tab| {
                 matches(&tab, &[
                     ("height", &format!("scope-frame.height-2*{pad}")),
                     ("border-radius", &format!("Look.inner-radius(scope-frame.border-radius,scope-frame.height,{pad})"))
@@ -167,6 +172,17 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
             }
         }
         "ComposerModelMenuBody"
+            if ty == "PickerOption"
+                && ancestors(node)
+                    .take_while(|p| p.kind() != K::Element)
+                    .any(|n| {
+                        n.kind() == K::RepeatedElement
+                            && expression(&n).contains("inMentionBridge.effort-labels:")
+                    }) =>
+        {
+            report("effort choices cannot shrink into a single horizontal row");
+        }
+        "ComposerModelMenuBody"
             if named(node, "effort-grid")
                 || get("labels").as_deref() == Some("MentionBridge.effort-labels") =>
         {
@@ -182,7 +198,20 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
                 report("effort choices need the measured wrapping picker");
             }
         }
-        "Settings" if named(node, "scope-frame") && !scope(node) => {
+        "Settings"
+            if ty == "AboutSlint"
+                && (get("max-height").is_some()
+                    || ["height", "preferred-height"]
+                        .iter()
+                        .any(|key| get(key).is_some_and(|h| super::length(&h).is_some()))
+                    || elements(node)
+                        .nth(1)
+                        .and_then(|panel| binding(&panel, "height"))
+                        .is_some_and(|h| super::length(&h).is_some())) =>
+        {
+            report("let the attribution panel fit its logo, version and link");
+        }
+        "Settings" if named(node, "scope-track") && !scope(node) => {
             report("scope tabs must subtract the track inset from the painted outer radius");
         }
         "TranscriptRow" => {
