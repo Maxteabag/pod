@@ -19,7 +19,7 @@ fn fixture() -> Value {
 }
 
 /// The fixture's `/log` rows through the one whose id is `last`.
-fn rows_through(last: &str) -> Vec<Value> {
+pub(super) fn rows_through(last: &str) -> Vec<Value> {
     let rows = fixture()["log_rows"].as_array().cloned().unwrap_or_default();
     let end = rows.iter().position(|r| r["id"] == last).map_or(rows.len(), |i| i + 1);
     rows[..end].to_vec()

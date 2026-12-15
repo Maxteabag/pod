@@ -24,6 +24,66 @@ export component PanelTableCell inherits Rectangle {
     }
 }
 
+// A single group can still be wider than a very small split (for
+// example, the zoom stepper or a long translated action). Keep it
+// reachable with touch and the wheel instead of shrinking its label.
+component PanelStrip inherits Rectangle {
+    out property <length> natural: row.preferred-width;
+    clip: true;
+    track := Flickable {
+        width: root.width;
+        height: root.height;
+        content-width: Math.max(self.width, root.natural);
+        content-height: self.height;
+        interactive: self.content-width > self.width;
+        // A regular mouse wheel can also reach tabs beyond the clipped edge.
+        TouchArea {
+            enabled: track.interactive;
+            width: track.content-width;
+            height: track.height;
+            scroll-event(event) => {
+                if (event.delta-x != 0px) { return reject; }
+                track.content-x = Math.clamp(track.content-x + event.delta-y,
+                    track.width - track.content-width, 0px);
+                accept
+            }
+        }
+        row := HorizontalLayout {
+            x: 0px;
+            width: self.preferred-width;
+            height: root.height;
+            spacing: Space.tight;
+            cross-axis-alignment: center;
+            @children
+        }
+    }
+}
+
+// Pack whole groups on a line, scrolling only a group wider than the pane.
+// An absent group passes the previous position through without adding a gap.
+export component ToolGroup inherits Rectangle {
+    out property <length> natural: strip.natural;
+    in property <length> room;
+    in property <{right: length, top: length}> after;
+    in property <bool> at-end;
+    in property <length> reserve;
+    property <length> start: root.after.right > 0px ? root.after.right + Space.small : 0px;
+    property <bool> wrap-line: root.start > 0px && root.start + root.width + root.reserve > root.room;
+    width: Math.min(root.room, root.natural);
+    height: Grid.u13;
+    x: root.at-end ? root.room - root.width - root.reserve : root.wrap-line ? 0px : root.start;
+    y: root.after.top + (root.wrap-line ? root.height + Space.small : 0px);
+    out property <{right: length, top: length}> end-position: {
+        right: root.width > 0px ? root.x + root.width : root.after.right,
+        top: root.width > 0px ? root.y : root.after.top,
+    };
+    strip := PanelStrip {
+        width: root.width;
+        height: root.height;
+        @children
+    }
+}
+
 // Small segmented tab button (Preview / Source / Diff).
 export component TabPill inherits Rectangle {
     in property <string> label;
@@ -31,7 +91,7 @@ export component TabPill inherits Rectangle {
     callback clicked();
     height: Grid.u11;
     width: pill-text.preferred-width + Grid.u7;
-    border-radius: Design.chip;
+    border-radius: Math.max(0px, Design.chip - Space.pin);
     background: touch.pressed ? Palette.control.darker(0.10) : root.active ? Palette.control : touch.has-hover ? Palette.hover : transparent;
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
@@ -113,8 +173,9 @@ export component CanvasActionPill inherits Rectangle {
     in property <bool> active;
     in property <string> key-id;
     callback clicked();
-    height: Grid.u12;
-    width: content.preferred-width + Grid.u8;
+    in property <length> label-limit: Grid.unbounded;
+    height: root.label-limit < Grid.unbounded ? Math.max(Grid.u12, content.preferred-height + Space.small) : Grid.u12;
+    width: Math.min(root.label-limit, content.preferred-width);
     border-radius: Look.r-chip;
     background: root.primary
         ? (touch.pressed ? Palette.accent.darker(0.14) : touch.has-hover ? Palette.accent.brighter(0.08) : Palette.accent)
@@ -130,18 +191,23 @@ export component CanvasActionPill inherits Rectangle {
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
     content := HorizontalLayout {
+        padding-left: Space.normal;
+        padding-right: Space.normal;
         alignment: center;
         spacing: Space.small;
         if root.icon.width > 0: Image {
+            y: (parent.height - self.height) / 2;
             source: root.icon;
             width: ChromeText.note;
             height: ChromeText.note;
-            colorize: root.primary ? Palette.window : root.active ? Palette.accent : Palette.chrome-text;
+            colorize: root.primary ? Palette.accent-text : root.active ? Palette.accent : Palette.chrome-text;
             accessible-role: none;
         }
         Text {
             text: root.label;
-            color: root.primary ? Palette.window : root.active ? Palette.accent : Palette.chrome-text;
+            min-width: 0px;
+            wrap: root.label-limit < Grid.unbounded ? word-wrap : no-wrap;
+            color: root.primary ? Palette.accent-text : root.active ? Palette.accent : Palette.chrome-text;
             font-size: ChromeText.note;
             font-weight: root.primary || root.active ? 600 : 500;
             horizontal-alignment: center;

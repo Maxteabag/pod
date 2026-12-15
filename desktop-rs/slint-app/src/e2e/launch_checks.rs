@@ -1,6 +1,8 @@
 //! The launch dialogs' checks (`--check launch`, `--check agent-dialogs`),
 //! driven through keys as a person would, against the fake Host.
 
+mod queue;
+
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -63,6 +65,10 @@ pub(super) fn launch_check(out: String) {
     let personas = json!({"personas": [{"id": "p", "name": "Paula"}, {"id": "q", "name": "Quinn", "description": "Research"}, {"id": "r", "name": "Rosa"}]});
     let (o1, o2, o3, o4, o5, o6, o7, o8) = (out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone());
     let stages: Vec<Stage> = vec![
+        ("keyboard launch", Box::new(|_, window, _| {
+            crate::look::set_pref(&app_now(), window, "interactionmode", "keyboard");
+            true
+        })),
         ("ready", Box::new(move |app, _window, _| {
             let open = app.engine.borrow().conversation("rachel").is_some_and(|c| !c.rows().is_empty());
             if !open || !report().composer_focused {
@@ -95,7 +101,7 @@ pub(super) fn launch_check(out: String) {
             check(window.get_keyboard_mode() == "LAUNCH", &format!("Ctrl+N opens the hub in its own keyboard state: {}", window.get_keyboard_mode()));
             check(hub.get_providers().row_count() == 2 && hub.get_provider_index() == 0, "the provider marks show the catalog, Claude first");
             check(names(window) == ["Paula", "Quinn", "Rosa"], &format!("every idle contact is a card: {:?}", names(window)));
-            check(hub.get_current() == 0 && hub.get_confirm_label() == "Create session · Enter", "the first card is selected, ready to start");
+            check(hub.get_current() == 0 && hub.get_confirm_label() == "Create chat · Enter", "the first card is selected, ready to start");
             check(hub.get_directory() == "/tmp", &format!("the directory is the Host's default: {}", hub.get_directory()));
             shot(&o1, "launch-01-hub");
             headless::press_with(&[Key::Control], Key::RightArrow);
@@ -431,7 +437,7 @@ pub(super) fn agent_dialogs_check(out: String) {
     let project = terminal_log.parent().map(|p| p.join("project")).unwrap_or_default();
     let project2 = project.clone();
     let log2 = terminal_log.clone();
-    let stages: Vec<Stage> = vec![
+    let mut stages: Vec<Stage> = vec![
         ("ready", Box::new(|app, _window, _| {
             let open = app.engine.borrow().conversation("rachel").is_some_and(|c| !c.rows().is_empty());
             if !open || !report().composer_focused {
@@ -589,42 +595,9 @@ pub(super) fn agent_dialogs_check(out: String) {
             window.global::<AgentDialogs>().invoke_queue_open(view().session);
             true
         })),
-        ("queue open", Box::new(move |_, window, elapsed| {
-            let dialogs = window.global::<AgentDialogs>();
-            if window.get_overlay() != "queue" || dialogs.get_queue_items().row_count() != 2 || !waited(elapsed, 300) {
-                return false;
-            }
-            check(dialogs.get_queue_title() == "Rachel", &format!("the queue dialog names the chat: {}", dialogs.get_queue_title()));
-            check(!report().composer_focused, "and takes the keyboard from the composer behind it");
-            shot(&o4, "agent-dialogs-04-queue");
-            dialogs.invoke_queue_save("q1".into(), "sooner".into());
-            true
-        })),
-        ("queue edited", Box::new(|_, window, _| {
-            let first = window.global::<AgentDialogs>().get_queue_items().row_data(0).map(|i| i.text.to_string()).unwrap_or_default();
-            if first != "sooner" {
-                return false;
-            }
-            check(requests("PUT", "/turn-queue/q1").first().is_some_and(|r| r["body"] == json!({"text": "sooner"})), "Save edits the queued turn");
-            window.global::<AgentDialogs>().invoke_queue_send("q1".into());
-            true
-        })),
-        ("queue sent", Box::new(|_, window, _| {
-            if window.global::<AgentDialogs>().get_queue_items().row_count() != 1 {
-                return false;
-            }
-            check(!requests("POST", "/turn-queue/q1/send").is_empty(), "Send now sends it ahead of the queue");
-            window.global::<AgentDialogs>().invoke_queue_delete("q2".into());
-            true
-        })),
-        ("queue deleted", Box::new(|_, window, _| {
-            if window.global::<AgentDialogs>().get_queue_items().row_count() != 0 {
-                return false;
-            }
-            check(requests("DELETE", "/turn-queue/q2").len() == 1, "Delete removes it");
-            headless::press(Key::Escape);
-            true
-        })),
+    ];
+    stages.extend(queue::stages(o4));
+    let rest: Vec<Stage> = vec![
         ("queue closed", Box::new(|_, window, _| {
             if !window.get_overlay().is_empty() {
                 return false;
@@ -684,6 +657,9 @@ pub(super) fn agent_dialogs_check(out: String) {
                 return false;
             }
             if !typing_ready() { return false; }
+            // The loopback fixture shares a filesystem by default. Start
+            // with sharing off to exercise the actual opt-in below.
+            app.engine.borrow_mut().set_shared_filesystem(false);
             headless::press_with(&[Key::Control], "k");
             true
         })),
@@ -717,8 +693,11 @@ pub(super) fn agent_dialogs_check(out: String) {
                 recorded["program"] == "xdg-terminal-exec" && recorded["directory"] == directory.to_string_lossy().as_ref(),
                 &format!("Ctrl+Alt+T opens the agent's terminal in its folder: {recorded}"),
             );
-            let bridge = recorded["arguments"].as_array().map(|a| a.iter().skip_while(|v| *v != "--").skip(2).cloned().collect::<Vec<_>>()).unwrap_or_default();
-            check(bridge.first().is_some_and(|v| v == "--agent-terminal") && bridge.get(1).is_some_and(|v| v == "rachel"), &format!("through the Host's terminal: {bridge:?}"));
+            let bridge = recorded["arguments"].as_array().map(|a| a.iter().skip_while(|v| *v != "--").skip(1).cloned().collect::<Vec<_>>()).unwrap_or_default();
+            let host = std::env::var("CLARP_BASE_URL").expect("fixture Host");
+            let desktop = std::env::current_exe().expect("test executable");
+            check(bridge == [json!(desktop), json!("--agent-terminal"), json!("rachel"), json!("--host"), json!(host)],
+                &format!("the same desktop bridges to the selected Host and agent: {bridge:?}"));
             check(app.engine.borrow().error().is_empty(), &format!("without an error: {:?}", app.engine.borrow().error()));
             app.engine.borrow_mut().select("mike");
             crate::pump();
@@ -740,5 +719,6 @@ pub(super) fn agent_dialogs_check(out: String) {
             true
         })),
     ];
+    stages.extend(rest);
     run_stages(stages);
 }

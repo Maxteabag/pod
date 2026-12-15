@@ -7,7 +7,7 @@ component PickerOption inherits Rectangle {
     in property <bool> highlighted;
     callback choose();
     clip: true;
-    border-radius: Look.r-chip;
+    border-radius: Look.r-option;
     background: option-touch.pressed ? Palette.control.darker(0.12)
         : root.current ? Palette.accent.with-alpha(0.18) : option-touch.has-hover ? Palette.hover : Palette.control;
     border-width: Grid.pixel;
@@ -73,7 +73,10 @@ export component PickerGrid inherits Rectangle {
         }
     }
     title := Text {
+        x: 0px;
         y: 0px;
+        width: parent.width;
+        horizontal-alignment: left;
         height: self.preferred-height;
         text: root.caption;
         color: Palette.faint;

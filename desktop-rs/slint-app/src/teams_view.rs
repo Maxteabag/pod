@@ -25,8 +25,34 @@ thread_local! {
     static POLL: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
 }
 
-fn to_slint_color(color: RgbaColor) -> slint::Color {
-    slint::Color::from_argb_u8(color.a, color.r, color.g, color.b)
+// Teams supply their own colours, including alpha. Flatten once against
+// the theme surface so selection and hover cannot invalidate the ink.
+fn initial_colors(
+    color: Option<RgbaColor>,
+    fallback: slint::Color,
+) -> (slint::Color, slint::Color) {
+    use beauty_compiler::color::contrast;
+    let base = [fallback.red(), fallback.green(), fallback.blue()];
+    let rgb = color.map_or(base, |c| {
+        let alpha = u32::from(c.a);
+        let blend = |fg: u8, bg: u8| {
+            ((u32::from(fg) * alpha + u32::from(bg) * (255 - alpha) + 127) / 255) as u8
+        };
+        [
+            blend(c.r, base[0]),
+            blend(c.g, base[1]),
+            blend(c.b, base[2]),
+        ]
+    });
+    let ink = if contrast([0; 3], rgb) >= contrast([255; 3], rgb) {
+        0
+    } else {
+        255
+    };
+    (
+        slint::Color::from_rgb_u8(rgb[0], rgb[1], rgb[2]),
+        slint::Color::from_rgb_u8(ink, ink, ink),
+    )
 }
 
 /// Wires `TeamsBridge` callbacks to the engine and surface actions.
@@ -89,15 +115,19 @@ pub fn show(app: &App, window: &AppWindow) {
     let rows: Vec<TeamView> = vm
         .rows
         .into_iter()
-        .map(|r| TeamView {
-            selected: r.selected,
-            initial: r.initial.into(),
-            name: r.name.into(),
-            colour: r.colour.map_or(faint, to_slint_color),
-            depth: r.depth,
-            unread: r.unread,
-            subtitle: r.subtitle.into(),
-            id: r.id.into(),
+        .map(|r| {
+            let (colour, initial_ink) = initial_colors(r.colour, faint);
+            TeamView {
+                selected: r.selected,
+                initial: r.initial.into(),
+                name: r.name.into(),
+                colour,
+                initial_ink,
+                depth: r.depth,
+                unread: r.unread,
+                subtitle: r.subtitle.into(),
+                id: r.id.into(),
+            }
         })
         .collect();
     let members: Vec<TeamMemberView> = vm
@@ -277,4 +307,28 @@ pub fn deleted(app: &Rc<App>, window: &AppWindow) {
     app.engine.borrow_mut().delete_team(&selected);
     commands::close_overlay(app, window);
     pump_now(app);
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arbitrary_team_tiles_keep_initials_readable_after_alpha_composition() {
+        for a in [0, 128, 255] {
+            for r in (0..=255).step_by(17) {
+                for g in (0..=255).step_by(17) {
+                    for b in (0..=255).step_by(17) {
+                        let (fill, ink) = initial_colors(
+                            Some(RgbaColor { r, g, b, a }),
+                            slint::Color::from_rgb_u8(28, 42, 54),
+                        );
+                        let rgb = |c: slint::Color| [c.red(), c.green(), c.blue()];
+                        assert!(beauty_compiler::color::contrast(rgb(fill), rgb(ink)) >= 4.5);
+                    }
+                }
+            }
+        }
+    }
 }

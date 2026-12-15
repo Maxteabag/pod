@@ -29,9 +29,18 @@ component FooterIconButton inherits Rectangle {
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
     accessible-label: root.tip;
+    accessible-value: root.badge > 0 ? "" + root.badge : "";
     accessible-action-default => { touch.dismiss(); root.clicked(); }
 
+    property <length> badge-span: root.badge > 0 ? Math.max(Grid.u8, digits.preferred-width + Space.normal) : 0px;
+    digits := Text {
+        visible: false;
+        text: root.badge > 9 ? "9+" : root.badge;
+        font-size: ChromeText.micro;
+        font-weight: 700;
+    }
     if root.icon-key != "more": RailIcon {
+        x: Math.max(0px, (parent.width - self.width - root.badge-span) / 2);
         icon-key: root.icon-key;
         width: Grid.optical17;
         height: Grid.optical17;
@@ -47,14 +56,16 @@ component FooterIconButton inherits Rectangle {
     }
 
     if root.badge > 0: Rectangle {
-        x: parent.width / 2 + Grid.u2;
-        y: Grid.optical3;
-        width: Grid.u8;
-        height: Grid.u8;
+        x: Math.min(parent.width - self.width, (parent.width - self.width) / 2 + Grid.u6);
+        y: Space.tight;
+        width: Math.max(Grid.u8, digits.preferred-width + Space.normal);
+        height: Math.max(Grid.u8, digits.preferred-height + Space.tight);
         border-radius: Design.control;
         background: Palette.accent;
         Text {
-            text: root.badge > 9 ? "9+" : root.badge;
+            text: digits.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
             color: Palette.accent-text;
             font-size: ChromeText.micro;
             font-weight: 700;
@@ -183,8 +194,8 @@ export component WorkspacePopover inherits Rectangle {
         width: Math.min(Grid.u114, parent.width - Grid.u8);
         height: workspace-scroll.height;
         x: (parent.width - self.width) / 2;
-        y: Math.max(Grid.u4, parent.height - self.height - Grid.u24);
-        border-radius: Look.r-card;
+        y: Math.max(Grid.u4, parent.height - self.height - Grid.u28);
+        border-radius: Look.r-menu;
         border-width: Grid.pixel;
         border-color: Palette.border;
         background: Palette.window;
@@ -199,7 +210,7 @@ export component WorkspacePopover inherits Rectangle {
         TouchArea { }
 
         workspace-scroll := ScrollView {
-            height: Math.min(Math.max(0px, root.height - Grid.u28), workspace-scroll-col.preferred-height);
+            height: Math.min(Math.max(0px, root.height - Grid.u32), workspace-scroll-col.preferred-height);
             width: parent.width;
             horizontal-scrollbar-policy: always-off;
             content-width: self.visible-width;
@@ -228,7 +239,7 @@ export component WorkspacePopover inherits Rectangle {
                 for item in root.items: Rectangle {
                     property <bool> is-active: root.surface == item.action;
                     height: Grid.u16;
-                    border-radius: Look.r-control;
+                    border-radius: Look.r-option;
                     background: row-touch.pressed ? Palette.control
                         : is-active ? Palette.accent.with-alpha(0.14)
                         : row-touch.has-hover ? Palette.hover
@@ -305,7 +316,7 @@ export component WorkspacePopover inherits Rectangle {
 
                 Rectangle {
                     height: Grid.u16;
-                    border-radius: Look.r-control;
+                    border-radius: Look.r-option;
                     background: rail-touch.pressed ? Palette.control
                         : rail-touch.has-hover ? Palette.hover
                         : transparent;

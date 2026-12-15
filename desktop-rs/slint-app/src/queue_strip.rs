@@ -116,6 +116,7 @@ fn legacy_chip(engine: &Engine, session: &str) -> Chip {
         chip.kind = kind;
         chip.label = label;
         chip.target = item.id.to_string();
+        chip.acting |= engine.queued_turn_saving(session, &chip.target);
     }
     chip
 }
@@ -146,8 +147,11 @@ pub fn chip(engine: &Engine, session: &str) -> Chip {
         item.get("kind").and_then(Value::as_str).is_none_or(|k| k == "waiting") && item.get("steerable").and_then(Value::as_bool) == Some(true)
     };
     if let Some(item) = own.iter().rev().find(steerable) {
-        return Chip { kind: "steer", target: item_id(item), label: words::steer_now(), count, reason, acting };
+        let target = item_id(item);
+        let acting = acting || engine.queued_turn_saving(session, &target);
+        return Chip { kind: "steer", target, label: words::steer_now(), count, reason, acting };
     }
+    let acting = acting || engine.queued_turn_saving(session, &item_id(own[0]));
     let reason = if reason.is_empty() { sww::cant_steer() } else { reason };
     Chip { kind: "stop", target: String::new(), label: words::stop_and_send(), count, reason, acting }
 }

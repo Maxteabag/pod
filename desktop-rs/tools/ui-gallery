@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Capture the actual E2E window on an isolated fake Host per visual walk."""
+import argparse
+import concurrent.futures
+import hashlib
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+THEMES = ["obsidian-frost-dark", "studio-light", "cyber-terminal", "hacker", "lemon-pop"]
+WALKS = {
+    "options": ["effort"],
+    "feeds": ["feeds-" + name for name in ("updates", "report", "teams", "members", "budgets")],
+    "library": ["library-" + name for name in ("side", "native", "artifacts", "dashboard")],
+    "launch": ["launch-01-new-chat", "launch-personas", "launch-02-hub", "launch-effort", "launch-03-start-agent", "launch-04-profile", "launch-05-backends"],
+    "overlays": ["overlays-01-summon", "overlays-02-targets", "overlays-03-voices", "overlays-04-story", "overlays-05-story-video"],
+    "menus": ["menu-" + name for name in ("snooze", "context", "chat", "workspace", "attachment", "search", "palette", "fonts")],
+    "findbar": ["findbar-01-compact", "findbar-02-narrow"],
+    "panebar": ["panebar-draft", "panebar-draft-narrow", "panebar-more", "panebar-terminal"],
+    "errorbar": ["errorbar-half", "errorbar-narrow", "errorbar-copied"],
+    "queuebar": ["queuebar-split", "queuebar-split-large", "queuebar-delivery"],
+}
+
+
+def sha256(path):
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def capture(args, theme, walk):
+    folder = args.out / theme / walk
+    folder.mkdir(parents=True)
+    env = dict(os.environ, CLARP_CHECK_THEME=theme, CLARP_CHECK_SCALE=str(args.percent),
+               CLARP_HEADLESS_SIZE="1280x800", CLARP_LANGUAGE="en", TZ="UTC")
+    env.pop("CLARP_CHECK_SHOTS", None)
+    env.pop("CLARP_CHECK_WRAP", None)
+    with (folder / "runner.log").open("w") as log:
+        result = subprocess.run(["bash", "slint-app/tests/check.sh", "gallery-" + walk, str(folder)],
+                                cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
+    errors = []
+    log = (folder / "runner.log").read_text(errors="replace").splitlines()
+    if result.returncode or log.count("E2E_PASS") != 1 or "E2E_FAIL" in log:
+        errors.append(f"check exited {result.returncode}, inspect runner.log")
+    images = {}
+    for name in WALKS[walk]:
+        image = folder / (name + ".png")
+        if not image.is_file():
+            errors.append(f"missing {name}")
+            continue
+        with image.open("rb") as f:
+            header = f.read(24)
+        if header[:8] != b"\x89PNG\r\n\x1a\n" or header[16:24] != struct.pack(">II", 1280, 800):
+            errors.append(f"{name} is not a 1280x800 PNG")
+        images[str(image.relative_to(args.out))] = sha256(image)
+    print(theme, walk, len(images), "failed" if errors else "passed", flush=True)
+    return {"theme": theme, "walk": walk, "errors": errors, "images": images}
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("out", type=Path, help="fresh output directory")
+    cli.add_argument("--theme", action="append", choices=[t["id"] for f in ("personalities", "reading_themes")
+                     for t in json.loads((ROOT / f"core/src/{f}.json").read_bytes())])
+    cli.add_argument("--walk", action="append", choices=WALKS)
+    cli.add_argument("--percent", type=int, choices=(85, 100, 125, 150, 180), default=100)
+    cli.add_argument("--jobs", type=int, default=1, help="number of isolated apps to run concurrently")
+    args = cli.parse_args()
+    args.out = args.out.resolve()
+    binary = ROOT / "target" / os.getenv("CLARP_CHECK_PROFILE", "debug") / "clarp-slint"
+    if not binary.is_file() or args.out.exists() or args.jobs < 1:
+        cli.error("provide an existing e2e build, a new output path, and positive --jobs")
+    args.out.mkdir(parents=True)
+    digest = sha256(binary)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        work = [pool.submit(capture, args, theme, walk) for theme in dict.fromkeys(args.theme or THEMES)
+                for walk in dict.fromkeys(args.walk or WALKS)]
+        cases = [future.result() for future in work]
+    passed = digest == sha256(binary) and not any(case["errors"] for case in cases)
+    manifest = dict(binary=digest, percent=args.percent, passed=passed, cases=cases)
+    (args.out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    return 0 if passed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

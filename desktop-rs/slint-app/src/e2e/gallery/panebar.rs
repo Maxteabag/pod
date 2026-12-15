@@ -1,0 +1,231 @@
+//! A local table draft and the last auxiliary tab in a narrow workspace pane.
+use super::*;
+use crate::ArtifactPanelBridge;
+use native_ui_checks::element;
+
+fn bounds(id: &str) -> Option<Rect> {
+    element(id).map(|e| rect(&e))
+}
+
+fn check_steering(w: &crate::AppWindow) {
+    let size = w.window().size().to_logical(w.window().scale_factor());
+    let footer = bounds("reader-source-viewport")
+        .map(|(x, y, width, height)| (x, y + height, width, size.height - y - height));
+    let mut seen = Vec::<Rect>::new();
+    for id in [
+        "canvas-revise-selection",
+        "canvas-steer-shorter",
+        "canvas-steer-clearer",
+        "canvas-steer-fix",
+        "canvas-steer-input",
+        "canvas-steer-send",
+    ] {
+        let target = bounds(id);
+        check(
+            target.zip(footer).is_some_and(|(r, area)| {
+                r.2 > 0.
+                    && r.3 > 0.
+                    && within(&r, &area)
+                    && seen.iter().all(|p| {
+                        p.0 + p.2 <= r.0 || r.0 + r.2 <= p.0 || p.1 + p.3 <= r.1 || r.1 + r.3 <= p.1
+                    })
+            }),
+            &format!("{id} {target:?} fits without overlap below the editor in {footer:?}"),
+        );
+        seen.extend(target);
+    }
+}
+
+pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
+    stages.push((
+        "expand a table and change a cell",
+        Box::new(|app, w, _| {
+            let source = "| Line | Time |\n| --- | --- |\n| West | 08:30 |\n| East | 09:00 |";
+            let block = crate::view::message_block(&clarp_engine::blocks::blocks(source)[0], false);
+            let head = block.rows.row_data(0).expect("table header");
+            let rows: Vec<_> = block.rows.iter().skip(1).collect();
+            let body = slint::ModelRc::new(slint::VecModel::from(rows));
+            crate::artifact_panel::show_block(app, w, block, head, body);
+            let panel = w.global::<ArtifactPanelBridge>();
+            panel.invoke_toggle_edit();
+            panel.set_edit_text(source.replace("08:30", "08:45").into());
+            panel.invoke_edit_changed(panel.get_edit_text());
+            true
+        }),
+    ));
+    stages.push((
+        "narrow the artifact pane",
+        Box::new(|_, w, _| {
+            let Some(split) = w.get_splits().row_data(0) else {
+                return false;
+            };
+            w.invoke_resize_split(split.id, 0.70);
+            true
+        }),
+    ));
+    let draft = out.to_owned();
+    stages.push((
+        "inspect dirty toolbar",
+        Box::new(move |_, w, elapsed| {
+            if elapsed < Duration::from_millis(300) {
+                return false;
+            }
+            shot(&draft, "panebar-draft");
+            let panel = w.global::<ArtifactPanelBridge>();
+            let body = bounds("reader-source-viewport");
+            check(
+                panel.get_editing()
+                    && panel.get_dirty()
+                    && panel.get_version_count() == 1
+                    && body.is_some_and(|r| r.2 < 350. && r.3 > 0.),
+                "single-revision draft in a narrow split",
+            );
+            for id in [
+                "artifact-tab-source",
+                "artifact-panel-edit-toggle",
+                "artifact-panel-save-edit",
+                "artifact-panel-revert-edit",
+                "artifact-panel-version-pill",
+            ] {
+                let button = bounds(id);
+                check(
+                    body.zip(button)
+                        .is_some_and(|((x, y, width, _), r)| within(&r, &(x, 0., width, y))),
+                    &format!("{id} {button:?} fits above editor {body:?}"),
+                );
+            }
+            check_steering(w);
+            w.invoke_resize_split(w.get_splits().row_data(0).expect("split").id, 0.78);
+            true
+        }),
+    ));
+    let narrow = out.to_owned();
+    stages.push((
+        "inspect steering before switching tabs",
+        Box::new(move |_, w, elapsed| {
+            if elapsed < Duration::from_millis(300) {
+                return false;
+            }
+            shot(&narrow, "panebar-draft-narrow");
+            let viewport = bounds("reader-source-viewport");
+            let more = bounds("artifact-panel-export");
+            let external = bounds("artifact-panel-open-external");
+            check(
+                viewport
+                    .zip(more.zip(external))
+                    .is_some_and(|(pane, (m, x))| {
+                        x.0 >= pane.0
+                            && x.0 + x.2 <= m.0
+                            && m.0 + m.2 <= pane.0 + pane.2
+                            && m.1 + m.3 <= pane.1
+                    }),
+                &format!("Open {external:?} and More {more:?} above {viewport:?}"),
+            );
+            check_steering(w);
+            check(
+                native_ui_checks::click("artifact-panel-export"),
+                "open More beside a local draft",
+            );
+            true
+        }),
+    ));
+    let more = out.to_owned();
+    stages.push((
+        "inspect more actions",
+        Box::new(move |_, _, elapsed| {
+            if elapsed < Duration::from_millis(350) {
+                return false;
+            }
+            shot(&more, "panebar-more");
+            let viewport = bounds("reader-source-viewport");
+            for id in [
+                "artifact-panel-zoom-out",
+                "artifact-panel-zoom-reset",
+                "artifact-panel-zoom-in",
+                "artifact-panel-tools-toggle",
+                "artifact-panel-revise-toggle",
+                "export-copy",
+                "export-md",
+                "export-html",
+                "export-audio-overview",
+            ] {
+                let target = bounds(id);
+                check(
+                    viewport.zip(target).is_some_and(|((x, y, width, h), r)| {
+                        h > 0. && within(&r, &(x, 0., width, y))
+                    }),
+                    &format!("More keeps {id} {target:?} inside the split above {viewport:?}"),
+                );
+            }
+            check(
+                native_ui_checks::click("artifact-panel-export"),
+                "close More",
+            );
+            true
+        }),
+    ));
+    stages.push((
+        "scroll auxiliary strip",
+        Box::new(|_, _, elapsed| {
+            if elapsed < Duration::from_millis(200) {
+                return false;
+            }
+            // Reveal the last tab with the mouse. A clipped element is not
+            // reachable through the testing backend's accessibility tree.
+            if let Some((x, y, _, h)) = bounds("artifact-panel-fullscreen") {
+                headless::wheel(x - 32., y + h / 2., -450.);
+            }
+            true
+        }),
+    ));
+    stages.push((
+        "choose the revealed terminal",
+        Box::new(|_, _, elapsed| {
+            if elapsed < Duration::from_millis(350) {
+                return false;
+            }
+            check(
+                native_ui_checks::click("aux-tab-terminal"),
+                "wheel exposes Terminal",
+            );
+            true
+        }),
+    ));
+    let terminal = out.to_owned();
+    stages.push((
+        "inspect selected terminal",
+        Box::new(move |_, w, elapsed| {
+            if elapsed < Duration::from_millis(300) {
+                return false;
+            }
+            shot(&terminal, "panebar-terminal");
+            let open = bounds("aux-open-terminal");
+            let strip = bounds("artifact-panel-strip");
+            check(
+                open.zip(strip)
+                    .zip(bounds("block-view-close"))
+                    .is_some_and(|((b, s), close)| {
+                        b.0 >= s.0
+                            && b.1 >= s.1 + s.3
+                            && b.0 + b.2 <= close.0 + close.2
+                            && b.3 >= 24.
+                    }),
+                &format!("interactive terminal button {open:?} fits under the strip {strip:?}"),
+            );
+            let tab = bounds("aux-tab-terminal");
+            let full = bounds("artifact-panel-fullscreen");
+            check(
+                w.global::<ArtifactPanelBridge>().get_aux_tab() == "terminal"
+                    && tab.zip(full).is_some_and(|(t, f)| {
+                        bounds("artifact-panel-strip")
+                            .is_some_and(|strip| within(&t, &strip) && t.0 + t.2 <= f.0)
+                    })
+                    && full
+                        .zip(bounds("block-view-close"))
+                        .is_some_and(|(f, c)| f.0 + f.2 <= c.0),
+                &format!("Terminal {tab:?} revealed before pinned controls {full:?}"),
+            );
+            true
+        }),
+    ));
+}

@@ -1,5 +1,5 @@
 import { ChromeText } from "theme.slint";
-import { Grid, Defaults } from "@beauty/tokens.slint";
+import { Grid, Defaults, Space } from "@beauty/tokens.slint";
 import { Design } from "design.slint";
 import { Palette, Look, ChatLook, Focus } from "theme.slint";
 
@@ -149,10 +149,13 @@ export component MessageBubble inherits Rectangle {
         : !root.card ? transparent
         : Design.tactile || Design.recessed ? Palette.sunken
         : Palette.raised.transparentize(1 - Design.surface-opacity);
-    // Search replaces the glass rim and glint with one solid ring.
+    // Flush streams have no inset for an outline. In a tight split the
+    // same is true of compact cards. Mark them in the reading gutter
+    // without moving the text or invalidating the row measurement.
+    property <bool> edge-mark: !root.card || root.width < Grid.u75;
     property <bool> glass-rim: Design.glass && (root.card || root.prompt) && !Design.borderless && !root.highlighted;
     property <color> glint: Palette.light ? Palette.sunken : Palette.chrome-text;
-    border-width: root.highlighted ? Math.max(Grid.u1, Design.stroke)
+    border-width: root.highlighted && !root.edge-mark ? Math.max(Grid.u1, Design.stroke)
         : root.glass-rim ? Design.stroke * root.arrival : 0px;
     border-color: root.highlighted ? Palette.accent
         : Palette.chrome-text.with-alpha(Palette.light ? 0.18 : 0.25);
@@ -164,6 +167,13 @@ export component MessageBubble inherits Rectangle {
     drop-shadow-blur: root.elevated ? Math.min(Design.blur, Grid.u5) : 0px;
     drop-shadow-offset-y: root.elevated ? Design.elevation : 0px;
     drop-shadow-color: root.elevated ? Palette.shadow.with-alpha((Palette.light ? 0.16 : 0.32) * root.arrival) : transparent;
+    if root.highlighted && root.edge-mark: Rectangle {
+        width: Space.pin;
+        x: root.outgoing ? parent.width + Space.pin : -Space.tight;
+        y: 0px;
+        height: parent.height;
+        background: Palette.accent;
+    }
     if root.glass-rim: Rectangle {
         x: root.border-radius;
         y: 0px;

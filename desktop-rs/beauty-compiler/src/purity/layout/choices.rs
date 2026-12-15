@@ -3,17 +3,99 @@
 use super::{K, Node, ancestors, binding, elements, kind, length};
 
 pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {
-    if ty == "PickerOption" {
+    // A repeated action is safe in a wrapping grid, in a scrolling strip
+    // with an explicit content span, or when each width has a finite share.
+    if ["Option", "Pill", "Chip", "Button", "Badge"]
+        .iter()
+        .any(|suffix| ty.ends_with(suffix))
+    {
         let row = elements(element).next();
         if row.is_some_and(|parent| kind(&parent) == "HorizontalLayout")
             && ancestors(element)
                 .take_while(|n| n.kind() != K::Element)
                 .any(|n| n.kind() == K::RepeatedElement)
         {
-            report("dynamic choices need wrapping rows instead of one shrinking horizontal strip");
+            let scroller = elements(element).any(|e| {
+                matches!(kind(&e).as_str(), "ScrollView" | "Flickable")
+                    && binding(&e, "horizontal-scrollbar-policy").as_deref() != Some("always-off")
+                    && binding(&e, "content-width").is_some_and(|v| v.contains("preferred-width"))
+            });
+            let shares = binding(element, "width")
+                .is_some_and(|width| width.contains('/') && width.contains(".length"));
+            let bounded = ancestors(element)
+                .take_while(|n| n.kind() != K::Element)
+                .any(|n| {
+                    n.kind() == K::RepeatedElement
+                        && super::expression(&n).split(':').next().is_some_and(|expr| {
+                            // Literal tabs are a finite set. Dynamic options must be paged.
+                            expr.contains("in[")
+                                || (expr.contains("Math.min(") && expr.contains("capacity"))
+                        })
+                });
+            // A measured strip with a stacked fallback is bounded by
+            // construction. Require both branches to contain this control.
+            let root = elements(element).last().unwrap();
+            let stacked = binding(&root, "stack-actions")
+                .is_some_and(|value| value.contains(".preferred-width>"))
+                && ancestors(element).any(|n| {
+                    n.kind() == K::ConditionalElement
+                        && super::expression(&n)
+                            .split(':')
+                            .next()
+                            .is_some_and(|guard| guard.contains("!root.stack-actions"))
+                })
+                && root.descendants().any(|n| {
+                    n.kind() == K::ConditionalElement
+                        && super::expression(&n).contains("&&root.stack-actions:VerticalLayout")
+                        && n.descendants()
+                            .any(|child| child.kind() == K::Element && kind(&child) == ty)
+                });
+            // An equal fraction of the available width still collapses
+            // when a catalog grows. Picker options need actual shaping.
+            if !scroller
+                && !stacked
+                && (matches!(ty, "PickerOption" | "CategoryPill") || (!shares && !bounded))
+            {
+                report(
+                    "dynamic choices need wrapping rows or a bounded scroller instead of one shrinking horizontal strip",
+                );
+            }
         }
     }
-    if component == "PickerOption" && ty == "Text" {
+    if matches!(
+        (component, ty),
+        ("PickerGrid", "PickerOption") | ("SettingsCategories", "CategoryPill")
+    ) && let Some(grid) = elements(element).next()
+    {
+        let measured = binding(&grid, "minimum").is_some_and(|width| {
+            width
+                .split_once("measure.preferred-width+2*")
+                .and_then(|(_, margin)| length(margin.trim_end_matches(')')))
+                .is_some_and(|margin| margin >= 8.)
+        });
+        let counts = binding(&grid, "capacity").is_some_and(|value| {
+            value.contains("Math.floor(") && value.contains("root.minimum+root.gap")
+        });
+        if !measured
+            || !counts
+            || binding(element, "width").as_deref() != Some("root.cell")
+            || !binding(element, "y").is_some_and(|y| y.starts_with("root.offset("))
+        {
+            report("place the picker on a measured grid with two safe text insets");
+        }
+    }
+    if component == "Composer"
+        && ty == "ChromeLabel"
+        && binding(element, "text").as_deref() == Some("option.about")
+        && (binding(element, "wrap").as_deref() != Some("word-wrap")
+            || !elements(element).any(|row| {
+                kind(&row) == "Row"
+                    && binding(&row, "height").is_some_and(|h| h.contains("preferred-height"))
+            }))
+    {
+        report("the full delivery description must wrap inside a measured action row");
+    }
+    if matches!(component, "PickerOption" | "CategoryPill") && ty == "Text" {
         let inset = binding(element, "x").and_then(|s| length(&s));
         if !inset.is_some_and(|x| x >= 8.)
             || binding(element, "width").as_deref() != Some("Math.max(0px,parent.width-2*self.x)")

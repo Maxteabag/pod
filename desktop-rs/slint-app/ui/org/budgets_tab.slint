@@ -19,7 +19,7 @@ component BudgetEditor inherits OrgCard {
         text: @tr("Member or group");
         color: Palette.muted;
     }
-    SelectBox {
+    target := SelectBox {
         accessible-id: "budget-target";
         // i18n: Usage and budgets, choose the member or group this cap applies to
         accessible-label: @tr("Member or group");
@@ -28,11 +28,12 @@ component BudgetEditor inherits OrgCard {
         current-index <=> OrgConsole.target-index;
         selected(value) => { OrgConsole.choose-target(self.current-index); }
     }
-    if OrgConsole.target-index >= 0: ConsoleText {
+    if OrgConsole.target-index >= 0 && target.value-clipped: ConsoleText {
         text: OrgConsole.targets[OrgConsole.target-index];
         color: Palette.muted;
     }
     HorizontalLayout {
+        cross-axis-alignment: center;
         spacing: Space.normal;
         ConsoleText {
             // i18n: Usage and budgets, monthly spending limit in US dollars
@@ -59,6 +60,7 @@ component BudgetEditor inherits OrgCard {
         }
     }
     HorizontalLayout {
+        cross-axis-alignment: center;
         alignment: end;
         spacing: Space.normal;
         TextButton {
@@ -86,6 +88,7 @@ component BudgetRow inherits VerticalLayout {
     ConsoleText { text: root.cap.target; font-weight: 600; }
     for issue in OrgCompliance.for-keys([root.cap.setting-key]): InlineWarning { entry: issue; }
     HorizontalLayout {
+        cross-axis-alignment: center;
         spacing: Space.small;
         ConsoleText { text: root.cap.spend; horizontal-stretch: 1; }
         Badge {
@@ -114,6 +117,7 @@ component ServiceRow inherits VerticalLayout {
     in property <UsageRow> entry;
     spacing: Space.tight;
     HorizontalLayout {
+        cross-axis-alignment: center;
         spacing: Space.normal;
         ConsoleText { text: root.entry.user; font-weight: 600; horizontal-stretch: 1; }
         Badge { horizontal-stretch: 0; label: root.entry.service; tone: "accent"; }

@@ -72,7 +72,8 @@ export component Switcher inherits Rectangle {
     // The theme picker contains only previews. Keep its rows uniformly
     // sized so the keyboard scroll calculation also works far down the list.
     property <bool> theme-picker: root.rows.length > 0 && root.rows[0].sample.present && !root.rows[0].adjustable;
-    property <length> row-height: root.theme-picker ? Math.max(Grid.u31, 58 * Look.unit) : Grid.u23;
+    property <length> row-height: root.theme-picker ? Math.max(Grid.u31, 58 * Look.unit)
+        : Math.max(Grid.u23, 2 * ChromeText.body + Space.medium);
     callback edited(string);
     callback chosen(int);
     callback moved(int);
@@ -116,7 +117,31 @@ export component Switcher inherits Rectangle {
     TouchArea { clicked => { root.dismissed(); } }
     panel := Rectangle {
         width: Math.min(Grid.u290, root.width - Grid.u16);
-        height: Math.min(Grid.u260, root.height - Grid.u40);
+        property <length> ceiling: Math.max(0px, Math.min(Grid.u260, root.height - Grid.u40));
+        property <length> fixed: 2 * Space.room + Grid.u20 + Space.small
+            + (root.tabs.length > 0 ? Grid.u14 + Space.small : 0px);
+        property <length> help-space: Math.max(0px, self.ceiling - self.fixed - root.row-height - 2 * Space.small);
+        property <length> note-space: Math.min(self.help-space, note-size.preferred-height);
+        property <length> hint-space: Math.min(self.help-space - self.note-space, hint-size.preferred-height);
+        property <length> rows-room: self.ceiling - self.fixed
+            - (root.note == "" ? 0px : self.note-space + Space.small)
+            - (root.hint == "" ? 0px : self.hint-space + Space.small);
+        height: self.ceiling - Math.max(0px, self.rows-room - Math.min(
+            Math.max(1, root.rows.length), Math.max(1, Math.floor(self.rows-room / root.row-height))) * root.row-height);
+        note-size := Text {
+            visible: false;
+            width: parent.width - 2 * Space.room;
+            text: root.note;
+            font-size: ChromeText.note;
+            wrap: word-wrap;
+        }
+        hint-size := Text {
+            visible: false;
+            width: parent.width - 2 * Space.room;
+            text: root.hint;
+            font-size: ChromeText.note;
+            wrap: word-wrap;
+        }
         x: (root.width - self.width) / 2;
         property <length> open-y: Math.min(Grid.u65, root.height * 0.14);
         y: root.visible ? self.open-y : self.open-y - Grid.u4;
@@ -186,6 +211,7 @@ export component Switcher inherits Rectangle {
                         animate background { duration: Design.feedback; easing: ease-out; }
                         accessible-role: AccessibleRole.tab;
                         accessible-id: "search-tab:" + index;
+                        clip: true;
                         accessible-label: self.label;
                         accessible-action-default => { root.tab-chosen(index); }
                         tab-text := Text {
@@ -196,6 +222,8 @@ export component Switcher inherits Rectangle {
                             vertical-alignment: center;
                         }
                         Rectangle {
+                            x: Math.min(parent.border-radius, parent.height / 2);
+                            width: Math.max(0px, parent.width - 2 * self.x);
                             y: parent.height - Grid.u1;
                             height: Grid.u1;
                             background: index == root.tab ? Palette.accent : transparent;
@@ -212,6 +240,7 @@ export component Switcher inherits Rectangle {
                 }
                 list := ListView {
                     vertical-stretch: 1;
+                    changed visible-height => { root.reveal-current(); }
                     for row[index] in root.rows: Rectangle {
                         height: root.row-height;
                         border-radius: Look.keyboard-focus ? Design.fine : Design.control;
@@ -247,7 +276,7 @@ export component Switcher inherits Rectangle {
                                 unread: row.group == "unread";
                                 active: row.group == "active";
                             }
-                            if !row.sample.present && row.kind == "host": Image { source: @image-url("icons/swap.svg"); width: ChromeText.body; height: ChromeText.body; colorize: Palette.faint; accessible-role: none; }
+                            if !row.sample.present && row.kind == "host": Image { y: (parent.height - self.height) / 2; source: @image-url("icons/swap.svg"); width: ChromeText.body; height: ChromeText.body; colorize: Palette.faint; accessible-role: none; }
                             if !row.sample.present && row.kind != "agent" && row.kind != "host": Text {
                                 font-size: ChromeText.body;
                                 text: row.kind == "contact" ? "+" : row.kind == "message" ? "“" : "›";
@@ -360,6 +389,8 @@ export component Switcher inherits Rectangle {
                     }
                 }
                 if root.note != "": Text {
+                    height: panel.note-space;
+                    overflow: elide;
                     text: root.note;
                     color: Palette.faint;
                     font-size: ChromeText.note;
@@ -369,6 +400,8 @@ export component Switcher inherits Rectangle {
                     accessible-label: root.note;
                 }
                 if root.hint != "": Text {
+                    height: panel.hint-space;
+                    overflow: elide;
                     text: root.hint;
                     color: Palette.faint;
                     font-size: ChromeText.note;
@@ -377,7 +410,7 @@ export component Switcher inherits Rectangle {
                 }
             }
         }
-        FocusRing { shown: Focus.mode == "modal"; }
+        FocusRing { border-radius: parent.border-radius; shown: Focus.mode == "modal"; }
     }
     // Switching lists can keep the same index while changing row height.
     changed current => { root.reveal-current(); }

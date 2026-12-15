@@ -35,3 +35,175 @@ fn elision_does_not_create_a_text_inset() {
         );
     }
 }
+
+#[test]
+fn outlines_and_selected_tab_edges_must_fit_their_parent() {
+    let outline = "component Pane inherits Rectangle { border-radius: Look.r-card; FocusRing { border-radius: parent.border-radius; } }";
+    inspect(outline).unwrap();
+    assert!(
+        inspect(&outline.replace("parent.border-radius", "Look.r-chip"))
+            .unwrap_err()
+            .contains("focus outline")
+    );
+    let tab = "component Tab inherits Rectangle { accessible-role: AccessibleRole.tab; border-radius: Look.r-card; clip: true; Rectangle { y: parent.height - Space.pin; height: Space.pin; } }";
+    inspect(tab).unwrap();
+    assert!(
+        inspect(&tab.replace("clip: true;", ""))
+            .unwrap_err()
+            .contains("underline")
+    );
+}
+
+#[test]
+fn scroll_width_must_cover_the_real_strip() {
+    let strip = "component Actions { ScrollView { content-width: row.preferred-width; row := HorizontalLayout { for a in actions: TextButton { text: a; } } } }";
+    inspect(strip).unwrap();
+    assert!(
+        inspect(&strip.replace("row.preferred-width", "self.visible-width"))
+            .unwrap_err()
+            .contains("dynamic choices")
+    );
+}
+
+#[test]
+fn menu_highlights_and_waiting_actions_follow_inset_corners() {
+    let menu = "component WorkspacePopover inherits Rectangle {
+        Rectangle { accessible-id: \"workspace-popover\"; border-radius: Look.r-menu;
+            VerticalLayout { padding: Space.small;
+                Rectangle { accessible-role: button; border-radius: Look.r-option; }
+            }
+        }
+    }";
+    let queue = "component QueueStrip inherits Rectangle {
+        Rectangle { accessible-id: \"steer-chip:\" + root.pane-id; border-radius: Design.card;
+            ChipAction { border-radius: Look.inner-radius(parent.border-radius, parent.height, Space.tight); }
+        }
+    }";
+    for good in [menu, queue] {
+        inspect(good).unwrap();
+    }
+    for bad in [
+        menu.replace("Look.r-option", "Look.r-card"),
+        menu.replace("Look.r-menu", "Look.r-control"),
+        menu.replace("Space.small", "Space.tight"),
+        queue.replace(
+            "Look.inner-radius(parent.border-radius, parent.height, Space.tight)",
+            "Design.card",
+        ),
+    ] {
+        assert!(
+            inspect(&bad).unwrap_err().contains("inset corners"),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn a_division_or_a_fixed_list_cannot_replace_the_picker_measurement() {
+    for items in ["root.labels", "[1,2,3,4,5,6,7,8]"] {
+        let src = format!(
+            "component Menu {{ HorizontalLayout {{ for item in {items}: PickerOption {{ width: parent.width / root.labels.length; }} }} }}"
+        );
+        assert!(inspect(&src).unwrap_err().contains("dynamic choices"));
+    }
+    let real = include_str!("../../slint-app/ui/composer/picker_grid.slint");
+    inspect(real).unwrap();
+    for mutation in [
+        real.replace("measure.preferred-width", "Grid.u16"),
+        real.replace("2 * Space.room", "2 * Space.pin"),
+        real.replace("root.minimum + root.gap", "Grid.u11 + root.gap"),
+        real.replace(
+            "width: root.cell;",
+            "width: root.width / root.labels.length;",
+        ),
+        real.replace("y: root.offset(i);", "y: 0px;"),
+    ] {
+        assert!(inspect(&mutation).unwrap_err().contains("measured grid"));
+    }
+}
+
+#[test]
+fn menu_descriptions_need_height_and_wrapping() {
+    let good = "component Composer inherits Rectangle {
+        for option in choices: Row {
+            accessible-id: \"send-choice:\" + option.value;
+            height: Math.max(Design.row-height, words.preferred-height);
+            words := VerticalLayout {
+                ChromeLabel { text: option.about; wrap: word-wrap; }
+            }
+        }
+    }";
+    inspect(good).unwrap();
+    for mutation in [
+        good.replace("words.preferred-height", "Grid.u20"),
+        good.replace("word-wrap", "no-wrap"),
+    ] {
+        assert!(inspect(&mutation).unwrap_err().contains("description"));
+    }
+}
+
+#[test]
+fn job_glyphs_share_a_center_line_with_their_stop_actions() {
+    let row = "component ProcessPopover inherits Rectangle {
+        HorizontalLayout { cross-axis-alignment: center; ProcessGlyph { glyph-size: Grid.optical13; } }
+    }";
+    inspect(row).unwrap();
+    for mutation in [
+        row.replace("center", "start"),
+        row.replace("glyph-size:", "y: Grid.pixel; glyph-size:"),
+    ] {
+        assert!(inspect(&mutation).unwrap_err().contains("process icons"));
+    }
+}
+
+#[test]
+fn scrolling_code_cannot_paint_over_the_frame_or_its_gutters() {
+    let good = r#"component Block inherits VerticalLayout {
+        Rectangle { x: Grid.u6; width: Math.max(0px, parent.width - 2 * self.x); clip: true;
+            TextInput { accessible-id: "code-input"; }
+        }
+    }"#;
+    inspect(good).unwrap();
+    for mutation in [
+        good.replace("Grid.u6", "Grid.pixel"),
+        good.replace("clip: true;", ""),
+        good.replace(" - 2 * self.x", ""),
+    ] {
+        assert!(inspect(&mutation).unwrap_err().contains("code inside"));
+    }
+}
+
+#[test]
+fn static_category_lists_can_also_lose_their_last_control() {
+    let row = "component Settings { HorizontalLayout {
+        for name in [\"All\",\"Keyboard\",\"Client & File\"]: CategoryPill { }
+    } }";
+    assert!(inspect(row).unwrap_err().contains("dynamic choices"));
+}
+
+#[test]
+fn heading_markers_and_settings_arrows_belong_on_the_row_axis() {
+    for component in ["Settings", "ArtifactPanelCanvasHeader", "ArtifactCard"] {
+        let row = format!(
+            "component {component} {{ HorizontalLayout {{ Image {{ height: ChromeText.note; }} }} }}"
+        );
+        assert!(inspect(&row).unwrap_err().contains("vertical center"));
+        inspect(&row.replace("Image {", "cross-axis-alignment: center; Image {")).unwrap();
+    }
+}
+
+#[test]
+fn release_artwork_cannot_share_the_remove_agent_bin() {
+    let roles = include_str!("../../slint-app/ui/artifacts/models.slint");
+    assert!(!roles.contains("../icons/release.svg"));
+    assert!(!roles.contains("../icons/trash.svg"));
+    assert!(roles.contains("../icons/release-tag.svg"));
+}
+
+#[test]
+fn unpadded_replies_need_a_search_mark_outside_the_ink() {
+    let old = "component MessageBubble inherits Rectangle {
+        border-width: root.highlighted ? Space.pin : 0px;
+    }";
+    assert!(inspect(old).unwrap_err().contains("clear flush"));
+}

@@ -1,3 +1,5 @@
+import { TooltipArea } from "../tooltip.slint";
+import { ScrollView } from "std-widgets.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
@@ -55,13 +57,34 @@ export component KeyTag inherits Text {
     vertical-alignment: center;
 }
 
+// Keep failures readable without displacing the launch actions.
+export component LaunchError inherits Rectangle {
+    in property <string> message;
+    in property <length> message-size: ChromeText.detail;
+    height: Math.min(detail.preferred-height, Grid.u36);
+    scroll := ScrollView {
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        content-height: detail.preferred-height;
+        detail := Text {
+            width: scroll.visible-width - Space.normal;
+            height: self.preferred-height;
+            text: root.message;
+            color: Palette.warning;
+            font-size: root.message-size;
+            wrap: word-wrap;
+        }
+    }
+}
+
 // A compact theme-native checkbox pill.
 export component CheckPill inherits Rectangle {
     in property <string> text;
     in property <bool> checked;
     callback toggled();
     height: Grid.u15;
-    width: row.preferred-width;
+    in property <length> cell-width: row.preferred-width;
+    width: root.cell-width;
     border-radius: Look.keyboard-focus ? Design.fine : Design.control;
     background: touch.has-hover ? Palette.hover : transparent;
     accessible-role: checkbox;
@@ -72,7 +95,6 @@ export component CheckPill inherits Rectangle {
         padding-left: Space.small;
         padding-right: Space.normal;
         spacing: Space.normal;
-        alignment: center;
         Rectangle {
             width: Grid.u8;
             height: Grid.u8;
@@ -88,14 +110,17 @@ export component CheckPill inherits Rectangle {
                 colorize: Palette.accent-text;
             }
         }
-        Text {
+        label := Text {
             text: root.text;
+            min-width: 0px;
+            overflow: elide;
             color: Palette.chrome-text;
             font-size: ChromeText.detail;
             vertical-alignment: center;
         }
     }
-    touch := TouchArea {
+    touch := TooltipArea {
+        tip: label.preferred-width > label.width ? root.text : "";
         mouse-cursor: pointer;
         clicked => { root.toggled(); }
     }
@@ -108,7 +133,8 @@ export component LinkButton inherits Rectangle {
     in property <bool> enabled: true;
     callback clicked();
     height: Grid.u15;
-    min-width: content.preferred-width + Grid.u10;
+    in property <length> cell-width: content.preferred-width;
+    width: root.cell-width;
     border-radius: Look.keyboard-focus ? Design.fine : Design.control;
     border-width: Grid.pixel;
     border-color: touch.has-hover && root.enabled ? Palette.accent.with-alpha(0.45) : Palette.border;
@@ -117,7 +143,11 @@ export component LinkButton inherits Rectangle {
     accessible-label: root.text;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
     content := HorizontalLayout {
-        alignment: center;
+        padding-left: Space.room;
+        padding-right: Space.room;
+        width: Math.min(root.width, self.preferred-width);
+        x: (root.width - self.width) / 2;
+        cross-axis-alignment: center;
         spacing: Space.small;
         if root.icon.width > 0: Image {
             source: root.icon;
@@ -128,13 +158,16 @@ export component LinkButton inherits Rectangle {
         }
         label := Text {
             text: root.text;
+            min-width: 0px;
+            overflow: elide;
             color: root.enabled ? Palette.chrome-text : Palette.faint;
             font-size: ChromeText.detail;
             font-weight: 500;
             vertical-alignment: center;
         }
     }
-    touch := TouchArea {
+    touch := TooltipArea {
+        tip: label.preferred-width > label.width ? root.text : "";
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }

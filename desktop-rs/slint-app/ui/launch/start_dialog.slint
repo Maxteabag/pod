@@ -1,15 +1,12 @@
 import { Space, Grid } from "@beauty/tokens.slint";
-import { ListView } from "std-widgets.slint";
-import { Field, Editor } from "../fields.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Field } from "../fields.slint";
 import { SelectBox } from "../agent_controls.slint";
 import { IconButton, TextButton } from "../kit/buttons.slint";
-import { Palette, Look, ChromeText } from "../theme.slint";
+import { Palette, ChromeText } from "../theme.slint";
 import { Modal } from "../dialogs.slint";
 
-// ---- launch dialogs: shared pieces ------------------------------------------
-
-// A provider mark in the New Session hub.
-import { Caption, CheckPill, LinkButton, StartAgent } from "models.slint";
+import { LaunchError, CheckPill, LinkButton, StartAgent } from "models.slint";
 
 // i18n-screen: start agent
 
@@ -25,12 +22,31 @@ component ModeButton inherits LinkButton {
     accessible-checked: root.on;
 }
 
+// Leave room for the icon and a useful path or server name in each column.
+component ChoiceGrid inherits Rectangle {
+    in property <int> count;
+    property <int> columns: Math.max(1, Math.min(root.count, Math.floor((self.width + Space.small) / (Grid.u80 + Space.small))));
+    property <int> rows: Math.ceil(root.count / root.columns);
+    out property <length> span: (self.width + Space.small) / self.columns - Space.small;
+    height: self.rows * (Grid.u15 + Space.small) - Space.small;
+    public pure function cell-x(index: int) -> length {
+        return Math.mod(index, root.columns) * (root.span + Space.small);
+    }
+    public pure function cell-y(index: int) -> length {
+        return Math.floor(index / root.columns) * (Grid.u15 + Space.small);
+    }
+    @children
+}
+
 // Start an agent (or relaunch one): name, workspace with typed-path and
 // favourite suggestions, backend, effort, model, MCP servers for Claude,
 // and a fresh, resumed or forked conversation. Enter starts.
 export component StartAgentDialog inherits Modal {
     card-width: Grid.u310;
-    card-height: Grid.u380;
+    // The form scrolls inside the window cap with the actions always reachable.
+    card-height: Math.min(Grid.u380, fields.preferred-height + title.preferred-height
+        + actions.preferred-height + 2 * Space.panel + 3 * Space.room + Grid.pixel
+        + (StartAgent.error == "" ? 0px : Grid.u24));
     dismissed => { StartAgent.cancel(); }
     keys := FocusScope {
         capture-key-pressed(event) => {
@@ -43,7 +59,7 @@ export component StartAgentDialog inherits Modal {
         VerticalLayout {
             padding: Space.panel;
             spacing: Space.room;
-            Text {
+            title := Text {
                 text: StartAgent.relaunch
                     // i18n: Start agent dialog, title when an existing agent is started again (an action: relaunch the agent)
                     ? @tr("Relaunch agent")
@@ -53,131 +69,149 @@ export component StartAgentDialog inherits Modal {
                 font-size: ChromeText.subhead;
                 font-weight: 600;
             }
-            // i18n: Start agent dialog, label above the field for the agent's name (noun)
-            Label { text: @tr("Name"); }
-            name := Field {
-                // i18n: Start agent dialog, placeholder of the name field: an example agent name; a common first name in the language may replace it
-                placeholder-text: @tr("Rachel");
-                text <=> StartAgent.name;
-                // i18n: Start agent dialog, accessibility label of the field for the agent's name (noun)
-                accessible-label: @tr("Name");
-                property <int> request: StartAgent.focus-request;
-                init => { self.focus(); }
-                changed request => { self.focus(); }
-            }
-            // i18n: Start agent dialog, label above the field for the folder the agent works in (noun)
-            Label { text: @tr("Workspace"); }
-            workspace := Field {
-                placeholder-text: "~/Projects/example";
-                text <=> StartAgent.workspace;
-                // i18n: Start agent dialog, accessibility label of the field for the folder the agent works in (noun)
-                accessible-label: @tr("Workspace");
-                edited(text) => { StartAgent.workspace-edited(text); }
-            }
-            if StartAgent.suggestions.length > 0: HorizontalLayout {
-                spacing: Space.small;
-                alignment: start;
-                for path[index] in StartAgent.suggestions: LinkButton {
-                    text: path;
-                    clicked => { StartAgent.suggestion-chosen(index); }
-                }
-            }
-            if StartAgent.favorites.length > 0: HorizontalLayout {
-                spacing: Space.small;
-                alignment: start;
-                for path[index] in StartAgent.favorites: LinkButton {
-                    icon: @image-url("../icons/star.svg");
-                    text: path;
-                    clicked => { StartAgent.favorite-chosen(index); }
-                }
-            }
-            HorizontalLayout {
-                spacing: Space.room;
-                if !StartAgent.tiered || StartAgent.backend-labels.length > 1: VerticalLayout {
-                    spacing: Space.tight;
-                    horizontal-stretch: 1;
-                    // i18n: Start agent dialog, label above the drop-down that picks the backend (noun: the agent CLI that runs the agent)
-                    Label { text: @tr("Backend"); }
-                    SelectBox {
-                        model: StartAgent.backend-labels;
-                        current-index <=> StartAgent.backend-index;
-                        // i18n: Start agent dialog, accessibility label of the drop-down that picks the backend (noun: the agent CLI that runs the agent)
-                        accessible-label: @tr("Backend");
-                        selected => { StartAgent.backend-chosen(self.current-index); }
+            form := ScrollView {
+                vertical-stretch: 1;
+                min-height: 0px;
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width;
+                content-height: fields.preferred-height;
+                fields := VerticalLayout {
+                    width: Math.max(Grid.pixel, Math.min(root.card-width, root.width - Grid.u20) - 2 * Space.panel);
+                    height: self.preferred-height;
+                    spacing: Space.room;
+                    padding-right: Space.normal;
+                    // i18n: Start agent dialog, label above the field for the agent's name (noun)
+                    Label { text: @tr("Name"); }
+                    name := Field {
+                        // i18n: Start agent dialog, placeholder of the name field: an example agent name; a common first name in the language may replace it
+                        placeholder-text: @tr("Rachel");
+                        text <=> StartAgent.name;
+                        // i18n: Start agent dialog, accessibility label of the field for the agent's name (noun)
+                        accessible-label: @tr("Name");
+                        property <int> request: StartAgent.focus-request;
+                        init => { self.focus(); }
+                        changed request => { form.content-y = 0px; self.focus(); }
                     }
-                }
-                if StartAgent.effort-labels.length > 0: VerticalLayout {
-                    spacing: Space.tight;
-                    horizontal-stretch: 1;
-                    // i18n: Start agent dialog, label above the drop-down that picks the reasoning effort (noun: how hard the model thinks)
-                    Label { text: @tr("Effort"); }
-                    SelectBox {
-                        model: StartAgent.effort-labels;
-                        current-index <=> StartAgent.effort-index;
-                        // i18n: Start agent dialog, accessibility label of the drop-down that picks the reasoning effort (noun)
-                        accessible-label: @tr("Effort");
-                        selected => { StartAgent.effort-chosen(self.current-index); }
+                    // i18n: Start agent dialog, label above the field for the folder the agent works in (noun)
+                    Label { text: @tr("Workspace"); }
+                    workspace := Field {
+                        placeholder-text: "~/Projects/example";
+                        text <=> StartAgent.workspace;
+                        // i18n: Start agent dialog, accessibility label of the field for the folder the agent works in (noun)
+                        accessible-label: @tr("Workspace");
+                        edited(text) => { StartAgent.workspace-edited(text); }
                     }
-                }
-            }
-            // i18n: Start agent dialog, label above the drop-down that picks the AI model (noun)
-            Label { text: StartAgent.tiered ? @tr("Tier") : @tr("Model"); }
-            SelectBox {
-                model: StartAgent.model-labels;
-                current-index <=> StartAgent.model-index;
-                // i18n: Start agent dialog, accessibility label of the drop-down that picks the AI model (noun)
-                accessible-label: StartAgent.tiered ? @tr("Tier") : @tr("Model");
-                selected => { StartAgent.model-chosen(self.current-index); }
-            }
-            if StartAgent.mcp-servers.length > 0: VerticalLayout {
-                spacing: Space.tight;
-                // i18n: Start agent dialog, label above the checkboxes of MCP servers the agent gets (noun); MCP stays untranslated
-                Label { text: @tr("MCP servers"); }
-                HorizontalLayout {
-                    spacing: Space.small;
-                    alignment: start;
-                    for server[index] in StartAgent.mcp-servers: CheckPill {
-                        text: server.name;
-                        checked: server.on;
-                        toggled => { StartAgent.mcp-toggled(index); }
-                    }
-                }
-            }
-            // i18n: Start agent dialog, label above the choice of a fresh, resumed or forked conversation (noun)
-            Label { text: @tr("Conversation"); }
-            HorizontalLayout {
-                spacing: Space.small;
-                alignment: start;
-                // i18n: Start agent dialog, conversation choice (adjective: start with a new, empty conversation)
-                ModeButton { text: @tr("Fresh"); on: StartAgent.mode == "fresh"; clicked => { StartAgent.mode-chosen("fresh"); } }
-                // i18n: Start agent dialog, conversation choice (verb: continue a past session's conversation)
-                if StartAgent.can-resume: ModeButton { text: @tr("Resume"); on: StartAgent.mode == "resume"; clicked => { StartAgent.mode-chosen("resume"); } }
-                // i18n: Start agent dialog, conversation choice (verb: start a copy of a past session's conversation that continues separately)
-                if StartAgent.can-fork: ModeButton { text: @tr("Fork"); on: StartAgent.mode == "fork"; clicked => { StartAgent.mode-chosen("fork"); } }
-            }
-            if StartAgent.mode != "fresh": Rectangle {
-                height: Grid.u66;
-                ListView {
-                    for past[index] in StartAgent.past-sessions: Rectangle {
-                        height: Grid.u21;
-                        background: index == StartAgent.past-current ? Palette.border : touch.has-hover ? Palette.hover : transparent;
-                        touch := TouchArea { mouse-cursor: pointer; clicked => { StartAgent.past-chosen(index); } }
-                        VerticalLayout {
-                            padding-left: Space.normal;
-                            padding-right: Space.normal;
-                            alignment: center;
-                            Text { text: past.title; color: Palette.text; font-size: ChromeText.note; overflow: elide; }
-                            Text { text: past.cwd; color: Palette.muted; font-size: ChromeText.micro; overflow: elide; }
+                    if StartAgent.suggestions.length > 0: ChoiceGrid {
+                        count: StartAgent.suggestions.length;
+                        for path[index] in StartAgent.suggestions: LinkButton {
+                            x: parent.cell-x(index);
+                            y: parent.cell-y(index);
+                            cell-width: parent.span;
+                            text: path;
+                            clicked => { StartAgent.suggestion-chosen(index); form.content-y = 0px; }
                         }
                     }
+                    if StartAgent.favorites.length > 0: ChoiceGrid {
+                        count: StartAgent.favorites.length;
+                        for path[index] in StartAgent.favorites: LinkButton {
+                            x: parent.cell-x(index);
+                            y: parent.cell-y(index);
+                            cell-width: parent.span;
+                            icon: @image-url("../icons/star.svg");
+                            text: path;
+                            clicked => { StartAgent.favorite-chosen(index); form.content-y = 0px; }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: Space.room;
+                        if !StartAgent.tiered || StartAgent.backend-labels.length > 1: VerticalLayout {
+                            spacing: Space.tight;
+                            horizontal-stretch: 1;
+                            // i18n: Start agent dialog, label above the drop-down that picks the backend (noun: the agent CLI that runs the agent)
+                            Label { text: @tr("Backend"); }
+                            SelectBox {
+                                model: StartAgent.backend-labels;
+                                current-index <=> StartAgent.backend-index;
+                                // i18n: Start agent dialog, accessibility label of the drop-down that picks the backend (noun: the agent CLI that runs the agent)
+                                accessible-label: @tr("Backend");
+                                selected => { StartAgent.backend-chosen(self.current-index); }
+                            }
+                        }
+                        if StartAgent.effort-labels.length > 0: VerticalLayout {
+                            spacing: Space.tight;
+                            horizontal-stretch: 1;
+                            // i18n: Start agent dialog, label above the drop-down that picks the reasoning effort (noun: how hard the model thinks)
+                            Label { text: @tr("Effort"); }
+                            SelectBox {
+                                model: StartAgent.effort-labels;
+                                current-index <=> StartAgent.effort-index;
+                                // i18n: Start agent dialog, accessibility label of the drop-down that picks the reasoning effort (noun)
+                                accessible-label: @tr("Effort");
+                                selected => { StartAgent.effort-chosen(self.current-index); }
+                            }
+                        }
+                    }
+                    // i18n: Start agent dialog, label above the drop-down that picks the AI model (noun)
+                    Label { text: StartAgent.tiered ? @tr("Tier") : @tr("Model"); }
+                    SelectBox {
+                        model: StartAgent.model-labels;
+                        current-index <=> StartAgent.model-index;
+                        // i18n: Start agent dialog, accessibility label of the drop-down that picks the AI model (noun)
+                        accessible-label: StartAgent.tiered ? @tr("Tier") : @tr("Model");
+                        selected => { StartAgent.model-chosen(self.current-index); }
+                    }
+                    if StartAgent.mcp-servers.length > 0: VerticalLayout {
+                        spacing: Space.tight;
+                        // i18n: Start agent dialog, label above the checkboxes of MCP servers the agent gets (noun); MCP stays untranslated
+                        Label { text: @tr("MCP servers"); }
+                        ChoiceGrid {
+                            count: StartAgent.mcp-servers.length;
+                            for server[index] in StartAgent.mcp-servers: CheckPill {
+                                x: parent.cell-x(index);
+                                y: parent.cell-y(index);
+                                cell-width: parent.span;
+                                text: server.name;
+                                checked: server.on;
+                                toggled => { StartAgent.mcp-toggled(index); }
+                            }
+                        }
+                    }
+                    // i18n: Start agent dialog, label above the choice of a fresh, resumed or forked conversation (noun)
+                    Label { text: @tr("Conversation"); }
+                    HorizontalLayout {
+                        spacing: Space.small;
+                        alignment: start;
+                        // i18n: Start agent dialog, conversation choice (adjective: start with a new, empty conversation)
+                        ModeButton { text: @tr("Fresh"); on: StartAgent.mode == "fresh"; clicked => { StartAgent.mode-chosen("fresh"); } }
+                        // i18n: Start agent dialog, conversation choice (verb: continue a past session's conversation)
+                        if StartAgent.can-resume: ModeButton { text: @tr("Resume"); on: StartAgent.mode == "resume"; clicked => { StartAgent.mode-chosen("resume"); } }
+                        // i18n: Start agent dialog, conversation choice (verb: start a copy of a past session's conversation that continues separately)
+                        if StartAgent.can-fork: ModeButton { text: @tr("Fork"); on: StartAgent.mode == "fork"; clicked => { StartAgent.mode-chosen("fork"); } }
+                    }
+                    if StartAgent.mode != "fresh": Rectangle {
+                        height: Grid.u66;
+                        ListView {
+                            for past[index] in StartAgent.past-sessions: Rectangle {
+                                height: Grid.u21;
+                                background: index == StartAgent.past-current ? Palette.border : touch.has-hover ? Palette.hover : transparent;
+                                touch := TouchArea { mouse-cursor: pointer; clicked => { StartAgent.past-chosen(index); } }
+                                VerticalLayout {
+                                    padding-left: Space.normal;
+                                    padding-right: Space.normal;
+                                    alignment: center;
+                                    Text { text: past.title; color: Palette.text; font-size: ChromeText.note; overflow: elide; }
+                                    Text { text: past.cwd; color: Palette.muted; font-size: ChromeText.micro; overflow: elide; }
+                                }
+                            }
+                        }
+                        // i18n: Start agent dialog, shown while the list of past sessions loads
+                        if StartAgent.past-loading: Text { font-size: ChromeText.body; text: @tr("Loading…"); color: Palette.muted; }
+                    }
                 }
-                // i18n: Start agent dialog, shown while the list of past sessions loads
-                if StartAgent.past-loading: Text { font-size: ChromeText.body; text: @tr("Loading…"); color: Palette.muted; }
             }
-            if StartAgent.error != "": Text { text: StartAgent.error; color: Palette.warning; wrap: word-wrap; font-size: ChromeText.detail; }
-            Rectangle { vertical-stretch: 1; }
+            if StartAgent.error != "": LaunchError { message: StartAgent.error; }
             Rectangle { height: Grid.pixel; background: Palette.border; }
-            HorizontalLayout {
+            actions := HorizontalLayout {
                 spacing: Space.normal;
                 alignment: end;
                 IconButton {
