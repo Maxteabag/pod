@@ -7,7 +7,7 @@ use slint::ComponentHandle;
 
 use crate::commands::open_overlay;
 use crate::{App, AppWindow, McpChoice, PastRow, StartAgent, pump_now};
-use super::{START, model, overlay_is, strings};
+use super::{START, directories, model, overlay_is, strings};
 
 thread_local! {
     static START_STATE: RefCell<StartState> = RefCell::new(StartState::default());
@@ -90,8 +90,8 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
         vm
     });
     globals.set_relaunch(vm.relaunch);
-    globals.set_suggestions(strings(vm.suggestions));
-    globals.set_favorites(strings(vm.favorites));
+    globals.set_suggestions(directories(vm.suggestions));
+    globals.set_favorites(directories(vm.favorites));
     globals.set_backend_labels(strings(vm.backend_labels));
     globals.set_backend_index(vm.backend_index);
     globals.set_model_labels(strings(vm.model_labels));

@@ -71,6 +71,13 @@ fn model<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(rows))
 }
 
+fn directories(rows: Vec<presenter::DirRowVm>) -> ModelRc<DirRow> {
+    model(rows.into_iter().map(|d| DirRow {
+        path: d.path.into(),
+        label: d.label.into(),
+    }).collect())
+}
+
 fn strings(rows: impl IntoIterator<Item = String>) -> ModelRc<SharedString> {
     model(rows.into_iter().map(SharedString::from).collect())
 }
@@ -479,15 +486,7 @@ pub(super) fn show(app: &App, window: &AppWindow) {
     globals.set_choosing_directory(vm.choosing_directory);
     globals.set_directory_empty(vm.directory_empty.into());
     globals.set_directory_current(vm.directory_current);
-    globals.set_directory_rows(model(
-        vm.directory_rows
-            .into_iter()
-            .map(|d| DirRow {
-                path: d.path.into(),
-                label: d.label.into(),
-            })
-            .collect(),
-    ));
+    globals.set_directory_rows(directories(vm.directory_rows));
     globals.set_show_all(vm.show_all);
     globals.set_new_contact(vm.new_contact);
     globals.set_current(vm.current);

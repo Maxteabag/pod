@@ -5,7 +5,7 @@ use crate::AppWindow;
 use chrome_layout_checks::{ancestors, descendant};
 use i_slint_core::{
     item_tree::ItemRc,
-    items::{Flickable, TextInput},
+    items::{ComplexText, Flickable, SimpleText, TextInput},
     window::WindowInner,
 };
 use native_ui_checks::{click, element};
@@ -145,9 +145,30 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     return false;
                 };
                 let size = options::text_size(&item, &label);
+                let mut run = None;
+                row_overlap_checks::visit(&item, &mut |child| {
+                    if child.is_visible()
+                        && (child
+                            .downcast::<SimpleText>()
+                            .is_some_and(|t| t.as_pin_ref().text() == label)
+                            || child
+                                .downcast::<ComplexText>()
+                                .is_some_and(|t| t.as_pin_ref().text() == label))
+                    {
+                        run = Some(bounds(child));
+                    }
+                    run.is_some()
+                });
+                let button = bounds(&item);
                 check(
-                    size.is_some_and(|(n, _)| n + 36. <= b.size().width),
-                    &format!("choice {label} {size:?} has room in {}", b.size().width),
+                    size.zip(run).is_some_and(|((width, height), rect)| {
+                        width <= rect.2 + 0.5
+                            && height <= rect.3 + 0.5
+                            && within(&rect, &button)
+                            && rect.0 - button.0 >= 18.
+                            && button.0 + button.2 - rect.0 - rect.2 >= 9.5
+                    }),
+                    &format!("full label {label} {size:?} in {run:?} inside {button:?}"),
                 );
                 check(
                     within(&bounds(&item), &clip),

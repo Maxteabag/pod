@@ -370,7 +370,7 @@ pub(super) fn launch_check(out: String) {
             if window.get_overlay() != "start-agent" || start.get_favorites().row_count() != 2 || !waited(elapsed, 300) {
                 return false;
             }
-            let favorites: Vec<String> = start.get_favorites().iter().map(|f| f.to_string()).collect();
+            let favorites: Vec<String> = start.get_favorites().iter().map(|f| f.label.to_string()).collect();
             check(favorites == ["src", "notes"], &format!("the Start dialog offers the favourite folders: {favorites:?}"));
             check(start.get_suggestions().row_count() == 2, "and the typed path's subfolders");
             check(start.get_name() == "Zed" && start.get_can_start(), "with the name filled in");
