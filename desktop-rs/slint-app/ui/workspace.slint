@@ -104,7 +104,6 @@ export component Workspace inherits Rectangle {
     callback new-agent();
     callback open-terminal(string);
     callback talk(string);
-    callback toggle-sidebar();
     property <length> gap: Math.clamp(Look.pane-gap, 0px, Space.panel);
     // Keep a single Standard-mode pane flush at y=0 so its header hairline
     // aligns pixel-for-pixel with the sidebar and artifact panel headers.
@@ -212,7 +211,6 @@ export component Workspace inherits Rectangle {
         new-agent => { root.new-agent(); }
         open-terminal => { root.open-terminal(pane.id); }
         talk => { root.talk(pane.id); }
-        toggle-sidebar => { root.toggle-sidebar(); }
         send(text, queue) => { return root.send(pane.id, text, queue); }
         stop => { root.stop(pane.id); }
         draft-edited(text) => { root.draft-edited(pane.id, text); }

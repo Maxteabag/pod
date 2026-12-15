@@ -161,7 +161,7 @@ impl Audit {
             tree.ids.get("sidebar-new-chat").and_then(enclosing_clip),
         );
         let new_chat = self.add("new-chat", id("sidebar-new-chat"));
-        let target = w.global::<crate::Design>().get_target();
+        let target = w.global::<crate::Look>().get_header_target();
         self.require(
             new_chat.2 >= target - 1. && new_chat.3 >= target - 1.,
             format!("New chat target {new_chat:?} below {target}px"),

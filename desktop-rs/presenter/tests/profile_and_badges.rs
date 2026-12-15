@@ -172,6 +172,10 @@ fn profile_keyboard_reaches_every_section_and_wraps_cards() {
     assert_eq!(found, want.map(|w| Some(w.to_owned())));
     assert_eq!(section(&all, 10), None);
     assert!(ids(&all).contains(&"history-more"));
+    assert!(!ids(&all).contains(&"saved-chats"));
+    let with_saved_chats = stops(&Shown { saved_chats: true, ..shown });
+    assert_eq!(moved(&with_saved_chats, "voice", 1, false).as_deref(), Some("saved-chats"));
+    assert_eq!(moved(&with_saved_chats, "saved-chats", 1, false).as_deref(), Some("backend"));
     assert!(ids(&all).contains(&"mcp:0"));
     assert!(ids(&all).contains(&"schedule:0"));
     assert_eq!(moved(&all, "", 1, false).as_deref(), Some("files"));

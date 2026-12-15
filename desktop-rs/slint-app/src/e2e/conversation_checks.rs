@@ -78,8 +78,7 @@ fn frame(id: &str) -> Option<(f32, f32, f32, f32)> {
     })
 }
 
-/// Reveal the action bar with a real pointer move before clicking or
-/// invoking the fork's accessibility action.
+/// Reveal the action bar with a real pointer move.
 fn hover_message(id: &str) -> bool {
     let Some((x, y, width, height)) = frame(&format!("row:{id}")) else {
         return false;
@@ -211,12 +210,16 @@ pub fn conversation_view_check(out: String) {
                 "Settings list Chat view, on Session",
             );
             app_now().focus_transcript();
+            check(element("work:f-1").is_some_and(|e|
+                e.accessible_label().as_deref() == Some("Show work") && e.computed_opacity() == 0.),
+                "Show work remains available to accessibility with the pill at rest");
             shot(&out1, "conversation-01-view");
             // W, with the keyboard on nothing: the latest turn's work.
             check(w(), "W opens the latest finished turn's work");
+            check(hover_message("f-1"), "hover the reply to reveal the full action pill");
             true
         })),
-        ("show work", Box::new(move |app, _window, elapsed| {
+        ("show work", Box::new(move |_app, _window, elapsed| {
             if !has("w-1") || elapsed < Duration::from_millis(300) {
                 return false;
             }
@@ -225,14 +228,28 @@ pub fn conversation_view_check(out: String) {
             check(at("u-1") < at("f-1") && at("f-1") + 1 == at("w-1") && at("w-1") + 1 == at("w-2") && at("w-2") < at("u-2"),
                 &format!("the turn's left-out rows show under its reply, in their order (#727): {ids:?}"));
             let boxed = one_box(&["w-1", "w-2"]);
-            check(app.engine.borrow().branches_offered(SESSION) && frame("msg-fork:w-2").is_none(),
-                "the same work box includes a tool row without a fork action");
+            check(frame("msg-fork:f-1").is_none() && frame("msg-fork:w-2").is_none(),
+                "the reply and its tools have no message-level Fork action");
             check(boxed.is_ok(), &format!("inside one bordered box, as on iOS: {boxed:?}"));
             check(row("f-1").is_some_and(|r| r.work_box.is_empty()) && row("u-2").is_some_and(|r| r.work_box.is_empty()), "the reply and the next message are outside it");
             check(row("f-1").is_some_and(|r| r.work_open), "the reply's Show work is lit (it folds them again)");
             check(!ids.iter().any(|i| i == "a-1"), "another turn's rows stay out");
+            let work = frame("work:f-1");
+            let copy = frame("msg-copy:f-1");
+            let reply = frame("row:f-1");
+            check(work.zip(copy).zip(reply).is_some_and(|((w, c), r)|
+                w.1 == c.1 && w.2 == c.2 && w.3 == c.3 && w.0 >= c.0 + c.2
+                    && w.0 + w.2 < r.0 + r.2 && w.1 >= r.1 && w.1 + w.3 <= r.1 + r.3),
+                &format!("Hide work sits in the same action pill as Copy: {work:?}, {copy:?}, {reply:?}"));
+            check(element("work:f-1").and_then(|e| e.accessible_label()).as_deref() == Some("Hide work"),
+                "the open work toggle exposes Hide work");
             shot(&out2, "conversation-02-show-work");
-            crate::artifacts_view::toggle_live(&app_now(), WORK);
+            crate::headless::pointer_move(1., 1.);
+            check(element("work:f-1").is_some_and(|e| e.computed_opacity() > 0.),
+                "Hide work stays visible when the pointer leaves the reply");
+            if let Some((x, y, width, height)) = work {
+                crate::headless::click(x + width / 2., y + height / 2.);
+            }
             true
         })),
         ("hide work", Box::new(|_app, _window, elapsed| {

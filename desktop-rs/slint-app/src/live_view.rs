@@ -118,7 +118,6 @@ pub(crate) fn row(entry: &Entry, blocks: Vec<crate::MessageBlock>) -> MessageRow
     let blocks = crate::view::coalesce_plain_prose(blocks);
     MessageRow {
         id: entry.key.clone().into(),
-        forkable: false,
         branch_revision: Default::default(),
         author: if message { "assistant" } else { "live" }.into(),
         spoken: entry.spoken_text.clone().into(),

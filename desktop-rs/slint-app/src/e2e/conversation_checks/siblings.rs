@@ -47,11 +47,11 @@ pub fn sibling_check(out: String) {
         ),
         (
             "first cut",
-            Box::new(|app, _, _| {
-                if !app.engine.borrow().branch_ready(SESSION) || !super::hover_message("r1") || frame("msg-fork:r1").is_none() {
+            Box::new(|app, window, _| {
+                if !app.engine.borrow().branch_ready(SESSION) {
                     return false;
                 }
-                check(press("msg-fork:r1"), "fork the first question");
+                check(super::branches::fork_from_mark(app, window, "r1"), "fork the first question");
                 true
             }),
         ),
@@ -71,15 +71,14 @@ pub fn sibling_check(out: String) {
         ),
         (
             "second cut",
-            Box::new(|app, _, _| {
+            Box::new(|app, window, _| {
                 if view().session != SESSION
                     || !app.engine.borrow().branch_ready(SESSION)
-                    || !super::hover_message("r3") || frame("msg-fork:r3").is_none()
                 {
                     return false;
                 }
                 check(
-                    press("msg-fork:r3"),
+                    super::branches::fork_from_mark(app, window, "r3"),
                     "fork at the later decision without closing the first pane",
                 );
                 true

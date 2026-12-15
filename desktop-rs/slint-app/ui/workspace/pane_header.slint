@@ -4,7 +4,6 @@ import { Palette, Look, ChromeText, ControlLabel, ChatLook } from "../theme.slin
 import { MentionBridge, TipButton } from "../composer.slint";
 import { ComposerReadout } from "../composer/readout.slint";
 import { ProfileBridge } from "../profile.slint";
-import { AgentAvatar } from "../avatar.slint";
 import { ArtifactPanelBridge } from "../artifact_panel.slint";
 import { SkillsInspectorBridge } from "../skills_inspector.slint";
 import { ChatMenu, PaneView } from "models.slint";
@@ -85,65 +84,62 @@ component HeaderAction inherits Rectangle {
     }
 }
 
-// Agent chat header bar: avatar, name, inline status, policy and actions.
+// Agent chat header bar: name, inline status, policy and actions.
 export component PaneHeader inherits Rectangle {
     in property <PaneView> pane;
-    in property <bool> inline-chat-actions;
     property <string> header-info: root.pane.availability;
-    property <bool> show-detail: root.inline-chat-actions && root.pane.view-switch;
-    property <bool> show-history: root.inline-chat-actions && root.pane.history-offered;
-    callback toggle-sidebar();
+    in property <string> model-label;
+    callback open-picker(length);
     property <bool> compact-artifacts: self.width < Grid.u215;
     property <bool> show-skills-pill: !Look.keyboard-focus && self.width >= Grid.u190;
     property <bool> menu-in-header: !Look.keyboard-focus || !Look.keyboard-hints;
     // A minimum split can be about 100px across. Keep a single row
     // with separate profile, Artifacts and menu targets. Reserve 48px
-    // for the portrait, compact warning and the gaps between targets.
+    // for the agent initial, compact warning and the gaps between targets.
     property <bool> tiny: Look.keyboard-focus && !Look.keyboard-hints && self.width < Grid.u90;
     property <length> small-button: Math.min(Math.max(0px, (self.width - Space.tight) / 3),
         Math.clamp((self.width - Grid.u24) / 2, Grid.u12, Grid.u14));
     property <length> small-left: Math.max(0px, self.width - 2 * self.small-button - Space.tight);
     property <length> edge-pad: Design.glass && !Look.keyboard-focus && self.width >= Grid.u215 ? Grid.u7 : Grid.u4;
     property <length> menu-width: root.menu-in-header ? Grid.u17 + root.edge-pad : Grid.u4;
-    // Standard mode has one more target than Keyboard mode. Even in a
-    // minimum split, keep the switch, portrait, Artifacts and menu separate.
+    // Give the identity, Artifacts and chat menu distinct targets in a narrow split.
     property <bool> narrow: !Look.keyboard-focus && self.width < Grid.u90;
-    property <length> key-gap: Math.clamp((self.width - 4 * Grid.u12) / 5, 0px, Space.tight);
-    property <length> key-width: self.narrow ? Math.min(Grid.u16, (self.width - 5 * self.key-gap) / 4) : Grid.u16;
-    property <length> profile-start: self.narrow ? self.key-width + 2 * self.key-gap : Grid.u18 + self.edge-pad;
+    property <length> key-gap: Space.tight;
+    property <length> key-width: self.narrow ? Math.clamp((self.width - 4 * self.key-gap) / 3, 0px, Grid.u16) : Grid.u16;
+    property <length> profile-start: self.tiny ? Space.pin : self.narrow ? self.key-gap : self.edge-pad;
+    property <bool> compact-name: self.tiny || (self.narrow && self.identity-room < Grid.u16);
     property <length> actions-end: self.narrow ? self.width - self.key-width - 2 * self.key-gap
         : self.width - self.menu-width - (Look.keyboard-focus ? 0px : Space.tight);
     // Divide the space after reserving the identity, then fit whole captions.
     property <length> identity-min: Math.max(Grid.u40, 8 * Look.header-note-size);
     property <length> actions-room: self.actions-end - header-name.x - Space.normal - self.identity-min;
-    property <int> action-count: 1 + (self.show-skills-pill ? 1 : 0)
-        + (self.show-detail ? 1 : 0) + (self.show-history ? 1 : 0);
+    property <int> action-count: self.show-skills-pill ? 2 : 1;
     property <length> pill-limit: Math.max(Grid.u16,
         (self.actions-room - (self.action-count - 1) * Space.tight) / self.action-count);
     // Reserve the actual action bounds, including translated labels and counts.
-    // The policy chip and the keyboard meter are mutually exclusive.
-    in property <string> model-label;
-    callback open-picker(length);
-    property <length> readout-end: header-detail.x;
-    // The picker only uses space left after the identity, policy and actions.
-    // Keep this budget independent of text-room, which includes the picker.
+    property <length> readout-end: root.show-skills-pill ? header-skills.x : header-artifacts.x;
     property <length> readout-room: Math.max(0px, root.readout-end - header-name.x
         - Math.max(Grid.u75, self.identity-min) - Space.large
         - (header-policy.visible ? hdr-pol-row.preferred-width + Space.normal : 0px));
-    property <bool> has-readout: root.readout-room >= (Look.keyboard-focus ? Grid.u125 : Grid.u36);
+    property <bool> has-readout: root.model-label != ""
+        && root.readout-room >= (Look.keyboard-focus ? Grid.u125 : Grid.u36);
     property <length> actions-start: root.has-readout ? readout.x : root.readout-end;
-    property <length> text-room: Math.max(0px, self.actions-start - Space.normal - header-name.x);
-    property <length> accessory: Math.max(header-policy.width, header-meter.width);
-    property <length> identity-room: Math.max(0px, self.text-room - (self.accessory > 0px ? self.accessory + Space.normal : 0px));
-    property <bool> show-info: !self.tiny && self.header-info != "" && self.identity-room >= Grid.u40;
-    property <string> profile-tip: header-name.width < header-name.preferred-width || header-status.width < status-label.preferred-width
-        ? header-name.text + (root.header-info != "" ? " · " + root.header-info : "") : "";
+    property <length> text-room: Math.max(0px, self.actions-start - (root.narrow ? root.key-gap : Space.normal) - header-name.x);
+    property <length> accessory: header-policy.width + header-meter.width
+        + (header-policy.visible && header-meter.visible ? Space.normal : 0px);
+    property <length> identity-gap: root.narrow ? Space.pin : Space.normal;
+    property <length> identity-room: Math.max(0px, self.text-room - (self.accessory > 0px ? self.accessory + self.identity-gap : 0px));
+    property <bool> show-info: !self.compact-name && self.header-info != "" && self.identity-room >= Grid.u40;
+    property <string> full-name: root.pane.branch-tag == "" ? root.pane.name : root.pane.branch-tag + " · " + root.pane.name;
+    property <string> profile-tip: root.compact-name || header-name.width < header-name.preferred-width
+        || header-status.width < status-label.preferred-width
+        ? root.full-name + (root.header-info != "" ? " · " + root.header-info : "") : "";
     property <length> info-gap: self.show-info ? Space.large : 0px;
     // A single stationary tinted layer. Scrolling never samples a
     // blurred copy of the transcript or paints through the top rim.
     if Design.glass && !Look.keyboard-focus: Rectangle {
       x: Space.normal;
-      y: Space.small;
+      y: Space.pin;
       width: Math.max(0px, parent.width - 2 * self.x);
       height: Math.max(0px, parent.height - 2 * self.y);
       background: Palette.raised.transparentize(1 - Design.surface-opacity);
@@ -180,96 +176,34 @@ export component PaneHeader inherits Rectangle {
       y: (parent.height - self.height) / 2;
       action-size: Look.keyboard-focus ? Grid.u12 : Grid.u16;
       pane-id: root.pane.id;
-      meter: !Look.keyboard-focus && root.has-readout && (root.pane.meter-warn || root.readout-room >= Grid.u125)
-          ? root.pane.meter : "";
-      meter-level: root.pane.meter-level;
-      meter-warn: root.pane.meter-warn;
       model-label: root.has-readout ? root.model-label : "";
       // i18n: chat header, accessibility label of the model and effort selector
       model-description: root.pane.tiered ? self.model-label : @tr("Model: {}", self.model-label);
       open-picker => { root.open-picker(self.x + self.width); }
     }
-    if !Look.keyboard-focus: TipButton {
-      x: root.narrow ? root.key-gap : root.edge-pad;
-      width: root.key-width;
-      icon-size: Math.min(Grid.u9, self.width);
-      y: (parent.height - self.height) / 2;
-      corner-radius: Look.r-control;
-      tip-below: true;
-      tip-start: true;
-      icon: @image-url("../icons/sidebar.svg");
-      // i18n: chat header, tooltip and accessibility label for toggling the sidebar
-      label: @tr("Toggle sidebar");
-      // i18n: Conversation pane header, tooltip for showing or hiding the chat list
-      tip: @tr("Toggle sidebar");
-      tint: Palette.muted;
-      accessible-id: "header-sidebar-toggle:" + root.pane.id;
-      clicked => { root.toggle-sidebar(); }
-    }
-    header-profile-hit := Rectangle {
-      property <bool> lit: !Look.keyboard-focus && (profile-area.has-hover || name-touch.has-hover);
-      x: Look.keyboard-focus ? Grid.u3 : root.profile-start;
-      y: (parent.height - self.height) / 2;
-      width: Look.keyboard-focus ? 0px : Math.max(0px, Math.min(root.actions-start, header-name.x + header-name.width + Space.tight) - self.x);
-      height: Math.max(Grid.u16, Look.header-title-height);
-      border-radius: self.lit ? Look.r-control : 0px;
-      background: (profile-area.pressed || name-touch.pressed) ? Palette.control : self.lit ? Palette.hover : transparent;
+    Rectangle {
+      x: header-name.x;
+      y: header-name.y;
+      width: header-name.width;
+      height: header-name.height;
+      border-radius: Look.r-control;
+      background: name-touch.pressed ? Palette.control : name-touch.has-hover ? Palette.hover : transparent;
       animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-      profile-area := TooltipArea {
-        enabled: !Look.keyboard-focus;
-        tip: root.profile-tip;
-        tip-align: "start";
-        tip-below: true;
-        mouse-cursor: pointer;
-        clicked => { ProfileBridge.open-for-pane(root.pane.id); }
-      }
     }
-    header-avatar := AgentAvatar {
-      x: root.tiny ? Space.pin : Look.keyboard-focus ? Grid.u4 : root.profile-start + (root.key-width - self.width) / 2;
-      y: (parent.height - self.height) / 2;
-      size: root.tiny ? Math.min(Grid.u11, Math.max(0px, root.small-left - Space.tight))
-          : Look.keyboard-focus ? Grid.u11 : Math.min(Grid.u12, root.key-width);
-      portrait: root.pane.portrait;
-      name: root.pane.name;
-      initial: root.pane.initial;
-      symbol: root.pane.symbol;
-      initial-color: Palette.chrome-text;
-    }
-    if root.tiny: TooltipArea {
-      x: 0px;
-      width: Math.max(0px, root.small-left - Space.pin);
-      height: root.height;
-      tip: root.pane.name + (root.header-info != "" ? " · " + root.header-info : "")
-          + (root.pane.meter != "" ? " · " + root.pane.meter : "");
-      tip-below: true;
-      tip-align: "start";
-      accessible-role: button;
-      accessible-label: self.tip;
-      accessible-id: "pane-portrait:" + root.pane.id;
-      mouse-cursor: pointer;
-      clicked => { ProfileBridge.open-for-pane(root.pane.id); }
-      accessible-action-default => { self.dismiss(); ProfileBridge.open-for-pane(root.pane.id); }
-    }
-    if root.tiny && root.pane.meter != "" && (root.pane.meter-warn || root.small-left >= Grid.u32): Rectangle {
-      // Always signal a real warning, even when there is not enough
-      // room for a percentage. The profile tip retains the full reading.
-      property <length> free: root.small-left - header-avatar.x - header-avatar.width - Space.tight;
-      property <bool> mark: root.pane.meter-warn && (self.free < ChromeText.note * 3 || root.pane.meter-level < 80);
-      width: Math.min(Math.max(0px, root.small-left - Space.pin),
-          self.mark ? Grid.u7 : Math.max(0px, self.free));
-      height: self.mark ? Grid.u8 : Look.header-title-height;
+    if root.tiny && root.pane.meter-warn && root.pane.meter != "": Rectangle {
+      width: Math.min(Grid.u7, Math.max(0px, root.small-left - Space.pin));
+      height: Grid.u8;
       x: root.small-left - Space.pin - self.width;
       y: (parent.height - self.height) / 2;
-      background: self.mark ? Palette.warning : transparent;
+      background: Palette.warning;
       border-radius: Math.min(Design.chip, self.height / 2);
       Text {
-        // Report the complete visible cue to accessibility and hit testing.
         width: parent.width;
         height: parent.height;
-        text: parent.mark ? "!" : root.pane.meter-level >= 0 ? root.pane.meter-level + "%" : root.pane.meter;
-        color: parent.mark ? Palette.window : root.pane.meter-warn ? Palette.warning : Palette.muted;
-        font-size: parent.mark ? Grid.optical11 : ChromeText.note;
-        font-weight: parent.mark ? 700 : 500;
+        text: "!";
+        color: Palette.window;
+        font-size: Grid.optical11;
+        font-weight: 700;
         vertical-alignment: center;
         horizontal-alignment: center;
         overflow: elide;
@@ -279,14 +213,17 @@ export component PaneHeader inherits Rectangle {
       }
     }
     header-name := Text {
-      visible: !root.tiny;
-      x: header-avatar.x + header-avatar.width + Grid.u4;
+      x: root.profile-start;
       y: (parent.height - self.height) / 2;
-      height: Math.min(parent.height, Math.max(Look.header-title-height, self.preferred-height));
-      // Keep some of the status readable even when the name itself elides.
-      width: Math.min(self.preferred-width, root.identity-room - (root.show-info
-          ? Math.min(root.identity-room * 0.45, 7 * Look.header-note-size, status-label.preferred-width + root.info-gap) : 0px));
-      text: root.pane.branch-tag == "" ? root.pane.name : root.pane.branch-tag + " · " + root.pane.name;
+      height: Math.min(parent.height, Math.max(Look.header-target, Look.header-title-height, self.preferred-height));
+      // Leave room for the warning in the smallest split and for status on wider panes.
+      width: root.tiny ? Math.max(0px, root.small-left - self.x - Space.pin
+          - (root.pane.meter-warn && root.pane.meter != "" ? Grid.u7 + Space.pin : 0px))
+          : Math.max(0px, Math.min(root.compact-name ? root.key-width : self.preferred-width,
+              root.identity-room - (root.show-info
+              ? Math.min(root.identity-room * 0.45, 7 * Look.header-note-size, status-label.preferred-width + root.info-gap) : 0px)));
+      text: root.compact-name ? root.pane.initial : root.full-name;
+      horizontal-alignment: root.compact-name ? center : left;
       color: name-touch.has-hover ? Palette.accent : Palette.chrome-text;
       animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
       font-size: Look.header-title-size;
@@ -297,7 +234,7 @@ export component PaneHeader inherits Rectangle {
       accessible-id: "pane-name:" + root.pane.id;
       // i18n: chat header, accessibility label of the agent's name, which opens the agent's profile (noun)
       accessible-label: @tr("Agent profile");
-      accessible-description: self.text;
+      accessible-description: root.full-name;
       accessible-action-default => { ProfileBridge.open-for-pane(root.pane.id); }
       name-touch := TooltipArea {
         tip: root.profile-tip;
@@ -343,23 +280,27 @@ export component PaneHeader inherits Rectangle {
         accessible-role: none;
       }
     }
-    // In keyboard mode, the meter follows the inline status.
-    header-meter := Text {
-      visible: !root.tiny && Look.keyboard-focus && root.pane.meter != "";
-      x: header-status.x + header-status.width + Space.normal;
+    // The full reading is in Agent Profile. Keep a compact warning near the identity.
+    if header-meter.visible: Rectangle {
+      x: header-meter.x;
       y: (parent.height - self.height) / 2;
-      width: self.visible ? Math.min(16 * self.font-size, root.text-room / 2) : 0px;
+      width: header-meter.width;
+      height: Grid.u8;
+      border-radius: Math.min(Design.chip, self.height / 2);
+      background: Palette.warning;
+    }
+    header-meter := Text {
+      visible: !root.tiny && root.pane.meter-warn && root.pane.meter != "";
+      x: header-status.x + header-status.width + root.identity-gap;
+      y: (parent.height - self.height) / 2;
+      width: self.visible ? Math.min(root.narrow ? Grid.u6 : Grid.u7, root.text-room / 2) : 0px;
       height: header-name.height;
-      // When the warning comes from account quota, never substitute a
-      // healthy context percentage. Hover and accessibility keep the full text.
-      property <bool> quota-warning: root.pane.meter-warn && root.pane.meter-level < 80;
-      text: self.width >= 14 * self.font-size ? root.pane.meter
-          : self.quota-warning || (root.pane.meter-warn && self.width < 3 * self.font-size) ? "!"
-          : root.pane.meter-level >= 0 ? root.pane.meter-level + "%" : root.pane.meter;
-      color: root.pane.meter-warn ? Palette.warning : Palette.faint;
-      font-weight: root.pane.meter-warn ? 700 : 400;
+      text: "!";
+      color: Palette.window;
+      font-weight: 700;
       font-size: ChromeText.note;
       vertical-alignment: center;
+      horizontal-alignment: center;
       overflow: elide;
       accessible-role: text;
       accessible-id: self.visible ? "composer-meter:" + root.pane.id : "";
@@ -370,7 +311,7 @@ export component PaneHeader inherits Rectangle {
     // restrictive org policy such as confidential_local is active).
     header-policy := Rectangle {
       visible: !Look.keyboard-focus && MentionBridge.policy-label != "" && root.width >= Grid.u280;
-      x: header-status.x + header-status.width + Space.normal;
+      x: header-meter.x + (header-meter.visible ? header-meter.width + Space.normal : 0px);
       y: (parent.height - self.height) / 2;
       width: self.visible ? Math.min(hdr-pol-row.preferred-width, root.text-room * 0.4) : 0px;
       height: Grid.u10;
@@ -395,34 +336,6 @@ export component PaneHeader inherits Rectangle {
         tip-align: "start";
         tip-below: true;
       }
-    }
-    header-detail := HeaderAction {
-      visible: root.show-detail;
-      x: header-history.x - self.width - (self.visible ? Space.tight : 0px);
-      y: (parent.height - self.height) / 2;
-      limit: self.visible ? root.pill-limit : 0px;
-      compact: root.compact-artifacts;
-      icon: @image-url("../icons/chevron-down.svg");
-      caption: root.pane.view-name;
-      accessible-id: "chat-detail:" + root.pane.id;
-      // i18n: switches the same chat between replies and detailed work
-      accessible-label: root.pane.replies-only ? @tr("Show Session with tool activity") : @tr("Show Conversation with replies");
-      accessible-description: root.pane.view-name;
-      activated => { ChatMenu.toggle-detail(root.pane.id); }
-    }
-    header-history := HeaderAction {
-      visible: root.show-history;
-      x: (root.show-skills-pill ? header-skills.x : header-artifacts.x)
-          - self.width - (self.visible ? Space.tight : 0px);
-      y: (parent.height - self.height) / 2;
-      limit: self.visible ? root.pill-limit : 0px;
-      compact: root.compact-artifacts;
-      icon: @image-url("../icons/history.svg");
-      // i18n: archived conversations of the same agent
-      caption: @tr("Saved chats");
-      accessible-id: "saved-chats:" + root.pane.id;
-      accessible-label: self.caption;
-      activated => { ChatMenu.open-history(root.pane.id); }
     }
     header-skills := HeaderAction {
       visible: root.show-skills-pill;

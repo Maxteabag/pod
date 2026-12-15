@@ -75,7 +75,7 @@ fn menu_outline(image: &RgbImage, border: [u8; 3], scale: f32) -> Option<Box2> {
     ))
 }
 
-// Keep the portrait and the full inline status in the same native crop.
+// Keep the name and the full inline status in the same native crop.
 // The top follows the header, independent of the measured title height.
 fn header_crop(title: Box2, text_end: f32, height: f32) -> Box2 {
     let left = title.0 - 46.;
@@ -86,8 +86,8 @@ fn header_crop(title: Box2, text_end: f32, height: f32) -> Box2 {
 // Readout ids also occur in archived composer rows. Only controls crossing
 // the header's centreline bound the clear span used to detect a stray rim.
 fn header_sample(frame: &Frame, text_end: f32) -> Option<(u32, u32, u32)> {
-    let toggle = frame.item("header-sidebar-toggle:")?;
-    let y = toggle.1 + toggle.3 / 2.;
+    let title = frame.item("pane-name:")?;
+    let y = title.1 + title.3 / 2.;
     let first = [
         "composer-level:",
         "composer-meter:",
@@ -223,19 +223,8 @@ fn capture(dir: &Path, scene: &str) -> Result<Value, Box<dyn std::error::Error>>
                 Box2(panel.0 - 28., panel.1 - 200., panel.2 + 56., 218. + panel.3),
             );
         }
-        if let (Some(meter), Some(model)) = (f.item("composer-meter:"), f.item("composer-model:")) {
-            let y = meter.1.min(model.1);
-            let left = f.item("composer-level:").map_or(meter.0, |bar| bar.0);
-            crop(
-                "readout",
-                Box2(
-                    left,
-                    y,
-                    model.right() - left,
-                    meter.bottom().max(model.bottom()) - y,
-                )
-                .pad(9.),
-            );
+        if let Some(model) = f.item("composer-model:") {
+            crop("readout", model.pad(9.));
         }
         if let (Some(field), Some(button)) =
             (f.item("sidebar-search-box"), f.item("sidebar-new-chat"))
@@ -433,15 +422,13 @@ fn inline_header_crop_contains_the_last_letter_at_large_type() {
 
 #[test]
 fn rim_sample_stops_before_the_first_control_on_the_header_line() {
-    // Swiss Editorial at 125%. Sampling up to Skills also counts the
-    // model and meter lettering on a perfectly clear header.
+    // Swiss Editorial at 125%. The model can be the first control on the header line.
     let mut frame: Frame = serde_json::from_value(json!({
         "scene":"workspace", "theme":"swiss-editorial", "layout":"compact",
         "deviceScale":2, "scale":1.25, "frame":1, "pane":"a", "stroke":1, "header":58,
         "items":{
-            "header-sidebar-toggle:a":[273,13,32,32],
-            "composer-meter:a":[877,13,174,32],
-            "composer-model:a":[1057,13,68,32],
+            "pane-name:a":[273,18,66,22],
+            "composer-model:a":[877,13,174,32],
             "pane-skills:a":[1129,15,67,28],
             "pane-artifacts:a":[1200,15,114,28]
         }
@@ -454,12 +441,12 @@ fn rim_sample_stops_before_the_first_control_on_the_header_line() {
         .insert("composer-level:a".into(), Box2(811., 23., 58., 12.));
     assert_eq!(sample(&frame), Some((966, 1574, 58)));
     frame.items.remove("composer-level:a");
-    frame.items.remove("composer-meter:a");
-    assert_eq!(sample(&frame), Some((966, 2066, 58)));
-    // A legacy model picker below the transcript does not hide the rim.
+    frame.items.remove("composer-model:a");
+    assert_eq!(sample(&frame), Some((966, 2210, 58)));
+    // A readout below the transcript does not bound the header sample.
     frame
         .items
-        .insert("composer-model:a".into(), Box2(820., 792., 68., 32.));
+        .insert("composer-meter:a".into(), Box2(820., 792., 68., 32.));
     assert_eq!(sample(&frame), Some((966, 2210, 58)));
     frame.items.remove("pane-skills:a");
     assert_eq!(sample(&frame), Some((966, 2352, 58)));

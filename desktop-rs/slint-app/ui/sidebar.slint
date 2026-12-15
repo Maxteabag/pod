@@ -168,8 +168,8 @@ export component Sidebar inherits Surface {
     // scope and the list.
     property <bool> explorer-active: Focus.mode == "sidebar" || Focus.mode == "search";
     property <length> frame-air: Math.max(Look.border-width, Look.focus-border-width) + Space.small;
-    property <length> action-inset: Look.keyboard-focus ? Grid.u2 + root.frame-air : Design.header-air;
-    property <length> search-height: Math.max(Grid.u17, Look.header-target);
+    property <length> action-inset: Look.keyboard-focus ? Grid.u2 + root.frame-air : Space.normal;
+    property <length> search-height: Look.keyboard-focus ? Math.max(Grid.u17, Look.header-target) : Look.header-target;
     property <bool> elevated-rows: !Look.keyboard-focus && !Design.slot && !Design.ruled
         && (Design.glass || (Design.lifted && !root.compact));
     // Ruled rows meet the edge. Floating rows reserve part of the common
@@ -189,7 +189,7 @@ export component Sidebar inherits Surface {
         height: parent.height;
         // With hints hidden the top stroke can still be wider than the header gap.
         padding-top: Look.keyboard-focus ? Space.pin + Math.max(Frame.top,
-            root.frame-air - Design.header-air) : 0px;
+            root.frame-air - Space.normal) : 0px;
         padding-left: 0px;
         padding-right: 0px;
         padding-bottom: 0px;
@@ -198,7 +198,7 @@ export component Sidebar inherits Surface {
         // mode the labelled frame already reserves space along the top.
         Rectangle {
             min-width: 0px;
-            height: Look.keyboard-focus ? Look.header-target + 2 * Design.header-air : Look.header-height;
+            height: Look.keyboard-focus ? Look.header-target + 2 * Space.normal : Look.header-height;
             vertical-stretch: 0;
             HorizontalLayout {
                 min-width: 0px;

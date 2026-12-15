@@ -356,7 +356,8 @@ pub fn quiet_chat_check(out: String) {
                     if elapsed - since < Duration::from_millis(300) {
                         return false;
                     }
-                    check(element("msg-fork:r2").is_some(), "reply offers Fork next to Copy");
+                    check(element("msg-copy:r2").is_some() && element("msg-fork:r2").is_none(),
+                        "hover keeps Copy available on a reply");
                     let footer = ["sidebar-updates", "sidebar-settings", "sidebar-more-menu"]
                         .map(|id| element(id).map(|button| rect(&button).0));
                     check(matches!(footer, [Some(a), Some(b), Some(c)] if a < b && b < c),

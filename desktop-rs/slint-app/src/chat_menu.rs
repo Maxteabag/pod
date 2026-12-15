@@ -277,13 +277,6 @@ pub fn wire(window: &AppWindow) {
             crate::pump_now(&app);
         }
     });
-    menu.on_toggle_detail(|pane| {
-        if let Some(app) = crate::app() {
-            let session = app.session_of(&pane);
-            app.engine.borrow_mut().toggle_chat_view(&session);
-            crate::pump_now(&app);
-        }
-    });
     menu.on_opened(|pane| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             open(&app, &window, &pane);

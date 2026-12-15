@@ -37,7 +37,6 @@ export component Pane inherits Rectangle {
     property <length> pane-side: Look.keyboard-focus ? Frame.side : 0px;
     property <length> pane-bottom: Look.keyboard-focus ? Frame.bottom : 0px;
     property <length> branch-height: root.agent-header && (root.pane.branch-links.length > 0 || root.pane.branch-detached) ? Design.target : 0px;
-    property <bool> inline-chat-actions: self.width - 2 * root.pane-side >= Grid.u150;
     property <int> related: root.pane.branch-index < root.pane.branch-links.length ? root.pane.branch-index : 0;
     property <length> header-height: (root.agent-header ? Look.header-height : 0px) + root.down-height + root.branch-height;
     // The Host-down panel under the header (and its gap).
@@ -53,7 +52,6 @@ export component Pane inherits Rectangle {
     callback new-agent();
     callback open-terminal();
     callback talk();
-    callback toggle-sidebar();
     // Sends the draft; the id of the message's row in this chat, or "" (not
     // sent, or sent to another agent's chat).
     callback send(string, bool) -> string;
@@ -512,11 +510,8 @@ export component Pane inherits Rectangle {
             height: parent.height - root.pane-top - root.pane-bottom - root.header-height;
             find-inset: FindBridge.open && FindBridge.pane == root.pane.id ? search-slot.height + Grid.u6 : 0px;
             rows: root.pane.messages;
-            branches-offered: root.pane.branches-offered;
-            branch-ready: root.pane.branch-ready;
             branch-cut: root.pane.branch-links.length > 0 ? root.pane.branch-links[root.related].cut : "";
             cut-revision: root.pane.branch-links.length > 0 ? root.pane.branch-links[root.related].cut-revision : "";
-            fork-from(id, revision) => { ChatMenu.fork-from(root.pane.id, id, revision); }
             pane-id: root.pane.id;
             backend: root.pane.backend;
             multi-speaker: root.pane.pair;
@@ -564,8 +559,7 @@ export component Pane inherits Rectangle {
                 persona-popup.show();
             }
           }
-          // The avatar and name open the profile. The inline status shares
-          // the row with the right-aligned actions.
+          // The name opens the profile. Availability and actions share the same row.
           if root.agent-header: PaneHeader {
             x: root.pane-side;
             y: root.pane-top;
@@ -573,10 +567,8 @@ export component Pane inherits Rectangle {
             height: Look.header-height;
             background: root.background;
             pane: root.pane;
-            inline-chat-actions: root.inline-chat-actions;
             model-label: root.model-pill != "" ? root.model-pill : root.pane.active ? MentionBridge.model-pill-label : "";
             open-picker(right) => { root.open-picker(right); }
-            toggle-sidebar => { root.toggle-sidebar(); }
           }
           if root.branch-height > 0px: BranchStrip {
             x: root.pane-side;
@@ -662,11 +654,11 @@ export component Pane inherits Rectangle {
             }
           }
           if ChatMenu.open == root.pane.id && ChatMenu.submenu != "history": ChatMenuPopup {
-            width: Math.min(Grid.u144, Math.max(Grid.u90, parent.width - Grid.u8));
-            x: Math.max(Grid.u4, parent.width - self.width - Grid.u6);
+            width: Math.max(0px, Math.min(Grid.u144, parent.width - Grid.u10));
+            x: parent.width - self.width - Grid.u6;
             y: Look.keyboard-focus && Look.keyboard-hints ? Frame.top : root.pane-top + root.header-height + Grid.u2;
             pane: root.pane;
-            history-in-menu: !root.inline-chat-actions || !root.agent-header;
+            available-height: Math.max(0px, parent.height - self.y - Space.tight);
             open-terminal => { root.open-terminal(); }
           }
         }

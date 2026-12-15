@@ -8,7 +8,6 @@ import { TranscriptRow } from "row.slint";
 export component TranscriptMeasure inherits Rectangle {
     in property <[MeasureRow]> measure;
     in property <string> pane-id;
-    in property <bool> branches-offered;
     in property <string> backend;
     in property <bool> multi-speaker;
     in property <string> agent-name;
@@ -21,7 +20,6 @@ export component TranscriptMeasure inherits Rectangle {
         y: 0;
         width: root.width;
         message: m.row;
-        branches-offered: root.branches-offered;
         backend: root.backend;
         multi-speaker: root.multi-speaker;
         agent-name: root.agent-name;
