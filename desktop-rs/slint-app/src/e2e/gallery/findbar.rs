@@ -58,15 +58,23 @@ fn mark(window: &crate::AppWindow, matched: Option<Rect>, outgoing: bool) {
             })
             .count()
     };
-    let edge = if outgoing { x + width } else { x };
-    let sign = if outgoing { 1. } else { -1. };
-    let outside = count(edge + 3. * sign);
-    let inside = count(edge - sign);
     let design = window.global::<crate::Design>();
+    let right = outgoing || design.get_log();
+    let edge = if right { x + width } else { x };
+    let sign = if right { 1. } else { -1. };
+    let rail_center = if width < 150. { 3.5 } else { 9. };
+    let outside = count(edge + rail_center * sign);
+    let inside = count(edge - sign);
     if design.get_bubbles() {
         bubble_insets(window, if outgoing { "row:r1" } else { "row:r2" });
     }
-    let gutter = !(design.get_bubbles() || design.get_tactile()) || width < 150.;
+    let text_scale = window.global::<crate::Palette>().get_body_size()
+        * window.global::<crate::Look>().get_zoom()
+        / 15.;
+    let gutter = !(design.get_bubbles() || design.get_tactile())
+        || width < 150.
+        || design.get_borderless()
+        || design.get_message_x().min(design.get_message_y()) * text_scale < 6.;
     let visible = if gutter {
         outside >= 8 && inside < outside / 2
     } else {
