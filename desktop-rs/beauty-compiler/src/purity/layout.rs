@@ -4,6 +4,7 @@
 mod choices;
 mod meter;
 mod placeholders;
+mod shapes;
 
 use i_slint_compiler::parser::{SyntaxKind as K, SyntaxNode as Node};
 
@@ -351,6 +352,7 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
         report("J: keep Stop centered in the compact composer action slot");
     }
     choices::check(element, component, &ty, report);
+    shapes::check(element, component, &ty, report);
     placeholders::check(element, component, &ty, report);
     if ty == "PopupWindow"
         && !matches!(
