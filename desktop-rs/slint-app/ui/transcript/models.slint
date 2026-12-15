@@ -26,7 +26,7 @@ export struct CodeMark { line-index: int, prefix: string, matched: string }
 export struct MessageBlock {
     code-marks: [CodeMark],
     // prose, heading, code, quote, table, rule, images (one image or a
-    // gallery: gallery true)
+    // gallery: gallery true), attachment (filename without a preview)
     kind: string,
     images: [MessageImage],
     // A callback from a recycled block must never select its replacement.

@@ -523,7 +523,7 @@ impl App {
             })
             .unwrap_or_default();
         pane.rows.bind_image_agent(&self.engine.borrow(), &pane.session);
-        let source = image_host.as_deref().map(|host| (host, self.engine.borrow().transcript_image_pairing(&pane.session)));
+        let source = image_host.as_deref().map(|host| crate::view::ChatImages::new(&self.engine.borrow(), &pane.session, host));
         let built = pane.rows.rows(&presented, always, &expanded, &pane.session, source, highlight.as_ref().map(|h| (h, &lit)));
         let lit_key = highlight.as_ref().map(|h| format!("{}{}", h.terms.join(" "), h.open)).unwrap_or_default();
         let has_receipt = built.iter().any(|r| !r.receipt.key.is_empty());

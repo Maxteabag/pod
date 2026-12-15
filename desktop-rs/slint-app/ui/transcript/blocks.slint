@@ -766,6 +766,33 @@ export component Block inherits VerticalLayout {
         }
     }
     if root.block.kind == "rule": Rectangle { height: Grid.pixel; background: Palette.rule; }
+    // An older Host accepted the upload but has no preview endpoint.
+    // Keep the filename readable without reserving a thumbnail or a tap target.
+    if root.block.kind == "attachment": HorizontalLayout {
+        min-width: 0px;
+        spacing: Space.small;
+        Image {
+            source: @image-url("../icons/attach.svg");
+            width: ChatText.label;
+            height: self.width;
+            y: (parent.height - self.height) / 2;
+            colorize: Palette.muted;
+            accessible-role: none;
+        }
+        Text {
+            min-width: 0px;
+            horizontal-stretch: 1;
+            text: root.block.text;
+            font-family: root.body-family;
+            font-size: ChatText.detail;
+            color: root.body-color;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: text;
+            accessible-id: root.measuring ? "" : "upload-name:" + root.block.text;
+            accessible-label: self.text;
+        }
+    }
     // An image keeps its space before it arrives (iOS: up to 360 tall; a
     // gallery's tiles 120): landing never moves the chat.
     if root.block.kind == "images": images := HorizontalLayout {

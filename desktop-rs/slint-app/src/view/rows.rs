@@ -211,12 +211,29 @@ pub(crate) fn message_stamp(timestamp: &str) -> String {
     clarp_core::time_format::clock_time(timestamp, &chrono::Local)
 }
 
+/// The owning Host and its negotiated image support travel together.
+pub(crate) struct ChatImages<'a> {
+    pub host: &'a str,
+    pub pairing: Option<clarp_engine::MediaPairing>,
+    pub uploads: bool,
+}
+
+impl<'a> ChatImages<'a> {
+    pub fn new(engine: &clarp_engine::Engine, session: &str, host: &'a str) -> Self {
+        Self {
+            host,
+            pairing: engine.transcript_image_pairing(session),
+            uploads: engine.upload_image_supported(session),
+        }
+    }
+}
+
 pub(crate) fn message_row(
     row: &clarp_core::presentation::PresentedRow,
     always_show_tools: bool,
     expanded: &std::collections::HashSet<String>,
     session: &str,
-    image_host: Option<&str>,
+    source: Option<&ChatImages<'_>>,
 ) -> MessageRow {
     let m = &row.message;
     // A row the Host writes itself (role "system", e.g. "Now on Codex ·
@@ -280,8 +297,10 @@ pub(crate) fn message_row(
     let group_id = if row.group_label.is_empty() { String::new() } else { m.id.clone() };
     let open = has_activity && (inline || if group_id.is_empty() { expanded.contains(&m.id) } else { row.group_expanded });
     let literal = author == "user" && prompt.is_none();
+    let host = source.map(|s| s.host);
+    let uploads = source.is_some_and(|s| s.uploads && s.pairing.is_some());
     let raw_shown: Vec<crate::MessageBlock> = blocks.iter()
-        .flat_map(|b| crate::artifacts_view::with_images(b, literal, session, image_host))
+        .flat_map(|b| crate::artifacts_view::with_images(b, literal, session, host, uploads))
         .collect();
     let raw_block_count = raw_shown.len();
     let mut shown = coalesce_plain_prose(raw_shown);
@@ -383,8 +402,9 @@ struct RowSource {
     open: bool,
     /// Another agent's prompt is open (by its key).
     prompt_open: bool,
-    /// Only these rows can hold pictures from an earlier display binding.
+    /// Both pictures and compact attachment labels depend on the Host.
     images: bool,
+    upload: bool,
     /// The find bar's words marked in it.
     highlight: Option<Highlight>,
 }
@@ -397,6 +417,9 @@ struct RowSource {
 pub(crate) struct RowCache {
     rows: std::collections::HashMap<String, (RowSource, MessageRow)>,
     image_host: Option<String>,
+    upload_previews: bool,
+    /// Revisit file labels on capability changes even without mounted images.
+    pub(crate) has_uploads: bool,
     /// Travels with stashed rows. A format change only replaces their stamps.
     clock: Option<(bool, &'static str)>,
     image_session: String,
@@ -416,6 +439,7 @@ impl RowCache {
     pub(crate) fn clear(&mut self) {
         self.rows.clear();
         self.live.clear();
+        self.has_uploads = false;
         self.image_rows.clear();
     }
 
@@ -438,6 +462,7 @@ impl RowCache {
             && self.image_agent == engine.transcript_image_agent(session)
             && self.image_host.as_deref() == engine.transcript_image_host(session)
             && self.image_pairing == engine.transcript_image_pairing(session)
+            && (!self.has_uploads || self.upload_previews == engine.upload_image_supported(session))
     }
 
     /// A live item's row, built again only when its signature changed (a
@@ -468,16 +493,25 @@ impl RowCache {
         always: bool,
         expanded: &std::collections::HashSet<String>,
         session: &str,
-        source: Option<(&str, Option<clarp_engine::MediaPairing>)>,
+        source: Option<ChatImages<'_>>,
         highlight: Option<(&Highlight, &std::collections::HashSet<String>)>,
     ) -> Vec<MessageRow> {
-        let (image_host, pairing) = source.map_or((None, None), |(host, pairing)| (Some(host), pairing));
-        if self.image_host.as_deref() != image_host || self.image_session != session || self.image_pairing != pairing {
+        let host = source.as_ref().map(|s| s.host);
+        let pairing = source.as_ref().and_then(|s| s.pairing.as_ref());
+        let uploads = source.as_ref().is_some_and(|s| s.uploads);
+        if self.image_host.as_deref() != host || self.image_session != session || self.image_pairing.as_ref() != pairing {
             self.release_images();
-            self.image_host = image_host.map(str::to_owned);
+            self.image_host = host.map(str::to_owned);
             self.image_session = session.to_owned();
-            self.image_pairing = pairing;
+            self.image_pairing = pairing.cloned();
+        } else if self.has_uploads && self.upload_previews != uploads {
+            // Do not replace a published image's ticket or close its viewer
+            // just because the same Host changed its upload capability.
+            self.rows.retain(|_, (source, _)| !source.upload);
+            self.image_revision = self.image_revision.wrapping_add(1);
         }
+        self.upload_previews = uploads;
+        self.has_uploads = false;
         let clock = crate::look::clock_key();
         let reformat = self.clock.replace(clock) != Some(clock);
         let mut kept = std::collections::HashMap::with_capacity(presented.len());
@@ -502,8 +536,12 @@ impl RowCache {
                     (id, (source, shown))
                 } else {
                     self.built += 1;
-                    let shown = with_highlight(marked, || message_row(row, always, expanded, session, image_host));
-                    let images = slint::Model::iter(&shown.blocks).any(|b| b.kind == "images");
+                    let shown = with_highlight(marked, || message_row(row, always, expanded, session, source.as_ref()));
+                    let images = slint::Model::iter(&shown.blocks).any(|b| matches!(b.kind.as_str(), "images" | "attachment"));
+                    let upload = images && slint::Model::iter(&shown.blocks).any(|b| {
+                        b.kind == "attachment" || slint::Model::row_data(&b.image_paths, 0)
+                            .is_some_and(|path| path.starts_with("/upload-image/"))
+                    });
                     if images && self.image_pairing.is_none() {
                         use slint::Model;
                         for block in shown.blocks.iter().filter(|b| b.kind == "images") {
@@ -515,10 +553,11 @@ impl RowCache {
                     }
                     (
                         id_str.to_owned(),
-                        (RowSource { row: row.clone(), always, open, prompt_open, images, highlight: marked.cloned() }, shown),
+                        (RowSource { row: row.clone(), always, open, prompt_open, images, upload, highlight: marked.cloned() }, shown),
                     )
                 };
                 let copy = shown.clone();
+                self.has_uploads |= source.upload;
                 kept.insert(id, (source, shown));
                 copy
             })

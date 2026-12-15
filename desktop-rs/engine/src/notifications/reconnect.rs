@@ -62,6 +62,9 @@ impl Engine {
             ));
             return;
         }
+        // A live stream can reconnect across an upgrade or downgrade.
+        // This probe has already verified the identity of the chat Host.
+        self.note_upload_image_offer(info);
         let previous = self.has_chat_cursors();
         self.notifications_server_info(info);
         if previous != self.has_chat_cursors() {

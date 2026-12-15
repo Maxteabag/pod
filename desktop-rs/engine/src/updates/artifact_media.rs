@@ -106,6 +106,26 @@ impl Engine {
             .map_or("", |agent| agent.agent_id.as_str())
     }
 
+    pub(crate) fn note_upload_image_offer(&mut self, info: &Object) {
+        // Uploading a file predates the endpoint that can preview it.
+        // A contract number alone says nothing about optional routes.
+        self.upload_image_offered = info.get("capabilities")
+            .and_then(|c| c.get("features"))
+            .and_then(Value::as_array)
+            .is_some_and(|features| features.iter().any(|f| f == "upload_image"));
+    }
+
+    /// Only trust the current, identified owner of this chat. Cached rows
+    /// can be drawn before its initial or reconnect handshake finishes.
+    pub fn upload_image_supported(&self, session: &str) -> bool {
+        let owner = match self.peer_ref(session) {
+            Some(Some((peer, _))) => peer,
+            Some(None) => return false,
+            None => self,
+        };
+        owner.server_info_loaded && owner.upload_image_offered && !owner.notification_features_stale()
+    }
+
     /// The endpoint that owns a displayed chat, including a peer's chat.
     pub fn transcript_image_host(&self, session: &str) -> Option<&str> {
         match self.peer_ref(session) {
@@ -153,6 +173,10 @@ impl Engine {
     }
 
     fn request_image(&mut self, session: &str, host: &str, path: &str, inline: bool) -> Option<TranscriptImageRequest> {
+        // Also fence stale inline or viewer requests queued before a reconnect.
+        if path.starts_with("/upload-image/") && !self.upload_image_supported(session) {
+            return None;
+        }
         let pairing = self.transcript_image_pairing(session)?;
         let owner = match self.peer_mut(session) {
             Some(peer) => peer?.0,

@@ -90,7 +90,9 @@ fn row_signature(
     let mut out = String::with_capacity(48);
     // Keep presentation changes in one prefix. A new clock or reloaded
     // image must update the view, but neither adds anything below a reader.
-    let has_images = row.blocks.iter().any(|b| b.kind == "images");
+    // A feature handshake can promote a file label to a thumbnail.
+    // Its presentation changes, but it is still the same message.
+    let has_images = row.blocks.iter().any(|b| matches!(b.kind.as_str(), "images" | "attachment"));
     out.push_str(&row.stamp);
     if has_images {
         let _ = write!(out, "@{image_revision}");

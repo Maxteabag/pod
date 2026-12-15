@@ -71,7 +71,7 @@ fn picture_block(found: Vec<(String, String)>, gallery: bool, resolve: impl Fn(&
 /// A message block as the transcript draws it: a paragraph of image
 /// references becomes an image (a single one) or a gallery, and a
 /// clarp-gallery fence a gallery (iOS's MarkdownParser).
-pub fn with_images(block: &clarp_engine::blocks::Block, literal: bool, session: &str, host: Option<&str>) -> Vec<crate::MessageBlock> {
+pub fn with_images(block: &clarp_engine::blocks::Block, literal: bool, session: &str, host: Option<&str>, upload_previews: bool) -> Vec<crate::MessageBlock> {
     use clarp_engine::blocks::Block;
     match block {
         Block::Prose(text) if literal && text.contains("/data/uploads/") => {
@@ -80,7 +80,15 @@ pub fn with_images(block: &clarp_engine::blocks::Block, literal: bool, session: 
             if !caption.is_empty() {
                 out.push(crate::view::message_block(&Block::Prose(caption), true));
             }
-            if !images.is_empty() {
+            if !upload_previews {
+                // A legacy Host still sent the attachment to the agent.
+                // Keep its safe display name, without a tile, URL or request.
+                out.extend(images.into_iter().map(|(name, _)| crate::MessageBlock {
+                    kind: "attachment".into(),
+                    text: name.into(),
+                    ..Default::default()
+                }));
+            } else if !images.is_empty() {
                 // Only the presenter can supply upload URLs. Markdown stays
                 // restricted to the existing media allowlist.
                 let gallery = images.len() > 1;
