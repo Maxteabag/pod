@@ -271,6 +271,13 @@ export global Look {
     out property <length> r-card: self.keyboard-focus ? Grid.u1 : Design.card;
     out property <length> r-control: self.keyboard-focus ? Grid.u1 : Design.control;
     out property <length> r-chip: self.keyboard-focus ? Grid.u1 : Design.chip;
+    // A menu has a smaller corner than a standalone panel. Its rows
+    // sit one inset inside, including at the ends of the scroll range.
+    out property <length> r-menu: Math.min(self.r-card, self.r-chip + Space.small);
+    out property <length> r-option: Math.max(0px, self.r-menu - Space.small);
+    public pure function inner-radius(radius: length, span: length, inset: length) -> length {
+        return Math.max(0px, Math.min(radius, span / 2) - inset);
+    }
     out property <length> r-composer: self.keyboard-focus ? 0px : Design.radius;
     out property <duration> t-fast: Design.feedback;
     out property <duration> t-normal: Design.duration;

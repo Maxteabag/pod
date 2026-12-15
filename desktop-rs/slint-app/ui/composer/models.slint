@@ -200,8 +200,8 @@ export component AttachmentChip inherits Rectangle {
         }
     }
     if self.is-image: Rectangle {
-        x: parent.width - Grid.optical21;
-        y: Grid.optical3;
+        x: parent.width - self.width - self.y;
+        y: Space.small;
         width: Grid.u9;
         height: Grid.u9;
         border-radius: Design.control;

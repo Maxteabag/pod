@@ -232,7 +232,7 @@ export component Sidebar inherits Surface {
                             : @tr("Search chats…");
                         edited => { root.filter-changed(); }
                     }
-                    FocusRing { shown: Focus.mode == "search"; }
+                    FocusRing { border-radius: search.border-radius; shown: Focus.mode == "search"; }
                 }
                 new-chat := Button {
                     y: (parent.height - self.height) / 2;
@@ -355,8 +355,17 @@ export component Sidebar inherits Surface {
             // short windows, with its pointer hint above the controls.
             if !root.showing-archive && !root.showing-pairs: brief := Rectangle {
                 property <bool> short: root.height < Grid.u290;
-                property <length> line-height: Math.max(Grid.u9, ChromeText.note * Design.ui-leading)
-                    * (root.width < Grid.u110 ? 3 : Look.unit > Grid.pixel ? 2 : 1);
+                // Measure the summary at the real inner width. A monospace
+                // face can wrap even on a 260px sidebar. Reserve a stable
+                // slot during hover so the pointer never moves the list.
+                property <length> line-height: Math.max(Grid.u9, summary.preferred-height + Space.tight);
+                summary := ChromeLabel {
+                    visible: false;
+                    width: parent.width;
+                    text: root.brief-line;
+                    font-size: ChromeText.note;
+                    wrap: word-wrap;
+                }
                 property <length> control-height: self.short ? Grid.u16 : Design.target;
                 property <string> hint: decisions.hover-words != "" ? decisions.hover-words
                     : watch.hover-words != "" ? watch.hover-words
@@ -402,7 +411,7 @@ export component Sidebar inherits Surface {
                         width: parent.width;
                         height: parent.height;
                         text: brief.hint == "" ? root.brief-line : brief.hint;
-                        wrap: word-wrap;
+                        wrap: brief.hint == "" ? word-wrap : no-wrap;
                         color: Palette.muted;
                         font-size: ChromeText.note;
                         horizontal-alignment: center;

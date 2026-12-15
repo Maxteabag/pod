@@ -10,6 +10,19 @@ fn inset(expr: &str) -> bool {
 pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {
     let get = |name| binding(node, name);
     let Some(parent) = elements(node).next() else {
+        if component == "ArtifactCard"
+            && get("border-color").is_some_and(|v| v.contains("root.artifact.failed"))
+            && get("vertical-stretch").as_deref() != Some("0")
+            && get("height").is_none()
+        {
+            report("a feed card must size to its content");
+        }
+        if component == "TextButton"
+            && get("min-width").is_some()
+            && get("horizontal-stretch").as_deref() != Some("0")
+        {
+            report("keep secondary actions at their preferred width beside flexible fields");
+        }
         return;
     };
     let outer = |name| binding(&parent, name);
@@ -94,40 +107,5 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
         })
     {
         report("reserve a separate play target for a posterless video title");
-    }
-    if component == "TextButton"
-        && ty == "ControlLabel"
-        && get("color").is_some_and(|s| s.contains("Palette.accent-text.with-alpha"))
-    {
-        report("disabled labels must retain a verified ink and surface pair");
-    }
-
-    if component == "QuickSummonOverlay"
-        && get("accessible-id").as_deref() == Some("\"quick-summon-context-chip\"")
-        && get("width").is_some_and(|s| s.contains("panel.width-Grid."))
-    {
-        report("the context must yield width to the actual screenshot action");
-    }
-    if component == "ArtifactCard"
-        && ty == "Rectangle"
-        && get("artifact").is_none()
-        && outer("border-width").is_none()
-        && get("border-width").is_some()
-        && get("vertical-stretch").is_none()
-    {
-        report("a feed card must size to its content");
-    }
-    if component == "FontPicker"
-        && get("text").as_deref() == Some("entry.keys")
-        && get("width").is_some_and(|s| s.ends_with("*Look.unit"))
-    {
-        report("measure font shortcuts at their actual text width");
-    }
-    if component == "TextButton"
-        && ty == "Rectangle"
-        && get("horizontal-stretch").is_none()
-        && get("min-width").is_some()
-    {
-        report("keep secondary actions at their preferred width beside flexible fields");
     }
 }

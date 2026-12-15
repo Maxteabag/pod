@@ -116,9 +116,10 @@ export component FontPicker inherits Rectangle {
                     }
                 }
                 Rectangle { horizontal-stretch: 1; }
-                Rectangle {
+                size-frame := Rectangle {
                     height: Grid.u14;
                     width: size-row.preferred-width;
+                    property <length> step-radius: Look.inner-radius(self.border-radius, self.height, Space.pin);
                     border-radius: Design.control;
                     background: Palette.control;
                     border-width: Grid.pixel;
@@ -130,8 +131,8 @@ export component FontPicker inherits Rectangle {
                         Rectangle {
                             width: Grid.u12;
                             height: Grid.u12;
-                            y: Grid.u1;
-                            border-radius: Design.chip;
+                            y: Space.pin;
+                            border-radius: size-frame.step-radius;
                             background: sz-down.pressed ? Palette.border : sz-down.has-hover ? Palette.hover : transparent;
                             accessible-role: button;
                             // i18n: font picker, button that decreases the font size
@@ -144,8 +145,8 @@ export component FontPicker inherits Rectangle {
                         Rectangle {
                             width: Grid.u12;
                             height: Grid.u12;
-                            y: Grid.u1;
-                            border-radius: Design.chip;
+                            y: Space.pin;
+                            border-radius: size-frame.step-radius;
                             background: sz-up.pressed ? Palette.border : sz-up.has-hover ? Palette.hover : transparent;
                             accessible-role: button;
                             // i18n: font picker, button that increases the font size
@@ -217,19 +218,23 @@ export component FontPicker inherits Rectangle {
             }
             if Look.keyboard-focus: VerticalLayout {
                 spacing: Space.pin;
+                key-width := VerticalLayout {
+                    visible: false;
+                    for entry in FontBridge.actions: Text { text: entry.keys; font-size: ChromeText.detail; }
+                }
                 for entry in FontBridge.actions: action := TouchArea {
                     height: Grid.u11;
                     mouse-cursor: pointer;
                     clicked => { FontBridge.act(entry.action); }
                     HorizontalLayout {
                         spacing: Space.normal;
-                        Text { text: entry.keys; color: Palette.accent; font-size: ChromeText.detail; width: 76 * Look.unit; vertical-alignment: center; }
+                        Text { text: entry.keys; color: Palette.accent; font-size: ChromeText.detail; width: Math.min(root.width / 2, key-width.preferred-width + Space.tight); overflow: elide; vertical-alignment: center; }
                         Text { text: entry.label; color: action.has-hover ? Palette.text : Palette.chrome-text; font-size: ChromeText.detail; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                     }
                 }
             }
         }
-        FocusRing { shown: Focus.mode == "fonts"; }
+        FocusRing { border-radius: parent.border-radius; shown: Focus.mode == "fonts"; }
     }
     // Keep the current family in view as the keys move it.
     property <int> current: FontBridge.current;
