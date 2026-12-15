@@ -6,7 +6,7 @@ mod findbar;
 mod launch;
 mod library;
 mod menus;
-mod options;
+pub(super) mod options;
 mod overlays;
 mod panebar;
 mod queuebar;

@@ -39,9 +39,21 @@ pub(super) fn label_fits(button: &ItemRc, label: &str) -> bool {
             let width = (wrap != TextWrap::NoWrap).then(|| LogicalLength::new(area.2));
             item.window_adapter().is_some_and(|adapter| {
                 let size = adapter.renderer().text_size(text, item, width, wrap);
+                // Slint measures the advance of the space at a soft break
+                // even though that trailing space paints no ink. Only allow
+                // that one space on wrapped lines with no oversized word.
+                // Delivery also checks both painted margins in the popup.
+                let fits_width = size.width <= area.2 + 1.
+                    || (wrap == TextWrap::WordWrap
+                        && label.contains(' ')
+                        && adapter.renderer().text_content_widths(text, item)
+                            .is_some_and(|w| w.min.get() <= area.2 + 1.)
+                        && size.width <= area.2 + 1.
+                            + adapter.renderer().char_size(
+                                text.font_request(item), text.line_height_factor(), ' '
+                            ).width);
                 let fits = within(&area, &bounds(button))
-                    && size.width <= area.2 + 1.
-                    && size.height <= area.3 + 1.;
+                    && fits_width && size.height <= area.3 + 1.;
                 if !fits {
                     eprintln!("label overflow {label:?}, measured {size:?}, text box {area:?}, button {:?}", bounds(button));
                 }
