@@ -19,11 +19,14 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
         accessible-role: groupbox;
         accessible-id: "artifact-panel-strip";
         width: Math.max(Grid.pixel, root.width - 2 * Space.normal - frame-actions.width - Space.tight);
+        property <length> line: Math.max(canvas.natural-height, diffs.natural-height,
+            jobs.natural-height, terminal.natural-height);
         height: terminal.end-position.top + terminal.height;
         x: Space.normal;
         y: (root.height - self.height) / 2;
         canvas := ToolGroup {
             room: strip.width;
+            shared-height: strip.line;
             AuxTabPill {
                 // i18n: auxiliary side panel tab for active artifact / editable canvas
                 label: @tr("Canvas");
@@ -40,6 +43,7 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
         }
         diffs := ToolGroup {
             room: strip.width;
+            shared-height: strip.line;
             after: canvas.end-position;
             AuxTabPill {
                 // i18n: auxiliary side panel tab for workspace file diffs
@@ -57,6 +61,7 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
         }
         jobs := ToolGroup {
             room: strip.width;
+            shared-height: strip.line;
             after: diffs.end-position;
             AuxTabPill {
                 // i18n: auxiliary side panel tab for running subagents and background jobs
@@ -74,6 +79,7 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
         }
         terminal := ToolGroup {
             room: strip.width;
+            shared-height: strip.line;
             after: jobs.end-position;
             AuxTabPill {
                 // i18n: auxiliary side panel tab for recent shell command outputs
@@ -224,7 +230,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
             alignment: stretch;
             if ArtifactPanelBridge.mode != "list" && ArtifactPanelBridge.total-count > 0: Rectangle {
                 y: (parent.height - self.height) / 2;
-                height: Grid.u12;
+                height: Math.max(Grid.u12, back-row.preferred-height + Space.small);
                 width: back-row.preferred-width;
                 border-radius: Look.r-chip;
                 background: back-touch.pressed ? Palette.control.darker(0.10) : back-touch.has-hover ? Palette.hover : Palette.control;
@@ -261,7 +267,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
             // Subtle zoom indicator appears in the header ONLY when zoomed away from 100%.
             if !root.compact-actions && ArtifactPanelBridge.mode != "list" && Math.abs(ArtifactPanelBridge.zoom - 1.0) > 0.01: Rectangle {
                 y: (parent.height - self.height) / 2;
-                height: Grid.u11;
+                height: Math.max(Grid.u11, zoom-ind.preferred-height + Space.small);
                 width: zoom-ind.preferred-width + Grid.u5;
                 border-radius: Design.chip;
                 background: zoom-ind-touch.has-hover ? Palette.hover : Palette.sunken;
@@ -342,7 +348,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                     zoom := ToolGroup {
                         room: options.width;
                         Rectangle {
-                            height: Grid.u12;
+                            height: Math.max(Grid.u12, zoom-pct.preferred-height + 2 * Space.pin + Space.small);
                             width: zoom-row.preferred-width;
                             border-radius: Look.r-chip;
                             background: Palette.control;
@@ -354,9 +360,9 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                                 spacing: Space.pin;
                                 Rectangle {
                                     width: Grid.u11;
-                                    height: Grid.u10;
-                                    y: Grid.u1;
-                                    border-radius: Look.inner-radius(Look.r-chip, Grid.u12, Space.pin);
+                                    height: parent.height - 2 * Space.pin;
+                                    y: Space.pin;
+                                    border-radius: Look.inner-radius(Look.r-chip, parent.height, Space.pin);
                                     background: zoom-out-touch.pressed ? Palette.control.darker(0.10) : zoom-out-touch.has-hover ? Palette.hover : transparent;
                                     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                                     accessible-role: button;
@@ -368,10 +374,10 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                                     zoom-out-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.zoom-out(); } }
                                 }
                                 Rectangle {
-                                    height: Grid.u10;
-                                    y: Grid.u1;
+                                    height: parent.height - 2 * Space.pin;
+                                    y: Space.pin;
                                     width: zoom-pct.preferred-width + Grid.u4;
-                                    border-radius: Look.inner-radius(Look.r-chip, Grid.u12, Space.pin);
+                                    border-radius: Look.inner-radius(Look.r-chip, parent.height, Space.pin);
                                     background: zoom-reset-touch.pressed ? Palette.control.darker(0.10) : zoom-reset-touch.has-hover ? Palette.hover : transparent;
                                     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                                     accessible-role: button;
@@ -391,9 +397,9 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                                 }
                                 Rectangle {
                                     width: Grid.u11;
-                                    height: Grid.u10;
-                                    y: Grid.u1;
-                                    border-radius: Look.inner-radius(Look.r-chip, Grid.u12, Space.pin);
+                                    height: parent.height - 2 * Space.pin;
+                                    y: Space.pin;
+                                    border-radius: Look.inner-radius(Look.r-chip, parent.height, Space.pin);
                                     background: zoom-in-touch.pressed ? Palette.control.darker(0.10) : zoom-in-touch.has-hover ? Palette.hover : transparent;
                                     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                                     accessible-role: button;
@@ -532,11 +538,14 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
         if root.show-toolbar && !(root.export-menu-open && root.compact-actions)
                 && (root.show-tabs || root.show-switcher || (ArtifactPanelBridge.editable && !ArtifactPanelBridge.read-only) || ArtifactPanelBridge.version-count > 1): tools := Rectangle {
             width: Math.max(0px, root.width - 2 * Space.room);
+            property <length> line: Math.max(tabs.natural-height, edit.natural-height,
+                draft.natural-height, version.natural-height, pager.natural-height);
             height: pager.end-position.top + pager.height;
             tabs := ToolGroup {
                 room: tools.width;
+                shared-height: tools.line;
                 if root.show-tabs: Rectangle {
-                    height: Grid.u13;
+                    height: tabs-row.preferred-height;
                     width: tabs-row.preferred-width;
                     border-radius: Design.chip;
                     background: Palette.sunken;
@@ -582,6 +591,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
             }
             edit := ToolGroup {
                 room: tools.width;
+                shared-height: tools.line;
                 after: tabs.end-position;
                 if ArtifactPanelBridge.editable && !ArtifactPanelBridge.read-only: CanvasActionPill {
                     // i18n: living canvas edit toggle button
@@ -595,6 +605,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
             }
             draft := ToolGroup {
                 room: tools.width;
+                shared-height: tools.line;
                 after: edit.end-position;
                 if ArtifactPanelBridge.dirty: HorizontalLayout {
                     spacing: Space.tight;
@@ -624,13 +635,14 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
             }
             version := ToolGroup {
                 room: tools.width;
+                shared-height: tools.line;
                 after: draft.end-position;
                 at-end: true;
                 reserve: pager.natural > 0px && self.natural + Space.small + pager.natural <= tools.width
                     ? Space.small + pager.natural : 0px;
                 // Version stepper (shown when multiple versions exist or editing)
                 if ArtifactPanelBridge.version-count > 1 || (!ArtifactPanelBridge.read-only && ArtifactPanelBridge.version-count > 0): Rectangle {
-                    height: Grid.u13;
+                    height: Math.max(Grid.u13, ver-content.preferred-height + 2 * Space.pin + Space.small);
                     width: ver-row.preferred-width;
                     border-radius: Design.chip;
                     background: Palette.control;
@@ -642,18 +654,18 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                         spacing: Space.pin;
                         if ArtifactPanelBridge.version-count > 1: Rectangle {
                             width: Grid.u10;
-                            height: Grid.u11;
-                            y: Grid.u1;
-                            border-radius: Look.inner-radius(Design.chip, Grid.u13, Space.pin);
+                            height: parent.height - 2 * Space.pin;
+                            y: Space.pin;
+                            border-radius: Look.inner-radius(Design.chip, parent.height, Space.pin);
                             background: vprev-touch.has-hover ? Palette.hover : transparent;
                             Text { text: "‹"; color: Palette.chrome-text; font-size: ChromeText.label; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                             vprev-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.step-version(-1); } }
                         }
                         Rectangle {
-                            height: Grid.u11;
-                            y: Grid.u1;
+                            height: parent.height - 2 * Space.pin;
+                            y: Space.pin;
                             width: ver-content.preferred-width + Grid.u5;
-                            border-radius: Look.inner-radius(Design.chip, Grid.u13, Space.pin);
+                            border-radius: Look.inner-radius(Design.chip, parent.height, Space.pin);
                             background: vpick-touch.has-hover ? Palette.hover : transparent;
                             accessible-role: button;
                             accessible-id: "artifact-panel-version-pill";
@@ -691,9 +703,9 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                         }
                         if ArtifactPanelBridge.version-count > 1: Rectangle {
                             width: Grid.u10;
-                            height: Grid.u11;
-                            y: Grid.u1;
-                            border-radius: Look.inner-radius(Design.chip, Grid.u13, Space.pin);
+                            height: parent.height - 2 * Space.pin;
+                            y: Space.pin;
+                            border-radius: Look.inner-radius(Design.chip, parent.height, Space.pin);
                             background: vnext-touch.has-hover ? Palette.hover : transparent;
                             Text { text: "›"; color: Palette.chrome-text; font-size: ChromeText.label; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                             vnext-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.step-version(1); } }
@@ -703,10 +715,11 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
             }
             pager := ToolGroup {
                 room: tools.width;
+                shared-height: tools.line;
                 after: version.end-position;
                 at-end: true;
                 if root.show-switcher: Rectangle {
-                    height: Grid.u13;
+                    height: Math.max(Grid.u13, page-count.preferred-height + Space.normal);
                     width: switcher-row.preferred-width;
                     border-radius: Design.chip;
                     background: Palette.control;
@@ -718,9 +731,9 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                         spacing: Space.pin;
                         Rectangle {
                             width: Grid.u11;
-                            height: Grid.u11;
-                            y: Grid.u1;
-                            border-radius: Design.chip;
+                            height: parent.height - 2 * Space.pin;
+                            y: Space.pin;
+                            border-radius: Look.inner-radius(Design.chip, parent.height, Space.pin);
                             background: prev-touch.has-hover ? Palette.hover : transparent;
                             accessible-role: button;
                             accessible-id: "artifact-panel-prev";
@@ -729,7 +742,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                             Text { text: "‹"; color: Palette.chrome-text; font-size: ChromeText.control; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                             prev-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.step-item(-1); } }
                         }
-                        Text {
+                        page-count := Text {
                             // i18n: artifact side panel, pager label showing active artifact index and total count
                             text: @tr("{} / {}", ArtifactPanelBridge.current-index + 1, ArtifactPanelBridge.total-count);
                             color: Palette.muted;
@@ -738,9 +751,9 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                         }
                         Rectangle {
                             width: Grid.u11;
-                            height: Grid.u11;
-                            y: Grid.u1;
-                            border-radius: Design.chip;
+                            height: parent.height - 2 * Space.pin;
+                            y: Space.pin;
+                            border-radius: Look.inner-radius(Design.chip, parent.height, Space.pin);
                             background: next-touch.has-hover ? Palette.hover : transparent;
                             accessible-role: button;
                             accessible-id: "artifact-panel-next";
