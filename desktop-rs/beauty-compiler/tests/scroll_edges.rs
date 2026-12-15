@@ -296,3 +296,20 @@ fn open_selector_receives_navigation_before_the_hub_can_submit() {
         rejects(controls, key, "Key.Delete", "keyboard navigation");
     }
 }
+
+#[test]
+fn pointer_return_focus_is_specific_to_launch() {
+    for ui in [
+        include_str!("../../slint-app/ui/launch.slint"),
+        include_str!("../../slint-app/ui/launch/start_dialog.slint"),
+    ] {
+        rejects(ui, "focus-on-open: true;", "", "restore launch keys");
+    }
+    let controls = include_str!("../../slint-app/ui/agent_controls.slint");
+    rejects(
+        controls,
+        "if (root.focus-on-open) { focus-scope.focus(); }",
+        "focus-scope.focus();",
+        "keep pointer focus opt-in",
+    );
+}
