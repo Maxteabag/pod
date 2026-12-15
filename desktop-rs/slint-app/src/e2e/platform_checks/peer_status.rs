@@ -36,6 +36,10 @@ fn check_states(w: &AppWindow, words: &str, busy: bool) {
             && label("connection-status").as_deref() == Some(translated(words).as_str()),
         &format!("primary stays Connected while peer reads {words}"),
     );
+    check(
+        element("connection-hosts-heading").is_none(),
+        "no empty saved Host list during repair",
+    );
     let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
     check(
         chrome_layout_checks::descendant(&tree, "connection-forget")
@@ -74,9 +78,18 @@ fn feedback(w: &AppWindow) {
     );
 }
 
+fn feedback_view(w: &AppWindow) -> Option<(Rect, Rect)> {
+    let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let message = chrome_layout_checks::descendant(&tree, "connection-feedback")?;
+    let viewport = chrome_layout_checks::ancestors(message.clone())
+        .find(|i| i.downcast::<Flickable>().is_some())?;
+    Some((bounds(&message), bounds(&viewport)))
+}
+
 pub(super) fn extend(stages: &mut Vec<Stage>, out: String) {
     let refused = out.clone();
     let long = out.clone();
+    let bottom = out.clone();
     stages.push((
         "enable the saved peer",
         Box::new(|app, w, _| {
@@ -172,6 +185,32 @@ pub(super) fn extend(stages: &mut Vec<Stage>, out: String) {
                 "the full refusal stays accessible",
             );
             shot(&long, "connection-long");
+            if let Some((message, view)) = feedback_view(w) {
+                check(
+                    (message.1 - view.1).abs() < 1.1 && message.3 > view.3 && view.3 >= 16.,
+                    "the refusal opens at its first line",
+                );
+                headless::wheel(view.0 + view.2 / 2., view.1 + view.3 / 2., -560.);
+            } else {
+                check(false, "missing scrollable refusal");
+            }
+            true
+        }),
+    ));
+    stages.push((
+        "read the end of the refusal and retry",
+        Box::new(move |_, w, t| {
+            if t < Duration::from_millis(550) {
+                return false;
+            }
+            let place = feedback_view(w);
+            check(
+                place.is_some_and(|(text, view)| {
+                    text.1 < view.1 && (text.1 + text.3 - view.1 - view.3).abs() <= 1.1
+                }),
+                &format!("the last line is visible at {place:?}"),
+            );
+            shot(&bottom, "connection-long-end");
             check(
                 click("connection-submit"),
                 "retry before resizing the window",
