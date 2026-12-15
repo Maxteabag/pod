@@ -191,3 +191,19 @@ fn heading_markers_and_settings_arrows_belong_on_the_row_axis() {
         inspect(&row.replace("Image {", "cross-axis-alignment: center; Image {")).unwrap();
     }
 }
+
+#[test]
+fn release_artwork_cannot_share_the_remove_agent_bin() {
+    let roles = include_str!("../../slint-app/ui/artifacts/models.slint");
+    assert!(!roles.contains("../icons/release.svg"));
+    assert!(!roles.contains("../icons/trash.svg"));
+    assert!(roles.contains("../icons/release-tag.svg"));
+}
+
+#[test]
+fn unpadded_replies_need_a_search_mark_outside_the_ink() {
+    let old = "component MessageBubble inherits Rectangle {
+        border-width: root.highlighted ? Space.pin : 0px;
+    }";
+    assert!(inspect(old).unwrap_err().contains("clear flush"));
+}
