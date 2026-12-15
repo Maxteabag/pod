@@ -73,6 +73,17 @@ pub(super) fn confirm_reachability(stages: &mut Vec<Stage>, scene: Scene, out: &
                         text.contains("Build step 26"),
                         &format!("the scrollbar leaves the stop button clickable: {text}"),
                     );
+                    let root=ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+                    let message=chrome_layout_checks::descendant(&root,"process-confirm").and_then(|group| {
+                        let frame=row_overlap_checks::rect(&group);
+                        Some((frame,errorbar::label_bounds(&group,text.as_str())?))
+                    });
+                    let buttons=labelled("Keep running").zip(labelled("Stop"));
+                    check(message.zip(buttons).is_some_and(|((group,label),(keep,stop))|{
+                        label.2 >= group.2-25. && label.1+label.3+5. <= keep.1.min(stop.1)
+                            && within(&keep,&group) && within(&stop,&group)
+                            && (keep.0+keep.2+5.<=stop.0 || keep.1+keep.3+5.<=stop.1)
+                    }),&format!("the confirmation uses the full line above both choices: {message:?} {buttons:?}"));
                     shot(&out, "confirmation");
                     headless::press(Key::Escape);
                     true
@@ -115,10 +126,27 @@ pub(super) fn confirm_reachability(stages: &mut Vec<Stage>, scene: Scene, out: &
                         field.is_some_and(|(_, y, w, h)| w > 0. && h > 0. && y + h <= height),
                         &format!("opened profile text area {field:?}"),
                     );
+                    check_selected_key(w, true);
                     shot(&out, "keymap-json");
+                    headless::press(Key::Home);
                     true
                 }),
             ));
+            for last in [false, true] {
+                stages.push((
+                    "see selected keyboard row",
+                    Box::new(move |_, w, t| {
+                        if t < Duration::from_millis(280) {
+                            return false;
+                        }
+                        check_selected_key(w, last);
+                        if !last {
+                            headless::press(Key::End);
+                        }
+                        true
+                    }),
+                ));
+            }
         }
         Scene::Chat => {}
     }
@@ -430,4 +458,25 @@ fn reopened_model(stages: &mut Vec<Stage>) {
             true
         }),
     ));
+}
+
+fn check_selected_key(w: &AppWindow, last: bool) {
+    let rows = w.global::<crate::KeymapBridge>().get_rows();
+    let index = if last {
+        rows.row_count().saturating_sub(1)
+    } else {
+        0
+    };
+    let target = rows
+        .row_data(index)
+        .filter(|row| row.current)
+        .and_then(|row| labelled(&format!("{}: {}", row.label, row.keys)));
+    let r = rail(w, Scene::Keys);
+    check(
+        target.zip(r).is_some_and(|((_, y, _, height), r)| {
+            let bar = r.bar.bounds;
+            y >= bar.1 - 0.51 && y + height <= bar.bottom() + 0.51
+        }),
+        &format!("selected key row {index} is visible at {target:?} with the JSON editor open"),
+    );
 }

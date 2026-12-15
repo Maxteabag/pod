@@ -308,6 +308,14 @@ fn inspect(w: &AppWindow, scene: Scene, r: Rail, first: bool) {
     if scene != Scene::Chat {
         adjacent_targets(w, scene, r, first);
     } else {
+        if first {
+            let id = format!("jump-latest:{}", app_now().active_id());
+            let jump = native_ui_checks::element(&id).map(|e| rect(&e));
+            check(
+                jump.is_some_and(|(x, _, width, _)| x + width + 5. <= bar.0),
+                &format!("jump target {jump:?} leaves clearance before the chat rail {bar:?}"),
+            );
+        }
         let width = w.global::<crate::Look>().get_scrollbar_width();
         check(
             (th.2 - 2. * width).abs() * scale <= 0.51,
