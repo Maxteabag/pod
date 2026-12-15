@@ -402,8 +402,8 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                         room: options.width;
                         after: toggle.end-position;
                         if ArtifactPanelBridge.editable: CanvasActionPill {
-                            // i18n: artifact overflow menu toggle revealing the bottom revise bar
                             icon: @image-url("../icons/sparkle.svg");
+                            // i18n: artifact overflow menu toggle revealing the bottom revise bar
                             label: @tr("Revise");
                             active: ArtifactPanelBridge.revise-open;
                             key-id: "artifact-panel-revise-toggle";
@@ -473,8 +473,8 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                         room: formats.width;
                         after: save.end-position;
                         CanvasActionPill {
-                            // i18n: export menu item: ask agent to generate a spoken audio overview of this artifact
                             icon: @image-url("../icons/sparkle.svg");
+                            // i18n: export menu item: ask agent to generate a spoken audio overview of this artifact
                             label: @tr("Create Audio Overview");
                             key-id: "export-audio-overview";
                             clicked => {

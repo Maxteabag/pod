@@ -467,8 +467,11 @@ export component Sidebar inherits Surface {
             icon: @image-url("icons/swap.svg");
             // i18n: chat list, row that opens the list of conversations between agents (agent-to-agent rooms) (noun)
             label: root.compact || root.width < 17 * ChromeText.body ? @tr("Rooms") : @tr("Agent conversations");
+            // i18n: Sidebar link for the conversations between agents when the longer name would be cut off.
             short-label: @tr("Rooms");
+            // i18n: Sidebar, compact list of rooms. Unread is a count label beside the number.
             unread-label: @tr("Unread");
+            // i18n: Sidebar heading above the two counts for conversations between agents.
             stacked-label: @tr("Agent conversations");
             // What it counts is the rooms behind it, not the chats below:
             // none shows no number (a 0 above a list of chats read as one).

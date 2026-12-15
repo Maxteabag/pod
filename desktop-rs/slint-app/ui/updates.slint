@@ -409,8 +409,8 @@ export component Updates inherits Rectangle {
                 if root.snoozed.length > 0: HorizontalLayout {
                     alignment: start;
                     IconTextButton {
-                        // i18n: Updates, collapsible heading over snoozed decisions. {} is the count.
                         icon: root.snoozed-open ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
+                        // i18n: Updates, collapsible heading over snoozed decisions. {} is the count.
                         text: @tr("Snoozed ({})", root.snoozed.length);
                         clicked => { root.snoozed-open = !root.snoozed-open; }
                     }
