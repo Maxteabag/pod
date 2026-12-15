@@ -206,6 +206,12 @@ fn starter_actions_leave_the_scrollbar_clear() {
     );
     rejects(
         canvas,
+        "greeting := VerticalLayout {\n            x: 0px;",
+        "greeting := VerticalLayout {",
+        "chat starters",
+    );
+    rejects(
+        canvas,
         "width: root.stage-w;",
         "width: stage.visible-width;",
         "chat starters",
