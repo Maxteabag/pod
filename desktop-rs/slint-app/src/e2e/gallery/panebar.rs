@@ -1,0 +1,97 @@
+//! A local table draft and the last auxiliary tab in a narrow workspace pane.
+use super::*;
+use crate::ArtifactPanelBridge;
+use native_ui_checks::element;
+
+fn bounds(id: &str) -> Option<Rect> {
+    element(id).map(|e| rect(&e))
+}
+
+pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
+    stages.push((
+        "expand a table and change a cell",
+        Box::new(|app, w, _| {
+            let source = "| Line | Time |\n| --- | --- |\n| West | 08:30 |\n| East | 09:00 |";
+            let block = crate::view::message_block(&clarp_engine::blocks::blocks(source)[0], false);
+            let head = block.rows.row_data(0).expect("table header");
+            let rows: Vec<_> = block.rows.iter().skip(1).collect();
+            let body = slint::ModelRc::new(slint::VecModel::from(rows));
+            crate::artifact_panel::show_block(app, w, block, head, body);
+            let panel = w.global::<ArtifactPanelBridge>();
+            panel.invoke_toggle_edit();
+            panel.set_edit_text(source.replace("08:30", "08:45").into());
+            panel.invoke_edit_changed(panel.get_edit_text());
+            true
+        }),
+    ));
+    stages.push((
+        "narrow the artifact pane",
+        Box::new(|_, w, _| {
+            let Some(split) = w.get_splits().row_data(0) else {
+                return false;
+            };
+            w.invoke_resize_split(split.id, 0.70);
+            true
+        }),
+    ));
+    let draft = out.to_owned();
+    stages.push((
+        "inspect dirty toolbar",
+        Box::new(move |_, w, elapsed| {
+            if elapsed < Duration::from_millis(300) {
+                return false;
+            }
+            shot(&draft, "panebar-draft");
+            let panel = w.global::<ArtifactPanelBridge>();
+            let body = bounds("reader-source-viewport");
+            check(
+                panel.get_editing()
+                    && panel.get_dirty()
+                    && panel.get_version_count() == 1
+                    && body.is_some_and(|r| r.2 < 350. && r.3 > 0.),
+                "single-revision draft in a narrow split",
+            );
+            for id in [
+                "artifact-tab-source",
+                "artifact-panel-edit-toggle",
+                "artifact-panel-save-edit",
+                "artifact-panel-revert-edit",
+                "artifact-panel-version-pill",
+            ] {
+                let button = bounds(id);
+                check(
+                    body.zip(button)
+                        .is_some_and(|((x, y, width, _), r)| within(&r, &(x, 0., width, y))),
+                    &format!("{id} {button:?} fits above editor {body:?}"),
+                );
+            }
+            // Accessibility can select an offscreen tab. Its whole hit box must then be visible.
+            w.invoke_resize_split(w.get_splits().row_data(0).expect("split").id, 0.78);
+            if let Some(tab) = element("aux-tab-terminal") {
+                tab.invoke_accessible_default_action();
+            }
+            true
+        }),
+    ));
+    let terminal = out.to_owned();
+    stages.push((
+        "inspect selected terminal",
+        Box::new(move |_, w, elapsed| {
+            if elapsed < Duration::from_millis(300) {
+                return false;
+            }
+            shot(&terminal, "panebar-terminal");
+            let tab = bounds("aux-tab-terminal");
+            let full = bounds("artifact-panel-fullscreen");
+            check(
+                w.global::<ArtifactPanelBridge>().get_aux_tab() == "terminal"
+                    && tab.zip(full).is_some_and(|(t, f)| t.0 + t.2 <= f.0)
+                    && full
+                        .zip(bounds("block-view-close"))
+                        .is_some_and(|(f, c)| f.0 + f.2 <= c.0),
+                &format!("Terminal {tab:?} revealed before pinned controls {full:?}"),
+            );
+            true
+        }),
+    ));
+}
