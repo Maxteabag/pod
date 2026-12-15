@@ -132,17 +132,9 @@ fn check_ink(w: &AppWindow, name: &str, label: Rect, line: Rect) {
     let ink = w.global::<Palette>().get_faint();
     let mut top = image.height();
     let mut bottom = 0;
-    for y in (label.1 * scale).floor() as u32..((label.1 + label.3) * scale).ceil() as u32 {
-        for x in (label.0 * scale).floor() as u32..((label.0 + label.2) * scale).ceil() as u32 {
-            if image.get_pixel_checked(x, y).is_some_and(|p| {
-                p[0].abs_diff(ink.red()) <= 32
-                    && p[1].abs_diff(ink.green()) <= 32
-                    && p[2].abs_diff(ink.blue()) <= 32
-            }) {
-                top = top.min(y);
-                bottom = bottom.max(y + 1);
-            }
-        }
+    for y in super::text_rows(&image, label, scale, ink, 32) {
+        top = top.min(y);
+        bottom = bottom.max(y + 1);
     }
     let offset = (top as f32 + bottom as f32) / (2. * scale) - center(line);
     check(

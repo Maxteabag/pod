@@ -562,6 +562,19 @@ fn portrait_defaults_and_fractional_edges_follow_the_decoder() {
 }
 
 #[test]
+fn activity_fallback_occupies_one_line_without_suppressing_idle_warnings() {
+    let row = include_str!("../../slint-app/ui/sidebar/row.slint");
+    for guard in ["true", "root.chat.activity != root.chat.preview", "!root.chat.busy"] {
+        rejects_change(
+            "show the busy status only once",
+            row,
+            "(!root.chat.busy || root.chat.activity != root.chat.preview)",
+            guard,
+        );
+    }
+}
+
+#[test]
 fn selection_marker_cannot_share_the_story_outline() {
     let row = include_str!("../../slint-app/ui/sidebar/row.slint");
     for (from, to) in [

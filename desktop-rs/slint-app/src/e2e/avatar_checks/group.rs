@@ -50,13 +50,18 @@ fn raster_sizes(
             Some((end - start + 1, start + end))
         };
         let observed = extent(&face).zip(extent(&edge));
+        // Include the minimum supported scale. When the Story diameter
+        // rounds to just three more pixels than the face, one edge fuses.
+        let gap = face.first().zip(face.last()).is_some_and(|(&first, &last)| {
+            !edge.contains(&first.saturating_sub(1)) && !edge.contains(&(last + 1))
+        });
         check(
-            face.len() == n as usize
+            gap && face.len() == n as usize
                 && observed.is_some_and(|((width, first), (outer, second))| {
                     width == n && outer == ring && first.abs_diff(second) <= 1
                 }),
             &format!(
-                "{name}: {axis} face {n}px, ring {ring}px centered within half a pixel, observed {observed:?}"
+                "{name}: {axis} face {n}px, ring {ring}px centered within half a pixel, gap {gap}, observed {observed:?}"
             ),
         );
     }
@@ -134,12 +139,31 @@ fn fractional(out: String, compact: bool, dpi: f32) -> Stage {
             // The separately device-rounded portrait and ring may differ by
             // an odd number of pixels. Count opaque colour along each normal.
             let accent = window.global::<Palette>().get_accent();
-            raster_sizes(
-                &image,
-                (x, y, n),
-                accent,
-                side(expected + 2. * art.get_ring_outset(), dpi),
-                &name,
+            let outset = (2. + dpi.recip()).max(3.);
+            let outer = side(expected + 2. * outset, dpi);
+            raster_sizes(&image, (x, y, n), accent, outer, &name);
+            // Anchor the reference silhouette to the logical center of
+            // the accessible item, not to the first colored pixel.
+            let Some((left, top, _, _)) = super::avatar("Rachel", size) else {
+                check(false, &format!("{name}: missing portrait bounds"));
+                return true;
+            };
+            let origin = |start: f32| {
+                ((start + expected / 2.) * dpi - outer as f32 / 2.).round() as u32
+            };
+            let mask = clarp_core::media::ring_mask(outer, 2. * dpi);
+            let (mut strong, mut missing) = (0, 0);
+            for (i, j, pixel) in mask.enumerate_pixels() {
+                if pixel[3] >= 249 {
+                    strong += 1;
+                    if !accent_pixel(&image, origin(left) + i, origin(top) + j, accent) {
+                        missing += 1;
+                    }
+                }
+            }
+            check(
+                strong > 0 && missing == 0,
+                &format!("{name}: {missing} of {strong} solid Story pixels missing"),
             );
             let mut edges = [0; 4];
             for d in 1..=(art.get_ring_outset() * dpi).ceil() as u32 + 1 {
@@ -154,7 +178,7 @@ fn fractional(out: String, compact: bool, dpi: f32) -> Stage {
                     *count += u32::from(accent_pixel(&image, a, b, accent));
                 }
             }
-            let minimum = (2. * dpi - 0.5).floor() as u32;
+            let minimum = (2. * dpi - 0.5).floor().max(1.) as u32;
             check(
                 edges.iter().all(|n| *n >= minimum),
                 &format!("{name}: fractional Story edges {edges:?}, minimum {minimum}"),
@@ -172,7 +196,7 @@ fn collapsed(window: &crate::AppWindow) -> bool {
 }
 
 pub(super) fn stages(out: &str, stages: &mut Vec<Stage>) {
-    for dpi in [1.1, 1.25, 1.5, 2.] {
+    for dpi in [0.5, 1.1, 1.15, 1.25, 1.5, 2.] {
         for compact in [false, true] {
             stages.push(fractional(out.to_owned(), compact, dpi));
         }

@@ -30,6 +30,14 @@ fn elements(node: &Node) -> impl Iterator<Item = Node> {
     ancestors(node).filter(|n| n.kind() == K::Element)
 }
 
+fn visible_when(element: &Node) -> Option<String> {
+    ancestors(element)
+        .take_while(|n| n.kind() != K::Element)
+        .find(|n| n.kind() == K::ConditionalElement)
+        .and_then(|n| n.child_node(K::Expression))
+        .map(|n| expression(&n))
+}
+
 fn binding(node: &Node, name: &str) -> Option<String> {
     node.children().find_map(|n| {
         let key = match n.kind() {
@@ -588,12 +596,15 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
     {
         report("C: draw the switcher status dot independently of the font");
     }
+    if component == "Row" && get("text").as_deref() == Some("root.chat.activity")
+        && elements(element).any(|p| binding(&p, "portrait-inset").is_some())
+        && visible_when(element).as_deref()
+            != Some(r#"!root.compact&&root.chat.activity!=""&&(!root.chat.busy||root.chat.activity!=root.chat.preview)"#)
+    {
+        report("C: show the busy status only once when it also supplies the preview");
+    }
     if component == "Row" && ty == "UnreadDot" {
-        let condition = ancestors(element)
-            .take_while(|n| n.kind() != K::Element)
-            .find(|n| n.kind() == K::ConditionalElement)
-            .and_then(|n| n.child_node(K::Expression))
-            .map(|n| expression(&n));
+        let condition = visible_when(element);
         let beside_work = elements(element).next().is_some_and(|line| {
             kind(&line) == "HorizontalLayout"
                 && line.children().any(|n| {
