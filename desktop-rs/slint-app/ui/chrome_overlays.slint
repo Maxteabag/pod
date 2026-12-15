@@ -94,6 +94,9 @@ export component ShortcutBar inherits Rectangle {
             overflow: elide;
         }
         Text {
+            accessible-id: "shortcut-status";
+            accessible-role: text;
+            accessible-label: self.text;
             // The engine's state code, in the user's language (the same
             // words as the Connection page's pill).
             text:

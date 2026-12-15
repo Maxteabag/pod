@@ -515,6 +515,9 @@ export component ConnectionPage inherits Modal {
                     // The connection state in the reader's language; an unknown
                     // state is shown as the engine names it.
                     pill := Text {
+                        accessible-id: "connection-status";
+                        accessible-role: text;
+                        accessible-label: self.text;
                         text:
                             // i18n: Connection page, state pill: connected and up to date (adjective)
                             root.state == "live" ? @tr("live")
@@ -539,6 +542,7 @@ export component ConnectionPage inherits Modal {
                 if root.repair-target == "" && root.switch-from == "" && root.stored && server.text == root.base-url: TextButton {
                     // i18n: Connection page, button (verb phrase): delete the access token this computer has saved
                     text: @tr("Forget device key");
+                    accessible-id: "connection-forget";
                     danger: true;
                     enabled: !root.connecting;
                     clicked => { token.text = ""; code.text = ""; root.forget(); }
