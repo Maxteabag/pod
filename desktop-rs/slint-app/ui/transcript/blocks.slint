@@ -454,22 +454,69 @@ export component Block inherits VerticalLayout {
             color: Palette.text;
             wrap: no-wrap;
         }
-        if !root.measuring: code-input := TextInput {
-            x: Grid.u6 - code-box.offset;
-            y: code-box.line + Grid.u5;
-            width: Math.max(parent.width - Grid.u12, code-text.preferred-width);
-            height: parent.height - code-box.line - Grid.u10;
-            text: root.block.text;
-            read-only: true;
-            text-cursor-width: 0px;
-            single-line: false;
-            wrap: no-wrap;
-            font-family: Palette.code-family;
-            font-size: root.body-size * Look.code-scale;
-            color: Palette.text;
-            selection-background-color: Palette.selection;
-            selection-foreground-color: Palette.selected-text;
-            accessible-id: "code-input";
+        // Keep the gutters fixed while the source and every search mark
+        // scroll together. A long line must never paint against the rim.
+        code-viewport := Rectangle {
+            x: Grid.u6;
+            width: Math.max(0px, parent.width - 2 * self.x);
+            y: code-text.y;
+            height: code-text.height;
+            clip: true;
+            if !root.measuring: code-input := TextInput {
+                x: -code-box.offset;
+                y: 0px;
+                width: code-text.width;
+                height: parent.height;
+                text: root.block.text;
+                read-only: true;
+                text-cursor-width: 0px;
+                single-line: false;
+                wrap: no-wrap;
+                font-family: Palette.code-family;
+                font-size: root.body-size * Look.code-scale;
+                color: Palette.text;
+                selection-background-color: Palette.selection;
+                selection-foreground-color: Palette.selected-text;
+                accessible-id: "code-input";
+            }
+            for mark in root.block.code-marks: Rectangle {
+                x: -code-box.offset + prefix.preferred-width - sentinel.preferred-width;
+                y: (mark.line-index + 1) * matched.preferred-height - Grid.u1;
+                height: Grid.u1;
+                width: matched.preferred-width;
+                background: Palette.warning;
+                prefix := Text {
+                    visible: false;
+                    // A trailing glyph keeps leading or trailing spaces in the measured prefix.
+                    text: mark.prefix + "|";
+                    font-family: Palette.code-family;
+                    font-size: root.body-size * Look.code-scale;
+                    wrap: no-wrap;
+                }
+                sentinel := Text {
+                    visible: false;
+                    text: "|";
+                    font-family: Palette.code-family;
+                    font-size: root.body-size * Look.code-scale;
+                }
+                matched := Text {
+                    visible: false;
+                    text: mark.matched;
+                    font-family: Palette.code-family;
+                    font-size: root.body-size * Look.code-scale;
+                    wrap: no-wrap;
+                }
+            }
+        }
+        if !root.measuring && code-box.span > 0px: Rectangle {
+            property <length> travel: code-viewport.width - self.width;
+            x: code-viewport.x + self.travel * (code-box.offset / Math.max(Grid.pixel, code-box.span));
+            y: parent.height - Space.small;
+            height: Space.pin;
+            width: Math.min(code-viewport.width, Math.max(Space.large,
+                code-viewport.width * (code-viewport.width / Math.max(Grid.pixel, code-text.width))));
+            border-radius: Grid.pixel;
+            background: Palette.faint;
         }
         if root.reader-line >= 0: ReaderMark {
             height: code-text.height / Math.max(1, root.reader-lines);
@@ -479,34 +526,6 @@ export component Block inherits VerticalLayout {
             probe: root.reader-probe;
             mounted => { root.reader-mounted(root.reader-line); }
             placed(top, h) => { root.reader-placed(root.reader-line, top, h); }
-        }
-        for mark in root.block.code-marks: Rectangle {
-            x: code-text.x + prefix.preferred-width - sentinel.preferred-width;
-            y: code-text.y + (mark.line-index + 1) * matched.preferred-height - Grid.u1;
-            height: Grid.u1;
-            width: matched.preferred-width;
-            background: Palette.warning;
-            prefix := Text {
-                visible: false;
-                // A trailing glyph keeps leading or trailing spaces in the measured prefix.
-                text: mark.prefix + "|";
-                font-family: Palette.code-family;
-                font-size: root.body-size * Look.code-scale;
-                wrap: no-wrap;
-            }
-            sentinel := Text {
-                visible: false;
-                text: "|";
-                font-family: Palette.code-family;
-                font-size: root.body-size * Look.code-scale;
-            }
-            matched := Text {
-                visible: false;
-                text: mark.matched;
-                font-family: Palette.code-family;
-                font-size: root.body-size * Look.code-scale;
-                wrap: no-wrap;
-            }
         }
     }
     if root.block.kind == "quote": Rectangle {
