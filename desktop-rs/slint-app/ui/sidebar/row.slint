@@ -301,7 +301,7 @@ component ChatSelection inherits SelectableRow {
         y: 0px;
         width: parent.width - 2 * self.x;
         height: Design.stroke;
-        background: Palette.shadow.with-alpha(root.active || root.down ? 0.94 : 0.68);
+        background: Palette.shadow.with-alpha(root.down ? 0.94 : 0.68);
     }
     if Design.slot && !Design.borderless: Rectangle {
         x: root.border-radius;
