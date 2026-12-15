@@ -405,6 +405,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str, scene: Scene) {
             if scene == Scene::Jobs {
                 actions::cancel_at_top(stages, false);
                 actions::cancel_at_top(stages, true);
+                actions::replace_job(stages);
             }
         }
     }
