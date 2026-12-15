@@ -315,7 +315,11 @@ warning, both header actions and both stacked composer keys. At that size
 even a short word can exceed the preferred bubble width. The layout reserves
 three em plus two insets where space allows, keeping Copy inside the pane.
 The saved percentage still applies once it offers that much room. The check
-exercises both 30% and 55% with a 24-hour timestamp. The `modules-ui` check
+exercises both 30% and 55% with a 24-hour timestamp. It also measures the
+full AM/PM string with the renderer. A long clock can move below a short
+outgoing bubble. In other streams it can use the inline Copy column once
+the footer clears the button. Both remain part of the measured message.
+The `modules-ui` check
 scrolls the editor and measures the cost badge and the expanded scrollbar
 gutter independently of the label exposed to assistive technology.
 

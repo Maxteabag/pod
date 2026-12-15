@@ -85,15 +85,9 @@ pub(super) fn compact_prompt(window: &crate::AppWindow, chat: Box2, clock: Clock
     let natural = gallery::options::text_size(&label, &value);
     // A bubble can put the time underneath the Copy slot. It still
     // belongs to this row and cannot extend into the other split.
-    let visible = if design.get_bubbles() && digits == 8 {
-        chat.shows(Some(time), scale)
-            && time.bottom() <= row.bottom() + 0.51 / scale
-            && time.right() <= row.right() + 0.51 / scale
-    } else {
-        row.shows(Some(time), scale)
-    };
     check(
-        visible
+        row.shows(Some(time), scale)
+            && chat.shows(Some(time), scale)
             && label.is_visible()
             && value.chars().count() == digits
             && time.fits_mono_ascii(digits, body * 11. / 15.)
