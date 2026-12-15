@@ -53,6 +53,7 @@ mod tests {
             "CLARP_CACHE_DIR",
             "CLARP_DATA_DIR",
             "CLARP_HOST_TOKEN",
+            "CLARP_HOST_TOKEN_FILE",
             "CLARP_HOST_TOKEN_ALIASES",
             "POD_HOST_TOKEN",
             "CLARP_TOOL_TOKEN",
@@ -103,7 +104,7 @@ mod tests {
         let mut tool = command("/bin/sh");
         tool.env("CLARP_TOOL_TOKEN", "fixture-scoped");
         let check = r#"
-            test -z "${POD_HOST_TOKEN+set}${CLARP_HOST_TOKEN+set}${CLARP_HOST_TOKEN_ALIASES+set}" &&
+            test -z "${POD_HOST_TOKEN+set}${CLARP_HOST_TOKEN+set}${CLARP_HOST_TOKEN_FILE+set}${CLARP_HOST_TOKEN_ALIASES+set}" &&
             test -z "${POD_TOOL_TOKEN+set}${CLARP_AUTH_TOKEN+set}" &&
             test "$CLARP_TOOL_TOKEN" = fixture-scoped
         "#;
