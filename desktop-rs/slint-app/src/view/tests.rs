@@ -435,7 +435,6 @@ fn sync_rows_updates_streaming_tail_block_in_place_without_replacing_outer_row()
     assert_eq!(model.row_data(0).unwrap().blocks, original_blocks);
 }
 
-
 #[test]
 fn quiet_find_keeps_plain_hits_selectable_and_links_interactive() {
     use clarp_engine::blocks::Block;
@@ -453,13 +452,15 @@ fn quiet_find_keeps_plain_hits_selectable_and_links_interactive() {
                 Block::Prose("Second line".into()),
                 Block::Prose("Open the [route](https://example.com)".into()),
                 Block::Code { language: "rust".into(), text: "route()".into() },
+                Block::Quote("Keep the **route** clear.".into()),
+                Block::Quote("Keep the route clear.".into()),
             ];
             super::coalesce_plain_prose(blocks.iter().map(|b| super::message_block(b, false)).collect())
         })
     };
     let active = render(true);
     let quiet = render(false);
-    assert_eq!(active.len(), 4);
+    assert_eq!(active.len(), 6);
     assert_eq!(quiet.len(), active.len());
     for (a, b) in active.iter().zip(&quiet) {
         assert_eq!(a.text, b.text);
@@ -470,4 +471,6 @@ fn quiet_find_keeps_plain_hits_selectable_and_links_interactive() {
     assert!(!quiet[2].find_selectable && !quiet[2].plain);
     assert_eq!(active[3].code_marks.row_count(), 1);
     assert_eq!(quiet[3].code_marks.row_count(), 0);
+    assert!(!active[4].plain && !quiet[4].plain, "keep formatted quotes styled after dismissal");
+    assert!(quiet[5].plain, "a plain quote can be selected");
 }
