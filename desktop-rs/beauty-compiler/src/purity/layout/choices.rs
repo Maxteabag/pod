@@ -50,12 +50,46 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
                         && n.descendants()
                             .any(|child| child.kind() == K::Element && kind(&child) == ty)
                 });
-            if !scroller && !shares && !bounded && !stacked {
+            // An equal fraction of the available width still collapses
+            // when a catalog grows. Picker options need actual shaping.
+            if !scroller && !stacked && (ty == "PickerOption" || (!shares && !bounded)) {
                 report(
                     "dynamic choices need wrapping rows or a bounded scroller instead of one shrinking horizontal strip",
                 );
             }
         }
+    }
+    if component == "PickerGrid"
+        && ty == "PickerOption"
+        && let Some(grid) = elements(element).next()
+    {
+        let measured = binding(&grid, "minimum").is_some_and(|width| {
+            width
+                .split_once("measure.preferred-width+2*")
+                .and_then(|(_, margin)| length(margin.trim_end_matches(')')))
+                .is_some_and(|margin| margin >= 8.)
+        });
+        let counts = binding(&grid, "capacity").is_some_and(|value| {
+            value.contains("Math.floor(") && value.contains("root.minimum+root.gap")
+        });
+        if !measured
+            || !counts
+            || binding(element, "width").as_deref() != Some("root.cell")
+            || !binding(element, "y").is_some_and(|y| y.starts_with("root.offset("))
+        {
+            report("place the picker on a measured grid with two safe text insets");
+        }
+    }
+    if component == "Composer"
+        && ty == "ChromeLabel"
+        && binding(element, "text").as_deref() == Some("option.about")
+        && (binding(element, "wrap").as_deref() != Some("word-wrap")
+            || !elements(element).any(|row| {
+                kind(&row) == "Row"
+                    && binding(&row, "height").is_some_and(|h| h.contains("preferred-height"))
+            }))
+    {
+        report("the full delivery description must wrap inside a measured action row");
     }
     if component == "PickerOption" && ty == "Text" {
         let inset = binding(element, "x").and_then(|s| length(&s));
