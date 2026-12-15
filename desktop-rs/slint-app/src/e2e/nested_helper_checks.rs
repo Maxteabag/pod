@@ -142,6 +142,7 @@ pub fn nested_helper_check(out: String) {
             check(super::report().composer_focused, "Nina's composer takes focus before Search");
             describe(app, window, "5 after the click");
             check(selected == "nina", &format!("clicking the running grandchild's row opens its chat (selected {selected:?})"));
+            super::navigation_checks::check_busy_preview(window, "nina", "Running the tests");
             shot(&o3, "nested-03-opened");
             window.invoke_focus_search();
             true

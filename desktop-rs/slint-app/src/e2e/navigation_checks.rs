@@ -3,6 +3,37 @@ use super::*;
 mod compact;
 mod transition;
 
+// For a chat with no messages the preview falls back to the status.
+// Both model fields remain valid, but only one line should be on screen.
+pub(super) fn check_busy_preview(window: &crate::AppWindow, session: &str, text: &str) {
+    use i_slint_core::{
+        item_tree::ItemRc,
+        items::{ComplexText, SimpleText},
+        window::WindowInner,
+    };
+    let root = ItemRc::new_root(WindowInner::from_pub(window.window()).component());
+    let row = chrome_layout_checks::descendant(&root, &format!("sidebar-row:{session}"));
+    let Some(row) = row else {
+        return check(false, &format!("missing sidebar row for {session}"));
+    };
+    let mut labels = vec![];
+    row_overlap_checks::visit(&row, &mut |item| {
+        if !item.is_visible() {
+            return true;
+        }
+        let label = item.downcast::<SimpleText>().map(|t| t.as_pin_ref().text())
+            .or_else(|| item.downcast::<ComplexText>().map(|t| t.as_pin_ref().text()));
+        if label.is_some_and(|t| t == text) {
+            labels.push(row_overlap_checks::rect(item));
+        }
+        false
+    });
+    check(
+        matches!(labels.as_slice(), [(_, _, w, h)] if *w > 0. && *h > 0.),
+        &format!("{session} shows {text} just once in its row: {labels:?}"),
+    );
+}
+
 /// `--check lifecycle --out DIR`: Relaunch (profile or overview) opens the
 /// Start dialog replacing the agent; it relaunches fresh, and forks a past
 /// conversation of the same folder.
@@ -311,6 +342,7 @@ pub(super) fn sidebar_check(out: String) {
             let shape = time.len() == 6 && time.ends_with('s') && time[3..5].chars().all(|c| c.is_ascii_digit());
             check(shape, &format!("a working row shows its turn's running time where the last message's time was: {stamp}"));
             check(mike.activity == "Thinking", &format!("the status text stays as it is: {}", mike.activity));
+            check_busy_preview(window, "mike", "Thinking");
             TURN_STAMP.with(|t| *t.borrow_mut() = stamp);
             shot(&out1, "sidebar-00-turn-timer");
             true
