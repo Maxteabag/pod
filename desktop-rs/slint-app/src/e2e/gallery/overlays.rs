@@ -46,27 +46,70 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 return false;
             }
             headless::type_text(PROMPT);
-            check(window.global::<QuickSummonBridge>().get_prompt() == PROMPT, "summon receives typing");
+            check(
+                window.global::<QuickSummonBridge>().get_prompt() == PROMPT,
+                "summon receives typing",
+            );
             true
         }),
     ));
-    stages.push(capture(out, "overlays-01-summon", quick_summon::OVERLAY, |window| {
-        let bridge = window.global::<QuickSummonBridge>();
-        check(!bridge.get_picker_open() && bridge.get_target_name() == "Rachel", "Rachel is selected");
-        for id in ["quick-summon-target", "quick-summon-context-chip", "quick-summon-send"] {
-            check(in_window(native_ui_checks::element(id).as_ref().map(rect)), id);
-        }
-    }));
-    stages
-        .push(("expand summon targets", Box::new(|_, _, _| native_ui_checks::click("quick-summon-target"))));
-    stages.push(capture(out, "overlays-02-targets", quick_summon::OVERLAY, |window| {
-        let bridge = window.global::<QuickSummonBridge>();
-        check(bridge.get_picker_open() && bridge.get_targets().row_count() > 1, "target list expanded");
-        check(
-            in_window(native_ui_checks::element("quick-summon-option:rachel").as_ref().map(rect)),
-            "active target is visible",
-        );
-    }));
+    stages.push(capture(
+        out,
+        "overlays-01-summon",
+        quick_summon::OVERLAY,
+        |window| {
+            let bridge = window.global::<QuickSummonBridge>();
+            let send = native_ui_checks::element("quick-summon-send")
+                .as_ref()
+                .map(rect);
+            let chip = native_ui_checks::element("quick-summon-capture")
+                .as_ref()
+                .map(rect);
+            check(
+                send.zip(chip)
+                    .is_some_and(|(s, c)| c.0 + c.2 <= s.0 + s.2 + 0.5),
+                &format!("screenshot {chip:?} clears the panel edge at send {send:?}"),
+            );
+            check(
+                !bridge.get_picker_open() && bridge.get_target_name() == "Rachel",
+                "Rachel is selected",
+            );
+            for id in [
+                "quick-summon-target",
+                "quick-summon-context-chip",
+                "quick-summon-send",
+            ] {
+                check(
+                    in_window(native_ui_checks::element(id).as_ref().map(rect)),
+                    id,
+                );
+            }
+        },
+    ));
+    stages.push((
+        "expand summon targets",
+        Box::new(|_, _, _| native_ui_checks::click("quick-summon-target")),
+    ));
+    stages.push(capture(
+        out,
+        "overlays-02-targets",
+        quick_summon::OVERLAY,
+        |window| {
+            let bridge = window.global::<QuickSummonBridge>();
+            check(
+                bridge.get_picker_open() && bridge.get_targets().row_count() > 1,
+                "target list expanded",
+            );
+            check(
+                in_window(
+                    native_ui_checks::element("quick-summon-option:rachel")
+                        .as_ref()
+                        .map(rect),
+                ),
+                "active target is visible",
+            );
+        },
+    ));
     stages.push((
         "dismiss summon",
         Box::new(|_, window, _| {
@@ -93,9 +136,15 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     ));
     stages.push(capture(out, "overlays-03-voices", "voices", |window| {
         let bridge = window.global::<VoiceBridge>();
-        check(bridge.get_agent_name() == "Rachel" && !bridge.get_bio().is_empty(), "voice bio loaded");
+        check(
+            bridge.get_agent_name() == "Rachel" && !bridge.get_bio().is_empty(),
+            "voice bio loaded",
+        );
         for voice in bridge.get_voices().iter() {
-            check(in_window(labelled(voice.label.as_str())), "voice choice fits in the window");
+            check(
+                in_window(labelled(voice.label.as_str())),
+                "voice choice fits in the window",
+            );
         }
     }));
     stages.push((
@@ -138,11 +187,22 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             true
         }),
     ));
-    stages.push(capture(out, "overlays-04-story", stories_view::OVERLAY, |window| {
-        let story = window.global::<StoryViewerBridge>();
-        check(in_window(labelled(story.get_title().as_str())), "story title is drawn");
-        check(in_window(labelled(story.get_caption().as_str())), "story caption is drawn");
-    }));
+    stages.push(capture(
+        out,
+        "overlays-04-story",
+        stories_view::OVERLAY,
+        |window| {
+            let story = window.global::<StoryViewerBridge>();
+            check(
+                in_window(labelled(story.get_title().as_str())),
+                "story title is drawn",
+            );
+            check(
+                in_window(labelled(story.get_caption().as_str())),
+                "story caption is drawn",
+            );
+        },
+    ));
     stages.push((
         "pause on a video without a poster and draft a reply",
         Box::new(|_, window, _| {
@@ -158,11 +218,32 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             true
         }),
     ));
-    stages.push(capture(out, "overlays-05-story-video", stories_view::OVERLAY, |window| {
-        let story = window.global::<StoryViewerBridge>();
-        check(story.get_paused() && !story.get_reply_text().is_empty(), "paused with an unsent reply");
-        check(in_window(labelled(story.get_title().as_str())), "video fallback title is drawn");
-    }));
+    stages.push(capture(
+        out,
+        "overlays-05-story-video",
+        stories_view::OVERLAY,
+        |window| {
+            let story = window.global::<StoryViewerBridge>();
+            check(
+                story.get_paused() && !story.get_reply_text().is_empty(),
+                "paused with an unsent reply",
+            );
+            let play = labelled("Play video");
+            let title = labelled(story.get_title().as_str());
+            let caption = labelled(story.get_caption().as_str());
+            check(
+                in_window(title)
+                    && in_window(play)
+                    && in_window(caption)
+                    && play
+                        .zip(caption)
+                        .is_some_and(|(p, c)| p.1 >= c.1 + c.3 + 6.),
+                &format!(
+                    "video play target {play:?} sits below title {title:?} and caption {caption:?}"
+                ),
+            );
+        },
+    ));
 }
 
 fn progress(window: &AppWindow, index: usize) {

@@ -27,7 +27,9 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
                 .any(|n| {
                     n.kind() == K::RepeatedElement
                         && super::expression(&n).split(':').next().is_some_and(|expr| {
-                            expr.contains("Math.min(") && expr.contains("capacity")
+                            // Literal tabs are a finite set. Dynamic options must be paged.
+                            expr.contains("in[")
+                                || (expr.contains("Math.min(") && expr.contains("capacity"))
                         })
                 });
             if !scroller && !shares && !bounded {
