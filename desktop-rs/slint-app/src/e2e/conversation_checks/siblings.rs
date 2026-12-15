@@ -100,18 +100,26 @@ pub fn sibling_check(out: String) {
                 );
                 let source = window.get_chats().iter().find(|row| row.session == SESSION).unwrap();
                 check(
-                    source.fork_count == 2 && source.fold_count == 0 && frame("row-lineage:rachel").is_some(),
-                    "the source lists two forks without adding a helper",
+                    source.fork_count == 2 && source.fold_count == 0,
+                    "the source still owns two forks without adding a helper",
                 );
-                for session in ["fork-2", "fork-3"] {
+                for session in [SESSION, "fork-2", "fork-3"] {
                     let row = window.get_chats().iter().find(|row| row.session == session).unwrap();
-                    let label = super::element(&format!("row-lineage:{session}"))
-                        .and_then(|e| e.accessible_label()).unwrap_or_default();
-                    check(
+                    let description = super::element(&format!("sidebar-row:{session}"))
+                        .and_then(|e| e.accessible_description()).unwrap_or_default();
+                    let origin = if session == SESSION {
+                        description.contains("Forks") && description.contains('2')
+                    } else {
                         row.fork_tag == session && row.fork_origin.contains("Rachel")
-                            && label.contains(session) && label.contains("Rachel")
-                            && !row.preview.is_empty() && row.depth == 0,
-                        &format!("the sidebar distinguishes {session} with its source and keeps its preview: {label}"),
+                            && description.contains(session) && description.contains("Rachel")
+                    };
+                    check(
+                        origin && !row.preview.is_empty() && row.depth == 0,
+                        &format!("the independent chat {session} keeps its preview and spoken origin: {description}"),
+                    );
+                    check(
+                        frame(&format!("row-lineage:{session}")).is_none(),
+                        &format!("{session}: no visible fork subtitle"),
                     );
                 }
                 check(

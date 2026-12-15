@@ -438,6 +438,16 @@ pub(super) fn helper_rail(stages: &mut Vec<Stage>, out: String) {
                 &format!("{theme}: same avatar rail {plain:?} and {parent:?}"));
             let fold = area("fold-helpers:mike");
             let pip = area("sidebar-busy:mike");
+            let pixels = headless::frame_rgb();
+            let scale = w.window().scale_factor();
+            let busy = w.global::<crate::Palette>().get_accent();
+            let hollow = pip.is_some_and(|(x, y, width, height)| {
+                let center = pixels.get_pixel(((x + width / 2.) * scale) as u32, ((y + height / 2.) * scale) as u32);
+                [busy.red(), busy.green(), busy.blue()].into_iter().zip(center.0)
+                    .any(|(ink, actual)| ink.abs_diff(actual) > 48)
+            });
+            check(hollow && pip.is_some_and(|b| b.2 >= 14. && b.2 == b.3),
+                &format!("{theme}: working indicator has a clear center, hollow={hollow} at {pip:?}"));
             let count = compact_marks().into_iter().find(|m| m.0 == "compact-helpers" && m.1 == "3");
             check(matches!((&count, fold, pip), (Some(m), Some(f), Some(p))
                     if within(&m.2, &f) && f.0 + f.2 <= p.0),
