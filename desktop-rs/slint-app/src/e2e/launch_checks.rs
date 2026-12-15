@@ -452,6 +452,7 @@ pub(super) fn agent_dialogs_check(out: String) {
             }
             let dialogs = window.global::<AgentDialogs>();
             check(dialogs.get_rename_name() == "Rachel" && dialogs.get_rename_session() == "rachel", "F2 opens the rename with the contact's name");
+            super::gallery::sheets::form("rename", "rename-field");
             shot(&o1, "agent-dialogs-01-rename");
             // The name is selected: typing replaces it.
             headless::type_text("Rae");
@@ -521,6 +522,7 @@ pub(super) fn agent_dialogs_check(out: String) {
                 return false;
             }
             check(dialogs.get_assign_contact() == 0, "Down picks Choose contact, with the Host's idle contact");
+            super::gallery::sheets::form("assign", "assign-last");
             shot(&o2, "agent-dialogs-02-assign");
             headless::press(Key::Return);
             true
