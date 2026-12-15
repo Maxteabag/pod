@@ -354,9 +354,14 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
     {
         report("stepper hover backgrounds need the same inset corners as their track");
     }
+    // A scrollable refusal may be nested inside the footer. Measure the
+    // containing modal, not the immediate viewport around the text.
     if component == "ConnectionPage"
         && ty == "ScrollView"
-        && !outer("card-height").is_some_and(|s| s.contains(".preferred-height"))
+        && !elements(node)
+            .last()
+            .and_then(|dialog| binding(&dialog, "card-height"))
+            .is_some_and(|s| s.contains("fields.preferred-height"))
     {
         report("size the connection dialog from the visible fields");
     }
