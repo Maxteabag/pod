@@ -147,7 +147,7 @@ fn clock_rollback_cannot_reopen_a_month_or_hide_the_last_receipt() {
     let january = 1_735_689_600_000;
     let february = january + 31 * 86_400_000_i64;
     let event = |key| ledger::Event {
-                janitor: None,
+        janitor: None,
         event_id: key,
         user_id: &id,
         group_slug: None,
@@ -379,7 +379,7 @@ fn future_receipt_does_not_expire_a_live_provider_reservation() {
     cap(&state, json!({"user_id":user}), "hard", "1");
     let hold = Reservation::acquire(&state.db, &user, std::time::Duration::from_secs(120)).unwrap();
     let charge = |event_id| Event {
-                janitor: None,
+        janitor: None,
         event_id,
         user_id: &user,
         group_slug: None,

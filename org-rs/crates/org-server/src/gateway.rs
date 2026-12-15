@@ -3,8 +3,8 @@
 mod access;
 mod config;
 pub(crate) use config::credentials;
-mod meter;
 mod janitor;
+mod meter;
 mod request;
 mod response;
 mod stream;

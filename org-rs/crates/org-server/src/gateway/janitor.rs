@@ -5,7 +5,7 @@ use org_core::models::Tier;
 use org_core::{ApiError, Principal};
 use rusqlite::Connection;
 
-use super::{Service, config::Adapter, forbidden};
+use super::{config::Adapter, forbidden, Service};
 
 #[derive(Clone)]
 pub(super) struct Tag {

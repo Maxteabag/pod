@@ -26,7 +26,7 @@ jobs:
       - name: Format & clippy
         working-directory: org-rs
         run: |
-          cargo fmt --all --check
+          cargo fmt --check -p org-core -p org-desk -p org-mcp -p pod-oauth -p org-rooms -p org-agents -p org-server -p pod-bridge-mcp
           cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Build release binary (timed)

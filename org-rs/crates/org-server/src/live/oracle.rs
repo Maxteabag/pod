@@ -303,7 +303,9 @@ mod tests {
         assert_eq!(session.pending.len(), 16);
         let fresh = reply("new-16", "ok");
         assert_eq!(session.accept_host_frame(&fresh), Ok(Some(fresh)));
-        session.inspect(&mut calls(&["replacement"]), false).unwrap();
+        session
+            .inspect(&mut calls(&["replacement"]), false)
+            .unwrap();
         assert!(session.inspect(&mut calls(&["extra"]), false).is_err());
     }
 
