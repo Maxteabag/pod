@@ -312,6 +312,7 @@ fn analyze_and_annotate(
 
 fn default_live_row() -> LiveRow {
     LiveRow {
+        work_child: false,
         kind: "thinking_group".into(),
         key: "live:lab".into(),
         status: "running".into(),
@@ -448,7 +449,6 @@ fn render_story(
                 item("nav.artifacts", "artifacts", "Artifacts", 0, false),
                 item("nav.updates", "updates", "Updates", 0, false),
                 item("nav.dashboards", "dashboards", "Dashboards", 0, false),
-                item("nav.teams", "teams", "Teams", 0, false),
             ])));
             window.set_rail_footer(ModelRc::new(VecModel::from(vec![
                 item("nav.voice", "voice", "Voice", 0, false),

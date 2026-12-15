@@ -51,7 +51,7 @@ mod transcript_checks;
 use transcript_checks::transcript_check;
 mod feed_checks;
 mod gallery;
-use feed_checks::{updates_check, teams_check};
+use feed_checks::updates_check;
 mod visual_matrix;
 
 pub(crate) fn dense_fixture() -> bool {
@@ -676,10 +676,9 @@ pub fn start_check(name: &str, out: String) {
         "sidebar" => sidebar_check(out),
         "nested-helper" => nested_helper_checks::nested_helper_check(out),
         "nested-helper-host" => nested_helper_checks::nested_helper_host_check(out),
-        // ---- updates and teams
+        // ---- updates
         "updates" => updates_check(out),
         "decision-snooze" => feed_checks::decision_snooze_check(out),
-        "teams" => teams_check(out),
         // ---- launch dialogs
         "launch" => launch_checks::launch_check(out),
         "agent-dialogs" => launch_checks::agent_dialogs_check(out),
@@ -837,7 +836,7 @@ fn spoken_drawn(id: &str) -> bool {
         .is_some()
 }
 
-// ---- updates and teams
+// ---- updates
 
 /// The fake Host's requests for `method` and `path`.
 fn requests(method: &str, path: &str) -> Vec<serde_json::Value> {

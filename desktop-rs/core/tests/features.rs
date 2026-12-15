@@ -61,7 +61,6 @@ fn full_preset_activates_all_nav_items_commands_and_settings_sections() {
             "nav.updates",
             "nav.intentions",
             "nav.dashboards",
-            "nav.teams",
             "nav.organization",
         ]
     );
@@ -101,7 +100,6 @@ fn full_preset_activates_all_nav_items_commands_and_settings_sections() {
             ("nav.intentions", "workspace-menu-intentions"),
             ("nav.dashboards", "workspace-menu-dashboards"),
             ("nav.organization", "workspace-menu-organization"),
-            ("nav.teams", "workspace-menu-teams"),
         ]
     );
 
@@ -111,7 +109,6 @@ fn full_preset_activates_all_nav_items_commands_and_settings_sections() {
         "settings",
         "updates",
         "next-attention",
-        "teams",
         "intentions",
         "dashboards",
         "organization",
@@ -185,7 +182,7 @@ fn standard_preset_activates_baseline_features_only() {
     for allowed in ["chats", "artifacts-library", "settings", "updates", "next-attention", "organization"] {
         assert!(registry.is_command_allowed(allowed), "{allowed} should be allowed in standard");
     }
-    for blocked in ["teams", "intentions", "dashboards", "talk", "mute"] {
+    for blocked in ["intentions", "dashboards", "talk", "mute"] {
         assert!(!registry.is_command_allowed(blocked), "{blocked} should be blocked in standard");
         assert!(registry.inactive_command_ids().contains(blocked));
     }
@@ -245,7 +242,6 @@ fn minimal_preset_keeps_only_core_and_cannot_disable_core_modules() {
     assert_eq!(registry.fallback_surface("artifacts"), None);
     assert_eq!(registry.fallback_surface("settings"), None);
     assert_eq!(registry.fallback_surface("updates"), Some("chats"));
-    assert_eq!(registry.fallback_surface("teams"), Some("chats"));
     assert_eq!(registry.fallback_surface("intentions"), Some("chats"));
     assert_eq!(registry.fallback_surface("dashboards"), Some("chats"));
     assert_eq!(registry.fallback_surface("organization"), Some("chats"));
@@ -273,7 +269,6 @@ fn dynamic_reconciliation_when_host_disables_modules_and_multi_host_union() {
 
     // 1. Start on legacy host -> full catalog active.
     registry.reconcile_for_settings(&settings, None, &[]);
-    assert!(registry.is_feature_active(ClarpModule::Teams));
     assert!(registry.is_feature_active(ClarpModule::Intentions));
     assert!(registry.is_feature_active(ClarpModule::Voice));
 
@@ -288,7 +283,6 @@ fn dynamic_reconciliation_when_host_disables_modules_and_multi_host_union() {
     );
     let delta = registry.reconcile_for_settings(&settings, Some(&restricted_host), &[&restricted_host]);
     assert!(delta.changed());
-    assert!(delta.disabled.contains(&ClarpModule::Teams));
     assert!(delta.disabled.contains(&ClarpModule::Intentions));
     assert!(delta.disabled.contains(&ClarpModule::Dashboards));
     assert!(delta.disabled.contains(&ClarpModule::Voice));
@@ -296,11 +290,8 @@ fn dynamic_reconciliation_when_host_disables_modules_and_multi_host_union() {
     assert!(registry.is_feature_active(ClarpModule::Notifications));
     // Organization talks to standalone pod-org-host and is never gated by personal Host manifest.
     assert!(registry.is_feature_active(ClarpModule::Organization));
-    assert!(!registry.is_surface_active("teams"));
-    assert_eq!(registry.fallback_surface("teams"), Some("chats"));
     assert!(!registry.is_command_allowed("talk"));
     assert!(!registry.is_command_allowed("intentions"));
-    assert!(!registry.active_sse_event_kinds().contains("team-message"));
 
     // 3. Reconciling again with the same host is a strict no-op.
     let noop = registry.reconcile_for_settings(&settings, Some(&restricted_host), &[&restricted_host]);
@@ -375,15 +366,15 @@ fn teardown_runs_in_reverse_registration_order_without_leaks() {
         Box::new(SpyFeature { id: ClarpModule::Settings, log: Arc::clone(&log) }),
         Box::new(SpyFeature { id: ClarpModule::Core, log: Arc::clone(&log) }),
         Box::new(SpyFeature { id: ClarpModule::Updates, log: Arc::clone(&log) }),
-        Box::new(SpyFeature { id: ClarpModule::Teams, log: Arc::clone(&log) }),
+        Box::new(SpyFeature { id: ClarpModule::Stories, log: Arc::clone(&log) }),
     ];
     let mut reg = DesktopFeatureRegistry::new(features);
     assert_eq!(reg.active_count(), 3);
 
-    // Enable Updates then Teams.
-    let both: HashSet<ClarpModule> = [ClarpModule::Updates, ClarpModule::Teams].into_iter().collect();
+    // Enable Updates then Stories.
+    let both: HashSet<ClarpModule> = [ClarpModule::Updates, ClarpModule::Stories].into_iter().collect();
     let d1 = reg.reconcile(&both);
-    assert_eq!(d1.enabled, vec![ClarpModule::Updates, ClarpModule::Teams]);
+    assert_eq!(d1.enabled, vec![ClarpModule::Updates, ClarpModule::Stories]);
     assert!(d1.disabled.is_empty());
 
     // Reconcile same set -> zero teardowns.
@@ -391,10 +382,10 @@ fn teardown_runs_in_reverse_registration_order_without_leaks() {
     assert!(!d2.changed());
     assert!(log.lock().unwrap().is_empty());
 
-    // Disable both -> torn down in reverse registration order (Teams then Updates), core untouched.
+    // Disable both -> torn down in reverse registration order (Stories then Updates), core untouched.
     let d3 = reg.reconcile(&HashSet::new());
-    assert_eq!(d3.disabled, vec![ClarpModule::Teams, ClarpModule::Updates]);
-    assert_eq!(*log.lock().unwrap(), vec![ClarpModule::Teams, ClarpModule::Updates]);
+    assert_eq!(d3.disabled, vec![ClarpModule::Stories, ClarpModule::Updates]);
+    assert_eq!(*log.lock().unwrap(), vec![ClarpModule::Stories, ClarpModule::Updates]);
     assert_eq!(reg.active_count(), 3);
 }
 
@@ -456,11 +447,9 @@ fn boundary_zero_scattered_module_enabled_in_core_ui() {
         "show-updates",
         "show-intentions",
         "show-dashboards",
-        "show-teams",
         "show-organization",
         "show-voice",
         "module-updates",
-        "module-teams",
         "module-intentions",
         "module-dashboards",
         "module-organization",

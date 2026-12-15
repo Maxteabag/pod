@@ -129,7 +129,6 @@ const NORMAL: &[Entry] = &[
     // i18n: Vim mode, the which-key panel: what the keys "<Space> u" do in the chat and the explorer (noun): goes to or opens it
     entry("<Space> u", "updates", crate::en::tr!("Updates"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> T" do in the chat and the explorer (noun): goes to or opens it
-    entry("<Space> T", "teams", crate::en::tr!("Teams"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> p" do in the chat and the explorer
     entry("<Space> p", "agent-profile", crate::en::tr!("Agent profile"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> d" do in the chat and the explorer
@@ -440,7 +439,6 @@ const COMMANDS: &[(&str, usize, Kind)] = &[
     ("explorer", 3, Kind::Run("focus-sidebar")),
     ("recent", 3, Kind::Run("recent-agents")),
     ("updates", 2, Kind::Run("updates")),
-    ("teams", 4, Kind::Run("teams")),
     ("commands", 4, Kind::Run("switcher")),
     ("jobs", 3, Kind::Run("agent-processes")),
     ("processes", 4, Kind::Run("agent-processes")),

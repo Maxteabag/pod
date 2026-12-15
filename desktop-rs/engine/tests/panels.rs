@@ -1,4 +1,4 @@
-//! The Updates, Teams and agent profile panels against the fake Host
+//! The Updates and agent profile panels against the fake Host
 //! (`tests/fake_host.py`), with no UI.
 
 use std::io::{Read, Write};
@@ -276,41 +276,7 @@ fn a_job_shows_its_log_and_a_stop_names_the_run() {
 }
 
 #[test]
-fn teams_load_select_the_first_and_reload_after_an_action() {
-    let host = Host::start("teams");
-    let mut d = Driver::live(&host);
-    d.engine.load_teams();
-    assert!(d.engine.teams_loading());
-    d.until("teams and messages", |e| e.teams().len() == 1 && !e.team_messages().is_empty() && !e.teams_loading());
-    assert!(d.saw(&Change::Teams));
-    assert_eq!(d.engine.selected_team_id(), "t1", "the first team shows");
-    assert_eq!(d.engine.team_messages()[0]["text"], "Standup at 9");
-    assert_eq!(host.requests("GET", "/teams/t1/messages")[0]["query"]["limit"], "100");
-    assert_eq!(d.engine.team_name_by_id("t1"), "Core");
-    assert_eq!(d.engine.team_name_by_id("gone"), "gone");
-    assert_eq!(d.engine.agent_name_by_id("a1"), "Rachel");
-    assert_eq!(d.engine.team_agent_choices()[1], json!({"id": "a2", "session": "mike", "name": "Mike"}));
-
-    d.engine.create_team("  Ops  ", "#0f0");
-    d.until("the new team listed", |e| e.teams().len() == 2 && !e.teams_loading());
-    assert_eq!(host.requests("POST", "/teams")[0]["body"], json!({"name": "Ops", "color": "#0f0"}));
-    assert_eq!(d.engine.selected_team_id(), "t1", "the selection survives the reload");
-
-    d.engine.update_team("t1", "Core", "#fff", "a2");
-    assert_eq!(d.engine.teams_error(), "Team leader must already be a member");
-    assert!(d.saw(&Change::Teams));
-    d.engine.add_team_member("t1", "a2");
-    d.until("member added", |e| e.team("t1").is_some_and(|t| t["member_agent_ids"].as_array().is_some_and(|m| m.len() == 2)));
-    assert_eq!(host.requests("POST", "/teams/t1/members")[0]["body"], json!({"agent_id": "a2"}));
-    d.engine.set_team_nudging("t1", true);
-    d.engine.delete_team("t2");
-    d.until("deleted", |e| e.teams().len() == 1 && !e.teams_loading());
-    assert_eq!(host.requests("POST", "/team-nudging")[0]["body"], json!({"team_id": "t1", "nudge_enabled": true}));
-    assert_eq!(host.requests("DELETE", "/teams/t2").len(), 1);
-}
-
-#[test]
-fn a_profile_loads_its_plan_prompts_updates_and_teams_and_changes_settings() {
+fn a_profile_loads_its_plan_prompts_updates_and_changes_settings() {
     let host = Host::start("profile");
     let mut d = Driver::live(&host);
     d.until("model catalog and MCP servers", |e| e.model_catalog_loaded() && e.available_mcp_servers().len() == 1);
@@ -322,9 +288,9 @@ fn a_profile_loads_its_plan_prompts_updates_and_teams_and_changes_settings() {
     d.engine.load_agent_profile("rachel");
     assert!(d.engine.profile_loading() && d.engine.profile_prompts_loading());
     d.until("profile", |e| {
-        !e.profile_loading() && !e.profile_prompts_loading() && !e.profile_heartbeat().is_empty() && e.teams().len() == 1 && !e.updates_loading()
+        !e.profile_loading() && !e.profile_prompts_loading() && !e.profile_heartbeat().is_empty() && !e.updates_loading()
     });
-    assert!(d.saw(&Change::Profile) && d.saw(&Change::Updates) && d.saw(&Change::Teams));
+    assert!(d.saw(&Change::Profile) && d.saw(&Change::Updates));
     assert_eq!(d.engine.profile_session(), "rachel");
     assert_eq!(d.engine.profile_task_plan()["title"], "Ship it");
     assert_eq!(d.engine.profile_heartbeat()["interval_minutes"], 30);

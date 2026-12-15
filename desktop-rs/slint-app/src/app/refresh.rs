@@ -17,8 +17,7 @@ use crate::{
     agent_dialogs_view, artifact_panel, artifacts_library_view, artifacts_view, avatar_view,
     commands, dashboards_view, find_view, host_down_view, intentions_view, launch_view, look,
     mention_view, motion, perf, profile_view, publications_view, queue_strip, quick_summon,
-    scroll_journal, settings_view, skills_inspector_view, stories_view, teams_view, updates_view,
-    view,
+    scroll_journal, settings_view, skills_inspector_view, stories_view, updates_view, view,
 };
 
 impl App {
@@ -412,31 +411,23 @@ impl App {
         if plan.settings_page {
             settings_view::show(self, &window);
         }
-        // ---- updates, stories, teams, intentions, dashboards (gated by active features + RefreshPlan)
+        // ---- updates, stories, intentions, dashboards (gated by active features + RefreshPlan)
         whole.lap("voice and settings");
         if plan.updates_surface {
             updates_view::refresh(self, &window, changes);
             artifacts_library_view::refresh(self, &window, changes);
         }
-        if plan.stories_surface
-            || plan.teams_surface
-            || plan.intentions_surface
-            || plan.dashboards_surface
-        {
-            let (stories_active, teams_active, intentions_active, dashboards_active) = {
+        if plan.stories_surface || plan.intentions_surface || plan.dashboards_surface {
+            let (stories_active, intentions_active, dashboards_active) = {
                 let reg = self.features.borrow();
                 (
                     plan.stories_surface && reg.is_feature_active(ClarpModule::Stories),
-                    plan.teams_surface && reg.is_feature_active(ClarpModule::Teams),
                     plan.intentions_surface && reg.is_feature_active(ClarpModule::Intentions),
                     plan.dashboards_surface && reg.is_feature_active(ClarpModule::Dashboards),
                 )
             };
             if stories_active {
                 stories_view::refresh(self, &window, changes);
-            }
-            if teams_active {
-                teams_view::refresh(self, &window, changes);
             }
             if intentions_active {
                 intentions_view::refresh(self, &window, changes);

@@ -190,7 +190,6 @@ pub struct ProfileProjection {
     pub plan_items: Vec<PlanItemVm>,
     pub prompts: Vec<PromptItemVm>,
     pub heartbeat_history: Vec<String>,
-    pub teams: Vec<NamedItemVm>,
     pub mcp: Vec<NamedItemVm>,
     pub notify_events: Vec<NotifyChoiceVm>,
     pub schedules: Vec<NamedItemVm>,
@@ -354,19 +353,6 @@ pub fn project_profile(
         .flatten()
         // i18n: agent profile, heartbeat card: a heartbeat run without words of its own (noun)
         .map(|h| first_non_empty(&[text_value(h, "text")], &tr!("Heartbeat check")))
-        .collect();
-
-    let teams: Vec<NamedItemVm> = details
-        .get("team_ids")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .map(|id| NamedItemVm {
-            id: id.to_owned(),
-            name: port.team_name_by_id(id),
-            ..NamedItemVm::default()
-        })
         .collect();
 
     let chosen: Vec<String> = details
@@ -542,7 +528,6 @@ pub fn project_profile(
         plan_items,
         prompts,
         heartbeat_history,
-        teams,
         mcp,
         notify_events,
         schedules,
@@ -654,7 +639,6 @@ pub fn changes_affect_profile(changes: &[clarp_engine::Change]) -> bool {
                 | Change::AgentMutated(_)
                 | Change::Launch
                 | Change::Updates
-                | Change::Teams
                 | Change::Avatars
                 | Change::Connection
                 | Change::NotificationSettings

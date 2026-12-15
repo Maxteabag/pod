@@ -10,7 +10,7 @@ use serde_json::json;
 
 #[test]
 fn canonical_module_ids_keys_and_aliases_cover_all_modules() {
-    assert_eq!(ClarpModule::ALL.len(), 20);
+    assert_eq!(ClarpModule::ALL.len(), 19);
     let expected = [
         (ClarpModule::Chats, "chats", "chats"),
         (ClarpModule::Settings, "settings", "settings"),
@@ -22,7 +22,6 @@ fn canonical_module_ids_keys_and_aliases_cover_all_modules() {
         (ClarpModule::Calls, "calls", "calls"),
         (ClarpModule::Oracle, "oracle", "oracle"),
         (ClarpModule::Meetings, "meetings", "meetings"),
-        (ClarpModule::Teams, "teams", "teams"),
         (ClarpModule::Stories, "stories", "stories"),
         (ClarpModule::Dashboards, "dashboards", "dashboards"),
         (ClarpModule::Goals, "goals", "goals"),
@@ -78,7 +77,7 @@ fn presets_match_standard_minimal_and_full_profiles() {
     }
     assert_eq!(ModulePreset::Standard.modules().len(), 6);
     assert_eq!(ModulePreset::Minimal.modules().len(), 3);
-    assert_eq!(ModulePreset::Full.modules().len(), 20);
+    assert_eq!(ModulePreset::Full.modules().len(), 19);
 }
 
 #[test]
@@ -104,7 +103,6 @@ fn prefs_registry_exposes_modules_preset_and_round_trips() {
     assert!(module_enabled(&settings, None, ClarpModule::Updates));
     assert!(module_enabled(&settings, None, ClarpModule::Notifications));
     assert!(module_enabled(&settings, None, ClarpModule::Organization));
-    assert!(!module_enabled(&settings, None, ClarpModule::Teams));
     assert!(!module_enabled(&settings, None, ClarpModule::Stories));
     assert!(!module_enabled(&settings, None, ClarpModule::Dashboards));
     assert!(!module_enabled(&settings, None, ClarpModule::Intentions));
@@ -150,7 +148,6 @@ fn server_info_parses_module_manifest_from_capabilities_and_contract() {
     assert!(manifest.supports(ClarpModule::Notifications));
     assert!(manifest.supports(ClarpModule::CarMode));
     assert!(manifest.supports(ClarpModule::Meetings));
-    assert!(!manifest.supports(ClarpModule::Teams));
     assert!(!manifest.supports(ClarpModule::Dashboards));
     assert!(!manifest.supports(ClarpModule::Intentions));
     assert!(!manifest.supports(ClarpModule::Stories));
@@ -162,13 +159,14 @@ fn server_info_parses_module_manifest_from_capabilities_and_contract() {
     let from_contract = json!({
         "capabilities": { "version": 1, "features": [] },
         "contract": { "host": 240, "features": { "module_manifest": 240 } },
-        "modules": ["chats", "settings", "core", "teams"]
+        "modules": ["chats", "settings", "core", "teams", "stories"]
     });
     let contract_manifest =
         HostModuleManifest::from_server_info(from_contract.as_object().unwrap());
     assert!(contract_manifest.has_module_manifest);
     assert!(contract_manifest.enforces_manifest());
-    assert!(contract_manifest.supports(ClarpModule::Teams));
+    assert_eq!(ClarpModule::parse("teams"), None);
+    assert!(contract_manifest.supports(ClarpModule::Stories));
     assert!(!contract_manifest.supports(ClarpModule::Updates));
 
     let from_contract_bool = json!({
@@ -187,7 +185,6 @@ fn server_info_parses_module_manifest_from_capabilities_and_contract() {
         bool_manifest.supports(ClarpModule::Core),
         "core stays enabled even if omitted"
     );
-    assert!(!bool_manifest.supports(ClarpModule::Teams));
 }
 
 #[test]
@@ -203,7 +200,6 @@ fn legacy_hosts_without_complete_module_manifest_fall_back_to_client_settings() 
     assert!(!legacy.has_module_manifest);
     assert!(legacy.modules.is_none());
     assert!(!legacy.enforces_manifest());
-    assert!(module_enabled(&settings, Some(&legacy), ClarpModule::Teams));
     assert!(module_enabled(
         &settings,
         Some(&legacy),
@@ -225,11 +221,11 @@ fn legacy_hosts_without_complete_module_manifest_fall_back_to_client_settings() 
         Some(&["chats".to_owned()][..])
     );
     assert!(!unadvertised.enforces_manifest());
-    assert!(host_supports(Some(&unadvertised), ClarpModule::Teams));
+    assert!(host_supports(Some(&unadvertised), ClarpModule::Stories));
     assert!(module_enabled(
         &settings,
         Some(&unadvertised),
-        ClarpModule::Teams
+        ClarpModule::Stories
     ));
 
     // 3. module_manifest advertised WITHOUT top-level modules -> must NOT restrict.
@@ -246,7 +242,7 @@ fn legacy_hosts_without_complete_module_manifest_fall_back_to_client_settings() 
     assert!(module_enabled(
         &settings,
         Some(&missing_modules),
-        ClarpModule::Teams
+        ClarpModule::Stories
     ));
 
     // 4. contract.features.module_manifest == 0 or false -> treated as unadvertised.
@@ -262,7 +258,7 @@ fn legacy_hosts_without_complete_module_manifest_fall_back_to_client_settings() 
     assert!(module_enabled(
         &settings,
         Some(&zero_contract),
-        ClarpModule::Teams
+        ClarpModule::Stories
     ));
 }
 
@@ -280,7 +276,7 @@ fn client_and_host_intersection_and_multi_host_resolution() {
     let full_host = HostModuleManifest::from_server_info(
         json!({
             "capabilities": { "features": ["module_manifest"] },
-            "modules": ["chats", "settings", "core", "updates", "notifications", "teams", "stories", "voice"]
+            "modules": ["chats", "settings", "core", "updates", "notifications", "stories", "voice"]
         })
         .as_object()
         .unwrap(),
@@ -295,30 +291,26 @@ fn client_and_host_intersection_and_multi_host_resolution() {
     assert!(!module_enabled(
         &settings,
         Some(&baseline_host),
-        ClarpModule::Teams
-    ));
-    assert!(!module_enabled(
-        &settings,
-        Some(&baseline_host),
         ClarpModule::Stories
     ));
 
-    // Multi-host: at least one Host supporting teams enables it for a full client.
+    // One Host supporting Stories enables it for a full client.
     assert!(any_host_supports(
         &[&baseline_host, &full_host],
-        ClarpModule::Teams
+        ClarpModule::Stories
     ));
     assert!(module_enabled_any_host(
         &settings,
         &[&baseline_host, &full_host],
-        ClarpModule::Teams
+        ClarpModule::Stories
     ));
     assert!(!module_enabled_any_host(
         &settings,
         &[&baseline_host, &baseline_host],
-        ClarpModule::Teams
+        ClarpModule::Stories
     ));
-    assert!(module_enabled_any_host(&settings, &[], ClarpModule::Teams));
+
+    assert!(module_enabled_any_host(&settings, &[], ClarpModule::Stories));
 
     // Client standard ∩ Host full -> standard only (client wins when narrower).
     prefs::set_text(&mut settings, "modulespreset", "standard").unwrap();
@@ -330,32 +322,32 @@ fn client_and_host_intersection_and_multi_host_resolution() {
     assert!(!module_enabled(
         &settings,
         Some(&full_host),
-        ClarpModule::Teams
+        ClarpModule::Stories
     ));
     assert!(!module_enabled_any_host(
         &settings,
         &[&full_host],
-        ClarpModule::Teams
+        ClarpModule::Stories
     ));
 
     // Explicit modules/enabled override keeps core always enabled.
-    settings.set(ENABLED_KEY, json!(["teams", "voice"]));
+    settings.set(ENABLED_KEY, json!(["stories", "voice"]));
     let enabled = client_enabled_modules(&settings);
     assert!(enabled.contains(&ClarpModule::Chats));
     assert!(enabled.contains(&ClarpModule::Settings));
     assert!(enabled.contains(&ClarpModule::Core));
-    assert!(enabled.contains(&ClarpModule::Teams));
+    assert!(enabled.contains(&ClarpModule::Stories));
     assert!(enabled.contains(&ClarpModule::Voice));
     assert!(!enabled.contains(&ClarpModule::Updates));
     assert!(module_enabled(
         &settings,
         Some(&full_host),
-        ClarpModule::Teams
+        ClarpModule::Stories
     ));
     assert!(!module_enabled(
         &settings,
         Some(&baseline_host),
-        ClarpModule::Teams
+        ClarpModule::Stories
     ));
 }
 

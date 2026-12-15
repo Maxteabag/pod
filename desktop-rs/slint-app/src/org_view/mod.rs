@@ -370,7 +370,6 @@ fn open_surface(app: &Rc<App>, window: &AppWindow, sign_in: bool) {
     window.set_surface("organization".into());
     crate::updates_view::clear_if_hidden(window);
     crate::artifacts_library_view::clear_if_hidden(window);
-    crate::teams_view::clear_if_hidden(window);
     crate::intentions_view::clear_if_hidden(window);
     crate::dashboards_view::clear_if_hidden(window);
 

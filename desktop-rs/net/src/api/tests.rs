@@ -32,7 +32,6 @@ fn coalesceable_routes_exclude_boundary_fenced_reads() {
     assert!(ok("/send-settings"));
     assert!(ok("/orchestrator/settings"));
     assert!(ok("/voices?for=rachel"));
-    assert!(ok("/teams"));
     assert!(ok("/intentions"));
     assert!(ok("/dashboards"));
     assert!(!ok("/dashboards/fleet-health"));

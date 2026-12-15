@@ -41,7 +41,6 @@ pub struct Agent {
     pub helper_state: String,
     pub schedules: Vec<Value>,
     pub mcp_servers: Vec<Value>,
-    pub team_ids: Vec<Value>,
     /// Empty unless the Host says this agent's provider cannot serve a turn.
     pub backend_quota: Object,
     /// The Host's `near` row (contract 167): the account is close to its
@@ -151,7 +150,6 @@ impl Default for Agent {
             helper_state: String::new(),
             schedules: Vec::new(),
             mcp_servers: Vec::new(),
-            team_ids: Vec::new(),
             backend_quota: Object::new(),
             quota_near: Object::new(),
             latest_state_timestamp: 0,
@@ -236,7 +234,6 @@ impl Agent {
             running_children: non_negative(i("running_children")),
             schedules: json::array(object, "schedules"),
             mcp_servers: json::array(object, "mcp_servers"),
-            team_ids: json::array(object, "team_ids"),
             quota_near: if quota_state == Some("near") { quota.cloned().unwrap_or_default() } else { Object::new() },
             backend_quota: if quota_state == Some("exhausted") {
                 quota.cloned().unwrap_or_default()
@@ -367,7 +364,6 @@ impl Agent {
                 "running_children" => self.running_children = non_negative(json::integer(fields, "running_children")),
                 "schedules" => self.schedules = value.as_array().cloned().unwrap_or_default(),
                 "mcp_servers" => self.mcp_servers = value.as_array().cloned().unwrap_or_default(),
-                "team_ids" => self.team_ids = value.as_array().cloned().unwrap_or_default(),
                 "backend_quota" => {
                     let quota = value.as_object().cloned().unwrap_or_default();
                     let state = quota.get("state").and_then(Value::as_str);

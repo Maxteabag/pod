@@ -18,8 +18,7 @@ use serde_json::Value;
 use crate::ports::{
     ArtifactsLibraryDataPort, BadgeSummaryPort, DashboardsDataPort, IntentionsDataPort,
     LaunchDataPort, LiveDataPort, MentionDataPort, ProcessesDataPort, ProfileDataPort,
-    PublicationsDataPort, QuickSummonDataPort, SavedHostsPort, StoriesDataPort, TeamsDataPort,
-    UpdatesDataPort,
+    PublicationsDataPort, QuickSummonDataPort, SavedHostsPort, StoriesDataPort, UpdatesDataPort,
 };
 
 impl ProfileDataPort for Engine {
@@ -58,10 +57,6 @@ impl ProfileDataPort for Engine {
 
     fn profile_heartbeat(&self) -> &Object {
         Engine::profile_heartbeat(self)
-    }
-
-    fn team_name_by_id(&self, team_id: &str) -> String {
-        Engine::team_name_by_id(self, team_id)
     }
 
     fn available_mcp_servers(&self) -> &[Value] {
@@ -218,40 +213,6 @@ impl ArtifactsLibraryDataPort for Engine {
 
     fn updates_error(&self) -> &str {
         Engine::updates_error(self)
-    }
-}
-
-impl TeamsDataPort for Engine {
-    fn teams(&self) -> &[Value] {
-        Engine::teams(self)
-    }
-
-    fn selected_team_id(&self) -> &str {
-        Engine::selected_team_id(self)
-    }
-
-    fn team(&self, team_id: &str) -> Option<&Object> {
-        Engine::team(self, team_id)
-    }
-
-    fn team_messages(&self) -> &[Value] {
-        Engine::team_messages(self)
-    }
-
-    fn agent_name_by_id(&self, agent_id: &str) -> String {
-        Engine::agent_name_by_id(self, agent_id)
-    }
-
-    fn team_agent_choices(&self) -> Vec<Value> {
-        Engine::team_agent_choices(self)
-    }
-
-    fn teams_loading(&self) -> bool {
-        Engine::teams_loading(self)
-    }
-
-    fn teams_error(&self) -> &str {
-        Engine::teams_error(self)
     }
 }
 

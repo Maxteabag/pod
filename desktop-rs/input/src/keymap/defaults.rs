@@ -64,7 +64,7 @@ pub(super) const RESERVED: &[&str] = &["Ctrl+A", "Ctrl+C", "Ctrl+V", "Ctrl+X", "
 pub(super) fn parent(state: &str) -> Option<&'static str> {
     Some(match state {
         "main" => "root",
-        "workspace" | "settings" | "settings-search" | "updates" | "artifacts" | "artifacts-search" | "teams" | "intentions" | "intentions-search" | "dashboards" | "organization" => "main",
+        "workspace" | "settings" | "settings-search" | "updates" | "artifacts" | "artifacts-search" | "intentions" | "intentions-search" | "dashboards" | "organization" => "main",
         "navigation" | "composer" | "search" => "workspace",
         "pane" | "sidebar" => "navigation",
         "modal" | "launch" | "blocked" | "hints" => "root",
@@ -177,8 +177,6 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("chats", &["Ctrl+1"], tr!("Chats"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It goes to the updates feed.
             b("updates", &["Ctrl+2"], tr!("Updates"), false, Always, false),
-            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It goes to the teams.
-            b("teams", &["Ctrl+3"], tr!("Teams"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action (noun), in the shortcut bar, Keys help (?) and the key-binding editor. It lists the agents you opened last, newest first.
             b("recent-agents", &["Ctrl+R"], tr!("keys" => "Recent"), true, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It finds words in the messages of every chat (the Host searches them all where it can, else this computer's chats) and jumps to the message.
@@ -471,12 +469,6 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             // i18n: Keys (key context “Artifacts search”): leaves search back to chats
             b("escape", &["Escape"], tr!("Chats"), true, Always, false),
         ],
-        "teams" => vec![
-            // i18n: Keys (key context “Teams”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It leaves where the keyboard is, back to the place this label names
-            b("escape", &["Escape"], tr!("Chats"), true, Always, false),
-            // i18n: Keys (key context “Teams”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows the keys that matter where the keyboard is, your own bindings included.
-            b("help-keys", &["?"], tr!("Keys"), true, Always, false),
-        ],
         "intentions" => vec![
             // i18n: Intentions keyboard shortcuts, F5 action for reloading the intentions list
             b("refresh", &["F5"], tr!("verb" => "Refresh"), true, Always, false),
@@ -577,7 +569,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
     }
 }
 
-pub const STATES: &[&str] = &["root", "main", "workspace", "navigation", "pane", "sidebar", "composer", "search", "settings", "settings-search", "updates", "artifacts", "artifacts-search", "teams", "intentions", "intentions-search", "dashboards", "organization", "launch", "modal", "profile", "transit", "blocked", "hints"];
+pub const STATES: &[&str] = &["root", "main", "workspace", "navigation", "pane", "sidebar", "composer", "search", "settings", "settings-search", "updates", "artifacts", "artifacts-search", "intentions", "intentions-search", "dashboards", "organization", "launch", "modal", "profile", "transit", "blocked", "hints"];
 
 /// What the guards test.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -645,8 +637,6 @@ pub const CONTEXTS: &[(&str, &str)] = &[
     ("artifacts", crate::en::tr!("Artifacts")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): the global artifacts library search field
     ("artifacts-search", crate::en::tr!("Artifacts search")),
-    // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): the teams page
-    ("teams", crate::en::tr!("Teams")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): tracked user intentions
     ("intentions", crate::en::tr!("Intentions")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): intentions search field

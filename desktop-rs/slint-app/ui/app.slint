@@ -10,7 +10,6 @@ import { Sidebar, ChatRow, RowMenu, RowChoice } from "sidebar.slint";
 import { NavRail, RailItem } from "navrail.slint";
 import { NavBridge } from "features/nav_bridge.slint";
 import { UpdatesBridge } from "features/updates_bridge.slint";
-import { TeamsBridge } from "features/teams_bridge.slint";
 import { PreviewBridge } from "features/preview_bridge.slint";
 import { ProcessesBridge } from "features/processes_bridge.slint";
 import { KeymapBridge } from "features/keymap_bridge.slint";
@@ -18,7 +17,7 @@ import { ReportBridge } from "features/report_bridge.slint";
 import { ConnectionBridge } from "features/connection_bridge.slint";
 import { DialogsBridge } from "features/dialogs_bridge.slint";
 export {
-    RailItem, NavBridge, UpdatesBridge, TeamsBridge, PreviewBridge,
+    RailItem, NavBridge, UpdatesBridge, PreviewBridge,
     ProcessesBridge, KeymapBridge, ReportBridge, ConnectionBridge, DialogsBridge,
 }
 import { Hint, HelpGroup, ShortcutBar, ErrorBanner, VimWhichKey } from "chrome_overlays.slint";
@@ -45,7 +44,6 @@ import { StoryViewerBridge, StorySegmentBar, StoryBubble } from "story_viewer.sl
 export { StoryViewerBridge, StorySegmentBar, StoryBubble }
 import { ArtifactSidePanel, ArtifactPanelBridge, PanelArtifactItem, PdfPageItem } from "artifact_panel.slint";
 export { ArtifactPanelBridge, PanelArtifactItem, PdfPageItem }
-import { Teams, TeamView, TeamMessageView, TeamMemberView } from "teams.slint";
 import { Intentions, IntentionsBridge, IntentionRow, IntentionPromptView, IntentionEvidenceView, IntentionHistoryView } from "intentions.slint";
 import { Dashboards, NativeBridge, DashBand, DashColumn, DashChoice, DashboardsBridge, DashboardListItem, DashBlockView, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow } from "dashboards.slint";
 import {
@@ -96,7 +94,7 @@ export { PrefEditor, Swatch }
 export { ProfileBridge, ProfileInfo, PlanItem, PromptItem, NamedItem, NotifyChoice, ProfileArtifact, TransitChoice, MediaItem, VoiceBridge, VoiceItem, OrchestratorBridge, DisplayCell, CellLine, ArtifactItem, ArtifactBridge, CardHint, FormLeaf, FormRow, FormChart, FormChartMark, FormChartTick, FormChartDot, FormChartKey, FormTable, FormTableColumn, FormTableCell, FormTableRow }
 export { ScrollBook, MeasureRow, VimBridge, DraftMirror, ChatMenu, ChatChoice, BranchLink, FindBridge, RowMenu, RowChoice }
 export { Palette, Focus, ChatLook, Motion, SendFlight, Look, ChatRow, MessageRow, ErrorCard, ErrorAction, ReceiptRow, MessageBlock, CodeMark, MessageImage, TableRow, ToolRow, WidgetPalette, Attachment, PaneView, SplitView, WorkspaceTab, SwitcherRow, SettingRow, HostUpdateCardData, PreviewWindow, PreviewVersion }
-export { AttentionView, JobView, ArtifactView, TeamView, TeamMessageView, TeamMemberView, ProcessJob, ProcessHelper }
+export { AttentionView, JobView, ArtifactView, ProcessJob, ProcessHelper }
 
 export component AppWindow inherits Window {
     title: root.selected-name == "" ? "Pod" : root.selected-name + " · Pod";
@@ -291,7 +289,6 @@ export component AppWindow inherits Window {
     callback overlay-closed();
     out property <bool> updates-focused: updates.focused;
     out property <bool> artifacts-library-search-focused: artifacts-library-surface.search-focused;
-    out property <bool> teams-focused: teams.focused;
     out property <bool> intentions-search-focused: intentions-surface.search-focused;
     out property <length> report-offset: ArtifactPanelBridge.open ? ArtifactPanelBridge.report-offset : overlays.report-offset;
     out property <bool> keymap-json-focused: overlays.keymap-json-focused;
@@ -303,15 +300,12 @@ export component AppWindow inherits Window {
 
     public function focus-updates() { updates.take-focus(); }
     public function focus-artifacts-library() { artifacts-library-surface.take-focus(); }
-    public function focus-teams() { teams.take-focus(); }
     public function focus-intentions() { intentions-surface.take-focus(); }
     public function focus-dashboards() { dashboards-surface.take-focus(); }
     public function focus-organization() { org-surface.take-focus(); }
     public function open-select-text() { overlays.open-select-text(); }
     public function focus-image-view() { overlays.focus-image-view(); }
     public function focus-story-viewer() { overlays.focus-story-viewer(); }
-    public function open-team-create() { overlays.open-team-create(); }
-    public function open-team-edit(name: string, colour: string) { overlays.open-team-edit(name, colour); }
     public function focus-processes() { overlays.focus-processes(); }
     public function open-keymap() { overlays.open-keymap(); }
     public function keymap-focus-list() { overlays.keymap-focus-list(); }
@@ -529,7 +523,7 @@ export component AppWindow inherits Window {
                         min-width: 0px;
                         clip: true;
                         workspace-view := Workspace {
-                            visible: root.surface != "settings" && root.surface != "updates" && root.surface != "artifacts" && root.surface != "teams" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization";
+                            visible: root.surface != "settings" && root.surface != "updates" && root.surface != "artifacts" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization";
                             width: parent.width;
                             height: parent.height;
                             panes: root.panes;
@@ -621,7 +615,7 @@ export component AppWindow inherits Window {
                             cancel-delete-artifact => { UpdatesBridge.cancel-delete-artifact(); }
                             close => { root.surface-chosen("chats"); }
                         }
-                        if HostDownBridge.full-page && !HostDownBridge.device-offline && root.surface != "settings" && root.surface != "updates" && root.surface != "artifacts" && root.surface != "teams" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization": HostDownPage {
+                        if HostDownBridge.full-page && !HostDownBridge.device-offline && root.surface != "settings" && root.surface != "updates" && root.surface != "artifacts" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization": HostDownPage {
                             width: parent.width;
                             height: parent.height;
                             panel: HostDownBridge.page;
@@ -630,32 +624,6 @@ export component AppWindow inherits Window {
                             visible: root.surface == "artifacts";
                             width: parent.width;
                             height: parent.height;
-                            close => { root.surface-chosen("chats"); }
-                        }
-                        teams := Teams {
-                            visible: root.surface == "teams";
-                            width: parent.width;
-                            height: parent.height;
-                            teams: TeamsBridge.list;
-                            messages: TeamsBridge.messages;
-                            members: TeamsBridge.members;
-                            selected: TeamsBridge.selected;
-                            title: TeamsBridge.title;
-                            subtitle: TeamsBridge.subtitle;
-                            nudging: TeamsBridge.nudging;
-                            loading: TeamsBridge.loading;
-                            error: TeamsBridge.error;
-                            grouped: TeamsBridge.grouped;
-                            select(id) => { TeamsBridge.action("select", id); }
-                            refresh => { TeamsBridge.action("refresh", ""); }
-                            toggle-grouping => { TeamsBridge.action("grouping", ""); }
-                            create => { TeamsBridge.action("create", ""); }
-                            edit => { TeamsBridge.action("edit", ""); }
-                            toggle-nudging => { TeamsBridge.action("nudging", ""); }
-                            delete => { TeamsBridge.action("delete", ""); }
-                            add-member => { TeamsBridge.action("add-member", ""); }
-                            remove-member(id) => { TeamsBridge.action("remove-member", id); }
-                            open-chat(session) => { TeamsBridge.open-chat(session); }
                             close => { root.surface-chosen("chats"); }
                         }
                         intentions-surface := Intentions {
@@ -676,7 +644,7 @@ export component AppWindow inherits Window {
                             height: parent.height;
                             close => { root.surface-chosen("chats"); }
                         }
-                        FocusRing { shown: Focus.mode == "settings" || Focus.mode == "settings-search" || Focus.mode == "updates" || Focus.mode == "artifacts" || Focus.mode == "artifacts-search" || Focus.mode == "teams" || Focus.mode == "intentions" || Focus.mode == "dashboards"; }
+                        FocusRing { shown: Focus.mode == "settings" || Focus.mode == "settings-search" || Focus.mode == "updates" || Focus.mode == "artifacts" || Focus.mode == "artifacts-search" || Focus.mode == "intentions" || Focus.mode == "dashboards"; }
                         if root.error != "": ErrorBanner {
                             height: workspace-view.visible ? workspace-view.banner-height : Grid.u18;
                             x: 0;

@@ -157,8 +157,6 @@ artifacts = [
 # /agents behaviour: "modern" returns the created agent row; "session-only"
 # returns just the id and shows the row only after /__control/publish-pending.
 explanation_polls = {}
-teams = [{"team_id": "t1", "name": "Core", "color": "#fff", "member_agent_ids": ["a1"], "leader": "a1"}]
-team_messages = {"t1": [{"id": "tm1", "text": "Standup at 9"}]}
 turn_queue = {"rachel": [{"queue_id": "q1", "text": "later please"}, {"queue_id": "q2", "text": "and this"}]}
 create_mode = "modern"
 # The snapshot's personas (idle contacts); /__control/personas replaces them.
@@ -2123,9 +2121,6 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(404, {"error": "agent_not_found", "message": f"No agent session: {session}"})
                 captured = copy.deepcopy(row)
             return self.notification_reply(200, captured)
-        if url.path == "/teams":
-            with state_lock:
-                return self.reply(200, {"teams": teams})
         if url.path == "/task-plan":
             return self.reply(200, {"plan": {"title": "Ship it", "items": [{"title": "Probe"}]}})
         if url.path == "/agent-heartbeat/status":
@@ -2159,9 +2154,6 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/orchestrator/settings":
             return self.reply(200, {"settings": {"enabled": False}, "recent_decisions": [
                 {"final_action": "route", "target_session": "rachel", "confidence": 0.87}]})
-        if url.path.startswith("/teams/") and url.path.endswith("/messages"):
-            team = url.path.split("/")[2]
-            return self.reply(200, {"messages": team_messages.get(team, [])})
         if url.path == "/send-settings" and send_while_working["on"]:
             return self.reply(200, {"while_busy": send_while_working["value"]})
         if url.path == "/turn-queue":
@@ -3636,25 +3628,6 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/orchestrator/settings":
             return self.reply(200, {"settings": {"enabled": body["enabled"], "provider": body["provider"],
                                                  "timeout_ms": body["timeout_ms"]}, "recent_decisions": []})
-        if url.path == "/teams":
-            with state_lock:
-                team_id = "t%d" % (len(teams) + 1)
-                teams.append({"team_id": team_id, "name": body["name"], "color": body.get("color", ""), "member_agent_ids": []})
-            return self.reply(201, {"team_id": team_id})
-        if url.path.startswith("/teams/") and url.path.endswith("/members"):
-            team = url.path.split("/")[2]
-            with state_lock:
-                for t in teams:
-                    if t["team_id"] == team:
-                        t["member_agent_ids"].append(body["agent_id"])
-            return self.reply(200, {"ok": True})
-        if url.path.startswith("/teams/"):
-            team = url.path.split("/")[2]
-            with state_lock:
-                for t in teams:
-                    if t["team_id"] == team:
-                        t.update({"name": body.get("name", t["name"]), "leader": body.get("leader", "")})
-            return self.reply(200, {"ok": True})
         if url.path.startswith("/turn-queue/") and (url.path.endswith("/steer") or url.path.endswith("/take-over")):
             # Steer now / take over (queue_steer): refused as /__control/fail
             # says (`code` names the refusal), else the item leaves the queue.
@@ -3783,7 +3756,7 @@ class Handler(BaseHTTPRequestHandler):
             # A fresh retry is queued like a retry: its turn opens a fresh session by itself.
             status = "scheduled" if body.get("at_ms") else "compacting" if body.get("compact") else "queued"
             return self.reply(200, {"ok": True, "status": status})
-        if url.path in ("/select", "/compact", "/agent-schedules/toggle", "/team-nudging") or url.path.startswith("/agent-"):
+        if url.path in ("/select", "/compact", "/agent-schedules/toggle") or url.path.startswith("/agent-"):
             return self.reply(200, {"ok": True})
         if url.path == "/agents":
             if next_create_response is not None:
@@ -3871,18 +3844,6 @@ def do_DELETE(self):
         if changed:
             broadcast({"type": "background-job-updated", "job": dict(job)})
         return self.reply(200, {"ok": True, "changed": changed, "job": job})
-    if url.path.startswith("/teams/") and "/members/" in url.path:
-        _, _, team, _, agent = url.path.split("/")
-        with state_lock:
-            for t in teams:
-                if t["team_id"] == team:
-                    t["member_agent_ids"] = [a for a in t["member_agent_ids"] if a != agent]
-        return self.reply(200, {"ok": True})
-    if url.path.startswith("/teams/"):
-        team = url.path.split("/")[2]
-        with state_lock:
-            teams[:] = [t for t in teams if t["team_id"] != team]
-        return self.reply(200, {"ok": True})
     if url.path.startswith("/turn-queue/"):
         item = url.path.split("/")[2]
         with state_lock:

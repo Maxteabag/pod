@@ -214,7 +214,6 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             window.set_surface("chats".into());
             crate::updates_view::clear_if_hidden(window);
             crate::artifacts_library_view::clear_if_hidden(window);
-            crate::teams_view::clear_if_hidden(window);
             crate::intentions_view::clear_if_hidden(window);
             crate::dashboards_view::clear_if_hidden(window);
             crate::org_view::clear_if_hidden(window);
@@ -488,7 +487,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             let muted = app.engine.borrow().muted();
             app.engine.borrow_mut().set_muted(!muted);
         }
-        // ---- updates and teams
+        // ---- updates
         "updates" => {
             if !app.features.borrow().is_command_allowed(action) {
                 return false;
@@ -500,12 +499,6 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         }
         "toggle-artifacts" => {
             crate::artifact_panel::toggle(app, window);
-        }
-        "teams" => {
-            if !app.features.borrow().is_command_allowed(action) {
-                return false;
-            }
-            crate::teams_view::open(app, window);
         }
         "intentions" => {
             if !app.features.borrow().is_command_allowed(action) {
@@ -583,7 +576,6 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             window.set_surface("chats".into());
             crate::updates_view::clear_if_hidden(window);
             crate::artifacts_library_view::clear_if_hidden(window);
-            crate::teams_view::clear_if_hidden(window);
             crate::intentions_view::clear_if_hidden(window);
             crate::dashboards_view::clear_if_hidden(window);
             crate::org_view::clear_if_hidden(window);

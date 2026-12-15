@@ -204,11 +204,11 @@ pub const ANONYMOUS_AGENTS: Entry = e(
 
 pub const NAV_RAIL: Entry = e(
     "nav-rail",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The icon strip on the far left: Chats, Updates, Teams and Settings.
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The icon strip on the far left: Chats, Updates and Settings.
     en::tr!("Activity bar"),
     "layout",
     // i18n: Settings page and Ctrl+K, the line under the setting “Activity bar” saying what it does
-    en::tr!("The icon strip on the far left: Chats, Updates, Teams and Settings."),
+    en::tr!("The icon strip on the far left: Chats, Updates and Settings."),
     shown!["navigation rail", "nav rail", "rail", "left bar", "left side", "icons", "icon bar", "activity rail", "sidebar icons", "destinations"],
 );
 

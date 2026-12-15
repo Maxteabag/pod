@@ -93,7 +93,7 @@ impl Engine {
     }
 
     /// Opens an agent's profile: its plan, heartbeat and prompts load, and
-    /// with them the updates (artifacts) and teams it shows.
+    /// with them the updates (artifacts) it shows.
     pub fn load_agent_profile(&mut self, session: &str) {
         on_peer!(self.peer_mut(session), |engine, local| engine.load_agent_profile(local));
         if session.is_empty() {
@@ -121,7 +121,6 @@ impl Engine {
         }
         self.load_prompt_history(session, false);
         self.load_updates();
-        self.load_teams();
     }
 
     /// The first page of prompts, or (`load_more`) the next one.
@@ -169,7 +168,7 @@ impl Engine {
             "state": state, "status_text": agent.status_text, "context_tokens": agent.context_tokens,
             "context_window": agent.context_window, "queue_count": agent.queued_turn_count, "muted": agent.muted,
             "heartbeat_enabled": agent.heartbeat_enabled,
-            "schedules": agent.schedules, "mcp_servers": agent.mcp_servers, "team_ids": agent.team_ids,
+            "schedules": agent.schedules, "mcp_servers": agent.mcp_servers,
             "coordination_visibility": agent.coordination_visibility, "coordination_override": agent.coordination_override,
         }))
     }

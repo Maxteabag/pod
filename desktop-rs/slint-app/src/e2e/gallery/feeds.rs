@@ -102,58 +102,14 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         |_| headless::press(Key::Escape),
     ));
     stages.push((
-        "open Teams",
+        "open Organization",
         Box::new(|_, w, _| {
             if !w.get_overlay().is_empty() || !w.get_updates_focused() {
                 return false;
             }
-            w.invoke_run_command("teams".into());
+            organization(w);
             true
         }),
-    ));
-    stages.push(("populate Core discussion", Box::new(|_, w, _| {
-        let t = w.global::<crate::TeamsBridge>();
-        if w.get_surface() != "teams" || t.get_loading() || t.get_selected() != "t1"
-            || t.get_messages().row_count() == 0 {
-            return false;
-        }
-        // The standard Host has just one anonymous standup message.
-        let message = |source: &str, text: &str| crate::TeamMessageView {
-            source: source.into(), text: text.into(), session: "rachel".into(),
-        };
-        t.set_messages(model(vec![
-            message("Rachel · 09:15", "The winter timetable is ready for review. I checked all weekday departures."),
-            message("Rachel · 09:32", "Sunday is tighter. The 15:20 ferry departs before most passengers can reach the quay from the station, even if the train arrives on time."),
-            message("Rachel · 09:41", "I added a step-free route and the later sailing to the report."),
-        ]));
-        true
-    })));
-    stages.push(capture(
-        out,
-        "feeds-teams",
-        |w| {
-            let t = w.global::<crate::TeamsBridge>();
-            w.get_surface() == "teams"
-                && t.get_messages().row_count() == 3
-                && t.get_members().row_count() > 0
-        },
-        |w| {
-            let (width, height, _) = headless::size_from_env();
-            let bounds = (0., 0., width as f32, height as f32);
-            check(
-                labelled("Core").is_some_and(|r| r.3 > 0. && within(&r, &bounds)),
-                "Core row in view",
-            );
-            let member = labelled("Remove member Rachel");
-            let add = labelled("Add team member");
-            check(
-                member.zip(add).is_some_and(|(a, b)| {
-                    a.0 + a.2 <= b.0 && (a.1 + a.3 / 2. - b.1 - b.3 / 2.).abs() <= 1.
-                }),
-                &format!("Member and Add share a centreline {member:?}, {add:?}"),
-            );
-            organization(w);
-        },
     ));
     stages.push(capture(
         out,
