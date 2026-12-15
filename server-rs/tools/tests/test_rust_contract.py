@@ -79,6 +79,7 @@ def test_optional_features_keep_their_introduction_contract():
               "tts_google_chirp_locales", "oracle_openai_realtime", "oracle_managed_model_receipt"},
         253: {"agy_acp_startup"},
         256: {"teams_retired"},
+        257: {"first_class_modules"},
     }
     offered = features()
     for number, names in expected.items():

@@ -118,6 +118,7 @@ fn sample_bundle(classification: &str, revision: u64) -> PolicyBundle {
                 enabled: true,
             },
         ],
+        modules: Default::default(),
         signature: String::new(),
     }
 }

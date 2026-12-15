@@ -3,6 +3,8 @@
 mod accounting;
 mod admission;
 mod contracts;
+#[cfg(target_os = "linux")]
+mod module_sandbox;
 mod onboarding;
 mod streaming;
 

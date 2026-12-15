@@ -355,6 +355,13 @@ fn parse_profile_table(table: &dyn toml_edit::TableLike) -> Option<ModelProfile>
         .and_then(toml_edit::Item::as_bool)
         .unwrap_or(false);
     Some(ModelProfile {
+        residency: match table.get("residency").and_then(toml_edit::Item::as_str) {
+            Some("local") if local_only => Some(clarp_protocol::module_policy::Tier::Local),
+            Some("eu") if !local_only => Some(clarp_protocol::module_policy::Tier::Eu),
+            Some("global") if !local_only => Some(clarp_protocol::module_policy::Tier::Global),
+            None => None,
+            _ => return None,
+        },
         id: id.to_string(),
         label: label.to_string(),
         description,

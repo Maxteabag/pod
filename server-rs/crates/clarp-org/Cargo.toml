@@ -6,6 +6,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+clarp-protocol.workspace = true
 regex.workspace = true
 ring.workspace = true
 serde.workspace = true

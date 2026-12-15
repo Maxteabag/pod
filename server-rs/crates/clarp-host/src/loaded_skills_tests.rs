@@ -53,6 +53,7 @@ fn make_signed_managed_bundle(
                     description: "General enterprise profile".to_string(),
                     default: true,
                     local_only: false,
+                    residency: None,
                     supports_effort: true,
                     upstream_model: Some("private/engine".into()),
                 },
@@ -62,6 +63,7 @@ fn make_signed_managed_bundle(
                     description: "Confidential on-prem model".to_string(),
                     default: false,
                     local_only: true,
+                    residency: None,
                     supports_effort: false,
                     upstream_model: None,
                 },
@@ -145,6 +147,7 @@ fn make_signed_managed_bundle(
                 enabled: false,
             },
         ],
+        modules: Default::default(),
         signature: String::new(),
     };
 
@@ -290,6 +293,7 @@ async fn server_info_and_model_options_switch_between_self_hosted_and_managed() 
         description: "Quick profile".to_string(),
         default: true,
         local_only: false,
+        residency: None,
         supports_effort: false,
         upstream_model: None,
     }];

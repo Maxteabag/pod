@@ -143,6 +143,8 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/notification-settings", NoWords),
     ("/send-settings", NoWords),
     ("/managed-skills", NoWords),
+    ("/modules", OwnerOnly(Nobody)),
+    ("/modules/{id}", OwnerOnly(Nobody)),
     ("/manifest.json", NoWords),
     ("/mcp/loaded", Words(Query)),
     ("/media", Words(Query)),

@@ -22,6 +22,7 @@ pub struct ModulesConfig {
     preset: Preset,
     enabled: BTreeSet<Module>,
     search_enabled: bool,
+    explicitly_enabled: BTreeSet<Module>,
 }
 
 impl Default for ModulesConfig {
@@ -42,6 +43,7 @@ impl ModulesConfig {
             preset,
             enabled: preset.modules(),
             search_enabled: true,
+            explicitly_enabled: BTreeSet::new(),
         }
     }
 
@@ -51,6 +53,18 @@ impl ModulesConfig {
 
     pub fn is_enabled(&self, module: Module) -> bool {
         module.is_core() || self.enabled.contains(&module)
+    }
+
+    pub(crate) fn explicitly_enables(&self, module: Module) -> bool {
+        self.explicitly_enabled.contains(&module) && self.is_enabled(module)
+    }
+
+    pub(crate) fn set_enabled(&mut self, module: Module, enabled: bool) {
+        if enabled {
+            self.enabled.insert(module);
+        } else if !module.is_core() {
+            self.enabled.remove(&module);
+        }
     }
 
     pub const fn search_enabled(&self) -> bool {
@@ -80,6 +94,7 @@ impl ModulesConfig {
             if trimmed.eq_ignore_ascii_case("search") {
                 self.search_enabled = true;
             } else if let Some(module) = Module::parse(trimmed) {
+                self.explicitly_enabled.insert(module);
                 self.enabled.insert(module);
             } else {
                 eprintln!("clarp-host: config.modules.enable: unknown module `{trimmed}` ignored");
@@ -149,6 +164,11 @@ impl ModulesConfig {
         };
 
         let mut resolved = Self::from_preset(preset);
+        if preset == Preset::Full && (cli_preset.is_some() || env_preset.is_some()
+            || table.is_some_and(|t| t.get("preset").and_then(toml_edit::Item::as_str) == Some("full")))
+        {
+            resolved.explicitly_enabled.insert(Module::Intentions);
+        }
 
         if let Some(modules) = table {
             let cfg_enable = string_array(modules, "enable");

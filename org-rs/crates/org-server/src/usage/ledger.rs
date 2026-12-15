@@ -20,6 +20,7 @@ pub(super) struct Submission {
 
 pub(crate) struct Event<'a> {
     pub event_id: &'a str,
+    pub janitor: Option<(&'a str, &'a str)>,
     pub user_id: &'a str,
     pub group_slug: Option<&'a str>,
     pub service: &'a str,
@@ -34,6 +35,7 @@ impl Submission {
     pub fn event(&self) -> Result<Event<'_>, ApiError> {
         Ok(Event {
             event_id: &self.event_id,
+            janitor: None,
             user_id: &self.user_id,
             group_slug: self.group_slug.as_deref(),
             service: &self.service,
@@ -247,6 +249,12 @@ impl Event<'_> {
                     now
                 ],
             )?;
+            if let Some((module, janitor)) = self.janitor {
+                conn.execute(
+                    "INSERT INTO usage_janitor_tags(event_id,module_id,janitor_id) VALUES (?1,?2,?3)",
+                    params![self.event_id, module, janitor],
+                )?;
+            }
             for account in &mut accounts {
                 account.charge(conn, &month, self.usd)?;
             }

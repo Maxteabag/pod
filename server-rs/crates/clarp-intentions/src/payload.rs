@@ -99,8 +99,8 @@ pub fn summarize_payload(items: &[IntentionView], uncaptured_count: usize) -> In
             "triaged" => summary.triaged += 1,
             "active" => summary.active += 1,
             "verify" => summary.verify += 1,
-            "blocked" => summary.blocked += 1,
-            "done" => summary.done += 1,
+            "blocked" | "waiting_on_you" | "possibly_dropped" => summary.blocked += 1,
+            "done" | "verified_done" => summary.done += 1,
             "closed" => summary.closed += 1,
             _ => summary.captured += 1,
         }
@@ -142,7 +142,7 @@ pub fn assemble_payload(
                 owner_name = meta.owner_name.clone();
             }
             live_state = meta.live_state.clone();
-            if worker_sessions.is_empty() && !matches!(status.as_str(), "done" | "closed") {
+            if worker_sessions.is_empty() && !matches!(status.as_str(), "done" | "verified_done" | "closed") {
                 for worker in &meta.worker_sessions {
                     if !worker_sessions.contains(worker) {
                         worker_sessions.push(worker.clone());
@@ -175,7 +175,7 @@ pub fn assemble_payload(
             if live_state == "idle" {
                 live_state = live_goal.live_state.clone();
             }
-            if worker_sessions.is_empty() && !matches!(status.as_str(), "done" | "closed") {
+            if worker_sessions.is_empty() && !matches!(status.as_str(), "done" | "verified_done" | "closed") {
                 for worker in &live_goal.worker_sessions {
                     if !worker_sessions.contains(worker) {
                         worker_sessions.push(worker.clone());

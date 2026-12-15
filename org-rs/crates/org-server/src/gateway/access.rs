@@ -72,9 +72,9 @@ impl Member {
         .map_err(|_| unavailable())?
     }
 
-    pub async fn bind(self, adapter: Adapter, effort: bool) -> Result<Arc<Call>, ApiError> {
+    pub async fn bind(self, adapter: Adapter, effort: bool, tag: Option<super::janitor::Tag>) -> Result<Arc<Call>, ApiError> {
         spawn_blocking(move || {
-            self.check(&adapter, effort, true)?;
+            self.check(&adapter, effort, true, tag.as_ref())?;
             let credential = adapter.credential().ok_or_else(unavailable)?;
             // A misprovisioned file must never send any organization token
             // (even one belonging to another user) to the adapter.
@@ -90,6 +90,7 @@ impl Member {
             }
             Ok(Arc::new(Call {
                 member: self,
+                tag,
                 adapter,
                 effort,
                 credential,
@@ -101,7 +102,7 @@ impl Member {
         .map_err(|_| unavailable())?
     }
 
-    fn check(&self, adapter: &Adapter, effort: bool, admission: bool) -> Result<(), ApiError> {
+    fn check(&self, adapter: &Adapter, effort: bool, admission: bool, tag: Option<&super::janitor::Tag>) -> Result<(), ApiError> {
         self.state.db.with_conn(|conn| {
             let tx = conn.unchecked_transaction()?;
             let principal = current(&tx, &self.token)?;
@@ -123,6 +124,9 @@ impl Member {
                     || (effort && !profile.supports_effort)
                 {
                     return Err(forbidden());
+                }
+                if let Some(tag) = tag {
+                    tag.check(&tx, &principal, adapter, profile, &self.state.org_name)?;
                 }
                 if !adapter.local_only {
                     usage::Remote::Chat.check(&tx, &self.user)?;
@@ -146,12 +150,13 @@ pub(super) struct Delivery {
     member: Member,
     adapter: Adapter,
     effort: bool,
+    tag: Option<super::janitor::Tag>,
 }
 
 impl Delivery {
     pub(super) async fn check(self: &Arc<Self>) -> Result<(), ApiError> {
         let permit = self.clone();
-        spawn_blocking(move || permit.member.check(&permit.adapter, permit.effort, false))
+        spawn_blocking(move || permit.member.check(&permit.adapter, permit.effort, false, permit.tag.as_ref()))
             .await
             .map_err(|_| unavailable())?
     }
@@ -162,6 +167,7 @@ pub(super) struct Call {
     pub adapter: Adapter,
     pub credential: Credential,
     effort: bool,
+    tag: Option<super::janitor::Tag>,
     event: String,
     reservation: std::sync::OnceLock<usage::Reservation>,
 }
@@ -172,6 +178,7 @@ impl Call {
             member: self.member.clone(),
             adapter: self.adapter.clone(),
             effort: self.effort,
+            tag: self.tag.clone(),
         })
     }
 
@@ -200,7 +207,7 @@ impl Call {
                 )?;
                 call.reservation.set(hold).map_err(|_| unavailable())?;
             }
-            call.member.check(&call.adapter, call.effort, admission)
+            call.member.check(&call.adapter, call.effort, admission, call.tag.as_ref())
         })
         .await
         .map_err(|_| unavailable())?
@@ -226,6 +233,7 @@ impl Call {
                 &call.member.state,
                 usage::Event {
                     event_id: &call.event,
+                    janitor: call.tag.as_ref().map(|tag| (tag.module.as_str(), tag.janitor.as_str())),
                     user_id: &call.member.user,
                     group_slug: None,
                     service: service.name(),

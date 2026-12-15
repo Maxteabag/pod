@@ -160,6 +160,7 @@ pub fn router(app: App) -> Router {
     }
     let inner = Router::new()
         .route("/server-info", get(server_info))
+        .merge(crate::features::package_control::routes())
         .route("/host/start", get(host_start))
         .route("/host/activity", get(crate::org::activity::get))
         .route("/v1/front-desk/{desk_id}/ask", post(crate::org::front_desk::ask))
@@ -253,7 +254,7 @@ pub fn router(app: App) -> Router {
         .merge(crate::web_app::routes())
         // The routes of the optional features this Host was composed with at boot
         // (`features/`): a feature that is off has none, and its paths answer 404.
-        .merge(app.features.routes())
+        .merge(app.features.routes().layer(Extension(crate::features::PackagePolicyCtx(app.clone()))))
         // Every route's answer passes the guard of the words of agents bound to a provider of
         // their own, by the class it has there (issue 751).
         .route_layer(middleware::from_fn_with_state(

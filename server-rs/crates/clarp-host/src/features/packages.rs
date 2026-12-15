@@ -1,0 +1,179 @@
+//! The client surfaces and agent instructions owned by the optional modules.
+
+use clarp_feature_sdk::nutrition::{JanitorSpec, Package, UiSurface};
+use clarp_protocol::module_policy::Hook;
+
+const fn surface(
+    location: &'static str,
+    title: &'static str,
+    description: &'static str,
+) -> UiSurface {
+    UiSurface {
+        location,
+        title,
+        description,
+    }
+}
+
+const fn package(
+    ui_surfaces: &'static [UiSurface],
+    instructions: &'static [&'static str],
+) -> Package {
+    Package {
+        ui_surfaces,
+        instructions,
+        ..Package::EMPTY
+    }
+}
+
+pub(super) const CALLS: Package = package(
+    &[
+        surface("chat", "Call", "Start or answer an agent call from a chat."),
+        surface(
+            "call",
+            "Participants",
+            "Add, hold, remove, or switch agents in a call.",
+        ),
+        surface(
+            "notification",
+            "Incoming call",
+            "Answer a call from an agent.",
+        ),
+    ],
+    &["pod-calls"],
+);
+pub(super) const CARMODE: Package = package(
+    &[surface(
+        "settings",
+        "Car mode",
+        "Configure the spoken interaction used while driving.",
+    )],
+    &[],
+);
+pub(super) const DASHBOARDS: Package = package(
+    &[surface(
+        "navigation",
+        "Dashboards",
+        "Open published native or HTML dashboards.",
+    )],
+    &["pod-dashboards"],
+);
+pub(super) const FLIC: Package = package(
+    &[surface(
+        "settings",
+        "Flic",
+        "Configure paired button actions.",
+    )],
+    &[],
+);
+pub(super) const GOALS: Package = package(
+    &[surface(
+        "chat",
+        "Goals",
+        "Read a goal's status, next step, and evidence.",
+    )],
+    &["pod-goal"],
+);
+pub(super) const INTENTIONS: Package = Package {
+    ui_surfaces: &[surface(
+        "navigation",
+        "Intentions",
+        "Review tracked requests, progress, and evidence.",
+    )],
+    instructions: &[],
+    janitors: &[
+        JanitorSpec {
+            id: "capture",
+            name: "Intention capture",
+            description: "Capture requests, merge steering, and verify completion from committed chat messages.",
+            scope: "chat",
+            hook: Hook::OnMessageOrTurnSettled,
+            debounce_seconds: 4,
+            interval_seconds: 60,
+            idle_threshold_seconds: 0,
+            prompt: include_str!("intentions/janitor-prompt.txt"),
+            estimated_context_tokens: 900,
+            estimated_calls_per_active_agent_day: 12,
+        },
+        JanitorSpec {
+            id: "idle",
+            name: "Idle intention check",
+            description: "Flag open intentions after the owner agent and its helpers have been idle.",
+            scope: "chat_and_helpers",
+            hook: Hook::IdleCheck,
+            debounce_seconds: 0,
+            interval_seconds: 30,
+            idle_threshold_seconds: 1_800,
+            prompt: "",
+            estimated_context_tokens: 0,
+            estimated_calls_per_active_agent_day: 0,
+        },
+    ],
+};
+pub(super) const JANITORS: Package = package(
+    &[surface(
+        "settings",
+        "Janitors",
+        "Configure maintenance agents and inspect their run history.",
+    )],
+    &["pod-janitors"],
+);
+pub(super) const MEETINGS: Package = package(
+    &[surface(
+        "chat",
+        "Meeting recording",
+        "Record and transcribe a meeting.",
+    )],
+    &[],
+);
+pub(super) const ORACLE: Package = package(
+    &[surface(
+        "voice",
+        "Oracle",
+        "Talk to Oracle and reach an agent by voice.",
+    )],
+    &["pod-oracle-contact"],
+);
+pub(super) const PODCASTS: Package = package(
+    &[surface(
+        "library",
+        "Podcasts",
+        "Browse published podcast audio.",
+    )],
+    &[],
+);
+pub(super) const STORIES: Package = package(
+    &[surface(
+        "chat",
+        "Stories",
+        "Open stories published to the story strip.",
+    )],
+    &["pod-stories"],
+);
+pub(super) const VOICE: Package = package(
+    &[
+        surface(
+            "chat",
+            "Voice input and playback",
+            "Dictate a message and listen to spoken replies.",
+        ),
+        surface(
+            "settings",
+            "Voice",
+            "Configure speech engines, voice adapters, and transcription.",
+        ),
+    ],
+    &[
+        "pod-transcription",
+        "pod-transcription-model-installation",
+        "pod-voice-adapters",
+    ],
+);
+pub(super) const WATCH: Package = package(
+    &[surface(
+        "watch",
+        "Pod",
+        "Record a voice message and review its delivery.",
+    )],
+    &[],
+);

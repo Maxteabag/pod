@@ -197,3 +197,7 @@ it never automatically enables the replacement or restarts a failed cutover.
 For developer lifecycle integration, admission/backoff and timezone tests, read
 the Host's `docs/janitor-runner.md`. Reuse that implementation and its focused
 tests rather than starting a second listener or custom scheduler.
+
+## Janitors owned by a module
+
+Host contract 257 with `first_class_modules` includes these janitors in the owner's module catalogue. An Intentions janitor evaluates committed chat activity outside the agent's prompt. Its Rust idle check records a zero-token flag when an open intention has gone quiet. Module settings report the trigger, execution mode, and run receipts. The owner can edit or reset them through the module API described in `pod-server-admin`. The host-wide janitor commands above continue to inspect janitor agents.

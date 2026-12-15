@@ -332,6 +332,7 @@ pub(crate) fn record_live_usage(
     cost_nok_micros: i64,
 ) -> Result<bool, org_core::ApiError> {
     let event = ledger::Event {
+        janitor: None,
         event_id,
         user_id,
         group_slug: None,

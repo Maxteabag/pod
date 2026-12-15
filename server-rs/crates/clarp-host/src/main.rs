@@ -26,7 +26,7 @@ use clarp_host::revisions::Revisions;
 use clarp_host::telling::Telling;
 use clarp_kernel::presence::Presence;
 
-async fn serve(config: Config) -> Result<(), String> {
+async fn serve(mut config: Config) -> Result<(), String> {
     let e2e_identity =
         clarp_host::privacy_e2e::identity_from_environment(!config.auth_token.is_empty())?;
     let mut steps = Steps::new();
@@ -40,7 +40,6 @@ async fn serve(config: Config) -> Result<(), String> {
     let held_by_unit = inherited.is_some();
     // Capture the configured store paths before any child can be launched.
     clarp_host::child_environment();
-    let config = Arc::new(config);
     let clock = host_clock();
     // The turns that start their tool anew, counted for the apps; the agents the fleet opens
     // count in it too.
@@ -57,6 +56,10 @@ async fn serve(config: Config) -> Result<(), String> {
         .and_then(|()| clarp_host::crash_hook::ensure_private_dir(&config.run_dir))
         .map_err(|error| format!("the Host's directories cannot be made: {error}"))?;
     let _host_lock = clarp_host::admin_ops::acquire_host_lock(&config.data_dir)?;
+    let org = clarp_host::org::OrgState::new();
+    clarp_host::org::load_initial_bundle(config.org_url.as_deref(), &org).await;
+    clarp_host::features::package_control::configure(&mut config, org.bundle().as_ref())?;
+    let config = Arc::new(config);
     // Mark the root data/agents/search folders synchronously so every newly created file or
     // agent folder inherits no-compression / no-CoW immediately (issue 848); existing per-agent
     // folders are marked in a low-priority background task once startup is ready.
@@ -198,7 +201,6 @@ async fn serve(config: Config) -> Result<(), String> {
             }),
         )?;
     }
-    let org = clarp_host::org::OrgState::new();
     clarp_host::org::maybe_spawn_bundle_poller(config.org_url.as_deref(), org.clone());
     let works = Works {
         org: org.clone(),

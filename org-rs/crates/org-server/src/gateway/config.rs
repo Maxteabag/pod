@@ -36,6 +36,7 @@ pub(super) struct Adapter {
     pub profile: String,
     #[serde(default)]
     pub local_only: bool,
+    pub residency: Option<org_core::models::Tier>,
     #[serde(default)]
     pub model: String,
     pub usd: Rate,
