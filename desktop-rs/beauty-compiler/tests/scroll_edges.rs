@@ -246,6 +246,8 @@ fn selecting_a_start_folder_reveals_the_exact_workspace() {
         "selected workspace",
     );
     rejects(start, "workspace.cursor-to-end();", "", "path ending");
+    rejects(start, "workspace.focus();", "", "path ending");
+    rejects(start, "follow-caret: true;", "", "path ending");
     rejects(
         start,
         "root.choose-folder(path);",
@@ -264,4 +266,17 @@ fn selecting_a_start_folder_reveals_the_exact_workspace() {
         "root.chosen(folder.label);",
         "same folder",
     );
+}
+
+#[test]
+fn the_selected_path_can_scroll_inside_the_field() {
+    let fields = include_str!("../../slint-app/ui/fields.slint");
+    rejects(fields, "Look.reveal(", "no-reveal(", "text viewport");
+    rejects(
+        fields,
+        "self.preferred-width + self.caret-room",
+        "parent.width",
+        "text viewport",
+    );
+    rejects(fields, "self.caret-x = position.x;", "", "text viewport");
 }
