@@ -290,3 +290,39 @@ fn forms_and_keyboard_help_must_adapt_to_their_content() {
         "{issues}"
     );
 }
+
+#[test]
+fn terminal_insets_do_not_leak_into_narrow_bubbles() {
+    let source = "component TranscriptRow inherits Rectangle {
+        property <length> lane: Look.reading-lane(root.list-width);
+        property <length> side-pad: !root.padded ? 0px : Math.min(root.envelope / 8,
+            root.list-width < Grid.u75 ? Space.tight : root.envelope);
+    }";
+    for cap in ["Space.tight", "Space.small", "Grid.u3"] {
+        let cramped = source.replace("Space.tight", cap);
+        assert!(inspect(&cramped).unwrap_err().contains("bubble inset"));
+    }
+    inspect(&source.replace("Space.tight", "Space.normal")).unwrap();
+    inspect(&source.replace("Grid.u75 ?", "Grid.u75 && !Design.bubbles ?")).unwrap();
+}
+
+#[test]
+fn keyboard_help_requires_a_keyboard_path_to_the_last_shortcut() {
+    let source = include_str!("../../slint-app/ui/chrome_overlays.slint");
+    inspect(source).unwrap();
+    for mutation in [
+        "Key.PageDown",
+        "Key.PageUp",
+        "Key.End",
+        "Key.Home",
+        "self.focus()",
+    ] {
+        let broken = source.replace(mutation, "unbound");
+        assert!(
+            inspect(&broken)
+                .unwrap_err()
+                .contains("reachable from the keyboard"),
+            "{mutation}"
+        );
+    }
+}
