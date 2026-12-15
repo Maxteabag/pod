@@ -58,6 +58,7 @@ export struct ArtifactView {
 
 component ArtifactCard inherits Rectangle {
     in property <ArtifactView> artifact;
+    vertical-stretch: 0;
     in property <bool> selected;
     callback open(string);
     callback chat(string);
@@ -295,7 +296,13 @@ export component Updates inherits Rectangle {
         }
         updates-scroll := ScrollView {
             vertical-stretch: 1;
-            VerticalLayout {
+            horizontal-scrollbar-policy: always-off;
+            content-width: self.visible-width;
+            content-height: feed.preferred-height;
+            feed := VerticalLayout {
+                width: updates-scroll.visible-width;
+                height: self.preferred-height;
+                alignment: start;
                 spacing: Space.gutter;
                 padding-right: Space.medium;
                 // i18n: Updates page, section heading over agents with recent Stories (noun, plural)
@@ -431,13 +438,13 @@ export component Updates inherits Rectangle {
                 // i18n: Updates page, section heading over long-running jobs agents started (noun, written in capitals where the script has them)
                 if root.jobs.length > 0: SectionTitle { text: @tr("BACKGROUND JOBS"); }
                 for job in root.jobs: HorizontalLayout {
+                    cross-axis-alignment: center;
                     padding: Space.normal;
                     spacing: Space.room;
-                    // A running job turns a spinner; a finished one is a dot.
+                    // Center the job indicator beside the title and detail.
                     Rectangle {
                         width: Grid.u6;
                         height: Grid.u6;
-                        y: Grid.optical5;
                         if job.active: ProcessSpinner { size: Grid.u6; running: root.visible; }
                         if !job.active: Rectangle {
                             x: Grid.optical3;
