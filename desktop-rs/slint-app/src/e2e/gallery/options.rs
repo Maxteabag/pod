@@ -62,7 +62,7 @@ fn inspect(w: &AppWindow) -> bool {
             let p = item.map_to_item_tree(g.origin, &popup.component);
             Box2(p.x + origin.x, p.y + origin.y, g.size.width, g.size.height)
         };
-        let mut boxes = Vec::new();
+        let mut choices = Vec::new();
         let labels = w.global::<MentionBridge>().get_effort_labels();
         check(
             labels.row_count() == LEVELS.len() + 1,
@@ -81,10 +81,6 @@ fn inspect(w: &AppWindow) -> bool {
                 needed.is_some_and(|size| option.fits_choice(size)),
                 &format!("{id} {label} requires {needed:?} plus padding in {option:?}"),
             );
-            check(
-                boxes.iter().all(|b| option.separates(*b, 3.9)),
-                &format!("{id} gaps"),
-            );
             let viewport = ancestors(item)
                 .find(|it| it.downcast::<Flickable>().is_some())
                 .unwrap();
@@ -96,8 +92,24 @@ fn inspect(w: &AppWindow) -> bool {
                         || (option.1 >= clip.1 - 0.5 && option.bottom() <= clip.bottom() + 0.5)),
                 &format!("{id} horizontal fit and final key reveal in {clip:?}"),
             );
-            boxes.push(option);
+            if let Some(size) = needed {
+                choices.push((option, size));
+            }
         }
+        let fits = beauty_compiler::geometry::desktop::effort_grid;
+        check(
+            choices.len() == LEVELS.len() + 1 && fits(&choices),
+            "all eight effort pills fit their shaped labels and leave separate targets",
+        );
+        // Replay a single collapsing strip with this font and menu width.
+        let width = (bounds(&menu).2 - 7. * 6.) / 8.;
+        for (index, (b, _)) in choices.iter_mut().enumerate() {
+            *b = Box2(index as f32 * (width + 6.), 0., width, b.3);
+        }
+        check(
+            !fits(&choices),
+            "one shrinking row would overflow at the measured label sizes",
+        );
         return true;
     }
     false

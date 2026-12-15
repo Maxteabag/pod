@@ -181,6 +181,7 @@ pub(in crate::e2e) fn settings_check(out: String) {
             check_group(w, LAYOUT, &["nav-rail"], false);
             check_group(w, KEYBOARD, &["live-preview", "double-press"], false);
             check(row(w, "explorer").is_none(), "The temporary sidebar switch stays out of Settings");
+            crate::e2e::layout_proofs::scope(w, "client");
             shot(&client, "settings-01");
             headless::press(Key::End);
             true
@@ -291,6 +292,7 @@ pub(in crate::e2e) fn settings_check(out: String) {
             host_status(w);
             check_descriptions(w.get_setting_rows().iter());
             check_group(w, "disclosure:audio-advanced", &["voice-fallback"], false);
+            crate::e2e::layout_proofs::scope(w, "host");
             shot(&host, "settings-03-host");
             headless::press("/");
             true
