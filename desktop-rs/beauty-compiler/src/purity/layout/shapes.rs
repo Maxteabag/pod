@@ -10,6 +10,20 @@ fn inset(expr: &str) -> bool {
 pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {
     let get = |name| binding(node, name);
     let Some(parent) = elements(node).next() else {
+        if component == "MessageBubble"
+            && get("border-width").is_some_and(|expr| expr.contains("root.highlighted"))
+            && (!get("border-width")
+                .is_some_and(|expr| expr.contains("root.highlighted&&!root.edge-mark"))
+                || !get("edge-mark").is_some_and(|expr| expr.contains("!root.card")))
+        {
+            report("search outlines must clear flush message text");
+        }
+        if component == "ArtifactCard"
+            && super::expression(node).contains("ifroot.artifact.badge!=\"\":Rectangle")
+            && super::expression(node).contains("root.artifact.release-state")
+        {
+            report("avoid a second failure badge for a release with its own status");
+        }
         if component == "ArtifactCard"
             && get("border-width").is_some_and(|v| v.contains("root.selected"))
             && get("vertical-stretch").as_deref() != Some("0")
@@ -73,8 +87,12 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
     if component == "Settings"
         && ty == "Rectangle"
         && get("background").is_some_and(|s| s.contains("prev-touch.") || s.contains("next-touch."))
-        && get("border-radius").as_deref()
+        && (get("border-radius").as_deref()
             != Some("Look.inner-radius(stepper.border-radius,stepper.height,Space.pin)")
+            || get("height").as_deref() != Some("stepper.height-2*Space.pin")
+            || outer("padding-left").as_deref() != Some("Space.pin")
+            || outer("padding-right").as_deref() != Some("Space.pin")
+            || outer("cross-axis-alignment").as_deref() != Some("center"))
     {
         report("stepper hover backgrounds need the same inset corners as their track");
     }
