@@ -263,8 +263,14 @@ export component StartAgentDialog inherits Modal {
                                 accessible-id: "start-server:" + index;
                                 height: servers.cell-height;
                                 server-choice: true;
-                                changed has-focus => {
-                                    if (self.has-focus) { form.reveal(server-section.y + servers.y + self.y, self.height); }
+                                // Follow keyboard focus through a change in column count.
+                                // Coordinates inside the form stay fixed on a manual scroll.
+                                property <{active: bool, top: length, span: length, viewport: length}> area: {
+                                    active: self.has-focus, top: server-section.y + servers.y + self.y,
+                                    span: self.height, viewport: form.height,
+                                };
+                                changed area => {
+                                    if (self.area.active) { form.reveal(self.area.top, self.area.span); }
                                 }
                                 x: parent.cell-x(index);
                                 y: parent.cell-y(index);

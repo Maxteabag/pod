@@ -30,7 +30,12 @@ export component SelectBox inherits Rectangle {
     accessible-enabled: root.enabled;
     accessible-action-default => { root.open-choices(); }
     function open-choices() {
-        if (root.enabled && root.model.length > 0) { popup.show(); }
+        if (root.enabled && root.model.length > 0) {
+            // Closing a pointer-opened popup returns the keyboard here,
+            // even when the contact search previously had focus.
+            focus-scope.focus();
+            popup.show();
+        }
     }
 
     focus-scope := FocusScope {
@@ -148,11 +153,17 @@ export component SelectBox inherits Rectangle {
                 horizontal-scrollbar-policy: always-off;
                 content-width: self.visible-width;
                 content-height: list-col.preferred-height;
-                property <int> selection: root.current-index;
+                // The catalog can refresh while the popup is open. Never
+                // commit another label that moved into the previewed slot.
+                property <{index: int, label: string}> preview: {index: -1, label: ""};
+                property <int> selection: self.preview.index >= 0 && self.preview.index < root.model.length
+                    && root.model[self.preview.index] == self.preview.label ? self.preview.index : -1;
                 property <length> row-top: self.content-y + self.selection * Grid.u16;
                 property <bool> in-view: self.row-top >= 0px && self.row-top + Grid.u15 <= self.visible-height;
                 function move-to(index: int) {
-                    self.selection = Math.min(root.model.length - 1, Math.max(0, index));
+                    if (root.model.length == 0) { return; }
+                    let target = Math.clamp(index, 0, root.model.length - 1);
+                    self.preview = { index: target, label: root.model[target] };
                     self.reveal-choice();
                 }
                 function reveal-choice() {
@@ -161,7 +172,11 @@ export component SelectBox inherits Rectangle {
                             Grid.u15, self.visible-height, self.content-height);
                     }
                 }
-                init => { self.reveal-choice(); }
+                init => {
+                    if (root.current-index >= 0 && root.current-index < root.model.length) {
+                        self.move-to(root.current-index);
+                    }
+                }
                 changed selection => { self.reveal-choice(); }
                 changed visible-height => { self.reveal-choice(); }
                 list-col := VerticalLayout {
