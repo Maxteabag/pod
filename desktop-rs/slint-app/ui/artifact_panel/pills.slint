@@ -24,6 +24,78 @@ export component PanelTableCell inherits Rectangle {
     }
 }
 
+// A strip only moves to follow the selected pill when its geometry changes.
+// In between, leave it alone so the pointer can reach every other action.
+export component PanelStrip inherits Rectangle {
+    in property <{left: length, span: length}> selection;
+    out property <length> natural: row.preferred-width;
+    clip: true;
+    property <{left: length, span: length, room: length, total: length}> placement: {
+        left: root.selection.left, span: root.selection.span,
+        room: root.width, total: track.content-width,
+    };
+    function fit() {
+        if (root.width > 0px) {
+            track.content-x = Look.reveal(track.content-x, root.selection.left,
+                root.selection.span, root.width, track.content-width);
+        }
+    }
+    init => { root.fit(); }
+    changed placement => { root.fit(); }
+    track := Flickable {
+        width: root.width;
+        height: root.height;
+        content-width: Math.max(self.width, root.natural);
+        content-height: self.height;
+        interactive: self.content-width > self.width;
+        // A regular mouse wheel can also reach tabs beyond the clipped edge.
+        TouchArea {
+            enabled: track.interactive;
+            width: track.content-width;
+            height: track.height;
+            scroll-event(event) => {
+                if (event.delta-x != 0px) { return reject; }
+                track.content-x = Math.clamp(track.content-x + event.delta-y,
+                    track.width - track.content-width, 0px);
+                accept
+            }
+        }
+        row := HorizontalLayout {
+            x: 0px;
+            width: self.preferred-width;
+            height: root.height;
+            spacing: Space.tight;
+            cross-axis-alignment: center;
+            @children
+        }
+    }
+}
+
+// Pack whole groups on a line, scrolling only a group wider than the pane.
+// An absent group passes the previous position through without adding a gap.
+export component ToolGroup inherits Rectangle {
+    out property <length> natural: strip.natural;
+    in property <length> room;
+    in property <{right: length, top: length}> after;
+    in property <bool> at-end;
+    in property <length> reserve;
+    property <length> start: root.after.right > 0px ? root.after.right + Space.small : 0px;
+    property <bool> wrap-line: root.start > 0px && root.start + root.width + root.reserve > root.room;
+    width: Math.min(root.room, root.natural);
+    height: Grid.u13;
+    x: root.at-end ? root.room - root.width - root.reserve : root.wrap-line ? 0px : root.start;
+    y: root.after.top + (root.wrap-line ? root.height + Space.small : 0px);
+    out property <{right: length, top: length}> end-position: {
+        right: root.width > 0px ? root.x + root.width : root.after.right,
+        top: root.width > 0px ? root.y : root.after.top,
+    };
+    strip := PanelStrip {
+        width: root.width;
+        height: root.height;
+        @children
+    }
+}
+
 // Small segmented tab button (Preview / Source / Diff).
 export component TabPill inherits Rectangle {
     in property <string> label;
@@ -31,7 +103,7 @@ export component TabPill inherits Rectangle {
     callback clicked();
     height: Grid.u11;
     width: pill-text.preferred-width + Grid.u7;
-    border-radius: Design.chip;
+    border-radius: Math.max(0px, Design.chip - Space.pin);
     background: touch.pressed ? Palette.control.darker(0.10) : root.active ? Palette.control : touch.has-hover ? Palette.hover : transparent;
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
@@ -61,6 +133,7 @@ export component AuxTabPill inherits Rectangle {
     callback clicked();
     height: Grid.u13;
     width: inner.preferred-width;
+    out property <{left: length, span: length}> bounds: { left: self.x, span: self.width };
     border-radius: Look.r-chip;
     background: touch.pressed ? Palette.accent.with-alpha(0.26) : root.active ? Palette.accent.with-alpha(0.18) : touch.has-hover ? Palette.hover : transparent;
     border-width: root.active ? Grid.pixel : 0px;
