@@ -156,14 +156,43 @@ pub fn expanded_work(bands: &[WorkBand], card_radius: f32, scale: f32) -> bool {
         })
 }
 
-/// Number of missed samples at each corner and along each straight edge.
+/// Broken corners and missing samples along each straight edge.
 /// Measure beyond the diagonal so a flat top, clipped quadrant or missing
 /// section between the midpoint and tangent cannot pass. Search only
 /// across each straight edge, never along it, to preserve a one-pixel gap.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Breaks {
-    pub corners: [usize; 4],
+    pub disconnected: [bool; 4],
     pub edges: [usize; 4],
+}
+
+// Follow 8-connected ink between the two tangent points. Search within
+// one device pixel of the predicted stroke to account for the rasterized
+// origin. A neighbour along the arc cannot bridge a missing pixel.
+fn connected_arc(radius: f32, stroke: f32, lit: impl Fn(i32, i32) -> bool) -> bool {
+    let end = radius.ceil() as i32;
+    let mut stack: Vec<_> = (-1..=1).map(|y| (end, y)).collect();
+    let mut seen = std::collections::HashSet::new();
+    while let Some((x, y)) = stack.pop() {
+        if !(-1..=end).contains(&x) || !(-1..=end).contains(&y) || !seen.insert((x, y)) {
+            continue;
+        }
+        let dx = radius - (x as f32 + 0.5);
+        let dy = radius - (y as f32 + 0.5);
+        let inset = radius - dx.hypot(dy);
+        if !(-1.0..=stroke + 1.).contains(&inset) || !lit(x, y) {
+            continue;
+        }
+        if y == end && x <= 1 {
+            return true;
+        }
+        for i in -1..=1 {
+            for j in -1..=1 {
+                stack.push((x + i, y + j));
+            }
+        }
+    }
+    false
 }
 
 impl Surface {
@@ -173,17 +202,13 @@ impl Surface {
         }
         let b = self.bounds;
         let pixel = |v: f32| (v * scale).round() as i32;
-        let (l, t, w, h) = (pixel(b.0), pixel(b.1), pixel(b.2), pixel(b.3));
-        if !(2..=65536).contains(&w)
-            || !(2..=65536).contains(&h)
-            || l < 0
-            || t < 0
-            || l > 65536
-            || t > 65536
-        {
+        // Slint rounds the two absolute edges independently. At 1.25x
+        // round(50px) + round(30px) would invent a 101st pixel.
+        let (l, t, right, bottom) = (pixel(b.0), pixel(b.1), pixel(b.right()), pixel(b.bottom()));
+        if l < 0 || t < 0 || right > 65536 || bottom > 65536 || right - l < 2 || bottom - t < 2 {
             return None;
         }
-        let (r, b) = (l + w - 1, t + h - 1);
+        let (r, b) = (right - 1, bottom - 1);
         let radius = self.arc() * scale;
         let skip = radius.ceil() as i32;
         let vertical = |x| {
@@ -197,21 +222,13 @@ impl Surface {
                 .count()
         };
         let edges = [horizontal(t), horizontal(b), vertical(l), vertical(r)];
-        let centerline = (radius - scale / 2.).max(0.);
-        let steps = (centerline * std::f32::consts::FRAC_PI_2).ceil().max(1.) as usize;
-        let corners =
+        let disconnected =
             [(l, t, 1, 1), (r, t, -1, 1), (l, b, 1, -1), (r, b, -1, -1)].map(|(x, y, sx, sy)| {
-                (0..=steps)
-                    .filter(|&i| {
-                        let angle = std::f32::consts::FRAC_PI_2 * (i as f32 / steps as f32);
-                        let offset =
-                            |m: f32| (radius - centerline * m - 0.5).max(0.).round() as i32;
-                        let u = x + sx * offset(angle.cos());
-                        let v = y + sy * offset(angle.sin());
-                        !(-1..=1).any(|dx| (-1..=1).any(|dy| lit(u + dx, v + dy)))
-                    })
-                    .count()
+                radius >= 1. && !connected_arc(radius, scale, |u, v| lit(x + sx * u, y + sy * v))
             });
-        Some(Breaks { corners, edges })
+        Some(Breaks {
+            disconnected,
+            edges,
+        })
     }
 }

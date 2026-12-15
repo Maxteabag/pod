@@ -284,6 +284,33 @@ at least 8 logical pixels per side, 6 additional pixels of height and a
 gap to its neighbours. The keyboard walk visits the last wrapped row,
 checks its viewport and verifies the exact choice sent to a fake Host.
 
+The focused regressions in `beauty-compiler/tests/desktop_geometry.rs`
+exercise good and broken geometry independently of the generated tokens.
+With `slint-audit` enabled they also change a binding in each real Slint
+source and require the diagnostic for that particular defect.
+
+On the Linux build host, run `slint-app/tests/check.sh NAME OUT` with a
+fresh output directory for each scene and the prebuilt E2E binary.
+
+- `gallery-options` checks eight Effort choices and sends the last one to
+  the fake Host. It also tries to pack the measured strings on one line.
+- `settings-scope` selects both tabs by click and number key in Standard
+  and Keyboard modes. It checks the actual inset, effective radii and
+  painted curves of the frame and selected tab.
+- `conversation-view` opens a single step with the pointer and a longer
+  reply's work with W. It checks that the wrench and its hit target share
+  the same pill as Copy. The frame check follows the outer curves and
+  edges and looks for a stray horizontal stroke at each band join.
+
+Exercise these scenes with `CLARP_CHECK_THEME=obsidian-frost-dark` and
+`CLARP_CHECK_THEME=swiss-editorial` at `CLARP_HEADLESS_SIZE=1280x800` and
+`1280x800@1.25`. The suffix scales device pixels independently of type.
+
+The `sidebar` check follows a busy agent with unread news through motion,
+Reduce Motion and completion. The arc and idle dot use one slot. The
+`branch-siblings` check reads the actual preview in each expanded chat
+row and keeps its origin in the accessibility description.
+
 On the Linux build machine, use the same prebuilt `clarp-slint` binary
 with the `e2e` feature as for the visual matrix. Run `tools/ui-gallery OUT`
 from `desktop-rs` with a new directory for each run. The fixture expects

@@ -104,7 +104,7 @@ fn outline(w: &AppWindow, name: &str, shape: Surface, ink: Color, paper: Color, 
     check(
         misses
             .as_ref()
-            .is_some_and(|m| m.corners == [0; 4] && m.edges == [0; 4]),
+            .is_some_and(|m| m.disconnected == [false; 4] && m.edges == [0; 4]),
         &format!("{name} continuous arcs and edges, missed samples {misses:?}"),
     );
     for &y in joins {
@@ -247,6 +247,29 @@ pub(super) fn actions(w: &AppWindow, id: &str, label: &str, long_reply: bool) {
             }
             false
         });
+        if key == "work" {
+            let frame = headless::frame_rgb();
+            let area = button.bounds.pad(-button.bounds.2 * 0.2);
+            let color = if label == "Hide work" {
+                w.global::<Palette>().get_accent()
+            } else {
+                w.global::<Palette>().get_muted()
+            };
+            let px = |n: f32| (n * scale).round() as u32;
+            let ink = [color.red(), color.green(), color.blue()];
+            let lit = (px(area.1)..px(area.bottom()))
+                .flat_map(|y| (px(area.0)..px(area.right())).map(move |x| (x, y)))
+                .filter(|&(x, y)| {
+                    frame
+                        .get_pixel_checked(x, y)
+                        .is_some_and(|p| p.0.into_iter().zip(ink).all(|(a, b)| a.abs_diff(b) <= 36))
+                })
+                .count();
+            check(
+                lit >= 4,
+                &format!("{label} wrench on {id} paints {lit} interior ink pixels"),
+            );
+        }
         let clearance = pill.clearance(button) * scale;
         // Mapping through different item trees can accumulate fractions
         // of a pixel. Compare all four edges at physical resolution.
