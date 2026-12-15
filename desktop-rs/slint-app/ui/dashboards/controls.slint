@@ -87,7 +87,7 @@ export component NativeTable inherits VerticalLayout {
     property <length> row-height: root.block.dense
         ? Math.max(Grid.u12, ChromeText.detail * Design.ui-leading + Design.gap)
         : Math.max(Design.row-height, ChromeText.detail * Design.ui-leading + Space.section);
-    property <length> heading-height: Math.max(Grid.u17, Look.header-target);
+    property <length> heading-height: Math.max(Grid.u17, Design.target, Look.header-target);
     property <length> frame-inset: root.heading-height + 2 * Design.stroke;
     property <int> count: root.block.table-rows.length;
     property <int> column;

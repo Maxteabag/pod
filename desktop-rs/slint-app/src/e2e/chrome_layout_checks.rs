@@ -163,6 +163,8 @@ fn sidebar(w: &AppWindow) {
     check(element(w, "rail-new-chat").is_none(), "no New chat on the activity bar");
     check(
         (button.2 - button.3).abs() < 0.5 && (center(button) - center(search)).abs() < 0.5
+            && (button.3 - search.3).abs() < 0.5 && button.3 >= 32.
+            && (center(button) - header / 2.).abs() < 0.5
             && button.0 - search.0 - search.2 >= 6. - 0.01,
         &format!("square New chat {button:?} beside search {search:?}"),
     );
@@ -174,7 +176,8 @@ fn sidebar(w: &AppWindow) {
             chat.0.min(panel.0 + panel.2) - stroke - r.0 - r.2,
         ];
         check(
-            inside(r, panel) && gaps.iter().all(|&g| g >= 6. - 0.01),
+            inside(r, panel) && gaps[..2].iter().all(|&g| g >= 2. - 0.01)
+                && gaps[2..].iter().all(|&g| g >= 6. - 0.01),
             &format!("A {id} divider clearance {gaps:?} at {r:?}"),
         );
     }

@@ -35,13 +35,13 @@ fn header(node: &Node, parent: &Node) -> bool {
                         "accessible-id",
                         r#"self.visible?"composer-meter:"+root.pane.id:"""#,
                     ),
-                    ("x", "header-status.x+header-status.width+Space.normal"),
+                    ("x", "header-status.x+header-status.width+root.identity-gap"),
                     ("y", CENTER),
                     ("height", "header-name.height"),
                     ("text", r#""!""#),
                     (
                         "width",
-                        "self.visible?Math.min(Grid.u7,root.text-room/2):0px",
+                        "self.visible?Math.min(root.narrow?Grid.u6:Grid.u7,root.text-room/2):0px",
                     ),
                 ],
             )
@@ -54,7 +54,7 @@ fn header(node: &Node, parent: &Node) -> bool {
                     ),
                     (
                         "identity-room",
-                        "Math.max(0px,self.text-room-(self.accessory>0px?self.accessory+Space.normal:0px))",
+                        "Math.max(0px,self.text-room-(self.accessory>0px?self.accessory+self.identity-gap:0px))",
                     ),
                 ],
             );

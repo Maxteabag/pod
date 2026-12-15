@@ -213,8 +213,8 @@ fn inline_header_checks_the_live_meter_and_its_visibility_guard() {
         ("(parent.height - self.height) / 2", "0px"),
         ("height: header-name.height;", "height: Grid.u8;"),
         (
-            "header-status.width + Space.normal",
-            "header-status.width - Space.normal",
+            "header-status.width + root.identity-gap",
+            "header-status.width - root.identity-gap",
         ),
         ("root.text-room / 2", "0px"),
         ("vertical-alignment: center", "vertical-alignment: top"),

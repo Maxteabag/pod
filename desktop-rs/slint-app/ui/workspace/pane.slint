@@ -551,8 +551,7 @@ export component Pane inherits Rectangle {
             has-session: root.pane.session != "";
             open-persona-popup => { persona-popup.show(); }
           }
-          // The avatar and name open the profile. The inline status shares
-          // the row with the right-aligned actions.
+          // The name opens the profile. Availability and actions share the same row.
           if root.agent-header: PaneHeader {
             x: root.pane-side;
             y: root.pane-top;

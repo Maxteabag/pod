@@ -247,11 +247,14 @@ pub(super) fn workspace_chrome(out: String) {
             let chat = area("chat");
             compact_log(window, chat);
             let meter = area("composer-meter");
+            let identity = area("pane-name");
             let library = area("pane-artifacts");
             let menu = area("chat-menu");
             check(chat.2 <= 120. && chat.split_header(meter, library, menu),
                 &format!("narrow chat {chat:?} fits warning {meter:?}, library {library:?}, menu {menu:?}"));
             warning_ink(meter, window);
+            check(identity.2 >= 14. && identity.right() <= meter.0,
+                &format!("the compact agent initial {identity:?} clears the warning {meter:?}"));
             check(!pane.active, "the small pane is inactive before the click");
             headless::click(menu.0 + menu.2 / 2., menu.1 + menu.3 / 2.);
             true
@@ -264,6 +267,19 @@ pub(super) fn workspace_chrome(out: String) {
             headless::press(Key::Escape);
             true
         })),
+        ("open profile from the keyboard split", Box::new(|app, _, elapsed| {
+            if elapsed < Duration::from_millis(250) { return false; }
+            let name = rect(&element(&format!("pane-name:{}", app.active_id())));
+            headless::click(name.0 + name.2 / 2., name.1 + name.3 / 2.);
+            true
+        })),
+        ("keyboard split profile", Box::new(|_, window, elapsed| {
+            if elapsed < Duration::from_millis(300) { return false; }
+            check(window.get_overlay() == "profile" && window.global::<crate::ProfileBridge>().get_info().session == "rachel",
+                "the initial opens Rachel’s profile in Keyboard focus mode");
+            headless::press(Key::Escape);
+            true
+        })),
         ("return to Standard with the split still at its minimum", Box::new(|_, window, _| {
             run_command(window, "mode-standard");
             true
@@ -273,16 +289,17 @@ pub(super) fn workspace_chrome(out: String) {
                 return false;
             }
             let area = |role: &str| rect(&element(&format!("{role}:{}", app.active_id())));
-            let (chat, toggle, library, menu) = (
-                area("chat"), area("header-sidebar-toggle"), area("pane-artifacts"), area("chat-menu"),
+            let (chat, toggle, name, library, menu) = (
+                area("chat"), area("header-sidebar-toggle"), area("pane-name"), area("pane-artifacts"), area("chat-menu"),
             );
             let right = |r: Rect| r.0 + r.2;
             check(
                 (view().width - 0.15).abs() < 0.001 && chat.2 < 140.
-                    && toggle.0 >= chat.0 && right(toggle) + 22. <= library.0
+                    && toggle.0 >= chat.0 && right(toggle) <= name.0
+                    && name.2 >= 10. && right(name) <= library.0
                     && right(library) + 1.99 <= menu.0 && right(menu) <= right(chat)
                     && [toggle, library, menu].iter().all(|r| r.2 >= 24.),
-                &format!("narrow Standard chat {chat:?} fits the sidebar switch {toggle:?}, portrait, Artifacts {library:?} and menu {menu:?}"),
+                &format!("narrow Standard chat {chat:?} fits the sidebar switch {toggle:?}, initial {name:?}, Artifacts {library:?} and menu {menu:?}"),
             );
             shot(&standard, "standard-split-header");
             headless::click(menu.0 + menu.2 / 2., menu.1 + menu.3 / 2.);
@@ -308,15 +325,14 @@ pub(super) fn workspace_chrome(out: String) {
         })),
         ("compact profile target", Box::new(|app, _, elapsed| {
             if elapsed < Duration::from_millis(300) { return false; }
-            let switch = rect(&element(&format!("header-sidebar-toggle:{}", app.active_id())));
-            let library = rect(&element(&format!("pane-artifacts:{}", app.active_id())));
-            headless::click((switch.0 + switch.2 + library.0) / 2., switch.1 + switch.3 / 2.);
+            let name = rect(&element(&format!("pane-name:{}", app.active_id())));
+            headless::click(name.0 + name.2 / 2., name.1 + name.3 / 2.);
             true
         })),
-        ("portrait opens the profile", Box::new(|_, window, elapsed| {
+        ("initial opens the profile", Box::new(|_, window, elapsed| {
             if elapsed < Duration::from_millis(300) { return false; }
             check(window.get_overlay() == "profile" && window.global::<crate::ProfileBridge>().get_info().session == "rachel",
-                "the portrait between the actions still opens Rachel's profile");
+                "the initial between the actions opens Rachel's profile");
             true
         })),
     ]);

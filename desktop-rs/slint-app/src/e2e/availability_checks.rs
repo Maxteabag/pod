@@ -149,7 +149,11 @@ fn header_sample(out: String, case: &'static str, width: f32, status: &'static s
         }
         if elapsed < Duration::from_millis(450) { return false; }
         if case == "scaled" {
-            let unit = w.global::<crate::Look>().get_unit();
+            let look = w.global::<crate::Look>();
+            let unit = look.get_unit();
+            let header = look.get_header_height();
+            let target = look.get_header_target();
+            check(header > 42. && header - target >= 8., "the header grows to fit enlarged controls at 180%");
             let counts = ["pane-skills:", "pane-artifacts:"].iter().all(|id| {
                 element(id).and_then(|e| e.accessible_value()).as_deref() == Some("1234")
             });
@@ -239,7 +243,7 @@ fn shows(name: &'static str, header_prefix: &'static str, row_prefix: &'static s
         check(line.starts_with(header_prefix), &format!("{name}: the pane's line reads {header_prefix:?}: {line:?}"));
         check(header.contains(header_prefix), &format!("{name}: the header shows it beside the name: {header:?} (drawn: {:?})", if header.is_empty() { drawn_ids() } else { vec![] }));
         inline_header(window, None);
-        check(drawn("pane-name:").as_deref() == Some("Agent profile"), &format!("{name}: the agent's name is drawn beside its avatar: {:?}", drawn("pane-name:")));
+        check(drawn("pane-name:").as_deref() == Some("Agent profile"), &format!("{name}: the agent's name opens its profile: {:?}", drawn("pane-name:")));
         check(drawn("header-profile:").is_none(), "the header has no duplicate profile button");
         check(drawn("pane-info:").is_none(), &format!("{name}: and not on the frame's border: {:?}", drawn("pane-info:")));
         check(!header.contains("working"), &format!("{name}: the header contains only availability: {header:?}"));
