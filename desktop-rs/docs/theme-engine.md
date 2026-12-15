@@ -309,6 +309,16 @@ back, checks all six skill filters and selects the final one. The
 `findbar` walk measures both text insets inside a narrow chat bubble,
 independently of the gutter used to highlight the active result.
 
+The `workspace-chrome` check resizes a real split to 88 and 92 logical
+pixels. It checks the first letter against the painted glass frame, the
+warning, both header actions and both stacked composer keys. At that size
+even a short word can exceed the preferred bubble width. The layout reserves
+three em plus two insets where space allows, keeping Copy inside the pane.
+The saved percentage still applies once it offers that much room. The check
+exercises both 30% and 55% with a 24-hour timestamp. The `modules-ui` check
+scrolls the editor and measures the cost badge and the expanded scrollbar
+gutter independently of the label exposed to assistive technology.
+
 Inspect the PNGs alongside `manifest.json`. The manifest records the
 binary hash, each captured image hash and failures. A missing capture,
 wrong image size, failed app check or changed binary fails the driver.

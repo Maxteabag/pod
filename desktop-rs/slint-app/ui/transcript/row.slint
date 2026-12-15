@@ -138,8 +138,11 @@ export component TranscriptRow inherits TranscriptLane {
     property <length> action-slot: root.tiny-turn ? root.action-size + Space.pin : Grid.u14 * ChatText.scale;
     property <length> tree-indent: (Space.room + Grid.u6 + Space.normal) * ChatText.scale;
     property <length> available: Math.max(Grid.pixel, root.lane);
+    // A small preferred percentage can leave less than a single glyph.
+    // Reserve a short word and both insets, still bounded by the Copy slot.
     property <length> envelope: !root.align-end ? root.available
-        : Math.max(Grid.pixel, Math.min(root.lane * Look.bubble-share,
+        : Math.max(Grid.pixel, Math.min(
+            Math.max(root.lane * Look.bubble-share, 3 * ChatText.body + 2 * Space.normal),
             root.available - (root.has-icons ? Math.max(0px, root.action-slot - root.gutter) : 0px)));
     // An agent prompt already identifies its sender. Receipts, opened work
     // and tool-only rows also carry their own labels.
