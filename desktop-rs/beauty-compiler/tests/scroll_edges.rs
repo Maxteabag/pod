@@ -206,8 +206,8 @@ fn starter_actions_leave_the_scrollbar_clear() {
     );
     rejects(
         canvas,
+        "width: root.stage-w + Space.large;",
         "width: root.stage-w + Space.medium;",
-        "width: root.stage-w;",
         "chat starters",
     );
     rejects(

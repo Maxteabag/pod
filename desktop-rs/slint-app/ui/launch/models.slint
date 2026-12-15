@@ -69,7 +69,8 @@ export component LaunchError inherits Rectangle {
         content-width: self.visible-width;
         content-height: detail.preferred-height;
         detail := Text {
-            width: scroll.visible-width - Space.normal;
+            x: 0px;
+            width: scroll.visible-width - Space.large;
             height: self.preferred-height;
             text: root.message;
             color: Palette.warning;

@@ -218,6 +218,9 @@ export component NewSessionHub inherits Modal {
     property <length> contact-height: Math.max(Grid.u29,
         Math.ceil((ChromeText.key + ChromeText.note) * Design.ui-leading / Grid.pixel) * Grid.pixel + Space.medium);
     property <length> contact-pitch: self.contact-height + Space.tight;
+    // A wheel can move the list without moving its keyboard selection.
+    // Restore it only on a keyboard request, including Down at the last item.
+    property <int> contact-request;
     property <bool> short: Math.min(self.height - Grid.u20, self.card-height) < Grid.u300;
     property <length> section-gap: self.short ? Space.small : Space.gutter;
     property <bool> model-focus;
@@ -240,6 +243,7 @@ export component NewSessionHub inherits Modal {
                     LaunchHub.directory-move(event.text == Key.DownArrow ? 1 : -1);
                 } else {
                     LaunchHub.move(event.text == Key.DownArrow ? 1 : -1);
+                    root.contact-request += 1;
                 }
                 return accept;
             }
@@ -299,7 +303,7 @@ export component NewSessionHub inherits Modal {
                 vertical-stretch: 1;
                 body := ScrollView {
                     x: 0px;
-                    width: parent.width + Space.room;
+                    width: parent.width + Space.large;
                     height: parent.height;
                     horizontal-scrollbar-policy: always-off;
                     content-width: self.visible-width;
@@ -316,7 +320,7 @@ export component NewSessionHub inherits Modal {
                     }
                     fields := VerticalLayout {
                         x: 0px;
-                        width: body.visible-width - Space.room;
+                        width: body.visible-width - Space.large;
                         height: body.content-height;
                         spacing: root.section-gap;
                         if !LaunchHub.connected: HorizontalLayout {
@@ -508,7 +512,10 @@ export component NewSessionHub inherits Modal {
                                 init => { if (LaunchHub.open && LaunchHub.focus-target == "search") { self.focus(); } }
                                 property <LaunchFocus> area: body.target(self.has-focus, self.absolute-position.y,
                                     self.height + Space.normal + root.contact-pitch);
-                                changed area => { body.reveal(self.area); }
+                                changed area => {
+                                    body.reveal(self.area);
+                                    if (self.area.active) { root.contact-request += 1; }
+                                }
                                 property <int> request: LaunchHub.focus-request;
                                 changed request => { if (LaunchHub.focus-target == "search") { self.focus(); } }
                             }
@@ -523,13 +530,15 @@ export component NewSessionHub inherits Modal {
                                                 root.contact-height, self.visible-height, LaunchHub.rows.length * root.contact-pitch);
                                         }
                                     }
-                                    changed current => {
+                                    property <int> request: root.contact-request;
+                                    changed current => { self.reveal-contact(); }
+                                    changed request => {
                                         self.reveal-contact();
                                         body.reveal(body.target(self.current >= 0, self.absolute-position.y, self.height));
                                     }
                                     changed visible-height => { self.reveal-contact(); }
                                     for card[index] in LaunchHub.rows: VerticalLayout {
-                                        padding-right: Space.medium;
+                                        padding-right: Space.large;
                                         padding-bottom: Space.tight;
                                         ContactRow {
                                             height: root.contact-height;

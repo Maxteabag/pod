@@ -111,7 +111,7 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
                     width
                         .strip_prefix("root.stage-w+")
                         .and_then(length)
-                        .is_some_and(|space| space >= 10.)
+                        .is_some_and(|space| space >= 16.)
                 })
             {
                 report("reserve a scrollbar gutter beside the chat starters");

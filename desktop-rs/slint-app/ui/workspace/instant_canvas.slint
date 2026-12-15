@@ -260,8 +260,8 @@ export component InstantCanvas inherits Rectangle {
         x: header.x;
         y: header.y + header.height + Space.medium;
         // Leave the starter outlines on the header grid and scroll in the margin.
-        width: root.stage-w + Space.medium;
-        height: Math.max(0px, root.height - self.y);
+        width: root.stage-w + Space.large;
+        height: Math.max(0px, root.height - self.y - Space.normal);
         horizontal-scrollbar-policy: always-off;
         content-width: self.visible-width;
         content-height: Math.max(self.visible-height, greeting.preferred-height);
