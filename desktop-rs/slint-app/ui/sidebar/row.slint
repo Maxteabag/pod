@@ -240,7 +240,6 @@ export component ListSwitch inherits SelectableRow {
         if root.unread > 0: Badge {
             width: Math.max(Grid.u10, unread-value.preferred-width + Grid.u4);
             height: Math.max(Grid.u9, unread-value.preferred-height + Grid.u1);
-            y: (parent.height - self.height) / 2;
             tone: Palette.accent;
             solid: true;
             unread-value := RoomUnreadValue { text: root.unread; }

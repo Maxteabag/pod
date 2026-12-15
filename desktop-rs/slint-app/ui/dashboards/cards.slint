@@ -76,11 +76,12 @@ export component MetricCard inherits Rectangle {
 // row measure its own height, including any optional deltas.
 export component MetricGrid inherits VerticalLayout {
     in property <[DashMetricTile]> tiles;
+    in property <length> lane-width;
     min-width: 0px;
     preferred-width: 0px;
     spacing: Design.gap;
     property <length> minimum: Math.max(Grid.u68, 6 * ChromeText.title + 2 * Space.room);
-    property <int> capacity: Math.max(1, Math.floor((root.width + Design.gap) / (root.minimum + Design.gap)));
+    property <int> capacity: Math.max(1, Math.floor((root.lane-width + Design.gap) / (root.minimum + Design.gap)));
     property <int> rows: Math.ceil(root.tiles.length / root.capacity);
     property <int> columns: Math.ceil(root.tiles.length / Math.max(1, root.rows));
 

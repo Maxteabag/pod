@@ -7,6 +7,7 @@ import { DashToneBadge, MetricGrid } from "cards.slint";
 import { NativeButton, NativeFilter, NativeTable } from "controls.slint";
 
 component NativeBlock inherits VerticalLayout {
+    in property <length> lane-width;
     in property <DashBlockView> block;
     in property <bool> artifact;
     property <bool> busy: root.artifact ? NativeBridge.busy : DashboardsBridge.action-running;
@@ -36,7 +37,7 @@ component NativeBlock inherits VerticalLayout {
             wrap: word-wrap;
         }
     }
-    if root.block.kind == "metrics": MetricGrid { tiles: root.block.metrics; }
+    if root.block.kind == "metrics": MetricGrid { tiles: root.block.metrics; lane-width: root.lane-width; }
     // Progress bars card
     if root.block.kind == "progress": Rectangle {
         background: Palette.raised;
@@ -410,6 +411,8 @@ export component NativeBody inherits VerticalLayout {
                 spacing: Space.room;
                 for item in band.lanes[row-number * root.capacity + lane-number].blocks: NativeBlock {
                     block: item;
+                    property <int> peers: Math.max(1, Math.min(root.capacity, band.lanes.length - row-number * root.capacity));
+                    lane-width: (root.available-width + Space.medium) / self.peers - Space.medium;
                     artifact: root.artifact;
                 }
             }
