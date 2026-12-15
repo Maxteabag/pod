@@ -7,8 +7,27 @@ fn inset(expr: &str) -> bool {
     length(expr).is_some_and(|n| n >= 6.) || expr.starts_with("Look.inner-radius(")
 }
 
+// A narrow log prompt shares its line with the log rail and Copy.
+// Do not apply the same fixed ceiling to the inside of a rounded bubble.
+// The headless walk also measures the final insets on both authors.
+fn cramped_bubble(pad: &str) -> bool {
+    let too_small = |token: &str| length(token).is_some_and(|px| px < 8.);
+    too_small(pad)
+        || pad.split("root.list-width<").skip(1).any(|narrow| {
+            narrow.split_once('?').is_some_and(|(guard, branches)| {
+                !guard.ends_with("&&!Design.bubbles")
+                    && branches
+                        .split_once(':')
+                        .is_some_and(|(cap, _)| too_small(cap))
+            })
+        })
+}
+
 pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {
     let get = |name| binding(node, name);
+    if component == "TranscriptRow" && get("side-pad").is_some_and(|expr| cramped_bubble(&expr)) {
+        report("keep at least 8px of bubble inset available in a narrow split");
+    }
     // Reserve space for the content that is actually on screen. Error
     // messages and additional controls can change that space mid-dialog.
     if matches!(
@@ -28,6 +47,30 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
                 .any(|child| child.kind() == super::K::Element && kind(&child) == "ScrollView"))
     {
         report("bound keyboard help and scroll content that cannot fit");
+    }
+    if component == "HelpOverlay"
+        && get("accessible-id").as_deref() == Some(r#""help""#)
+        && node
+            .descendants()
+            .any(|e| e.kind() == super::K::Element && kind(&e) == "ScrollView")
+        && !node.descendants().any(|e| {
+            if e.kind() != super::K::Element || kind(&e) != "FocusScope" {
+                return false;
+            }
+            let code = super::expression(&e);
+            [
+                ".focus()",
+                "key-pressed(",
+                "Key.Home",
+                "Key.End",
+                "Key.PageUp",
+                "Key.PageDown",
+            ]
+            .iter()
+            .all(|part| code.contains(part))
+        })
+    {
+        report("make scrolling help reachable from the keyboard");
     }
     if matches!(component, "HelpOverlay" | "ShortcutGroup")
         && matches!(ty, "Text" | "Chord")
