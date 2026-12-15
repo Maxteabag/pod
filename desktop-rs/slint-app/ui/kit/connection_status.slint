@@ -1,0 +1,54 @@
+import { Grid, Space } from "@beauty/tokens.slint";
+import { Palette, ChromeText, ControlLabel } from "../theme.slint";
+
+// i18n-screen: connection
+// This is the Host connection, independent of an agent's activity.
+// The dialog may be repairing a different Host from the one in the footer.
+export global ConnectionLabels {
+    public pure function describe(state: string) -> string {
+        // i18n: Connection dialog, shortcut bar and Host settings. This desktop is connected to the Host.
+        if (state == "live") { return @tr("Connected"); }
+        // i18n: Connection status while opening the initial connection to a Host.
+        if (state == "connecting") { return @tr("Connecting…"); }
+        // i18n: Connection status while retrying an interrupted connection to a Host.
+        if (state == "reconnecting") { return @tr("Reconnecting…"); }
+        // i18n: Connection status when the desktop cannot reach the Host.
+        if (state == "offline") { return @tr("Offline"); }
+        // i18n: Connection status when credentials have expired or were refused.
+        if (state == "unauthorized") { return @tr("Sign in again"); }
+        // i18n: Connection status while exchanging a one-time pairing code.
+        if (state == "pairing") { return @tr("Pairing…"); }
+        return state;
+    }
+}
+
+export component ConnectionStatus inherits Rectangle {
+    in property <string> state;
+    in property <length> room: Grid.unbounded;
+    visible: root.state != "";
+    horizontal-stretch: 0;
+    width: Math.min(root.room, caption.x + caption.preferred-width);
+    height: Math.max(Grid.u10, caption.preferred-height);
+    accessible-role: text;
+    accessible-label: caption.text;
+
+    dot := Rectangle {
+        x: 0px;
+        y: (parent.height - self.height) / 2;
+        width: Grid.u3;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.state == "live" ? Palette.success : Palette.warning;
+        accessible-role: none;
+    }
+    caption := ControlLabel {
+        x: dot.width + Space.small;
+        width: Math.max(0px, parent.width - self.x);
+        slot-height: parent.height;
+        font-size: ChromeText.detail;
+        text: ConnectionLabels.describe(root.state);
+        color: Palette.muted;
+        overflow: elide;
+        accessible-role: none;
+    }
+}

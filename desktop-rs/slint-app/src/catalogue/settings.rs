@@ -8,6 +8,7 @@ use clarp_core::reading_theme::{self, FontOverride};
 use clarp_engine::Change;
 use clarp_presenter::settings as presenter;
 use serde_json::Value;
+use slint::ComponentHandle;
 
 use clarp_core::tr;
 
@@ -603,7 +604,9 @@ fn host() -> Vec<Setting> {
         })
         .detail(|app| {
             let engine = app.engine.borrow();
-            format!("{}  ·  {}", engine.base_url(), engine.connection_state())
+            let Some(window) = app.window.upgrade() else { return engine.base_url().to_owned() };
+            let label = window.global::<crate::ConnectionLabels>().invoke_describe(engine.connection_state().into());
+            format!("{}  ·  {label}", engine.base_url())
         }),
         Setting::action(
             entry::ORCHESTRATOR,

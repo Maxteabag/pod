@@ -70,7 +70,15 @@ msgstr "काम के खाते से साइन इन करें"
 msgid "Company address (e.g. acme.com)"
 msgstr "कंपनी का पता (जैसे acme.com)"
 
-#. Connection page, state pill: the Host refused the token or code (adjective)
+#. Connection status while retrying an interrupted connection to a Host.
+msgid "Reconnecting…"
+msgstr "फिर से कनेक्ट हो रहा है…"
+
+#. Connection status when the desktop cannot reach the Host.
+msgid "Offline"
+msgstr "ऑफ़लाइन"
+
+#. Connection status when credentials have expired or were refused.
 msgid "Sign in again"
 msgstr "फिर से साइन इन करें"
 
