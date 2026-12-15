@@ -51,7 +51,9 @@ pub(in crate::e2e) fn chip(w: &AppWindow, id: &str, text: &str) {
     let area = Box2(x, y, width, height);
     let shaped = options::text_size(&chip, text);
     check(
-        chip.is_visible() && shaped.is_some_and(|s| area.fits_choice(s)),
+        chip.is_visible()
+            && shaped.is_some_and(|s| area.fits_choice(s))
+            && errorbar::label_bounds(&chip, text).is_some(),
         &format!("{id} {text:?} fits with horizontal and vertical padding {shaped:?} in {area:?}"),
     );
 }

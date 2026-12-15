@@ -11,6 +11,7 @@ pub(super) mod options;
 mod overlays;
 mod panebar;
 mod queuebar;
+mod values;
 
 use super::*;
 
@@ -80,6 +81,7 @@ pub(super) fn start(name: &str, out: String) {
         ),
     ];
     match name {
+        "gallery-values" => values::stages(&mut stages, &out),
         "gallery-options" => options::stages(&mut stages, &out),
         "gallery-library" => library::stages(&mut stages, &out),
         "gallery-launch" => launch::stages(&mut stages, &out),
