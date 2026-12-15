@@ -78,6 +78,47 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         },
     ));
     stages.push((
+        "reopen workspace before a global shortcut",
+        Box::new(|_, _, elapsed| {
+            if elapsed < Duration::from_millis(250) {
+                return false;
+            }
+            check(
+                element("workspace-popover").is_none(),
+                "Escape closed Workspace",
+            );
+            if element("workspace-popover").is_none() {
+                check(click("sidebar-more-menu"), "reopen Workspace");
+            }
+            true
+        }),
+    ));
+    stages.push((
+        "open foreground palette",
+        Box::new(|_, _, elapsed| {
+            if elapsed < Duration::from_millis(300) || element("workspace-popover").is_none() {
+                return false;
+            }
+            headless::press_with(&[Key::Control], "k");
+            true
+        }),
+    ));
+    stages.push((
+        "the palette replaces workspace",
+        Box::new(|_, w, elapsed| {
+            if elapsed < Duration::from_millis(300) || !w.get_switcher_open() {
+                return false;
+            }
+            check(
+                element("workspace-popover").is_none(),
+                "no stale popover behind the palette",
+            );
+            headless::press(Key::Escape);
+            app_now().focus_composer();
+            true
+        }),
+    ));
+    stages.push((
         "load the scratch thumbnail",
         Box::new(|app, _, _| {
             if !report().composer_focused {

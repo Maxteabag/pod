@@ -9,9 +9,8 @@ fn bounds(id: &str) -> Option<Rect> {
 
 fn check_steering(w: &crate::AppWindow) {
     let size = w.window().size().to_logical(w.window().scale_factor());
-    let footer = bounds("reader-source-viewport").map(|(x, y, width, height)| {
-        (x, y + height, width, size.height - y - height)
-    });
+    let footer = bounds("reader-source-viewport")
+        .map(|(x, y, width, height)| (x, y + height, width, size.height - y - height));
     let mut seen = Vec::<Rect>::new();
     for id in [
         "canvas-revise-selection",
@@ -24,10 +23,11 @@ fn check_steering(w: &crate::AppWindow) {
         let target = bounds(id);
         check(
             target.zip(footer).is_some_and(|(r, area)| {
-                r.2 > 0. && r.3 > 0. && within(&r, &area)
+                r.2 > 0.
+                    && r.3 > 0.
+                    && within(&r, &area)
                     && seen.iter().all(|p| {
-                        p.0 + p.2 <= r.0 || r.0 + r.2 <= p.0
-                            || p.1 + p.3 <= r.1 || r.1 + r.3 <= p.1
+                        p.0 + p.2 <= r.0 || r.0 + r.2 <= p.0 || p.1 + p.3 <= r.1 || r.1 + r.3 <= p.1
                     })
             }),
             &format!("{id} {target:?} fits without overlap below the editor in {footer:?}"),
@@ -107,6 +107,20 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 return false;
             }
             shot(&narrow, "panebar-draft-narrow");
+            let viewport = bounds("reader-source-viewport");
+            let more = bounds("artifact-panel-export");
+            let external = bounds("artifact-panel-open-external");
+            check(
+                viewport
+                    .zip(more.zip(external))
+                    .is_some_and(|(pane, (m, x))| {
+                        x.0 >= pane.0
+                            && x.0 + x.2 <= m.0
+                            && m.0 + m.2 <= pane.0 + pane.2
+                            && m.1 + m.3 <= pane.1
+                    }),
+                &format!("Open {external:?} and More {more:?} above {viewport:?}"),
+            );
             check_steering(w);
             // Accessibility can select an offscreen tab. Its whole hit box must then be visible.
             if let Some(tab) = element("aux-tab-terminal") {
