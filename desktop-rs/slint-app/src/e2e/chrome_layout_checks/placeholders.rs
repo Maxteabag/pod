@@ -13,7 +13,7 @@ use i_slint_core::{
 use slint::{ComponentHandle, LogicalSize};
 use std::time::Duration;
 
-fn border_width(item: &ItemRc) -> f32 {
+pub(in crate::e2e) fn border_width(item: &ItemRc) -> f32 {
     item.downcast::<BasicBorderRectangle>()
         .map(|r| r.as_pin_ref().border_width())
         .or_else(|| {

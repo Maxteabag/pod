@@ -1,5 +1,6 @@
 //! Fresh fake Host and real window per gallery walk. Set CLARP_CHECK_THEME
 //! to a catalog ID and CLARP_CHECK_SCALE to the desired UI percentage.
+pub(super) mod edges;
 mod errorbar;
 mod feeds;
 mod findbar;

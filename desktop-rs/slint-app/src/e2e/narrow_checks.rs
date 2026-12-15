@@ -96,6 +96,7 @@ pub(super) fn narrow_check(out: String) {
                 }
             }
             check(true, &format!("the chat and composer stay inside a {window_width:.0}px window"));
+            super::gallery::edges::header(w);
             shot(&out2, "narrow-01-520");
             true
         })),

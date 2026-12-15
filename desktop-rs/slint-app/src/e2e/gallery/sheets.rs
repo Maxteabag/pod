@@ -87,6 +87,7 @@ fn required_skill(w: &AppWindow) -> Option<String> {
     for entry in rows.iter().take(2) {
         let id = format!("skill-row:{}", entry.id);
         let row = chrome_layout_checks::descendant(&tree, &id)?;
+        edges::gutter(&row);
         let name = errorbar::label_bounds(&row, &entry.name);
         let provenance = errorbar::label_bounds(&row, &entry.badge_label);
         check(

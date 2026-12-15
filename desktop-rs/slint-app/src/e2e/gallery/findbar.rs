@@ -181,6 +181,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     &format!("highlight {matched:?} clears the find bar {bar:?}"),
                 );
                 mark(window, matched, false);
+                edges::header(window);
                 shot(&out, name);
                 check(native_ui_checks::click("find-older"), "click older");
                 true
