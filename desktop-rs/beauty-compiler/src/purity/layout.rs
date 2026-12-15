@@ -560,6 +560,7 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
     if component == "ChatSelection" && ty == "SelectableRow" {
         let fill = get("background").unwrap_or_default();
         if !fill.contains("root.chosen?Palette.control.transparentize(1-Design.surface-opacity):")
+            || fill.split_once("root.chosen?").is_some_and(|(before, _)| before.contains("Focus.cursor"))
             || get("spot").is_some()
             || get("spot-lane").is_some()
             || get("keyboard-cursor").as_deref() != Some("Look.keyboard-focus&&root.current")
