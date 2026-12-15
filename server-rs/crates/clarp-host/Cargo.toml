@@ -8,6 +8,9 @@ publish.workspace = true
 [dependencies]
 pod-oauth = { path = "../../../org-rs/crates/pod-oauth" }
 clarp-child.workspace = true
+clarp-e2e.workspace = true
+base64 = "0.22"
+zeroize = "1"
 axum = { workspace = true, features = ["matched-path", "ws"] }
 bytes.workspace = true
 clarp-actor.workspace = true

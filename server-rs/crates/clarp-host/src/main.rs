@@ -27,6 +27,8 @@ use clarp_host::telling::Telling;
 use clarp_kernel::presence::Presence;
 
 async fn serve(config: Config) -> Result<(), String> {
+    let e2e_identity =
+        clarp_host::privacy_e2e::identity_from_environment(!config.auth_token.is_empty())?;
     let mut steps = Steps::new();
     // Raise soft RLIMIT_NOFILE to the hard limit before opening fleet/agent SQLite stores
     // so container deployments with Docker's default 1,024 soft limit do not exhaust FDs (#914).
@@ -311,6 +313,7 @@ async fn serve(config: Config) -> Result<(), String> {
         clarp_host::client_events::Desk::new(config.data_dir.join("client-events.sqlite"));
     client_events.age_out(clock.clone());
     let app = App {
+        e2e_identity,
         client_events,
         teams,
         capture,
@@ -587,6 +590,21 @@ async fn serve(config: Config) -> Result<(), String> {
 
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1).peekable();
+    if args.peek().is_some_and(|verb| verb == "e2e") {
+        args.next();
+        return match clarp_host::privacy_e2e::command(&args.collect::<Vec<_>>()) {
+            Ok(output) => {
+                if let Some(public_key) = output {
+                    println!("{public_key}");
+                }
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("clarp-host e2e: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if args.peek().map(String::as_str) == Some("pair") {
         args.next();
         let token = std::env::var("CLARP_HOST_TOKEN").unwrap_or_default();

@@ -542,3 +542,18 @@ can list their own `feedback-events` and submit
 `settings-schema`, `settings-export` and `settings-import` commands need
 the matching desktop `pod-settings` helper on PATH. See
 `org-rs/docs/pod-ctl.md` for the manifest, permissions and readback limits.
+
+## Opt-in encrypted Host transport and checkpoints
+
+Host contract 256 exposes `GET /e2e/tunnel` as a binary WebSocket and advertises
+`e2e_tunnel_v1` when `POD_E2E_IDENTITY_FILE` is configured. An enrolled client
+must pin the Host identity over a trusted channel and send its paired device
+bearer inside the encrypted socket. Current Pod apps need a client implementation
+before they can use it. Do not send bearer tokens or content to the outer socket.
+
+The matching Host binary has `clarp-host e2e keygen FILE`, `public-key FILE`,
+and `seal|open CONFIG RECORD SOURCE DESTINATION` for operator-run checkpoints.
+Keep plaintext input and restored files on trusted storage. A configured SKR
+checkpoint must obtain policy-approved key release before it can open.
+See `docs/security/privacy-and-e2e.md` in the Host repository for provisioning,
+storage and attestation requirements.
