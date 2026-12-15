@@ -2,6 +2,7 @@
 //! inside its pane yet cross the left stroke of a floating header.
 use super::*;
 use crate::{AppWindow, Design, Look, Palette};
+use beauty_compiler::geometry::Box2;
 use chrome_layout_checks::placeholders::border_width;
 use i_slint_core::{item_tree::ItemRc, window::WindowInner};
 
@@ -61,18 +62,21 @@ pub(in crate::e2e) fn header(window: &AppWindow) {
                 .is_some_and(|p| p.0.into_iter().zip(rgb).all(|(a, b)| a.abs_diff(b) < 64))
         })
     });
-    let inset = title.0 - frame.0 - stroke;
-    let air = first.map(|x| x as f32 / scale - frame.0 - stroke);
-    let end = frame.0 + frame.2 - menu.0 - menu.2 - stroke;
+    let bounds = |r: Rect| Box2(r.0, r.1, r.2, r.3);
+    let rim = bounds(frame);
+    let painted = first.map(|x| x as f32 / scale);
+    let inset = title.0 - rim.0 - stroke;
+    let air = painted.map(|x| x - rim.0 - stroke);
+    let end = rim.right() - bounds(menu).right() - stroke;
     check(
-        inset >= 7. - 0.51 / scale
-            && air.is_some_and(|gap| gap >= 7. - 1. / scale)
-            && end >= 3. - 0.51 / scale
-            && title.2 > 0.
-            && title.0 + title.2 <= library.0
-            && library.0 + library.2 + 2. <= menu.0
-            && menu.2 >= 24.
-            && library.2 >= 24.,
+        rim.header_insets(
+            bounds(title),
+            bounds(library),
+            bounds(menu),
+            stroke,
+            painted,
+            scale,
+        ),
         &format!(
             "glass frame {frame:?} stroke {stroke} clears profile {title:?} by {inset}, ink by {air:?}, menu by {end}"
         ),
