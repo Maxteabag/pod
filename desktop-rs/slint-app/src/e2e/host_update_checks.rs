@@ -6,10 +6,14 @@ use std::time::Duration;
 
 use crate::{AppWindow, headless};
 
-use super::{Stage, check, click_at, control, posts, rect, requests, run_stages, shot};
+use super::{
+    Rect, Stage, check, click_at, control, labelled, posts, rect, requests, run_command,
+    run_stages, shot,
+};
 
 const PATH: &str = "/server-update";
 const UPDATE: &str = "host-update-start";
+const SIDEBAR_TOGGLE: &str = "rail-sidebar-toggle";
 const RELEASE: &str = "82a0bbf199e4";
 
 fn element(window: &AppWindow, id: &'static str) -> Option<ElementHandle> {
@@ -25,6 +29,21 @@ fn element(window: &AppWindow, id: &'static str) -> Option<ElementHandle> {
 fn click(window: &AppWindow, item: &ElementHandle) {
     let (x, y, w, h) = rect(item);
     click_at(window, x + w / 2.0, y + h / 2.0);
+}
+
+fn selection_mark(window: &AppWindow, (x, y, _, height): Rect) -> bool {
+    let scale = window.window().scale_factor();
+    let accent = window.global::<crate::Palette>().get_accent();
+    headless::frame_rgb()
+        .get_pixel_checked(
+            ((x + 1.) * scale) as u32,
+            ((y + height / 2.) * scale) as u32,
+        )
+        .is_some_and(|pixel| {
+            pixel[0].abs_diff(accent.red()) <= 12
+                && pixel[1].abs_diff(accent.green()) <= 12
+                && pixel[2].abs_diff(accent.blue()) <= 12
+        })
 }
 
 pub(super) fn run(out: String) {
@@ -52,6 +71,80 @@ pub(super) fn run(out: String) {
                     .borrow_mut()
                     .set_reading_theme("obsidian-frost-dark");
                 crate::pump();
+                run_command(window, "split-right");
+                true
+            }),
+        ),
+        (
+            "one sidebar toggle with two panes",
+            Box::new(|_, window, elapsed| {
+                if window.get_panes().iter().filter(|pane| pane.shown).count() != 2
+                    || elapsed < Duration::from_millis(350)
+                {
+                    return false;
+                }
+                let toggles = ElementQuery::from_root(window)
+                    .match_predicate(|item| item.accessible_id().as_deref() == Some(SIDEBAR_TOGGLE))
+                    .find_all();
+                check(
+                    toggles.len() == 1,
+                    "two panes share one Activity bar sidebar toggle",
+                );
+                let Some(toggle) = toggles.first() else {
+                    return false;
+                };
+                let (_, y, _, h) = rect(toggle);
+                let header = window.global::<crate::Look>().get_header_height();
+                let Some(chats) = labelled("Chats") else {
+                    return false;
+                };
+                check(
+                    (y + h / 2. - header / 2.).abs() <= 1. && chats.1 >= header,
+                    "the sidebar toggle is centered in the header above primary navigation",
+                );
+                check(
+                    selection_mark(window, chats),
+                    "the selection mark is centered on Chats",
+                );
+                click(window, toggle);
+                check(
+                    !window.get_sidebar_visible(),
+                    "the Activity bar toggle closes the window sidebar",
+                );
+                click(window, toggle);
+                check(
+                    window.get_sidebar_visible(),
+                    "the same toggle reopens the window sidebar",
+                );
+                check(
+                    window.get_panes().iter().filter(|pane| pane.shown).count() == 2,
+                    "both panes stay open when toggling the sidebar",
+                );
+                run_command(window, "close-pane");
+
+                let Some((x, y, w, h)) = labelled("Updates") else {
+                    return false;
+                };
+                click_at(window, x + w / 2., y + h / 2.);
+                true
+            }),
+        ),
+        (
+            "selection mark glides to Updates",
+            Box::new(|_, window, elapsed| {
+                let Some(updates) = labelled("Updates") else {
+                    return false;
+                };
+                let Some(rail) = element(window, "rail-settings") else {
+                    return false;
+                };
+                if window.get_surface() != "updates" || elapsed < Duration::from_millis(350) {
+                    return false;
+                }
+                check(
+                    selection_mark(window, updates),
+                    "the selection mark glides to Updates",
+                );
                 click(window, &rail);
                 true
             }),
