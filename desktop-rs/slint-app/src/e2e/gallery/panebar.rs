@@ -122,6 +122,54 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 &format!("Open {external:?} and More {more:?} above {viewport:?}"),
             );
             check_steering(w);
+            check(
+                native_ui_checks::click("artifact-panel-export"),
+                "open More beside a local draft",
+            );
+            true
+        }),
+    ));
+    let more = out.to_owned();
+    stages.push((
+        "inspect more actions",
+        Box::new(move |_, _, elapsed| {
+            if elapsed < Duration::from_millis(350) {
+                return false;
+            }
+            shot(&more, "panebar-more");
+            let viewport = bounds("reader-source-viewport");
+            for id in [
+                "artifact-panel-zoom-out",
+                "artifact-panel-zoom-reset",
+                "artifact-panel-zoom-in",
+                "artifact-panel-tools-toggle",
+                "artifact-panel-revise-toggle",
+                "export-copy",
+                "export-md",
+                "export-html",
+                "export-audio-overview",
+            ] {
+                let target = bounds(id);
+                check(
+                    viewport.zip(target).is_some_and(|((x, y, width, h), r)| {
+                        h > 0. && within(&r, &(x, 0., width, y))
+                    }),
+                    &format!("More keeps {id} {target:?} inside the split above {viewport:?}"),
+                );
+            }
+            check(
+                native_ui_checks::click("artifact-panel-export"),
+                "close More",
+            );
+            true
+        }),
+    ));
+    stages.push((
+        "scroll auxiliary strip",
+        Box::new(|_, _, elapsed| {
+            if elapsed < Duration::from_millis(200) {
+                return false;
+            }
             // Reveal the last tab with the mouse. A clipped element is not
             // reachable through the testing backend's accessibility tree.
             if let Some((x, y, _, h)) = bounds("artifact-panel-fullscreen") {
@@ -136,7 +184,10 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             if elapsed < Duration::from_millis(350) {
                 return false;
             }
-            check(native_ui_checks::click("aux-tab-terminal"), "wheel exposes Terminal");
+            check(
+                native_ui_checks::click("aux-tab-terminal"),
+                "wheel exposes Terminal",
+            );
             true
         }),
     ));

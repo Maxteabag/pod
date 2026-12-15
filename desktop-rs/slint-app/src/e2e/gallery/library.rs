@@ -1,6 +1,8 @@
 //! Walk from Rachel's artifact pane to the cross-agent library and dashboard picker.
 use super::*;
-use crate::{AppWindow, ArtifactPanelBridge, ArtifactsLibraryBridge, DashboardsBridge, NativeBridge};
+use crate::{
+    AppWindow, ArtifactPanelBridge, ArtifactsLibraryBridge, DashboardsBridge, NativeBridge,
+};
 use native_ui_checks::{block, element};
 use serde_json::json;
 
@@ -79,10 +81,9 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             && items.iter().any(|a| a.id == "native-health")
             && items.iter().any(|a| a.id == "rel-ready")
             && items.iter().all(|a| a.id != "doc-spec")
-            && items
-                .iter()
-                .take(2)
-                .all(|a| element(&format!("panel-artifact:{}", a.id)).is_some_and(|e| on_screen(w, rect(&e))))
+            && items.iter().take(2).all(|a| {
+                element(&format!("panel-artifact:{}", a.id)).is_some_and(|e| on_screen(w, rect(&e)))
+            })
     }));
     stages.push((
         "select Node watch",
@@ -120,7 +121,9 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             && items
                 .iter()
                 .any(|a| a.id == "native-health" && a.session == "rachel")
-            && items.iter().any(|a| a.id == "doc-spec" && a.session == "mike")
+            && items
+                .iter()
+                .any(|a| a.id == "doc-spec" && a.session == "mike")
             && items.iter().take(2).all(|a| {
                 let mut label = format!("{}, {}", a.title, a.kind);
                 if !a.agent_name.is_empty() {

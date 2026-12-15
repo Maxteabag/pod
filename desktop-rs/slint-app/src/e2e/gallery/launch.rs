@@ -12,18 +12,21 @@ fn capture(
 ) -> Stage {
     let out = out.to_owned();
     let mut since = None;
-    (name, Box::new(move |_, window, elapsed| {
-        if !ready(window) {
-            since = None;
-            return false;
-        }
-        if elapsed - *since.get_or_insert(elapsed) < Duration::from_millis(300) {
-            return false;
-        }
-        shot(&out, name);
-        next(window);
-        true
-    }))
+    (
+        name,
+        Box::new(move |_, window, elapsed| {
+            if !ready(window) {
+                since = None;
+                return false;
+            }
+            if elapsed - *since.get_or_insert(elapsed) < Duration::from_millis(300) {
+                return false;
+            }
+            shot(&out, name);
+            next(window);
+            true
+        }),
+    )
 }
 
 pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
@@ -59,87 +62,160 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         crate::pump();
         true
     })));
-    stages.push(("launch catalog and contacts", Box::new(|app, window, _| {
-        let engine = app.engine.borrow();
-        if engine.connection_state() != "live" || !engine.model_catalog_loaded()
-            || !engine.transit_offered("rachel") || engine.matching_contacts("").len() < 4
-            || engine.roster().find("rachel").is_none_or(|a| a.model != "opus")
-        {
-            return false;
-        }
-        drop(engine);
-        window.invoke_run_command("new".into());
-        true
-    })));
-    stages.push(capture(out, "launch-01-new-chat", |w| {
-        let hub = w.global::<LaunchHub>();
-        w.get_surface() == "chats" && w.get_overlay().is_empty() && hub.get_instant_open()
-            && !hub.get_instant_backend_label().is_empty()
-    }, |w| w.global::<LaunchHub>().invoke_open_advanced_launch()));
+    stages.push((
+        "launch catalog and contacts",
+        Box::new(|app, window, _| {
+            let engine = app.engine.borrow();
+            if engine.connection_state() != "live"
+                || !engine.model_catalog_loaded()
+                || !engine.transit_offered("rachel")
+                || engine.matching_contacts("").len() < 4
+                || engine
+                    .roster()
+                    .find("rachel")
+                    .is_none_or(|a| a.model != "opus")
+            {
+                return false;
+            }
+            drop(engine);
+            window.invoke_run_command("new".into());
+            true
+        }),
+    ));
+    stages.push(capture(
+        out,
+        "launch-01-new-chat",
+        |w| {
+            let hub = w.global::<LaunchHub>();
+            w.get_surface() == "chats"
+                && w.get_overlay().is_empty()
+                && hub.get_instant_open()
+                && !hub.get_instant_backend_label().is_empty()
+        },
+        |w| w.global::<LaunchHub>().invoke_open_advanced_launch(),
+    ));
 
-    stages.push(("edit launch choices", Box::new(|_, w, _| {
-        let hub = w.global::<LaunchHub>();
-        if w.get_overlay() != "new-session" || !hub.get_connected() || hub.get_rows().row_count() < 4 {
-            return false;
-        }
-        hub.invoke_choose_provider(1);
-        hub.invoke_toggle_edit_model();
-        hub.invoke_model_chosen(1);
-        hub.invoke_effort_chosen(3);
-        true
-    })));
-    stages.push(capture(out, "launch-02-hub", |w| {
-        let hub = w.global::<LaunchHub>();
-        w.get_overlay() == "new-session" && hub.get_editing_model() && !hub.get_instant_open()
-            && hub.get_provider_index() == 1 && hub.get_model_index() == 1 && hub.get_effort_index() == 3
-    }, |w| {
-        // The driver finds accessible list items by name, including contact cards.
-        let card = explorer_row("Alexandra Lindström");
-        let size = w.window().size().to_logical(w.window().scale_factor());
-        check(card.is_some_and(|(x, y, width, height)| {
-            width > 0.0 && height > 0.0 && x >= 0.0 && y >= 0.0
-                && x + width <= size.width && y + height <= size.height
-        }), &format!("first contact fits inside the window: {card:?}"));
-        w.global::<LaunchHub>().invoke_cancel();
-    }));
+    stages.push((
+        "edit launch choices",
+        Box::new(|_, w, _| {
+            let hub = w.global::<LaunchHub>();
+            if w.get_overlay() != "new-session"
+                || !hub.get_connected()
+                || hub.get_rows().row_count() < 4
+            {
+                return false;
+            }
+            hub.invoke_choose_provider(1);
+            hub.invoke_toggle_edit_model();
+            hub.invoke_model_chosen(1);
+            hub.invoke_effort_chosen(3);
+            true
+        }),
+    ));
+    stages.push(capture(
+        out,
+        "launch-02-hub",
+        |w| {
+            let hub = w.global::<LaunchHub>();
+            w.get_overlay() == "new-session"
+                && hub.get_editing_model()
+                && !hub.get_instant_open()
+                && hub.get_provider_index() == 1
+                && hub.get_model_index() == 1
+                && hub.get_effort_index() == 3
+        },
+        |w| {
+            // The driver finds accessible list items by name, including contact cards.
+            let card = explorer_row("Alexandra Lindström");
+            let size = w.window().size().to_logical(w.window().scale_factor());
+            check(
+                card.is_some_and(|(x, y, width, height)| {
+                    width > 0.0
+                        && height > 0.0
+                        && x >= 0.0
+                        && y >= 0.0
+                        && x + width <= size.width
+                        && y + height <= size.height
+                }),
+                &format!("first contact fits inside the window: {card:?}"),
+            );
+            w.global::<LaunchHub>().invoke_cancel();
+        },
+    ));
 
-    stages.push(("named start choices", Box::new(|_, w, _| {
-        if !w.get_overlay().is_empty() {
-            return false;
-        }
-        launch_view::open_start_agent(&app_now(), w, "", "Louisa Berg");
-        let start = w.global::<StartAgent>();
-        start.invoke_backend_chosen(0);
-        start.invoke_model_chosen(1);
-        start.invoke_effort_chosen(3);
-        true
-    })));
-    stages.push(capture(out, "launch-03-start-agent", |w| {
-        let start = w.global::<StartAgent>();
-        w.get_overlay() == "start-agent" && start.get_can_start() && !start.get_relaunch()
-            && start.get_favorites().row_count() > 0 && start.get_suggestions().row_count() > 0
-            && start.get_backend_index() == 0 && start.get_model_index() == 1 && start.get_effort_index() == 3
-    }, |w| w.global::<StartAgent>().invoke_cancel()));
+    stages.push((
+        "named start choices",
+        Box::new(|_, w, _| {
+            if !w.get_overlay().is_empty() {
+                return false;
+            }
+            launch_view::open_start_agent(&app_now(), w, "", "Louisa Berg");
+            let start = w.global::<StartAgent>();
+            start.invoke_backend_chosen(0);
+            start.invoke_model_chosen(1);
+            start.invoke_effort_chosen(3);
+            true
+        }),
+    ));
+    stages.push(capture(
+        out,
+        "launch-03-start-agent",
+        |w| {
+            let start = w.global::<StartAgent>();
+            w.get_overlay() == "start-agent"
+                && start.get_can_start()
+                && !start.get_relaunch()
+                && start.get_favorites().row_count() > 0
+                && start.get_suggestions().row_count() > 0
+                && start.get_backend_index() == 0
+                && start.get_model_index() == 1
+                && start.get_effort_index() == 3
+        },
+        |w| w.global::<StartAgent>().invoke_cancel(),
+    ));
 
-    stages.push(("open active profile", Box::new(|app, w, _| {
-        if !w.get_overlay().is_empty() || app.engine.borrow().selected_session() != "rachel" {
-            return false;
-        }
-        w.global::<ProfileBridge>().invoke_open_for_pane(app_now().active_id());
-        true
-    })));
-    stages.push(capture(out, "launch-04-profile", |w| {
-        let info = w.global::<ProfileBridge>().get_info();
-        w.get_overlay() == "profile" && info.session == "rachel" && info.backend_enabled
-            && !info.plan_loading && !info.prompts_loading && info.portrait.size().width > 0
-    }, |w| w.global::<ProfileBridge>().invoke_open_transit()));
-    stages.push(capture(out, "launch-05-backends", |w| {
-        let profile = w.global::<ProfileBridge>();
-        w.get_overlay() == "profile" && profile.get_transit_step() == "backends"
-            && !profile.get_transit_loading() && profile.get_transit_choices().row_count() >= 2
-    }, |w| {
-        let choices = w.global::<ProfileBridge>().get_transit_choices();
-        check(choices.iter().any(|c| c.current) && choices.iter().any(|c| !c.current && c.enabled),
-            "backend picker shows the current provider and an available destination");
-    }));
+    stages.push((
+        "open active profile",
+        Box::new(|app, w, _| {
+            if !w.get_overlay().is_empty() || app.engine.borrow().selected_session() != "rachel" {
+                return false;
+            }
+            w.global::<ProfileBridge>()
+                .invoke_open_for_pane(app_now().active_id());
+            true
+        }),
+    ));
+    stages.push(capture(
+        out,
+        "launch-04-profile",
+        |w| {
+            let info = w.global::<ProfileBridge>().get_info();
+            w.get_overlay() == "profile"
+                && info.session == "rachel"
+                && info.backend_enabled
+                && !info.plan_loading
+                && !info.prompts_loading
+                && info.portrait.size().width > 0
+        },
+        |w| w.global::<ProfileBridge>().invoke_open_transit(),
+    ));
+    stages.push(capture(
+        out,
+        "launch-05-backends",
+        |w| {
+            let profile = w.global::<ProfileBridge>();
+            w.get_overlay() == "profile"
+                && profile.get_transit_step() == "backends"
+                && !profile.get_transit_loading()
+                && profile.get_transit_choices().row_count() >= 2
+        },
+        |w| {
+            let choices = w.global::<ProfileBridge>().get_transit_choices();
+            check(
+                choices.iter().any(|c| c.current)
+                    && choices.iter().any(|c| !c.current && c.enabled),
+                "backend picker shows the current provider and an available destination",
+            );
+        },
+    ));
 }
