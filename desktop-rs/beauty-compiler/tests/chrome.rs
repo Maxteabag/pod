@@ -529,6 +529,27 @@ fn whole_row_picker_is_bounded_through_its_public_height() {
 }
 
 #[test]
+fn portrait_defaults_and_fractional_edges_follow_the_decoder() {
+    let ui = include_str!("../../slint-app/ui/avatar.slint");
+    for (from, to) in [
+        ("Defaults.portrait-row", "Grid.u22"),
+        ("Defaults.portrait-compact", "Grid.u16"),
+    ] {
+        rejects_change("decoder's default sizes", ui, from, to);
+    }
+    for (from, to) in [
+        ("Math.round(root.size / Grid.device) * Grid.device", "root.size"),
+        ("width: root.face-side;", "width: root.size;"),
+        ("height: self.width;", "height: root.size;"),
+        ("(root.size - self.width) / 2", "0px"),
+        ("(root.size - self.height) / 2", "0px"),
+    ] {
+        let broken = ui.replace(from, to);
+        assert!(purity::inspect(&broken).is_err_and(|e| e.contains("center the portrait")), "{from}");
+    }
+}
+
+#[test]
 fn story_mask_stays_centered_at_device_resolution() {
     let avatar = "component AgentAvatar inherits Rectangle {
         if root.ringed: Image {
