@@ -763,13 +763,13 @@ export component Settings inherits Rectangle {
                             border-width: Grid.pixel;
                             border-color: Palette.border;
                             stepper-row := HorizontalLayout {
+                                cross-axis-alignment: center;
                                 padding-left: Space.pin;
                                 padding-right: Space.pin;
                                 spacing: Space.pin;
                                 Rectangle {
                                     width: Grid.u14;
                                     height: stepper.height - 2 * Space.pin;
-                                    y: (parent.height - self.height) / 2;
                                     border-radius: Look.inner-radius(stepper.border-radius, stepper.height, Space.pin);
                                     background: prev-touch.pressed ? Palette.control.darker(0.12) : prev-touch.has-hover ? Palette.hover : transparent;
                                     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -793,11 +793,10 @@ export component Settings inherits Rectangle {
                                     horizontal-alignment: center;
                                     vertical-alignment: center;
                                 }
-                                if row.sample.present: Image { cross-axis-self-alignment: center; source: @image-url("icons/chevron-down.svg"); width: ChromeText.hint; height: ChromeText.hint; colorize: Palette.muted; accessible-role: none; }
+                                if row.sample.present: Image { source: @image-url("icons/chevron-down.svg"); width: ChromeText.hint; height: ChromeText.hint; colorize: Palette.muted; accessible-role: none; }
                                 Rectangle {
                                     width: Grid.u14;
                                     height: stepper.height - 2 * Space.pin;
-                                    y: (parent.height - self.height) / 2;
                                     border-radius: Look.inner-radius(stepper.border-radius, stepper.height, Space.pin);
                                     background: next-touch.pressed ? Palette.control.darker(0.12) : next-touch.has-hover ? Palette.hover : transparent;
                                     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
