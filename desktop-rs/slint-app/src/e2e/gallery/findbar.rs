@@ -7,6 +7,38 @@ fn bounds(id: &str) -> Option<Rect> {
     native_ui_checks::element(id).as_ref().map(rect)
 }
 
+// These two messages are single prose blocks. Check the full text area,
+// including the unpainted space on either side of the first/last glyph.
+fn bubble_insets(w: &crate::AppWindow, id: &str) {
+    use i_slint_core::{
+        item_tree::ItemRc,
+        items::{StyledTextItem, TextInput},
+        window::WindowInner,
+    };
+    let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let Some(row) = chrome_layout_checks::descendant(&tree, id) else {
+        return check(false, &format!("missing {id}"));
+    };
+    let (x, _, width, _) = row_overlap_checks::rect(&row);
+    let mut insets = None;
+    row_overlap_checks::visit(&row, &mut |item| {
+        if item.is_visible()
+            && (item.downcast::<StyledTextItem>().is_some()
+                || item.downcast::<TextInput>().is_some())
+        {
+            let (left, _, span, _) = row_overlap_checks::rect(item);
+            if span > 0. {
+                insets = Some((left - x, x + width - left - span));
+            }
+        }
+        insets.is_some()
+    });
+    check(
+        insets.is_some_and(|(left, right)| left >= 7.9 && right >= 7.9),
+        &format!("{id} prose clears both rounded edges {insets:?} in {width}"),
+    );
+}
+
 // Check both directions. Log entries and very narrow cards have no
 // room for a ring inside the row, so the mark lives in the gutter.
 fn mark(window: &crate::AppWindow, matched: Option<Rect>, outgoing: bool) {
@@ -31,6 +63,9 @@ fn mark(window: &crate::AppWindow, matched: Option<Rect>, outgoing: bool) {
     let outside = count(edge + 3. * sign);
     let inside = count(edge - sign);
     let design = window.global::<crate::Design>();
+    if design.get_bubbles() {
+        bubble_insets(window, if outgoing { "row:r1" } else { "row:r2" });
+    }
     let gutter = !(design.get_bubbles() || design.get_tactile()) || width < 150.;
     let visible = if gutter {
         outside >= 8 && inside < outside / 2
