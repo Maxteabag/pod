@@ -124,8 +124,12 @@ export component TextButton inherits Rectangle {
     in property <bool> danger;
     callback clicked();
 
-    height: Grid.u16;
-    min-width: label.preferred-width + Grid.u12;
+    // In a narrow action row a translated caption can need a line of
+    // its own. Callers that supply a limit also budget the extra height.
+    in property <length> width-limit: Grid.unbounded;
+    property <bool> bounded: root.width-limit < Grid.unbounded;
+    height: self.bounded ? Math.max(Grid.u16, label.preferred-height + Space.normal) : Grid.u16;
+    min-width: Math.min(root.width-limit, label.preferred-width + Grid.u12);
     horizontal-stretch: 0;
     border-radius: Look.r-control;
     border-width: Grid.pixel;
@@ -145,6 +149,9 @@ export component TextButton inherits Rectangle {
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
 
     label := ControlLabel {
+        x: root.bounded ? Space.medium : 0px;
+        width: Math.max(Grid.pixel, parent.width - 2 * self.x);
+        wrap: root.bounded ? word-wrap : no-wrap;
         slot-height: root.height;
         text: root.text;
         color: !root.enabled ? Palette.muted

@@ -1,3 +1,4 @@
+import { ConnectionLabels } from "kit/connection_status.slint";
 import { SettingsCategories } from "settings_categories.slint";
 import { ModulesPanel } from "modules_panel.slint";
 import { OpacityTrack } from "opacity-track.slint";
@@ -170,7 +171,7 @@ export component Settings inherits Rectangle {
     in property <string> query;
     in property <string> scope: "client";
     in property <string> host-label;
-    in property <bool> host-connected;
+    in property <string> host-state;
     in property <bool> host-update-available;
     in property <string> category: "all";
     property <bool> modules-open: root.scope == "host" && root.category == "modules" && root.query == "";
@@ -443,6 +444,7 @@ export component Settings inherits Rectangle {
                             // i18n: Settings page, scope tab label (noun phrase): settings synced on the connected Pod Host server
                             accessible-id: "settings-connected-host";
                             accessible-label: @tr("Connected Host");
+                            accessible-description: ConnectionLabels.describe(root.host-state);
                             accessible-value: root.host-update-available ? @tr("Host update available") : "";
                             accessible-item-selected: self.selected;
                             accessible-action-default => { root.scope-chosen("host"); keys.focus(); }
@@ -464,7 +466,7 @@ export component Settings inherits Rectangle {
                                     height: Grid.u3;
                                     y: (parent.height - self.height) / 2;
                                     border-radius: self.height / 2;
-                                    background: root.host-connected ? Palette.success : Palette.muted;
+                                    background: root.host-state == "live" ? Palette.success : Palette.warning;
                                 }
                                 Text {
                                     // i18n: Settings page, scope tab label (noun phrase): settings synced on the connected Pod Host server

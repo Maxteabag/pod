@@ -178,7 +178,10 @@ pub(super) fn run(out: String) {
                     "Software Update is visible on the default Connected Host page",
                 );
                 check(
-                    window.get_settings_host_connected(),
+                    window.get_connection() == "live"
+                        && element(window, "settings-connected-host")
+                            .and_then(|e| e.accessible_description())
+                            .as_deref() == Some("Connected"),
                     "the Host tab shows a live connection",
                 );
                 let size = window.window().size();

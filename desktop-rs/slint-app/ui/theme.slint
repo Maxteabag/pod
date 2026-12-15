@@ -351,7 +351,8 @@ export component ControlLabel inherits Text {
     in property <length> slot-height;
     font-family: Palette.chrome-family;
     vertical-alignment: center;
-    height: Math.min(self.slot-height, self.font-metrics.ascent - self.font-metrics.descent);
+    height: Math.min(self.slot-height, self.wrap == no-wrap
+        ? self.font-metrics.ascent - self.font-metrics.descent : self.preferred-height);
     property <length> room: Math.max(0px, (self.slot-height - self.height) / 2);
     property <length> correction: Design.label-offset(self.text, self.font-family,
         self.font-weight, self.font-size, (self.font-metrics.ascent + self.font-metrics.descent) / 2);

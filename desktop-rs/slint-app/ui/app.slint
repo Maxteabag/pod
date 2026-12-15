@@ -275,7 +275,6 @@ export component AppWindow inherits Window {
     in-out property <string> settings-query;
     in-out property <string> settings-scope: "client";
     in property <string> settings-host-label;
-    in property <bool> settings-host-connected;
     in property <bool> host-update-available;
     in-out property <string> settings-category: "all";
     out property <bool> settings-search-focused: settings.search-focused;
@@ -584,7 +583,7 @@ export component AppWindow inherits Window {
                             query: root.settings-query;
                             scope: root.settings-scope;
                             host-label: root.settings-host-label;
-                            host-connected: root.settings-host-connected;
+                            host-state: root.connection;
                             host-update-available: root.host-update-available;
                             category: root.settings-category;
                             searched(text) => { root.settings-searched(text); }
