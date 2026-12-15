@@ -68,6 +68,20 @@ fn list_view(element: &Node, component: &str, report: &mut impl FnMut(&str)) {
 }
 
 pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {
+    if ty == "SelectBox"
+        && matches!(component, "NewSessionHub" | "StartAgentDialog")
+        && !matches(element, &[("focus-on-open", "true")])
+    {
+        report("restore launch keys to the selector that opened the popup");
+    }
+    if component == "SelectBox" && elements(element).next().is_none() {
+        let source = expression(element);
+        if !source.contains("if(root.focus-on-open){focus-scope.focus()}")
+            || binding(element, "focus-on-open").is_some_and(|v| v != "false")
+        {
+            report("keep pointer focus opt-in for dialogs with their own cursor");
+        }
+    }
     match (component, ty) {
         ("NewSessionHub", "ProviderMark" | "SelectBox") => {
             if !elements(element).any(|p| {
