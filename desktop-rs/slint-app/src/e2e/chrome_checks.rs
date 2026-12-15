@@ -268,6 +268,9 @@ pub(super) fn workspace_chrome(out: String) {
             headless::press(Key::Escape);
             true
         })),
+        split::keyboard_split(88., "keyboard-frame-88", standard.clone()),
+        split::use_copy("keyboard-copy", standard.clone()),
+        split::keyboard_split(92., "keyboard-frame-92", standard.clone()),
         ("return to Standard with the split still at its minimum", Box::new(|_, window, _| {
             run_command(window, "mode-standard");
             true
@@ -286,7 +289,7 @@ pub(super) fn workspace_chrome(out: String) {
         })),
         minimum_split(88., "standard-split-88", standard.clone()),
         minimum_split(92., "standard-split-92", standard.clone()),
-        split::use_copy(standard.clone()),
+        split::use_copy("compact-copy", standard.clone()),
         split::tight_lines(14, 2, standard.clone()),
         split::tight_lines(15, 0, standard.clone()),
         split::share(55, standard.clone()),
