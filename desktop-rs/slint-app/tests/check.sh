@@ -246,7 +246,11 @@ fixture=tests/fake_host.py
 [[ "$name" == gallery-values || "$name" == gallery-sheets ]] && fixture=tests/switcher_host.py
 [ "$name" = decision-snooze ] && fixture=tests/decision_host.py
 [ "$name" = agent-dialogs ] && fixture=tests/queue_host.py
-[ "$name" = upload-image ] && export CLARP_TEST_UPLOAD_IMAGE=1
+case "$name" in
+    upload-image) export CLARP_TEST_UPLOAD_IMAGE=1 ;;
+    upload-image-legacy) export CLARP_TEST_UPLOAD_IMAGE=legacy; name=upload-image ;;
+    upload-image-unadvertised) export CLARP_TEST_UPLOAD_IMAGE=unadvertised; name=upload-image ;;
+esac
 if [ "$name" = tiers ]; then
     fixture=tests/tier_host.py
     name=composer-buttons

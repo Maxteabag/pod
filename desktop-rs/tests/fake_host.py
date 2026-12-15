@@ -2063,6 +2063,15 @@ class Handler(BaseHTTPRequestHandler):
                     "capabilities": {"version": 1, "features": features}}
             info["previous_server_ids"] = previous_server_ids
             info["contract"] = {"host": 999, "min_ios": 1, "features": {"backend_agy_acp": 165}}
+            uploads = os.environ.get("CLARP_TEST_UPLOAD_IMAGE")
+            if uploads == "1":
+                features.append("upload_image")
+                info["contract"]["features"]["upload_image"] = 254
+            elif uploads == "legacy":
+                info["contract"]["host"] = 253
+            elif uploads == "unadvertised":
+                # A contract number alone is not a feature advertisement.
+                info["contract"]["features"]["upload_image"] = 254
             if (module_contract := os.environ.get("CLARP_TEST_MODULE_CATALOGUE")) is not None:
                 info["contract"]["host"] = int(module_contract)
                 if module_contract == "257":
@@ -2305,6 +2314,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply_bytes(200, solid_png(710, 200, (40, 200, 120, 255)), "image/png")
             return self.reply_bytes(200, solid_png(280, 200, (200, 80, 40, 255)), "image/png")
         if url.path in upload_images:
+            if os.environ.get("CLARP_TEST_UPLOAD_IMAGE") != "1":
+                return self.reply(404, {"error": "unknown endpoint"})
             return self.reply_bytes(200, upload_images[url.path], "image/png")
         if url.path == "/media/reader.png":
             return self.reply_bytes(200, solid_png(1440, 960, (36, 123, 156, 255)), "image/png")
