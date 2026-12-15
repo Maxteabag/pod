@@ -100,15 +100,12 @@ fn outline(w: &AppWindow, name: &str, shape: Surface, ink: Color, paper: Color, 
             "{name} four painted arcs {corners:?} at diagonal {expected:.2}px, radius {arc:.2}px"
         ),
     );
-    let skip = arc.ceil() as i32;
-    let gaps = [left, right].map(|x| {
-        (top + skip..=bottom - skip)
-            .filter(|&y| !(-1..=1).any(|dx| lit(x + dx, y)))
-            .count()
-    });
+    let misses = shape.breaks(scale, lit);
     check(
-        gaps == [0, 0],
-        &format!("{name} continuous sides, missing rows {gaps:?}"),
+        misses
+            .as_ref()
+            .is_some_and(|m| m.corners == [0; 4] && m.edges == [0; 4]),
+        &format!("{name} continuous arcs and edges, missed samples {misses:?}"),
     );
     for &y in joins {
         let width = right - left - 8;
@@ -165,7 +162,7 @@ pub(super) fn scope(w: &AppWindow, expected: &str) {
     );
 }
 
-pub(super) fn actions(w: &AppWindow, id: &str, label: &str) {
+pub(super) fn actions(w: &AppWindow, id: &str, label: &str, long_reply: bool) {
     themed("reply actions");
     let pick = |owner: &ItemRc, key: &str| descendant(owner, &format!("{key}:{id}"));
     let Some(row) = pick(&root(w), "row") else {
@@ -196,10 +193,9 @@ pub(super) fn actions(w: &AppWindow, id: &str, label: &str) {
     let mut buttons = Vec::new();
     for key in ["msg-copy", "msg-panel", "msg-save-artifact", "work"] {
         let Some(item) = pick(&row, key) else {
-            check(
-                !matches!(key, "msg-copy" | "work"),
-                &format!("{id} optional {key}"),
-            );
+            if long_reply || matches!(key, "msg-copy" | "work") {
+                check(false, &format!("missing {key} on {id}"));
+            }
             continue;
         };
         let Some(button) = surface(&item) else {
@@ -210,15 +206,20 @@ pub(super) fn actions(w: &AppWindow, id: &str, label: &str) {
             if let Some(touch) = child.downcast::<TouchArea>()
                 && touch.as_pin_ref().enabled()
             {
-                targets.push(rect(child));
+                targets.push(bounds(child));
             }
             false
         });
         let clearance = pill.clearance(button) * scale;
+        // Mapping through different item trees can accumulate fractions
+        // of a pixel. Compare all four edges at physical resolution.
+        let same_target = matches!(&targets[..], [hit] if {
+            let b = button.bounds;
+            [hit.0 - b.0, hit.1 - b.1, hit.right() - b.right(), hit.bottom() - b.bottom()]
+                .into_iter().all(|delta| delta.abs() * scale < 0.01)
+        });
         check(
-            pick(&panel, key).as_ref() == Some(&item)
-                && targets.as_slice() == [rect(&item)]
-                && clearance > 0.,
+            pick(&panel, key).as_ref() == Some(&item) && same_target && clearance > 0.,
             &format!(
                 "{id} {key} inside action pill by {clearance:.2}px, hit {targets:?}, shape {button:?}"
             ),
@@ -308,6 +309,12 @@ pub(super) fn settings_scopes(out: String) {
                     return false;
                 }
                 crate::look::set_pref(&app_now(), w, "interactionmode", mode);
+                // The Standard default has no stored override. Apply the
+                // requested preset after switching Keyboard's default.
+                if let Ok(theme) = std::env::var("CLARP_CHECK_THEME") {
+                    app.engine.borrow_mut().set_reading_theme(&theme);
+                    crate::pump();
+                }
                 true
             }),
         ));

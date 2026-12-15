@@ -155,3 +155,63 @@ pub fn expanded_work(bands: &[WorkBand], card_radius: f32, scale: f32) -> bool {
                 && (top || (clip.1 - bands[i - 1].clip.bottom()).abs() <= eps)
         })
 }
+
+/// Number of missed samples at each corner and along each straight edge.
+/// Measure beyond the diagonal so a flat top, clipped quadrant or missing
+/// section between the midpoint and tangent cannot pass. Search only
+/// across each straight edge, never along it, to preserve a one-pixel gap.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Breaks {
+    pub corners: [usize; 4],
+    pub edges: [usize; 4],
+}
+
+impl Surface {
+    pub fn breaks(self, scale: f32, lit: impl Fn(i32, i32) -> bool) -> Option<Breaks> {
+        if !scale.is_finite() || scale <= 0. || !self.arc().is_finite() {
+            return None;
+        }
+        let b = self.bounds;
+        let pixel = |v: f32| (v * scale).round() as i32;
+        let (l, t, w, h) = (pixel(b.0), pixel(b.1), pixel(b.2), pixel(b.3));
+        if !(2..=65536).contains(&w)
+            || !(2..=65536).contains(&h)
+            || l < 0
+            || t < 0
+            || l > 65536
+            || t > 65536
+        {
+            return None;
+        }
+        let (r, b) = (l + w - 1, t + h - 1);
+        let radius = self.arc() * scale;
+        let skip = radius.ceil() as i32;
+        let vertical = |x| {
+            (t + skip..=b - skip)
+                .filter(|&y| !(-1..=1).any(|dx| lit(x + dx, y)))
+                .count()
+        };
+        let horizontal = |y| {
+            (l + skip..=r - skip)
+                .filter(|&x| !(-1..=1).any(|dy| lit(x, y + dy)))
+                .count()
+        };
+        let edges = [horizontal(t), horizontal(b), vertical(l), vertical(r)];
+        let centerline = (radius - scale / 2.).max(0.);
+        let steps = (centerline * std::f32::consts::FRAC_PI_2).ceil().max(1.) as usize;
+        let corners =
+            [(l, t, 1, 1), (r, t, -1, 1), (l, b, 1, -1), (r, b, -1, -1)].map(|(x, y, sx, sy)| {
+                (0..=steps)
+                    .filter(|&i| {
+                        let angle = std::f32::consts::FRAC_PI_2 * (i as f32 / steps as f32);
+                        let offset =
+                            |m: f32| (radius - centerline * m - 0.5).max(0.).round() as i32;
+                        let u = x + sx * offset(angle.cos());
+                        let v = y + sy * offset(angle.sin());
+                        !(-1..=1).any(|dx| (-1..=1).any(|dy| lit(u + dx, v + dy)))
+                    })
+                    .count()
+            });
+        Some(Breaks { corners, edges })
+    }
+}

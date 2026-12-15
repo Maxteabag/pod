@@ -143,7 +143,7 @@ fn tagged_rows() -> serde_json::Value {
         {"id": "w-1", "role": "assistant", "text": "Checking the build log first.", "phase": "commentary", "trace_id": "t-1", "view": "session", "timestamp": "2026-11-23T10:01:01Z"},
         {"id": "w-2", "role": "assistant", "text": "", "trace_id": "t-1", "view": "session", "timestamp": "2026-11-23T10:01:02Z",
          "tools": [{"name": "Bash", "summary": "make build", "status": "ok", "id": "call-1", "command": "make build", "result": "ok"}]},
-        {"id": "f-1", "role": "assistant", "text": "All green: the build and its tests pass.", "phase": "final", "trace_id": "t-1", "view": "conversation",
+        {"id": "f-1", "role": "assistant", "text": "**All green.**\n\nThe build and its tests pass.", "phase": "final", "trace_id": "t-1", "view": "conversation",
          "session_rows": 2, "timestamp": "2026-11-23T10:01:06Z",
          "turn": {"turn_id": "t-1", "status": "completed", "started_at_ms": 1_000, "ended_at_ms": 7_000, "worked_ms": 6_000, "tool_count": 1}},
         {"id": "a-1", "role": "user", "text": "Can you look at the deploy for me?", "origin": "agent", "sender_name": "Arnold", "audience": "agents",
@@ -222,13 +222,13 @@ pub fn conversation_view_check(out: String) {
         })),
         ("hover the reply", Box::new(|_, window, elapsed| {
             if elapsed < Duration::from_millis(300) { return false; }
-            layout_proofs::actions(window, "f-0", "Show work");
+            layout_proofs::actions(window, "f-0", "Show work", false);
             check(super::native_ui_checks::click("work:f-0"), "click the reply wrench");
             true
         })),
         ("one work band", Box::new(move |_, window, elapsed| {
             if !has("w-0") || elapsed < Duration::from_millis(350) { return false; }
-            layout_proofs::actions(window, "f-0", "Hide work");
+            layout_proofs::actions(window, "f-0", "Hide work", false);
             let boxed = one_box(&["w-0"]);
             check(boxed.is_ok(), &format!("one step has four outside corners: {boxed:?}"));
             shot(&solo, "conversation-single-work");
@@ -252,7 +252,7 @@ pub fn conversation_view_check(out: String) {
             let at = |id: &str| ids.iter().position(|i| i == id).map_or(-1, |i| i as i64);
             check(at("u-1") < at("f-1") && at("f-1") + 1 == at("w-1") && at("w-1") + 1 == at("w-2") && at("w-2") < at("u-2"),
                 &format!("the turn's left-out rows show under its reply, in their order (#727): {ids:?}"));
-            layout_proofs::actions(window, "f-1", "Hide work");
+            layout_proofs::actions(window, "f-1", "Hide work", true);
             let boxed = one_box(&["w-1", "w-2"]);
             check(frame("msg-fork:f-1").is_none() && frame("msg-fork:w-2").is_none(),
                 "the reply and its tools have no message-level Fork action");

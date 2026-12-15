@@ -156,7 +156,11 @@ mod source {
         let strip = "component ComposerModelMenuBody inherits Rectangle {
             HorizontalLayout { for level in MentionBridge.effort-labels: PickerOption { label: level; } }
         }";
-        assert!(inspect(strip).unwrap_err().contains("dynamic choices"));
+        let error = inspect(strip).unwrap_err();
+        assert!(
+            error.contains("effort choices") && error.contains("dynamic choices"),
+            "{error}"
+        );
         reject(
             include_str!("../../slint-app/ui/composer/picker_grid.slint"),
             "measure.preferred-width + 2 * Space.room",
@@ -166,6 +170,19 @@ mod source {
     }
     #[test]
     fn scope_tabs_share_the_track_inset() {
+        // The original track had an anonymous frame, 4px of padding
+        // and a 6px height deduction. Independent tab tokens survived.
+        let old = r#"component Settings inherits Rectangle {
+            Rectangle {
+                border-radius: Look.keyboard-focus ? Design.chip : Design.control;
+                scope-track := HorizontalLayout {
+                    padding: Space.tight;
+                    client-tab := Rectangle { height: parent.height - Grid.u3; border-radius: Design.chip; }
+                    host-tab := Rectangle { height: parent.height - Grid.u3; border-radius: Design.chip; }
+                }
+            }
+        }"#;
+        assert!(inspect(old).unwrap_err().contains("scope tabs"));
         reject(
             SETTINGS,
             "Look.inner-radius(scope-frame.border-radius, scope-frame.height, Space.tight)",
@@ -177,6 +194,15 @@ mod source {
             "scope-track := HorizontalLayout {\n                        padding: Space.tight;",
             "scope-track := HorizontalLayout { padding: Space.room;",
             "scope tabs",
+        );
+    }
+    #[test]
+    fn attribution_must_fit_the_version_and_link() {
+        reject(
+            SETTINGS,
+            "AboutSlint {",
+            "AboutSlint { max-height: Grid.u30;",
+            "attribution panel",
         );
     }
     #[test]
@@ -223,6 +249,43 @@ mod source {
             "band.is-bottom ? 0px : band.seam",
             "0px",
             "opened work",
+        );
+    }
+}
+
+#[test]
+fn the_contour_rejects_a_cut_between_the_diagonal_and_tangent() {
+    let panel = surface(Box2(10., 10., 120., 80.), 24.);
+    for scale in [1., 1.25, 2.] {
+        let painted = |x: i32, y: i32| {
+            let dx = ((x as f32 + 0.5) / scale - 70.).abs() - 36.;
+            let dy = ((y as f32 + 0.5) / scale - 50.).abs() - 16.;
+            let distance = dx.max(0.).hypot(dy.max(0.));
+            (23.0..24.).contains(&distance)
+        };
+        let intact = panel.breaks(scale, painted).unwrap();
+        assert_eq!(intact.corners, [0; 4]);
+        assert_eq!(intact.edges, [0; 4]);
+        let missing = panel
+            .breaks(scale, |x, y| {
+                painted(x, y)
+                    && !(y < (15. * scale) as i32
+                        && (20. * scale..28. * scale).contains(&(x as f32)))
+            })
+            .unwrap();
+        assert!(missing.corners[0] > 0);
+        assert_eq!(missing.edges, [0; 4]);
+        let cut = panel
+            .breaks(scale, |x, y| painted(x, y) && y != (40. * scale) as i32)
+            .unwrap();
+        assert_eq!(cut.edges, [0, 0, 1, 1]);
+        assert_eq!(cut.corners, [0; 4]);
+        assert!(
+            panel
+                .breaks(scale, |x, y| painted(x, y) && y > (12. * scale) as i32)
+                .unwrap()
+                .edges[0]
+                > 0
         );
     }
 }
