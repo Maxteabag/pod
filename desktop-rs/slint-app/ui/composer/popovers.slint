@@ -41,7 +41,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
                 padding-left: Space.room;
                 padding-right: Space.room;
                 spacing: Space.room;
-                Image { source: @image-url("../icons/attach.svg"); width: Grid.u7; height: Grid.u7; y: (parent.height - self.height) / 2; colorize: Palette.muted; }
+                Image { source: @image-url("../icons/attach.svg"); width: Grid.u7; height: Grid.u7; colorize: Palette.muted; }
                 // i18n: composer "+" menu item: upload or attach a file
                 Text { text: @tr("Upload / Attach file"); color: Palette.text; font-size: ChromeText.hint; vertical-alignment: center; horizontal-stretch: 1; }
             }
@@ -62,7 +62,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
                 padding-left: Space.room;
                 padding-right: Space.room;
                 spacing: Space.room;
-                Image { source: @image-url("../icons/folder.svg"); width: Grid.u7; height: Grid.u7; y: (parent.height - self.height) / 2; colorize: Palette.muted; }
+                Image { source: @image-url("../icons/folder.svg"); width: Grid.u7; height: Grid.u7; colorize: Palette.muted; }
                 // i18n: composer "+" menu item: attach a folder or workspace path
                 Text { text: @tr("Attach folder / workspace"); color: Palette.text; font-size: ChromeText.hint; vertical-alignment: center; horizontal-stretch: 1; }
             }
@@ -83,7 +83,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
                 padding-left: Space.room;
                 padding-right: Space.room;
                 spacing: Space.room;
-                Image { source: @image-url("../icons/copy.svg"); width: Grid.u7; height: Grid.u7; y: (parent.height - self.height) / 2; colorize: Palette.muted; }
+                Image { source: @image-url("../icons/copy.svg"); width: Grid.u7; height: Grid.u7; colorize: Palette.muted; }
                 // i18n: composer "+" menu item: paste an image from clipboard or capture a screenshot
                 Text { text: @tr("Paste image / Screenshot"); color: Palette.text; font-size: ChromeText.hint; vertical-alignment: center; horizontal-stretch: 1; }
             }
@@ -104,7 +104,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
                 padding-left: Space.room;
                 padding-right: Space.room;
                 spacing: Space.room;
-                Image { source: @image-url("../icons/work.svg"); width: Grid.u7; height: Grid.u7; y: (parent.height - self.height) / 2; colorize: Palette.accent; }
+                Image { source: @image-url("../icons/work.svg"); width: Grid.u7; height: Grid.u7; colorize: Palette.accent; }
                 // i18n: composer "+" menu item: open "/" skills picker
                 Text { text: @tr("Insert / Skill"); color: Palette.text; font-size: ChromeText.hint; vertical-alignment: center; horizontal-stretch: 1; }
                 Text { text: "/"; color: Palette.faint; font-family: Palette.code-family; font-size: ChromeText.note; vertical-alignment: center; }
@@ -391,8 +391,8 @@ export component ComposerModelMenuBody inherits Rectangle {
             picker-stack := VerticalLayout {
                 width: picker-scroll.visible-width;
                 height: self.preferred-height;
-                padding-left: Space.small;
-                padding-right: picker-scroll.content-height > picker-scroll.visible-height ? Space.gutter : Space.small;
+                padding-left: Space.room;
+                padding-right: Space.room;
                 spacing: Space.small;
                 backend-grid := PickerGrid {
                     // i18n: composer model popover caption: AI harness / provider

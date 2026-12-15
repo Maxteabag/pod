@@ -275,64 +275,66 @@ export component StoryViewer inherits Rectangle {
                 }
 
                 // Editorial card when there is no image yet (text story, deliverable, loading, or error).
-                fallback := VerticalLayout {
+                fallback := Rectangle {
                     visible: !StoryViewerBridge.media-loaded;
                     width: parent.width;
                     property <length> play-room: StoryViewerBridge.media-kind == "video" ? Grid.u22 + Space.large : 0px;
-                    height: Math.max(0px, Math.min(self.preferred-height, parent.height - self.play-room));
+                    height: Math.max(0px, Math.min(copy.preferred-height, parent.height - self.play-room));
                     y: Math.max(0px, (parent.height - self.height - self.play-room) / 2);
                     clip: true;
-                    padding-left: Space.page;
-                    padding-right: Space.page;
-                    spacing: Space.medium;
-                    alignment: center;
-                    if StoryViewerBridge.artifact-label != "": HorizontalLayout {
+                    copy := VerticalLayout {
+                        padding-left: Space.page;
+                        padding-right: Space.page;
+                        spacing: Space.medium;
                         alignment: center;
-                        Rectangle {
-                            height: Grid.u11;
-                            width: kind-lbl.preferred-width + Grid.u8;
-                            border-radius: Design.card;
-                            background: Defaults.media-white.with-alpha(0.10);
-                            border-width: Grid.pixel;
-                            border-color: Defaults.media-white.with-alpha(0.35);
-                            kind-lbl := Text {
-                                text: StoryViewerBridge.artifact-label;
-                                color: Defaults.media-white;
-                                font-size: ChromeText.caption;
-                                font-weight: 700;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
+                        if StoryViewerBridge.artifact-label != "": HorizontalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: Grid.u11;
+                                width: kind-lbl.preferred-width + Grid.u8;
+                                border-radius: Design.card;
+                                background: Defaults.media-white.with-alpha(0.10);
+                                border-width: Grid.pixel;
+                                border-color: Defaults.media-white.with-alpha(0.35);
+                                kind-lbl := Text {
+                                    text: StoryViewerBridge.artifact-label;
+                                    color: Defaults.media-white;
+                                    font-size: ChromeText.caption;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
                             }
                         }
-                    }
-                    Text {
-                        text: StoryViewerBridge.title;
-                        color: Defaults.media-white;
-                        font-size: ChromeText.title;
-                        font-weight: 700;
-                        horizontal-alignment: center;
-                        wrap: word-wrap;
-                    }
-                    if StoryViewerBridge.caption != "": Text {
-                        text: StoryViewerBridge.caption;
-                        color: Defaults.media-white.with-alpha(0.784);
-                        font-size: ChromeText.control;
-                        horizontal-alignment: center;
-                        wrap: word-wrap;
-                    }
-                    if StoryViewerBridge.media-loading: Text {
-                        // i18n: story viewer, shown while story media downloads
-                        text: @tr("Loading media…");
-                        color: Defaults.media-white.with-alpha(0.502);
-                        font-size: ChromeText.detail;
-                        horizontal-alignment: center;
-                    }
-                    if StoryViewerBridge.media-error != "": Text {
-                        text: StoryViewerBridge.media-error;
-                        color: Defaults.media-white;
-                        font-size: ChromeText.detail;
-                        horizontal-alignment: center;
-                        wrap: word-wrap;
+                        Text {
+                            text: StoryViewerBridge.title;
+                            color: Defaults.media-white;
+                            font-size: ChromeText.title;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                        if StoryViewerBridge.caption != "": Text {
+                            text: StoryViewerBridge.caption;
+                            color: Defaults.media-white.with-alpha(0.784);
+                            font-size: ChromeText.control;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                        if StoryViewerBridge.media-loading: Text {
+                            // i18n: story viewer, shown while story media downloads
+                            text: @tr("Loading media…");
+                            color: Defaults.media-white.with-alpha(0.502);
+                            font-size: ChromeText.detail;
+                            horizontal-alignment: center;
+                        }
+                        if StoryViewerBridge.media-error != "": Text {
+                            text: StoryViewerBridge.media-error;
+                            color: Defaults.media-white;
+                            font-size: ChromeText.detail;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
                     }
                 }
 
