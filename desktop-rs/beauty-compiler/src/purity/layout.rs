@@ -511,7 +511,8 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
     }
     // The bitmap and its outer ring round independently at fractional
     // scale. Keep the bitmap centered at the exact rasterized size.
-    if component == "AgentAvatar" && ty == "Image"
+    if component == "AgentAvatar"
+        && ty == "Image"
         && get("source").as_deref() == Some("root.portrait")
         && (get("width").as_deref() != Some("root.face-side")
             || get("height").as_deref() != Some("self.width")
@@ -541,6 +542,21 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
             }))
     {
         report("C: draw the complete Story mask at its rasterized device size");
+    }
+    if ty == "AgentAvatar"
+        && get("accessible-id").is_some_and(|id| id.contains(r#""sidebar-avatar:"#))
+    {
+        let layout = elements(element).next();
+        let leading = layout.as_ref().and_then(|l| binding(l, "padding-left"));
+        let reserve = elements(element).find_map(|p| binding(&p, "portrait-inset"));
+        if leading.as_deref() != Some("root.portrait-inset+root.indent")
+            || reserve.as_deref()
+                != Some(
+                    "Math.max(root.side-pad,selection.x+selection.marker-end+AvatarArt.ring-outset+Space.pin)",
+                )
+        {
+            report("C: keep a clear strip between the selection marker and the Story ring");
+        }
     }
     if get("accessible-id").is_some_and(|id| id.contains(r#""fold-helpers:"#))
         && !separate_fold(element)
