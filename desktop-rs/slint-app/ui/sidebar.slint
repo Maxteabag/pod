@@ -710,14 +710,23 @@ export component Sidebar inherits Surface {
                     }
                 }
                 for choice in RowMenu.choices: MenuRow {
-                    height: row-menu.choice-height;
+                    height: Math.max(row-menu.choice-height, caption.preferred-height + 2 * Space.small);
+                    border-radius: Look.inner-radius(row-menu.border-radius, row-menu.width, row-menu.edge);
                     down: item-touch.pressed;
                     hovered: item-touch.has-hover;
                     accessible-role: button;
                     accessible-id: "row-menu:" + choice.value;
                     accessible-label: choice.label;
                     accessible-action-default => { RowMenu.pick(RowMenu.session, choice.value); }
-                    ChromeLabel { x: Grid.u5; width: parent.width - Grid.u10; text: choice.label; color: Palette.text; font-size: ChromeText.detail; height: parent.height; }
+                    caption := ChromeLabel {
+                        x: Space.room;
+                        width: Math.max(Grid.pixel, parent.width - 2 * self.x);
+                        text: choice.label;
+                        wrap: word-wrap;
+                        color: Palette.text;
+                        font-size: ChromeText.detail;
+                        height: parent.height;
+                    }
                     item-touch := TouchArea { mouse-cursor: pointer; clicked => { RowMenu.pick(RowMenu.session, choice.value); } }
                 }
             }

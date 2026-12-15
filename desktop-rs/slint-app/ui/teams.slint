@@ -278,6 +278,8 @@ export component Teams inherits Rectangle {
                             padding-right: Space.room;
                             spacing: Space.small;
                             member-scroll := ScrollView {
+                                // The built-in 50px minimum is taller than the member strip.
+                                min-height: 0px;
                                 min-width: 0px;
                                 horizontal-stretch: 1;
                                 vertical-scrollbar-policy: always-off;

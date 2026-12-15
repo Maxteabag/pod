@@ -110,7 +110,7 @@ export component CheckPill inherits Rectangle {
                 colorize: Palette.accent-text;
             }
         }
-        Text {
+        label := Text {
             text: root.text;
             min-width: 0px;
             overflow: elide;
@@ -119,7 +119,8 @@ export component CheckPill inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    touch := TouchArea {
+    touch := TooltipArea {
+        tip: label.preferred-width > label.width ? root.text : "";
         mouse-cursor: pointer;
         clicked => { root.toggled(); }
     }

@@ -112,7 +112,7 @@ component FindCard inherits Rectangle {
     changed typing => { FindBridge.focus-changed(self.typing); }
     height: content.preferred-height;
     background: Palette.raised;
-    border-radius: Look.keyboard-focus ? Design.chip : Design.card;
+    border-radius: Look.keyboard-focus ? Design.chip : rows.stacked ? Math.min(Design.card, Space.medium) : Design.card;
     border-width: Grid.pixel;
     border-color: root.typing ? Palette.accent : Palette.border;
     drop-shadow-blur: Look.keyboard-focus ? Grid.u4 : Grid.u9;
@@ -124,7 +124,7 @@ component FindCard inherits Rectangle {
     content := VerticalLayout {
         padding-top: Space.small;
         padding-bottom: Space.small;
-        padding-left: rows.stacked ? Space.tight : Space.medium;
+        padding-left: rows.stacked ? Space.normal : Space.medium;
         padding-right: rows.stacked ? Space.tight : Space.normal;
         spacing: Space.tight;
         rows := Rectangle {

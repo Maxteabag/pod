@@ -19,7 +19,8 @@ component Starter inherits Rectangle {
     horizontal-stretch: 1;
     min-width: 0px;
     preferred-width: 0px;
-    height: root.compact ? Grid.u22 : Grid.u31;
+    min-height: root.compact ? Grid.u22 : Math.max(Grid.u31, copy.preferred-height);
+    vertical-stretch: 0;
     border-radius: Design.card;
     background: touch.has-hover ? Palette.hover : Palette.raised;
     border-width: Grid.pixel;
@@ -29,13 +30,15 @@ component Starter inherits Rectangle {
     accessible-label: root.item.title;
     accessible-description: root.item.prompt;
     accessible-action-default => { LaunchHub.instant-starter(root.item.prompt); }
-    VerticalLayout {
+    copy := VerticalLayout {
+        padding-top: Space.medium;
+        padding-bottom: Space.medium;
         padding-left: Space.gutter;
         padding-right: Space.gutter;
         alignment: center;
         spacing: Space.tight;
         Text { text: root.item.title; color: Palette.text; font-size: ChromeText.label; font-weight: 600; overflow: elide; }
-        if !root.compact: Text { text: root.item.prompt; color: Palette.muted; font-size: ChromeText.small; overflow: elide; }
+        if !root.compact: Text { text: root.item.prompt; color: Palette.muted; font-size: ChromeText.small; wrap: word-wrap; }
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { LaunchHub.instant-starter(root.item.prompt); } }
 }

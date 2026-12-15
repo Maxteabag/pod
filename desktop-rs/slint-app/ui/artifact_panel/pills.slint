@@ -173,8 +173,9 @@ export component CanvasActionPill inherits Rectangle {
     in property <bool> active;
     in property <string> key-id;
     callback clicked();
-    height: Grid.u12;
-    width: content.preferred-width + Grid.u8;
+    in property <length> label-limit: Grid.unbounded;
+    height: root.label-limit < Grid.unbounded ? Math.max(Grid.u12, content.preferred-height + Space.small) : Grid.u12;
+    width: Math.min(root.label-limit, content.preferred-width);
     border-radius: Look.r-chip;
     background: root.primary
         ? (touch.pressed ? Palette.accent.darker(0.14) : touch.has-hover ? Palette.accent.brighter(0.08) : Palette.accent)
@@ -190,6 +191,8 @@ export component CanvasActionPill inherits Rectangle {
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
     content := HorizontalLayout {
+        padding-left: Space.normal;
+        padding-right: Space.normal;
         alignment: center;
         spacing: Space.small;
         if root.icon.width > 0: Image {
@@ -202,6 +205,8 @@ export component CanvasActionPill inherits Rectangle {
         }
         Text {
             text: root.label;
+            min-width: 0px;
+            wrap: root.label-limit < Grid.unbounded ? word-wrap : no-wrap;
             color: root.primary ? Palette.accent-text : root.active ? Palette.accent : Palette.chrome-text;
             font-size: ChromeText.note;
             font-weight: root.primary || root.active ? 600 : 500;

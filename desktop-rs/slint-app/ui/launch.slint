@@ -203,8 +203,15 @@ export component NewSessionHub inherits Modal {
             ? Math.min(Grid.u330, Grid.u150 + 10 * ChromeText.body)
             : Grid.u330;
     dismissed => { LaunchHub.cancel(); }
+    property <bool> model-focus;
+    property <bool> effort-focus;
     keys := FocusScope {
         capture-key-pressed(event) => {
+            if (LaunchHub.editing-model && (root.model-focus
+                    || (LaunchHub.effort-labels.length > 0 && root.effort-focus))
+                && (event.text == Key.Return || event.text == Key.UpArrow || event.text == Key.DownArrow)) {
+                return reject;
+            }
             if (event.text == Key.Return) {
                 if (!event.repeat) {
                     if (LaunchHub.choosing-directory) { LaunchHub.directory-chosen(-1); } else { LaunchHub.confirm(); }
@@ -345,6 +352,8 @@ export component NewSessionHub inherits Modal {
                         Text { text: LaunchHub.tiered ? @tr("Tier") : @tr("Model"); color: Palette.muted; font-size: ChromeText.note; }
                         SelectBox {
                             horizontal-stretch: 1;
+                            init => { root.model-focus = self.has-focus; }
+                            changed has-focus => { root.model-focus = self.has-focus; }
                             model: LaunchHub.model-labels;
                             current-index <=> LaunchHub.model-index;
                             // i18n: New Session dialog, accessibility label of the drop-down that picks the AI model (noun)
@@ -361,6 +370,8 @@ export component NewSessionHub inherits Modal {
                         Text { text: @tr("Effort"); color: Palette.muted; font-size: ChromeText.note; }
                         SelectBox {
                             horizontal-stretch: 1;
+                            init => { root.effort-focus = self.has-focus; }
+                            changed has-focus => { root.effort-focus = self.has-focus; }
                             model: LaunchHub.effort-labels;
                             current-index <=> LaunchHub.effort-index;
                             // i18n: New Session dialog, accessibility label of the drop-down that picks the reasoning effort (noun: how hard the model thinks)
