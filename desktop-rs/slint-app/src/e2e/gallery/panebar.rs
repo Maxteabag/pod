@@ -199,6 +199,19 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 return false;
             }
             shot(&terminal, "panebar-terminal");
+            let open = bounds("aux-open-terminal");
+            let strip = bounds("artifact-panel-strip");
+            check(
+                open.zip(strip)
+                    .zip(bounds("block-view-close"))
+                    .is_some_and(|((b, s), close)| {
+                        b.0 >= s.0
+                            && b.1 >= s.1 + s.3
+                            && b.0 + b.2 <= close.0 + close.2
+                            && b.3 >= 24.
+                    }),
+                &format!("interactive terminal button {open:?} fits under the strip {strip:?}"),
+            );
             let tab = bounds("aux-tab-terminal");
             let full = bounds("artifact-panel-fullscreen");
             check(

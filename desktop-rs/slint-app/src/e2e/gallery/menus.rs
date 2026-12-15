@@ -97,7 +97,9 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     ));
     stages.push((
         "open context menu",
-        Box::new(|_, _, _| element("row-menu").is_none() && click("composer-attach")),
+        Box::new(|_, _, _| {
+            element("row-menu").is_none() && report().composer_focused && click("composer-attach")
+        }),
     ));
     stages.push(frame(
         out,
