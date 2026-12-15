@@ -291,8 +291,8 @@ pub(super) fn workspace_chrome(out: String) {
         ("compact chat menu", Box::new(|app, _, elapsed| {
             if elapsed < Duration::from_millis(150) { return false; }
             let chat = rect(&element(&format!("chat:{}", app.active_id())));
-            let context = rect(&element(&format!("chat-menu-context:{}", app.active_id())));
-            check(super::within(&context, &chat), "Context remains inside the menu in a minimum split");
+            let search = rect(&element("chat-menu-search"));
+            check(super::within(&search, &chat), "Search in chat fits the menu in a minimum split");
             headless::press(Key::Escape);
             let library = rect(&element(&format!("pane-artifacts:{}", app.active_id())));
             headless::click(library.0 + library.2 / 2., library.1 + library.3 / 2.);
