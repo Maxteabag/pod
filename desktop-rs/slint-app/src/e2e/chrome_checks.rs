@@ -273,6 +273,9 @@ pub(super) fn workspace_chrome(out: String) {
         })),
         minimum_split(88., "standard-split-88", standard.clone()),
         minimum_split(92., "standard-split-92", standard.clone()),
+        split::use_copy(standard.clone()),
+        split::tight_lines(14, 2, standard.clone()),
+        split::tight_lines(15, 0, standard.clone()),
         split::share(55, standard.clone()),
         split::share(30, standard.clone()),
         ("restore the compact workspace", Box::new(|_, window, _| {

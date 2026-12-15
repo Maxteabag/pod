@@ -70,10 +70,10 @@ pub(super) fn compact_prompt(window: &crate::AppWindow, chat: Box2, clock: Clock
             }),
         &format!("one-line greeting in {row:?}: prose {prose:?} with Copy {copy:?}"),
     );
-    let digits = match clock {
+    let expected = match clock {
         Clock::Keyboard if !design.get_log() => return,
-        Clock::TwentyFour => 5,
-        Clock::Keyboard | Clock::Twelve => 8,
+        Clock::TwentyFour => "10:00",
+        Clock::Keyboard | Clock::Twelve => "10:00 AM",
     };
     let Some(label) = chrome_layout_checks::descendant(&question, "status:r1") else {
         return check(false, "missing timestamp below the prompt");
@@ -89,8 +89,8 @@ pub(super) fn compact_prompt(window: &crate::AppWindow, chat: Box2, clock: Clock
         row.shows(Some(time), scale)
             && chat.shows(Some(time), scale)
             && label.is_visible()
-            && value.chars().count() == digits
-            && time.fits_mono_ascii(digits, body * 11. / 15.)
+            && value.replace(['\u{202f}', '\u{a0}'], " ") == expected
+            && time.fits_mono_ascii(expected.len(), body * 11. / 15.)
             && natural
                 .is_some_and(|(w, h)| w <= time.2 + 0.51 / scale && h <= time.3 + 0.51 / scale)
             && (!design.get_log() || row.shows(copy, scale))
@@ -182,6 +182,93 @@ pub(super) fn minimum_split(width: f32, frame: &'static str, out: String) -> Sta
             warning_ink(warning, w);
             gallery::edges::header(w);
             shot(&out, frame);
+            true
+        }),
+    )
+}
+
+// Hover from the bubble into the transparent bridge, then actually copy
+// the prompt. A box that merely fits need not be reachable under a clip.
+pub(super) fn use_copy(out: String) -> Stage {
+    let mut pointed = None;
+    (
+        "use the compact copy button",
+        Box::new(move |app, w, elapsed| {
+            let chat = rect(&element(&format!("chat:{}", app.active_id())));
+            let copy = ElementQuery::from_root(w)
+                .match_predicate(move |item| {
+                    item.accessible_id().as_deref() == Some("msg-copy:r1")
+                        && within(&rect(item), &chat)
+                })
+                .find_first();
+            let Some(copy) = copy else { return false };
+            let (x, y, width, height) = rect(&copy);
+            let center = y + height / 2.;
+            let outside = w.global::<crate::Design>().get_bubbles();
+            let aim = if outside {
+                x + width + 1.
+            } else {
+                x + width / 2.
+            };
+            let Some(since) = pointed else {
+                headless::pointer_move(if outside { x + width + 8. } else { x - 8. }, center);
+                headless::pointer_move(aim, center);
+                pointed = Some(elapsed);
+                return false;
+            };
+            if elapsed - since < Duration::from_millis(200) {
+                return false;
+            }
+            check(
+                copy.computed_opacity() > 0.,
+                "hover reaches Copy without dropping the active target",
+            );
+            shot(&out, "compact-copy");
+            crate::platform::clipboard::copy("prior").unwrap();
+            headless::click(aim, center);
+            check(
+                crate::platform::clipboard::text().as_deref() == Some("Hello"),
+                "the narrow Copy action writes the message and excludes the timestamp",
+            );
+            headless::pointer_exit();
+            true
+        }),
+    )
+}
+
+// At low paragraph spacing, the end of one line can be above the
+// bottom of a 24px hit target. The stamp still needs its full width.
+pub(super) fn tight_lines(font: u8, gap: u8, out: String) -> Stage {
+    let mut changed = None;
+    (
+        "tight line spacing",
+        Box::new(move |app, w, elapsed| {
+            if !w.global::<crate::Design>().get_log() {
+                return true;
+            }
+            let handle = app_now();
+            let Some(start) = changed else {
+                crate::look::set_pref(&handle, w, "fontsize", &font.to_string());
+                crate::look::set_pref(&handle, w, "paragraphspacing", &gap.to_string());
+                changed = Some(elapsed);
+                return false;
+            };
+            if elapsed - start < Duration::from_millis(520) {
+                return false;
+            }
+            let (x, y, width, height) = rect(&element(&format!("chat:{}", app.active_id())));
+            check(
+                (w.global::<crate::Palette>().get_body_size() - f32::from(font)).abs() < 0.01
+                    && (w.global::<crate::Look>().get_paragraph_spacing() - f32::from(gap)).abs()
+                        < 0.01,
+                &format!("log uses {font}px body and {gap}px spacing"),
+            );
+            compact_prompt(w, Box2(x, y, width, height), Clock::Twelve);
+            shot(&out, &format!("compact-lines-{font}-{gap}"));
+            if gap == 0 {
+                crate::look::reset_pref(&handle, w, "fontsize");
+                crate::look::reset_pref(&handle, w, "paragraphspacing");
+            }
             true
         }),
     )
