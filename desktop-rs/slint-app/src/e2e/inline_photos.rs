@@ -292,6 +292,10 @@ pub(super) fn upload_image(out: String) {
             engine.send_composer("rachel", CAPTION, false)
         })),
     ];
+    let unavailable = matches!(
+        std::env::var("CLARP_TEST_UPLOAD_IMAGE").as_deref(),
+        Ok("legacy" | "unadvertised")
+    );
     for theme in ["obsidian-frost-dark", "lemon-pop"] {
         let out = out.clone();
         stages.push(("apply theme", Box::new(move |app, _, _| {
@@ -300,6 +304,35 @@ pub(super) fn upload_image(out: String) {
             app.to_latest();
             true
         })));
+        if unavailable {
+            stages.push(("compact upload without preview support", Box::new(move |app, window, elapsed| {
+                if elapsed < Duration::from_millis(1400) { return false; }
+                let Some(send) = requests("POST", "/send").pop() else { return false };
+                let body = &send["body"];
+                let id = format!("u-{}", body["client_msg_id"].as_str().unwrap());
+                let wire = body["text"].as_str().unwrap();
+                let suffix = wire.strip_prefix(&format!("{CAPTION} /srv/data/uploads/rachel/")).unwrap();
+                let rows = &app.pane_state.borrow();
+                let Some(pane) = rows.iter().find(|p| p.is_shown() && p.session == "rachel") else { return false };
+                let Some(row) = pane.messages.iter().find(|r| r.id == id) else { return false };
+                let Some(ui) = super::native_ui_checks::element(&format!("row:{id}")) else { return false };
+                if row.pending { return false; }
+                shot(&out, theme);
+                let (_, _, _, height) = super::rect(&ui);
+                check(app.engine.borrow().reading_theme() == theme, theme);
+                check(suffix.starts_with("u-") && suffix.ends_with("-desktop.png")
+                    && requests("GET", &format!("/upload-image/rachel/{suffix}")).is_empty(),
+                    "outbound path preserved without requesting unadvertised preview");
+                check(row.blocks.row_count() == 2
+                    && row.blocks.row_data(0).is_some_and(|b| b.text == CAPTION)
+                    && row.blocks.row_data(1).is_some_and(|b| b.kind == "attachment" && b.text == "desktop.png"
+                        && b.key.is_empty() && b.images.row_count() == 0 && b.image_paths.row_count() == 0),
+                    "only the caption and a non-interactive file name are shown");
+                check(height > 0. && height < 120., &format!("compact attachment row height {height}"));
+                true
+            })));
+            continue;
+        }
         stages.push(("visible outgoing thumbnail", Box::new(move |app, window, elapsed| {
             if elapsed < Duration::from_millis(1200) { return false; }
             let Some(send) = requests("POST", "/send").pop() else { return false };
@@ -328,6 +361,9 @@ pub(super) fn upload_image(out: String) {
             }
             true
         })));
+    }
+    if unavailable {
+        return run_stages(stages);
     }
     stages.push(("original image", Box::new(|_, window, _| {
         if enlarged(window) != 1360 { return false; }

@@ -213,15 +213,20 @@ fn story_edges(out: &str, stage: &str, window: &crate::AppWindow, logical: f32, 
     let (cx, cy) = (x + size / 2, y + size / 2);
     let design = window.global::<crate::Design>();
     if design.get_borderless() && design.get_ruled() {
-        // The six-pixel selection point and the ring share an accent.
-        // A full mask alone cannot detect the two shapes merging.
+        // The selected fill must span both sides of the portrait.
+        // Leave the Story silhouette alone and reject any leading dot.
         let selected = !window.get_sidebar_focused()
             && window.get_chats().iter().any(|r| r.session == "rachel" && r.selected && !r.busy);
         let start = left.round() as u32;
-        let clear = x.saturating_sub(3) >= start + 10
-            && (8..10).all(|dx| !ink(start + dx, cy));
-        check(selected && ink(start + 4, cy) && clear,
-            &format!("{stage}: selection point ends at {}, Story starts at {}, clear gap {clear}", start + 8, x.saturating_sub(3)));
+        let end = (left + width).round() as u32;
+        let fill = window.global::<crate::Palette>().get_control();
+        let leading = start..x.saturating_sub(3);
+        let clean = leading.len() >= 2 && leading.clone().all(|col| {
+            (cy - 4..=cy + 4).all(|line| accent_pixel(&frame, col, line, fill))
+        });
+        let filled = (end - 32..end - 12).all(|col| accent_pixel(&frame, col, cy, fill));
+        check(selected && clean && filled,
+            &format!("{stage}: selected fill on both sides, no leading mark {leading:?}, clean {clean}, filled {filled}"));
     }
     let edges = [2, 3].map(|d| [
         ink(x.saturating_sub(d), cy), ink(cx, y.saturating_sub(d)),
@@ -307,7 +312,7 @@ fn story_stages(out: &str, stages: &mut Vec<Stage>) {
             }
         }
     }
-    // The list cursor draws a bar instead of the idle selection dot.
+    // Leave the list cursor so the test sees just the selected fill.
     // Return focus to the composer after leaving the pair-room list.
     stages.push(("idle chat with an active Story", Box::new(|app, window, _| {
         if window.get_sidebar_focused() {
