@@ -494,12 +494,9 @@ fn shared_lane_and_busy_indicator_keep_their_own_roles() {
     );
     rejects_change(
         "E:",
-        "component WorkingPip inherits Rectangle {
-        Rectangle { background: Palette.accent.with-alpha(0.08 + 0.12 * self.glow); }
-        Rectangle { background: Palette.accent; }
-    }",
-        "Palette.accent",
-        "Palette.success",
+        include_str!("../../slint-app/ui/sidebar/row.slint"),
+        "size: parent.width;\n                        tone: Palette.accent;",
+        "size: parent.width;\n                        tone: Palette.success;",
     );
 }
 

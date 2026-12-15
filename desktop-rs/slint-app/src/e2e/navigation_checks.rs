@@ -6,6 +6,11 @@ mod transition;
 // For a chat with no messages the preview falls back to the status.
 // Both model fields remain valid, but only one line should be on screen.
 pub(super) fn check_busy_preview(window: &crate::AppWindow, session: &str, text: &str) {
+    check_sidebar_text(window, session, text, false);
+}
+
+// A normal message preview may elide. Activity and queue labels must fit in full.
+pub(super) fn check_sidebar_text(window: &crate::AppWindow, session: &str, text: &str, preview: bool) {
     use i_slint_core::{
         item_tree::ItemRc,
         items::{ComplexText, SimpleText},
@@ -29,12 +34,16 @@ pub(super) fn check_busy_preview(window: &crate::AppWindow, session: &str, text:
         false
     });
     let natural = gallery::options::text_size(&row, text);
-    check(
-        matches!(labels.as_slice(), [(_, _, w, h)] if natural.is_some_and(
-            |(width, height)| width > 0. && *w + 0.5 >= width && *h + 0.5 >= height
-        )),
-        &format!("{session} shows {text} once, requiring {natural:?} in {labels:?}"),
-    );
+    let row_rect = row_overlap_checks::rect(&row);
+    let fits = if preview && window.get_explorer_compact() {
+        labels.is_empty()
+    } else {
+        matches!(labels.as_slice(), [area] if within(area, &row_rect) && natural.is_some_and(
+            |(width, height)| width > 0. && area.2 + 0.5 >= (if preview { width.min(48.) } else { width })
+                && area.3 + 0.5 >= height
+        ))
+    };
+    check(fits, &format!("{session} sidebar text {text:?} requires {natural:?} in {labels:?}"));
 }
 
 /// `--check lifecycle --out DIR`: Relaunch (profile or overview) opens the

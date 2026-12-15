@@ -84,9 +84,9 @@ where
     let gutters = 2.0 * 12.0;
     let disclosure_and_gaps = 20.0 + 2.0 * 6.0;
     let work = 2.0 * (12.0 + 2.0 + 13.0 * chrome_unit); // glyph, gap and "9+"
-    let pip_and_gaps = 10.0 + 3.0 * 2.0;
+    let status_and_gaps = 16.0 + 3.0 * 2.0;
     let initial = 18.0 * chrome_unit;
-    let grouped = avatar + gutters + disclosure_and_gaps + work + pip_and_gaps + initial;
+    let grouped = avatar + gutters + disclosure_and_gaps + work + status_and_gaps + initial;
     let named = chrome + average.ceil() * char_width;
     (named.max(grouped.ceil()) + queue_badge).clamp(120.0, 320.0)
 }

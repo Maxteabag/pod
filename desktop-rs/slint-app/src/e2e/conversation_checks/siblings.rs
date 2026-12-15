@@ -105,6 +105,7 @@ pub fn sibling_check(out: String) {
                 );
                 for session in [SESSION, "fork-2", "fork-3"] {
                     let row = window.get_chats().iter().find(|row| row.session == session).unwrap();
+                    crate::e2e::navigation_checks::check_sidebar_text(window, session, &row.preview, true);
                     let description = super::element(&format!("sidebar-row:{session}"))
                         .and_then(|e| e.accessible_description()).unwrap_or_default();
                     let origin = if session == SESSION {
