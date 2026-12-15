@@ -85,7 +85,7 @@ pub(in crate::e2e) fn header(window: &AppWindow) {
 
 /// The desktop scroll thumb is overlaid inside the right edge of the
 /// clip. Reserve its track and a gap before the trailing border of a card.
-pub(super) fn gutter(row: &ItemRc) {
+pub(in crate::e2e) fn gutter(row: &ItemRc) {
     use i_slint_core::items::Flickable;
     let (x, _, width, _) = row_overlap_checks::rect(row);
     let inset = chrome_layout_checks::ancestors(row.clone())
