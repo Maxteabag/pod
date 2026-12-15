@@ -503,6 +503,28 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
         }
     }
     if component == "AvatarArt"
+        && get("ring-clearance").is_some()
+        && (get("row").as_deref() != Some("Defaults.portrait-row")
+            || get("compact").as_deref() != Some("Defaults.portrait-compact"))
+    {
+        report("C: sidebar portraits must start at the decoder's default sizes");
+    }
+    // The bitmap and its outer ring round independently at fractional
+    // scale. Keep the bitmap centered at the exact rasterized size.
+    if component == "AgentAvatar" && ty == "Image"
+        && get("source").as_deref() == Some("root.portrait")
+        && (get("width").as_deref() != Some("root.face-side")
+            || get("height").as_deref() != Some("self.width")
+            || get("x").as_deref() != Some("(root.size-self.width)/2")
+            || get("y").as_deref() != Some("(root.size-self.height)/2")
+            || !elements(element).any(|a| {
+                binding(&a, "face-side").as_deref()
+                    == Some("Math.round(root.size/Grid.device)*Grid.device")
+            }))
+    {
+        report("C: center the portrait at its rounded device size");
+    }
+    if component == "AvatarArt"
         && get("ring-clearance").is_some_and(|s| s != "self.ring-outset+Design.stroke+Space.pin")
     {
         report("C: separate the Story ring from the inside edge of the row border");
