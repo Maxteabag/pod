@@ -358,8 +358,8 @@ fn painted_edges_are_separate_from_the_outer_container() {
         ),
         (
             list,
+            "padding-right: Space.large;",
             "padding-right: Space.room;",
-            "padding-right: Space.small;",
             "scrollbar gutter",
         ),
     ] {
@@ -404,7 +404,7 @@ fn cost_badges_and_modules_have_room_inside_the_scroll_view() {
     inspect(panel).unwrap();
     for (from, to, rule) in [
         (
-            "padding-right: Space.room;",
+            "padding-right: Space.large;",
             "padding-right: Space.tight;",
             "scrollbar gutter",
         ),
