@@ -21,6 +21,7 @@ WALKS = {
     "sheets": ["keys", "tools", "tools-detail", "tools-filtered"],
     "values": ["value-01", "value-02"],
     "feeds": ["feeds-" + name for name in ("updates", "report", "members", "budgets")],
+    "dashboard": ["dashboard", "dashboard-tab", "dashboard-action", "filters", "last"],
     "library": ["library-" + name for name in ("side", "native", "artifacts", "dashboard")],
     "launch": ["launch-01-new-chat", "launch-personas", "launch-02-hub", "launch-effort", "launch-03-start-agent", "launch-04-profile", "launch-05-backends"],
     "overlays": ["overlays-01-summon", "overlays-02-targets", "overlays-03-voices", "overlays-04-story", "overlays-05-story-video"],
@@ -59,8 +60,9 @@ def capture(args, theme, walk):
             continue
         with image.open("rb") as f:
             header = f.read(24)
-        if header[:8] != b"\x89PNG\r\n\x1a\n" or header[16:24] != struct.pack(">II", 1280, 800):
-            errors.append(f"{name} is not a 1280x800 PNG")
+        width = 660 if walk == "dashboard" and name in ("filters", "last") else 1280
+        if header[:8] != b"\x89PNG\r\n\x1a\n" or header[16:24] != struct.pack(">II", width, 800):
+            errors.append(f"{name} must be a {width}x800 PNG")
         images[str(image.relative_to(args.out))] = sha256(image)
     print(theme, walk, len(images), "failed" if errors else "passed", flush=True)
     return {"theme": theme, "walk": walk, "errors": errors, "images": images}

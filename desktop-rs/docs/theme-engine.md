@@ -319,7 +319,7 @@ smaller case with `--theme cyber-terminal --walk queuebar`. Repeat either
 option to include more cases. `--jobs 3` runs three isolated windows at
 once. Set `CLARP_CHECK_PROFILE=release` for a prebuilt release binary.
 
-The default gallery runs sixteen walks on five presets in a 1280 × 800 window.
+The default gallery starts seventeen walks on five presets in a 1280 × 800 window.
 Each starts its own fixture, private bus and scratch profile. The gallery
 includes the composer, right-click and keyboard menus, new chat and model
 selectors, profiles, Updates, organization, dashboards, artifacts,
@@ -336,6 +336,15 @@ audio. The `sheets` walk navigates keyboard help to its last action and
 back, checks all six skill filters and selects the final one. The
 `findbar` walk measures both text insets inside a narrow chat bubble,
 independently of the gutter used to highlight the active result.
+
+The `dashboard` walk checks fourteen metrics with and without deltas, scrolls
+to the last status badge, and presses Tab through the actual buttons. Return
+selects the last tab and sends one action to the fixture. The window then
+narrows to 660 × 800 for the two Artifacts filter captures. The walk checks
+the agent name, shortcut labels, and selected chips after digit shortcuts
+and replacement of the filter model. To start with a narrow dashboard and
+large type, run `slint-app/tests/check.sh gallery-dashboard OUT` directly.
+It defaults to Cyber Terminal at 180% in an 850 × 800 window.
 
 The `scroll-models`, `scroll-keys` and `scroll-jobs` walks move to both
 ends of overflowing lists with the wheel and pointer. Each checks the
