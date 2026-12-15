@@ -508,6 +508,7 @@ export component Pane inherits Rectangle {
             y: root.pane-top + root.header-height;
             width: parent.width - 2 * root.pane-side;
             height: parent.height - root.pane-top - root.pane-bottom - root.header-height;
+            find-inset: FindBridge.open && FindBridge.pane == root.pane.id ? search-slot.height + Grid.u6 : 0px;
             rows: root.pane.messages;
             branches-offered: root.pane.branches-offered;
             branch-ready: root.pane.branch-ready;
@@ -578,10 +579,13 @@ export component Pane inherits Rectangle {
             height: root.branch-height;
             pane: root.pane;
           }
-          // The find bar, at the top right of the chat (under its header).
-          if FindBridge.open && FindBridge.pane == root.pane.id: FindBar {
-            x: parent.width - root.pane-side - Grid.u4 - self.width;
+          // Keep the result readable even when the field takes several lines.
+          search-slot := VerticalLayout {
+            x: -root.pane-side - Grid.u4;
             y: root.pane-top + root.header-height + Grid.u3;
+            width: parent.width;
+            height: self.preferred-height;
+            if FindBridge.open && FindBridge.pane == root.pane.id: FindBar { }
           }
           // The chat's Host does not answer: the calm panel, its saved
           // messages below it.

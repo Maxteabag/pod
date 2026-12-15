@@ -191,6 +191,11 @@ export component AppWindow inherits Window {
     // ---- focus & chrome navigation
     in property <string> sidebar-cursor;
     out property <bool> search-focused: sidebar.search-has-focus;
+    property <bool> workspace-menu-allowed: sidebar.visible && !root.nav-rail-visible
+        && !Look.keyboard-focus && !root.switcher-open && root.overlay == "";
+    changed workspace-menu-allowed => {
+        if (!root.workspace-menu-allowed) { sidebar.workspace-menu-open = false; }
+    }
     out property <bool> sidebar-focused: sidebar.list-has-focus;
     out property <bool> text-input-focused: TextInputInterface.text-input-focused;
     out property <bool> showing-archive: sidebar.showing-archive;
@@ -396,7 +401,7 @@ export component AppWindow inherits Window {
             capture-key-pressed(event) => {
                 if (TooltipState.text != "") { TooltipState.dismiss(); }
                 // A workspace menu owns Escape before any chat shortcut.
-                if (event.text == Key.Escape && sidebar.workspace-menu-open) {
+                if (event.text == Key.Escape && root.workspace-menu-allowed && sidebar.workspace-menu-open) {
                     sidebar.workspace-menu-open = false;
                     return accept;
                 }
