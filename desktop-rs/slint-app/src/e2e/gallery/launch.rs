@@ -1,4 +1,6 @@
 //! Standard New Chat through advanced launch, named start and Rachel's profile.
+pub(super) mod compact;
+
 use super::*;
 use crate::{LaunchHub, ProfileBridge, StartAgent, launch_view};
 use serde_json::json;
@@ -29,7 +31,7 @@ fn capture(
     )
 }
 
-pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
+fn fixture(stages: &mut Vec<Stage>) {
     stages.push(("launch fixture", Box::new(|app, _, _| {
         let catalog = json!({"providers": {
             "claude": {"label":"Claude", "available":true, "sort_index":1, "models":[
@@ -82,6 +84,10 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             true
         }),
     ));
+}
+
+pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
+    fixture(stages);
     stages.push(capture(
         out,
         "launch-01-new-chat",
