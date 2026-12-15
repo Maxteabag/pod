@@ -46,7 +46,6 @@ clarp-store-files.workspace = true
 clarp-store-mem.workspace = true
 clarp-store-sqlite.workspace = true
 clarp-stories.workspace = true
-clarp-teams.workspace = true
 clarp-transit.workspace = true
 clarp-vocabulary.workspace = true
 clarp-voice.workspace = true

@@ -7,7 +7,7 @@ Clarp presents two related but distinct objects:
   built-in Contact may have a device-owned customization without mutating the
   shipped defaults.
 - A **Chat** is one session on one Computer: backend, model/effort, workspace,
-  queue, automation, teams, context, artifacts, images, transcript, and files.
+  queue, automation, context, artifacts, images, transcript, and files.
 
 The native Chat Profile reflects this boundary. Contact actions live in the
 Contact card; session settings and content live under This Chat.

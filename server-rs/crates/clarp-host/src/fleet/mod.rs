@@ -116,7 +116,6 @@ const ORACLE_INTERNAL_PERSONALITY: &str = "You are Oracle's anonymous internal c
 
 /// What every agent of a Host is given.
 pub struct Works {
-    pub teams: Option<Arc<clarp_teams::Desk>>,
     pub runtime: tokio::runtime::Handle,
     pub opening_gate: crate::calls::opening_launch::Gate,
     pub config: Arc<Config>,

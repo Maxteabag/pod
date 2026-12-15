@@ -5,8 +5,8 @@
 //! `modules` serialization live in one canonical wire crate without drift:
 //! - Always-on core (3): `chats`, `settings`, `core`
 //! - Standard baseline (+2): `updates`, `notifications`
-//! - Optional (+14): `calls`, `car_mode`, `dashboards`, `flic`, `goals`, `intentions`,
-//!   `janitors`, `meetings`, `oracle`, `podcasts`, `stories`, `teams`, `voice`, `watch`
+//! - Optional (+13): `calls`, `car_mode`, `dashboards`, `flic`, `goals`, `intentions`,
+//!   `janitors`, `meetings`, `oracle`, `podcasts`, `stories`, `voice`, `watch`
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -37,15 +37,14 @@ pub enum Module {
     Podcasts,
     Settings,
     Stories,
-    Teams,
     Updates,
     Voice,
     Watch,
 }
 
 impl Module {
-    /// All 19 canonical modules in alphabetical order by key.
-    pub const ALL: [Self; 19] = [
+    /// All 18 canonical modules in alphabetical order by key.
+    pub const ALL: [Self; 18] = [
         Self::Calls,
         Self::CarMode,
         Self::Chats,
@@ -61,7 +60,6 @@ impl Module {
         Self::Podcasts,
         Self::Settings,
         Self::Stories,
-        Self::Teams,
         Self::Updates,
         Self::Voice,
         Self::Watch,
@@ -80,7 +78,7 @@ impl Module {
     ];
 
     /// All 14 optional product modules outside [`Self::STANDARD`], in alphabetical order by key.
-    pub const OPTIONAL: [Self; 14] = [
+    pub const OPTIONAL: [Self; 13] = [
         Self::Calls,
         Self::CarMode,
         Self::Dashboards,
@@ -92,7 +90,6 @@ impl Module {
         Self::Oracle,
         Self::Podcasts,
         Self::Stories,
-        Self::Teams,
         Self::Voice,
         Self::Watch,
     ];
@@ -115,7 +112,6 @@ impl Module {
             Self::Podcasts => "podcasts",
             Self::Settings => "settings",
             Self::Stories => "stories",
-            Self::Teams => "teams",
             Self::Updates => "updates",
             Self::Voice => "voice",
             Self::Watch => "watch",
@@ -145,7 +141,6 @@ impl Module {
             "podcasts" => Some(Self::Podcasts),
             "settings" => Some(Self::Settings),
             "stories" => Some(Self::Stories),
-            "teams" => Some(Self::Teams),
             "updates" => Some(Self::Updates),
             "voice" => Some(Self::Voice),
             "watch" => Some(Self::Watch),
@@ -384,7 +379,6 @@ mod tests {
             &["chats", "core", "notifications", "settings", "updates"]
         );
         assert!(standard.has(Module::Updates));
-        assert!(!standard.has(Module::Teams));
 
         let raw = r#"["chats","core","future_pod","settings"]"#;
         let parsed: ModulesManifest = serde_json::from_str(raw).unwrap();

@@ -208,7 +208,6 @@ fn scoped_snapshot_cache_isolates_callers_and_enforces_byte_budget() {
             janitors_kept_epoch: 0,
             quota_epoch: 1,
             seats_told: false,
-            teams_version: 0,
             calls_hash: 0,
             owners_stamp: None,
             forks_stamp: None,

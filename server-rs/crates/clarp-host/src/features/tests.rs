@@ -43,10 +43,10 @@ struct Probe;
 
 impl PodHostFeature for Probe {
     fn id(&self) -> &'static str {
-        "teams"
+        "stories"
     }
     fn capabilities(&self) -> &'static [&'static str] {
-        &["teams"]
+        &["stories"]
     }
 }
 
@@ -57,8 +57,8 @@ fn build_probe(_: &FeatureBuild<'_>) -> Result<Arc<dyn PodHostFeature>, String> 
 
 const PROBE_CATALOG: &[FeatureEntry] = &[FeatureEntry {
     descriptor: FeatureDescriptor {
-        module: Module::Teams,
-        capabilities: &["teams"],
+        module: Module::Stories,
+        capabilities: &["stories"],
         event_kinds: &EventKinds::NONE,
         shared_parts: &[],
         admin_command: None,
@@ -69,7 +69,7 @@ const PROBE_CATALOG: &[FeatureEntry] = &[FeatureEntry {
 }];
 
 /// Every optional module in `Module::ALL` (every module outside `Module::STANDARD`).
-const OPTIONAL: [Module; 14] = [
+const OPTIONAL: [Module; 13] = [
     Module::Calls,
     Module::CarMode,
     Module::Dashboards,
@@ -81,7 +81,6 @@ const OPTIONAL: [Module; 14] = [
     Module::Oracle,
     Module::Podcasts,
     Module::Stories,
-    Module::Teams,
     Module::Voice,
     Module::Watch,
 ];
@@ -136,13 +135,10 @@ fn full_profile_registers_every_optional_feature_and_publishes_the_same_manifest
     assert!(registry.manifest_entries().iter().all(|entry| entry.enabled));
     assert_eq!(registry.manifest(), config.modules.manifest());
     assert!(registry.admin_command("intention").is_some());
-    assert!(registry.admin_command("leader-decision").is_some());
     assert!(registry.agent_tool("pod-story").is_some());
     assert!(registry.agent_tool("clarp-story").is_some());
     assert!(registry.agent_tool("pod-admin").is_none());
     assert!(registry.agent_tool("clarp-admin").is_none());
-    assert!(registry.service::<clarp_teams::Desk>().is_some());
-    assert!(config.data_dir.join("teams.db").is_file());
     assert!(
         registry
             .service::<crate::calls::opening_launch::Gate>()
@@ -150,9 +146,7 @@ fn full_profile_registers_every_optional_feature_and_publishes_the_same_manifest
     );
     assert!(registry.shares(speech::SPEECH_KEY));
     assert!(registry.shares(speech::GENERATION_KEY));
-    for capability in teams::CAPABILITIES
-        .iter()
-        .chain(oracle::CAPABILITIES)
+    for capability in oracle::CAPABILITIES.iter()
         .chain(janitors::CAPABILITIES)
     {
         assert!(registry.advertises(capability), "{capability}");
@@ -171,23 +165,16 @@ fn disabled_intentions_is_never_registered_and_leaves_the_manifest() {
 }
 
 #[test]
-fn disabled_dashboards_teams_and_stories_are_never_registered_and_open_nothing() {
-    let config = config_with("no-dts", without(&["dashboards", "teams", "stories"]));
+fn disabled_dashboards_and_stories_are_never_registered_and_open_nothing() {
+    let config = config_with("no-dts", without(&["dashboards", "stories"]));
     let registry = compose(&config);
-    for key in ["dashboards", "teams", "stories"] {
+    for key in ["dashboards", "stories"] {
         assert!(!registry.has(key), "{key}");
         assert!(!registry.manifest().contains(&key.to_string()), "{key}");
     }
     assert_eq!(registry.manifest(), config.modules.manifest());
-    assert!(registry.service::<clarp_teams::Desk>().is_none());
-    assert!(registry.admin_command("leader-decision").is_none());
     assert!(registry.agent_tool("pod-story").is_none());
     assert!(registry.agent_tool("clarp-story").is_none());
-    assert!(!registry.advertises("teams"));
-    assert!(
-        !config.data_dir.join("teams.db").exists(),
-        "teams.db must not be opened when Teams is off"
-    );
     // The others are still there.
     assert!(registry.has("intentions") && registry.has("janitors"));
 }
@@ -210,7 +197,6 @@ fn disabled_oracle_goals_and_janitors_are_never_registered_and_withhold_their_fe
     for capability in oracle::CAPABILITIES.iter().chain(janitors::CAPABILITIES) {
         assert!(!registry.advertises(capability), "{capability}");
     }
-    assert!(registry.advertises("teams"));
     assert_eq!(registry.manifest(), config.modules.manifest());
 }
 
@@ -242,10 +228,10 @@ fn a_disabled_feature_is_not_built_and_its_capabilities_are_withheld() {
         before,
         "a disabled feature was built"
     );
-    assert!(!registry.has("teams"));
-    assert!(!registry.advertises("teams"));
+    assert!(!registry.has("stories"));
+    assert!(!registry.advertises("stories"));
     assert!(registry.advertises("module_manifest"));
-    assert!(!registry.manifest().contains(&"teams".to_string()));
+    assert!(!registry.manifest().contains(&"stories".to_string()));
 
     let on = config_with("probe-on", ModulesConfig::full());
     let build = FeatureBuild {
@@ -254,19 +240,18 @@ fn a_disabled_feature_is_not_built_and_its_capabilities_are_withheld() {
     };
     let registry = HostFeatureRegistry::compose_from(PROBE_CATALOG, &build).unwrap();
     assert_eq!(BUILT.load(Ordering::SeqCst), before + 1);
-    assert!(registry.has("teams"));
-    assert!(registry.advertises("teams"));
-    assert!(registry.manifest().contains(&"teams".to_string()));
+    assert!(registry.has("stories"));
+    assert!(registry.manifest().contains(&"stories".to_string()));
 }
 
 #[test]
 fn a_feature_that_cannot_build_stops_the_composition() {
     fn refuses(_: &FeatureBuild<'_>) -> Result<Arc<dyn PodHostFeature>, String> {
-        Err("teams.db cannot be opened".into())
+        Err("stories could not be opened".into())
     }
     const REFUSING: &[FeatureEntry] = &[FeatureEntry {
         descriptor: FeatureDescriptor {
-            module: Module::Teams,
+            module: Module::Stories,
             capabilities: &[],
             event_kinds: &EventKinds::NONE,
             shared_parts: &[],
@@ -283,7 +268,7 @@ fn a_feature_that_cannot_build_stops_the_composition() {
         tables: &tables,
     };
     let refused = HostFeatureRegistry::compose_from(REFUSING, &build);
-    assert_eq!(refused.err().as_deref(), Some("teams.db cannot be opened"));
+    assert_eq!(refused.err().as_deref(), Some("stories could not be opened"));
 }
 
 #[test]
@@ -293,11 +278,6 @@ fn every_event_a_feature_declares_is_owned_by_it_whether_or_not_it_is_registered
         (
             json!({"type": "artifact-updated", "artifact_type": "dashboard"}),
             Module::Dashboards,
-        ),
-        (json!({"type": "team-updated"}), Module::Teams),
-        (
-            json!({"type": "agent-roster", "kind": "teams-x"}),
-            Module::Teams,
         ),
         (json!({"type": "story-published"}), Module::Stories),
         (
@@ -403,7 +383,7 @@ fn disabled_calls_voice_and_meetings_are_never_registered_and_prepare_no_speech(
         Some(Module::Calls)
     );
     assert_eq!(event_module(&json!({"type": "audio"})), Some(Module::Voice));
-    assert!(registry.has("teams") && registry.has("goals"));
+    assert!(registry.has("goals"));
 }
 
 #[test]
@@ -487,7 +467,7 @@ fn the_boot_and_the_router_never_check_a_module() {
 /// at or below 750 lines so monoliths do not grow back after modularization.
 #[test]
 fn no_workspace_source_file_exceeds_750_lines() {
-    const MIN_CRATES: usize = 43;
+    const MIN_CRATES: usize = 42;
     const MAX_LINES: usize = 750;
     let crates_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -547,7 +527,6 @@ fn standalone_feature_crates_never_depend_on_host_or_axum() {
         "clarp-vocabulary",
         "clarp-dashboards",
         "clarp-intentions",
-        "clarp-teams",
         "clarp-schedules",
         "clarp-skills",
         "clarp-quota",

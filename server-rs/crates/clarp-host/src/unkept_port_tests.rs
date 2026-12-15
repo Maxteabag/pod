@@ -82,7 +82,6 @@ pub(crate) struct Place {
     /// The engine the fleet's store was opened from: a second handle on the same tables, to
     /// read what no desk reads (a copy set aside).
     engine: MemKeyValue,
-    teams: Arc<clarp_teams::Desk>,
     features: Arc<crate::features::HostFeatureRegistry>,
 }
 
@@ -171,7 +170,6 @@ impl Place {
             activity: Arc::default(),
             calls: Arc::default(),
             schedules: Arc::default(),
-            teams: self.teams.clone(),
             heartbeat: Arc::default(),
             fallbacks: Arc::default(),
             janitors: Arc::default(),
@@ -249,8 +247,7 @@ fn open_place(
     let heard = said.clone();
     let hub = Arc::new(Hub::new(0));
     let engine = MemKeyValue::new();
-    // The features of the full profile, composed as the Host composes them: the Teams
-    // desk is the one its feature opened.
+    // The features of the full profile, composed as the Host composes them.
     let features = Arc::new(
         crate::features::HostFeatureRegistry::compose(&crate::features::FeatureBuild {
             config: &config,
@@ -258,9 +255,7 @@ fn open_place(
         })
         .unwrap(),
     );
-    let teams = features.service::<clarp_teams::Desk>().unwrap();
     let works = fleet::Works {
-        teams: Some(teams.clone()),
         runtime: tokio::runtime::Handle::current(),
         opening_gate: crate::calls::opening_launch::channel().0,
         config: config.clone(),
@@ -318,7 +313,6 @@ fn open_place(
         refused,
         said,
         engine,
-        teams,
         features,
     })
 }

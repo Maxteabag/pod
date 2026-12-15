@@ -22,7 +22,6 @@ members = [
     "crates/clarp-sealed",
     "crates/clarp-intentions",
     "crates/clarp-dashboards",
-    "crates/clarp-teams",
     "crates/clarp-stories",
     "crates/clarp-janitors",
     "crates/clarp-oracle",
@@ -72,7 +71,6 @@ clarp-speech = { path = "crates/clarp-speech" }
 clarp-sealed = { path = "crates/clarp-sealed" }
 clarp-intentions = { path = "crates/clarp-intentions" }
 clarp-dashboards = { path = "crates/clarp-dashboards" }
-clarp-teams = { path = "crates/clarp-teams" }
 clarp-stories = { path = "crates/clarp-stories" }
 clarp-janitors = { path = "crates/clarp-janitors" }
 clarp-oracle = { path = "crates/clarp-oracle" }

@@ -537,7 +537,6 @@ fn agents_snapshot_slims_archived_rows_and_honors_include_archived_false() {
         "working_with",
         "backend_quota",
         "transit",
-        "team_ids",
     ] {
         assert!(
             active_row.get(omitted_null_key).is_none(),
@@ -996,7 +995,7 @@ fn sse_events_skip_excluded_and_disabled_modules_while_preserving_core_and_compa
 
     let all_stream = host.listen_at("/events");
     let filtered_stream = host.listen_at(
-        "/events?exclude_modules=janitors,voice,teams,stories,dashboards,intentions,calls",
+        "/events?exclude_modules=janitors,voice,stories,dashboards,intentions,calls",
     );
     wait_for("both SSE streams receive initial agent-roster", || {
         !all_stream.lock().unwrap().is_empty() && !filtered_stream.lock().unwrap().is_empty()
@@ -1103,7 +1102,7 @@ fn sse_events_skip_excluded_and_disabled_modules_while_preserving_core_and_compa
         &[],
         &[(
             "CLARP_MODULES_DISABLE",
-            "voice,janitors,teams,stories,dashboards,intentions,calls",
+            "voice,janitors,stories,dashboards,intentions,calls",
         )],
     );
     let host_agent = disabled_host.new_agent("DisabledModHost");

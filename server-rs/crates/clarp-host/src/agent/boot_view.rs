@@ -144,7 +144,8 @@ pub(super) struct BootViewCache {
     pub(super) cwd: String,
     pub(super) is_janitor: bool,
     pub(super) hides_coordination: bool,
-    pub(super) team_activity_ms: i64,
+    #[serde(alias = "team_activity_ms")]
+    pub(super) last_activity_ms: i64,
     pub(super) last_real_message_ms: i64,
     pub(super) latest_turn_start: i64,
     pub(super) latest_turn_activity: Option<i64>,
@@ -215,7 +216,7 @@ pub(super) fn persist_boot_view(
         cwd: cwd.to_owned(),
         is_janitor,
         hides_coordination,
-        team_activity_ms: view.team_activity_ms,
+        last_activity_ms: view.last_activity_ms,
         last_real_message_ms: view.last_real_message_ms,
         latest_turn_start: view.latest_turn_start,
         latest_turn_activity: view.latest_turn_activity,
@@ -301,7 +302,7 @@ pub(super) fn load_boot_view(setup: &Setup, now_ms: i64) -> Option<LoadedBootVie
     speech.forget_before(now_ms - clarp_kernel::spoken::KEPT_FOR_MS);
     let speech = Arc::new(speech);
     let view = Arc::new(View {
-        team_activity_ms: cache.team_activity_ms,
+        last_activity_ms: cache.last_activity_ms,
         last_real_message_ms: cache.last_real_message_ms,
         native_goal: None,
         latest_turn_start: cache.latest_turn_start,

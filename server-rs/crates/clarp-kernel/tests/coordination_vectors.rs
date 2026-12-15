@@ -95,7 +95,6 @@ fn whether_a_note_pages_the_user_is_the_python_hosts() {
             present: flag("present"),
             can_chat: flag("can_chat"),
             muted: flag("muted"),
-            is_team_leader: flag("is_team_leader"),
             quiet: flag("quiet"),
         };
         let ours = match note_decision(&agent) {

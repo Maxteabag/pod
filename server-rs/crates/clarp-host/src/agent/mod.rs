@@ -255,7 +255,7 @@ pub use while_busy::{Busy, Plan};
 /// What an agent is doing, as anyone may read it at any time without asking the agent.
 #[derive(Debug, Clone, PartialEq)]
 pub struct View {
-    pub team_activity_ms: i64,
+    pub last_activity_ms: i64,
     pub last_real_message_ms: i64,
     pub(crate) native_goal: Option<clarp_kernel::agent_goal::Goal>,
     pub latest_turn_start: i64,
@@ -301,7 +301,6 @@ impl View {
 
 /// Everything an agent's thread is given.
 pub struct Setup {
-    pub teams: Option<Arc<crate::features::teams::runtime::TurnTeams>>,
     pub(crate) versions: Arc<crate::cli_version::Cache>,
     pub(crate) delegation_rejoin: crate::fleet::delegations::Rejoin,
     pub runtime: tokio::runtime::Handle,
@@ -643,3 +642,19 @@ struct Worker {
     gateway_cancels: BTreeMap<TurnId, Arc<std::sync::atomic::AtomicBool>>,
 }
 
+impl Setup {
+    fn turn_settings(&self) -> clarp_actor::TurnSettings {
+        let hub = self.hub.clone();
+        let agent_id = self.record.agent_id.clone();
+        Box::new(move || {
+            let directory = hub.queue_directory();
+            clarp_actor::TurnPreferences {
+                chat_view: directory
+                    .as_deref()
+                    .map(|directory| crate::chat_view::preference(directory, &agent_id))
+                    .unwrap_or_default(),
+                text_ack: directory.as_deref().is_none_or(crate::text_turn_ack::enabled),
+            }
+        })
+    }
+}

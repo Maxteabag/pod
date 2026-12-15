@@ -12,7 +12,6 @@
 
 
 pub mod kind;
-pub mod team_transit;
 
 mod batch;
 mod recorder;
@@ -153,7 +152,6 @@ pub struct RecorderState {
     last_seq: Seq,
     conversation_seq: Seq,
     row_ts: i64,
-    team_effect_seq: Seq,
     floor: Seq,
 }
 
@@ -241,7 +239,6 @@ pub struct Recorder {
     /// The time of the newest row of the conversation: a row written after it is later
     /// ([`Batch::commit`]).
     row_ts: i64,
-    team_effect_seq: Seq,
     /// Where the agent was last started again: its conversation, as it is read, is what
     /// was written after this. 0: it never was.
     floor: Seq,

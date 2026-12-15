@@ -1,4 +1,4 @@
-//! SQLite-backed key-value engine for fleet, gallery, teams, and auxiliary tables.
+//! SQLite-backed key-value engine for fleet, gallery, and auxiliary tables.
 
 use std::path::Path;
 

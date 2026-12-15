@@ -730,7 +730,7 @@ pub const FEATURES: &[(&str, u64)] = &[
     ("agy_acp_startup", 253),
     ("upload_image", 254),
     ("decision_snooze", 255),
-    ("teams", 1),
+    ("teams_retired", 256),
 ];
 
 /// After this long without an event, a stream is sent a heartbeat.

@@ -470,7 +470,7 @@ pre_upgrade_backup() {
     local data_dir="$share/data" backups_dir="$share/data/backups"
     local has_db=0 name snap_name tmp_dir snap_dir old_token=""
     [ -d "$data_dir" ] || return 0
-    for name in fleet.db gallery.db teams.db client-events.sqlite playback-receipts.sqlite accepted.db; do
+    for name in fleet.db gallery.db client-events.sqlite playback-receipts.sqlite accepted.db; do
         if [ -f "$data_dir/$name" ]; then
             has_db=1
             break
@@ -548,7 +548,7 @@ def is_safe_file(path: pathlib.Path) -> bool:
     return path.is_file()
 
 rels = []
-for top in ("fleet.db", "gallery.db", "teams.db", "client-events.sqlite", "playback-receipts.sqlite", "accepted.db"):
+for top in ("fleet.db", "gallery.db", "client-events.sqlite", "playback-receipts.sqlite", "accepted.db"):
     p = data_dir / top
     if is_safe_file(p):
         rels.append(pathlib.Path(top))

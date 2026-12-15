@@ -22,7 +22,7 @@
 //!   tool (`clarp-story`) to the feature that claims the tool;
 //! - the hub asks [`event_module`] which feature owns an event, from the [`EventKinds`] each
 //!   catalogued feature declares, so `/events` filters a feature's events without naming it;
-//! - what a feature opens for the rest of the Host (the Teams desk) is found by its type with
+//! - what a feature opens for the rest of the Host is found by its type with
 //!   [`HostFeatureRegistry::service`];
 //! - `GET /server-info` publishes [`HostFeatureRegistry::manifest`] as `modules`, and leaves out of
 //!   its features every capability a feature that is not registered claims
@@ -31,7 +31,7 @@
 //! A disabled feature is never constructed: the catalog holds a function that builds it and the
 //! static [`FeatureDescriptor`] the registry needs about it while it is off, and nothing else.
 //!
-//! Every optional product module (all 14 non-baseline modules of `modules.rs`) is in [`CATALOG`].
+//! Every optional product module (all 13 non-baseline modules of `modules.rs`) is in [`CATALOG`].
 //! The 5 baseline modules (`Module::STANDARD`: `chats`, `core`, `settings`, `updates`,
 //! `notifications`) stay wired by the core and are carried in `HostFeatureRegistry.spec` when
 //! enabled; there is no legacy fallback.
@@ -49,7 +49,6 @@ pub mod meetings;
 pub mod oracle;
 pub mod speech;
 pub mod stories;
-pub mod teams;
 pub mod voice;
 
 use std::any::Any;
@@ -71,7 +70,7 @@ use crate::modules::{Module, ModulesManifest};
 use crate::tools::{ToolAnswer, ToolCall};
 
 /// What a feature is built with: the Host's configuration, and the engine of its key-value
-/// stores for a feature that keeps one of its own (`teams.db`).
+/// stores for a feature that keeps one of its own.
 pub struct FeatureBuild<'a> {
     pub config: &'a Config,
     pub tables: &'a dyn KeyValueEngine,
@@ -360,18 +359,6 @@ pub const CATALOG: &[FeatureEntry] = &[
         },
         shared: &[],
         build: stories::build,
-    },
-    FeatureEntry {
-        descriptor: FeatureDescriptor {
-            module: Module::Teams,
-            capabilities: teams::CAPABILITIES,
-            event_kinds: &teams::EVENT_KINDS,
-            shared_parts: &[],
-            admin_command: Some("leader-decision"),
-            agent_tool: None,
-        },
-        shared: &[],
-        build: teams::build,
     },
     FeatureEntry {
         descriptor: FeatureDescriptor {
