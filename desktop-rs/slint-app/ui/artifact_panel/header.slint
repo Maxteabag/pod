@@ -137,6 +137,54 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
     }
 }
 
+// Wrap, search and copy move together. The title and the two menu
+// actions remain on the first line even in a narrow code preview.
+component CanvasUtilities inherits HorizontalLayout {
+    in property <bool> show-source-view;
+    callback close-menus();
+    alignment: end;
+    spacing: Space.small;
+    // Wrap toggle (in Code or Source view)
+    if root.show-source-view: BlockIcon {
+        accessible-id: "block-view-wrap";
+        size: Grid.optical15;
+        icon: @image-url("../icons/wrap.svg");
+        // i18n: artifact side panel, toggle line wrapping
+        label: @tr("Wrap lines");
+        on: ArtifactPanelBridge.wrap;
+        accessible-checkable: true;
+        accessible-checked: ArtifactPanelBridge.wrap;
+        clicked => { ArtifactPanelBridge.wrap = !ArtifactPanelBridge.wrap; }
+    }
+    if ArtifactPanelBridge.reader-kind != "": BlockIcon {
+        accessible-id: "artifact-reader-open";
+        size: Grid.optical15;
+        icon: @image-url("../icons/rail-search.svg");
+        label: ArtifactPanelBridge.reader-plain ? ArtifactPanelBridge.reader-plain-label
+            // i18n: Artifact toolbar search button for a text preview or the full contents list.
+            : ArtifactPanelBridge.webview-active ? @tr("Find in text preview") : @tr("Contents and search");
+        on: ArtifactPanelBridge.reader-active;
+        clicked => {
+            root.close-menus();
+            ArtifactPanelBridge.reader-toggle();
+        }
+    }
+    // Direct access to the original report source, code or table.
+    if ArtifactPanelBridge.export-text != "" && (ArtifactPanelBridge.mode == "code" || ArtifactPanelBridge.mode == "table" || ArtifactPanelBridge.mode == "report"): CopyIcon {
+        key: "block-view-copy";
+        size: Grid.optical15;
+        text: ArtifactPanelBridge.export-text;
+        label: ArtifactPanelBridge.mode == "code"
+            // i18n: artifact side panel, copy code
+            ? @tr("Copy code")
+            : ArtifactPanelBridge.mode == "table"
+                // i18n: artifact side panel, copy table as Markdown
+                ? @tr("Copy table")
+                // i18n: artifact side panel, copy artifact content
+                : @tr("Copy");
+    }
+}
+
 // Canvas Sub-Header (visible on Canvas tab)
 export component ArtifactPanelCanvasHeader inherits Rectangle {
     in-out property <bool> export-menu-open;
@@ -149,9 +197,17 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
     background: Palette.raised;
     property <bool> external: ArtifactPanelBridge.mode != "list" && (ArtifactPanelBridge.browser || ArtifactPanelBridge.can-open-external);
     property <bool> compact-actions: root.width < Grid.u180 + 3 * ChromeText.label;
-    function open-original() {
+    property <bool> has-utilities: root.show-source-view || ArtifactPanelBridge.reader-kind != ""
+        || (ArtifactPanelBridge.export-text != "" && (ArtifactPanelBridge.mode == "code"
+            || ArtifactPanelBridge.mode == "table" || ArtifactPanelBridge.mode == "report"));
+    property <bool> stack-utilities: root.compact-actions
+        && (root.width < Grid.u110 || ArtifactPanelBridge.total-count > 0 || ArtifactPanelBridge.reader-kind != "");
+    function close-menus() {
         root.export-menu-open = false;
         root.version-menu-open = false;
+    }
+    function open-original() {
+        root.close-menus();
         ArtifactPanelBridge.open-external();
     }
     height: header-col.preferred-height;
@@ -224,46 +280,10 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 }
                 zoom-ind-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.zoom-reset(); } }
             }
-            // Wrap toggle (in Code or Source view)
-            if root.show-source-view: BlockIcon {
-                accessible-id: "block-view-wrap";
-                size: Grid.optical15;
-                icon: @image-url("../icons/wrap.svg");
-                // i18n: artifact side panel, toggle line wrapping
-                label: @tr("Wrap lines");
-                on: ArtifactPanelBridge.wrap;
-                accessible-checkable: true;
-                accessible-checked: ArtifactPanelBridge.wrap;
-                clicked => { ArtifactPanelBridge.wrap = !ArtifactPanelBridge.wrap; }
-            }
-            if ArtifactPanelBridge.reader-kind != "": BlockIcon {
-                y: (parent.height - self.height) / 2;
-                accessible-id: "artifact-reader-open";
-                size: Grid.optical15;
-                icon: @image-url("../icons/rail-search.svg");
-                label: ArtifactPanelBridge.reader-plain ? ArtifactPanelBridge.reader-plain-label
-                    // i18n: Artifact toolbar search button for a text preview or the full contents list.
-                    : ArtifactPanelBridge.webview-active ? @tr("Find in text preview") : @tr("Contents and search");
-                on: ArtifactPanelBridge.reader-active;
-                clicked => {
-                    root.export-menu-open = false;
-                    root.version-menu-open = false;
-                    ArtifactPanelBridge.reader-toggle();
-                }
-            }
-            // Direct access to the original report source, code or table.
-            if ArtifactPanelBridge.export-text != "" && (ArtifactPanelBridge.mode == "code" || ArtifactPanelBridge.mode == "table" || ArtifactPanelBridge.mode == "report"): CopyIcon {
-                key: "block-view-copy";
-                size: Grid.optical15;
-                text: ArtifactPanelBridge.export-text;
-                label: ArtifactPanelBridge.mode == "code"
-                    // i18n: artifact side panel, copy code
-                    ? @tr("Copy code")
-                    : ArtifactPanelBridge.mode == "table"
-                        // i18n: artifact side panel, copy table as Markdown
-                        ? @tr("Copy table")
-                        // i18n: artifact side panel, copy artifact content
-                        : @tr("Copy");
+            if root.has-utilities && !root.stack-utilities: CanvasUtilities {
+                horizontal-stretch: 0;
+                show-source-view: root.show-source-view;
+                close-menus => { root.close-menus(); }
             }
             // First-class 1-click Open button (browser for HTML reports, OS default viewer for any other format)
             if root.external && !root.compact-actions: CanvasActionPill {
@@ -296,6 +316,11 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                     root.export-menu-open = !root.export-menu-open;
                 }
             }
+        }
+
+        if root.has-utilities && root.stack-utilities: CanvasUtilities {
+            show-source-view: root.show-source-view;
+            close-menus => { root.close-menus(); }
         }
 
         // Collapsible overflow menu strip (inside header layout so embedded WebView adjusts cleanly)

@@ -414,7 +414,7 @@ export component Pane inherits Rectangle {
     persona-popup := PopupWindow {
         x: Math.clamp(root.persona-left, Grid.u4, Math.max(Grid.u4, root.width - self.width - Grid.u4));
         y: root.persona-bottom + Space.tight;
-        width: Grid.u110;
+        width: Math.min(Math.max(Grid.u110, 15 * ChromeText.detail), Math.max(Grid.pixel, root.width - Grid.u8));
         height: persona-body.height;
         close-policy: close-on-click-outside;
         persona-body := Rectangle {

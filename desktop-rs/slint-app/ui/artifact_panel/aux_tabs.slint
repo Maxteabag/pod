@@ -301,7 +301,7 @@ export component ArtifactPanelTerminalTab inherits VerticalLayout {
     spacing: 0px;
     Rectangle {
         vertical-stretch: 0;
-        property <length> line: Math.max(Grid.u18, ChromeText.note + Space.normal);
+        property <length> line: Math.max(Grid.u18, launch.height + Space.normal);
         property <bool> stacked: caption.preferred-width + launch.width + Space.normal + 2 * Space.medium > self.width;
         height: self.stacked ? caption.height + self.line + Space.small : self.line;
         background: Palette.raised;
@@ -318,6 +318,7 @@ export component ArtifactPanelTerminalTab inherits VerticalLayout {
             vertical-alignment: center;
         }
         launch := CanvasActionPill {
+            label-limit: Math.max(Grid.pixel, parent.width - 2 * Space.medium);
             x: parent.stacked ? Space.medium : parent.width - Space.medium - self.width;
             y: parent.height - (parent.line + self.height) / 2;
             // i18n: terminal tab launch interactive agent terminal button
