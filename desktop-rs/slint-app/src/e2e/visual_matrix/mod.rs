@@ -371,9 +371,8 @@ mod picker {
     const MODEL: &str = "studio-24";
 
     fn open(app: &App, w: &AppWindow) {
-        let key = format!("chat-menu:{}", app.active_id());
+        let key = format!("composer-model:{}", app.active_id());
         crate::org_view::check::click(w, &key);
-        crate::org_view::check::click(w, "chat-menu-model");
     }
 
     pub(super) fn prepare(stages: &mut Vec<Stage>) {

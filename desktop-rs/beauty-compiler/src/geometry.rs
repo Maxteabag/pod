@@ -201,9 +201,9 @@ impl Frame {
         // Keep the text gutter even when the first pill has no caption.
         let mut gap = 8.;
         for (id, after) in [
+            ("composer-meter:", 8.),
             ("header-policy:", 8.),
-            ("composer-level:", 4.),
-            ("composer-meter:", 4.),
+            ("composer-model:", 4.),
             ("pane-skills:", 4.),
             ("pane-artifacts:", 2.),
             ("chat-menu:", 0.),
@@ -282,10 +282,7 @@ impl Frame {
         let attach = require("composer-attach");
         let editor = require("composer-editor");
         if self.scene == "workspace" {
-            require("composer-meter:");
-            if self.item("composer-model:").is_some() {
-                errors.push("model picker belongs in the chat menu".into());
-            }
+            require("composer-model:");
         }
         if self.item("composer-send").is_some() {
             errors.push("unexpected Send button".into());
@@ -496,7 +493,7 @@ mod tests {
             "items":{
                 "header-sidebar-toggle:a":[268,12,32,32],
                 "pane-name:a":[340,19,65,18],"pane-subtitle:a":[421,19,134,18],
-                "header-policy:a":[563,18,88,20],"composer-meter:a":[659,12,148,32],
+                "header-policy:a":[563,18,88,20],"composer-model:a":[659,12,148,32],
                 "pane-skills:a":[813,14,60,28],
                 "pane-artifacts:a":[877,14,101,28],"chat-menu:a":[984,12,32,32],
                 "composer-surface:a":[400,700,600,60],"row:trip-end":[400,422,600,100],
@@ -519,8 +516,8 @@ mod tests {
             ("header-policy:a", 0, 10., "header"),
             ("pane-skills:a", 1, 3., "header"),
             ("pane-artifacts:a", 2, 10., "header"),
-            ("composer-meter:a", 1, -4., "header composer-meter"),
-            ("composer-meter:a", 2, 8., "header pane-skills"),
+            ("composer-model:a", 1, -4., "header composer-model"),
+            ("composer-model:a", 2, 8., "header pane-skills"),
             ("composer-stop", 0, 6., "clearance"),
             ("composer-editor", 2, -170., "draft space"),
             ("composer-editor", 0, -26., "draft overlaps"),

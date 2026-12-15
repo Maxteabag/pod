@@ -13,20 +13,8 @@ use slint::{ComponentHandle, Model, platform::Key};
 
 const LAST_PERSONAL: usize = 24;
 
-const MODEL_ITEM: &str = "chat-menu-model";
-
-fn open_model() -> bool {
-    press(&format!("chat-menu:{}", app_now().active_id())) && press(MODEL_ITEM)
-}
-
-fn check_model_label(expected: &str) {
-    let opened = press(&format!("chat-menu:{}", app_now().active_id()));
-    let model = label(MODEL_ITEM);
-    check(opened && model == format!("Model: {expected}"),
-        &format!("the Chat menu names the current tier: {model:?}"));
-    if opened {
-        press(&format!("chat-menu:{}", app_now().active_id()));
-    }
+fn pill() -> String {
+    format!("composer-model:{}", app_now().active_id())
 }
 
 fn label(id: &str) -> String {
@@ -56,7 +44,11 @@ fn check_chat(expected: &str) {
         row == expected,
         &format!("session row shows the tier: {row:?}"),
     );
-    check_model_label(expected);
+    let composer = label(&pill());
+    check(
+        composer == expected,
+        &format!("composer pill shows only the tier: {composer:?}"),
+    );
 }
 
 fn sent(count: usize, model: &str, effort: &str) -> bool {
@@ -126,7 +118,7 @@ fn open_checked() -> Stage {
                 && report().composer_focused && app.active_draft().is_empty(),
             "picker closed and returned focus to the empty composer",
         );
-        check(open_model(), "reopen the checked model");
+        check(press(&pill()), "reopen the checked model");
         true
     }))
 }
@@ -265,7 +257,7 @@ pub(super) fn run(out: String) {
                     "session row retains status without legacy service or raw model metadata",
                 );
                 shot(&initial, "tiers-01-chat");
-                check(open_model(), "open the rendered composer tier picker");
+                check(press(&pill()), "open the rendered composer tier picker");
                 true
             }),
         ),
@@ -307,7 +299,7 @@ pub(super) fn run(out: String) {
                     return false;
                 }
                 check_chat("Nordlys");
-                check(open_model(), "reopen the picker for this tier");
+                check(press(&pill()), "reopen the picker for this tier");
                 true
             }),
         ),
@@ -486,7 +478,7 @@ pub(super) fn run(out: String) {
                     app.engine.borrow().roster().find("mike").is_some_and(|a| a.model == "missing-id"),
                     "the existing chat still uses its retired model",
                 );
-                check(open_model(), "open Mike's retired tier");
+                check(press(&pill()), "open Mike's retired tier");
                 true
             }),
         ),
@@ -509,10 +501,10 @@ pub(super) fn run(out: String) {
                     &format!("Down then Return selects the first tier once for Mike ({calls:?})"),
                 );
                 check(
-                    element("model-picker").is_none() && report().composer_focused,
+                    element("model-picker").is_none() && report().composer_focused
+                        && label(&pill()) == "Atelier",
                     "Mike's updated tier returns focus to his composer",
                 );
-                check_model_label("Atelier");
                 // Include the empty id to let the fixture accept explicit Default.
                 let models: Vec<_> = std::iter::once(json!({"id":""}))
                     .chain((1..=LAST_PERSONAL).map(|n| json!({"id":format!("listed-{n}")})))
@@ -537,7 +529,7 @@ pub(super) fn run(out: String) {
                     return false;
                 }
                 drop(engine);
-                check(open_model(), "open the empty picker");
+                check(press(&pill()), "open the empty picker");
                 true
             }),
         ),
@@ -579,7 +571,7 @@ pub(super) fn run(out: String) {
                 // A profile that just closed can have a queued one-tick
                 // focus return. Open the picker in that same turn.
                 app.focus_composer();
-                check(open_model(), "open the personal picker");
+                check(press(&pill()), "open the personal picker");
                 true
             }),
         ),

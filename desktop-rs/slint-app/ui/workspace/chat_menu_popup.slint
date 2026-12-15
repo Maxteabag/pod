@@ -1,14 +1,12 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
-import { Palette, Look } from "../theme.slint";
+import { Palette, Look, ChromeText } from "../theme.slint";
 import { ProfileBridge } from "../profile.slint";
 import { ChatMenu, ChatMenuItem, PaneView } from "models.slint";
 
 export component ChatMenuPopup inherits Rectangle {
     in property <PaneView> pane;
     in property <length> available-height;
-    in property <string> model-label;
-    callback open-model();
     callback open-terminal();
   height: Math.min(root.available-height, menu-list.preferred-height);
   border-radius: Look.keyboard-focus ? Design.fine : Design.card;
@@ -46,12 +44,29 @@ export component ChatMenuPopup inherits Rectangle {
           key: "Ctrl+F";
           clicked => { ChatMenu.search-in-chat(); }
       }
-      if ChatMenu.submenu == "": ChatMenuItem {
-          id: "chat-menu-model";
-          // i18n: chat's ⋯ menu, opens the model and effort picker
-          text: @tr("Model");
-          value: root.model-label;
-          clicked => { root.open-model(); }
+      if ChatMenu.submenu == "" && root.pane.meter != "": VerticalLayout {
+          padding-left: Space.room;
+          padding-right: Space.room;
+          padding-top: Space.tight;
+          padding-bottom: Space.tight;
+          spacing: Space.pin;
+          Text {
+              // i18n: chat menu, heading above the context usage and quota reading
+              text: @tr("Context");
+              color: Palette.text;
+              font-size: ChromeText.hint;
+          }
+          Text {
+              min-width: 0px;
+              text: root.pane.meter;
+              wrap: word-wrap;
+              color: root.pane.meter-warn ? Palette.warning : Palette.muted;
+              font-family: Palette.code-family;
+              font-size: ChromeText.detail;
+              accessible-role: text;
+              accessible-id: "chat-menu-context:" + root.pane.id;
+              accessible-label: self.text;
+          }
       }
       if ChatMenu.submenu == "" && ChatMenu.view-shown: ChatMenuItem {
           id: "chat-menu-view";
