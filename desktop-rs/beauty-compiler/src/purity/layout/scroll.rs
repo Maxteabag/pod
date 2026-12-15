@@ -88,13 +88,24 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
                     node.kind() == K::Function && {
                         let action = expression(&node);
                         action.contains("StartAgent.workspace-chosen(")
+                            && action.contains("workspace.focus()")
                             && action.contains("workspace.cursor-to-end()")
                             && action.contains("form.reveal(workspace.y,workspace.height)")
                     }
                 })
             });
-            if !reveal {
+            if !reveal || !matches(element, &[("follow-caret", "true")]) {
                 report("reveal the selected workspace and its path ending");
+            }
+        }
+        ("Field", "TextInput") if named(element, "inner") => {
+            let follows = binding(element, "x")
+                .is_some_and(|x| x.contains("Look.reveal(") && x.contains("self.caret-x"));
+            if !follows
+                || !binding(element, "width").is_some_and(|w| w.contains("self.preferred-width"))
+                || !expression(element).contains("self.caret-x=position.x")
+            {
+                report("keep the caret and long folder names inside the text viewport");
             }
         }
         ("StartAgentDialog", "FolderGrid")
