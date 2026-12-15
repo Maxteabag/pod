@@ -19,6 +19,9 @@ pub(crate) struct TurnQueue {
     generation: u64,
     /// tag → the session whose queue the action changes
     action_sessions: HashMap<String, String>,
+    /// A queue editor can stay open across an unrelated reload. Keep
+    /// each outstanding PUT associated with the message it will change.
+    edits: HashMap<String, String>,
     /// The Send now tags in flight.
     sends: std::collections::HashSet<String>,
     /// Send now on a `queue_steer` Host, by the tag of its step in flight:
@@ -161,13 +164,24 @@ impl Engine {
         format!("/turn-queue/{}", clarp_core::endpoint::percent_encode_segment(id))
     }
 
+    /// True until the Host has answered this message's pending edit.
+    pub fn queued_turn_saving(&self, queue_id: &str) -> bool {
+        on_peer!(self.queue_peer_ref(), |engine, _local| engine.queued_turn_saving(queue_id));
+        self.queue.edits.iter().any(|(tag, id)| {
+            id == queue_id && self.queue.action_sessions.get(tag) == Some(&self.queue.session)
+        })
+    }
+
     pub fn update_queued_turn(&mut self, queue_id: &str, text: &str) {
         on_peer!(self.queue_peer_mut(), |engine, _local| engine.update_queued_turn(queue_id, text));
         let text = text.trim();
         if !queue_id.is_empty() && !text.is_empty() {
             let mut body = json!({"text": text});
             self.ask_voice(&mut body);
-            self.queue_action("PUT", &Self::queue_item_path(queue_id), body);
+            if let Some(tag) = self.queue_action("PUT", &Self::queue_item_path(queue_id), body) {
+                self.queue.edits.insert(tag, queue_id.to_owned());
+                self.changes.push(Change::Queue(self.queue.session.clone()));
+            }
         }
     }
 
@@ -369,6 +383,7 @@ impl Engine {
             self.queue.error.clear();
             self.changes.push(Change::Queue(session.to_owned()));
         } else if tag.starts_with("queue-action:") {
+            self.queue.edits.remove(tag);
             self.queue.sends.remove(tag);
             let session = self.queue.action_sessions.remove(tag).unwrap_or_default();
             self.queue.chains.remove(tag);
@@ -411,6 +426,7 @@ impl Engine {
             }
             self.queue.loading = false;
         } else if tag.starts_with("queue-action:") {
+            self.queue.edits.remove(tag);
             // Send now refused (a turn runs after all, it cannot be steered,
             // or it ended meanwhile): the next way of sending it now, until
             // none is left; then it waits on, and says so calmly.
