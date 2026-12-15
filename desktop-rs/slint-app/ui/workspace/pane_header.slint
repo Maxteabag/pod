@@ -100,15 +100,23 @@ export component PaneHeader inherits Rectangle {
     property <length> small-button: Math.min(Math.max(0px, (self.width - Space.tight) / 3),
         Math.clamp((self.width - Grid.u24) / 2, Grid.u12, Grid.u14));
     property <length> small-left: Math.max(0px, self.width - 2 * self.small-button - Space.tight);
-    property <length> edge-pad: Design.glass && !Look.keyboard-focus && self.width >= Grid.u215 ? Grid.u7 : Grid.u4;
-    property <length> menu-width: root.menu-in-header ? Grid.u17 + root.edge-pad : Grid.u4;
-    // Give the identity, Artifacts and chat menu distinct targets in a narrow split.
+    // Reserve the floating surface first, then place both targets
+    // inside its two strokes. In minimum splits shrink the margin
+    // before reducing any of the three 24px action slots.
     property <bool> narrow: !Look.keyboard-focus && self.width < Grid.u90;
+    property <bool> frosted: Design.glass && !Look.keyboard-focus;
+    property <length> glass-margin: !self.frosted ? 0px
+        : self.narrow ? Math.clamp((self.width - Grid.u48) / 2, 0px, Space.tight) : Space.normal;
     property <length> key-gap: Space.tight;
-    property <length> key-width: self.narrow ? Math.clamp((self.width - 4 * self.key-gap) / 3, 0px, Grid.u16) : Grid.u16;
-    property <length> profile-start: self.tiny ? Space.pin : self.narrow ? self.key-gap : self.edge-pad;
+    property <length> edge-pad: self.glass-margin + (!self.narrow ? Space.normal
+        : self.frosted ? Space.small : self.key-gap);
+    property <length> profile-start: self.frosted ? self.glass-margin + (self.narrow ? Space.room : Space.medium)
+        : self.tiny ? Space.pin : self.edge-pad;
+    property <length> key-width: self.narrow ? Math.clamp(
+        (self.width - self.profile-start - self.edge-pad - 2 * self.key-gap) / 3, 0px, Grid.u16) : Grid.u16;
+    property <length> menu-width: root.menu-in-header ? Grid.u17 + root.edge-pad : Grid.u4;
     property <bool> compact-name: self.tiny || (self.narrow && self.identity-room < Grid.u16);
-    property <length> actions-end: self.narrow ? self.width - self.key-width - 2 * self.key-gap
+    property <length> actions-end: self.narrow ? self.width - self.key-width - self.edge-pad - self.key-gap
         : self.width - self.menu-width - (Look.keyboard-focus ? 0px : Space.tight);
     // Divide the space after reserving the identity, then fit whole captions.
     property <length> identity-min: Math.max(Grid.u40, 8 * Look.header-note-size);
@@ -137,8 +145,8 @@ export component PaneHeader inherits Rectangle {
     property <length> info-gap: self.show-info ? Space.large : 0px;
     // A single stationary tinted layer. Scrolling never samples a
     // blurred copy of the transcript or paints through the top rim.
-    if Design.glass && !Look.keyboard-focus: Rectangle {
-      x: Space.normal;
+    if root.frosted: Rectangle {
+      x: root.glass-margin;
       y: Space.pin;
       width: Math.max(0px, parent.width - 2 * self.x);
       height: Math.max(0px, parent.height - 2 * self.y);
@@ -370,7 +378,7 @@ export component PaneHeader inherits Rectangle {
     if root.menu-in-header: TipButton {
       width: root.tiny ? root.small-button : root.key-width;
       icon-size: Math.min(Grid.u9, self.width);
-      x: parent.width - self.width - (root.tiny ? Space.pin : root.narrow ? root.key-gap : root.edge-pad);
+      x: parent.width - self.width - (root.tiny ? Space.pin : root.edge-pad);
       y: (parent.height - self.height) / 2;
       corner-radius: Look.r-control;
       tip-below: true;
