@@ -341,9 +341,10 @@ pub fn conversation_view_check(out: String) {
             true
         })),
         ("focus the writing row", Box::new(move |app, window, elapsed| {
+            let Some(boxed) = row(BOX) else { return false };
             if elapsed < Duration::from_millis(450) { return false; }
             check(crate::artifacts_view::selected(app).as_deref() == Some(BOX), "K selects the writing row");
-            layout_proofs::running_header(window, &row(BOX).unwrap(), true);
+            layout_proofs::running_header(window, &boxed, true);
             shot(&focused, "conversation-03-focus");
             crate::artifacts_view::leave(app);
             let at = now_ms();

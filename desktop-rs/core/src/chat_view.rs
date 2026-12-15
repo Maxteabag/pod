@@ -470,7 +470,6 @@ pub fn running_box(entries: &[Entry], turn_id: &str, look: &BoxLook) -> Vec<Entr
         title,
         meta: look.meta.clone(),
         secondary: second,
-        reserve_secondary: true,
         expandable,
         expanded: open,
         rev: fold.map_or(0, |f| f.rev),
