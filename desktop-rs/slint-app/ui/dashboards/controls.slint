@@ -2,6 +2,7 @@ import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { ListView } from "std-widgets.slint";
 import { Palette, Look, ChromeText } from "../theme.slint";
+import { TooltipArea } from "../tooltip.slint";
 import { Field } from "../fields.slint";
 import { DashBlockView, NativeBridge } from "models.slint";
 
@@ -14,7 +15,6 @@ export component NativeButton inherits Rectangle {
     in property <bool> danger;
     in property <bool> enabled: true;
     callback clicked();
-    callback reveal();
     height: Math.max(Design.target, ChromeText.detail * Design.ui-leading + Space.medium);
     preferred-width: label.preferred-width + Grid.u12 + (root.icon.width > 0 ? ChromeText.detail + Space.small : 0px);
     min-width: Grid.u18;
@@ -50,10 +50,7 @@ export component NativeButton inherits Rectangle {
     }
     keys := FocusScope {
         enabled: root.enabled;
-        changed has-focus => {
-            NativeBridge.keyboard = self.has-focus;
-            if (self.has-focus) { root.reveal(); }
-        }
+        changed has-focus => { NativeBridge.keyboard = self.has-focus; }
         key-pressed(event) => {
             if (event.text == Key.Return || event.text == " ") {
                 if (!event.repeat && root.enabled) { root.clicked(); }
@@ -62,7 +59,8 @@ export component NativeButton inherits Rectangle {
             reject
         }
     }
-    touch := TouchArea {
+    touch := TooltipArea {
+        tip: label.preferred-width > label.width ? root.text : "";
         enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { keys.focus(); root.clicked(); }
