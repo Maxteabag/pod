@@ -3,6 +3,19 @@
 use super::{K, Node, ancestors, binding, elements, kind, length};
 
 pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {
+    // Both the warning and the name can have a complete accessible
+    // value even when neither has room to show more than a few letters.
+    if component == "Row"
+        && matches!(ty, "Text" | "ChromeLabel")
+        && binding(element, "text").as_deref() == Some("root.chat.watch")
+        && (elements(element)
+            .next()
+            .is_none_or(|e| kind(&e) != "VerticalLayout")
+            || binding(element, "wrap").as_deref() != Some("word-wrap")
+            || binding(element, "height").is_some())
+    {
+        report("let the chat warning wrap on its own line without squeezing the name");
+    }
     // A repeated action is safe in a wrapping grid, in a scrolling strip
     // with an explicit content span, or when each width has a finite share.
     if ["Option", "Pill", "Chip", "Button", "Badge"]
