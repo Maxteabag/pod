@@ -699,6 +699,10 @@ export component Transcript inherits FocusScope {
     // pages towards the row until it reports where it is drawn.
     public function reveal(index: int) {
         ArtifactBridge.reader-moved();
+        // A search jump supersedes any old reading-position correction,
+        // including the one requested when a menu changed language.
+        root.goal-ticks = 0;
+        root.kept-id = "";
         root.seeking-row = false;
         root.holding = false;
         root.settling = false;
@@ -782,7 +786,7 @@ export component Transcript inherits FocusScope {
     // Leave its position alone while it still crosses the top. A reader
     // action cancels these corrections just as it cancels a row jump.
     public function keep-row(index: int) {
-        if (root.follow || root.dragging || root.seeking-row || root.holding
+        if (root.follow || root.dragging || root.seeking-row || root.holding || root.revealing
             || (root.goal-ticks > 0 && root.kept-id == "")
             || index < 0 || index >= root.rows.length || root.rows[index].id == "") {
             return;

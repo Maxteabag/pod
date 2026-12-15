@@ -18,7 +18,7 @@ impl Frame {
             .find_first();
         // The hidden Text only measures the line. Inspect the painted input
         // used for selection, which also has an ID in optimized checks.
-        let input = row.and_then(|e| {
+        let input = row.as_ref().and_then(|e| {
             e.query_descendants()
                 .match_predicate(|block| block.accessible_id().as_deref() == Some("code-input"))
                 .find_first()
@@ -40,12 +40,28 @@ impl Frame {
             return false;
         }
         shot(out, name);
-        inspect(out, name, window, bounds);
+        let frame_right = row
+            .and_then(|e| {
+                e.query_descendants()
+                    .match_predicate(|block| block.accessible_id().as_deref() == Some("code-block"))
+                    .find_first()
+            })
+            .map(|frame| {
+                let (left, _, width, _) = crate::e2e::rect(&frame);
+                ((left + width) * scale).round() as u32
+            });
+        inspect(out, name, window, bounds, frame_right);
         true
     }
 }
 
-fn inspect(out: &str, name: &str, window: &crate::AppWindow, [x, y, w, h]: [u32; 4]) {
+fn inspect(
+    out: &str,
+    name: &str,
+    window: &crate::AppWindow,
+    [x, y, w, h]: [u32; 4],
+    frame_right: Option<u32>,
+) {
     let mark = window.global::<crate::Palette>().get_warning();
     let Ok(frame) = image::open(format!("{out}/{name}.png")) else {
         check(false, "the fenced-code screenshot can be read");
@@ -58,6 +74,31 @@ fn inspect(out: &str, name: &str, window: &crate::AppWindow, [x, y, w, h]: [u32;
         check(false, "the active code is inside the frame");
         return;
     }
+    // The long third source line continues past the visible column. Sample
+    // the inside of the frame, away from both border and scroll indicator.
+    let base = window.global::<crate::Palette>().get_sunken();
+    let fill = [base.red(), base.green(), base.blue()];
+    let scale = window.window().scale_factor();
+    let band = |dp: f32| (dp * scale).round() as u32;
+    let clear = frame_right.is_some_and(|right| {
+        right <= frame.width()
+            && right > x + band(10.)
+            && right < x + w
+            && (right - band(9.)..right - band(3.)).all(|column| {
+                (y..y + height).all(|row| {
+                    frame
+                        .get_pixel(column, row)
+                        .0
+                        .into_iter()
+                        .zip(fill)
+                        .all(|(a, b)| a.abs_diff(b) <= 1)
+                })
+            })
+    });
+    check(
+        clear,
+        &format!("long code keeps a clear inner gutter before {frame_right:?}"),
+    );
     let crop = image::imageops::crop_imm(&frame, x, y, width, height).to_image();
     // The underline spans the word in the mark colour. The first two
     // physical lines start with identical words, four monospace columns apart.
