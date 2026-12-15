@@ -25,6 +25,31 @@ fn cramped_bubble(pad: &str) -> bool {
 
 pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {
     let get = |name| binding(node, name);
+    if component == "PaneHeader"
+        && let Some(start) = get("profile-start")
+        && (!start.contains("self.glass-margin+")
+            || !get("edge-pad").is_some_and(|e| e.starts_with("self.glass-margin+")))
+    {
+        report("reserve the glass margin before both header insets");
+    }
+    if component == "Sidebar"
+        && get("accessible-id").as_deref() == Some(r#""front-desk-focus""#)
+        && get("primary").as_deref() != Some("false")
+    {
+        report("keep the notification preference distinct from the active Watch filter");
+    }
+    if component == "SkillsInspector"
+        && ty == "VerticalLayout"
+        && elements(node).next().is_some_and(|p| {
+            kind(&p) == "ScrollView"
+                && binding(&p, "content-width").as_deref() == Some("self.visible-width")
+        })
+        && !get("padding-right")
+            .and_then(|v| length(&v))
+            .is_some_and(|v| v >= 10.)
+    {
+        report("reserve a scrollbar gutter outside the inspector cards");
+    }
     if component == "TranscriptRow" && get("side-pad").is_some_and(|expr| cramped_bubble(&expr)) {
         report("keep at least 8px of bubble inset available in a narrow split");
     }

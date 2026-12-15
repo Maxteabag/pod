@@ -9,6 +9,32 @@ impl Box2 {
         w > 0. && h > 0. && self.2 >= w + 16. && self.3 >= h + 6.
     }
 
+    /// The profile is measured against the actual inset frame, not the
+    /// pane behind it. Check the first painted column as well as its box.
+    pub fn header_insets(
+        self,
+        title: Self,
+        library: Self,
+        menu: Self,
+        stroke: f32,
+        first_ink: Option<f32>,
+        scale: f32,
+    ) -> bool {
+        let left = self.0 + stroke;
+        [title, library, menu]
+            .into_iter()
+            .all(|b| self.shows(Some(b), scale))
+            && stroke.is_finite()
+            && stroke >= 0.
+            && title.0 - left >= 7. - 0.51 / scale
+            && first_ink.is_some_and(|x| x - left >= 7. - 1. / scale && x < title.right())
+            && self.right() - stroke - menu.right() >= 3. - 0.51 / scale
+            && title.right() <= library.0
+            && library.right() + 2. <= menu.0
+            && menu.2 >= 24.
+            && library.2 >= 24.
+    }
+
     /// A full-width terminal row shares the lower two arcs of its menu.
     /// Compare the rendered radii after the renderer clamps each to half
     /// the shortest side. Square corners stay square at any inset.
@@ -37,6 +63,39 @@ impl Box2 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_letter_and_both_controls_stay_inside_the_glass() {
+        let rim = Box2(272., 6., 129., 38.);
+        let title = Box2(280., 9., 43., 32.);
+        let open = Box2(330., 11., 29., 28.);
+        let menu = Box2(365., 9., 32., 32.);
+        for scale in [1., 1.25, 2.] {
+            assert!(rim.header_insets(title, open, menu, 1., Some(281.), scale));
+            for x in [268., 272., 279.] {
+                assert!(!rim.header_insets(
+                    Box2(x, 9., 43., 32.),
+                    open,
+                    menu,
+                    1.,
+                    Some(x + 1.),
+                    scale
+                ));
+            }
+            for x in [None, Some(273.), Some(f32::NAN)] {
+                assert!(!rim.header_insets(title, open, menu, 1., x, scale));
+            }
+            assert!(!rim.header_insets(
+                title,
+                open,
+                Box2(369., 9., 32., 32.),
+                1.,
+                Some(281.),
+                scale
+            ));
+            assert!(!rim.header_insets(title, open, menu, 2., Some(281.), scale));
+        }
+    }
 
     #[test]
     fn fitted_menu_arcs_are_concentric_at_fractional_scale() {

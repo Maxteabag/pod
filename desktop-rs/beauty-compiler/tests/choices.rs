@@ -342,3 +342,29 @@ fn names_in_a_skill_list_can_use_another_line() {
         );
     }
 }
+
+#[test]
+fn painted_edges_are_separate_from_the_outer_container() {
+    let header = include_str!("../../slint-app/ui/workspace/pane_header.slint");
+    let sidebar = include_str!("../../slint-app/ui/sidebar.slint");
+    let list = include_str!("../../slint-app/ui/skills_inspector.slint");
+    for (source, start, old, reason) in [
+        (header, "self.glass-margin + ", "", "glass margin"),
+        (
+            sidebar,
+            "primary: false;",
+            "primary: true;",
+            "notification preference",
+        ),
+        (
+            list,
+            "padding-right: Space.room;",
+            "padding-right: Space.small;",
+            "scrollbar gutter",
+        ),
+    ] {
+        inspect(source).unwrap();
+        let broken = source.replace(start, old);
+        assert!(inspect(&broken).unwrap_err().contains(reason), "{reason}");
+    }
+}
