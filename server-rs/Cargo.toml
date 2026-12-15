@@ -29,6 +29,7 @@ members = [
     "crates/clarp-meetings",
     "crates/clarp-artifacts",
     "crates/clarp-voice",
+    "crates/clarp-widgets",
     "crates/clarp-goals-domain",
     "crates/clarp-feature-sdk",
     "crates/clarp-org",
@@ -78,6 +79,7 @@ clarp-calls = { path = "crates/clarp-calls" }
 clarp-meetings = { path = "crates/clarp-meetings" }
 clarp-artifacts = { path = "crates/clarp-artifacts" }
 clarp-voice = { path = "crates/clarp-voice" }
+clarp-widgets = { path = "crates/clarp-widgets" }
 clarp-goals-domain = { path = "crates/clarp-goals-domain" }
 clarp-feature-sdk = { path = "crates/clarp-feature-sdk" }
 clarp-org = { path = "crates/clarp-org" }

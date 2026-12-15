@@ -4,6 +4,7 @@
     {"id": "pod-media", "pack": "core", "description": "Publish files into Pod chat"},
     {"id": "pod-stories", "pack": "optional", "default_enabled": false, "description": "Publish visual-first Stories (screenshots, GIFs, short videos) to the Pod Story strip"},
     {"id": "pod-dashboards", "pack": "optional", "default_enabled": false, "description": "Create, update, list, and delete custom native SwiftUI or HTML dashboards served by the Pod Host"},
+    {"id": "pod-widgets", "pack": "optional", "default_enabled": false, "description": "Publish and update Pod Home Screen widgets and inline previews"},
     {"id": "pod-sessions", "pack": "core", "description": "Resolve Pod agents and sessions, and search past messages"},
     {"id": "pod-connectors", "pack": "optional", "default_enabled": true, "description": "Connect accounts and use their tools through the CLI or MCP", "requires": ["pod-connectors"]},
     {"id": "pod-oracle-contact", "pack": "optional", "default_enabled": false, "description": "Put a live Oracle call through to an agent and back"},

@@ -234,6 +234,8 @@ impl ArtifactBook {
         } else if page {
             let filled = new.payload.as_ref().map(reports::normalized).transpose()?;
             payload_as(filled.as_ref(), true)?
+        } else if kind == "widget" {
+            validate::widget_preview(new.payload.as_ref())?
         } else {
             payload(new.payload.as_ref())?
         };
@@ -310,7 +312,7 @@ impl ArtifactBook {
         let Some(current) = self.get(artifact_id) else {
             return refuse("artifact not found");
         };
-        if matches!(current.kind.as_str(), "decision" | "question" | "plan") {
+        if matches!(current.kind.as_str(), "decision" | "question" | "plan" | "widget") {
             return refuse(format!(
                 "{} must use its dedicated lifecycle endpoint",
                 current.kind

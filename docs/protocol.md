@@ -3743,3 +3743,64 @@ keeps the original contract. A switch archives the current chat when it has
 messages. It changes the agent's active conversation across devices. Compare
 the returned conversation ID with a fresh snapshot of that agent before
 showing success. A failed read does not authorize another write.
+
+## Home Screen widgets
+
+Host contract 258 adds `custom_widgets` to `GET /server-info` and registers
+`widgets` in `modules`. The module has three iOS surfaces (Home Screen Widget,
+In-Chat Preview, and Widgets Manager), the on-demand `pod-widgets` skill, and no
+janitors or regular-turn instructions. A Host with the module disabled omits
+the capability and widget routes.
+
+- `GET /widgets` returns `{"widgets":[...],"dir":"..."}`. Each row contains
+  `id`, `title`, `subtitle`, `icon`, `sizes`, `refresh_interval_sec`, `order`,
+  `updated_at`, `has_command`, `has_action_command`, and `theme`.
+- `GET /widgets/{id}` returns the same identifying fields with `generated_at`
+  (Unix seconds, like `updated_at`), `stale`, `error`, and `spec` (the theme is
+  inside the spec). It runs the widget's generator when configured. On failure
+  it returns the last valid generated spec or the manifest's fallback with
+  `stale: true` and an error. Without a fallback or previous success the spec
+  is null.
+- `PUT /widgets/{id}` takes a required `title` and optional `subtitle`,
+  `icon`, `sizes`, `refresh_interval_sec`, `order`, `spec`, `command`,
+  `action_command`, `state`, and `publish_to_session`. It returns the full
+  detail. A manifest needs a spec or a command. Defaults are
+  `square.grid.2x2.fill`, `["small","medium","large"]`, 900 seconds, and order
+  1000. A refresh interval is 0 (manual/action only) or at least 60 seconds.
+  IDs have 1–64 characters from `[a-z0-9_-]`, starting with `[a-z0-9]`.
+- `DELETE /widgets/{id}` returns `{"ok":true,"id":"..."}`.
+- `POST /widgets/{id}/action` takes `{"action":"…","payload":{…}}`.
+  `refresh` reruns the generator. `state_inc` takes `key` and numeric `delta`,
+  `state_toggle` takes `key`, and `state_set` takes `key` and a JSON `value`.
+  State actions atomically update the widget's `state.json` and return
+  `{"ok":true,"widget":<detail>}`. `prompt_agent` takes `session` and `text`,
+  uses normal Host message admission and returns
+  `{"ok":true,"dispatched":true,"widget":<detail>}`.
+  Refresh and custom actions return `{"ok":true,"message":"Updated","widget":<detail>}`.
+- `POST /widgets/{id}/publish` takes `{"session":"…","caption":"…"}` and
+  returns `{"artifact":<artifact>}`. It and PUT's `publish_to_session` publish
+  an artifact of type `widget` with `payload.widget_id` and `payload.widget`
+  (a detail snapshot). The client can refresh the card by its widget ID.
+
+Reads require the owner or a full-access paired device. Tools can write, run
+actions and publish. Limited devices receive 403. Bound-agent publication
+respects the audience of the target conversation.
+
+A spec contains `version: 1`, an optional `theme`, and optional `small`,
+`medium`, `large`, and `body` layout nodes. Rendering tries the requested size,
+then `body`, `medium`, `small`, and `large`. The node types are `vstack`,
+`hstack`, `zstack`, `spacer`, `divider`, `text`, `icon`, `badge`,
+`countdown`, `metric`, `progress`, `bars`, `dot_grid`, `button`, and `toggle`.
+The Host validates the 256 KB spec, depth 12, 200 nodes per layout, SF Symbol and
+hex-color syntax. `button.url` accepts only `https://`, `http://`, `mailto:`,
+`tel:`, `clarp://`, `pod://`, `zoommtg://`, and `msteams://`.
+
+A widget keeps state at `<data_dir>/widgets/<id>/state.json`. PUT preserves it
+when `state` is omitted. The Host substitutes `{{state.<key>}}` in text, metric
+and badge content and resolves a toggle's bound `checked` field to a Boolean.
+String commands use a shell and argv arrays run directly. Both run in the
+widget directory with `POD_WIDGET_ID`, `POD_WIDGET_DIR`, and
+`POD_WIDGET_STATE_FILE`. The timeout is 15 seconds and stdout is bounded to
+256 KB. An `action_command` receives the action JSON on stdin. Valid spec
+output takes effect immediately. Otherwise the Host runs `command` or uses
+the stored spec. The built-in actions are available alongside custom actions.

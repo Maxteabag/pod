@@ -435,6 +435,7 @@ dependencies = [
  "clarp-transit",
  "clarp-vocabulary",
  "clarp-voice",
+ "clarp-widgets",
  "flate2",
  "futures-util",
  "h2",
@@ -722,6 +723,18 @@ version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "clarp-widgets"
+version = "0.0.1"
+dependencies = [
+ "clarp-child",
+ "nix",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
 ]
 
 [[package]]
