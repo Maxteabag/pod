@@ -513,10 +513,10 @@ fn compact_minimum_keeps_a_one_letter_chat_visible_beside_both_job_counts() {
             let width = compute_compact_width([("W", 0), ("I", 0)], 16., avatar, unit);
             let queued = compute_compact_width([("W", 0), ("I", 1)], 16., avatar, unit);
             // One held row can acquire a disclosure, two 9+ counts and a
-            // working pip before the next permitted width update.
+            // working spinner before the next permitted width update.
             let frame = 2. * 12.;
             let leading = 20. + 2. * 6. + avatar;
-            let marks = 2. * (12. + 2. + 13. * unit) + 10. + 3. * 2.;
+            let marks = 2. * (12. + 2. + 13. * unit) + 16. + 3. * 2.;
             let label = width - frame - leading - marks;
             assert!(label + 0.01 >= 18. * unit, "only {label}px left at {width}px with avatar {avatar}px");
             assert_eq!(queued - width, 22.);

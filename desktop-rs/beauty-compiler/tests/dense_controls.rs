@@ -404,20 +404,24 @@ fn a_disclosure_follows_the_portrait_in_the_title_column() {
 
 #[test]
 fn unread_status_shares_the_title_slot_only_when_idle() {
-    let row = r#"component Row inherits Rectangle {
-        HorizontalLayout {
-            if root.chat.unread && !root.chat.busy: UnreadDot {}
-            if root.chat.busy: WorkingPip {}
-        }
-    }"#;
+    let row = include_str!("../../slint-app/ui/sidebar/row.slint");
     inspect(row).unwrap();
     for bad in [
-        row.replace(" && !root.chat.busy", ""),
-        row.replace("!root.chat.busy", "root.tight-row"),
-        row.replace("if root.chat.busy", "} HorizontalLayout { if root.chat.busy"),
+        row.replace("root.chat.unread && !root.chat.busy:", "root.chat.unread:"),
+        row.replace("!root.chat.busy: UnreadDot", "root.tight-row: UnreadDot"),
+        row.replace("root.chat.busy: ProcessSpinner", "root.chat.busy: WorkingPip"),
+        row.replace("root.chat.unread || root.chat.busy:", "root.chat.busy:"),
     ] {
         assert!(inspect(&bad).unwrap_err().contains("keep unread status"));
     }
+    for bad in [
+        row.replace("text: root.chat.preview;", "text: root.lineage;"),
+        row.replace("title-line := HorizontalLayout", "if root.has-branches: Text { text: root.forks; } title-line := HorizontalLayout"),
+    ] {
+        assert!(inspect(&bad).unwrap_err().contains("fork lineage"));
+    }
+    assert!(inspect(&row.replace("running: root.on-screen && !root.quiet;", "running: true;"))
+        .unwrap_err().contains("reduced motion"));
 }
 
 #[test]

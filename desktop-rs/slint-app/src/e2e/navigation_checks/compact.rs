@@ -261,7 +261,7 @@ fn exercise_case(stages: &mut Vec<Stage>, mode: &'static str, density: &'static 
 
 // The fixture uses the medium 40px portrait and 100% chrome. Its
 // declared group floor and the separate queue slot are both observable.
-const SHORT_WIDTH: f32 = 184.;
+const SHORT_WIDTH: f32 = 190.;
 
 pub(super) fn decision_indicator(stages: &mut Vec<Stage>, out: String) {
     use i_slint_backend_testing::AccessibleRole;
@@ -437,21 +437,19 @@ pub(super) fn helper_rail(stages: &mut Vec<Stage>, out: String) {
             check(matches!((plain, parent), (Some(a), Some(b)) if a.0 == b.0),
                 &format!("{theme}: same avatar rail {plain:?} and {parent:?}"));
             let fold = area("fold-helpers:mike");
-            let pip = area("sidebar-busy:mike");
-            let pixels = headless::frame_rgb();
+            let spinner = native_ui_checks::element("sidebar-busy:mike");
+            let mark = spinner.as_ref().map(rect);
+            let color = w.global::<crate::Palette>().get_accent();
             let scale = w.window().scale_factor();
-            let busy = w.global::<crate::Palette>().get_accent();
-            let hollow = pip.is_some_and(|(x, y, width, height)| {
-                let center = pixels.get_pixel(((x + width / 2.) * scale) as u32, ((y + height / 2.) * scale) as u32);
-                [busy.red(), busy.green(), busy.blue()].into_iter().zip(center.0)
-                    .any(|(ink, actual)| ink.abs_diff(actual) > 48)
-            });
-            check(hollow && pip.is_some_and(|b| b.2 >= 14. && b.2 == b.3),
-                &format!("{theme}: working indicator has a clear center, hollow={hollow} at {pip:?}"));
+            check(spinner.is_some_and(|e| e.accessible_label().as_deref() == Some("Working")
+                    && e.accessible_description().as_deref() == Some("Mike"))
+                && mark.is_some_and(|r| crate::e2e::chrome_layout_checks::working_arc(
+                    &headless::frame_rgb(), r, scale, color)),
+                &format!("{theme}: Working is an accessible hollow spinner at {mark:?}"));
             let count = compact_marks().into_iter().find(|m| m.0 == "compact-helpers" && m.1 == "3");
-            check(matches!((&count, fold, pip), (Some(m), Some(f), Some(p))
+            check(matches!((&count, fold, mark), (Some(m), Some(f), Some(p))
                     if within(&m.2, &f) && f.0 + f.2 <= p.0),
-                &format!("{theme}: count {count:?} inside toggle {fold:?} before light {pip:?}"));
+                &format!("{theme}: count {count:?} inside toggle {fold:?} before spinner {mark:?}"));
             let row = native_ui_checks::element("sidebar-row:mike").unwrap();
             let dots = i_slint_backend_testing::ElementQuery::from_root(w)
                 .match_predicate(|e| e.type_name().is_some_and(|name| name == "UnreadDot"))
@@ -471,4 +469,59 @@ pub(super) fn helper_rail(stages: &mut Vec<Stage>, out: String) {
             true
         })));
     }
+    // Mike stays unread. Only the working arc should turn, freeze and
+    // finally give way to the solid unread dot without moving the toggle.
+    let center = Rc::new(Cell::new(0.));
+    for moving in [true, false] {
+        let center = center.clone();
+        let mut sample = None;
+        let folder = out.clone();
+        stages.push(("working arc motion", Box::new(move |_, w, elapsed| {
+            let Some(mark) = native_ui_checks::element("sidebar-busy:mike").as_ref().map(rect)
+                else { return false };
+            if elapsed < Duration::from_millis(350) { return false; }
+            let scale = w.window().scale_factor();
+            let current = headless::frame_ink(mark, scale);
+            let Some((start, first)) = &sample else {
+                sample = Some((elapsed, current));
+                return false;
+            };
+            if elapsed < *start + Duration::from_millis(200) { return false; }
+            let changed = current != *first;
+            if moving && !changed && elapsed < Duration::from_secs(2) { return false; }
+            check(crate::e2e::spinners(moving).iter().any(|s| within(s, &mark))
+                && !current.is_empty() && changed == moving,
+                &format!("working spinner turning={moving}, ink changed={changed}"));
+            if moving {
+                crate::look::set_pref(&app_now(), w, "reducedmotion", "on");
+            } else {
+                center.set(mark.0 + mark.2 / 2.);
+                check(crate::e2e::chrome_layout_checks::working_arc(&headless::frame_rgb(),
+                    mark, scale, w.global::<crate::Palette>().get_accent()), "the resting arc stays hollow");
+                shot(&folder, "sidebar-still");
+                let idle = json!({"session":"mike","set":{"busy":false,"latest_state":"idle"}});
+                check(control("/__control/agent", &idle).is_ok(), "Mike finishes with unread news");
+            }
+            true
+        })));
+    }
+    stages.push(("idle with news", Box::new(move |_, w, elapsed| {
+        if elapsed < Duration::from_millis(400)
+            || !w.get_chats().iter().any(|r| r.session == "mike" && !r.busy && r.unread) {
+            return false;
+        }
+        let dot = native_ui_checks::element("sidebar-unread:mike").as_ref().map(rect);
+        let accent = w.global::<crate::Palette>().get_accent();
+        let ink = [accent.red(), accent.green(), accent.blue()];
+        let px = |v: f32| (v * w.window().scale_factor()).round() as u32;
+        check(native_ui_checks::element("sidebar-busy:mike").is_none()
+            && dot.is_some_and(|(x,y,width,height)| {
+                let cx = x + width / 2.;
+                (cx - center.get()).abs() <= 0.5 && width == 8. && height == width
+                    && headless::frame_rgb().get_pixel_checked(px(cx),px(y+height/2.)).is_some_and(|p| p.0 == ink)
+            }), &format!("the idle unread dot has a solid accent center at {dot:?}, slot {}",center.get()));
+        shot(&out, "sidebar-unread");
+        crate::look::set_pref(&app_now(), w, "reducedmotion", "off");
+        true
+    })));
 }

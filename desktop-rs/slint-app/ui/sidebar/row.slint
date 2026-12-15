@@ -1,8 +1,8 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Row as SelectableRow, Badge, ChromeLabel, Button } from "../primitives.slint";
-import { Palette, Focus, Look, ChatLook, ChromeText, RevealText, Motion } from "../theme.slint";
-import { CompactWork, ProcessIndicator } from "../processes.slint";
+import { Palette, Focus, Look, ChatLook, ChromeText, RevealText } from "../theme.slint";
+import { CompactWork, ProcessIndicator, ProcessSpinner } from "../processes.slint";
 import { TooltipArea } from "../tooltip.slint";
 import { AgentAvatar, AvatarArt } from "../avatar.slint";
 
@@ -265,7 +265,7 @@ export component ListSwitch inherits SelectableRow {
 component UnreadDot inherits Rectangle {
     width: Grid.u4;
     height: Grid.u4;
-    border-radius: Design.chip;
+    border-radius: self.width / 2;
     background: Palette.accent;
 }
 
@@ -317,33 +317,6 @@ component ChatSelection inherits SelectableRow {
         y: (parent.height - self.height) / 2;
         border-radius: Design.fine;
         background: Palette.focus;
-    }
-}
-
-// Only the light around the pip breathes. The centre keeps the full
-// contrast of the workspace accent, including with reduced motion.
-component WorkingPip inherits Rectangle {
-    in property <bool> pulsing;
-    property <bool> halo: !Design.ruled && !Design.borderless;
-    width: Design.slot || Design.tactile ? Grid.u5 : root.halo ? Grid.u4 : Grid.u3;
-    height: self.width;
-    accessible-role: image;
-    // i18n: chat list, the indicator beside an agent currently doing work
-    accessible-label: @tr("Working");
-    if root.halo: Rectangle {
-        x: -Space.pin;
-        y: -Space.pin;
-        width: parent.width + 2 * Space.pin;
-        height: self.width;
-        border-radius: self.height / 2;
-        property <float> glow: root.pulsing ? 1 - Math.abs(2 * Math.mod(Motion.spin / 1800ms, 1.0) - 1) : 0;
-        background: Palette.accent.with-alpha(0.08 + 0.12 * self.glow);
-    }
-    Rectangle {
-        border-radius: Design.ruled && !Design.borderless ? Design.fine : self.height / 2;
-        border-width: root.halo ? Grid.pixel : 0px;
-        border-color: Palette.sunken;
-        background: Palette.accent;
     }
 }
 
@@ -413,7 +386,7 @@ export component Row inherits Rectangle {
     property <length> indent: Math.min(root.chat.depth * Space.inset, Math.max(0px, root.text-space - Grid.u32));
     property <length> column-room: root.text-space - root.indent;
     // Give the running time its own line when it would crowd out the
-    // name and light. Decide from stable geometry so timer ticks never
+    // name and spinner. Decide from stable geometry so timer ticks never
     // move the name between lines.
     property <bool> separate-stamp: !root.compact && root.chat.stamp != "" && root.chat.snoozed == ""
         && ((root.width < Grid.u150 && (root.chat.busy || root.width < Grid.u110 || Look.unit > Grid.pixel))
@@ -443,6 +416,7 @@ export component Row inherits Rectangle {
     accessible-action-default => { if (!root.chat.archived) { root.clicked(); } }
     property <bool> tight-row: root.compact || root.width < Grid.u110;
     property <string> watch-id: (root.chat.needs-decision ? "fleet-watch:" : "fleet-issue:") + root.chat.session;
+    // Screen readers can distinguish related chats without displacing the preview.
     property <bool> has-branches: root.chat.fork-origin != "" || root.chat.fork-count > 0;
     // i18n: the count of independent forks from the current conversation in the chat list
     property <string> forks: root.chat.fork-count > 0 ? @tr("Forks · {}", root.chat.fork-count) : "";
@@ -537,7 +511,7 @@ export component Row inherits Rectangle {
                     font-size: ChromeText.body;
                     text: root.chat.name;
                     // The keyboard cursor tints the surface with accent.
-                    // Use its verified text ink and keep the busy pip lit.
+                    // Use its verified text ink and keep the accent spinner.
                     color: root.chat.busy && !root.cursor ? Palette.accent : Palette.chrome-text;
                     font-weight: root.chat.unread || root.chat.busy || root.chat.selected ? Design.weight : 400;
                     overflow: elide;
@@ -576,7 +550,7 @@ export component Row inherits Rectangle {
                     accessible-label: @tr("Snoozed until {}", root.chat.snoozed);
                 }
                 // A long Host or snooze label must yield to the working
-                // light. Accessibility keeps the full, unabridged labels.
+                // spinner. Accessibility keeps the full, unabridged labels.
                 if !root.compact && root.chat.host != "": Badge {
                     horizontal-stretch: 0;
                     min-width: 0px;
@@ -672,14 +646,27 @@ export component Row inherits Rectangle {
                     running: root.on-screen;
                     clicked => { root.processes(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
                 }
-                if root.chat.unread && !root.chat.busy: UnreadDot {
+                // One fixed slot keeps the helper toggle and name still when a
+                // turn ends with an unread reply. Its description survives both states.
+                if root.chat.unread || root.chat.busy: status-slot := Rectangle {
+                    width: Grid.u8;
+                    height: self.width;
                     y: (parent.height - self.height) / 2;
-                }
-                if root.chat.busy: WorkingPip {
-                    y: (parent.height - self.height) / 2;
-                    pulsing: root.on-screen && !root.quiet && ChatLook.window-shown;
-                    accessible-id: "sidebar-busy:" + root.chat.session;
-                    accessible-description: root.chat.name;
+                    if root.chat.unread && !root.chat.busy: UnreadDot {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        accessible-id: "sidebar-unread:" + root.chat.session;
+                    }
+                    if root.chat.busy: ProcessSpinner {
+                        size: parent.width;
+                        tone: Palette.accent;
+                        running: root.on-screen && !root.quiet;
+                        accessible-role: image;
+                        accessible-id: "sidebar-busy:" + root.chat.session;
+                        // i18n: chat list, the indicator beside an agent currently doing work
+                        accessible-label: @tr("Working");
+                        accessible-description: root.chat.name;
+                    }
                 }
             }
             // Keep names aligned when a warning arrives. Its whole
@@ -694,33 +681,6 @@ export component Row inherits Rectangle {
                 accessible-role: text;
                 accessible-label: self.text;
                 accessible-id: root.watch-id;
-            }
-            // Keep the preview and helper disclosure. Selecting the row
-            // still opens the chat, where the source can be compared.
-            if root.has-branches: HorizontalLayout {
-                min-width: 0px;
-                spacing: Space.tight;
-                height: Math.max(Grid.u7, ChromeText.note * Design.ui-leading);
-                Image {
-                    width: Grid.u7;
-                    height: Grid.u7;
-                    y: (parent.height - self.height) / 2;
-                    source: @image-url("../icons/branch.svg");
-                    colorize: Palette.accent;
-                    accessible-role: none;
-                }
-                ChromeLabel {
-                    min-width: 0px;
-                    horizontal-stretch: 1;
-                    text: root.lineage;
-                    overflow: elide;
-                    color: Palette.accent;
-                    font-size: ChromeText.note;
-                    vertical-alignment: center;
-                    accessible-id: "row-lineage:" + root.chat.session;
-                    accessible-role: text;
-                    accessible-label: root.lineage;
-                }
             }
             if !root.compact && (!root.status-preview || root.chat.muted || root.chat.queued > 0): HorizontalLayout {
                 min-width: 0px;
