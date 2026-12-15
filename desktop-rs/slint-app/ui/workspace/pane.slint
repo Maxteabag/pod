@@ -173,7 +173,9 @@ export component Pane inherits Rectangle {
     }
     property <length> picker-right;
     model-menu := PopupWindow {
-        width: Math.max(0px, Math.min(Grid.u150, root.width - Space.normal));
+        width: Math.max(0px, Math.min(
+            MentionBridge.effort-labels.length > 4 || MentionBridge.backend-labels.length > 4
+                ? Grid.u180 : Grid.u150, root.width - Space.normal));
         x: Math.clamp(root.picker-right - self.width, Space.tight, root.width - self.width - Space.tight);
         y: root.pane-top + Look.header-height;
         height: picker.menu-height;

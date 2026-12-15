@@ -1,3 +1,4 @@
+import { PickerGrid } from "picker_grid.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { ChromeText } from "../theme.slint";
@@ -225,36 +226,6 @@ export component ComposerPlusMenuBody inherits Rectangle {
     }
 }
 
-component PickerOption inherits Rectangle {
-    in property <string> label;
-    in property <bool> current;
-    in property <bool> highlighted;
-    callback choose();
-    horizontal-stretch: 1;
-    min-width: 0px;
-    border-radius: Look.r-chip;
-    background: option-touch.pressed ? Palette.control.darker(0.12)
-        : root.current ? Palette.accent.with-alpha(0.18) : option-touch.has-hover ? Palette.hover : Palette.control;
-    border-width: Grid.pixel;
-    border-color: root.highlighted ? Palette.focus : root.current ? Palette.accent : Palette.rule;
-    animate background { duration: Look.t-fast; easing: ease-out; }
-    animate border-color { duration: Look.t-fast; easing: ease-out; }
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-action-default => { root.choose(); }
-    Text {
-        text: root.label;
-        color: root.current ? Palette.text : Palette.muted;
-        font-family: Palette.chrome-family;
-        font-size: ChromeText.note;
-        font-weight: root.current ? 600 : 500;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-    option-touch := TouchArea { mouse-cursor: pointer; clicked => { root.choose(); } }
-}
-
 export component ComposerModelMenuBody inherits Rectangle {
     in property <string> pane-id;
     in property <length> available;
@@ -282,8 +253,8 @@ export component ComposerModelMenuBody inherits Rectangle {
     property <bool> picker-navigating;
     property <length> picker-row-height: Math.max(Grid.u16, ChromeText.detail * 1.5 + Space.normal);
     property <length> picker-stride: root.picker-row-height + Space.pin;
-    property <length> picker-backend-y;
-    property <length> picker-effort-y;
+    // Leave one gutter for scroll chrome in addition to the stack inset.
+    property <length> option-budget: Math.max(0px, root.width - root.frame - 2 * Space.gutter);
     changed picker-active => { root.reset-picker(); }
     changed picker-first-model => { root.reset-picker(); }
     changed picker-first-effort => { root.reset-picker(); }
@@ -298,11 +269,11 @@ export component ComposerModelMenuBody inherits Rectangle {
         root.reveal-picker-item();
     }
     pure function picker-item-top(at: int) -> length {
-        if (at < root.picker-first-model) { return root.picker-backend-y; }
+        if (at < root.picker-first-model) { return backend-grid.y + backend-grid.offset(at); }
         if (at < root.picker-first-effort) {
             return picker-list.y + (at - root.picker-first-model) * root.picker-stride;
         }
-        if (at < root.picker-profile) { return root.picker-effort-y; }
+        if (at < root.picker-profile) { return effort-grid.y + effort-grid.offset(at - root.picker-first-effort); }
         return picker-profile-row.y;
     }
     pure function picker-can-activate() -> bool {
@@ -324,7 +295,7 @@ export component ComposerModelMenuBody inherits Rectangle {
     }
     function reveal-picker-item() {
         if (picker-scroll.visible-height <= 0px || root.picker-cursor < 0) { return; }
-        // Align the actual target, including harness and effort strips.
+        // Align the actual target, including wrapped option rows.
         // Scrolling to the end can hide an effort above the profile row.
         let top = root.picker-item-top(root.picker-cursor);
         picker-scroll.content-y = Look.reveal(picker-scroll.content-y, top, root.picker-row-height,
@@ -406,6 +377,7 @@ export component ComposerModelMenuBody inherits Rectangle {
             horizontal-scrollbar-policy: always-off;
             content-width: self.visible-width;
             content-height: picker-stack.preferred-height;
+            changed visible-width => { root.reveal-picker-item(); }
             changed visible-height => { root.reveal-picker-item(); }
             changed content-height => { root.reveal-picker-item(); }
             picker-stack := VerticalLayout {
@@ -413,24 +385,16 @@ export component ComposerModelMenuBody inherits Rectangle {
                 height: self.preferred-height;
                 padding-right: Space.gutter;
                 spacing: Space.small;
-                if root.picker-first-model > 0: VerticalLayout {
-                    spacing: Space.tight;
+                backend-grid := PickerGrid {
                     // i18n: composer model popover caption: AI harness / provider
-                    Text { text: @tr("HARNESS"); color: Palette.faint; font-size: ChromeText.micro; font-weight: 700; letter-spacing: Grid.optical0_7; }
-                    HorizontalLayout {
-                        property <length> row-top: parent.y + self.y;
-                        init => { root.picker-backend-y = self.row-top; }
-                        changed row-top => { root.picker-backend-y = self.row-top; }
-                        spacing: Space.tight;
-                        for b-label[bi] in MentionBridge.backend-labels: PickerOption {
-                            height: root.picker-row-height;
-                            label: b-label;
-                            current: bi == MentionBridge.backend-index;
-                            highlighted: root.picker-navigating && root.picker-cursor == bi;
-                            accessible-id: "composer-backend-choice:" + bi;
-                            choose => { root.choose-picker-item(bi); }
-                        }
-                    }
+                    caption: @tr("HARNESS");
+                    id-prefix: "composer-backend-choice:";
+                    labels: root.picker-first-model > 0 ? MentionBridge.backend-labels : [];
+                    current: MentionBridge.backend-index;
+                    highlighted: root.picker-navigating ? root.picker-cursor : -1;
+                    row-height: root.picker-row-height;
+                    budget: root.option-budget;
+                    choose(i) => { root.choose-picker-item(i); }
                 }
                 if MentionBridge.model-labels.length > 0: Text {
                     // i18n: composer model popover caption: abstract routing profile list on a Managed Host, else AI model list
@@ -486,24 +450,16 @@ export component ComposerModelMenuBody inherits Rectangle {
                         }
                     }
                 }
-                if MentionBridge.effort-labels.length > 0: VerticalLayout {
-                    spacing: Space.tight;
+                effort-grid := PickerGrid {
                     // i18n: composer model popover caption: reasoning effort
-                    Text { text: @tr("EFFORT"); color: Palette.faint; font-size: ChromeText.micro; font-weight: 700; letter-spacing: Grid.optical0_7; }
-                    HorizontalLayout {
-                        property <length> row-top: parent.y + self.y;
-                        init => { root.picker-effort-y = self.row-top; }
-                        changed row-top => { root.picker-effort-y = self.row-top; }
-                        spacing: Space.tight;
-                        for e-label[ei] in MentionBridge.effort-labels: PickerOption {
-                            height: root.picker-row-height;
-                            label: e-label;
-                            current: ei == MentionBridge.effort-index;
-                            highlighted: root.picker-navigating && root.picker-cursor == root.picker-first-effort + ei;
-                            accessible-id: "composer-effort-choice:" + ei;
-                            choose => { root.choose-picker-item(root.picker-first-effort + ei); }
-                        }
-                    }
+                    caption: @tr("EFFORT");
+                    id-prefix: "composer-effort-choice:";
+                    labels: MentionBridge.effort-labels;
+                    current: MentionBridge.effort-index;
+                    highlighted: root.picker-navigating ? root.picker-cursor - root.picker-first-effort : -1;
+                    row-height: root.picker-row-height;
+                    budget: root.option-budget;
+                    choose(i) => { root.choose-picker-item(root.picker-first-effort + i); }
                 }
                 if MentionBridge.model-labels.length == 0: Text {
                     // i18n: composer model popover empty notice when catalog has not loaded
