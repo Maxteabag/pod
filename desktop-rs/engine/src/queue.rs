@@ -464,3 +464,6 @@ impl Engine {
         true
     }
 }
+
+#[cfg(test)]
+mod tests;
