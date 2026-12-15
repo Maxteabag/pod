@@ -272,33 +272,23 @@ component UnreadDot inherits Rectangle {
 // Only this backing changes shape. The row's clip, hit target and keyboard
 // reveal bounds cover its full allocation, including the space between tiles.
 component ChatSelection inherits SelectableRow {
-    in property <bool> elevated;
-    in property <bool> working;
     in property <length> corner-limit;
-    property <bool> active: root.chosen || root.current;
-    // Keep the rail fixed when selection or keyboard focus moves.
-    property <bool> spot-lane: Design.borderless && Design.ruled && !Look.keyboard-focus;
-    property <bool> spot: root.spot-lane && !root.current;
-    out property <length> marker-end: root.spot-lane ? Space.pin + Grid.u3 : Grid.optical3;
+    property <bool> keyboard-cursor: Look.keyboard-focus && root.current;
+    // Reserve its width before focus moves, so portraits never shift.
+    out property <length> cursor-width: Look.keyboard-focus ? Grid.optical3 : 0px;
     property <color> glint: Palette.light ? Palette.sunken : Palette.chrome-text;
     border-radius: Look.keyboard-focus || Design.ruled ? 0px
         : Math.min(root.corner-limit, Design.slot ? Design.inner : Design.radius);
     border-width: Design.borderless || Design.ruled ? 0px
-        : Design.slot || root.active ? Design.stroke : 0px;
-    border-color: root.current ? Palette.focus
-        : Design.slot ? Palette.border.with-alpha(root.chosen ? 0.85 : 0.45)
-        : Design.glass && !Palette.light ? Palette.chrome-text.with-alpha(0.18)
-        : Palette.border.with-alpha(0.52);
+        : Design.slot || root.keyboard-cursor ? Design.stroke : 0px;
+    border-color: root.keyboard-cursor ? Palette.focus : Palette.border.with-alpha(0.45);
     background: root.down ? (Design.slot ? Palette.sunken : Palette.control)
+        : root.keyboard-cursor ? Focus.cursor
+        : root.chosen ? Palette.control.transparentize(1 - Design.surface-opacity)
         : root.current ? Focus.cursor
-        : Design.slot ? (root.chosen ? Palette.bubble : root.hovered ? Palette.control : Palette.raised).transparentize(1 - Design.surface-opacity)
-        : root.chosen && (!root.spot || root.working) ? (Design.ruled ? Palette.raised : Palette.control).transparentize(1 - Design.surface-opacity)
-        : root.hovered ? Palette.hover : Palette.sunken.with-alpha(0);
-    // Leave the shadow inside the clip. Only the selected backing casts it.
-    drop-shadow-blur: root.elevated && root.active ? Grid.optical3 : 0px;
-    drop-shadow-offset-y: root.elevated && root.active ? Grid.pixel : 0px;
-    drop-shadow-color: root.elevated && root.active
-        ? Palette.shadow.with-alpha(Palette.light ? 0.18 : 0.36) : transparent;
+        : root.hovered ? Palette.hover
+        : Design.slot ? Palette.raised.transparentize(1 - Design.surface-opacity)
+        : Palette.sunken.with-alpha(0);
     if Design.ruled && !Design.borderless: Rectangle {
         y: parent.height - Design.stroke;
         height: Design.stroke;
@@ -320,30 +310,14 @@ component ChatSelection inherits SelectableRow {
         height: Grid.pixel;
         background: root.glint.with-alpha(Palette.light ? 0.70 : 0.26);
     }
-    // A tapered specular edge follows the glass, clear of both corners.
-    if root.elevated && Design.glass && !Design.borderless: Rectangle {
-        x: root.border-radius;
-        width: parent.width - 2 * self.x;
-        y: 0px;
-        height: Grid.pixel;
-        background: @linear-gradient(90deg, root.glint.with-alpha(0) 0%,
-            root.glint.with-alpha(0.70) 42%, root.glint.with-alpha(0) 100%);
-        opacity: root.active ? 1 : 0;
-        animate opacity { duration: root.quiet ? 0ms : Design.feedback; easing: ease-out; }
-    }
-    // A single point marks a borderless ruled selection. The keyboard
-    // cursor is a longer stroke, distinct from the open conversation.
-    Rectangle {
-        x: root.spot ? Space.pin : 0px;
-        width: root.spot ? root.marker-end - self.x : Grid.optical3;
-        height: root.spot ? self.width : root.current ? parent.height - Space.medium
-            : Math.min(Grid.u12, parent.height - Space.large);
+    // A keyboard cursor can be on a different chat from the open one.
+    if root.keyboard-cursor: Rectangle {
+        x: 0px;
+        width: root.cursor-width;
+        height: parent.height - Space.medium;
         y: (parent.height - self.height) / 2;
-        border-radius: root.spot ? self.height / 2 : Design.fine;
-        background: root.current ? Palette.focus : Palette.accent;
-        opacity: root.active && !(root.spot && root.working) && (Design.ruled || Design.slot || Design.borderless || Look.keyboard-focus) ? 1 : 0;
-        animate opacity { duration: root.quiet ? 0ms : Design.feedback; easing: ease-out; }
-        animate height { duration: root.quiet ? 0ms : Design.duration; easing: ease-out; }
+        border-radius: Design.fine;
+        background: Palette.focus;
     }
 }
 
@@ -434,7 +408,7 @@ export component Row inherits Rectangle {
         : Design.ruled ? Space.inset
         : root.column-gap + (root.elevated ? Space.tight : 0px);
     property <length> portrait-inset: Math.max(root.side-pad,
-        selection.x + selection.marker-end + AvatarArt.ring-outset + Space.pin);
+        selection.x + selection.cursor-width + AvatarArt.ring-outset + Space.pin);
     property <length> text-space: Math.max(0px, root.width - root.avatar-size - root.portrait-inset - root.side-pad
         - root.column-gap - (root.chat.archived ? Grid.u15 + root.column-gap : 0px));
     property <length> indent: Math.min(root.chat.depth * Space.inset, Math.max(0px, root.text-space - Grid.u32));
@@ -459,8 +433,6 @@ export component Row inherits Rectangle {
         // Offset the portrait's curvature by the guaranteed clearance.
         // Even a square Story in a large-radius theme clears the corners.
         corner-limit: root.avatar-size / 2 * AvatarArt.corner-ratio + Design.stroke + Space.pin;
-        elevated: root.elevated;
-        working: root.chat.busy;
         current: root.cursor;
         chosen: root.chat.selected;
         hovered: touch.has-hover;
