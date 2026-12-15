@@ -130,7 +130,7 @@ pub(super) fn check(node: &Node, component: &str, report: &mut impl FnMut(&str))
         });
     if !aligned {
         report(
-            "meter baseline · center the readout on the model control or reserve a separate space beside the keyboard header title",
+            "meter baseline · center the context readout in its row or reserve a separate space beside the keyboard header title",
         );
     }
 }

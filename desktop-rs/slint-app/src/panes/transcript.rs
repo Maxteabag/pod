@@ -50,8 +50,6 @@ impl App {
         crate::model_sync::sync_nested_model_rc(&mut view.history_choices, choices);
         view.fork_pending = engine.branch_pending(session);
         view.view_switch = engine.chat_view_offered(session);
-        view.view_name = clarp_core::chat_view::label(engine.chat_view(session)).into();
-        view.replies_only = engine.chat_view_conversation(session);
         let mut links = Vec::new();
         view.branch_index = 0;
         view.branch_tag = Default::default();

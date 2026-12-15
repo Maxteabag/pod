@@ -55,15 +55,16 @@ fn readout(w: &AppWindow, pane: &str) {
     let design = w.global::<Design>();
     let frame = bounds(w, &format!("composer-surface:{pane}"));
     let meter = bounds(w, &format!("composer-meter:{pane}"));
-    let model = bounds(w, &format!("composer-model:{pane}"));
+    let skills = bounds(w, &format!("pane-skills:{pane}"));
     let title = bounds(w, &format!("pane-name:{pane}"));
     let stop = bounds(w, "composer-stop");
     let scale = w.window().scale_factor();
     check(
-        [meter, model].iter().all(|&r| inside(r, screen(w)) && (center(r) - center(title)).abs() * scale <= 1.)
-            && title.0 + title.2 <= meter.0 && meter.0 + meter.2 <= model.0
-            && model.1 + model.3 < frame.1,
-        &format!("B header title {title:?}, meter {meter:?}, model {model:?}"),
+        inside(meter, screen(w)) && (center(meter) - center(title)).abs() * scale <= 1.
+            && title.0 + title.2 <= meter.0 && meter.0 + meter.2 <= skills.0
+            && meter.1 + meter.3 < frame.1
+            && element(w, &format!("composer-model:{pane}")).is_none(),
+        &format!("B header title {title:?}, meter {meter:?}, skills {skills:?}"),
     );
     if design.get_tactile() && element(w, &format!("composer-level:{pane}")).is_some() {
         let level = bounds(w, &format!("composer-level:{pane}"));
@@ -584,10 +585,15 @@ pub(super) fn start(out: String) {
                 return false;
             }
             drop(engine);
-            let Some(pill) = element(w, &format!("composer-model:{}", app.active_id())) else {
+            let Some(menu) = element(w, &format!("chat-menu:{}", app.active_id())) else {
                 return false;
             };
-            pill.invoke_accessible_default_action();
+            menu.invoke_accessible_default_action();
+            let Some(model) = element(w, "chat-menu-model") else {
+                check(false, "G Chat menu offers the model picker");
+                return true;
+            };
+            model.invoke_accessible_default_action();
             let labels = w.global::<MentionBridge>().get_model_labels();
             check(
                 labels

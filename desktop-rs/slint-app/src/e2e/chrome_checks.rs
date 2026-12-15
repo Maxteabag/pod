@@ -284,6 +284,16 @@ pub(super) fn workspace_chrome(out: String) {
                 &format!("narrow Standard chat {chat:?} fits the sidebar switch {toggle:?}, portrait, Artifacts {library:?} and menu {menu:?}"),
             );
             shot(&standard, "standard-split-header");
+            headless::click(menu.0 + menu.2 / 2., menu.1 + menu.3 / 2.);
+            true
+        })),
+        ("compact chat menu", Box::new(|app, _, elapsed| {
+            if elapsed < Duration::from_millis(150) { return false; }
+            let chat = rect(&element(&format!("chat:{}", app.active_id())));
+            let model = rect(&element("chat-menu-model"));
+            check(super::within(&model, &chat), "Model remains inside the menu in a minimum split");
+            headless::press(Key::Escape);
+            let library = rect(&element(&format!("pane-artifacts:{}", app.active_id())));
             headless::click(library.0 + library.2 / 2., library.1 + library.3 / 2.);
             true
         })),

@@ -65,7 +65,6 @@ export global ChatMenu {
     callback fork-from(string, string, string);
     callback follow-branch(string, string, bool);
     callback next-branch(string);
-    callback toggle-detail(string);
     callback open-history(string);
     callback clear-history();
     callback switch-history(string, string);
@@ -101,9 +100,9 @@ export component ChatMenuItem inherits Rectangle {
     // i18n: chat's ⋯ menu, accessibility label of an item that has a current setting; {0} is the item's name (e.g. Chat view), {1} its current value
     accessible-label: root.value != "" ? @tr("{0}: {1}", root.text, root.value) : root.text;
     accessible-action-default => { root.clicked(); }
-    HorizontalLayout {
-        padding-left: Space.room;
-        padding-right: Space.room;
+    entry := HorizontalLayout {
+        padding-left: Math.min(Space.room, root.width / 12);
+        padding-right: self.padding-left;
         spacing: Space.normal;
         if root.icon.width > 0: Image { source: root.icon; width: ChromeText.label; height: ChromeText.label; colorize: Palette.muted; y: (parent.height - self.height) / 2; }
         if root.checkable: Image {
@@ -114,8 +113,24 @@ export component ChatMenuItem inherits Rectangle {
             opacity: root.checked ? 1 : 0;
             accessible-role: none;
         }
-        Text { text: root.text; color: Palette.text; font-size: ChromeText.hint; vertical-alignment: center; horizontal-stretch: 1; }
-        if root.value != "": Text { text: root.value + "  ›"; color: Palette.muted; font-size: ChromeText.detail; vertical-alignment: center; }
+        caption := Text {
+            min-width: 0px;
+            text: root.text;
+            color: Palette.text;
+            font-size: ChromeText.hint;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        if root.value != "" && root.width >= Grid.u70: Text {
+            text: root.value + "  ›";
+            width: Math.min(self.preferred-width,
+                Math.max(0px, root.width - 2 * entry.padding-left - Space.normal - caption.preferred-width));
+            color: Palette.muted;
+            font-size: ChromeText.detail;
+            vertical-alignment: center;
+            overflow: elide;
+        }
         if root.key != "": Text { text: root.key; color: Palette.faint; font-family: Palette.code-family; font-size: ChromeText.note; vertical-alignment: center; }
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
@@ -139,8 +154,6 @@ export struct PaneView {
     branch-index: int,
     branch-tag: string,
     view-switch: bool,
-    view-name: string,
-    replies-only: bool,
     id: string,
     session: string,
     name: string,
