@@ -49,65 +49,8 @@ fn warning_ink(meter: beauty_compiler::geometry::Box2, window: &crate::AppWindow
     check(count >= 6, &format!("the warning remains visible at narrow widths ({count} ink pixels)"));
 }
 
-fn compact_log(window: &crate::AppWindow, chat: beauty_compiler::geometry::Box2) {
-    use beauty_compiler::geometry::Box2;
-    if !window.global::<crate::Design>().get_log() {
-        return;
-    }
-    let locate = |id: &'static str| {
-        ElementQuery::from_root(window)
-            .match_predicate(move |e| e.accessible_id().is_some_and(|value| value == id))
-            .find_all().into_iter()
-            .map(|e| {
-                let (x, y, w, h) = rect(&e);
-                Box2(x, y, w, h)
-            })
-            .find(|r| chat.shows(Some(*r), window.window().scale_factor()))
-    };
-    let body = window.global::<crate::Palette>().get_body_size() * window.global::<crate::Look>().get_zoom();
-    // The fake Host's first question is "Hello". Its fallback timestamp
-    // uses the same text column, with a smaller mono type size.
-    let row = locate("row:r1");
-    let stamp = locate("status:r1");
-    check(stamp.is_some_and(|r| r.fits_mono_ascii(8, body * 11. / 15.) && r.fits_mono_ascii(5, body))
-            && row.is_some_and(|r| r.3 <= 4. * body),
-        &format!("one-line greeting and full 12-hour time in narrow log: {row:?} {stamp:?}"));
-}
-
-// Exercise the warning at the threshold where the gap between targets
-// must shrink. Resize the window, keeping a real 15% split throughout.
-fn minimum_split(width: f32, frame: &'static str, out: String) -> Stage {
-    let mut resized = None;
-    ("fit the smallest header", Box::new(move |app, w, elapsed| {
-        let area = |role: &str| {
-            let (x,y,width,h) = rect(&element(&format!("{role}:{}", app.active_id())));
-            beauty_compiler::geometry::Box2(x,y,width,h)
-        };
-        let chat = area("chat");
-        let Some(start) = resized else {
-            let current = w.window().size().to_logical(w.window().scale_factor());
-            let target = current.width + (width - chat.2) / view().width;
-            w.window().set_size(slint::LogicalSize::new(target.round(), current.height));
-            resized = Some(elapsed);
-            return false;
-        };
-        if elapsed - start < Duration::from_millis(350) { return false; }
-        let title = area("pane-name");
-        let warning = area("composer-meter");
-        let library = area("pane-artifacts");
-        let menu = area("chat-menu");
-        check((chat.2 - width).abs() <= 0.51 && view().meter_warn
-            && title.2 >= 10. && title.right() <= warning.0
-            && warning.2 >= 10. && warning.right() + 1.99 <= library.0
-            && library.2 >= 24. && library.right() + 1.99 <= menu.0
-            && menu.2 >= 24. && menu.right() <= chat.right(),
-            &format!("{frame} {chat:?}: initial {title:?}, warning {warning:?}, library {library:?}, menu {menu:?}"));
-        warning_ink(warning, w);
-        gallery::edges::header(w);
-        shot(&out, frame);
-        true
-    }))
-}
+mod split;
+use split::{compact_log, minimum_split};
 
 pub(super) fn workspace_chrome(out: String) {
     let before = Rc::new(Cell::new(None));
@@ -280,7 +223,7 @@ pub(super) fn workspace_chrome(out: String) {
                 beauty_compiler::geometry::Box2(x, y, w, h)
             };
             let chat = area("chat");
-            compact_log(window, chat);
+            compact_log(window, chat, true);
             let meter = area("composer-meter");
             let identity = area("pane-name");
             let library = area("pane-artifacts");
