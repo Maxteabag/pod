@@ -12,7 +12,8 @@ fn bounds((x, y, width, height): Rect) -> Box2 {
 
 fn name_and_value(w: &crate::AppWindow, name: &str, value: &str) {
     let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
-    let Some(chip) = chrome_layout_checks::descendant(&tree, "switcher-value:0") else {
+    let id = format!("switcher-value:{}", w.get_switcher_current());
+    let Some(chip) = chrome_layout_checks::descendant(&tree, &id) else {
         return check(false, "the engine value is visible");
     };
     let area = bounds(row_overlap_checks::rect(&chip));
@@ -31,7 +32,7 @@ fn name_and_value(w: &crate::AppWindow, name: &str, value: &str) {
             &format!("the full wrapped {value:?} {label:?} fits in {area:?}"),
         );
     } else {
-        labels::chip(w, "switcher-value:0", value);
+        labels::chip(w, &id, value);
     }
     let Some(list) =
         chrome_layout_checks::ancestors(chip).find(|node| node.downcast::<Flickable>().is_some())
@@ -89,28 +90,66 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         ("value-03-compact", smart, ENGINE_GEMINI_SMART, 1),
         ("value-04-compact", plain, ENGINE_GEMINI_VERBATIM, 2),
     ] {
+        let compact = frame.ends_with("-compact");
+        if frame == "value-03-compact" {
+            // Shrinking a list can leave its old offset between rows. Keep
+            // the same setting selected below two other matching engines.
+            stages.push((
+                "select a later match before resizing",
+                Box::new(|_, w, elapsed| {
+                    let Some(index) = w
+                        .get_switcher_rows()
+                        .iter()
+                        .position(|item| item.label == "Transcription engine")
+                        .and_then(|i| i32::try_from(i).ok())
+                    else {
+                        return false;
+                    };
+                    if elapsed < Duration::from_millis(250) || index == 0 {
+                        return false;
+                    }
+                    if w.get_switcher_current() != index {
+                        headless::press(if w.get_switcher_current() < index {
+                            Key::DownArrow
+                        } else {
+                            Key::UpArrow
+                        });
+                        return false;
+                    }
+                    w.window().set_size(slint::LogicalSize::new(400., 520.));
+                    true
+                }),
+            ));
+        }
         let out = out.to_owned();
         stages.push((
             frame,
             Box::new(move |app, w, elapsed| {
-                let Some(first) = w.get_switcher_rows().row_data(0) else {
+                let Ok(index) = usize::try_from(w.get_switcher_current()) else {
+                    return false;
+                };
+                let Some(selected) = w.get_switcher_rows().row_data(index) else {
                     return false;
                 };
                 if !w.get_switcher_open()
-                    || first.value != value
+                    || selected.value != value
                     || app.engine.borrow().host_status_loading()
                     || elapsed < Duration::from_millis(450)
                 {
                     return false;
                 }
+                let query_matches = if compact {
+                    index > 0 && w.get_switcher_query() == "engine"
+                } else {
+                    index == 0 && w.get_switcher_query() == "transcription engine"
+                };
                 check(
-                    first.adjustable
-                        && w.get_switcher_current() == 0
-                        && w.get_switcher_query() == "transcription engine"
-                        && first.label == "Transcription engine",
+                    selected.adjustable
+                        && query_matches
+                        && selected.label == "Transcription engine",
                     "the same engine setting is selected",
                 );
-                name_and_value(w, &first.label, value);
+                name_and_value(w, &selected.label, value);
                 shot(&out, frame);
                 let writes = posts(SETTINGS_PATH);
                 check(
@@ -128,7 +167,10 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 );
                 match frame {
                     "value-01" => headless::press("+"),
-                    "value-02" => w.window().set_size(slint::LogicalSize::new(400., 520.)),
+                    "value-02" => {
+                        headless::press_with(&[Key::Control], "a");
+                        headless::type_text("engine");
+                    }
                     "value-03-compact" => headless::press("-"),
                     _ => headless::press(Key::Escape),
                 }
