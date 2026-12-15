@@ -1,6 +1,6 @@
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
-import { Button } from "std-widgets.slint";
+import { TextButton as Button } from "kit/buttons.slint";
 import { Palette, Focus, FocusRing, Look, ChromeText } from "theme.slint";
 import { Modal } from "dialogs.slint";
 
@@ -94,8 +94,9 @@ export component PreviewBanner inherits Rectangle {
     in property <bool> can-update;
     callback update();
     callback versions();
-    height: Grid.u18;
+    height: Math.max(Grid.u16, ChromeText.body * 1.4) + 2 * Space.small;
     HorizontalLayout {
+        cross-axis-alignment: center;
         padding-left: Space.gutter;
         padding-right: Space.gutter;
         spacing: Space.normal;
@@ -115,6 +116,7 @@ export component PreviewBanner inherits Rectangle {
             // i18n: banner over the main window, button (verb): update to the new preview version; {} is its version label; Ctrl+Alt+U is the shortcut, key names left as is
             text: @tr("Update {} · Ctrl+Alt+U", root.update-label);
             enabled: root.can-update;
+            primary: true;
             clicked => { root.update(); }
         }
         // i18n: banner over the main window, button: opens the preview versions window (noun, plural)

@@ -267,8 +267,9 @@ export component Teams inherits Rectangle {
                             }
                         }
                     }
-                    if root.selected != "": Rectangle {
-                        height: Grid.u21;
+                    if root.selected != "": member-bar := Rectangle {
+                        property <length> target: Math.max(Grid.u14, ChromeText.note * 1.4 + Space.small);
+                        height: self.target + 2 * Space.small;
                         background: Palette.raised;
                         border-width: Grid.pixel;
                         border-color: Palette.border;
@@ -276,20 +277,22 @@ export component Teams inherits Rectangle {
                             padding-left: Space.medium;
                             padding-right: Space.room;
                             spacing: Space.small;
-                            ScrollView {
+                            member-scroll := ScrollView {
                                 min-width: 0px;
                                 horizontal-stretch: 1;
                                 vertical-scrollbar-policy: always-off;
                                 content-width: Math.max(self.visible-width, member-strip.preferred-width);
                                 content-height: self.visible-height;
                                 member-strip := HorizontalLayout {
+                                    x: 0px;
+                                    y: 0px;
                                     alignment: start;
                                     spacing: Space.small;
                                     width: self.preferred-width;
-                                    height: parent.height;
+                                    height: member-scroll.visible-height;
                                     for member in root.members: Rectangle {
                                         y: (parent.height - self.height) / 2;
-                                        height: Math.max(Grid.u14, ChromeText.small + Space.medium);
+                                        height: member-bar.target;
                                         border-radius: Look.r-chip;
                                         background: Palette.control;
                                         HorizontalLayout {
@@ -311,7 +314,7 @@ export component Teams inherits Rectangle {
                             }
                             Rectangle {
                                 y: (parent.height - self.height) / 2;
-                                height: Grid.u14;
+                                height: member-bar.target;
                                 width: add.preferred-width + Grid.u8;
                                 border-radius: Look.r-chip;
                                 border-width: Grid.pixel;

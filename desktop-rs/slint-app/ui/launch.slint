@@ -197,7 +197,11 @@ component DirectoryPicker inherits VerticalLayout {
 // (through the keyboard map) steps back through the inline editors.
 export component NewSessionHub inherits Modal {
     card-width: Grid.u380;
-    card-height: Grid.u330;
+    // Reserve contact list space only on the stages that need it.
+    card-height: !LaunchHub.connected ? Math.max(Grid.u80, 7 * ChromeText.body)
+        : LaunchHub.new-contact && !LaunchHub.choosing-directory && !LaunchHub.editing-model && LaunchHub.providers.length <= 4
+            ? Math.min(Grid.u330, Grid.u150 + 10 * ChromeText.body)
+            : Grid.u330;
     dismissed => { LaunchHub.cancel(); }
     keys := FocusScope {
         capture-key-pressed(event) => {
@@ -252,7 +256,7 @@ export component NewSessionHub inherits Modal {
                 Text { text: @tr("New chat"); overflow: elide; color: Palette.text; font-size: ChromeText.headline; font-weight: 600; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
                 // i18n: New Session dialog, key hint beside the title: Enter starts, Esc cancels; the key names enter and esc stay untranslated, lower case is intended
-                if Look.keyboard-focus && Look.keyboard-hints: Text { text: @tr("enter start · esc cancel"); min-width: 0px; overflow: elide; color: Palette.faint; font-size: ChromeText.note; vertical-alignment: center; }
+                if LaunchHub.connected && Look.keyboard-focus && Look.keyboard-hints: Text { text: @tr("enter start · esc cancel"); min-width: 0px; overflow: elide; color: Palette.faint; font-size: ChromeText.note; vertical-alignment: center; }
                 IconButton {
                     y: (parent.height - self.height) / 2;
                     icon: @image-url("icons/rail-close.svg");

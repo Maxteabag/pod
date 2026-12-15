@@ -76,7 +76,7 @@ export component InstantCanvas inherits Rectangle {
             prompt: @tr("Draft a friendly reminder to send feedback by Friday."),
         },
     ];
-    callback open-persona-popup();
+    callback open-persona-popup(length, length);
     background: Palette.window;
     accessible-role: groupbox;
     accessible-id: "instant-new-chat-canvas";
@@ -204,7 +204,12 @@ export component InstantCanvas inherits Rectangle {
                         accessible-role: none;
                     }
                 }
-                inst-per-touch := TouchArea { mouse-cursor: pointer; clicked => { root.open-persona-popup(); } }
+                inst-per-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.open-persona-popup(parent.absolute-position.x, parent.absolute-position.y + parent.height);
+                    }
+                }
             }
             Rectangle { horizontal-stretch: 1; }
             // Full advanced launch dialog 1 click away ("More options…" / Ctrl+Shift+N)
