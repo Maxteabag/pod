@@ -22,6 +22,8 @@ use clarp_core::tr;
 pub mod connectors;
 mod execute;
 mod focus;
+mod host_update;
+pub use host_update::{HostUpdateStart, HostUpdateStatus};
 mod media_range;
 mod portrait_pressure;
 pub use media_range::{MediaRange, MediaReadError};

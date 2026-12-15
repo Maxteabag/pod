@@ -121,6 +121,12 @@ machine whose Host someone else owns or deploys.
 ## Update a Host
 
 On native release installs, an owner on iOS can open Settings → Software Update.
+Desktop owners can open Settings → Connected Host → Software Update, or search
+Settings for “software update”. The Settings rail button and Connected Host tab
+show a badge when the Host reports an available release. The card can refresh
+the check, start **Update Pod Host** when the Host supports it, or copy the
+installer command for the owner to run on the Host. The card requires a Host
+that serves `GET /server-update`.
 `GET /server-update` checks the published release for five minutes at a time.
 `?force=1` checks again. Read `checked` and `can_update_in_app` before suggesting
 Update Pod. Older Hosts need one installer update first. Managed Hosts and Hosts

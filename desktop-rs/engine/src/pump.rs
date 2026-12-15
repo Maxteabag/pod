@@ -176,6 +176,7 @@ fn dedup_changes(mut changes: Vec<Change>) -> Vec<Change> {
             Change::Silence => take_bit(&mut unit_mask, 13),
             Change::Endpoint => take_bit(&mut unit_mask, 14),
             Change::HostStatus => take_bit(&mut unit_mask, 15),
+            Change::HostUpdate => take_bit(&mut unit_mask, 33),
             Change::NotificationSettings => take_bit(&mut unit_mask, 16),
             Change::Launch => take_bit(&mut unit_mask, 17),
             Change::LaunchPoolEmpty => take_bit(&mut unit_mask, 18),

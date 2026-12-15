@@ -538,3 +538,41 @@ pub fn double_press_choices() -> Vec<Choice> {
         })
         .collect()
 }
+
+/// The software update card's visible values and available actions.
+pub struct HostUpdateCard<'a> {
+    pub current: String,
+    pub release: String,
+    pub message: &'a str,
+    pub command: &'a str,
+    pub can_check: bool,
+    pub show_update: bool,
+    pub can_update: bool,
+}
+
+impl<'a> HostUpdateCard<'a> {
+    pub fn from_state(state: &'a clarp_engine::HostUpdateState, connected: bool) -> Self {
+        let current = if state.current_version.is_empty() {
+            tr!("Current version unknown")
+        } else {
+            tr!("Current version · {}", state.current_version)
+        };
+        let release = if state.update_available {
+            tr!("Update available · {}", state.latest_version)
+        } else if state.latest_version.is_empty() {
+            String::new()
+        } else {
+            tr!("Latest release · {}", state.latest_version)
+        };
+        let show_update = state.updating || (state.update_available && state.can_update_in_app);
+        Self {
+            current,
+            release,
+            message: if state.error.is_empty() { &state.status_message } else { &state.error },
+            command: if state.update_available && !show_update { &state.update_command } else { "" },
+            can_check: connected && !state.checking && !state.updating,
+            show_update,
+            can_update: connected && show_update && !state.checking && !state.updating,
+        }
+    }
+}
