@@ -526,6 +526,12 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
         report("C: center the portrait at its rounded device size");
     }
     if component == "AvatarArt"
+        && get("ring-clearance").is_some()
+        && get("ring-outset").as_deref() != Some("Math.max(Grid.optical3,Grid.u1+Grid.device)")
+    {
+        report("C: reserve a device pixel between the portrait and its Story stroke");
+    }
+    if component == "AvatarArt"
         && get("ring-clearance").is_some_and(|s| s != "self.ring-outset+Design.stroke+Space.pin")
     {
         report("C: separate the Story ring from the inside edge of the row border");

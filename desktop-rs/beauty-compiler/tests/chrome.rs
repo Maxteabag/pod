@@ -531,6 +531,12 @@ fn whole_row_picker_is_bounded_through_its_public_height() {
 #[test]
 fn portrait_defaults_and_fractional_edges_follow_the_decoder() {
     let ui = include_str!("../../slint-app/ui/avatar.slint");
+    rejects_change(
+        "reserve a device pixel",
+        ui,
+        "Math.max(Grid.optical3, Grid.u1 + Grid.device)",
+        "Grid.optical3",
+    );
     for (from, to) in [
         ("Defaults.portrait-row", "Grid.u22"),
         ("Defaults.portrait-compact", "Grid.u16"),
