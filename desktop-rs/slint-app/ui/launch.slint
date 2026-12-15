@@ -222,7 +222,9 @@ export component NewSessionHub inherits Modal {
     // Restore it only on a keyboard request, including Down at the last item.
     property <int> contact-request;
     property <bool> short: Math.min(self.height - Grid.u20, self.card-height) < Grid.u300;
-    property <length> section-gap: self.short ? Space.small : Space.gutter;
+    property <bool> shallow: self.height < Grid.u175;
+    property <length> section-gap: self.shallow ? Space.tight : self.short ? Space.small : Space.gutter;
+    property <length> vertical-pad: self.shallow ? Space.normal : self.short ? Space.medium : Space.section;
     property <bool> model-focus;
     property <bool> effort-focus;
     keys := FocusScope {
@@ -277,8 +279,8 @@ export component NewSessionHub inherits Modal {
         VerticalLayout {
             padding-left: Space.section;
             padding-right: Space.section;
-            padding-top: root.short ? Space.medium : Space.section;
-            padding-bottom: root.short ? Space.medium : Space.section;
+            padding-top: root.vertical-pad;
+            padding-bottom: root.vertical-pad;
             spacing: root.section-gap;
             HorizontalLayout {
                 vertical-stretch: 0;
@@ -309,7 +311,7 @@ export component NewSessionHub inherits Modal {
                     content-width: self.visible-width;
                     content-height: Math.max(self.visible-height, fields.min-height);
                     pure function target(active: bool, top: length, span: length) -> LaunchFocus {
-                        return { active: active, top: top - fields.absolute-position.y,
+                        return { active: active, top: top - self.absolute-position.y - self.content-y,
                             span: span, viewport: self.visible-height };
                     }
                     function reveal(area: LaunchFocus) {
@@ -405,7 +407,7 @@ export component NewSessionHub inherits Modal {
                                         horizontal-stretch: 1;
                                         init => { root.model-focus = self.has-focus; }
                                         changed has-focus => { root.model-focus = self.has-focus; }
-                                        property <LaunchFocus> area: body.target(self.has-focus, parent.absolute-position.y, parent.height);
+                                        property <LaunchFocus> area: body.target(self.has-focus, self.absolute-position.y, self.height);
                                         changed area => { body.reveal(self.area); }
                                         model: LaunchHub.model-labels;
                                         current-index <=> LaunchHub.model-index;
@@ -425,7 +427,7 @@ export component NewSessionHub inherits Modal {
                                         horizontal-stretch: 1;
                                         init => { root.effort-focus = self.has-focus; }
                                         changed has-focus => { root.effort-focus = self.has-focus; }
-                                        property <LaunchFocus> area: body.target(self.has-focus, parent.absolute-position.y, parent.height);
+                                        property <LaunchFocus> area: body.target(self.has-focus, self.absolute-position.y, self.height);
                                         changed area => { body.reveal(self.area); }
                                         model: LaunchHub.effort-labels;
                                         current-index <=> LaunchHub.effort-index;
@@ -512,10 +514,11 @@ export component NewSessionHub inherits Modal {
                                 init => { if (LaunchHub.open && LaunchHub.focus-target == "search") { self.focus(); } }
                                 property <LaunchFocus> area: body.target(self.has-focus, self.absolute-position.y,
                                     self.height + Space.normal + root.contact-pitch);
-                                changed area => {
-                                    body.reveal(self.area);
-                                    if (self.area.active) { root.contact-request += 1; }
-                                }
+                                // The field owns the outer scroll position. If the window
+                                // cannot fit both, keep the input and caret fully visible.
+                                changed area => { if (self.area.active) { root.contact-request += 1; } }
+                                property <int> navigation: root.contact-request;
+                                changed navigation => { body.reveal(self.area); }
                                 property <int> request: LaunchHub.focus-request;
                                 changed request => { if (LaunchHub.focus-target == "search") { self.focus(); } }
                             }
@@ -532,10 +535,7 @@ export component NewSessionHub inherits Modal {
                                     }
                                     property <int> request: root.contact-request;
                                     changed current => { self.reveal-contact(); }
-                                    changed request => {
-                                        self.reveal-contact();
-                                        body.reveal(body.target(self.current >= 0, self.absolute-position.y, self.height));
-                                    }
+                                    changed request => { self.reveal-contact(); }
                                     changed visible-height => { self.reveal-contact(); }
                                     for card[index] in LaunchHub.rows: VerticalLayout {
                                         padding-right: Space.large;

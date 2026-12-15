@@ -339,11 +339,25 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
         |w| {
             focus(w, "Search contacts");
             contact(w, 3);
-            if let Some(b) = actions(w) {
-                headless::click(b.0 + b.2 / 2., b.1 + b.3 / 2.);
-            }
+            w.window()
+                .set_size(slint::LogicalSize::new(viewport_of(w).2, 280.));
         },
     ));
+    // Below one field plus one row the typing target takes precedence.
+    stages.push(settled("keep the search caret visible", |w| {
+        focus(w, "Search contacts");
+        headless::press_with(&[Key::Shift], Key::Backtab);
+    }));
+    stages.push(settled("focus Effort above the list", |w| {
+        focus(w, "Effort");
+        headless::press(Key::Tab);
+    }));
+    stages.push(settled("cancel in the smallest sheet", |w| {
+        focus(w, "Search contacts");
+        if let Some(b) = actions(w) {
+            headless::click(b.0 + b.2 / 2., b.1 + b.3 / 2.);
+        }
+    }));
     stages.push(settled("confirm pointer dismissal", |w| {
         check(
             w.get_overlay().is_empty(),
