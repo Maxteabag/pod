@@ -5,6 +5,13 @@ pub(super) mod folders;
 use super::*;
 use crate::{LaunchHub, ProfileBridge, StartAgent, launch_view};
 use serde_json::json;
+use slint::platform::Key;
+
+const SERVERS: [&str; 3] = [
+    "customer-analytics-warehouse-read",
+    "customer-analytics-warehouse-write",
+    "customer-analytics-warehouse-admin",
+];
 
 // Let each surface settle after its last asynchronous dependency arrives.
 fn capture(
@@ -44,7 +51,7 @@ fn fixture(stages: &mut Vec<Stage>) {
             "agy-acp": {"label":"Antigravity ACP", "available":false, "sort_index":3,
                 "unavailable_reason":"signed_out", "models":[]}
         }});
-        let contacts = json!({"personas":[
+        let contacts = json!({"available_mcp_servers": SERVERS.map(|name| json!({"name":name})), "personas":[
             {"id":"a", "name":"Alexandra Lindström", "personality":"Accessibility and keyboard navigation across desktop workspaces"},
             {"id":"j", "name":"Jonas", "personality":"Release engineering"},
             {"id":"m", "name":"Mira", "personality":"Research and synthesis"},
@@ -183,16 +190,42 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             }
         },
     ));
-    stages.push(capture(out, "launch-effort", dropdown_open, |_| {
-        headless::click(360., 195.)
-    }));
+    stages.push(capture(out, "launch-effort", dropdown_open, |_| {}));
+    let mut contact = None;
+    stages.push((
+        "preview another effort",
+        Box::new(move |_, w, elapsed| {
+            if !dropdown_open(w) || elapsed < Duration::from_millis(300) {
+                return false;
+            }
+            let hub = w.global::<LaunchHub>();
+            if let Some(first) = contact {
+                check(
+                    hub.get_current() == first && hub.get_effort_index() == 3,
+                    "preview leaves the contact and effort unchanged",
+                );
+                headless::press(Key::Return);
+                return true;
+            }
+            contact = Some(hub.get_current());
+            headless::press(Key::UpArrow);
+            false
+        }),
+    ));
     stages.push((
         "close advanced options",
         Box::new(|_, w, elapsed| {
             if dropdown_open(w) || elapsed < Duration::from_millis(200) {
                 return false;
             }
-            w.global::<LaunchHub>().invoke_cancel();
+            let hub = w.global::<LaunchHub>();
+            check(
+                w.get_overlay() == "new-session"
+                    && hub.get_effort_index() == 2
+                    && requests("POST", "/agents").is_empty(),
+                "Return commits Medium without starting a chat",
+            );
+            hub.invoke_cancel();
             true
         }),
     ));
@@ -225,7 +258,45 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 && start.get_model_index() == 1
                 && start.get_effort_index() == 3
         },
-        |w| w.global::<StartAgent>().invoke_cancel(),
+        |w| {
+            check_servers(w);
+            // From Name through Workspace, Backend, Effort and Model to
+            // the second server, including a row below the first.
+            for _ in 0..6 {
+                headless::press(Key::Tab);
+            }
+        },
+    ));
+    stages.push((
+        "toggle the second server",
+        Box::new(|_, _, elapsed| {
+            if elapsed < Duration::from_millis(250) {
+                return false;
+            }
+            headless::press(" ");
+            true
+        }),
+    ));
+    stages.push((
+        "verify the selected server",
+        Box::new(|_, w, elapsed| {
+            if elapsed < Duration::from_millis(300) {
+                return false;
+            }
+            let start = w.global::<StartAgent>();
+            let enabled: Vec<_> = start
+                .get_mcp_servers()
+                .iter()
+                .filter(|s| s.on)
+                .map(|s| s.name.to_string())
+                .collect();
+            check(
+                enabled == [SERVERS[1]] && requests("POST", "/agents").is_empty(),
+                &format!("Space enables only the chosen MCP server: {enabled:?}"),
+            );
+            start.invoke_cancel();
+            true
+        }),
     ));
 
     stages.push((
@@ -272,4 +343,32 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             );
         },
     ));
+}
+
+fn check_servers(w: &crate::AppWindow) {
+    use i_slint_core::{item_tree::ItemRc, window::WindowInner};
+    let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let mut prior = Vec::new();
+    for (index, name) in SERVERS.iter().enumerate() {
+        let id = format!("start-server:{index}");
+        let Some(button) = chrome_layout_checks::descendant(&root, &id) else {
+            check(false, &format!("missing {name}"));
+            continue;
+        };
+        let bounds = row_overlap_checks::rect(&button);
+        let label = errorbar::label_bounds(&button, name);
+        check(
+            label.is_some_and(|text| {
+                text.0 - bounds.0 >= 29.5 && bounds.0 + bounds.2 - text.0 - text.2 >= 7.5
+            }),
+            &format!("full MCP name {name} {label:?} in {bounds:?}"),
+        );
+        check(
+            prior
+                .iter()
+                .all(|a: &Rect| a.0 + a.2 + 5.5 <= bounds.0 || a.1 + a.3 + 5.5 <= bounds.1),
+            "server choices have separate targets",
+        );
+        prior.push(bounds);
+    }
 }
