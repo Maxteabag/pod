@@ -43,7 +43,10 @@ component ChoiceGrid inherits Rectangle {
 // and a fresh, resumed or forked conversation. Enter starts.
 export component StartAgentDialog inherits Modal {
     card-width: Grid.u310;
-    card-height: Grid.u380;
+    // The form scrolls inside the window cap with the actions always reachable.
+    card-height: Math.min(Grid.u380, form.content-height + title.preferred-height
+        + actions.preferred-height + 2 * Space.panel + 3 * Space.room + Grid.pixel
+        + (StartAgent.error == "" ? 0px : Grid.u24));
     dismissed => { StartAgent.cancel(); }
     keys := FocusScope {
         capture-key-pressed(event) => {
@@ -56,7 +59,7 @@ export component StartAgentDialog inherits Modal {
         VerticalLayout {
             padding: Space.panel;
             spacing: Space.room;
-            Text {
+            title := Text {
                 text: StartAgent.relaunch
                     // i18n: Start agent dialog, title when an existing agent is started again (an action: relaunch the agent)
                     ? @tr("Relaunch agent")
@@ -208,7 +211,7 @@ export component StartAgentDialog inherits Modal {
             }
             if StartAgent.error != "": LaunchError { message: StartAgent.error; }
             Rectangle { height: Grid.pixel; background: Palette.border; }
-            HorizontalLayout {
+            actions := HorizontalLayout {
                 spacing: Space.normal;
                 alignment: end;
                 IconButton {

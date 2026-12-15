@@ -6,7 +6,7 @@ import { Field } from "fields.slint";
 import { IconButton, TextButton } from "kit/buttons.slint";
 import { Palette, Focus, FocusRing, Look } from "theme.slint";
 
-// One installed family, drawn in itself.
+// One installed family. Its sample is drawn in the selected face.
 export struct FontItem {
     name: string,
     monospace: bool,
@@ -59,6 +59,12 @@ export component FontPicker inherits Rectangle {
         drop-shadow-color: Palette.shadow.with-alpha(0.251);
         clip: true;
         TouchArea { }
+        // A hidden child of the action layout would reserve a second
+        // blank list. Measure the longest chord outside that layout.
+        key-width := VerticalLayout {
+            visible: false;
+            for entry in FontBridge.actions: Text { text: entry.keys; font-size: ChromeText.detail; }
+        }
         VerticalLayout {
             padding: Space.gutter;
             spacing: Space.room;
@@ -185,16 +191,30 @@ export component FontPicker inherits Rectangle {
                         spacing: Space.normal;
                         Text {
                             text: font.name;
-                            font-family: font.name;
+                            font-family: Palette.chrome-family;
                             font-size: ChromeText.body;
                             color: Palette.text;
                             vertical-alignment: center;
                             overflow: elide;
                             horizontal-stretch: 1;
                         }
+                        // Some fonts map the Latin range to pictures. Keep
+                        // the name readable and draw a short sample separately.
+                        if panel.width > Grid.u150: Text {
+                            text: "Aa";
+                            font-family: font.name;
+                            font-size: ChromeText.body;
+                            color: Palette.text;
+                            width: ChromeText.body * 3;
+                            vertical-alignment: center;
+                            horizontal-alignment: center;
+                            overflow: elide;
+                            accessible-role: none;
+                        }
                         // i18n: font picker, small tag after a font's name: the font is fixed-width (short for monospace)
                         if font.monospace: Text { text: @tr("mono"); color: Palette.muted; font-size: ChromeText.note; vertical-alignment: center; }
                         if font.saved: Image {
+                            y: (parent.height - self.height) / 2;
                             source: @image-url("icons/check.svg");
                             width: ChromeText.label;
                             height: ChromeText.label;
@@ -218,17 +238,13 @@ export component FontPicker inherits Rectangle {
             }
             if Look.keyboard-focus: VerticalLayout {
                 spacing: Space.pin;
-                key-width := VerticalLayout {
-                    visible: false;
-                    for entry in FontBridge.actions: Text { text: entry.keys; font-size: ChromeText.detail; }
-                }
                 for entry in FontBridge.actions: action := TouchArea {
-                    height: Grid.u11;
+                    height: Math.max(Grid.u11, ChromeText.detail * 1.4);
                     mouse-cursor: pointer;
                     clicked => { FontBridge.act(entry.action); }
                     HorizontalLayout {
                         spacing: Space.normal;
-                        Text { text: entry.keys; color: Palette.accent; font-size: ChromeText.detail; width: Math.min(root.width / 2, key-width.preferred-width + Space.tight); overflow: elide; vertical-alignment: center; }
+                        Text { text: entry.keys; color: Palette.accent; font-size: ChromeText.detail; width: Math.min(panel.width / 2, key-width.preferred-width + Space.tight); overflow: elide; vertical-alignment: center; }
                         Text { text: entry.label; color: action.has-hover ? Palette.text : Palette.chrome-text; font-size: ChromeText.detail; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                     }
                 }
