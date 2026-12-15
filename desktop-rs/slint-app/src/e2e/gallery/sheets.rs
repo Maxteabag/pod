@@ -1,7 +1,7 @@
 //! Check the open keyboard reference and the six filters of a populated inspector.
 use super::*;
 use crate::{AppWindow, DialogsBridge, SkillsInspectorBridge};
-use i_slint_core::{item_tree::ItemRc, window::WindowInner};
+use i_slint_core::{item_tree::ItemRc, items::Flickable, window::WindowInner};
 use slint::platform::Key;
 
 fn help(w: &AppWindow) {
@@ -41,9 +41,37 @@ fn help(w: &AppWindow) {
     );
 }
 
-fn end_of_help(w: &AppWindow) {
+fn viewport(w: &AppWindow) -> Option<ItemRc> {
     let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
-    let Some(panel) = chrome_layout_checks::descendant(&tree, "help") else {
+    let panel = chrome_layout_checks::descendant(&tree, "help")?;
+    let mut body = None;
+    row_overlap_checks::visit(&panel, &mut |item| {
+        if body.is_none() && item.downcast::<Flickable>().is_some() {
+            body = Some(item.clone());
+        }
+        body.is_some()
+    });
+    body
+}
+
+// Inspect paging before End can mask a key that went to the draft.
+fn page(w: &AppWindow, down: bool) {
+    let Some(body) = viewport(w) else {
+        return check(false, "help scroll area stays visible");
+    };
+    let height = row_overlap_checks::rect(&body).3;
+    let view = body.downcast::<Flickable>().unwrap();
+    let offset = -view.as_pin_ref().content_y().get();
+    let limit = (view.as_pin_ref().content_height().get() - height).max(0.);
+    let expected = if down { limit.min(height * 0.9) } else { 0. };
+    check(
+        height > 0. && (offset - expected).abs() <= 1.,
+        &format!("help page down={down} at {offset} of {limit} expected {expected}"),
+    );
+}
+
+fn end_of_help(w: &AppWindow) {
+    let Some(panel) = viewport(w) else {
         return check(false, "End kept the help visible");
     };
     let dialog = w.global::<DialogsBridge>();
@@ -55,11 +83,13 @@ fn end_of_help(w: &AppWindow) {
         .expect("last action");
     let footer = errorbar::label_bounds(&panel, &dialog.get_help_footer());
     let action = errorbar::label_bounds(&panel, &item.label);
+    let keys = errorbar::label_bounds(&panel, &item.keys);
     check(
         footer
             .zip(action)
-            .is_some_and(|(f, a)| a.1 + a.3 <= f.1 + 1.),
-        &format!("End reveals the last action {action:?} and the footer {footer:?}"),
+            .zip(keys)
+            .is_some_and(|((f, a), k)| a.1 + a.3 <= f.1 + 1. && (a.1 - k.1).abs() <= 1.),
+        &format!("End reveals the last action {action:?}, keys {keys:?} and footer {footer:?}"),
     );
 }
 
@@ -108,8 +138,19 @@ fn required_skill(w: &AppWindow) -> Option<String> {
 pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     let [keys, last, list, detail, chosen] = std::array::from_fn(|_| out.to_owned());
     stages.push((
+        "start a draft with the caret between two letters",
+        Box::new(|_, _, _| {
+            headless::type_text("ab");
+            headless::press(Key::LeftArrow);
+            true
+        }),
+    ));
+    stages.push((
         "key help",
-        Box::new(|_, w, _| {
+        Box::new(|app, w, _| {
+            if app.active_draft() != "ab" || !report().composer_focused {
+                return false;
+            }
             run_command(w, "help-keys");
             true
         }),
@@ -127,8 +168,17 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         }),
     ));
     stages.push((
-        "jump to the last group",
-        Box::new(|_, _, _| {
+        "inspect one page down",
+        Box::new(|_, w, _| {
+            page(w, true);
+            headless::press(Key::PageUp);
+            true
+        }),
+    ));
+    stages.push((
+        "jump to the last group from the top",
+        Box::new(|_, w, _| {
+            page(w, false);
             headless::press(Key::End);
             true
         }),
@@ -158,16 +208,39 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             if elapsed < Duration::from_millis(300) {
                 return false;
             }
+            page(w, false);
             help(w);
             headless::press(Key::Escape);
             true
         }),
     ));
     stages.push((
+        "type where the composer left off",
+        Box::new(|_, w, elapsed| {
+            if !w.get_overlay().is_empty() || elapsed < Duration::from_millis(250) {
+                return false;
+            }
+            check(
+                report().composer_focused,
+                "closing Help restores the composer",
+            );
+            headless::press("x");
+            true
+        }),
+    ));
+    stages.push((
         "open tools",
-        Box::new(|_, w, _| {
+        Box::new(|app, w, _| {
             if !w.get_overlay().is_empty() {
                 return false;
+            }
+            check(
+                app.active_draft() == "axb" && sends().is_empty(),
+                "help scroll keys leave the draft and its insertion point intact",
+            );
+            if report().composer_focused {
+                headless::press_with(&[Key::Control], "a");
+                headless::press(Key::Backspace);
             }
             run_command(w, "loaded-skills");
             true
