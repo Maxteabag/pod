@@ -21,7 +21,7 @@ pub(crate) struct TurnQueue {
     action_sessions: HashMap<String, String>,
     /// A queue editor can stay open across an unrelated reload. Keep
     /// each outstanding PUT associated with the message it will change.
-    edits: HashMap<String, String>,
+    edits: HashMap<String, (String, String)>,
     /// The Send now tags in flight.
     sends: std::collections::HashSet<String>,
     /// Send now on a `queue_steer` Host, by the tag of its step in flight:
@@ -111,7 +111,7 @@ impl Engine {
             // Its items gain or lose `steerable`: read them again.
             let session = self.queue.session.clone();
             if !session.is_empty() {
-                self.load_turn_queue(&session);
+                self.reload_local_queue(&session);
             }
         }
     }
@@ -126,6 +126,12 @@ impl Engine {
         }
         self.note_queue_host(session);
         on_peer!(self.peer_mut(session), |engine, local| engine.load_turn_queue(local));
+        self.reload_local_queue(session);
+    }
+
+    // Cache maintenance is local to the engine that issued the request.
+    // A late primary reply must never re-route actions on a peer dialog.
+    fn reload_local_queue(&mut self, session: &str) {
         if self.queue.session != session {
             self.queue.items.clear();
             self.queue.paused = false;
@@ -165,21 +171,21 @@ impl Engine {
     }
 
     /// True until the Host has answered this message's pending edit.
-    pub fn queued_turn_saving(&self, queue_id: &str) -> bool {
-        on_peer!(self.queue_peer_ref(), |engine, _local| engine.queued_turn_saving(queue_id));
-        self.queue.edits.iter().any(|(tag, id)| {
-            id == queue_id && self.queue.action_sessions.get(tag) == Some(&self.queue.session)
+    pub fn queued_turn_saving(&self, session: &str, queue_id: &str) -> bool {
+        on_peer!(self.peer_ref(session), |engine, local| engine.queued_turn_saving(local, queue_id));
+        self.queue.edits.iter().any(|(tag, (id, _))| {
+            id == queue_id && self.queue.action_sessions.get(tag).is_some_and(|owner| owner == session)
         })
     }
 
     pub fn update_queued_turn(&mut self, queue_id: &str, text: &str) {
         on_peer!(self.queue_peer_mut(), |engine, _local| engine.update_queued_turn(queue_id, text));
         let text = text.trim();
-        if !queue_id.is_empty() && !text.is_empty() {
+        if !queue_id.is_empty() && !text.is_empty() && !self.queued_turn_saving(&self.queue.session, queue_id) {
             let mut body = json!({"text": text});
             self.ask_voice(&mut body);
             if let Some(tag) = self.queue_action("PUT", &Self::queue_item_path(queue_id), body) {
-                self.queue.edits.insert(tag, queue_id.to_owned());
+                self.queue.edits.insert(tag, (queue_id.to_owned(), text.to_owned()));
                 self.changes.push(Change::Queue(self.queue.session.clone()));
             }
         }
@@ -187,7 +193,7 @@ impl Engine {
 
     pub fn delete_queued_turn(&mut self, queue_id: &str) {
         on_peer!(self.queue_peer_mut(), |engine, _local| engine.delete_queued_turn(queue_id));
-        if !queue_id.is_empty() {
+        if !queue_id.is_empty() && !self.queued_turn_saving(&self.queue.session, queue_id) {
             self.queue_action("DELETE", &Self::queue_item_path(queue_id), Value::Null);
         }
     }
@@ -251,6 +257,9 @@ impl Engine {
     /// answer as the composer's send does (`synthesize_audio`): a Host that
     /// hears nothing speaks nothing.
     fn queue_step(&mut self, queue_id: &str, step: Step, mut tried: Vec<Step>) {
+        if self.queued_turn_saving(&self.queue.session, queue_id) {
+            return;
+        }
         let (verb, mut body) = match step {
             Step::Steer => ("steer", json!({})),
             Step::TakeOver => ("take-over", json!({})),
@@ -303,6 +312,12 @@ impl Engine {
     }
 
     fn post_chip_step(&mut self, session: &str, id: &str, step: ChipStep) {
+        // A fresh take-over read can resolve a different ID from the
+        // original click, so check the final target here as well.
+        if self.queued_turn_saving(session, id) {
+            self.changes.push(Change::Queue(session.to_owned()));
+            return;
+        }
         let tag = self.chip_step(session, step);
         let verb = if matches!(step, ChipStep::Steer) { "steer" } else { "take-over" };
         let mut body = json!({});
@@ -312,7 +327,7 @@ impl Engine {
 
     fn refresh_after_chip(&mut self, session: &str) {
         if session == self.queue.session {
-            self.load_turn_queue(session);
+            self.reload_local_queue(session);
         } else {
             self.changes.push(Change::Queue(session.to_owned()));
         }
@@ -338,7 +353,7 @@ impl Engine {
     pub(crate) fn lifecycle_event(&mut self, kind: &str, session: &str) {
         if kind == "queue-updated" && !session.is_empty() && session == self.queue.session {
             let session = session.to_owned();
-            self.load_turn_queue(&session);
+            self.reload_local_queue(&session);
         }
     }
 
@@ -383,12 +398,22 @@ impl Engine {
             self.queue.error.clear();
             self.changes.push(Change::Queue(session.to_owned()));
         } else if tag.starts_with("queue-action:") {
-            self.queue.edits.remove(tag);
+            let edit = self.queue.edits.remove(tag);
             self.queue.sends.remove(tag);
             let session = self.queue.action_sessions.remove(tag).unwrap_or_default();
             self.queue.chains.remove(tag);
             if !session.is_empty() && session == self.queue.session {
-                self.load_turn_queue(&session);
+                // Retain the acknowledged baseline even if the following
+                // GET fails. Drafts that arrived during the PUT are newer.
+                if let Some((id, text)) = edit
+                    && let Some(row) = self.queue.items.iter_mut().find(|item| {
+                        item.get("queue_id").and_then(Value::as_str).filter(|s| !s.is_empty())
+                            .or_else(|| item.get("id").and_then(Value::as_str)) == Some(id.as_str())
+                    })
+                {
+                    row["text"] = Value::String(text);
+                }
+                self.reload_local_queue(&session);
             }
         } else {
             return false;
@@ -427,6 +452,12 @@ impl Engine {
             self.queue.loading = false;
         } else if tag.starts_with("queue-action:") {
             self.queue.edits.remove(tag);
+            if self.queue.action_sessions.get(tag) != Some(&self.queue.session) {
+                self.queue.action_sessions.remove(tag);
+                self.queue.chains.remove(tag);
+                self.queue.sends.remove(tag);
+                return true;
+            }
             // Send now refused (a turn runs after all, it cannot be steered,
             // or it ended meanwhile): the next way of sending it now, until
             // none is left; then it waits on, and says so calmly.
@@ -441,7 +472,7 @@ impl Engine {
                     self.queue.refused_session = session.clone();
                     self.changes.push(Change::Queue(session.clone()));
                     if session == self.queue.session {
-                        self.load_turn_queue(&session);
+                        self.reload_local_queue(&session);
                     }
                 }
                 return true;
