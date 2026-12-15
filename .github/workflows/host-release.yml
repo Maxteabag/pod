@@ -200,3 +200,80 @@ jobs:
           gh release upload "$RELEASE" assets/*.tar.gz assets/SHA256SUMS --clobber
           # Advertise a new version only after all its files are available.
           gh release upload "$RELEASE" assets/COMMIT --clobber
+
+  container:
+    # Only the main release can mint the identity referenced by production CCE policies.
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    outputs:
+      image: ${{ steps.sign.outputs.image }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: clarp-host-x86_64-linux
+          path: release
+
+      - name: Assemble the confidential Host image
+        id: context
+        run: |
+          set -euo pipefail
+          mkdir image
+          tar -xzf release/clarp-host-x86_64-linux.tar.gz -C image clarp-host clarp-shim COMMIT SHA256SUMS
+          (cd image && sha256sum --check SHA256SUMS && test "$(cat COMMIT)" = "$GITHUB_SHA")
+          cat > image/Dockerfile <<'DOCKERFILE'
+          FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+          RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git libstdc++6 \
+              && rm -rf /var/lib/apt/lists/* \
+              && install -d -m 0700 -o 10001 -g 10001 /home/pod
+          COPY --chmod=0755 clarp-host clarp-shim /usr/local/bin/
+          ENV HOME=/home/pod
+          WORKDIR /home/pod
+          USER 10001:10001
+          ENTRYPOINT ["/usr/local/bin/clarp-host"]
+          DOCKERFILE
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}/host" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@5e57cd118135c172c3672efd75eb46360885c0ef # v3.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
+        id: container
+        with:
+          context: image
+          platforms: linux/amd64
+          provenance: false
+          push: true
+          tags: ${{ steps.context.outputs.image }}:${{ github.sha }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+
+      - uses: sigstore/cosign-installer@ba7bc0a3fef59531c69a25acd34668d6d3fe6f22 # v4.1.0
+
+      - name: Sign and verify the immutable digest
+        id: sign
+        env:
+          IMAGE: ${{ steps.context.outputs.image }}
+          DIGEST: ${{ steps.container.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          ref="$IMAGE@$DIGEST"
+          cosign sign --yes "$ref"
+          cosign verify --certificate-identity "$GITHUB_SERVER_URL/$GITHUB_WORKFLOW_REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com "$ref"
+          printf '%s\n' "$ref" > host-image-digest.txt
+          printf 'image=%s\n' "$ref" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: host-image-digest
+          path: host-image-digest.txt
+          if-no-files-found: error
