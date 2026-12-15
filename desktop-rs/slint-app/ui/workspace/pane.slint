@@ -506,11 +506,8 @@ export component Pane inherits Rectangle {
             width: parent.width - 2 * root.pane-side;
             height: parent.height - root.pane-top - root.pane-bottom - root.header-height;
             rows: root.pane.messages;
-            branches-offered: root.pane.branches-offered;
-            branch-ready: root.pane.branch-ready;
             branch-cut: root.pane.branch-links.length > 0 ? root.pane.branch-links[root.related].cut : "";
             cut-revision: root.pane.branch-links.length > 0 ? root.pane.branch-links[root.related].cut-revision : "";
-            fork-from(id, revision) => { ChatMenu.fork-from(root.pane.id, id, revision); }
             pane-id: root.pane.id;
             backend: root.pane.backend;
             multi-speaker: root.pane.pair;

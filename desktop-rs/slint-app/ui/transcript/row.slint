@@ -6,7 +6,6 @@ import { DisplayCellCard } from "../cells.slint";
 import { ArtifactCard, ArtifactBridge } from "../artifacts.slint";
 import { KeyHint } from "../kit/chips.slint";
 import { AgentAvatar } from "../avatar.slint";
-import { TipButton } from "../composer.slint";
 import { MessageRow, MessageBlock, ToolRow, LiveRow, ReceiptRow, PromptRow, ErrorCard, CitationChip } from "models.slint";
 import { Block, BlockBridge } from "blocks.slint";
 import { MessageByline, MessageTime } from "byline.slint";
@@ -21,20 +20,6 @@ component HoverBubble inherits MessageBubble {
     pointer := TouchArea { @children }
 }
 
-component ForkButton inherits TipButton {
-    in property <string> message-id;
-    in property <length> list-width;
-    in property <length> view-top;
-    icon-size: Grid.u7 * ChatText.scale;
-    icon: @image-url("../icons/branch.svg");
-    // i18n: copy the conversation through the selected message into a new chat
-    label: @tr("Fork from here");
-    accessible-id: "msg-fork:" + root.message-id;
-    // i18n: distinguish a new agent from switching the current agent's chat
-    tip: root.list-width >= Grid.u210 ? @tr("Fork from here · new agent") : self.label;
-    tip-below: self.hovered && self.absolute-position.y < root.view-top + Grid.u16;
-}
-
 // Stack attachments below the message, outside its
 // text insets and clock column. The list measures and selects them as one row.
 component TranscriptLane inherits HorizontalLayout {
@@ -44,7 +29,6 @@ component TranscriptLane inherits HorizontalLayout {
     in property <length> view-bottom;
     in property <bool> measuring;
     in property <length> card-width;
-    out property <length> lane-x: stack.x;
     stack := VerticalLayout {
         accessible-role: list-item;
         accessible-id: root.measuring ? "" : "row:" + root.message.id;
@@ -81,10 +65,7 @@ export component TranscriptRow inherits TranscriptLane {
     in property <string> backend;
     in property <bool> multi-speaker;
     in property <string> agent-name;
-    in property <bool> branches-offered;
-    in property <bool> branch-ready;
     in property <bool> branch-cut;
-    callback fork-from(string, string);
     in property <length> list-width;
     // The message search jumped to (drawn with a ring; it lays out the same).
     in property <bool> marked;
@@ -152,11 +133,8 @@ export component TranscriptRow inherits TranscriptLane {
     property <bool> align-end: root.outgoing && Design.bubbles;
     property <length> action-size: Grid.u12 * ChatText.scale;
     property <length> action-slot: Grid.u14 * ChatText.scale;
-    property <bool> forkable: root.branches-offered && root.message.forkable;
-    property <length> fork-space: 0px;
-    property <length> user-actions: root.forkable ? 2 * root.action-slot : root.action-slot;
     property <length> tree-indent: (Space.room + Grid.u6 + Space.normal) * ChatText.scale;
-    property <length> available: Math.max(Grid.pixel, root.lane - root.fork-space);
+    property <length> available: Math.max(Grid.pixel, root.lane);
     property <length> envelope: !root.align-end ? root.available
         : Math.max(Grid.pixel, Math.min(root.lane * Look.bubble-share,
             root.available - (root.has-icons ? Math.max(0px, root.action-slot - root.gutter) : 0px)));
@@ -199,7 +177,7 @@ export component TranscriptRow inherits TranscriptLane {
     property <length> content-width: Math.max(Grid.pixel, root.envelope - root.left-pad - root.right-pad);
     property <bool> panel-actions: root.message.can-open-panel || root.message.artifacts.length > 0;
     property <bool> work-action: root.message.author != "user" && root.message.work-key != "";
-    property <int> reply-actions: (root.has-icons ? 1 + (root.forkable ? 1 : 0) + (root.panel-actions ? 2 : 0) : 0)
+    property <int> reply-actions: (root.has-icons ? 1 + (root.panel-actions ? 2 : 0) : 0)
         + (root.work-action ? 1 : 0);
     property <length> action-inset: Design.stroke + Grid.u1;
     // Leave clearance inside the bubble's curve even when its radius is larger than the pill's.
@@ -207,7 +185,7 @@ export component TranscriptRow inherits TranscriptLane {
         ? Math.max(Space.tight, (bubble.border-radius - Design.inner) / 3 + Design.stroke) : Grid.u1;
     property <length> action-top: root.padded ? root.action-edge : 0px;
     property <length> action-height: root.action-size + 2 * root.action-inset;
-    property <length> action-clearance: root.inside-copy ? root.user-actions
+    property <length> action-clearance: root.inside-copy ? root.action-slot
         : root.reply-body && !root.side-byline && root.reply-actions > 0
         ? root.reply-actions * root.action-size + (root.reply-actions - 1) * Space.pin
             + 2 * root.action-inset + Math.max(0px, root.action-edge - root.side-pad) : 0px;
@@ -222,7 +200,7 @@ export component TranscriptRow inherits TranscriptLane {
     property <length> paragraph-gap: Look.paragraph-spacing * Look.zoom * Design.leading / 1.45 * Design.density;
     property <length> half-gap: Look.message-spacing * Look.zoom / 2;
     card-width: root.available;
-    padding-left: root.gutter + root.fork-space;
+    padding-left: root.gutter;
     padding-right: root.gutter;
     // Animate within the bubble. Its landing rectangle and row spacing stay fixed.
     property <float> remaining: 1 - root.reveal;
@@ -603,11 +581,10 @@ export component TranscriptRow inherits TranscriptLane {
         // One stable target, independent of where (or whether) the clock
         // is shown. It never participates in the measured text layout.
         if root.outgoing && root.has-icons && !root.measuring: user-copy := Rectangle {
-            property <bool> fork-hover;
-            property <bool> pointer-active: bubble.hovered || user-copy-touch.has-hover || self.fork-hover;
+            property <bool> pointer-active: bubble.hovered || user-copy-touch.has-hover;
             property <bool> active: self.pointer-active || root.copied || root.vim-selected;
             // Overlay controls on very wide bubbles instead of shrinking the text.
-            property <bool> outside: root.align-end && root.lane - parent.width + root.gutter >= root.user-actions;
+            property <bool> outside: root.align-end && root.lane - parent.width + root.gutter >= root.action-slot;
             x: self.outside ? -root.action-slot : root.side-byline ? root.left-pad - Space.medium * ChatText.scale - self.width
                 : parent.width - self.width - root.side-pad - root.readout;
             y: root.align-end ? (parent.height - self.height) / 2
@@ -631,20 +608,6 @@ export component TranscriptRow inherits TranscriptLane {
                 height: Grid.optical13 * ChatText.scale;
                 colorize: root.copied ? Palette.success : user-copy-touch.has-hover ? Palette.accent : Palette.muted;
             }
-            if root.forkable: ForkButton {
-                enabled: root.branch-ready;
-                message-id: root.message.id;
-                list-width: root.list-width;
-                view-top: root.view-top;
-                width: root.action-size;
-                height: root.action-size;
-                clicked => { root.fork-from(root.message.id, root.message.branch-revision); }
-                x: -self.width;
-                y: 0px;
-                visible: user-copy.pointer-active || self.hovered;
-                tip-start: root.lane-x < root.list-width / 2;
-                changed hovered => { user-copy.fork-hover = self.hovered; }
-            }
             user-copy-touch := TouchArea {
                 // The space between a right-aligned bubble and its icon
                 // belongs to the target too, so hover survives crossing it.
@@ -663,10 +626,9 @@ export component TranscriptRow inherits TranscriptLane {
         if root.message.author != "user" && (root.has-icons || root.work-action) && !root.measuring && !root.delivery && !root.folded: floating-actions := Panel {
             property <bool> panel-hover: false;
             property <bool> save-hover: false;
-            property <bool> fork-hover;
             property <bool> copy-hover;
             property <bool> work-hover;
-            property <bool> pointer-active: bubble.hovered || self.copy-hover || self.panel-hover || self.save-hover || self.fork-hover || self.work-hover;
+            property <bool> pointer-active: bubble.hovered || self.copy-hover || self.panel-hover || self.save-hover || self.work-hover;
             property <bool> active: self.pointer-active || root.message.work-open || root.copied || root.saved-artifact || root.vim-selected;
             x: parent.width - self.width - (root.readout > 0px ? root.side-pad + root.readout : root.action-edge);
             y: root.action-top;
@@ -714,18 +676,6 @@ export component TranscriptRow inherits TranscriptLane {
                             root.copied = true;
                         }
                     }
-                }
-                if root.has-icons && root.forkable: ForkButton {
-                    enabled: root.branch-ready;
-                    message-id: root.message.id;
-                    list-width: root.list-width;
-                    view-top: root.view-top;
-                    width: root.action-size;
-                    height: root.action-size;
-                    clicked => { root.fork-from(root.message.id, root.message.branch-revision); }
-                    visible: floating-actions.pointer-active;
-                    corner-radius: floating-actions.action-radius;
-                    changed hovered => { floating-actions.fork-hover = self.hovered; }
                 }
                 // Open long / code / artifact messages in the right-hand side panel.
                 if root.has-icons && root.panel-actions: Rectangle {
