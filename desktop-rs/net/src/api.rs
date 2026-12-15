@@ -608,6 +608,8 @@ impl ApiClient {
 }
 
 mod byte_reads;
+#[path = "modules.rs"]
+pub mod modules;
 
 impl ApiClient {
     fn snapshot(&self) -> (Option<Url>, Option<HeaderValue>) {

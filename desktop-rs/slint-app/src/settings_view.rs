@@ -378,6 +378,19 @@ fn rows_for_scope(
 ) -> Vec<SettingRow> {
     let settings = crate::catalogue::settings();
     let mut rows = Vec::new();
+    if scope == SettingScope::Host && matches!(category, "" | "all")
+        && (expand_all || clarp_core::prefs::keyboard_focus(app.engine.borrow().settings()))
+    {
+        rows.push(SettingRow {
+            kind: "action".into(),
+            id: "host-modules".into(),
+            label: clarp_core::tr!("Modules").into(),
+            description: clarp_core::tr!("Installation, agent instructions, and janitor settings").into(),
+            scope: scope.wire().into(),
+            scope_label: scope.badge_label().into(),
+            ..Default::default()
+        });
+    }
     if scope == SettingScope::Host
         && matches!(category, "" | "all" | "status")
         && let Some(row) = host_update_row(app)
@@ -591,7 +604,9 @@ pub fn show(app: &App, window: &AppWindow) {
     let before = window.get_setting_rows().row_data(window.get_setting_current().max(0) as usize).map(|r| r.id.to_string()).unwrap_or_default();
     let query = window.get_settings_query();
     let searching = !query.trim().is_empty();
-    let rows = if searching {
+    let rows = if crate::modules_view::visible(window) {
+        Vec::new()
+    } else if searching {
         filter(rows(app), &query)
     } else {
         let scope = SettingScope::from_wire(&window.get_settings_scope());
@@ -665,6 +680,7 @@ fn watch_pressure() {
             app.engine.borrow_mut().load_lane_settings();
             crate::pump_now(&app);
         }
+        crate::modules_view::poll(&app, &window);
     });
     PRESSURE_READ.with(|t| *t.borrow_mut() = Some(timer));
 }
@@ -684,6 +700,9 @@ pub fn scope_chosen(app: &App, window: &AppWindow, scope: &str) {
 /// Category pill clicked in Standard mode.
 pub fn category_chosen(app: &App, window: &AppWindow, category: &str) {
     window.set_settings_category(category.into());
+    if crate::modules_view::visible(window) {
+        crate::modules_view::enter(app, window);
+    }
     window.set_setting_current(-1);
     show(app, window);
 }
@@ -749,6 +768,13 @@ pub(crate) fn has_preset_picker(id: &str) -> bool {
 
 /// Space/Enter or click (delta 0), or Left/Right on a row.
 pub fn change(app: &Rc<App>, window: &AppWindow, id: &str, delta: i32) {
+    if id == "host-modules" {
+        if delta == 0 {
+            scope_chosen(app, window, "host");
+            category_chosen(app, window, "modules");
+        }
+        return;
+    }
     if matches!(id, HOST_UPDATE | "host-update-start" | "host-update-copy") {
         if delta != 0 {
             return;

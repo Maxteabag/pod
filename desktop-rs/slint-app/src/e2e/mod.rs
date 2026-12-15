@@ -15,6 +15,7 @@ mod launch_checks;
 mod protocol_checks;
 mod host_down_checks;
 mod host_update_checks;
+mod modules_checks;
 // ---- profile and overview
 mod profile_checks;
 // ---- the chat's scrolling
@@ -655,6 +656,7 @@ pub fn start_check(name: &str, out: String) {
         "switcher" => switcher_check(out),
         "settings" => settings_check(out),
         "host-software-update" => host_update_checks::run(out),
+        "modules-ui" => modules_checks::run(out),
         "language" => language_checks::language_check(out),
         "keymap" => keymap_check(out),
         "voice" => voice_check(out),

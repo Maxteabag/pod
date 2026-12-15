@@ -1991,6 +1991,12 @@ class Handler(BaseHTTPRequestHandler):
                 "status_message": ("A new release is available." if available
                                    else "Your Host is up to date."),
             })
+        if os.environ.get("CLARP_TEST_MODULE_CATALOGUE") == "257" and (
+            url.path == "/modules" or url.path.startswith("/modules/")
+        ):
+            import modules_host_fixture
+            with state_lock:
+                return self.reply(*modules_host_fixture.read(url.path))
         if url.path == "/server-info":
             if not chat_features_release.wait(30):
                 return self.reply(503, {"error": "fixture held server-info"})
@@ -2059,6 +2065,10 @@ class Handler(BaseHTTPRequestHandler):
                     "capabilities": {"version": 1, "features": features}}
             info["previous_server_ids"] = previous_server_ids
             info["contract"] = {"host": 999, "min_ios": 1, "features": {"backend_agy_acp": 165}}
+            if (module_contract := os.environ.get("CLARP_TEST_MODULE_CATALOGUE")) is not None:
+                info["contract"]["host"] = int(module_contract)
+                if module_contract == "257":
+                    info["contract"]["features"]["first_class_modules"] = 257
             if artifact_summary["on"]:
                 features.append("artifact_summary_v1")
                 # contract.features names the contract a feature landed in;
@@ -2571,6 +2581,20 @@ class Handler(BaseHTTPRequestHandler):
         return self.reply(200, {"submission_id": body.get("submission_id"), "artifact_id": artifact_id,
                                 "version": body.get("version"), "accepted": True, "delivery_status": "pending"})
 
+    def module_write(self, method, path, body):
+        import modules_host_fixture
+        record({"method": method, "path": path, "body": body})
+        if not self.authorized():
+            return self.reply(401, {"error": "unauthorized"})
+        with state_lock:
+            return self.reply(*modules_host_fixture.write(method, path, body))
+
+    def do_PATCH(self):
+        path = urlparse(self.path).path
+        if os.environ.get("CLARP_TEST_MODULE_CATALOGUE") != "257" or not path.startswith("/modules/"):
+            return self.reply(404, {"error": "unknown route"})
+        return self.module_write("PATCH", path, json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0")))))
+
     def do_POST(self):
         global outage_until
         url = urlparse(self.path)
@@ -2605,6 +2629,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"path": f"/srv/data/uploads/{suffix}", "name": name})
             return self.reply(200, {"path": f"/srv/uploads/{name}", "name": name})
         body = json.loads(raw or b"{}")
+        if os.environ.get("CLARP_TEST_MODULE_CATALOGUE") == "257" and url.path.startswith("/modules/"):
+            return self.module_write("POST", url.path, body)
         if url.path == "/server-update" and os.environ.get("CLARP_TEST_HOST_UPDATE"):
             record({"method": "POST", "path": url.path, "body": body,
                     "authorization": self.headers.get("Authorization", "")})

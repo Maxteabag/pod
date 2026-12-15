@@ -14,6 +14,17 @@ voice recipients. An existing agent can be converted explicitly, preserving its
 identity, model and conversation. New and converted Janitors are always paused.
 Use `pod-admin sessions` to resolve the exact session and stable agent ID first.
 
+## Janitors owned by Host modules
+
+On Desktop, open **Settings → Connected Host → Modules** on an owner
+connection to a Host advertising `first_class_modules` (contract 257).
+Select a module to see its surfaces, instructions, janitor hooks, and token
+estimates before installing it. A module that is already in use also shows
+observed usage and recent runs. The same page edits module janitors and resets
+them to their current factory or organization defaults. Installation applies
+after an operator restarts the Host. Organization policy can lock installation,
+individual janitor fields, and residency tiers.
+
 ## Visual identity
 
 Janitors are rusty metal maintenance robots, not ordinary human portraits.

@@ -508,6 +508,7 @@ fn wire_scroll_and_focus(window: &AppWindow) {
 
 fn wire_settings_and_switcher(window: &AppWindow) {
     crate::settings_view::wire_navigation(window);
+    crate::modules_view::wire(window);
     window.on_setting_changed(|id, delta| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             settings_view::change(&app, &window, &id, delta);

@@ -236,6 +236,9 @@ SH
     printf '[Desktop Entry]\nName=Fake browser\nExec=%s --ozone-platform=wayland %%U\n' "$scratch/bin/google-chrome-stable" > "$scratch/d/applications/fake-browser.desktop"
 fi
 [ "$name" = host-software-update ] && export CLARP_TEST_HOST_UPDATE=1
+if [ "$name" = modules-ui ]; then
+    export CLARP_TEST_MODULE_CATALOGUE="${CLARP_TEST_MODULE_CATALOGUE:-257}"
+fi
 fixture=tests/fake_host.py
 [ "$name" = decision-snooze ] && fixture=tests/decision_host.py
 [ "$name" = agent-dialogs ] && fixture=tests/queue_host.py
