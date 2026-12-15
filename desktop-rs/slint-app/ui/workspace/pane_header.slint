@@ -107,10 +107,13 @@ export component PaneHeader inherits Rectangle {
     property <bool> frosted: Design.glass && !Look.keyboard-focus;
     property <length> glass-margin: !self.frosted ? 0px
         : self.narrow ? Math.clamp((self.width - Grid.u48) / 2, 0px, Space.tight) : Space.normal;
-    property <length> key-gap: Space.tight;
+    // At 88px keep three 24px slots, 8/4px insets and two 2px gaps.
+    property <bool> tight-glass: self.frosted && self.width < Grid.u48;
+    property <length> key-gap: self.tight-glass ? Space.pin : Space.tight;
     property <length> edge-pad: self.glass-margin + (!self.narrow ? Space.normal
-        : self.frosted ? Space.small : self.key-gap);
-    property <length> profile-start: self.frosted ? self.glass-margin + (self.narrow ? Space.room : Space.medium)
+        : self.tight-glass ? Space.tight : self.frosted ? Space.small : self.key-gap);
+    property <length> profile-start: self.frosted ? self.glass-margin
+        + (self.tight-glass ? Space.normal : self.narrow ? Space.room : Space.medium)
         : self.tiny ? Space.pin : self.edge-pad;
     property <length> key-width: self.narrow ? Math.clamp(
         (self.width - self.profile-start - self.edge-pad - 2 * self.key-gap) / 3, 0px, Grid.u16) : Grid.u16;
@@ -152,7 +155,7 @@ export component PaneHeader inherits Rectangle {
       height: Math.max(0px, parent.height - 2 * self.y);
       background: Palette.raised.transparentize(1 - Design.surface-opacity);
       border-radius: Grid.u6;
-      border-width: Design.stroke;
+      border-width: root.tight-glass ? Math.min(Grid.pixel, Design.stroke) : Design.stroke;
       border-color: Palette.chrome-text.with-alpha(0.16);
       drop-shadow-color: Palette.shadow.with-alpha(0.14);
       drop-shadow-offset-y: Grid.u1;

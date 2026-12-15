@@ -177,6 +177,7 @@ export component TranscriptRow inherits TranscriptLane {
     // Slint measures repeated and conditional layouts at their preferred
     // width. Give wrapping cards the width they will actually be drawn at.
     property <length> content-width: Math.max(Grid.pixel, root.envelope - root.left-pad - root.right-pad);
+    property <bool> footer-clock: root.stamped && !root.byline-clock && !root.log-clock;
     property <bool> panel-actions: root.message.can-open-panel || root.message.artifacts.length > 0;
     property <bool> work-action: root.message.author != "user" && root.message.work-key != "";
     property <int> reply-actions: (root.has-icons ? 1 + (root.panel-actions ? 2 : 0) : 0)
@@ -574,7 +575,19 @@ export component TranscriptRow inherits TranscriptLane {
             }
             // Narrow panes move the stamp out of the text column. This
             // fallback also covers regular cards and non-message rows.
-            if root.stamped && !root.byline-clock && !root.log-clock: MessageTime {
+            // The Copy button reserves a column on the first line only.
+            // Recover that space below it without changing the prose width.
+            if root.footer-clock && root.narrow-prompt: Rectangle {
+                height: compact-time.preferred-height;
+                compact-time := MessageTime {
+                    x: 0px;
+                    width: parent.width + (parent.y >= root.action-size
+                        ? Math.max(0px, root.icon-room - Space.tight) : 0px);
+                    text: root.message.stamp;
+                    row-id: root.measuring ? "" : root.message.id;
+                }
+            }
+            if root.footer-clock && !root.narrow-prompt: MessageTime {
                 text: root.message.stamp;
                 row-id: root.measuring ? "" : root.message.id;
                 horizontal-alignment: root.align-end ? right : left;
