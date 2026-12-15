@@ -1,7 +1,7 @@
 //! Forking messages and switching saved conversations.
 use super::{SESSION, Stage, check, control, frame, has, posts, press, run_stages, shot, view};
 use serde_json::json;
-use slint::Model;
+use slint::{ComponentHandle, Model};
 use std::time::Duration;
 
 /// A fork's first read can fail after creation has succeeded. Recover the
@@ -285,12 +285,14 @@ pub fn branch_check(out: String) {
                 let id = app.active_id();
                 check(frame(&format!("chat-menu-context:{id}")).is_none(),
                     "the chat menu leaves context details in the agent profile");
+                check(frame(&format!("saved-chats:{id}")).is_none(),
+                    "Saved chats is available through the agent profile");
                 let entries = ["chat-menu-search".to_owned(), "chat-menu-view".to_owned(),
-                    format!("saved-chats:{id}"), format!("fork-chat:{id}")];
+                    format!("fork-chat:{id}"), "chat-menu-profile".to_owned()];
                 let rows: Vec<_> = entries.iter().filter_map(|entry| frame(entry)).collect();
                 check(rows.len() == entries.len() && rows.windows(2).all(|p|
                     p[0].1 + p[0].3 <= p[1].1),
-                    &format!("the chat menu fits Search, Chat view, Saved chats and Fork: {rows:?}"));
+                    &format!("the chat menu fits Search, Chat view, Fork and Agent profile: {rows:?}"));
                 shot(&menu, "quiet-header-menu");
                 crate::chat_menu::close(window);
                 true
@@ -483,21 +485,46 @@ pub fn branch_check(out: String) {
                     "watch reveals the helper itself",
                 );
                 shot(&fleet, "03-watch");
+                let source = app.active_id();
+                let Some(fork) = window.get_panes().iter()
+                    .find(|pane| pane.shown && pane.session == "fork-2") else { return false };
+                app.engine.borrow_mut().with_panes(|tree| tree.focus_pane(&fork.id));
+                crate::pump();
+                check(app.active_id() == fork.id, "the fork is active before opening the source profile");
                 check(
-                    press(&format!("chat-menu:{}", app.active_id()))
-                        && press(&format!("saved-chats:{}", app.active_id())),
-                    "open Saved chats from the chat menu",
+                    press(&format!("chat-menu:{source}")) && press("chat-menu-profile"),
+                    "open the inactive source pane’s profile from its chat menu",
                 );
+                check(app.active_id() == source && app.session_of(&fork.id) == "fork-2",
+                    "opening the source profile does not replace the fork’s chat");
+                true
+            }),
+        ),
+        (
+            "profile offers saved chats",
+            Box::new(|_, window, _| {
+                if window.get_overlay() != "profile"
+                    || window.global::<crate::ProfileBridge>().get_info().session != SESSION
+                {
+                    return false;
+                }
+                let Some(button) = frame("profile-saved-chats") else { return false };
+                click(button);
+                check(window.get_overlay().is_empty(), "Saved chats closes the profile");
                 true
             }),
         ),
         (
             "saved chats",
-            Box::new(move |_, _, elapsed| {
+            Box::new(move |app, window, elapsed| {
                 if frame("history-row:hist-first").is_none() || elapsed < Duration::from_millis(350)
                 {
                     return false;
                 }
+                let menu = window.global::<crate::ChatMenu>();
+                check(window.get_history_visible() && menu.get_open() == app.active_id()
+                    && menu.get_history_owner() == SESSION,
+                    "the history drawer belongs to the source pane and agent");
                 shot(&saved, "04-saved-chats");
                 check(
                     press("history-row:hist-first"),
@@ -509,7 +536,6 @@ pub fn branch_check(out: String) {
         (
             "hide the armed confirmation",
             Box::new(|app, window, elapsed| {
-                use slint::ComponentHandle;
                 if frame("history-confirm").is_none() || elapsed < Duration::from_millis(200) {
                     return false;
                 }

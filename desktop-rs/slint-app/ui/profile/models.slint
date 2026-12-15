@@ -51,6 +51,7 @@ export struct ProfileInfo {
     backend-failed: bool,
     // The chat's view (#702), on a Host that offers it: 0 Follow Settings,
     // 1 Conversation, 2 Session. Tool activity applies in Session view only.
+    saved-chats-shown: bool,
     chat-view-shown: bool,
     chat-view-index: int,
     tool-activity-applies: bool,
@@ -126,6 +127,7 @@ export global ProfileBridge {
     callback voice();
     callback queue();
     callback relaunch();
+    callback open-saved-chats();
     callback load-older();
     callback set-model(int);
     callback set-effort(int);

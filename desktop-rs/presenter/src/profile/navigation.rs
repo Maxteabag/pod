@@ -112,6 +112,9 @@ pub fn stops(shown: &Shown) -> Vec<Stop> {
     for id in ["files", "terminal", "voice"] {
         add(id.into(), "chat");
     }
+    if shown.saved_chats {
+        add("saved-chats".into(), "chat");
+    }
     for (on, id) in [
         (shown.chat_view, "chat-view"),
         (shown.agent_messages, "agent-messages"),

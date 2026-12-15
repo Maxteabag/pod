@@ -33,6 +33,7 @@ pub use wire::wire;
 #[derive(Default)]
 pub(super) struct State {
     session: String,
+    pane: String,
     /// The dialogs below the one shown, to return to.
     below: Vec<String>,
     /// The region that had the keyboard when the profile opened.
@@ -123,6 +124,7 @@ fn shown_now(window: &AppWindow) -> Shown {
     let info = bridge.get_info();
     Shown {
         chat_view: info.chat_view_shown,
+        saved_chats: info.saved_chats_shown,
         agent_messages: info.agent_messages_shown,
         tool_activity: info.tool_activity_applies,
         backend: info.backend_shown,
@@ -264,6 +266,7 @@ fn enter(window: &AppWindow, id: &str) {
         "compact" if !info.compacting => bridge.set_confirm("compact".into()),
         "queue" => bridge.invoke_queue(),
         "relaunch" => bridge.invoke_relaunch(),
+        "saved-chats" => bridge.invoke_open_saved_chats(),
         "release" => bridge.set_confirm("release".into()),
         "publications" => open_publications(window, 0),
         "images" => open_publications(window, 1),
@@ -433,6 +436,10 @@ pub fn session() -> String {
 }
 
 pub fn open(app: &Rc<App>, window: &AppWindow, session: &str) {
+    open_at(app, window, session, None);
+}
+
+fn open_at(app: &Rc<App>, window: &AppWindow, session: &str, pane: Option<&str>) {
     if !presenter::is_profile_session(session) {
         return;
     }
@@ -440,15 +447,26 @@ pub fn open(app: &Rc<App>, window: &AppWindow, session: &str) {
         let origin = commands::keyboard_region(app, window);
         STATE.with(|s| s.borrow_mut().origin = origin);
     }
-    STATE.with(|s| s.borrow_mut().session = session.to_owned());
-    {
+    let pane = {
         let mut engine = app.engine.borrow_mut();
+        if let Some(pane) = pane {
+            if engine.panes().session_in_pane(pane) != Some(session) {
+                return;
+            }
+            engine.with_panes(|tree| tree.focus_pane(pane));
+        }
         if engine.selected_session() != session {
             engine.select(session);
         }
         engine.load_agent_profile(session);
         engine.load_media(session);
-    }
+        pane.unwrap_or_else(|| engine.panes().active_pane_id()).to_owned()
+    };
+    STATE.with(|s| {
+        let mut state = s.borrow_mut();
+        state.session = session.to_owned();
+        state.pane = pane;
+    });
     let bridge = window.global::<ProfileBridge>();
     bridge.set_confirm("".into());
     bridge.set_notify_customize(false);
@@ -457,6 +475,14 @@ pub fn open(app: &Rc<App>, window: &AppWindow, session: &str) {
     hold_keyboard(window);
     pump_now(app);
     refresh(app, window, &[Change::Profile]);
+}
+
+// The pane may move or show another session while its profile is open.
+fn history_pane(app: &App, session: &str) -> Option<String> {
+    let pane = STATE.with(|s| s.borrow().pane.clone());
+    let engine = app.engine.borrow();
+    (engine.panes().session_in_pane(&pane) == Some(session) && engine.history_offered(session))
+        .then_some(pane)
 }
 
 /// Brings the open profile up to date. Guards Slint global look-setting writes
@@ -495,7 +521,9 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change]) {
     if session.is_empty() || *app.overlay.borrow() != "profile" {
         return;
     }
-    if presenter::changes_affect_profile(changes) {
+    if presenter::changes_affect_profile(changes)
+        || changes.iter().any(|change| matches!(change, Change::Panes | Change::ServerInfo))
+    {
         fill(app, window, &session);
         if keyboard(app, window) {
             commands::show_hints(app, window);
@@ -667,6 +695,7 @@ pub(super) fn fill(app: &App, window: &AppWindow, session: &str) {
         backend_enabled: i.backend_enabled,
         backend_moving: i.backend_moving,
         backend_failed: i.backend_failed,
+        saved_chats_shown: history_pane(app, session).is_some(),
         chat_view_shown: i.chat_view_shown,
         chat_view_index: i.chat_view_index,
         tool_activity_applies: i.tool_activity_applies,
