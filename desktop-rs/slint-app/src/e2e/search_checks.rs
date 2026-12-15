@@ -402,11 +402,14 @@ pub fn host_search_check(out: String) {
     let (out1, out2, out3) = (out.clone(), out.clone(), out);
     let row = |id: &str, role: &str, text: &str, at: &str| json!({"id": id, "role": role, "text": text, "timestamp": at});
     let stages: Vec<Stage> = vec![
-        ("live", Box::new(move |app, _, _| {
+        ("live", Box::new(move |app, window, _| {
             let open = app.engine.borrow().conversation("rachel").is_some_and(|c| !c.loading() && !c.rows().is_empty());
             if !open {
                 return false;
             }
+            // Standard mode hides the Activity bar by default. Exercise the
+            // actual magnifier on the visible bar.
+            crate::look::set_pref(&app_now(), window, "navrail", "on");
             // Oscar: never opened here, a long chat whose match is far older
             // than its last page.
             let mut turns = Vec::new();
@@ -426,7 +429,7 @@ pub fn host_search_check(out: String) {
             app.engine.borrow_mut().reconnect();
             true
         })),
-        ("magnifier", Box::new(|app, window, elapsed| {
+        ("magnifier", Box::new(|app, _, elapsed| {
             let ready = app.engine.borrow().host_search_offered() && app.engine.borrow().roster().find("pia").is_some();
             if !ready || elapsed < Duration::from_millis(300) {
                 return false;
@@ -436,7 +439,7 @@ pub fn host_search_check(out: String) {
                 check(false, "the rail draws the magnifier");
                 return true;
             };
-            super::click_at(window, x, y);
+            headless::click(x, y);
             true
         })),
         ("opened", Box::new(|_, window, elapsed| {
@@ -493,6 +496,15 @@ pub fn host_search_check(out: String) {
             }
             check(true, "Enter opens a chat never loaded at the hit, its older page loaded, the message marked and in view");
             shot(&out3, "host-search-03-jumped");
+            true
+        })),
+        ("the old message stays visible after expiry", Box::new(|app, window, elapsed| {
+            if !app.marked_row().is_empty() && elapsed < Duration::from_millis(4500) {
+                return false;
+            }
+            check((3.0..4.5).contains(&elapsed.as_secs_f32()) && app.marked_row().is_empty()
+                && in_view("o-target") && !super::report().at_end && find_bar(window).0,
+                &format!("the paged hit expires without a second scroll or closing Find ({elapsed:?})"));
             true
         })),
     ];
