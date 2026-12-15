@@ -613,7 +613,6 @@ pub fn open(app: &App, window: &AppWindow) {
     window.set_surface("settings".into());
     crate::updates_view::clear_if_hidden(window);
     crate::artifacts_library_view::clear_if_hidden(window);
-    crate::teams_view::clear_if_hidden(window);
     crate::org_view::clear_if_hidden(window);
     window.set_settings_scope(SCOPE_CLIENT.into());
     window.set_settings_query("".into());

@@ -37,7 +37,6 @@ pub trait ProfileDataPort {
     fn profile_task_plan(&self) -> &Object;
     fn profile_prompts(&self) -> &[Value];
     fn profile_heartbeat(&self) -> &Object;
-    fn team_name_by_id(&self, team_id: &str) -> String;
     fn available_mcp_servers(&self) -> &[Value];
     fn notification_settings_for(&self, session: &str) -> Option<(&NotifyEventSettings, String)>;
     fn artifacts_for_session(&self, session: &str) -> Vec<Value>;
@@ -84,18 +83,6 @@ pub trait ArtifactsLibraryDataPort {
     fn artifact_is_viewable_report(&self, artifact: &Object) -> bool;
     fn updates_loading(&self) -> bool;
     fn updates_error(&self) -> &str;
-}
-
-/// Read-only port for projecting the Teams surface and edit dialogs.
-pub trait TeamsDataPort {
-    fn teams(&self) -> &[Value];
-    fn selected_team_id(&self) -> &str;
-    fn team(&self, team_id: &str) -> Option<&Object>;
-    fn team_messages(&self) -> &[Value];
-    fn agent_name_by_id(&self, agent_id: &str) -> String;
-    fn team_agent_choices(&self) -> Vec<Value>;
-    fn teams_loading(&self) -> bool;
-    fn teams_error(&self) -> &str;
 }
 
 /// Read-only port for projecting the Processes popover and job output viewer.

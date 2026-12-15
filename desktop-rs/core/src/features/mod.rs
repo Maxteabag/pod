@@ -18,7 +18,7 @@ pub use registry::DesktopFeatureRegistry;
 /// Placement bucket inside the desktop navigation rail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NavPlacement {
-    /// Main top rail group (Chats, Search, Artifacts, Updates, Intentions, Dashboards, Teams, Organization).
+    /// Main top rail group (Chats, Search, Artifacts, Updates, Intentions, Dashboards, Organization).
     Primary,
     /// Bottom utility rail group (Voice mute, Interaction mode, Settings).
     Footer,
@@ -36,7 +36,7 @@ impl NavPlacement {
 /// Action triggered when a navigation rail item is activated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NavRailAction {
-    /// Selects a top-level surface (`"chats"`, `"updates"`, `"teams"`, `"settings"`, ...).
+    /// Selects a top-level surface (`"chats"`, `"updates"`, `"settings"`, ...).
     Surface(&'static str),
     /// Dispatches a named command (`"search-messages"`, `"toggle-artifacts"`, `"mute"`, `"toggle-interaction-mode"`).
     Command(&'static str),

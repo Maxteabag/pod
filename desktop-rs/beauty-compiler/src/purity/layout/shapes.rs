@@ -177,13 +177,6 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
     {
         report("measure wrapped sidebar summaries rather than guessing a line count");
     }
-    if component == "Teams"
-        && get("text").as_deref() == Some("team.initial")
-        && get("color").as_deref() == Some("Palette.text")
-        && outer("background").as_deref() == Some("team.colour")
-    {
-        report("team initials need ink chosen against the supplied tile colour");
-    }
     if component == "StoryViewer"
         && get("accessible-label").is_some_and(|label| {
             label.contains("\"Playvideo\"") || label.contains("\"Play video\"")

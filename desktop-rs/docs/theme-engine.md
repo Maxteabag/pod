@@ -295,7 +295,7 @@ once. Set `CLARP_CHECK_PROFILE=release` for a prebuilt release binary.
 The default gallery runs ten walks on five presets in a 1280 × 800 window.
 Each starts its own fixture, private bus and scratch profile. The gallery
 includes the composer, right-click and keyboard menus, new chat and model
-selectors, profiles, Updates, Teams, organization, dashboards, artifacts,
+selectors, profiles, Updates, organization, dashboards, artifacts,
 Quick Summon, voice and Stories. The data is synthetic. A few checks set
 the bridge model directly, including the organization owner and the
 posterless Story. They verify the rendered interface, with no sign-in or

@@ -224,7 +224,7 @@ impl Sidebar {
 }
 
 /// Helpers (`role == "helper"` or `helper_chat`, whose parent is listed) nest under their parent
-/// with the team walk; finished ones sort after running siblings and collapse
+/// by parent; finished ones sort after running siblings and collapse
 /// into one line on the nearest visible row above them unless expanded.
 pub fn build_tree(rows: &[TreeInput], tree_active: bool, expanded: &HashSet<String>) -> Tree {
     let mut tree = Tree {

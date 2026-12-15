@@ -15,7 +15,6 @@ const PRIMARY: &[&str] = &[
     "updates",
     "intentions",
     "dashboards",
-    "teams",
     "organization",
 ];
 const FOOTER: &[&str] = &["voice", "interaction-mode", "settings"];
@@ -141,13 +140,6 @@ fn check_frame(
     let boxes = bounds(window);
     let buttons: Vec<_> = order.iter().map(|&name| (name, boxes[name])).collect();
     assert!(!boxes.contains_key("new-chat"));
-    if order.len() == 9 {
-        eprintln!(
-            "Short activity bar: Teams ends at {}, Voice begins at {}",
-            boxes["teams"].bottom(),
-            boxes["voice"].1
-        );
-    }
     rail_targets(Box2(42., 16., 56., height as f32 - 32.), &buttons)
         .unwrap_or_else(|e| panic!("rail in a {height}px window: {e}"));
 
@@ -193,7 +185,6 @@ fn buttons_are_separate_and_reachable_even_when_all_modules_are_loaded() {
         "artifacts",
         "updates",
         "dashboards",
-        "teams",
     ];
     let base = [
         "chats",
@@ -201,7 +192,6 @@ fn buttons_are_separate_and_reachable_even_when_all_modules_are_loaded() {
         "artifacts",
         "updates",
         "dashboards",
-        "teams",
         "voice",
         "settings",
         "host",

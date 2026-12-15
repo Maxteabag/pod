@@ -16,7 +16,7 @@ use crate::{
     launch_view, link_hints, look, mention_view, motion, orchestrator_view, org_view, panes,
     platform, playback, processes_view, profile_view, publications_view, quick_summon,
     scroll_journal, select_text, settings_view, skills_inspector_view, stories_view, table_fit,
-    teams_view, triage, updates_view, view, voice_view,
+    triage, updates_view, view, voice_view,
 };
 
 use super::events::{defer_wake_one_tick, pump_now, with_window};
@@ -123,7 +123,6 @@ fn wire_sidebar(window: &AppWindow) {
                     window.set_surface("chats".into());
                     updates_view::clear_if_hidden(&window);
                     artifacts_library_view::clear_if_hidden(&window);
-                    teams_view::clear_if_hidden(&window);
                     intentions_view::clear_if_hidden(&window);
                     dashboards_view::clear_if_hidden(&window);
                     org_view::clear_if_hidden(&window);
@@ -711,7 +710,6 @@ fn wire_bridges(window: &AppWindow) {
 fn wire_feature_views(state: &Rc<App>, window: &AppWindow) {
     updates_view::wire(window);
     artifacts_library_view::wire(window);
-    teams_view::wire(window);
     artifacts_view::bind(window);
     artifact_panel::bind(window);
     block_view::bind(window);

@@ -632,15 +632,6 @@ pub const ENTRIES: &[Entry] = &[
         &["artifacts", "library", "reports", "deliverables", "files", "documents"],
     ),
     e(
-        "teams",
-        // i18n: Ctrl+K command palette, a command's name (a noun: the place in the app it goes to). What it does: Goes to the teams.
-        en::tr!("Teams"),
-        "destination",
-        // i18n: Ctrl+K command palette, the line under the command “Teams” saying what it does
-        en::tr!("Goes to the teams."),
-        &["groups", "team", "crews", "squads"],
-    ),
-    e(
         "intentions",
         // i18n: Ctrl+K command palette, a command's name (a noun: the place in the app it goes to). What it does: Opens tracked user intentions.
         en::tr!("Intentions"),

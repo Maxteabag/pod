@@ -29,7 +29,6 @@ use clarp_presenter::settings::{
     DOUBLE_PRESS_MS, activity_options, attention_numbers_choices, double_press_choices,
     in_panel_webview_choices, interaction_mode_choices, narrator_detail_choices, with_unit,
 };
-use clarp_presenter::teams::parse_hex_color;
 use clarp_presenter::triage::{Snooze, holds, in_scope, snooze_entry};
 use serde_json::{Value, json};
 
@@ -257,8 +256,6 @@ fn settings_option_builders_and_unit_formatting() {
     assert_eq!(with_unit("10", ""), "10");
     assert_eq!(with_unit("10", "%"), "10%");
     assert_eq!(with_unit("10", "px"), "10 px");
-    assert_eq!(parse_hex_color("#12"), None);
-    assert_eq!(parse_hex_color("#gggggg"), None);
 }
 
 #[test]

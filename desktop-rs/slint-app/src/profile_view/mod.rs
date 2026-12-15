@@ -604,11 +604,6 @@ pub(super) fn fill(app: &App, window: &AppWindow, session: &str) {
         on: n.on,
     };
     crate::model_sync::sync_model_rc(
-        &bridge.get_teams(),
-        projected.teams.into_iter().map(to_named).collect(),
-        |m| bridge.set_teams(m),
-    );
-    crate::model_sync::sync_model_rc(
         &bridge.get_mcp(),
         projected.mcp.into_iter().map(to_named).collect(),
         |m| bridge.set_mcp(m),

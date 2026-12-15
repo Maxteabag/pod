@@ -412,14 +412,14 @@ mod tests {
     #[test]
     fn the_activity_bar_rejects_inverted_rows_even_if_both_fit_individually() {
         let frame = Box2(42., 16., 56., 408.);
-        let teams = ("teams", Box2(46., 296., 48., 40.));
+        let dashboards = ("dashboards", Box2(46., 296., 48., 40.));
         let voice = |y| ("voice", Box2(46., y, 48., 40.));
         assert!(rail_targets(frame, &[]).is_err());
-        assert!(rail_targets(frame, &[teams, voice(292.)]).is_err());
-        assert!(rail_targets(frame, &[teams, voice(337.)]).is_err());
-        assert!(rail_targets(frame, &[teams, voice(338.)]).is_ok());
-        assert!(rail_targets(frame, &[teams, voice(385.)]).is_err());
-        assert!(rail_targets(frame, &[teams, voice(f32::NAN)]).is_err());
+        assert!(rail_targets(frame, &[dashboards, voice(292.)]).is_err());
+        assert!(rail_targets(frame, &[dashboards, voice(337.)]).is_err());
+        assert!(rail_targets(frame, &[dashboards, voice(338.)]).is_ok());
+        assert!(rail_targets(frame, &[dashboards, voice(385.)]).is_err());
+        assert!(rail_targets(frame, &[dashboards, voice(f32::NAN)]).is_err());
     }
 
     #[test]

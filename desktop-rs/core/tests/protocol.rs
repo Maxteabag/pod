@@ -12,6 +12,29 @@ fn obj(value: Value) -> serde_json::Map<String, Value> {
 }
 
 #[test]
+fn legacy_membership_fields_are_ignored_in_agent_snapshots_and_patches() {
+    let row = obj(json!({"agent_id": "a1", "session": "rachel", "persona": "Rachel"}));
+    let legacy_fields = obj(json!({
+        "team_id": "t1",
+        "team_ids": ["t1", "t2"],
+        "teams": [{"team_id": "t1", "name": "Core"}]
+    }));
+    let mut legacy_row = row.clone();
+    legacy_row.extend(legacy_fields.clone());
+    let mut expected = Agent::from_json(&row);
+    let mut actual = Agent::from_json(&legacy_row);
+    assert_eq!(actual, expected);
+
+    let patch = obj(json!({"persona": "Rae"}));
+    let mut legacy_patch = patch.clone();
+    legacy_patch.extend(legacy_fields);
+    actual.patch(&legacy_patch);
+    expected.patch(&patch);
+    assert_eq!(actual.persona, "Rae");
+    assert_eq!(actual, expected);
+}
+
+#[test]
 fn sidebar_preview_is_plain_text() {
     assert_eq!(
         plain_preview_text("| # | City | Country |\n|---|---|---|\n| 1 | Tokyo | Japan |"),
