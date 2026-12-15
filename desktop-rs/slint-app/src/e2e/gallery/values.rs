@@ -1,24 +1,59 @@
 //! Two real setting values share every character up to the final qualifier.
 //! Exercise adjustment in place against the isolated switcher fixture.
 use super::*;
+use beauty_compiler::geometry::Box2;
 use clarp_core::transcription::{ENGINE_GEMINI_SMART, ENGINE_GEMINI_VERBATIM, SETTINGS_PATH};
-use i_slint_core::{item_tree::ItemRc, window::WindowInner};
+use i_slint_core::{item_tree::ItemRc, items::Flickable, window::WindowInner};
 use slint::platform::Key;
+
+fn bounds((x, y, width, height): Rect) -> Box2 {
+    Box2(x, y, width, height)
+}
 
 fn name_and_value(w: &crate::AppWindow, name: &str, value: &str) {
     let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
     let Some(chip) = chrome_layout_checks::descendant(&tree, "switcher-value:0") else {
         return check(false, "the engine value is visible");
     };
-    let area = row_overlap_checks::rect(&chip);
-    let name_area =
-        chrome_layout_checks::ancestors(chip).find_map(|node| errorbar::label_bounds(&node, name));
+    let area = bounds(row_overlap_checks::rect(&chip));
+    let scale = w.window().scale_factor();
+    // Only accept a narrower chip if the actual renderer can fit the complete
+    // string with wrapping, two lines of height and both original insets.
+    if let Some((width, height)) = options::text_size(&chip, value)
+        && width + 16. > area.2
+    {
+        let label = errorbar::label_bounds(&chip, value).map(bounds);
+        check(
+            chip.is_visible()
+                && label.is_some_and(|b| {
+                    area.shows_choice(b, 8., scale) && area.fits_choice((b.2, 2. * height))
+                }),
+            &format!("the full wrapped {value:?} {label:?} fits in {area:?}"),
+        );
+    } else {
+        labels::chip(w, "switcher-value:0", value);
+    }
+    let Some(list) =
+        chrome_layout_checks::ancestors(chip).find(|node| node.downcast::<Flickable>().is_some())
+    else {
+        return check(false, "the value belongs to the results list");
+    };
+    let viewport = bounds(row_overlap_checks::rect(&list));
+    let name_area = errorbar::label_bounds(&list, name).map(bounds);
+    let steps = errorbar::label_bounds(&list, "−  +").map(bounds);
     check(
-        name_area.is_some_and(|a| {
-            (a.0 + a.2 + 4. <= area.0 || a.1 + a.3 + 4. <= area.1)
-                && within(&area, &row_overlap_checks::rect(&tree))
+        name_area.zip(steps).is_some_and(|(a, b)| {
+            a.separates(area, 4.)
+                && b.separates(area, 4.)
+                && a.separates(b, 0.)
+                && [a, b, area].into_iter().all(|item| {
+                    viewport.shows(Some(item), scale)
+                        && bounds(row_overlap_checks::rect(&tree)).shows(Some(item), scale)
+                })
         }),
-        &format!("the full setting name {name_area:?} and {value:?} {area:?} fit together"),
+        &format!(
+            "the full setting name {name_area:?}, hints {steps:?} and {value:?} {area:?} fit in {viewport:?}"
+        ),
     );
 }
 
@@ -46,13 +81,13 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             true
         }),
     ));
-    for (frame, value, requested) in [
-        ("value-01", "Gemini Transcribe 1", ENGINE_GEMINI_VERBATIM),
-        (
-            "value-02",
-            "Gemini Transcribe 1 (Smart)",
-            ENGINE_GEMINI_SMART,
-        ),
+    let plain = "Gemini Transcribe 1";
+    let smart = "Gemini Transcribe 1 (Smart)";
+    for (frame, value, requested, writes_expected) in [
+        ("value-01", plain, ENGINE_GEMINI_VERBATIM, 0),
+        ("value-02", smart, ENGINE_GEMINI_SMART, 1),
+        ("value-03-compact", smart, ENGINE_GEMINI_SMART, 1),
+        ("value-04-compact", plain, ENGINE_GEMINI_VERBATIM, 2),
     ] {
         let out = out.to_owned();
         stages.push((
@@ -75,29 +110,27 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                         && first.label == "Transcription engine",
                     "the same engine setting is selected",
                 );
-                labels::chip(w, "switcher-value:0", value);
                 name_and_value(w, &first.label, value);
                 shot(&out, frame);
                 let writes = posts(SETTINGS_PATH);
-                if requested == ENGINE_GEMINI_VERBATIM {
-                    check(
-                        writes.is_empty(),
-                        "browsing the engine setting makes no change",
-                    );
-                    headless::press("+");
-                } else {
-                    check(
-                        writes.len() == 1
-                            && writes[0]["body"]["engine"] == requested
-                            && app
-                                .engine
-                                .borrow()
-                                .parsed_transcription_capabilities()
-                                .engine
-                                == requested,
-                        "one adjustment selected the displayed engine on the private Host",
-                    );
-                    headless::press(Key::Escape);
+                check(
+                    writes.len() == writes_expected
+                        && writes
+                            .last()
+                            .is_none_or(|entry| entry["body"]["engine"] == requested)
+                        && app
+                            .engine
+                            .borrow()
+                            .parsed_transcription_capabilities()
+                            .engine
+                            == requested,
+                    "only the adjustment keys change the displayed engine on the private Host",
+                );
+                match frame {
+                    "value-01" => headless::press("+"),
+                    "value-02" => w.window().set_size(slint::LogicalSize::new(400., 520.)),
+                    "value-03-compact" => headless::press("-"),
+                    _ => headless::press(Key::Escape),
                 }
                 true
             }),
