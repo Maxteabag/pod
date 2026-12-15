@@ -180,6 +180,7 @@ impl Engine {
         self.reset_artifact_summary();
         self.reset_render_specs();
         self.reset_host_status();
+        self.reset_host_update();
         self.reset_loaded_skills();
         self.api.set_endpoint(endpoint, &self.token);
         self.roster_rows.awaiting_endpoint = false;

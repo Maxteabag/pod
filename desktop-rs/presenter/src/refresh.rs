@@ -272,6 +272,7 @@ impl RefreshPlan {
                         plan.launch_overlays = true;
                     }
                 }
+                Change::HostUpdate => plan.settings_page = true,
                 Change::HostStatus | Change::NotificationSettings => {
                     plan.settings_page = true;
                     if matches!(c, Change::NotificationSettings) {

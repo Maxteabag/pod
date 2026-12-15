@@ -235,6 +235,7 @@ SH
     mkdir -p "$scratch/d/applications"
     printf '[Desktop Entry]\nName=Fake browser\nExec=%s --ozone-platform=wayland %%U\n' "$scratch/bin/google-chrome-stable" > "$scratch/d/applications/fake-browser.desktop"
 fi
+[ "$name" = host-software-update ] && export CLARP_TEST_HOST_UPDATE=1
 fixture=tests/fake_host.py
 [ "$name" = upload-image ] && export CLARP_TEST_UPLOAD_IMAGE=1
 if [ "$name" = tiers ]; then
@@ -285,6 +286,11 @@ settings=off; case $name in keymap|fonts|theme-studio|keyboard-hints) passes=(on
 if [ "$name" = voice ] || [ "$name" = banner ]; then
     settings="$scratch/settings.json"
     printf '%s\n' '{"audio/muted":false}' > "$settings"
+fi
+# The update check exercises the Activity bar with the Standard layout.
+if [ "$name" = host-software-update ]; then
+    settings="$scratch/settings.json"
+    printf '%s\n' '{"appearance/navRail":true,"ui/interactionMode":"standard"}' > "$settings"
 fi
 # customize edits its settings file by hand, as a person would.
 [ "$name" = customize ] && settings="$scratch/settings.json"

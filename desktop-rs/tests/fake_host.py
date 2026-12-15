@@ -243,6 +243,11 @@ previous_server_ids = []
 terminal_refusal = {}
 # /server-info's name; --peer answers as another Host.
 host_name = "Fake Host"
+host_update = {
+    "version": "abe8b6c84612",
+    "latest_version": "82a0bbf199e4",
+    "can_update_in_app": True,
+}
 CLOSE = object()
 # Live items (docs/live-items.md): off until /__control/live turns the
 # feature on. The recorded streams in contract/live/ are replayed as `live`
@@ -1973,6 +1978,19 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(failure[0], {"error": "Gateway Timeout"})
         if url.path.startswith("/terminal/"):
             return serve_terminal(self, unquote(url.path[len("/terminal/"):]))
+        if url.path == "/server-update" and os.environ.get("CLARP_TEST_HOST_UPDATE"):
+            with state_lock:
+                status = dict(host_update)
+            available = status["version"] != status["latest_version"]
+            return self.reply(200, {
+                **status,
+                "checked": True,
+                "update_available": available,
+                "update_method": "release" if status["can_update_in_app"] else "installer",
+                "update_command": "pod-host-installer --update",
+                "status_message": ("A new release is available." if available
+                                   else "Your Host is up to date."),
+            })
         if url.path == "/server-info":
             if not chat_features_release.wait(30):
                 return self.reply(503, {"error": "fixture held server-info"})
@@ -2587,6 +2605,21 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"path": f"/srv/data/uploads/{suffix}", "name": name})
             return self.reply(200, {"path": f"/srv/uploads/{name}", "name": name})
         body = json.loads(raw or b"{}")
+        if url.path == "/server-update" and os.environ.get("CLARP_TEST_HOST_UPDATE"):
+            record({"method": "POST", "path": url.path, "body": body,
+                    "authorization": self.headers.get("Authorization", "")})
+            if not self.authorized():
+                return self.reply(403, {"error": "Host owner required."})
+            if body != {}:
+                return self.reply(400, {"error": "Expected an empty object."})
+            with state_lock:
+                latest = host_update["latest_version"]
+            return self.reply(200, {"ok": True, "updating": True, "latest_version": latest,
+                                    "message": "Host update started. Pod will reconnect automatically in a moment."})
+        if url.path == "/__control/host-update" and os.environ.get("CLARP_TEST_HOST_UPDATE"):
+            with state_lock:
+                host_update.update(body)
+            return self.reply(200, {"ok": True})
         if url.path.startswith("/events/") and url.path.endswith("/live"):
             # POST /events/{stream_id}/live: both whole sets; the change takes
             # effect at the live-changed event sent on that stream.

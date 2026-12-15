@@ -1,0 +1,303 @@
+//! Software update state belongs to the primary connected Host.
+use clarp_core::{json::Object, tr};
+use clarp_net::{HostUpdateStart, HostUpdateStatus};
+use serde_json::{Value, from_value};
+
+use crate::{Change, Engine};
+
+// i18n-screen: settings
+
+const CHECK: &str = "host-update-status";
+const START: &str = "host-update-start";
+
+#[derive(Debug, Default)]
+pub struct HostUpdateState {
+    pub supported: bool,
+    pub checking: bool,
+    pub updating: bool,
+    pub checked: bool,
+    pub current_version: String,
+    pub latest_version: String,
+    pub update_available: bool,
+    pub can_update_in_app: bool,
+    pub status_message: String,
+    pub update_command: String,
+    pub error: String,
+    starting: bool,
+    recheck: bool,
+}
+
+impl HostUpdateState {
+    fn apply_status(&mut self, status: HostUpdateStatus) {
+        if (!status.version.is_empty() && status.version != self.current_version)
+            || status.update_available == Some(false)
+        {
+            self.updating = false;
+        }
+        self.supported = true;
+        self.checked = status.checked;
+        self.current_version = status.version;
+        self.latest_version = status.latest_version;
+        self.update_available = status.checked && status.update_available == Some(true);
+        self.can_update_in_app = status
+            .can_update_in_app
+            .unwrap_or(status.in_app_update_supported);
+        self.update_command = status.update_command;
+        if !self.updating || !status.status_message.is_empty() {
+            self.status_message = status.status_message;
+        }
+    }
+
+    fn apply_start(&mut self, start: HostUpdateStart) {
+        self.updating = start.ok && start.updating;
+        if !start.latest_version.is_empty() {
+            self.latest_version = start.latest_version;
+        }
+        if start.ok {
+            self.status_message = start.message;
+            if !self.updating {
+                self.update_available = false;
+            }
+        } else {
+            self.error = if start.message.is_empty() {
+                tr!("Could not start the Host update.")
+            } else {
+                start.message
+            };
+        }
+    }
+}
+
+impl Engine {
+    pub fn host_update(&self) -> &HostUpdateState {
+        &self.host_update
+    }
+
+    pub(crate) fn reset_host_update(&mut self) {
+        self.host_update = HostUpdateState::default();
+        self.changes.push(Change::HostUpdate);
+    }
+
+    pub(crate) fn host_update_connected(&mut self) {
+        if self.peer {
+            return;
+        }
+        if self.host_update.checking || self.host_update.starting {
+            self.host_update.recheck = true;
+        } else {
+            self.request_host_update_status(false);
+        }
+    }
+
+    fn request_host_update_status(&mut self, force: bool) {
+        self.host_update.checking = true;
+        self.host_update.error.clear();
+        self.changes.push(Change::HostUpdate);
+        self.api.host_update_status(CHECK, force);
+    }
+
+    pub fn check_host_update(&mut self) {
+        if self.connected
+            && self.host_update.supported
+            && !self.host_update.checking
+            && !self.host_update.updating
+        {
+            self.request_host_update_status(true);
+        }
+    }
+
+    pub fn start_host_update(&mut self) {
+        let state = &mut self.host_update;
+        if !self.connected
+            || !state.update_available
+            || !state.can_update_in_app
+            || state.checking
+            || state.updating
+        {
+            return;
+        }
+        state.starting = true;
+        state.updating = true;
+        state.error.clear();
+        state.status_message.clear();
+        self.changes.push(Change::HostUpdate);
+        self.api.start_host_update(START);
+    }
+
+    pub(crate) fn host_update_json(&mut self, tag: &str, object: &Object) -> bool {
+        match tag {
+            CHECK if self.host_update.checking => {
+                match from_value::<HostUpdateStatus>(Value::Object(object.clone())) {
+                    Ok(status) => self.host_update.apply_status(status),
+                    Err(_) => {
+                        return self.host_update_failure(
+                            tag,
+                            &tr!("Could not read the Host update status."),
+                            0,
+                        );
+                    }
+                }
+            }
+            START if self.host_update.starting => {
+                match from_value::<HostUpdateStart>(Value::Object(object.clone())) {
+                    Ok(start) => self.host_update.apply_start(start),
+                    Err(_) => {
+                        return self.host_update_failure(
+                            tag,
+                            &tr!("Could not read the Host update response."),
+                            0,
+                        );
+                    }
+                }
+            }
+            CHECK | START => return true,
+            _ => return false,
+        }
+        self.finish_host_update_request(tag);
+        true
+    }
+
+    pub(crate) fn host_update_failure(&mut self, tag: &str, message: &str, status: u16) -> bool {
+        match tag {
+            CHECK if self.host_update.checking => {
+                if matches!(status, 403 | 404) {
+                    self.host_update = HostUpdateState {
+                        recheck: self.host_update.recheck,
+                        ..HostUpdateState::default()
+                    };
+                } else if self.host_update.supported {
+                    // Keep the user's last confirmed status when a refresh fails.
+                    self.host_update.error = message.into();
+                }
+            }
+            START if self.host_update.starting => {
+                let state = &mut self.host_update;
+                state.updating = false;
+                state.error = message.into();
+                if matches!(status, 403 | 409) {
+                    state.can_update_in_app = false;
+                }
+            }
+            CHECK | START => return true,
+            _ => return false,
+        }
+        self.finish_host_update_request(tag);
+        true
+    }
+
+    fn finish_host_update_request(&mut self, tag: &str) {
+        if tag == CHECK {
+            self.host_update.checking = false;
+        } else {
+            self.host_update.starting = false;
+        }
+        self.changes.push(Change::HostUpdate);
+        if std::mem::take(&mut self.host_update.recheck) && self.connected {
+            self.request_host_update_status(false);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Config;
+    use serde_json::json;
+
+    fn test_engine() -> Engine {
+        Engine::new(
+            Config {
+                base_url: "http://127.0.0.1:1".into(),
+                token: "fixture".into(),
+                settings: clarp_core::settings::Settings::in_memory(),
+                workspace_store: None,
+                keyring: false,
+                transcript_cache: None,
+                form_events: None,
+            },
+            || {},
+        )
+        .unwrap()
+    }
+
+    fn reply(engine: &mut Engine, tag: &str, value: serde_json::Value) {
+        engine.handle_json(tag, value.as_object().unwrap());
+    }
+
+    fn available(engine: &mut Engine) {
+        engine.host_update.checking = true;
+        reply(
+            engine,
+            CHECK,
+            json!({
+                "version": "old", "latest_version": "new", "checked": true,
+                "update_available": true, "can_update_in_app": true, "update_command": "install",
+            }),
+        );
+    }
+
+    #[test]
+    fn host_update_start_and_reconnect_clear_the_badge_when_the_version_changes() {
+        let mut engine = test_engine();
+        available(&mut engine);
+        engine.connected = true;
+        engine.start_host_update();
+        engine.host_update_connected(); // Reconnection races the POST response.
+        reply(
+            &mut engine,
+            START,
+            json!({"ok": true, "updating": true, "message": "Restarting"}),
+        );
+        assert!(engine.host_update.updating && engine.host_update.checking);
+        assert_eq!(engine.host_update.status_message, "Restarting");
+        reply(
+            &mut engine,
+            CHECK,
+            json!({
+                "version": "new", "latest_version": "new", "checked": true, "update_available": false
+            }),
+        );
+        assert!(!engine.host_update.updating && !engine.host_update.update_available);
+        assert_eq!(engine.host_update.current_version, "new");
+    }
+
+    #[test]
+    fn host_update_missing_or_forbidden_status_is_quiet_and_drops_previous_badge() {
+        let mut engine = test_engine();
+        for status in [403, 404] {
+            available(&mut engine);
+            engine.host_update.checking = true;
+            engine.handle_failure(CHECK, "Not available", status);
+            assert!(!engine.host_update.supported && !engine.host_update.update_available);
+            assert!(!engine.host_update.checking);
+            assert!(engine.host_update.error.is_empty() && engine.error().is_empty());
+        }
+    }
+
+    #[test]
+    fn host_update_forbidden_reply_keeps_a_queued_reconnect_check() {
+        let mut engine = test_engine();
+        engine.connected = true;
+        engine.host_update.checking = true;
+        engine.host_update_connected();
+        engine.handle_failure(CHECK, "Forbidden", 403);
+        assert!(engine.host_update.checking);
+        assert!(!engine.host_update.supported);
+        assert!(engine.host_update.error.is_empty());
+        available(&mut engine);
+        assert!(engine.host_update.update_available);
+    }
+
+    #[test]
+    fn host_update_conflict_leaves_the_installer_command_available() {
+        let mut engine = test_engine();
+        available(&mut engine);
+        engine.connected = true;
+        engine.start_host_update();
+        engine.handle_failure(START, "Use the installer", 409);
+        assert!(!engine.host_update.updating && !engine.host_update.can_update_in_app);
+        assert!(engine.host_update.update_available);
+        assert_eq!(engine.host_update.update_command, "install");
+        assert_eq!(engine.host_update.error, "Use the installer");
+    }
+}

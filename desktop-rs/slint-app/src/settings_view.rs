@@ -138,6 +138,37 @@ fn with_pref(app: &App, row: SettingRow, spec: &clarp_core::prefs::Spec) -> Sett
 
 mod changelog;
 
+const HOST_UPDATE: &str = "host-software-update";
+
+fn host_update_row(app: &App) -> Option<SettingRow> {
+    let engine = app.engine.borrow();
+    let state = engine.host_update();
+    if !state.supported {
+        return None;
+    }
+    let card = clarp_presenter::settings::HostUpdateCard::from_state(state, engine.connected());
+    Some(SettingRow {
+        kind: HOST_UPDATE.into(),
+        id: HOST_UPDATE.into(),
+        label: tr!("Software Update").into(),
+        scope: SettingScope::Host.wire().into(),
+        scope_label: SettingScope::Host.badge_label().into(),
+        host_update: crate::HostUpdateCardData {
+            current: card.current.into(),
+            release: card.release.into(),
+            message: card.message.into(),
+            command: card.command.into(),
+            available: state.update_available,
+            checking: state.checking,
+            updating: state.updating,
+            can_check: card.can_check,
+            show_update: card.show_update,
+            can_update: card.can_update,
+        },
+        ..SettingRow::default()
+    })
+}
+
 /// What a section shows below its settings: the Host's status, the keys, versions.
 fn information(app: &App, section: &str, scope: SettingScope) -> Vec<SettingRow> {
     let engine = app.engine.borrow();
@@ -347,6 +378,12 @@ fn rows_for_scope(
 ) -> Vec<SettingRow> {
     let settings = crate::catalogue::settings();
     let mut rows = Vec::new();
+    if scope == SettingScope::Host
+        && matches!(category, "" | "all" | "status")
+        && let Some(row) = host_update_row(app)
+    {
+        rows.push(row);
+    }
     // The settings file's problems, an export's or import's result (Client-only).
     if scope == SettingScope::Client {
         let notices = crate::look::notices();
@@ -479,7 +516,9 @@ pub fn filter(rows: Vec<SettingRow>, query: &str) -> Vec<SettingRow> {
                 group = if row.kind == "info" { row.label.to_string() } else { String::new() };
             }
             let entry = crate::catalogue::find(&row.id);
-            let aliases = if row.id == changelog::ID {
+            let aliases = if row.id == HOST_UPDATE {
+                &["update", "software update", "Host version", "release"][..]
+            } else if row.id == changelog::ID {
                 &["changelog", "what’s new", "release notes"][..]
             } else if row.id.starts_with("connector:") {
                 &["connectors", "MCP", "OAuth"][..]
@@ -546,7 +585,7 @@ pub fn show(app: &App, window: &AppWindow) {
     {
         let engine = app.engine.borrow();
         window.set_settings_host_label(engine.server_name().into());
-        window.set_settings_host_connected(engine.connection_state() == "connected");
+        window.set_settings_host_connected(engine.connection_state() == "live");
     }
     crate::connectors::sync_host(app, false);
     let before = window.get_setting_rows().row_data(window.get_setting_current().max(0) as usize).map(|r| r.id.to_string()).unwrap_or_default();
@@ -710,6 +749,26 @@ pub(crate) fn has_preset_picker(id: &str) -> bool {
 
 /// Space/Enter or click (delta 0), or Left/Right on a row.
 pub fn change(app: &Rc<App>, window: &AppWindow, id: &str, delta: i32) {
+    if matches!(id, HOST_UPDATE | "host-update-start" | "host-update-copy") {
+        if delta != 0 {
+            return;
+        }
+        match id {
+            HOST_UPDATE => app.engine.borrow_mut().check_host_update(),
+            "host-update-start" => app.engine.borrow_mut().start_host_update(),
+            _ => {
+                let engine = app.engine.borrow();
+                let card = clarp_presenter::settings::HostUpdateCard::from_state(engine.host_update(), engine.connected());
+                if !card.command.is_empty()
+                    && let Err(error) = crate::platform::clipboard::copy(card.command)
+                {
+                    eprintln!("clarp-slint: could not copy the Host update command: {error}");
+                }
+            }
+        }
+        crate::pump_now(app);
+        return;
+    }
     if id.starts_with("connector:") {
         if delta == 0 || id.contains(":policy:") {
             crate::connectors::host_action(app, window, id);
