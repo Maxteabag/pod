@@ -594,10 +594,16 @@ export component TranscriptRow inherits TranscriptLane {
             }
             // On log prompts the right edge has no padding of its own.
             if root.footer-clock && root.shared-footer: Rectangle {
-                height: compact-time.preferred-height;
+                // A single short line plus the chosen paragraph gap may
+                // end above the bottom of Copy. Reserve only the deficit.
+                property <length> clearance: Math.max(0px, root.copy-top + root.action-size + Space.pin
+                    - root.inset - ChatText.body * Design.leading - root.paragraph-gap);
+                height: self.clearance + compact-time.preferred-height;
                 compact-time := MessageTime {
                     x: 0px;
-                    width: parent.width + (parent.y >= root.copy-top + root.action-size
+                    y: parent.clearance;
+                    height: self.preferred-height;
+                    width: parent.width + (parent.y + self.y >= root.copy-top + root.action-size
                         ? Math.max(0px, root.icon-room - (root.narrow-prompt ? Space.tight : 0px)) : 0px);
                     text: root.message.stamp;
                     row-id: root.measuring ? "" : root.message.id;
