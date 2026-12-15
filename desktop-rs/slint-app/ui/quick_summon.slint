@@ -284,8 +284,8 @@ export component QuickSummonOverlay inherits Rectangle {
 
                 // Inline recent-agent picker when expanded.
                 if QuickSummonBridge.picker-open && QuickSummonBridge.targets.length > 0: Rectangle {
-                    height: Math.min(Grid.u102, picker-list.preferred-height + Grid.u4);
-                    border-radius: Look.r-card;
+                    height: Math.min(Grid.u102, picker-list.preferred-height);
+                    border-radius: Look.r-menu;
                     background: Palette.sunken;
                     border-width: Grid.pixel;
                     border-color: Palette.rule;
@@ -295,7 +295,7 @@ export component QuickSummonOverlay inherits Rectangle {
                         width: parent.width;
                         height: parent.height;
                         content-width: self.width;
-                        content-height: picker-list.preferred-height + Grid.u4;
+                        content-height: picker-list.preferred-height;
 
                         picker-list := VerticalLayout {
                             padding: Space.small;
@@ -303,7 +303,7 @@ export component QuickSummonOverlay inherits Rectangle {
 
                             for target[index] in QuickSummonBridge.targets: Rectangle {
                                 height: Grid.u17;
-                                border-radius: Look.r-chip;
+                                border-radius: Look.r-option;
                                 background: row-touch.pressed ? Palette.control.darker(0.10) : index == QuickSummonBridge.target-index ? Palette.control : row-touch.has-hover ? Palette.hover : transparent;
                                 animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                                 accessible-role: button;
@@ -412,11 +412,13 @@ export component QuickSummonOverlay inherits Rectangle {
                 // Active window context & screenshot capture chip strip.
                 HorizontalLayout {
                     spacing: Space.normal;
-                    alignment: start;
+                    alignment: stretch;
 
                     if QuickSummonBridge.active-window-label != "": Rectangle {
                         height: Grid.u14;
-                        width: Math.min(ctx-row.preferred-width + Grid.u4, Math.max(Grid.u60, panel.width - Grid.u115));
+                        min-width: 0px;
+                        horizontal-stretch: 1;
+                        clip: true;
                         border-radius: Look.keyboard-focus ? Design.fine : Design.card;
                         background: ctx-touch.pressed ? Palette.control : QuickSummonBridge.include-window-context ? Palette.accent.with-alpha(0.14) : ctx-touch.has-hover ? Palette.hover : Palette.sunken;
                         border-width: Grid.pixel;
@@ -471,7 +473,7 @@ export component QuickSummonOverlay inherits Rectangle {
                     // 1-click active window screenshot capture / attached pill.
                     if !QuickSummonBridge.has-screenshot: Rectangle {
                         height: Grid.u14;
-                        width: shot-row.preferred-width + Grid.u10;
+                        width: Math.min(shot-row.preferred-width + Space.normal, parent.width * 0.6);
                         border-radius: Look.keyboard-focus ? Design.fine : Design.card;
                         background: shot-touch.pressed ? Palette.control.darker(0.12) : shot-touch.has-hover ? Palette.hover : Palette.control;
                         border-width: Grid.pixel;
@@ -505,6 +507,8 @@ export component QuickSummonOverlay inherits Rectangle {
                             Text {
                                 // i18n: quick-summon screenshot capture chip label (while capturing vs idle)
                                 text: QuickSummonBridge.capturing-screenshot ? @tr("Capturing…") : @tr("Attach window screenshot");
+                                min-width: 0px;
+                                overflow: elide;
                                 color: QuickSummonBridge.capturing-screenshot ? Palette.accent : Palette.chrome-text;
                                 font-size: ChromeText.small;
                                 vertical-alignment: center;
@@ -523,7 +527,7 @@ export component QuickSummonOverlay inherits Rectangle {
 
                     if QuickSummonBridge.has-screenshot: Rectangle {
                         height: Grid.u14;
-                        width: Math.min(attached-row.preferred-width + Grid.u9, panel.width - Grid.u18);
+                        width: Math.min(attached-row.preferred-width + Space.normal, parent.width * 0.6);
                         border-radius: Look.keyboard-focus ? Design.fine : Design.card;
                         background: Palette.success.with-alpha(0.14);
                         border-width: Grid.pixel;
