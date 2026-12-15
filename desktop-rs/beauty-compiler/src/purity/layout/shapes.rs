@@ -81,6 +81,14 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
     {
         report("let prompt and copy gutters yield before wrapping short words");
     }
+    if component == "TranscriptRow"
+        && let Some(envelope) = get("envelope")
+        && envelope.contains("Look.bubble-share")
+        && !envelope
+            .contains("Math.max(root.lane*Look.bubble-share,3*ChatText.body+2*Space.normal)")
+    {
+        report("reserve a short word and both insets before applying the bubble width preference");
+    }
     if component == "TranscriptRow" && get("side-pad").is_some_and(|expr| cramped_bubble(&expr)) {
         report("keep at least 8px of bubble inset available in a narrow split");
     }

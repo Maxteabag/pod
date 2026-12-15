@@ -66,6 +66,17 @@ pub(super) fn compact_prompt(window: &crate::AppWindow, chat: Box2, keyboard: bo
             }),
         &format!("one-line greeting in {row:?}: prose {prose:?} with Copy {copy:?}"),
     );
+    if design.get_bubbles() && !keyboard && window.global::<crate::Look>().get_bubble_share() < 0.6
+    {
+        check(
+            row.shows(stamp, scale)
+                && stamp.is_some_and(|time| {
+                    time.fits_mono_ascii(5, body * 11. / 15.)
+                        && prose.is_some_and(|text| text.bottom() <= time.1 + 0.51 / scale)
+                }),
+            &format!("the narrow bubble shows a complete 24-hour clock {stamp:?}"),
+        );
+    }
     if design.get_log() {
         check(
             row.shows(stamp, scale)
@@ -162,6 +173,46 @@ pub(super) fn minimum_split(width: f32, frame: &'static str, out: String) -> Sta
             warning_ink(warning, w);
             gallery::edges::header(w);
             shot(&out, frame);
+            true
+        }),
+    )
+}
+
+// The configured share can be smaller than one word on a split.
+// Keep the preference intact while fitting a short message and its time.
+pub(super) fn share(percent: u8, out: String) -> Stage {
+    let mut changed = None;
+    (
+        "compact bubble width",
+        Box::new(move |app, w, elapsed| {
+            if !w.global::<crate::Design>().get_bubbles() {
+                return true;
+            }
+            let Some(start) = changed else {
+                let handle = app_now();
+                crate::look::set_pref(&handle, w, "timestamps", "on");
+                crate::look::set_pref(&handle, w, "timeformat", "24h");
+                crate::look::set_pref(&handle, w, "bubblewidth", &percent.to_string());
+                changed = Some(elapsed);
+                return false;
+            };
+            if elapsed - start < Duration::from_millis(480) {
+                return false;
+            }
+            let (x, y, width, height) = rect(&element(&format!("chat:{}", app.active_id())));
+            let share = w.global::<crate::Look>().get_bubble_share();
+            check(
+                (width - 92.).abs() <= 0.51 && (share * 100. - f32::from(percent)).abs() < 0.01,
+                &format!("stored {percent}% remains active in {width}px"),
+            );
+            compact_prompt(w, Box2(x, y, width, height), false);
+            shot(&out, &format!("compact-clock-{percent}"));
+            if percent == 30 {
+                let handle = app_now();
+                for name in ["timestamps", "timeformat", "bubblewidth"] {
+                    crate::look::reset_pref(&handle, w, name);
+                }
+            }
             true
         }),
     )

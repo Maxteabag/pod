@@ -444,3 +444,19 @@ fn accessory_gutters_leave_text_room_in_tiny_panes() {
         );
     }
 }
+
+#[test]
+fn a_small_bubble_percentage_cannot_consume_the_message_column() {
+    let row = include_str!("../../slint-app/ui/transcript/row.slint");
+    inspect(row).unwrap();
+    for denied in [
+        "root.lane * Look.bubble-share",
+        "Math.max(root.lane * Look.bubble-share, 3 * ChatText.body)",
+    ] {
+        let bad = row.replace(
+            "Math.max(root.lane * Look.bubble-share, 3 * ChatText.body + 2 * Space.normal)",
+            denied,
+        );
+        assert!(inspect(&bad).unwrap_err().contains("reserve a short word"));
+    }
+}
