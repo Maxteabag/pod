@@ -184,7 +184,6 @@ pub fn commands(toggles: Toggles) -> Vec<Item> {
         ("chats", "Ctrl+1"),
         ("updates", "Ctrl+2"),
         ("artifacts-library", ""),
-        ("teams", "Ctrl+3"),
         ("intentions", ""),
         ("dashboards", ""),
         ("organization", ""),
@@ -689,7 +688,7 @@ mod tests {
     fn disabled_module_commands_are_hidden_from_the_palette() {
         let registry = DesktopFeatureRegistry::from_catalog();
         let minimal = commands(Toggles::from_registry(&registry, false, false));
-        for hidden in ["updates", "next-attention", "teams", "intentions", "dashboards", "organization", "talk"] {
+        for hidden in ["updates", "next-attention", "intentions", "dashboards", "organization", "talk"] {
             assert!(minimal.iter().all(|c| c.target != hidden), "{hidden} should be omitted when disabled");
         }
         assert!(minimal.iter().any(|c| c.target == "chats"), "core chats stays listed");

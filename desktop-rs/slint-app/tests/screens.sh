@@ -19,7 +19,6 @@ screens=(
     keys:help-keys            # key help (?)
     keymap:edit-keymap        # key-binding editor
     updates:updates           # updates feed (artifacts, decisions)
-    teams:teams               # teams page
     processes:agent-processes # processes / jobs
     profile:agent-profile     # agent profile
     orchestrator:orchestrator # orchestrator dialog

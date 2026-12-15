@@ -1,4 +1,4 @@
-//! Routes replies and stream signals to the panels (`updates`, `teams`,
+//! Routes replies and stream signals to the panels (`updates`,
 //! `profile`) ahead of the engine's own handling.
 
 use clarp_core::json::Object;
@@ -13,7 +13,6 @@ impl Engine {
             || self.artifact_summary_json(tag, object)
             || self.stories_json(tag, object)
             || self.updates_json(tag, object)
-            || self.teams_json(tag, object)
             || self.intentions_json(tag, object)
             || self.module_catalogue_json(tag, object)
             || self.dashboards_json(tag, object)
@@ -36,7 +35,6 @@ impl Engine {
         self.native_failure(tag, &detail, status)
             || self.stories_failure(tag, &detail, status)
             || self.updates_failure(tag, &detail, status)
-            || self.teams_failure(tag, &detail)
             || self.intentions_failure(tag, message, status, &detail)
             || self.module_catalogue_failure(tag, &detail, status)
             || self.dashboards_failure(tag, &detail)

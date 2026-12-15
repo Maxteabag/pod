@@ -7,7 +7,6 @@ import { ImageView } from "image_view.slint";
 import { StoryViewer } from "story_viewer.slint";
 import { BlockView } from "block_view.slint";
 import { ArtifactSidePanel, ArtifactPanelBridge } from "artifact_panel.slint";
-import { TeamCreateDialog, TeamEditDialog, TeamMemberDialog, TeamDeleteDialog } from "teams.slint";
 import { ProcessPopover } from "processes.slint";
 import { NewSessionHub, StartAgentDialog } from "launch.slint";
 import { RenameAgentDialog, AssignAgentDialog, QueueDialog } from "agent_dialogs.slint";
@@ -24,7 +23,6 @@ import { SkillsInspector } from "skills_inspector.slint";
 import { ThemeStudio } from "studio.slint";
 import { PrefEditorDialog, PrefConfirmDialog } from "prefs.slint";
 import { HelpOverlay, SaveToast } from "chrome_overlays.slint";
-import { TeamsBridge } from "features/teams_bridge.slint";
 import { PreviewBridge } from "features/preview_bridge.slint";
 import { ProcessesBridge } from "features/processes_bridge.slint";
 import { KeymapBridge } from "features/keymap_bridge.slint";
@@ -58,8 +56,6 @@ export component AppOverlays inherits Rectangle {
     public function focus-story-viewer() { story-viewer.focus-keys(); }
     public function focus-block-view() { block-viewer.focus-keys(); }
     public function focus-artifact-panel-full() { artifact-panel-full.focus-body(); }
-    public function open-team-create() { team-create.open(); }
-    public function open-team-edit(name: string, colour: string) { team-edit.open(name, colour); }
     public function focus-processes() { processes.take-focus(); }
     public function open-preview() { preview-panel.open(); }
     public function open-font-picker() { font-picker.open(); }
@@ -190,37 +186,6 @@ export component AppOverlays inherits Rectangle {
         workspace-width: parent.width;
         width: parent.width;
         height: parent.height;
-    }
-    team-create := TeamCreateDialog {
-        visible: root.overlay == "team-create";
-        width: parent.width;
-        height: parent.height;
-        create(name) => { TeamsBridge.created(name); }
-        done => { root.overlay-closed(); }
-    }
-    team-edit := TeamEditDialog {
-        visible: root.overlay == "team-edit";
-        width: parent.width;
-        height: parent.height;
-        leaders: TeamsBridge.leaders;
-        leader-index <=> TeamsBridge.leader-index;
-        save(name, colour, leader) => { TeamsBridge.saved(name, colour, leader); }
-        done => { root.overlay-closed(); }
-    }
-    if root.overlay == "team-member": TeamMemberDialog {
-        width: parent.width;
-        height: parent.height;
-        agents: TeamsBridge.agents;
-        agent-index <=> TeamsBridge.agent-index;
-        add(index) => { TeamsBridge.member-added(index); }
-        done => { root.overlay-closed(); }
-    }
-    if root.overlay == "team-delete": TeamDeleteDialog {
-        width: parent.width;
-        height: parent.height;
-        team: TeamsBridge.title;
-        confirm => { TeamsBridge.deleted(); }
-        done => { root.overlay-closed(); }
     }
     processes := ProcessPopover {
         visible: root.overlay == "processes";

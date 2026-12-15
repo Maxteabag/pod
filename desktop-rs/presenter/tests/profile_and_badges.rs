@@ -60,9 +60,6 @@ impl ProfileDataPort for FakeProfilePort {
     fn profile_heartbeat(&self) -> &Object {
         &self.heartbeat
     }
-    fn team_name_by_id(&self, team_id: &str) -> String {
-        format!("Team {team_id}")
-    }
     fn available_mcp_servers(&self) -> &[Value] {
         &self.mcp_servers
     }
@@ -315,7 +312,6 @@ fn profile_presenter_projects_complete_agent_state_and_transit() {
         "heartbeat_enabled": true,
         "muted": false,
         "mcp_servers": ["github"],
-        "team_ids": ["t1"],
         "schedules": [{"schedule_id": "s1", "name": "Nightly", "cron_expression": "0 3 * * *", "enabled": true}],
     })
     .as_object()
@@ -336,7 +332,6 @@ fn profile_presenter_projects_complete_agent_state_and_transit() {
     assert!(proj.info.mcp_shown);
     assert_eq!(proj.mcp.len(), 2);
     assert!(proj.mcp[0].on && !proj.mcp[1].on);
-    assert_eq!(proj.teams[0].name, "Team t1");
     assert_eq!(proj.notify_events.len(), 1);
     assert_eq!(proj.transit.picker.step, "confirm");
     assert!(proj.transit.picker.title.contains("Codex"));

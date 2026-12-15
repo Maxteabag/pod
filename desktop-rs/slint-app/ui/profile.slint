@@ -498,15 +498,6 @@ export component AgentProfile inherits Modal {
                         }
                     }
                 }
-                if ProfileBridge.teams.length > 0: Card {
-                    // i18n: agent profile, section title in capitals (noun): the agent teams this agent belongs to
-                    title: @tr("TEAMS");
-                    for team in ProfileBridge.teams: HorizontalLayout {
-                        spacing: Space.normal;
-                        Text { text: team.name; color: Palette.chrome-text; font-size: ChromeText.detail; horizontal-stretch: 1; }
-                        Text { text: team.id; color: Palette.faint; font-family: Palette.code-family; font-size: ChromeText.note; }
-                    }
-                }
                 if root.info.mcp-shown: Card {
                     // i18n: agent profile, section title in capitals: the agent's MCP tool servers, each with a switch; "MCP" stays as is
                     title: @tr("MCP SERVERS");

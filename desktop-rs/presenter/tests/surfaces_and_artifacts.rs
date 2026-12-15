@@ -31,15 +31,12 @@ use clarp_presenter::org::{
     short_hash, split_csv,
 };
 use clarp_presenter::ports::{
-    IntentionsDataPort, Presenter, ProcessesDataPort, TeamsDataPort, UpdatesDataPort,
+    IntentionsDataPort, Presenter, ProcessesDataPort, UpdatesDataPort,
 };
 use clarp_presenter::processes::{
     OUTPUT_LINES, ProcessTarget, ProcessesPresenter, confirm_stop_message, job_timing,
     log_unavailable_message, processes_hint_line, processes_shortcut_hints,
     project_process_output, tail_log,
-};
-use clarp_presenter::teams::{
-    RgbaColor, TeamsPresenter, ordered_teams, parse_hex_color, project_team_edit,
 };
 use clarp_presenter::updates::{
     UpdatesPresenter, extract_markdown_links, html_markdown, report_cache_key, updates_listed,
@@ -202,89 +199,6 @@ fn html_markdown_and_link_extraction_and_cache_key() {
     assert_ne!(k1, report_cache_key("a1", false, "# Title\nupdated"));
 }
 
-// ---- Teams fake & tests -----------------------------------------------------
-
-struct FakeTeamsPort {
-    teams: Vec<Value>,
-    selected: String,
-    messages: Vec<Value>,
-    agents: Vec<Value>,
-}
-
-impl TeamsDataPort for FakeTeamsPort {
-    fn teams(&self) -> &[Value] {
-        &self.teams
-    }
-    fn selected_team_id(&self) -> &str {
-        &self.selected
-    }
-    fn team(&self, team_id: &str) -> Option<&Object> {
-        self.teams
-            .iter()
-            .filter_map(Value::as_object)
-            .find(|t| t.get("team_id").and_then(Value::as_str) == Some(team_id))
-    }
-    fn team_messages(&self) -> &[Value] {
-        &self.messages
-    }
-    fn agent_name_by_id(&self, agent_id: &str) -> String {
-        format!("Agent-{agent_id}")
-    }
-    fn team_agent_choices(&self) -> Vec<Value> {
-        self.agents.clone()
-    }
-    fn teams_loading(&self) -> bool {
-        false
-    }
-    fn teams_error(&self) -> &str {
-        ""
-    }
-}
-
-#[test]
-fn teams_grouping_cycle_resilience_hex_colors_and_edit_choices() {
-    clarp_core::i18n::set_current("en");
-    let teams = vec![
-        json!({"team_id": "c", "parent_team_id": "p", "name": "Child", "color": "#102030", "member_agent_ids": ["a1"]}),
-        json!({"team_id": "p", "name": "Parent", "color": "#fff", "member_agent_ids": ["a1", "a2"], "leader_agent_id": "a2", "nudge_enabled": true}),
-        json!({"team_id": "x", "parent_team_id": "y", "name": "CycleX"}),
-        json!({"team_id": "y", "parent_team_id": "x", "name": "CycleY"}),
-    ];
-    let ids = |grouped| {
-        ordered_teams(&teams, grouped)
-            .into_iter()
-            .map(|(t, d)| format!("{}{d}", t["team_id"].as_str().unwrap()))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(ids(true), ["p0", "c1", "x0", "y1"]);
-    assert_eq!(ids(false), ["c0", "p0", "x0", "y0"]);
-
-    assert_eq!(parse_hex_color("#fff"), Some(RgbaColor { r: 255, g: 255, b: 255, a: 255 }));
-    assert_eq!(parse_hex_color("#102030"), Some(RgbaColor { r: 16, g: 32, b: 48, a: 255 }));
-    assert_eq!(parse_hex_color("#10203080"), Some(RgbaColor { r: 16, g: 32, b: 48, a: 128 }));
-    assert_eq!(parse_hex_color("teal"), None);
-
-    let port = FakeTeamsPort {
-        teams,
-        selected: "p".into(),
-        messages: vec![json!({"source_name": "Ada", "text": "Ready", "source_session": "s1"})],
-        agents: vec![
-            json!({"id": "a1", "name": "One"}),
-            json!({"id": "a2", "name": "Two"}),
-            json!({"id": "a3", "name": "Outsider"}),
-        ],
-    };
-    let vm = TeamsPresenter.project((&port, true));
-    assert_eq!(vm.title, "Parent");
-    assert!(vm.subtitle.contains("2 members") && vm.subtitle.contains("Agent-a2"));
-    assert!(vm.nudging);
-    assert_eq!(vm.messages.len(), 1);
-
-    let edit = project_team_edit(&port).unwrap();
-    assert_eq!(edit.leader_ids, vec!["", "a1", "a2"]);
-    assert_eq!(edit.leader_index, 2);
-}
-
 // ---- Processes fake & tests -------------------------------------------------
 
 struct FakeProcessesPort {
@@ -422,7 +336,7 @@ fn artifacts_countdown_decisions_plans_tables_and_detail_projection() {
     assert_eq!(data_card.head[6], "+2");
     assert_eq!(data_card.first_row[6], "…");
     let data_detail = project_artifact_detail(&data_art, "t1", Hydration::Ready, None, |_| false).unwrap();
-    assert!(data_detail["body"].as_str().unwrap().contains("━"));
+    assert!(data_detail["body"].as_str().unwrap().contains("======================== 120"));
 
     let hints = project_card_hints(
         &CardHintInput {
@@ -444,7 +358,7 @@ fn artifacts_countdown_decisions_plans_tables_and_detail_projection() {
             _ => "K".into(),
         },
     );
-    assert!(hints.iter().any(|h| h.key == "←/→" && h.action == "seek"));
+    assert!(hints.iter().any(|h| h.key == "Left/Right" && h.action == "seek"));
     assert!(hints.iter().any(|h| h.label == "Confirm delete"));
 }
 

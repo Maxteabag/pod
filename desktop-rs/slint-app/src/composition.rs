@@ -109,7 +109,6 @@ pub fn reconcile(app: &App, window: &AppWindow) {
         window.set_surface(target.into());
         crate::updates_view::clear_if_hidden(window);
         crate::artifacts_library_view::clear_if_hidden(window);
-        crate::teams_view::clear_if_hidden(window);
         crate::intentions_view::clear_if_hidden(window);
         crate::dashboards_view::clear_if_hidden(window);
         crate::org_view::clear_if_hidden(window);

@@ -325,7 +325,6 @@ pub fn open_chat(app: &Rc<App>, window: &AppWindow, session: &str) {
     window.set_surface("chats".into());
     clear_if_hidden(window);
     crate::artifacts_library_view::clear_if_hidden(window);
-    crate::teams_view::clear_if_hidden(window);
     crate::intentions_view::clear_if_hidden(window);
     crate::dashboards_view::clear_if_hidden(window);
     pump_now(app);

@@ -1,6 +1,6 @@
 //! Verifies that `Engine` parses `/server-info`'s `module_manifest` + `modules`,
 //! enforces safe legacy-Host fallback, and skips HTTP requests for disabled
-//! modules (teams, stories, intentions, dashboards, goals, janitors, voice,
+//! modules (stories, intentions, dashboards, goals, janitors, voice,
 //! notifications, and artifacts/attention when minimal).
 
 mod common;
@@ -34,7 +34,6 @@ fn host_module_manifest_gates_optional_fetches_and_preserves_baseline() {
     assert!(d.engine.host_modules().enforces_manifest());
     assert!(d.engine.module_enabled(ClarpModule::Updates));
     assert!(d.engine.module_enabled(ClarpModule::Notifications));
-    assert!(!d.engine.module_enabled(ClarpModule::Teams));
     assert!(!d.engine.module_enabled(ClarpModule::Stories));
     assert!(!d.engine.module_enabled(ClarpModule::Intentions));
     assert!(!d.engine.module_enabled(ClarpModule::Dashboards));
@@ -43,8 +42,6 @@ fn host_module_manifest_gates_optional_fetches_and_preserves_baseline() {
     assert!(!d.engine.module_enabled(ClarpModule::Voice));
 
     // Attempt disabled optional fetches alongside core host status + profile.
-    d.engine.load_teams();
-    d.engine.select_team("t1");
     d.engine.load_intentions();
     d.engine.load_dashboards();
     d.engine.load_stories();
@@ -91,8 +88,6 @@ fn host_module_manifest_gates_optional_fetches_and_preserves_baseline() {
 
     // Disabled optional routes were skipped completely.
     for path in [
-        "/teams",
-        "/teams/t1/messages",
         "/intentions",
         "/dashboards",
         "/task-plan",
@@ -121,7 +116,6 @@ fn minimal_preset_skips_artifacts_attention_and_optional_routes_on_legacy_host()
     d.settle(Duration::from_millis(1900));
 
     d.engine.load_updates();
-    d.engine.load_teams();
     d.engine.load_intentions();
     d.engine.load_dashboards();
     d.engine.load_stories();
@@ -139,7 +133,6 @@ fn minimal_preset_skips_artifacts_attention_and_optional_routes_on_legacy_host()
     for path in [
         "/attention",
         "/artifacts",
-        "/teams",
         "/intentions",
         "/dashboards",
         "/task-plan",
@@ -172,16 +165,11 @@ fn legacy_host_with_unadvertised_modules_falls_back_to_client_settings() {
     let mut d = Driver::new(&host.base);
     d.connect();
     assert!(!d.engine.host_modules().enforces_manifest());
-    assert!(d.engine.module_enabled(ClarpModule::Teams));
     assert!(d.engine.module_enabled(ClarpModule::Goals));
 
-    d.engine.load_teams();
     d.engine.load_agent_profile("rachel");
-    d.until("teams and plan loaded", |e| {
-        !e.teams().is_empty() && !e.profile_task_plan().is_empty()
-    });
+    d.until("plan loaded", |e| !e.profile_task_plan().is_empty());
 
-    assert!(!host.requests("GET", "/teams").is_empty());
     assert!(!host.requests("GET", "/task-plan").is_empty());
 }
 

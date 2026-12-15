@@ -67,7 +67,6 @@ pub use pump::agent_name;
 pub mod publications;
 pub mod roster_freshness;
 mod roster_rows;
-mod teams;
 pub mod transit;
 mod updates;
 pub use updates::{MediaCard, StatusTone, TranscriptImageReply, TranscriptImageRequest};
@@ -193,8 +192,6 @@ pub enum Change {
     Updates,
     /// The background job tracker changed (`agent_processes`).
     Processes,
-    /// The team list, the selected team, its messages, loading or error.
-    Teams,
     /// Tracked intentions, projected activity, filters, or mutation status changed.
     Intentions,
     Modules,
@@ -565,7 +562,6 @@ pub struct Engine {
     artifact_summary: artifact_summary::ArtifactSummary,
     native_canvas: Option<NativeCanvas>,
     render_specs: render_spec::RenderSpecs,
-    teams: teams::Teams,
     intentions: intentions::Intentions,
     module_catalogue: module_catalogue::Modules,
     dashboards: dashboards::Dashboards,
@@ -793,7 +789,6 @@ impl Engine {
             artifact_summary: Default::default(),
             native_canvas: None,
             render_specs: Default::default(),
-            teams: Default::default(),
             intentions: Default::default(),
             module_catalogue: Default::default(),
             dashboards: Default::default(),

@@ -259,7 +259,6 @@ pub fn refresh_now(app: &Rc<App>) {
 pub fn open(app: &App, window: &AppWindow) {
     window.set_surface("artifacts".into());
     crate::updates_view::clear_if_hidden(window);
-    crate::teams_view::clear_if_hidden(window);
     crate::intentions_view::clear_if_hidden(window);
     crate::dashboards_view::clear_if_hidden(window);
     crate::org_view::clear_if_hidden(window);

@@ -134,7 +134,6 @@ pub struct RefreshPlan {
     pub look_prefs: bool,
     pub updates_surface: bool,
     pub stories_surface: bool,
-    pub teams_surface: bool,
     pub intentions_surface: bool,
     pub dashboards_surface: bool,
     pub launch_overlays: bool,
@@ -197,7 +196,6 @@ impl RefreshPlan {
                     plan.switcher = true;
                     plan.model_pill = true;
                     plan.updates_surface = true;
-                    plan.teams_surface = true;
                     plan.intentions_surface = true;
                     plan.launch_overlays = true;
                     plan.profile_surface = true;
@@ -232,10 +230,6 @@ impl RefreshPlan {
                 }
                 Change::Processes | Change::Stopped(_) => {
                     plan.updates_surface = true;
-                }
-                Change::Teams => {
-                    plan.teams_surface = true;
-                    plan.profile_surface = true;
                 }
                 Change::Intentions => {
                     plan.intentions_surface = true;
@@ -367,7 +361,6 @@ impl RefreshPlan {
         self.look_prefs |= other.look_prefs;
         self.updates_surface |= other.updates_surface;
         self.stories_surface |= other.stories_surface;
-        self.teams_surface |= other.teams_surface;
         self.intentions_surface |= other.intentions_surface;
         self.dashboards_surface |= other.dashboards_surface;
         self.launch_overlays |= other.launch_overlays;
@@ -476,7 +469,6 @@ mod tests {
         assert!(plan.hints_for_pane);
         assert!(!plan.updates_surface);
         assert!(!plan.stories_surface);
-        assert!(!plan.teams_surface);
         assert!(!plan.intentions_surface);
         assert!(!plan.dashboards_surface);
         assert!(!plan.launch_overlays);
@@ -498,7 +490,7 @@ mod tests {
     fn surface_changes_wake_only_their_owning_subsystems() {
         let dash = RefreshPlan::classify(&[Change::Dashboards], "s1", false);
         assert!(dash.dashboards_surface);
-        assert!(!dash.teams_surface && !dash.profile_surface && !dash.updates_surface);
+        assert!(!dash.profile_surface && !dash.updates_surface);
 
         let prof = RefreshPlan::classify(&[Change::Profile], "s1", false);
         assert!(prof.profile_surface);

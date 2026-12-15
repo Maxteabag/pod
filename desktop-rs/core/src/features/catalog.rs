@@ -367,41 +367,6 @@ fn dashboards_descriptor() -> FeatureDescriptor {
     }
 }
 
-fn teams_descriptor() -> FeatureDescriptor {
-    FeatureDescriptor {
-        id: ClarpModule::Teams,
-        is_core: false,
-        nav_item: Some(NavRailItemSpec {
-            id: "nav.teams",
-            feature: ClarpModule::Teams,
-            placement: NavPlacement::Primary,
-            order: 130,
-            icon: "teams",
-            label: "Teams",
-            accessible_id: "",
-            action: NavRailAction::Surface("teams"),
-            badge: None,
-            shortcut: Some("Ctrl+3"),
-            in_sidebar_footer: false,
-            sidebar_label: "Teams",
-            sidebar_accessible_id: "workspace-menu-teams",
-            workspace_menu_order: Some(50),
-        }),
-        extra_nav_items: Vec::new(),
-        commands: vec![CommandSpec {
-            id: "teams",
-            feature: ClarpModule::Teams,
-            shortcut: Some("Ctrl+3"),
-            in_palette: true,
-        }],
-        settings_section: None,
-        sse_event_kinds: &["team-updated", "team-message", "team-deleted"],
-        artifact_kinds: &[],
-        data_requirements: &[],
-        cross_host_enabled: false,
-    }
-}
-
 fn organization_descriptor() -> FeatureDescriptor {
     FeatureDescriptor {
         id: ClarpModule::Organization,
@@ -660,7 +625,6 @@ pub fn catalog() -> Vec<Box<dyn PodDesktopFeature>> {
         Box::new(feature(ClarpModule::Notifications, notifications_descriptor)),
         Box::new(feature(ClarpModule::Intentions, intentions_descriptor)),
         Box::new(feature(ClarpModule::Dashboards, dashboards_descriptor)),
-        Box::new(feature(ClarpModule::Teams, teams_descriptor)),
         Box::new(feature(ClarpModule::Organization, organization_descriptor)),
         Box::new(feature(ClarpModule::Voice, voice_descriptor)),
         Box::new(feature(ClarpModule::Calls, calls_descriptor)),

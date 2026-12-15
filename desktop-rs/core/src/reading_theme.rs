@@ -191,8 +191,7 @@ pub use beauty_compiler::surfaces::raster_into;
 pub use beauty_compiler::readability::{contrast, lightness, rgb};
 
 /// Theme names that are product names: shown as they are in every language,
-/// and kept off the catalog, where the same English means something else
-/// ("Teams" is also Clarp's teams page).
+/// and kept off the translation catalog.
 const PRODUCT_NAMES: &[&str] = &["Teams"];
 
 /// A theme's name or description (`reading_themes.json`) in the app's

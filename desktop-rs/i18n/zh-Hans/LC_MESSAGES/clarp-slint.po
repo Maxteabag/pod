@@ -13,10 +13,6 @@ msgstr "（或 0：{}）"
 msgid "#rrggbb · the theme's {}"
 msgstr "#rrggbb · 主题的 {}"
 
-#. Teams page, small button after the member chips: adds an agent to the team; keep it short, the + means add
-msgid "+ member"
-msgstr "+ 成员"
-
 #. chat, opened tool output: how many earlier lines are not shown; {n} is the count
 msgid "+{n} earlier line"
 msgid_plural "+{n} earlier lines"
@@ -175,12 +171,11 @@ msgstr "显示操作及关键技术细节。"
 msgid "Activity"
 msgstr "活动"
 
-#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The icon strip on the far left: Chats, Updates, Teams and Settings.
-#. Settings page and Ctrl+K, a preference's name, the row label. What it does: The icon rail on the far left (Chats, Updates, Teams, Settings)
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The icon strip on the far left: Chats, Updates and Settings.
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: The icon rail on the far left (Chats, Updates, Settings)
 msgid "Activity bar"
 msgstr "活动栏"
 
-#. Add team member dialog, check icon button tooltip (verb): adds the chosen agent to the team
 msgid "Add"
 msgstr "添加"
 
@@ -201,11 +196,6 @@ msgstr "添加按键"
 #. Organization Model Routing tab sub-heading above the add/edit profile inputs
 msgid "Add or Update Profile"
 msgstr "添加或更新配置文件"
-
-#. Teams page, accessibility label of the "+ member" button after the member chips (an action: add an agent to the team)
-#. Add team member dialog, title
-msgid "Add team member"
-msgstr "添加团队成员"
 
 #. Settings > Audio & Alerts, collapsible disclosure row for backup voice provider
 msgid "Advanced audio…"
@@ -239,8 +229,6 @@ msgstr "高级排版与布局…"
 msgid "After the turn"
 msgstr "本轮结束后"
 
-#. Add team member dialog, label above the picker of agents (noun)
-#. Add team member dialog, accessibility label of the agent picker (noun)
 #. agent profile, the agent's name when it has none (noun)
 msgid "Agent"
 msgstr "智能体"
@@ -966,7 +954,6 @@ msgstr "聊天缩放"
 #. Keys help (?), elsewhere: what a key does (noun), beside the keys of `chats`
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It goes to the chats.
 #. Keys (key context “Updates”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It leaves where the keyboard is, back to the place this label names
-#. Keys (key context “Teams”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It leaves where the keyboard is, back to the place this label names
 #. Key-binding editor and Keys help, the name of a key context (where a key works): the chats surface (chat, composer, explorer)
 msgid "Chats"
 msgstr "聊天"
@@ -995,10 +982,6 @@ msgstr "选择联系人"
 #. composer, error banner when attaching a file that cannot be read or is too big
 msgid "Choose a readable file no larger than 50 MB"
 msgstr "请选择可读取且不超过 50 MB 的文件"
-
-#. Teams page, empty state when no team is selected: asks the user to pick one from the list
-msgid "Choose a team"
-msgstr "选择一个团队"
 
 #. Keys help (?), on a card in the chat: what a key does, beside the key "1-9"
 msgid "Choose an answer"
@@ -1149,11 +1132,6 @@ msgstr "收起"
 #. chat side panel, accessibility label of the +/− button that folds the media gallery away (action)
 msgid "Collapse media"
 msgstr "收起媒体"
-
-#. Edit team dialog, label above the team colour field (noun); the colour is typed as a hex code like #8f96bc
-#. Edit team dialog, accessibility label of the team colour field (noun)
-msgid "Color"
-msgstr "颜色"
 
 #. Settings > Colours, the line under the colour setting “Sunken surface” saying what it colours
 msgid "Colour behind code blocks and fields"
@@ -1611,7 +1589,6 @@ msgstr "无法启动视频渲染器（{}）"
 msgid "Countdown unavailable"
 msgstr "倒计时不可用"
 
-#. Create team dialog, check icon button tooltip (verb): creates the team
 msgid "Create"
 msgstr "创建"
 
@@ -1622,10 +1599,6 @@ msgstr "创建技能"
 #. New Session dialog, confirm button: start a new agent session (imperative)
 msgid "Create session"
 msgstr "创建会话"
-
-#. Create team dialog, title
-msgid "Create team"
-msgstr "创建团队"
 
 #. Ctrl+K command palette, the line under the command “New contact & chat” saying what it does
 msgid "Creates a new contact and opens a chat with it."
@@ -1766,14 +1739,6 @@ msgstr "删除"
 msgid "Delete key"
 msgstr "删除按键"
 
-#. Delete team dialog, title: asks to confirm deleting the team
-msgid "Delete team?"
-msgstr "要删除团队吗？"
-
-#. Teams page, selected team's header, icon button tooltip (an action): opens a confirmation to delete the team
-msgid "Delete team…"
-msgstr "删除团队…"
-
 #. key-binding editor, shortcut bar while choosing which key to delete by its number
 msgid "Delete that key"
 msgstr "删除该按键"
@@ -1833,10 +1798,6 @@ msgstr "关闭动画和闪烁效果。"
 #. All agents overview, agent card menu item (verb phrase): turn off the agent's heartbeat (a regular check-in prompt)
 msgid "Disable heartbeat"
 msgstr "关闭心跳"
-
-#. Teams page, selected team's header, icon button tooltip (an action): stops prompting the team leader to act on new team activity or stalled work
-msgid "Disable leader nudging"
-msgstr "停止提醒负责人"
 
 #. Organization MCP form toggle chip for whether server is enabled
 #. Organization Skills form toggle chip for whether the skill is enabled
@@ -1939,11 +1900,6 @@ msgstr "编辑 MCP 服务器"
 msgid "Edit Skill"
 msgstr "编辑技能"
 
-#. Teams page, selected team's header, icon button tooltip and accessibility label: opens the edit dialog (an action)
-#. Edit team dialog, title
-msgid "Edit team"
-msgstr "编辑团队"
-
 #. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: Opens settings.json in your editor, with its schema and reference beside it; saved changes apply at once.
 msgid "Edit the settings file"
 msgstr "编辑设置文件"
@@ -1982,10 +1938,6 @@ msgstr "启用自动路由"
 #. All agents overview, agent card menu item (verb phrase): turn on the agent's heartbeat (a regular check-in prompt)
 msgid "Enable heartbeat"
 msgstr "开启心跳"
-
-#. Teams page, selected team's header, icon button tooltip (an action): starts prompting the team leader to act on new team activity or stalled work
-msgid "Enable leader nudging"
-msgstr "开始提醒负责人"
 
 #. All agents overview, agent card menu item (verb phrase): turn the agent's phone push notifications back on
 msgid "Enable push alerts"
@@ -2269,10 +2221,6 @@ msgstr "第一个 / 最后一个"
 msgid "Fixed process and memory cap"
 msgstr "固定的进程数和内存上限"
 
-#. Teams page, header button showing the current layout of the team list: all teams in one plain list (adjective); clicking switches to Grouped
-msgid "Flat"
-msgstr "平铺"
-
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Thickness of the outline around the pane that has the keyboard
 msgid "Focused border thickness"
 msgstr "焦点边框粗细"
@@ -2385,10 +2333,6 @@ msgstr "恢复为阅读主题自带的字体和字号。"
 msgid "Goes to the chats."
 msgstr "前往聊天。"
 
-#. Ctrl+K command palette, the line under the command “Teams” saying what it does
-msgid "Goes to the teams."
-msgstr "前往团队。"
-
 #. Ctrl+K command palette, the line under the command “Updates” saying what it does
 msgid "Goes to the updates feed."
 msgstr "前往动态。"
@@ -2432,7 +2376,6 @@ msgid "Group slug (optional)"
 msgstr "群组标识（可选）"
 
 #. agent profile, "Tool activity" drop-down, option (adjective): the agent's tool steps are folded into groups
-#. Teams page, header button showing the current layout of the team list: teams nested under their parent team (adjective); clicking switches to Flat
 #. Settings > Tool activity, option (adjective): every turn's tool calls folded into one row
 #. Settings > Tool activity, an option: how tool calls show in the chat
 #. Tool activity choice: tool calls fold into one group per turn (adjective)
@@ -2995,7 +2938,6 @@ msgstr "按键方案 JSON"
 #. Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows the keys that matter where the keyboard is, your own bindings included.
 #. Keys (key context “Settings”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows the keys that matter where the keyboard is, your own bindings included.
 #. Keys (key context “Updates”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows the keys that matter where the keyboard is, your own bindings included.
-#. Keys (key context “Teams”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows the keys that matter where the keyboard is, your own bindings included.
 msgid "Keys"
 msgstr "快捷键"
 
@@ -3530,8 +3472,6 @@ msgstr "通知"
 #. Assign contact dialog, placeholder of the text field for the new contact's name (noun)
 #. Start agent dialog, label above the field for the agent's name (noun)
 #. Start agent dialog, accessibility label of the field for the agent's name (noun)
-#. Edit team dialog, label above the team name field (noun)
-#. Edit team dialog, accessibility label of the team name field (noun)
 msgid "Name"
 msgstr "名称"
 
@@ -3637,10 +3577,6 @@ msgstr "新会话 · {} · ~"
 #. Vim mode, the which-key panel: what the keys "<Space> w n" do in the chat and the explorer
 msgid "New tab"
 msgstr "新建标签页"
-
-#. Teams page, header icon button tooltip and accessibility label: creates a new team
-msgid "New team"
-msgstr "新建团队"
 
 #. Connection page first-run card heading above one-line install command
 msgid "New to Pod? Install the Host on this computer:"
@@ -3829,10 +3765,6 @@ msgstr "没有匹配的已安装字体"
 msgid "No later turn"
 msgstr "没有更晚的轮次"
 
-#. Teams, edit dialog: the team has no leader (choice)
-msgid "No leader"
-msgstr "无负责人"
-
 #. shortcut bar while link numbers show, when there is no link on screen to number
 msgid "No links on screen"
 msgstr "屏幕上没有链接"
@@ -3909,10 +3841,6 @@ msgstr "无活动迹象"
 #. chat header, the agent has shown no activity for this long; {} is a number of minutes
 msgid "No sign of life for {} min"
 msgstr "已 {} 分钟无活动"
-
-#. Teams page, empty state in the message list when the selected team has no messages
-msgid "No team messages yet"
-msgstr "此团队还没有消息"
 
 #. vim mode, message line after :colorscheme; {} is the theme name typed (Tab is the key)
 msgid "No theme {} (Tab lists them)"
@@ -4170,7 +4098,6 @@ msgstr "打开并输入"
 msgid "Open change"
 msgstr "打开更改"
 
-#. Teams page, button on a team message (verb): opens the chat with the agent that sent it
 #. Updates page, artifact card, button (verb phrase): open the chat the artifact came from
 #. New Session dialog, confirm button: open the contact's existing chat (imperative)
 msgid "Open chat"
@@ -4970,10 +4897,6 @@ msgstr "刷新产物"
 msgid "Refresh conversation"
 msgstr "刷新对话"
 
-#. Teams page, header icon button tooltip and accessibility label: reloads the team list (an action)
-msgid "Refresh teams"
-msgstr "刷新团队"
-
 #. Updates page, refresh button (verb phrase); Ctrl+R is its shortcut, key names left as is
 msgid "Refresh updates (Ctrl+R)"
 msgstr "刷新动态（Ctrl+R）"
@@ -5054,10 +4977,6 @@ msgstr "剩余"
 #. Connection page, saved Host row, button (verb): forget this saved Host
 msgid "Remove"
 msgstr "移除"
-
-#. Teams page, member chip, small close button tooltip and accessibility label (an action); {} is the agent's name
-msgid "Remove member {}"
-msgstr "移除成员 {}"
 
 #. Queued messages dialog, one message's icon button: deletes this message from the queue (verb)
 msgid "Remove queued message"
@@ -5446,10 +5365,6 @@ msgstr "似乎卡住了 · 已 {} 分钟没有进展"
 #. composer, error banner: an image was pasted with no chat open
 msgid "Select a conversation before pasting an image"
 msgstr "请先选择对话，再粘贴图片"
-
-#. Teams, title when no team is chosen (imperative)
-msgid "Select a team"
-msgstr "选择团队"
 
 #. tool explanations, error: no agent chosen to explain tool calls for
 msgid "Select an agent for explanations."
@@ -6225,10 +6140,6 @@ msgstr "工作室"
 msgid "Sub-agent"
 msgstr "子智能体"
 
-#. Teams list, before the line of a team inside another team (noun)
-msgid "Subteam"
-msgstr "子团队"
-
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of working agents and things that went well
 msgid "Success"
 msgstr "成功"
@@ -6258,10 +6169,6 @@ msgstr "在标准桌面操作与支持 Vim 导航（Esc/Insert）和紧凑键盘
 #. Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard between the explorer and the chat
 msgid "Switch focus"
 msgstr "切换焦点"
-
-#. Teams page, accessibility label of the Grouped/Flat button (an action: switch between nested and flat team list)
-msgid "Switch team grouping"
-msgstr "切换团队分组方式"
 
 #. command palette, row that switches to another saved Host (imperative); {} is the Host's name
 msgid "Switch to {}"
@@ -6302,11 +6209,6 @@ msgstr "跟随系统"
 #. Settings > Appearance, the Language row's current value when it follows the computer; {} is that language's own name
 msgid "System ({})"
 msgstr "跟随系统（{}）"
-
-#. agent profile, section title in capitals (noun): the agent teams this agent belongs to
-#. Teams page, title at the top (noun), written in capitals where the script has them
-msgid "TEAMS"
-msgstr "团队"
 
 #. agent profile, section title in capitals (noun phrase): settings and facts about the chat the profile was opened from
 msgid "THIS CHAT"
@@ -6360,27 +6262,6 @@ msgstr "任务"
 #. Settings > Tool detail, an option: how much detail tool explanations have
 msgid "Teaching"
 msgstr "教学"
-
-#. Teams, a team without a name (noun)
-msgid "Team"
-msgstr "团队"
-
-#. Teams, error: the chosen leader is not in the team
-msgid "Team leader must already be a member"
-msgstr "团队负责人必须已是成员"
-
-#. Create team dialog, label above the name field (noun)
-#. Create team dialog, accessibility label of the name field (noun)
-msgid "Team name"
-msgstr "团队名称"
-
-#. navigation rail, tooltip of the button that shows the teams page (noun, plural: groups of agents)
-#. Ctrl+K command palette, a command's name (a noun: the place in the app it goes to). What it does: Goes to the teams.
-#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It goes to the teams.
-#. Key-binding editor and Keys help, the name of a key context (where a key works): the teams page
-#. Vim mode, the which-key panel: what the keys "<Space> T" do in the chat and the explorer (noun): goes to or opens it
-msgid "Teams"
-msgstr "团队"
 
 #. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
 msgid "Teams Dark"
@@ -6540,12 +6421,12 @@ msgid "The form could not be loaded."
 msgstr "无法加载表单。"
 
 #. Settings page and Ctrl+K, the line under the preference “Activity bar” saying what it does.
-msgid "The icon rail on the far left (Chats, Updates, Teams, Settings)"
-msgstr "最左侧的图标栏（聊天、动态、团队、设置）"
+msgid "The icon rail on the far left (Chats, Updates, Settings)"
+msgstr "最左侧的图标栏（聊天、动态、设置）"
 
 #. Settings page and Ctrl+K, the line under the setting “Activity bar” saying what it does
-msgid "The icon strip on the far left: Chats, Updates, Teams and Settings."
-msgstr "最左侧的图标栏：聊天、动态、团队和设置。"
+msgid "The icon strip on the far left: Chats, Updates and Settings."
+msgstr "最左侧的图标栏：聊天、动态和设置。"
 
 #. Settings > Keyboard, description of Show keyboard hints. Chat, Insert and Explorer are pane labels.
 msgid "Show the shortcut bar and, in keyboard mode, the Chat, Insert and Explorer labels."
@@ -6686,10 +6567,6 @@ msgstr "此表单需要更新版本的 Pod。"
 #. process output: the job has no log to show
 msgid "This process didn't register a log."
 msgstr "此进程没有登记日志。"
-
-#. Delete team dialog, explanation under the title
-msgid "This removes the team and its history."
-msgstr "这会删除团队及其历史记录。"
 
 #. chat, reasoning row title of a finished thought; {0} is how long ("12s"), {1} the thought's own short title
 msgid "Thought for {0}: {1}"
@@ -7453,10 +7330,6 @@ msgstr "默认模型"
 msgid "default {}"
 msgstr "默认 {}"
 
-#. Create team dialog, placeholder in the name field: an example team name
-msgid "e.g. Release crew"
-msgstr "例如：发布小组"
-
 #. chat, part of the line after a Stop: the Host did not say what the stop did (lowercase, joined with " · ")
 msgid "effects unknown"
 msgstr "效果未知"
@@ -7558,10 +7431,6 @@ msgstr "最后活动：刚刚"
 #. chat list, after Not responding: minutes since the agent's last activity; {} is the number
 msgid "last sign of life {} min ago"
 msgstr "最后活动：{} 分钟前"
-
-#. Teams, header line: the team's leader; {} is the agent's name (lowercase, after the member count)
-msgid "leader {}"
-msgstr "负责人 {}"
 
 #. status bar, connection state: connected and up to date (adjective)
 #. Connection page, state pill: connected and up to date (adjective)
@@ -8015,11 +7884,6 @@ msgid "{n} listing"
 msgid_plural "{n} listings"
 msgstr[0] "{n} 次列目录"
 
-#. Teams list, a team's member count; {n} is the count
-msgid "{n} member"
-msgid_plural "{n} members"
-msgstr[0] "{n} 个成员"
-
 #. chat, quiet line where hidden messages between agents were; {n} is how many
 msgid "{n} message between agents"
 msgid_plural "{n} messages between agents"
@@ -8133,11 +7997,6 @@ msgstr[0] "{n} 个子智能体"
 msgid "{n} sub-agent running"
 msgid_plural "{n} sub-agents running"
 msgstr[0] "{n} 个子智能体正在运行"
-
-#. Teams page, count beside the title; {n} is how many teams there are
-msgid "{n} team"
-msgid_plural "{n} teams"
-msgstr[0] "{n} 个团队"
 
 #. chat, work row of a turn: how many tool calls it folds; {n} is the count
 msgid "{n} tool"
@@ -9917,19 +9776,6 @@ msgstr "小"
 msgctxt "snooze"
 msgid "Off"
 msgstr "关"
-
-#. Edit team dialog, label above the picker of the team's leader (noun: the member agent who leads the team)
-#. Edit team dialog, accessibility label of the leader picker (noun)
-#. context: team
-msgctxt "team"
-msgid "Leader"
-msgstr "负责人"
-
-#. Teams page, header button showing the current layout of the team list: teams nested under their parent team (adjective); clicking switches to Flat
-#. context: team layout
-msgctxt "team layout"
-msgid "Grouped"
-msgstr "分组"
 
 #. chat list, filter chip above the chats: shows the chats whose agent has finished its work (state "finished", not a button that confirms)
 #. context: triage filter

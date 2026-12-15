@@ -13,10 +13,6 @@ msgstr " (ou 0 : {})"
 msgid "#rrggbb · the theme's {}"
 msgstr "#rrggbb · couleur du thème : {}"
 
-#. Teams page, small button after the member chips: adds an agent to the team; keep it short, the + means add
-msgid "+ member"
-msgstr "+ membre"
-
 #. chat, opened tool output: how many earlier lines are not shown; {n} is the count
 msgid "+{n} earlier line"
 msgid_plural "+{n} earlier lines"
@@ -182,12 +178,11 @@ msgstr "Actions avec les détails techniques essentiels."
 msgid "Activity"
 msgstr "Activité"
 
-#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The icon strip on the far left: Chats, Updates, Teams and Settings.
-#. Settings page and Ctrl+K, a preference's name, the row label. What it does: The icon rail on the far left (Chats, Updates, Teams, Settings)
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The icon strip on the far left: Chats, Updates and Settings.
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: The icon rail on the far left (Chats, Updates, Settings)
 msgid "Activity bar"
 msgstr "Barre d’activité"
 
-#. Add team member dialog, check icon button tooltip (verb): adds the chosen agent to the team
 msgid "Add"
 msgstr "Ajouter"
 
@@ -208,11 +203,6 @@ msgstr "Ajouter une touche"
 #. Organization Model Routing tab sub-heading above the add/edit profile inputs
 msgid "Add or Update Profile"
 msgstr "Ajouter ou mettre à jour le profil"
-
-#. Teams page, accessibility label of the "+ member" button after the member chips (an action: add an agent to the team)
-#. Add team member dialog, title
-msgid "Add team member"
-msgstr "Ajouter un membre"
 
 #. Settings > Audio & Alerts, collapsible disclosure row for backup voice provider
 msgid "Advanced audio…"
@@ -246,8 +236,6 @@ msgstr "Typographie et mise en page avancées…"
 msgid "After the turn"
 msgstr "Après le tour"
 
-#. Add team member dialog, label above the picker of agents (noun)
-#. Add team member dialog, accessibility label of the agent picker (noun)
 #. agent profile, the agent's name when it has none (noun)
 msgid "Agent"
 msgstr "Agent"
@@ -991,7 +979,6 @@ msgstr "Zoom de la discussion"
 #. Keys help (?), elsewhere: what a key does (noun), beside the keys of `chats`
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It goes to the chats.
 #. Keys (key context “Updates”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It leaves where the keyboard is, back to the place this label names
-#. Keys (key context “Teams”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It leaves where the keyboard is, back to the place this label names
 #. Key-binding editor and Keys help, the name of a key context (where a key works): the chats surface (chat, composer, explorer)
 msgid "Chats"
 msgstr "Discussions"
@@ -1021,10 +1008,6 @@ msgstr "Choisir un contact"
 #. composer, error banner when attaching a file that cannot be read or is too big
 msgid "Choose a readable file no larger than 50 MB"
 msgstr "Choisissez un fichier lisible de 50 Mo maximum"
-
-#. Teams page, empty state when no team is selected: asks the user to pick one from the list
-msgid "Choose a team"
-msgstr "Choisissez une équipe"
 
 #. Keys help (?), on a card in the chat: what a key does, beside the key "1-9"
 msgid "Choose an answer"
@@ -1181,11 +1164,6 @@ msgstr "Réduire"
 #. chat side panel, accessibility label of the +/− button that folds the media gallery away (action)
 msgid "Collapse media"
 msgstr "Réduire les médias"
-
-#. Edit team dialog, label above the team colour field (noun); the colour is typed as a hex code like #8f96bc
-#. Edit team dialog, accessibility label of the team colour field (noun)
-msgid "Color"
-msgstr "Couleur"
 
 #. Settings > Colours, the line under the colour setting “Sunken surface” saying what it colours
 msgid "Colour behind code blocks and fields"
@@ -1647,7 +1625,6 @@ msgstr "Impossible de démarrer le rendu vidéo ({})"
 msgid "Countdown unavailable"
 msgstr "Compte à rebours indisponible"
 
-#. Create team dialog, check icon button tooltip (verb): creates the team
 msgid "Create"
 msgstr "Créer"
 
@@ -1658,10 +1635,6 @@ msgstr "Créer une compétence"
 #. New Session dialog, confirm button: start a new agent session (imperative)
 msgid "Create session"
 msgstr "Créer la session"
-
-#. Create team dialog, title
-msgid "Create team"
-msgstr "Créer une équipe"
 
 #. Ctrl+K command palette, the line under the command “New contact & chat” saying what it does
 msgid "Creates a new contact and opens a chat with it."
@@ -1805,14 +1778,6 @@ msgstr "Supprimer"
 msgid "Delete key"
 msgstr "Supprimer la touche"
 
-#. Delete team dialog, title: asks to confirm deleting the team
-msgid "Delete team?"
-msgstr "Supprimer l’équipe ?"
-
-#. Teams page, selected team's header, icon button tooltip (an action): opens a confirmation to delete the team
-msgid "Delete team…"
-msgstr "Supprimer l’équipe…"
-
 #. key-binding editor, shortcut bar while choosing which key to delete by its number
 msgid "Delete that key"
 msgstr "Supprimer cette touche"
@@ -1872,10 +1837,6 @@ msgstr "Désactiver les animations et le scintillement."
 #. All agents overview, agent card menu item (verb phrase): turn off the agent's heartbeat (a regular check-in prompt)
 msgid "Disable heartbeat"
 msgstr "Désactiver la vérification périodique"
-
-#. Teams page, selected team's header, icon button tooltip (an action): stops prompting the team leader to act on new team activity or stalled work
-msgid "Disable leader nudging"
-msgstr "Désactiver les relances du responsable"
 
 #. Organization MCP form toggle chip for whether server is enabled
 #. Organization Skills form toggle chip for whether the skill is enabled
@@ -1980,11 +1941,6 @@ msgstr "Modifier le serveur MCP"
 msgid "Edit Skill"
 msgstr "Modifier la compétence"
 
-#. Teams page, selected team's header, icon button tooltip and accessibility label: opens the edit dialog (an action)
-#. Edit team dialog, title
-msgid "Edit team"
-msgstr "Modifier l’équipe"
-
 #. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: Opens settings.json in your editor, with its schema and reference beside it; saved changes apply at once.
 msgid "Edit the settings file"
 msgstr "Modifier le fichier de paramètres"
@@ -2024,10 +1980,6 @@ msgstr "Activer le routage automatique"
 #. All agents overview, agent card menu item (verb phrase): turn on the agent's heartbeat (a regular check-in prompt)
 msgid "Enable heartbeat"
 msgstr "Activer la vérification périodique"
-
-#. Teams page, selected team's header, icon button tooltip (an action): starts prompting the team leader to act on new team activity or stalled work
-msgid "Enable leader nudging"
-msgstr "Activer les relances du responsable"
 
 #. All agents overview, agent card menu item (verb phrase): turn the agent's phone push notifications back on
 msgid "Enable push alerts"
@@ -2321,10 +2273,6 @@ msgstr "Premier / dernier"
 msgid "Fixed process and memory cap"
 msgstr "Plafond fixe de processus et de mémoire"
 
-#. Teams page, header button showing the current layout of the team list: all teams in one plain list (adjective); clicking switches to Grouped
-msgid "Flat"
-msgstr "À plat"
-
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Thickness of the outline around the pane that has the keyboard
 msgid "Focused border thickness"
 msgstr "Épaisseur de la bordure active"
@@ -2437,10 +2385,6 @@ msgstr "Revient à la police et à la taille propres au thème de lecture."
 msgid "Goes to the chats."
 msgstr "Va aux discussions."
 
-#. Ctrl+K command palette, the line under the command “Teams” saying what it does
-msgid "Goes to the teams."
-msgstr "Va aux équipes."
-
 #. Ctrl+K command palette, the line under the command “Updates” saying what it does
 msgid "Goes to the updates feed."
 msgstr "Va au fil des nouveautés."
@@ -2484,7 +2428,6 @@ msgid "Group slug (optional)"
 msgstr "Identifiant de groupe (facultatif)"
 
 #. agent profile, "Tool activity" drop-down, option (adjective): the agent's tool steps are folded into groups
-#. Teams page, header button showing the current layout of the team list: teams nested under their parent team (adjective); clicking switches to Flat
 #. Settings > Tool activity, option (adjective): every turn's tool calls folded into one row
 #. Settings > Tool activity, an option: how tool calls show in the chat
 #. Tool activity choice: tool calls fold into one group per turn (adjective)
@@ -3072,7 +3015,6 @@ msgstr "JSON des raccourcis"
 #. Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows the keys that matter where the keyboard is, your own bindings included.
 #. Keys (key context “Settings”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows the keys that matter where the keyboard is, your own bindings included.
 #. Keys (key context “Updates”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows the keys that matter where the keyboard is, your own bindings included.
-#. Keys (key context “Teams”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows the keys that matter where the keyboard is, your own bindings included.
 msgid "Keys"
 msgstr "Touches"
 
@@ -3617,8 +3559,6 @@ msgstr "NOTIFICATIONS"
 #. Assign contact dialog, placeholder of the text field for the new contact's name (noun)
 #. Start agent dialog, label above the field for the agent's name (noun)
 #. Start agent dialog, accessibility label of the field for the agent's name (noun)
-#. Edit team dialog, label above the team name field (noun)
-#. Edit team dialog, accessibility label of the team name field (noun)
 msgid "Name"
 msgstr "Nom"
 
@@ -3724,10 +3664,6 @@ msgstr "Nouvelle session · {} · ~"
 #. Vim mode, the which-key panel: what the keys "<Space> w n" do in the chat and the explorer
 msgid "New tab"
 msgstr "Nouvel onglet"
-
-#. Teams page, header icon button tooltip and accessibility label: creates a new team
-msgid "New team"
-msgstr "Nouvelle équipe"
 
 #. Connection page first-run card heading above one-line install command
 msgid "New to Pod? Install the Host on this computer:"
@@ -3916,10 +3852,6 @@ msgstr "Aucune police installée ne correspond"
 msgid "No later turn"
 msgstr "Aucun tour suivant"
 
-#. Teams, edit dialog: the team has no leader (choice)
-msgid "No leader"
-msgstr "Aucun responsable"
-
 #. shortcut bar while link numbers show, when there is no link on screen to number
 msgid "No links on screen"
 msgstr "Aucun lien à l’écran"
@@ -3996,10 +3928,6 @@ msgstr "Aucun signe de vie"
 #. chat header, the agent has shown no activity for this long; {} is a number of minutes
 msgid "No sign of life for {} min"
 msgstr "Aucun signe de vie depuis {} min"
-
-#. Teams page, empty state in the message list when the selected team has no messages
-msgid "No team messages yet"
-msgstr "Aucun message d’équipe pour l’instant"
 
 #. vim mode, message line after :colorscheme; {} is the theme name typed (Tab is the key)
 msgid "No theme {} (Tab lists them)"
@@ -4260,7 +4188,6 @@ msgstr "Ouvrir et écrire"
 msgid "Open change"
 msgstr "Ouvrir la modification"
 
-#. Teams page, button on a team message (verb): opens the chat with the agent that sent it
 #. Updates page, artifact card, button (verb phrase): open the chat the artifact came from
 #. New Session dialog, confirm button: open the contact's existing chat (imperative)
 msgid "Open chat"
@@ -5084,10 +5011,6 @@ msgstr "Actualiser les artefacts"
 msgid "Refresh conversation"
 msgstr "Actualiser la conversation"
 
-#. Teams page, header icon button tooltip and accessibility label: reloads the team list (an action)
-msgid "Refresh teams"
-msgstr "Actualiser les équipes"
-
 #. Updates page, refresh button (verb phrase); Ctrl+R is its shortcut, key names left as is
 msgid "Refresh updates (Ctrl+R)"
 msgstr "Actualiser les nouveautés (Ctrl+R)"
@@ -5168,10 +5091,6 @@ msgstr "Temps restant"
 #. Connection page, saved Host row, button (verb): forget this saved Host
 msgid "Remove"
 msgstr "Retirer"
-
-#. Teams page, member chip, small close button tooltip and accessibility label (an action); {} is the agent's name
-msgid "Remove member {}"
-msgstr "Retirer le membre {}"
 
 #. Queued messages dialog, one message's icon button: deletes this message from the queue (verb)
 msgid "Remove queued message"
@@ -5564,10 +5483,6 @@ msgstr "Semble bloqué · aucun progrès depuis {} min"
 #. composer, error banner: an image was pasted with no chat open
 msgid "Select a conversation before pasting an image"
 msgstr "Sélectionnez une conversation avant de coller une image"
-
-#. Teams, title when no team is chosen (imperative)
-msgid "Select a team"
-msgstr "Sélectionnez une équipe"
 
 #. tool explanations, error: no agent chosen to explain tool calls for
 msgid "Select an agent for explanations."
@@ -6372,10 +6287,6 @@ msgstr "Studio"
 msgid "Sub-agent"
 msgstr "Sous-agent"
 
-#. Teams list, before the line of a team inside another team (noun)
-msgid "Subteam"
-msgstr "Sous-équipe"
-
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of working agents and things that went well
 msgid "Success"
 msgstr "Succès"
@@ -6407,10 +6318,6 @@ msgstr ""
 #. Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard between the explorer and the chat
 msgid "Switch focus"
 msgstr "Changer de focus"
-
-#. Teams page, accessibility label of the Grouped/Flat button (an action: switch between nested and flat team list)
-msgid "Switch team grouping"
-msgstr "Changer le regroupement des équipes"
 
 #. command palette, row that switches to another saved Host (imperative); {} is the Host's name
 msgid "Switch to {}"
@@ -6451,11 +6358,6 @@ msgstr "Système"
 #. Settings > Appearance, the Language row's current value when it follows the computer; {} is that language's own name
 msgid "System ({})"
 msgstr "Système ({})"
-
-#. agent profile, section title in capitals (noun): the agent teams this agent belongs to
-#. Teams page, title at the top (noun), written in capitals where the script has them
-msgid "TEAMS"
-msgstr "ÉQUIPES"
 
 #. agent profile, section title in capitals (noun phrase): settings and facts about the chat the profile was opened from
 msgid "THIS CHAT"
@@ -6512,27 +6414,6 @@ msgstr "Tâche"
 #. Settings > Tool detail, an option: how much detail tool explanations have
 msgid "Teaching"
 msgstr "Pédagogique"
-
-#. Teams, a team without a name (noun)
-msgid "Team"
-msgstr "Équipe"
-
-#. Teams, error: the chosen leader is not in the team
-msgid "Team leader must already be a member"
-msgstr "Le responsable de l’équipe doit déjà en être membre"
-
-#. Create team dialog, label above the name field (noun)
-#. Create team dialog, accessibility label of the name field (noun)
-msgid "Team name"
-msgstr "Nom de l’équipe"
-
-#. navigation rail, tooltip of the button that shows the teams page (noun, plural: groups of agents)
-#. Ctrl+K command palette, a command's name (a noun: the place in the app it goes to). What it does: Goes to the teams.
-#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It goes to the teams.
-#. Key-binding editor and Keys help, the name of a key context (where a key works): the teams page
-#. Vim mode, the which-key panel: what the keys "<Space> T" do in the chat and the explorer (noun): goes to or opens it
-msgid "Teams"
-msgstr "Équipes"
 
 #. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
 msgid "Teams Dark"
@@ -6698,14 +6579,14 @@ msgid "The form could not be loaded."
 msgstr "Impossible de charger le formulaire."
 
 #. Settings page and Ctrl+K, the line under the preference “Activity bar” saying what it does.
-msgid "The icon rail on the far left (Chats, Updates, Teams, Settings)"
+msgid "The icon rail on the far left (Chats, Updates, Settings)"
 msgstr ""
-"La barre d’icônes tout à gauche (Discussions, Nouveautés, Équipes, Paramètres)"
+"La barre d’icônes tout à gauche (Discussions, Nouveautés, Paramètres)"
 
 #. Settings page and Ctrl+K, the line under the setting “Activity bar” saying what it does
-msgid "The icon strip on the far left: Chats, Updates, Teams and Settings."
+msgid "The icon strip on the far left: Chats, Updates and Settings."
 msgstr ""
-"La bande d’icônes tout à gauche : Discussions, Nouveautés, Équipes et Paramètres."
+"La bande d’icônes tout à gauche : Discussions, Nouveautés et Paramètres."
 
 #. Settings > Keyboard, description of Show keyboard hints. Chat, Insert and Explorer are pane labels.
 msgid "Show the shortcut bar and, in keyboard mode, the Chat, Insert and Explorer labels."
@@ -6850,10 +6731,6 @@ msgstr "Ce formulaire nécessite une version plus récente de Pod."
 #. process output: the job has no log to show
 msgid "This process didn't register a log."
 msgstr "Ce processus n’a pas enregistré de journal."
-
-#. Delete team dialog, explanation under the title
-msgid "This removes the team and its history."
-msgstr "Cela supprime l’équipe et son historique."
 
 #. chat, reasoning row title of a finished thought; {0} is how long ("12s"), {1} the thought's own short title
 msgid "Thought for {0}: {1}"
@@ -7631,10 +7508,6 @@ msgstr "le modèle par défaut"
 msgid "default {}"
 msgstr "par défaut : {}"
 
-#. Create team dialog, placeholder in the name field: an example team name
-msgid "e.g. Release crew"
-msgstr "p. ex. Équipe de publication"
-
 #. chat, part of the line after a Stop: the Host did not say what the stop did (lowercase, joined with " · ")
 msgid "effects unknown"
 msgstr "effets inconnus"
@@ -7742,10 +7615,6 @@ msgstr "dernier signe de vie à l’instant"
 #. chat list, after Not responding: minutes since the agent's last activity; {} is the number
 msgid "last sign of life {} min ago"
 msgstr "dernier signe de vie il y a {} min"
-
-#. Teams, header line: the team's leader; {} is the agent's name (lowercase, after the member count)
-msgid "leader {}"
-msgstr "responsable {}"
 
 #. status bar, connection state: connected and up to date (adjective)
 #. Connection page, state pill: connected and up to date (adjective)
@@ -8212,12 +8081,6 @@ msgid_plural "{n} listings"
 msgstr[0] "{n} listage"
 msgstr[1] "{n} listages"
 
-#. Teams list, a team's member count; {n} is the count
-msgid "{n} member"
-msgid_plural "{n} members"
-msgstr[0] "{n} membre"
-msgstr[1] "{n} membres"
-
 #. chat, quiet line where hidden messages between agents were; {n} is how many
 msgid "{n} message between agents"
 msgid_plural "{n} messages between agents"
@@ -8353,12 +8216,6 @@ msgid "{n} sub-agent running"
 msgid_plural "{n} sub-agents running"
 msgstr[0] "{n} sous-agent en cours"
 msgstr[1] "{n} sous-agents en cours"
-
-#. Teams page, count beside the title; {n} is how many teams there are
-msgid "{n} team"
-msgid_plural "{n} teams"
-msgstr[0] "{n} équipe"
-msgstr[1] "{n} équipes"
 
 #. chat, work row of a turn: how many tool calls it folds; {n} is the count
 msgid "{n} tool"
@@ -10175,19 +10032,6 @@ msgstr "Petite"
 msgctxt "snooze"
 msgid "Off"
 msgstr "Désactivé"
-
-#. Edit team dialog, label above the picker of the team's leader (noun: the member agent who leads the team)
-#. Edit team dialog, accessibility label of the leader picker (noun)
-#. context: team
-msgctxt "team"
-msgid "Leader"
-msgstr "Responsable"
-
-#. Teams page, header button showing the current layout of the team list: teams nested under their parent team (adjective); clicking switches to Flat
-#. context: team layout
-msgctxt "team layout"
-msgid "Grouped"
-msgstr "Groupée"
 
 #. chat list, filter chip above the chats: shows the chats whose agent has finished its work (state "finished", not a button that confirms)
 #. context: triage filter
