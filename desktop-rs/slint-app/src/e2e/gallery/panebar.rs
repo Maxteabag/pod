@@ -27,6 +27,112 @@ fn bounds(id: &str) -> Option<Rect> {
     element(id).map(|e| rect(&e))
 }
 
+// A contained button can still be shorter than the font, or the group
+// clipping it. Use the actual shaped line and every scrolling ancestor.
+fn check_toolbar_type(w: &crate::AppWindow, more: bool) {
+    use chrome_layout_checks::{ancestors, descendant};
+    use i_slint_core::{
+        item_tree::ItemRc,
+        items::{ClippedImage, Flickable, ImageItem},
+        window::WindowInner,
+    };
+    use row_overlap_checks::rect as area;
+
+    let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let scale = w.window().scale_factor();
+    let controls: &[&str] = if more {
+        &["artifact-panel-zoom-reset"]
+    } else {
+        &[
+            "artifact-tab-source",
+            "artifact-panel-edit-toggle",
+            "artifact-panel-save-edit",
+            "artifact-panel-revert-edit",
+            "artifact-panel-version-pill",
+        ]
+    };
+    for &id in controls {
+        let Some(item) = descendant(&root, id) else {
+            check(false, &format!("missing {id}"));
+            continue;
+        };
+        let label = if more {
+            w.global::<ArtifactPanelBridge>().get_zoom_label()
+        } else {
+            item.accessible_string_property(
+                i_slint_core::accessibility::AccessibleStringProperty::Label,
+            )
+            .unwrap_or_default()
+        };
+        let (_, y, _, h) = area(&item);
+        let line = options::text_size(&item, label.as_str());
+        let contained = ancestors(item.clone())
+            .filter(|p| p.downcast::<Flickable>().is_some())
+            .all(|p| {
+                let (_, top, _, height) = area(&p);
+                y >= top - 0.51 / scale && y + h <= top + height + 0.51 / scale
+            });
+        check(
+            contained && line.is_some_and(|(_, height)| h >= height + 5.),
+            &format!(
+                "{id} {label:?} shaped {line:?} has vertical padding in {h}px and clears the clip"
+            ),
+        );
+    }
+    let Some(revise) = descendant(&root, "canvas-revise-selection") else {
+        return check(false, "missing Revise selection");
+    };
+    let frame = area(&revise);
+    let mut star = None;
+    row_overlap_checks::visit(&revise, &mut |i| {
+        if i.is_visible()
+            && (i.downcast::<ImageItem>().is_some() || i.downcast::<ClippedImage>().is_some())
+        {
+            star = Some(area(i));
+        }
+        star.is_some()
+    });
+    check(
+        star.is_some_and(|s| {
+            s.2 > 0.
+                && s.3 > 0.
+                && within(&s, &frame)
+                && ((s.1 + s.3 / 2.) - (frame.1 + frame.3 / 2.)).abs() * scale <= 1.
+        }),
+        &format!("sparkle {star:?} centered in {frame:?}"),
+    );
+}
+
+// Compare solid accent ink with the actual painted edge, so a descender
+// drawn over the border cannot pass just because its text box is centered.
+fn check_edit_ink(w: &crate::AppWindow) {
+    let Some((x, y, width, height)) = bounds("artifact-panel-edit-toggle") else {
+        return check(false, "missing editing button");
+    };
+    let frame = headless::frame_rgb();
+    let s = w.window().scale_factor();
+    let px = |v: f32| (v * s).round() as u32;
+    let color = w.global::<crate::Palette>().get_accent();
+    let rgb = [color.red(), color.green(), color.blue()];
+    let mut rows = (px(y)..px(y + height)).filter(|&row| {
+        (px(x + 6.)..px(x + width - 6.)).any(|col| {
+            frame
+                .get_pixel_checked(col, row)
+                .is_some_and(|p| p.0.into_iter().zip(rgb).all(|(a, b)| a.abs_diff(b) <= 24))
+        })
+    });
+    let ink = rows.next().zip(rows.next_back());
+    let gap = (2. * s).round() as u32;
+    check(
+        ink.is_some_and(|(a, b)| a >= px(y) + gap && b + gap < px(y + height)),
+        &format!(
+            "Editing ink {ink:?} leaves both borders clear in {}..{} at {s}",
+            px(y),
+            px(y + height)
+        ),
+    );
+}
+
 fn check_steering(w: &crate::AppWindow) {
     let size = w.window().size().to_logical(w.window().scale_factor());
     let footer = bounds("reader-source-viewport")
@@ -91,6 +197,8 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 return false;
             }
             shot(&draft, "panebar-draft");
+            check_toolbar_type(w, false);
+            check_edit_ink(w);
             let panel = w.global::<ArtifactPanelBridge>();
             let body = bounds("reader-source-viewport");
             check(
@@ -127,6 +235,8 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 return false;
             }
             shot(&narrow, "panebar-draft-narrow");
+            check_toolbar_type(w, false);
+            check_edit_ink(w);
             let viewport = bounds("reader-source-viewport");
             let more = bounds("artifact-panel-export");
             let external = bounds("artifact-panel-open-external");
@@ -158,6 +268,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             }
             use i_slint_core::{item_tree::ItemRc, window::WindowInner};
             shot(&more, "panebar-more");
+            check_toolbar_type(w, true);
             check_steering(w);
             let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
             for (id, name) in [
