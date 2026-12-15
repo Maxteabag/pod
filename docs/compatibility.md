@@ -22,6 +22,7 @@ listed below.
 
 | Host contract | Min iOS contract | Host release | What changed |
 |---|---|---|---|
+| `258` (Rust only) | 1 | [Home Screen widgets](protocol.md#home-screen-widgets) | `custom_widgets` and the `widgets` module expose Widget DSL v1, deterministic refresh, widget actions and inline previews. |
 | `257` (Rust only) | 1 | [First-class modules](architecture/first-class-modules-and-janitors.md) | `first_class_modules` exposes optional module manifests, persisted installation choices, and janitor configuration, run history, and reset. |
 | `256` (Rust only) | 1 | [Privacy and E2E](security/privacy-and-e2e.md) & Teams retirement | Hosts with a provisioned identity advertise `e2e_tunnel_v1` and offer an authenticated encrypted WebSocket tunnel; `teams_retired` marks removal of the Teams module, its endpoints and agent membership fields. |
 | `255` (Rust only) | 1 | Decision snooze | `decision_snooze` adds `POST /decisions/{id}/snooze`, an optional `snoozed_until` on decisions and `snoozed_items` in `GET /attention`. Pending decisions return to active attention when the snooze ends. |

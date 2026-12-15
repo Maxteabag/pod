@@ -49,6 +49,7 @@ clarp-stories.workspace = true
 clarp-transit.workspace = true
 clarp-vocabulary.workspace = true
 clarp-voice.workspace = true
+clarp-widgets.workspace = true
 flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 brotli.workspace = true
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }

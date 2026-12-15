@@ -70,7 +70,7 @@ const PROBE_CATALOG: &[FeatureEntry] = &[FeatureEntry {
 }];
 
 /// Every optional module in `Module::ALL` (every module outside `Module::STANDARD`).
-const OPTIONAL: [Module; 13] = [
+const OPTIONAL: [Module; 14] = [
     Module::Calls,
     Module::CarMode,
     Module::Dashboards,
@@ -84,6 +84,7 @@ const OPTIONAL: [Module; 13] = [
     Module::Stories,
     Module::Voice,
     Module::Watch,
+    Module::Widgets,
 ];
 
 #[test]

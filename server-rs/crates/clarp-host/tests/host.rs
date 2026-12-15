@@ -45,6 +45,8 @@ mod archived_dormant;
 mod backend_auth;
 #[path = "host/body_text.rs"]
 mod body_text;
+#[path = "host/widgets.rs"]
+mod widgets;
 #[path = "host/bound_privacy.rs"]
 mod bound_privacy;
 #[path = "host/bounded_close.rs"]
