@@ -189,6 +189,12 @@ fn short_launch_sheets_preserve_the_contact_and_both_actions() {
     );
     rejects(
         hub,
+        "changed navigation => { body.reveal(self.area); }",
+        "",
+        "reveal contact search",
+    );
+    rejects(
+        hub,
         "changed visible-height => { self.reveal-contact(); }",
         "",
         "selected contact",
