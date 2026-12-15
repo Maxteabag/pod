@@ -11,6 +11,7 @@ pub(super) mod options;
 mod overlays;
 mod panebar;
 mod queuebar;
+mod sheets;
 mod values;
 
 use super::*;
@@ -81,6 +82,7 @@ pub(super) fn start(name: &str, out: String) {
         ),
     ];
     match name {
+        "gallery-sheets" => sheets::stages(&mut stages, &out),
         "gallery-values" => values::stages(&mut stages, &out),
         "gallery-options" => options::stages(&mut stages, &out),
         "gallery-library" => library::stages(&mut stages, &out),

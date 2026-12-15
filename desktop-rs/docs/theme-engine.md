@@ -292,7 +292,7 @@ smaller case with `--theme cyber-terminal --walk queuebar`. Repeat either
 option to include more cases. `--jobs 3` runs three isolated windows at
 once. Set `CLARP_CHECK_PROFILE=release` for a prebuilt release binary.
 
-The default gallery runs eleven walks on five presets in a 1280 × 800 window.
+The default gallery runs twelve walks on five presets in a 1280 × 800 window.
 Each starts its own fixture, private bus and scratch profile. The gallery
 includes the composer, right-click and keyboard menus, new chat and model
 selectors, profiles, Updates, organization, dashboards, artifacts,

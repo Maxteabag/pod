@@ -1,4 +1,4 @@
-"""Isolated Host with two settings values distinguished by their suffix."""
+"""Private gallery data for similar engine labels and loaded tool filters."""
 import json
 from urllib.parse import urlparse
 
@@ -16,6 +16,24 @@ class SwitcherHost(host.Handler):
             with host.state_lock:
                 body = {"engine": getattr(self.server, "engine", MODELS[0]), "models": [{"id": m} for m in MODELS]}
         return super().reply(status, body)
+
+    def do_GET(self):
+        path = urlparse(self.path).path
+        if path not in ("/skills/loaded", "/mcp/loaded"):
+            return super().do_GET()
+        if not self.authorized():
+            return self.reply(401, {})
+        if path == "/mcp/loaded":
+            return self.reply(200, {"servers": [{
+                "id": "timetable", "name": "Timetable", "transport": "http",
+                "description": "Look up a crossing by port and date.",
+            }]})
+        return self.reply(200, {"skills": [
+            {"name": "Brand style", "source": "org", "locked": True, "version": "1.1"},
+            {"name": "Trip briefs", "source": "group", "group_slug": "design"},
+            {"name": "Meeting notes", "source": "managed"},
+            {"name": "Travel receipts", "source": "personal"},
+        ]})
 
     def do_POST(self):
         path = urlparse(self.path).path
