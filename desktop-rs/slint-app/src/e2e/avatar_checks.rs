@@ -215,7 +215,8 @@ fn story_edges(out: &str, stage: &str, window: &crate::AppWindow, logical: f32, 
     if design.get_borderless() && design.get_ruled() {
         // The six-pixel selection point and the ring share an accent.
         // A full mask alone cannot detect the two shapes merging.
-        let selected = window.get_chats().iter().any(|r| r.session == "rachel" && r.selected && !r.busy);
+        let selected = !window.get_sidebar_focused()
+            && window.get_chats().iter().any(|r| r.session == "rachel" && r.selected && !r.busy);
         let start = left.round() as u32;
         let clear = x.saturating_sub(3) >= start + 10
             && (8..10).all(|dx| !ink(start + dx, cy));
@@ -306,6 +307,15 @@ fn story_stages(out: &str, stages: &mut Vec<Stage>) {
             }
         }
     }
+    // The list cursor draws a bar instead of the idle selection dot.
+    // Return focus to the composer after leaving the pair-room list.
+    stages.push(("idle chat with an active Story", Box::new(|app, window, _| {
+        if window.get_sidebar_focused() {
+            app.focus_composer();
+            return false;
+        }
+        true
+    })));
     for theme in ["zen-dark", "zen-light"] {
         stages.push(story_case(out.to_owned(), theme, Avatar::Round, true, "compact", -4., false));
     }
