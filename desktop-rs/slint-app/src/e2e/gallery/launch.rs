@@ -214,6 +214,10 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             headless::press(Key::UpArrow);
             // A catalog refresh can replace the row between movement and Return.
             let labels = hub.get_effort_labels();
+            check(
+                labels.row_count() == 4,
+                "the old and new choices share a valid row",
+            );
             if labels.row_count() > 1 {
                 labels.set_row_data(1, "Replacement".into());
                 headless::press(Key::Return);

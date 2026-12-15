@@ -202,6 +202,7 @@ export component StartAgentDialog inherits Modal {
                             // i18n: Start agent dialog, label above the drop-down that picks the backend (noun: the agent CLI that runs the agent)
                             Label { text: @tr("Backend"); }
                             SelectBox {
+                                focus-on-open: true;
                                 model: StartAgent.backend-labels;
                                 current-index <=> StartAgent.backend-index;
                                 // i18n: Start agent dialog, accessibility label of the drop-down that picks the backend (noun: the agent CLI that runs the agent)
@@ -215,6 +216,7 @@ export component StartAgentDialog inherits Modal {
                             // i18n: Start agent dialog, label above the drop-down that picks the reasoning effort (noun: how hard the model thinks)
                             Label { text: @tr("Effort"); }
                             SelectBox {
+                                focus-on-open: true;
                                 model: StartAgent.effort-labels;
                                 current-index <=> StartAgent.effort-index;
                                 // i18n: Start agent dialog, accessibility label of the drop-down that picks the reasoning effort (noun)
@@ -226,6 +228,7 @@ export component StartAgentDialog inherits Modal {
                     // i18n: Start agent dialog, label above the drop-down that picks the AI model (noun)
                     Label { text: StartAgent.tiered ? @tr("Tier") : @tr("Model"); }
                     SelectBox {
+                        focus-on-open: true;
                         model: StartAgent.model-labels;
                         current-index <=> StartAgent.model-index;
                         // i18n: Start agent dialog, accessibility label of the drop-down that picks the AI model (noun)

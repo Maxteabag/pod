@@ -411,6 +411,7 @@ export component NewSessionHub inherits Modal {
                                     // i18n: New Session dialog, label above the model selector
                                     Text { text: LaunchHub.tiered ? @tr("Tier") : @tr("Model"); color: Palette.muted; font-size: ChromeText.note; }
                                     SelectBox {
+                                        focus-on-open: true;
                                         horizontal-stretch: 1;
                                         init => { root.model-focus = self.has-focus; }
                                         changed has-focus => { root.model-focus = self.has-focus; }
@@ -431,6 +432,7 @@ export component NewSessionHub inherits Modal {
                                     // i18n: New Session dialog, label above the reasoning effort selector
                                     Text { text: @tr("Effort"); color: Palette.muted; font-size: ChromeText.note; }
                                     SelectBox {
+                                        focus-on-open: true;
                                         horizontal-stretch: 1;
                                         init => { root.effort-focus = self.has-focus; }
                                         changed has-focus => { root.effort-focus = self.has-focus; }
