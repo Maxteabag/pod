@@ -697,6 +697,9 @@ pub(super) fn agent_dialogs_check(out: String) {
                 return false;
             }
             if !typing_ready() { return false; }
+            // The loopback fixture shares a filesystem by default. Start
+            // with sharing off to exercise the actual opt-in below.
+            app.engine.borrow_mut().set_shared_filesystem(false);
             headless::press_with(&[Key::Control], "k");
             true
         })),
