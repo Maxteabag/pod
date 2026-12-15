@@ -2,7 +2,6 @@ import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { ListView } from "std-widgets.slint";
 import { Palette, Look, ChromeText } from "../theme.slint";
-import { TooltipArea } from "../tooltip.slint";
 import { Field } from "../fields.slint";
 import { DashBlockView, NativeBridge } from "models.slint";
 
@@ -14,8 +13,11 @@ export component NativeButton inherits Rectangle {
     in property <bool> primary;
     in property <bool> danger;
     in property <bool> enabled: true;
+    in property <bool> wrap-label;
     callback clicked();
-    height: Math.max(Design.target, ChromeText.detail * Design.ui-leading + Space.medium);
+    property <length> inset: root.wrap-label ? Space.normal : Grid.u3;
+    height: Math.max(Design.target, ChromeText.detail * Design.ui-leading + Space.medium,
+        root.wrap-label ? label.preferred-height + Space.medium : 0px);
     preferred-width: label.preferred-width + Grid.u12 + (root.icon.width > 0 ? ChromeText.detail + Space.small : 0px);
     min-width: Grid.u18;
     border-radius: Look.r-control;
@@ -37,8 +39,9 @@ export component NativeButton inherits Rectangle {
         accessible-role: none;
     }
     label := Text {
-        x: Grid.u3 + (root.icon.width > 0 ? ChromeText.detail + Space.small : 0px);
-        width: Math.max(0px, parent.width - self.x - Grid.u3);
+        x: root.inset + (root.icon.width > 0 ? ChromeText.detail + Space.small : 0px);
+        width: Math.max(0px, parent.width - self.x - root.inset);
+        wrap: root.wrap-label ? word-wrap : no-wrap;
         text: root.text;
         color: !root.enabled ? Palette.faint : root.primary ? Palette.accent-text
             : root.danger ? Palette.danger : Palette.chrome-text;
@@ -59,8 +62,7 @@ export component NativeButton inherits Rectangle {
             reject
         }
     }
-    touch := TooltipArea {
-        tip: label.preferred-width > label.width ? root.text : "";
+    touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { keys.focus(); root.clicked(); }

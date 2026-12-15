@@ -328,9 +328,11 @@ component NativeBlock inherits VerticalLayout {
             if root.block.kind == "actions": HorizontalLayout {
                 spacing: Space.small;
                 alignment: start;
+                cross-axis-alignment: center;
                 for btn in root.block.actions: NativeButton {
                     text: btn.label;
                     width: Math.min(self.preferred-width, strip.visible-width);
+                    wrap-label: true;
                     primary: btn.style == "primary";
                     danger: btn.style == "destructive";
                     enabled: !root.busy && btn.action-index >= 0;
@@ -340,9 +342,11 @@ component NativeBlock inherits VerticalLayout {
             if root.block.kind == "tabs": HorizontalLayout {
                 spacing: Space.tight;
                 alignment: start;
+                cross-axis-alignment: center;
                 for item in root.block.choices: NativeButton {
                     text: item.label;
                     width: Math.min(self.preferred-width, strip.visible-width);
+                    wrap-label: true;
                     primary: root.block.active == item.key;
                     clicked => { NativeBridge.choose(root.artifact, root.block.key, item.key); }
                 }

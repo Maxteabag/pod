@@ -274,7 +274,10 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             native_ui_checks::click("native-control:Activity")
         }),
     ));
-    for (kind, save) in [("tabs", "dashboard-tab"), ("actions", "dashboard-action")] {
+    for (kind, save, capture_at) in [
+        ("tabs", "dashboard-tab", 1),
+        ("actions", "dashboard-action", 3),
+    ] {
         let dest = out.to_owned();
         let mut cursor = 0;
         let mut since = None::<Duration>;
@@ -299,7 +302,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     return true;
                 };
                 focused(w, name.as_str());
-                if cursor == if kind == "tabs" { 1 } else { 3 } {
+                if cursor == capture_at {
                     shot(&dest, save);
                 }
                 if cursor == 6 {
