@@ -319,7 +319,7 @@ smaller case with `--theme cyber-terminal --walk queuebar`. Repeat either
 option to include more cases. `--jobs 3` runs three isolated windows at
 once. Set `CLARP_CHECK_PROFILE=release` for a prebuilt release binary.
 
-The default gallery runs twelve walks on five presets in a 1280 × 800 window.
+The default gallery runs sixteen walks on five presets in a 1280 × 800 window.
 Each starts its own fixture, private bus and scratch profile. The gallery
 includes the composer, right-click and keyboard menus, new chat and model
 selectors, profiles, Updates, organization, dashboards, artifacts,
@@ -327,14 +327,30 @@ Quick Summon, voice and Stories. The data is synthetic. A few checks set
 the bridge model directly, including the organization owner and the
 posterless Story. They verify the rendered interface, with no sign-in or
 media service required. The queue walk deliberately switches the chrome
-from 100% to 150% in a 30% split. `--percent` changes the initial chrome
-and chat zoom independently of the device scale. The `values` walk steps
+from 100% to 150% in a 30% split, or to 180% when requested with
+`--percent 180`. This option changes the initial chrome and chat zoom
+independently of the device scale. The `values` walk steps
 between two transcription modes with the same prefix. It verifies their
 full labels and the selection request on an isolated fixture. It uses no
 audio. The `sheets` walk navigates keyboard help to its last action and
 back, checks all six skill filters and selects the final one. The
 `findbar` walk measures both text insets inside a narrow chat bubble,
 independently of the gutter used to highlight the active result.
+
+The `scroll-models`, `scroll-keys` and `scroll-jobs` walks move to both
+ends of overflowing lists with the wheel and pointer. Each checks the
+painted thumb against its track, the rounded frame and the gap from nearby
+click targets. The jobs walk clicks inside the last Stop target and cancels
+the confirmation. The model walk selects the last of nine choices. The
+`scroll-chat` walk compares the expanded thumb at both ends with the
+available drag distance. Set `CLARP_TEST_SCROLL_WIDTH` to a value from 1
+through 16 to check a specific thumb width in logical pixels.
+
+For a narrow canvas at large type, run
+`tools/ui-gallery OUT --theme cyber-terminal --walk panebar --percent 180`.
+The check opens More on a local draft and verifies the shaped audio label,
+the editor and the controls beneath it in the same frame. The layout
+mutations for these checks are in `beauty-compiler/tests/scroll_edges.rs`.
 
 The `workspace-chrome` check resizes a real split to 88 and 92 logical
 pixels. It checks the first letter against the painted glass frame, the
