@@ -1,0 +1,96 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { ChromeText, Palette, Look } from "../theme.slint";
+
+component PickerOption inherits Rectangle {
+    in property <string> label;
+    in property <bool> current;
+    in property <bool> highlighted;
+    callback choose();
+    clip: true;
+    border-radius: Look.r-chip;
+    background: option-touch.pressed ? Palette.control.darker(0.12)
+        : root.current ? Palette.accent.with-alpha(0.18) : option-touch.has-hover ? Palette.hover : Palette.control;
+    border-width: Grid.pixel;
+    border-color: root.highlighted ? Palette.focus : root.current ? Palette.accent : Palette.rule;
+    animate background { duration: Look.t-fast; easing: ease-out; }
+    animate border-color { duration: Look.t-fast; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.choose(); }
+    Text {
+        x: Space.normal;
+        width: Math.max(0px, parent.width - 2 * self.x);
+        height: parent.height;
+        text: root.label;
+        color: root.current ? Palette.text : Palette.muted;
+        font-family: Palette.chrome-family;
+        font-size: ChromeText.note;
+        font-weight: root.current ? 600 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    option-touch := TouchArea { mouse-cursor: pointer; clicked => { root.choose(); } }
+}
+
+// Measure at the selected weight so changing the active option cannot
+// reflow the grid. Width budgeting is independent of the auto-scrollbar:
+// overflow adds a scrollbar without changing the number of rows again.
+export component PickerGrid inherits Rectangle {
+    in property <string> caption;
+    in property <string> id-prefix;
+    in property <[string]> labels;
+    in property <int> current;
+    in property <int> highlighted: -1;
+    in property <length> row-height;
+    in property <length> budget;
+    callback choose(int);
+
+    min-width: 0px;
+    horizontal-stretch: 1;
+    visible: root.labels.length > 0;
+    height: !self.visible ? 0px : self.start + self.rows * self.pitch - self.gap;
+    property <length> gap: Space.small;
+    property <length> start: title.preferred-height + Space.tight;
+    property <length> pitch: root.row-height + root.gap;
+    property <length> minimum: Math.max(Grid.u26, measure.preferred-width + 2 * Space.room);
+    property <int> capacity: Math.clamp(Math.floor((root.budget + root.gap) / (root.minimum + root.gap)), 1, 4);
+    property <int> rows: Math.ceil(root.labels.length / root.capacity);
+    out property <int> columns: Math.max(1, Math.ceil(root.labels.length / Math.max(1, root.rows)));
+    property <length> cell: Math.max(0px, (root.width + root.gap) / root.columns - root.gap);
+
+    public pure function offset(index: int) -> length {
+        return root.start + Math.floor(index / root.columns) * root.pitch;
+    }
+
+    measure := VerticalLayout {
+        visible: false;
+        for label in root.labels: Text {
+            text: label;
+            font-family: Palette.chrome-family;
+            font-size: ChromeText.note;
+            font-weight: 600;
+        }
+    }
+    title := Text {
+        y: 0px;
+        height: self.preferred-height;
+        text: root.caption;
+        color: Palette.faint;
+        font-size: ChromeText.micro;
+        font-weight: 700;
+        letter-spacing: Grid.optical0_7;
+        overflow: elide;
+    }
+    for value[i] in root.labels: PickerOption {
+        x: Math.mod(i, root.columns) * (root.cell + root.gap);
+        y: root.offset(i);
+        width: root.cell;
+        height: root.row-height;
+        label: value;
+        current: i == root.current;
+        highlighted: i == root.highlighted;
+        accessible-id: root.id-prefix + i;
+        choose => { root.choose(i); }
+    }
+}
