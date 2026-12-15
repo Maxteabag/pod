@@ -56,6 +56,46 @@ fn check_strip(w: &crate::AppWindow) {
     );
 }
 
+// The row has 10 logical pixels of horizontal padding. At least the inner
+// five pixels on both sides must be clear of ink, even after word wrapping.
+// Ignore the curved corners. Check for real text between the gutters too.
+fn clear_margins(frame: &image::RgbImage, scale: f32, (x, y, w, h): Rect) -> bool {
+    let px = |v: f32| (v * scale).round() as u32;
+    if x < 0.
+        || y < 0.
+        || px(x + w) > frame.width()
+        || px(y + h) > frame.height()
+        || w < 32.
+        || h < 32.
+    {
+        return false;
+    }
+    let mut ink = 0;
+    for line in px(y + 10.)..px(y + h - 10.) {
+        let base = frame.get_pixel(px(x + 5.), line).0;
+        let contrast = |column| {
+            frame
+                .get_pixel(column, line)
+                .0
+                .into_iter()
+                .zip(base)
+                .map(|(v, b)| v.abs_diff(b))
+                .max()
+                .unwrap_or(0)
+        };
+        if (px(x + 4.)..px(x + 9.))
+            .chain(px(x + w - 9.)..px(x + w - 4.))
+            .any(|col| contrast(col) > 12)
+        {
+            return false;
+        }
+        ink += (px(x + 10.)..px(x + w - 10.))
+            .filter(|&col| contrast(col) > 40)
+            .count();
+    }
+    ink > 40
+}
+
 pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push((
         "queue two messages",
@@ -147,6 +187,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             }
             let options = w.global::<crate::SendChoice>().get_options();
             check(options.row_count() == 2, "two one-off delivery actions");
+            let image = headless::frame_rgb();
             for option in options.iter() {
                 let id = format!("send-choice:{}", option.value);
                 use i_slint_core::{item_tree::ItemRc, window::WindowInner};
@@ -155,12 +196,28 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     .active_popups()
                     .iter()
                     .filter_map(|popup| {
-                        chrome_layout_checks::descendant(
+                        let i_slint_core::window::PopupWindowLocation::ChildWindow(origin) =
+                            &popup.location
+                        else {
+                            return None;
+                        };
+                        let button = chrome_layout_checks::descendant(
                             &ItemRc::new_root(popup.component.clone()),
                             &id,
-                        )
+                        )?;
+                        let g = button.geometry();
+                        let p = button.map_to_item_tree(g.origin, &popup.component);
+                        Some((
+                            button,
+                            (p.x + origin.x, p.y + origin.y, g.size.width, g.size.height),
+                        ))
                     })
-                    .any(|button| {
+                    .any(|(button, area)| {
+                        let clear = clear_margins(&image, w.window().scale_factor(), area);
+                        check(
+                            clear,
+                            &format!("{id} has painted text and clear side margins at {area:?}"),
+                        );
                         [option.label.as_str(), option.about.as_str()]
                             .into_iter()
                             .all(|words| errorbar::label_fits(&button, words))
