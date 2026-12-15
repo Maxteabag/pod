@@ -171,3 +171,27 @@ fn virtual_and_popup_selections_stay_reachable() {
         "current key binding",
     );
 }
+
+#[test]
+fn short_launch_sheets_preserve_the_contact_and_both_actions() {
+    let hub = include_str!("../../slint-app/ui/launch.slint");
+    rejects(
+        hub,
+        "body := ScrollView {\n                min-height: 0px;",
+        "body := ScrollView {",
+        "launch choices",
+    );
+    rejects(
+        hub,
+        "changed visible-height => { self.reveal-contact(); }",
+        "",
+        "selected contact",
+    );
+    let canvas = include_str!("../../slint-app/ui/workspace/instant_canvas.slint");
+    rejects(
+        canvas,
+        "width: root.stage-w + Space.medium;",
+        "width: root.stage-w;",
+        "chat starters",
+    );
+}

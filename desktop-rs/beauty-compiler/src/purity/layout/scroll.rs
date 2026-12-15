@@ -69,6 +69,38 @@ fn list_view(element: &Node, component: &str, report: &mut impl FnMut(&str)) {
 
 pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {
     match (component, ty) {
+        ("NewSessionHub", "ProviderMark") => {
+            if !elements(element).any(|p| {
+                kind(&p) == "ScrollView"
+                    && matches(&p, &[("min-height", "0px")])
+                    && binding(&p, "content-height").is_some()
+            }) {
+                report("let launch choices scroll before they displace the actions");
+            }
+        }
+        ("NewSessionHub" | "StartAgentDialog", "TextButton")
+            if matches(element, &[("primary", "true")]) =>
+        {
+            if elements(element).any(|p| kind(&p) == "ScrollView") {
+                report("keep the launch action outside the scrolling fields");
+            }
+        }
+        ("NewSessionHub", "ListView") if named(element, "cards") => {
+            let body = expression(element);
+            if !body.contains("Look.reveal(") || !body.contains("changedvisible-height=>") {
+                report("reveal the selected contact when the available height changes");
+            }
+        }
+        ("InstantCanvas", "ScrollView") if named(element, "stage") => {
+            if !binding(element, "width").is_some_and(|width| {
+                width
+                    .strip_prefix("root.stage-w+")
+                    .and_then(length)
+                    .is_some_and(|space| space >= 10.)
+            }) {
+                report("reserve a scrollbar gutter beside the chat starters");
+            }
+        }
         ("SelectBox", "PopupWindow") => {
             if !matches(
                 element,
