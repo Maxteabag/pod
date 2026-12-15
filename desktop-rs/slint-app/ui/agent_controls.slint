@@ -116,6 +116,15 @@ export component SelectBox inherits Rectangle {
                 horizontal-scrollbar-policy: always-off;
                 content-width: self.visible-width;
                 content-height: list-col.preferred-height;
+                property <int> selection: root.current-index;
+                function reveal-choice() {
+                    if (self.selection >= 0 && self.selection < root.model.length) {
+                        self.content-y = Look.reveal(self.content-y, self.selection * Grid.u16,
+                            Grid.u15, self.visible-height, self.content-height);
+                    }
+                }
+                init => { self.reveal-choice(); }
+                changed selection => { self.reveal-choice(); }
                 list-col := VerticalLayout {
                     width: choices.visible-width;
                     spacing: Space.pin;

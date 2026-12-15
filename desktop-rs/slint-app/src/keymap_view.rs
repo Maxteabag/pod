@@ -117,6 +117,7 @@ pub fn render(app: &App, window: &AppWindow) {
             .collect();
         let bridge = window.global::<crate::KeymapBridge>();
         crate::model_sync::sync_model_rc(&bridge.get_rows(), rows, |m| bridge.set_rows(m));
+        bridge.set_current(editor.current as i32);
         bridge.set_context(keymap::context_name(context).into());
         // i18n: key-binding editor, the position of the current action in the list; {0} its number, {1} how many actions are listed
         bridge.set_count(tr!("{0} of {1}", (editor.current + 1).min(actions.len()), actions.len()).into());

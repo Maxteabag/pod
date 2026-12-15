@@ -635,7 +635,8 @@ export component Pane inherits Rectangle {
           // Scrolled up from the end: a button back to the latest, as
           // Ctrl+End. It floats over the chat's corner and moves no row.
           if root.pane.session != "" && !transcript.at-end && root.pane.messages.length > 0: PaneJumpButton {
-            x: parent.width - Frame.side - self.width - Grid.u7;
+            x: Math.max(0px, parent.width - self.width - Math.max(Frame.side + Grid.u7,
+                root.pane-side + transcript.scrollbar-space + Space.small));
             y: parent.height - Frame.bottom - self.height - Grid.u5;
             pane-id: root.pane.id;
             news: root.pane.news;

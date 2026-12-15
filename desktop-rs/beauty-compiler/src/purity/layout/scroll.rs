@@ -175,11 +175,18 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
             }
         }
         ("FlowAction", "Text") if named(element, "caption") => {
-            if !matches(element,&[("wrap","word-wrap"),("width","Math.max(0px,root.width-self.x-Space.normal)")])
-                || !elements(element).any(|a|matches(&a,&[
-                    ("height","Math.max(Grid.u12,caption.preferred-height+2*Space.tight)"),
-                    ("width","Math.min(root.room,caption.preferred-width+root.leading+2*Space.normal)"),
-                ])) {
+            let wrapped = matches(
+                element,
+                &[
+                    ("wrap", "word-wrap"),
+                    ("width", "Math.max(0px,root.width-self.x-Space.normal)"),
+                ],
+            );
+            let sized = elements(element).any(|a| matches(&a,&[
+                ("height","Math.max(root.button-height,caption.preferred-height+2*Space.tight)"),
+                ("width","Math.min(root.room,caption.preferred-width+root.leading+2*Space.normal)"),
+            ]));
+            if !wrapped || !sized {
                 report("fit the entire wrapped action label and its margins");
             }
         }

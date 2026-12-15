@@ -119,10 +119,10 @@ fn more_actions_must_wrap_to_the_available_width() {
         "room: Grid.unbounded;",
         "wrap the audio action",
     );
-    let pills = include_str!("../../slint-app/ui/artifact_panel/pills.slint");
+    let pills = include_str!("../../slint-app/ui/kit/flow_action.slint");
     rejects(
         pills,
-        "height: Math.max(Grid.u12, caption.preferred-height + 2 * Space.tight);",
+        "height: Math.max(root.button-height, caption.preferred-height + 2 * Space.tight);",
         "height: Grid.u12;",
         "entire wrapped action",
     );
@@ -131,5 +131,43 @@ fn more_actions_must_wrap_to_the_available_width() {
         "wrap: word-wrap;",
         "wrap: no-wrap;",
         "entire wrapped action",
+    );
+}
+
+#[test]
+fn the_control_next_to_a_track_cannot_take_its_pointer_events() {
+    let pane = include_str!("../../slint-app/ui/workspace/pane.slint");
+    rejects(
+        pane,
+        "root.pane-side + transcript.scrollbar-space + Space.small",
+        "Grid.u7",
+        "Jump to latest",
+    );
+    let prompt = include_str!("../../slint-app/ui/processes.slint");
+    rejects(
+        prompt,
+        "VerticalLayout {\n                        padding: Space.medium;\n                        spacing: Space.normal;\n                        Text {\n                            text: root.confirm;",
+        "HorizontalLayout { Text { text: root.confirm;",
+        "full line above",
+    );
+    let bar = include_str!("../../slint-app/ui/kit/list_scrollbar.slint");
+    rejects(
+        bar,
+        "root.height >= Grid.u32",
+        "root.height >= Grid.u24",
+        "thumb travel",
+    );
+}
+
+#[test]
+fn virtual_and_popup_selections_stay_reachable() {
+    let ui = include_str!("../../slint-app/ui/agent_controls.slint");
+    rejects(ui, "Look.reveal(", "lost-reveal(", "selected choice");
+    let keys = include_str!("../../slint-app/ui/dialogs.slint");
+    rejects(
+        keys,
+        "changed visible-height => { root.reveal-current(); }",
+        "",
+        "current key binding",
     );
 }
