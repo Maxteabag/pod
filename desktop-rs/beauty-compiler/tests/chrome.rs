@@ -538,14 +538,38 @@ fn portrait_defaults_and_fractional_edges_follow_the_decoder() {
         rejects_change("decoder's default sizes", ui, from, to);
     }
     for (from, to) in [
-        ("Math.round(root.size / Grid.device) * Grid.device", "root.size"),
+        (
+            "Math.round(root.size / Grid.device) * Grid.device",
+            "root.size",
+        ),
         ("width: root.face-side;", "width: root.size;"),
         ("height: self.width;", "height: root.size;"),
         ("(root.size - self.width) / 2", "0px"),
         ("(root.size - self.height) / 2", "0px"),
     ] {
         let broken = ui.replace(from, to);
-        assert!(purity::inspect(&broken).is_err_and(|e| e.contains("center the portrait")), "{from}");
+        assert!(
+            purity::inspect(&broken).is_err_and(|e| e.contains("center the portrait")),
+            "{from}"
+        );
+    }
+}
+
+#[test]
+fn selection_marker_cannot_share_the_story_outline() {
+    let row = include_str!("../../slint-app/ui/sidebar/row.slint");
+    for (from, to) in [
+        (
+            "root.portrait-inset + root.indent",
+            "root.side-pad + root.indent",
+        ),
+        (
+            "selection.marker-end + AvatarArt.ring-outset",
+            "selection.marker-end",
+        ),
+        ("AvatarArt.ring-outset + Space.pin", "AvatarArt.ring-outset"),
+    ] {
+        rejects_change("selection marker", row, from, to);
     }
 }
 
