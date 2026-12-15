@@ -576,6 +576,12 @@ impl Engine {
         self.snapshot_dirty = false;
         self.freshness.abandoned();
         if upserted {
+            // A rapid reopen can precede the next roster snapshot.
+            // Apply the same case-insensitive idle-contact filter now.
+            if let Some(agent) = self.roster.find(&session) {
+                let active = display_name(agent).to_lowercase();
+                self.launch.contacts.retain(|contact| contact.name.to_lowercase() != active);
+            }
             self.launch.pending_created_session.clear();
             self.launch.starting_contact.clear();
             self.changes.push(Change::Launch);
