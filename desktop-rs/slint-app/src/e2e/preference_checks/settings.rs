@@ -54,6 +54,7 @@ fn check_descriptions(rows: impl Iterator<Item = SettingRow>) {
             "changelog" => r.id != "disclosure:changelog" || r.label.is_empty()
                 || r.on == r.description.is_empty(),
             // Dynamic Host controls have their own actions and optional status lines.
+            "action" if r.id == "host-modules" => !described || r.scope != "host" || r.scope_label != "Host",
             _ if r.id.starts_with("connector:") => r.scope != "host" || r.label.is_empty(),
             _ => !described || crate::catalogue::setting(&r.id).is_none(),
         }
@@ -164,7 +165,10 @@ pub(in crate::e2e) fn settings_check(out: String) {
             check_scope(w, "client");
             check_descriptions(w.get_setting_rows().iter());
             // Also cover the complete searchable catalogue, including unopened groups.
-            check_descriptions(crate::settings_view::rows(app).into_iter());
+            let searchable = crate::settings_view::rows(app);
+            check(searchable.iter().filter(|r| r.id == "host-modules" && r.kind == "action").count() == 1,
+                "one Host modules navigation action in search");
+            check_descriptions(searchable.into_iter());
             check(current(w) == "timestamps" && row(w, "timestamps").is_some_and(|r|
                 r.label == "Timestamps" && r.on == inherited_timestamps(app) && !r.changed)
                 && app.engine.borrow().settings().get(STAMPS).is_none(),

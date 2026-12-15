@@ -1,5 +1,7 @@
 //! Drive the owner module UI against the contract 257 fake Host.
 
+mod bounds;
+
 use i_slint_backend_testing::{ElementHandle, ElementQuery};
 use serde_json::json;
 use slint::{ComponentHandle, Model};
@@ -20,6 +22,9 @@ fn item(window: &AppWindow, id: &'static str) -> Option<ElementHandle> {
 }
 
 fn click(window: &AppWindow, id: &'static str) -> bool {
+    if !bounds::reveal(window, id) {
+        return false;
+    }
     let Some(item) = item(window, id) else {
         return false;
     };
@@ -86,6 +91,8 @@ pub(super) fn run(out: String) {
         return;
     }
     let overview_shot = out.clone();
+    let editor_shot = out.clone();
+    let actions_shot = out.clone();
     let verification: Vec<Stage> = vec![
         (
             "load module overview",
@@ -112,6 +119,7 @@ pub(super) fn run(out: String) {
                         && modules.iter().any(|row| row.policy == "Org default"),
                     "all organization policies are labelled",
                 );
+                bounds::overview(window);
                 shot(&overview_shot, "modules-overview");
                 click(window, "module:intentions")
             }),
@@ -167,15 +175,16 @@ pub(super) fn run(out: String) {
                     detail.action == "Install",
                     "module is available before installation",
                 );
+                bounds::card(window);
                 shot(&out, "modules-detail");
                 click(window, "module-edit:capture")
             }),
         ),
         (
             "edit janitor controls",
-            Box::new(|_, window, _| {
+            Box::new(move |_, window, elapsed| {
                 let draft = window.global::<ModulesBridge>().get_editor();
-                if draft.id != "capture" {
+                if draft.id != "capture" || !settled(elapsed) {
                     return false;
                 }
                 check(
@@ -191,7 +200,22 @@ pub(super) fn run(out: String) {
                     draft.lock_model && draft.automatic_routing.contains("clamped"),
                     "editor respects the model lock and explains the residency ceiling",
                 );
-                click(window, "module-editor-enabled")
+                shot(&editor_shot, "modules-editor");
+                true
+            }),
+        ),
+        (
+            "reach the enabled control",
+            Box::new(|_, window, _| click(window, "module-editor-enabled")),
+        ),
+        (
+            "reveal the edited form actions",
+            Box::new(move |_, window, elapsed| {
+                if !settled(elapsed) || !bounds::reveal(window, "module-editor-save") {
+                    return false;
+                }
+                shot(&actions_shot, "modules-actions");
+                true
             }),
         ),
         (

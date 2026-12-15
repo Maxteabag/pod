@@ -50,7 +50,7 @@ fn warning_ink(meter: beauty_compiler::geometry::Box2, window: &crate::AppWindow
 }
 
 mod split;
-use split::{compact_log, minimum_split};
+use split::{compact_prompt, minimum_split};
 
 pub(super) fn workspace_chrome(out: String) {
     let before = Rc::new(Cell::new(None));
@@ -223,7 +223,7 @@ pub(super) fn workspace_chrome(out: String) {
                 beauty_compiler::geometry::Box2(x, y, w, h)
             };
             let chat = area("chat");
-            compact_log(window, chat, true);
+            compact_prompt(window, chat, true);
             let meter = area("composer-meter");
             let identity = area("pane-name");
             let library = area("pane-artifacts");

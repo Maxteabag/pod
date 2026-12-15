@@ -9,8 +9,9 @@ use i_slint_core::{
 /// The prompt and the clock have independent columns at minimum width.
 /// Both split panes contain the same message ID. Scope every measurement
 /// to the small one, including the Copy target revealed on hover.
-pub(super) fn compact_log(window: &crate::AppWindow, chat: Box2, one_line: bool) {
-    if !window.global::<crate::Design>().get_log() {
+pub(super) fn compact_prompt(window: &crate::AppWindow, chat: Box2, keyboard: bool) {
+    let design = window.global::<crate::Design>();
+    if !design.get_log() && !design.get_bubbles() {
         return;
     }
     let scale = window.window().scale_factor();
@@ -53,19 +54,63 @@ pub(super) fn compact_log(window: &crate::AppWindow, chat: Box2, one_line: bool)
     });
     let body = window.global::<crate::Palette>().get_body_size()
         * window.global::<crate::Look>().get_zoom();
+    // A stock short word should not split off its final letter when an
+    // oversized gutter can give way. Measure the rendered line, not its model.
     check(
         row.shows(prose, scale)
-            && row.shows(stamp, scale)
-            && row.shows(copy, scale)
-            && stamp.is_some_and(|time| {
-                time.fits_mono_ascii(8, body * 11. / 15.)
-                    && copy.is_some_and(|button| time.separates(button, 0.))
-                    && prose.is_some_and(|text| text.bottom() <= time.1 + 0.51 / scale)
-            })
-            && (!one_line
-                || (row.3 <= 4. * body && prose.is_some_and(|text| text.fits_mono_ascii(5, body)))),
+            && chat.shows(copy, scale)
+            && prose.is_some_and(|text| {
+                text.3 <= body * 1.65 + 0.51 / scale
+                    && copy.is_some_and(|target| text.separates(target, -0.01))
+                    && (!keyboard || !design.get_log() || text.fits_mono_ascii(5, body))
+            }),
+        &format!("one-line greeting in {row:?}: prose {prose:?} with Copy {copy:?}"),
+    );
+    if design.get_log() {
+        check(
+            row.shows(stamp, scale)
+                && row.shows(copy, scale)
+                && stamp.is_some_and(|time| {
+                    time.fits_mono_ascii(8, body * 11. / 15.)
+                        && copy.is_some_and(|button| time.separates(button, 0.))
+                        && prose.is_some_and(|text| text.bottom() <= time.1 + 0.51 / scale)
+                })
+                && (!keyboard || row.3 <= 4. * body),
+            &format!(
+                "complete 12-hour clock {stamp:?} below the prompt {prose:?} and Copy {copy:?}"
+            ),
+        );
+    }
+}
+
+fn compact_tools(w: &crate::AppWindow) {
+    use chrome_layout_checks::{descendant, placeholders::border_width};
+    let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let id = format!("composer-surface:{}", app_now().active_id());
+    let Some(surface) = descendant(&tree, &id) else {
+        return check(false, "missing composer in minimum split");
+    };
+    let bounds = |item: &ItemRc| {
+        let (x, y, width, height) = row_overlap_checks::rect(item);
+        Box2(x, y, width, height)
+    };
+    let frame = bounds(&surface);
+    let stroke = border_width(&surface);
+    let find = |name| descendant(&surface, name).as_ref().map(bounds);
+    let left = find("composer-attach");
+    let right = find("composer-voice");
+    let scale = w.window().scale_factor();
+    let clear = frame.pad(-stroke - 4.);
+    check(
+        clear.shows(left, scale)
+            && clear.shows(right, scale)
+            && left.zip(right).is_some_and(|(l, r)| {
+                l.2.min(l.3).min(r.2).min(r.3) >= 24.
+                    && l.right() + 3.99 <= r.0
+                    && ((l.1 + l.3 / 2.) - (r.1 + r.3 / 2.)).abs() * scale <= 1.
+            }),
         &format!(
-            "narrow log greeting and complete 12-hour clock in {row:?}: text {prose:?} clock {stamp:?} Copy {copy:?}"
+            "stacked actions {left:?} and {right:?} clear the inner edge {clear:?} of {frame:?}"
         ),
     );
 }
@@ -112,7 +157,8 @@ pub(super) fn minimum_split(width: f32, frame: &'static str, out: String) -> Sta
                     "{frame} {chat:?}: initial {title:?}, warning {warning:?}, library {library:?}, menu {menu:?}"
                 ),
             );
-            compact_log(w, chat, false);
+            compact_prompt(w, chat, false);
+            compact_tools(w);
             warning_ink(warning, w);
             gallery::edges::header(w);
             shot(&out, frame);
