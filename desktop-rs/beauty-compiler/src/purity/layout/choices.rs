@@ -33,6 +33,38 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
     {
         report("let the chat warning wrap on its own line without squeezing the name");
     }
+    // The leading mark and step hints have already taken their share.
+    // Budgeting them again inside the value hides trailing qualifiers.
+    if component == "Switcher"
+        && ty == "SettingValue"
+        && elements(element)
+            .next()
+            .is_some_and(|row| super::visible_when(&row).as_deref() == Some("result.below"))
+        && !super::matches(
+            element,
+            &[
+                ("limit", "parent.width"),
+                ("two-lines", "root.wrap-settings"),
+            ],
+        )
+    {
+        report("a stacked setting value needs its full column and a second line");
+    }
+    if component == "SettingValue"
+        && ty == "Text"
+        && binding(element, "text").as_deref() == Some("root.value")
+        && (!super::matches(
+            element,
+            &[
+                ("width", "Math.max(0px,parent.width-2*self.x)"),
+                ("wrap", "root.two-lines?word-wrap:no-wrap"),
+            ],
+        ) || !binding(element, "x")
+            .and_then(|x| length(&x))
+            .is_some_and(|x| x >= 8.))
+    {
+        report("wrap a narrow setting value between two padded edges");
+    }
     if matches!(component, "Switcher" | "SettingValue")
         && ty == "Rectangle"
         && let Some(width) = binding(element, "width")
@@ -47,6 +79,9 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
                         .any(|gap| {
                             let need = format!("{label}.preferred-height+{gap}");
                             h == need || super::has_bound(&h, "Math.max(", &need)
+                                || (component == "SettingValue" && label == "value-text"
+                                    && super::has_bound(&h, "Math.max(",
+                                        &format!("Math.min(value-text.preferred-height,3*ChromeText.note)+{gap}")))
                         })
                 })
             {

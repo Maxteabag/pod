@@ -291,6 +291,36 @@ fn a_shortcut_must_still_fit_at_larger_type() {
 }
 
 #[test]
+fn a_stacked_setting_keeps_the_distinguishing_end_of_its_value() {
+    let source = include_str!("../../slint-app/ui/switcher.slint");
+    inspect(source).unwrap();
+    for (good, bad) in [
+        (
+            "limit: parent.width",
+            "limit: panel.width - Grid.u40 - 4 * ChromeText.body",
+        ),
+        ("two-lines: root.wrap-settings", "two-lines: false"),
+        ("root.two-lines ? word-wrap : no-wrap", "no-wrap"),
+        (
+            "width: Math.max(0px, parent.width - 2 * self.x)",
+            "width: parent.width",
+        ),
+        (
+            "3 * ChromeText.note) + Space.small",
+            "ChromeText.note) + Space.small",
+        ),
+    ] {
+        let broken = source.replacen(good, bad, 1);
+        assert_ne!(broken, source, "{good}");
+        let issues = inspect(&broken).unwrap_err();
+        assert!(
+            issues.contains("setting value") || issues.contains("grow with their text"),
+            "{issues}"
+        );
+    }
+}
+
+#[test]
 fn forms_and_keyboard_help_must_adapt_to_their_content() {
     for name in ["RenameAgentDialog", "AssignAgentDialog", "SkillsInspector"] {
         let form = format!("component {name} inherits Modal {{ card-height: Grid.u125; }}");
