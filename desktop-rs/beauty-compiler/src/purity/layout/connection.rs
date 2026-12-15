@@ -1,0 +1,76 @@
+//! The connection state is readable without its signal colour. Only the
+//! small dot takes the signal colour, directly over the surrounding surface.
+use super::{K, Node, binding, elements, kind, length, matches, named};
+
+pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {
+    if matches!(ty, "Text" | "ControlLabel" | "Badge" | "Chip")
+        && ["text", "label", "words"].iter().any(|key| {
+            binding(node, key).is_some_and(|s| s == r#""live""# || s.contains(r#"@tr("live")"#))
+        })
+    {
+        report("use a localized connection label instead of the live code");
+    }
+
+    if elements(node).next().is_some() {
+        return;
+    }
+    let parts = || node.descendants().filter(|n| n.kind() == K::Element);
+    let expected = match component {
+        "ConnectionPage" => Some((r#""connection-status""#, "root.state")),
+        "ShortcutBar" => Some((r#""shortcut-status""#, "root.connection")),
+        _ => None,
+    };
+    if let Some((id, state)) = expected {
+        if !parts().any(|n| {
+            kind(&n) == "ConnectionStatus"
+                && matches(&n, &[("accessible-id", id), ("state", state)])
+        }) {
+            report("show the shared connection status for this Host");
+        }
+        return;
+    }
+    if component != "ConnectionStatus" {
+        return;
+    }
+    let dot = parts().find(|n| named(n, "dot"));
+    let label = parts().find(|n| named(n, "caption"));
+    if parts()
+        .any(|n| !named(&n, "dot") && binding(&n, "background").is_some_and(|s| s != "transparent"))
+    {
+        report("keep the connection status free of tinted backgrounds");
+    }
+    if !dot.is_some_and(|n| {
+        kind(&n) == "Rectangle"
+            && binding(&n, "width").as_deref().and_then(length) == Some(6.)
+            && matches(
+                &n,
+                &[
+                    ("height", "self.width"),
+                    ("border-radius", "self.width/2"),
+                    (
+                        "background",
+                        r#"root.state=="live"?Palette.success:Palette.warning"#,
+                    ),
+                ],
+            )
+    }) {
+        report("show one round 6px success or warning dot");
+    }
+    if !matches(
+        node,
+        &[
+            ("accessible-role", "text"),
+            ("accessible-label", "caption.text"),
+        ],
+    ) || !label.is_some_and(|n| {
+        matches(
+            &n,
+            &[
+                ("color", "Palette.muted"),
+                ("text", "ConnectionLabels.describe(root.state)"),
+            ],
+        )
+    }) {
+        report("the muted connection label and its accessible name must agree");
+    }
+}
