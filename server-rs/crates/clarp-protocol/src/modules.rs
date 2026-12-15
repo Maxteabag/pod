@@ -5,8 +5,8 @@
 //! `modules` serialization live in one canonical wire crate without drift:
 //! - Always-on core (3): `chats`, `settings`, `core`
 //! - Standard baseline (+2): `updates`, `notifications`
-//! - Optional (+13): `calls`, `car_mode`, `dashboards`, `flic`, `goals`, `intentions`,
-//!   `janitors`, `meetings`, `oracle`, `podcasts`, `stories`, `voice`, `watch`
+//! - Optional (+14): `calls`, `car_mode`, `dashboards`, `flic`, `goals`, `intentions`,
+//!   `janitors`, `meetings`, `oracle`, `podcasts`, `stories`, `voice`, `watch`, `widgets`
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -40,11 +40,12 @@ pub enum Module {
     Updates,
     Voice,
     Watch,
+    Widgets,
 }
 
 impl Module {
-    /// All 18 canonical modules in alphabetical order by key.
-    pub const ALL: [Self; 18] = [
+    /// All 19 canonical modules in alphabetical order by key.
+    pub const ALL: [Self; 19] = [
         Self::Calls,
         Self::CarMode,
         Self::Chats,
@@ -63,6 +64,7 @@ impl Module {
         Self::Updates,
         Self::Voice,
         Self::Watch,
+        Self::Widgets,
     ];
 
     /// Always-on core modules that cannot be disabled.
@@ -78,7 +80,7 @@ impl Module {
     ];
 
     /// All 14 optional product modules outside [`Self::STANDARD`], in alphabetical order by key.
-    pub const OPTIONAL: [Self; 13] = [
+    pub const OPTIONAL: [Self; 14] = [
         Self::Calls,
         Self::CarMode,
         Self::Dashboards,
@@ -92,6 +94,7 @@ impl Module {
         Self::Stories,
         Self::Voice,
         Self::Watch,
+        Self::Widgets,
     ];
 
     /// Canonical Host module identifier published in `/server-info`'s `modules` array.
@@ -115,6 +118,7 @@ impl Module {
             Self::Updates => "updates",
             Self::Voice => "voice",
             Self::Watch => "watch",
+            Self::Widgets => "widgets",
         }
     }
 
@@ -144,6 +148,7 @@ impl Module {
             "updates" => Some(Self::Updates),
             "voice" => Some(Self::Voice),
             "watch" => Some(Self::Watch),
+            "widgets" => Some(Self::Widgets),
             _ => None,
         }
     }

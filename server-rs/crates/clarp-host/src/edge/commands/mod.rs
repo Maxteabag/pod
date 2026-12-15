@@ -80,7 +80,7 @@ pub(crate) fn sender(app: &App, named: Option<&Value>) -> Option<Sender> {
     })
 }
 
-pub(super) async fn send(
+pub(crate) async fn send(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
     Extension(presented): Extension<Presented>,

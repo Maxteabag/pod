@@ -118,7 +118,7 @@ pub(in crate::library) async fn made(
     }
     if matches!(
         kind.trim().to_lowercase().as_str(),
-        "decision" | "question" | "plan"
+        "decision" | "question" | "plan" | "widget"
     ) {
         return Err(refused(StatusCode::CONFLICT, "reserved artifact type"));
     }

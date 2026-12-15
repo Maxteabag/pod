@@ -432,6 +432,32 @@ async fn ask_agent(member: &Member, want: Want) -> Result<Done, ApiError> {
 }
 
 
+/// Keep a validated widget snapshot in the selected conversation's artifact journal.
+pub(crate) async fn publish_widget(
+    app: &App,
+    target: &Member,
+    detail: &clarp_widgets::WidgetDetail,
+    caption: Option<&str>,
+    turn: Option<&str>,
+) -> Result<Value, ApiError> {
+    let trace = crate::turn_identity::publishing_trace(app, turn, &target.record.agent_id).await?;
+    let new = New {
+        kind: "widget".to_owned(),
+        status: "ready".to_owned(),
+        title: detail.identity.title.clone(),
+        summary: caption.or(detail.identity.subtitle.as_deref()).unwrap_or_default().to_owned(),
+        payload: Some(json!({"widget_id": detail.identity.id, "widget": detail})),
+        source_trace_id: trace,
+        ..New::default()
+    };
+    let saved = ask_agent(target, Want::Create {
+        new,
+        taken_elsewhere: false,
+        live_elsewhere: false,
+    }).await?;
+    Ok(json!({"artifact": saved.artifact}))
+}
+
 /// What waits for the user, as `GET /attention` answers it.
 pub(crate) fn inbox(app: &App, include_questions: bool, include_archived: bool) -> Value {
     let fleet = Fleet::of(app);
