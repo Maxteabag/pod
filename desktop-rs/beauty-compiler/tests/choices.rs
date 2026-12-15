@@ -64,3 +64,36 @@ fn scroll_width_must_cover_the_real_strip() {
             .contains("dynamic choices")
     );
 }
+
+#[test]
+fn menu_highlights_and_waiting_actions_follow_inset_corners() {
+    let menu = "component WorkspacePopover inherits Rectangle {
+        Rectangle { accessible-id: \"workspace-popover\"; border-radius: Look.r-menu;
+            VerticalLayout { padding: Space.small;
+                Rectangle { accessible-role: button; border-radius: Look.r-option; }
+            }
+        }
+    }";
+    let queue = "component QueueStrip inherits Rectangle {
+        Rectangle { accessible-id: \"steer-chip:\" + root.pane-id; border-radius: Design.card;
+            ChipAction { border-radius: Look.inner-radius(parent.border-radius, parent.height, Space.tight); }
+        }
+    }";
+    for good in [menu, queue] {
+        inspect(good).unwrap();
+    }
+    for bad in [
+        menu.replace("Look.r-option", "Look.r-card"),
+        menu.replace("Look.r-menu", "Look.r-control"),
+        menu.replace("Space.small", "Space.tight"),
+        queue.replace(
+            "Look.inner-radius(parent.border-radius, parent.height, Space.tight)",
+            "Design.card",
+        ),
+    ] {
+        assert!(
+            inspect(&bad).unwrap_err().contains("inset corners"),
+            "{bad}"
+        );
+    }
+}
