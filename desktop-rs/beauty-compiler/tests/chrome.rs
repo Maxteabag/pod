@@ -564,13 +564,13 @@ fn portrait_defaults_and_fractional_edges_follow_the_decoder() {
 #[test]
 fn activity_fallback_occupies_one_line_without_suppressing_idle_warnings() {
     let row = include_str!("../../slint-app/ui/sidebar/row.slint");
-    for guard in ["true", "root.chat.activity != root.chat.preview", "!root.chat.busy"] {
-        rejects_change(
-            "show the busy status only once",
-            row,
-            "(!root.chat.busy || root.chat.activity != root.chat.preview)",
-            guard,
-        );
+    for (from, to) in [
+        ("if !root.status-preview: Text", "Text"),
+        ("root.chat.activity == root.chat.preview", "true"),
+        ("root.chat.muted || root.chat.queued > 0", "root.chat.muted"),
+        ("root.chat.busy && root.chat.activity", "root.chat.activity"),
+    ] {
+        rejects_change("show the busy status once at full width", row, from, to);
     }
 }
 

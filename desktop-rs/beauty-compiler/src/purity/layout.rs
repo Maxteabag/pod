@@ -596,12 +596,23 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
     {
         report("C: draw the switcher status dot independently of the font");
     }
-    if component == "Row" && get("text").as_deref() == Some("root.chat.activity")
-        && elements(element).any(|p| binding(&p, "portrait-inset").is_some())
-        && visible_when(element).as_deref()
-            != Some(r#"!root.compact&&root.chat.activity!=""&&(!root.chat.busy||root.chat.activity!=root.chat.preview)"#)
+    if component == "Row"
+        && matches!(get("text").as_deref(), Some("root.chat.activity" | "root.chat.preview"))
+        && let Some(row) = elements(element).find(|p| binding(p, "portrait-inset").is_some())
     {
-        report("C: show the busy status only once when it also supplies the preview");
+        let guard = visible_when(element);
+        let full_width = if get("text").as_deref() == Some("root.chat.activity") {
+            guard.as_deref() == Some(r#"!root.compact&&root.chat.activity!="""#)
+        } else {
+            guard.as_deref() == Some("!root.status-preview")
+                && elements(element).next().and_then(|p| visible_when(&p)).as_deref()
+                    == Some("!root.compact&&(!root.status-preview||root.chat.muted||root.chat.queued>0)")
+        };
+        if !full_width || binding(&row, "status-preview").as_deref()
+            != Some(r#"root.chat.busy&&root.chat.activity!=""&&root.chat.activity==root.chat.preview"#)
+        {
+            report("C: show the busy status once at full width, clear of queue and mute labels");
+        }
     }
     if component == "Row" && ty == "UnreadDot" {
         let condition = visible_when(element);
