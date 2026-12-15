@@ -177,8 +177,8 @@ fn short_launch_sheets_preserve_the_contact_and_both_actions() {
     let hub = include_str!("../../slint-app/ui/launch.slint");
     rejects(
         hub,
-        "body := ScrollView {\n                    min-height: 0px;",
-        "body := ScrollView {",
+        "height: parent.height;",
+        "height: Grid.u310;",
         "launch choices",
     );
     rejects(
@@ -186,6 +186,12 @@ fn short_launch_sheets_preserve_the_contact_and_both_actions() {
         "changed visible-height => { self.reveal-contact(); }",
         "",
         "selected contact",
+    );
+    rejects(
+        hub,
+        "if LaunchHub.connected && !LaunchHub.choosing-directory: HorizontalLayout {",
+        "if LaunchHub.connected && !LaunchHub.choosing-directory: ScrollView {",
+        "outside the scrolling fields",
     );
 }
 
@@ -196,6 +202,12 @@ fn starter_actions_leave_the_scrollbar_clear() {
         canvas,
         "width: root.stage-w + Space.medium;",
         "width: root.stage-w;",
+        "chat starters",
+    );
+    rejects(
+        canvas,
+        "width: root.stage-w;",
+        "width: stage.visible-width;",
         "chat starters",
     );
 }

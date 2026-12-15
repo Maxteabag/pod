@@ -69,11 +69,15 @@ fn list_view(element: &Node, component: &str, report: &mut impl FnMut(&str)) {
 
 pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {
     match (component, ty) {
-        ("NewSessionHub", "ProviderMark") => {
+        ("NewSessionHub", "ProviderMark" | "SelectBox") => {
             if !elements(element).any(|p| {
                 kind(&p) == "ScrollView"
-                    && matches(&p, &[("min-height", "0px")])
                     && binding(&p, "content-height").is_some()
+                    && (matches(&p, &[("min-height", "0px")])
+                        || (matches(&p, &[("height", "parent.height")])
+                            && elements(&p)
+                                .next()
+                                .is_some_and(|frame| matches(&frame, &[("min-height", "0px")]))))
             }) {
                 report("let launch choices scroll before they displace the actions");
             }
@@ -92,12 +96,19 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
             }
         }
         ("InstantCanvas", "ScrollView") if named(element, "stage") => {
-            if !binding(element, "width").is_some_and(|width| {
-                width
-                    .strip_prefix("root.stage-w+")
-                    .and_then(length)
-                    .is_some_and(|space| space >= 10.)
-            }) {
+            let separate = element.descendants().any(|n| {
+                n.kind() == K::Element
+                    && named(&n, "greeting")
+                    && matches(&n, &[("width", "root.stage-w")])
+            });
+            if !separate
+                || !binding(element, "width").is_some_and(|width| {
+                    width
+                        .strip_prefix("root.stage-w+")
+                        .and_then(length)
+                        .is_some_and(|space| space >= 10.)
+                })
+            {
                 report("reserve a scrollbar gutter beside the chat starters");
             }
         }
