@@ -10,6 +10,9 @@ export component SelectBox inherits Rectangle {
     in property <[string]> model;
     in-out property <int> current-index: 0;
     in property <bool> enabled: true;
+    // Launch hands keys back to the selector. Other dialogs, including
+    // Profile, keep their own keyboard cursor after a pointer-opened menu.
+    in property <bool> focus-on-open;
     out property <bool> has-focus: focus-scope.has-focus;
     out property <bool> value-clipped: display.preferred-width > display.width;
     out property <string> current-value: root.current-index >= 0 && root.current-index < root.model.length ? root.model[root.current-index] : "";
@@ -31,9 +34,7 @@ export component SelectBox inherits Rectangle {
     accessible-action-default => { root.open-choices(); }
     function open-choices() {
         if (root.enabled && root.model.length > 0) {
-            // Closing a pointer-opened popup returns the keyboard here,
-            // even when the contact search previously had focus.
-            focus-scope.focus();
+            if (root.focus-on-open) { focus-scope.focus(); }
             popup.show();
         }
     }
