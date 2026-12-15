@@ -2,7 +2,25 @@
 //! Exercise adjustment in place against the isolated switcher fixture.
 use super::*;
 use clarp_core::transcription::{ENGINE_GEMINI_SMART, ENGINE_GEMINI_VERBATIM, SETTINGS_PATH};
+use i_slint_core::{item_tree::ItemRc, window::WindowInner};
 use slint::platform::Key;
+
+fn name_and_value(w: &crate::AppWindow, name: &str, value: &str) {
+    let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let Some(chip) = chrome_layout_checks::descendant(&tree, "switcher-value:0") else {
+        return check(false, "the engine value is visible");
+    };
+    let area = row_overlap_checks::rect(&chip);
+    let name_area =
+        chrome_layout_checks::ancestors(chip).find_map(|node| errorbar::label_bounds(&node, name));
+    check(
+        name_area.is_some_and(|a| {
+            (a.0 + a.2 + 4. <= area.0 || a.1 + a.3 + 4. <= area.1)
+                && within(&area, &row_overlap_checks::rect(&tree))
+        }),
+        &format!("the full setting name {name_area:?} and {value:?} {area:?} fit together"),
+    );
+}
 
 pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push((
@@ -58,6 +76,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     "the same engine setting is selected",
                 );
                 labels::chip(w, "switcher-value:0", value);
+                name_and_value(w, &first.label, value);
                 shot(&out, frame);
                 let writes = posts(SETTINGS_PATH);
                 if requested == ENGINE_GEMINI_VERBATIM {

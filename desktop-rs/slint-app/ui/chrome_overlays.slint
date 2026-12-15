@@ -304,7 +304,24 @@ export component HelpOverlay inherits Rectangle {
         border-color: Palette.border;
         border-radius: Design.control;
         TouchArea { }
-        ScrollView {
+        // The overlay is created on demand. Own the keys while it is
+        // visible so the hidden composer or transcript cannot scroll.
+        FocusScope {
+            init => { self.focus(); }
+            key-pressed(event) => {
+                let bottom = Math.min(0px, body.visible-height - body.content-height);
+                if (event.text == Key.Home) { body.content-y = 0px; return accept; }
+                if (event.text == Key.End) { body.content-y = bottom; return accept; }
+                let step = event.text == Key.PageDown ? body.visible-height * 0.9
+                    : event.text == Key.PageUp ? -body.visible-height * 0.9
+                    : event.text == Key.DownArrow ? 2 * ChromeText.detail
+                    : event.text == Key.UpArrow ? -2 * ChromeText.detail : 0px;
+                if (step == 0px) { return reject; }
+                body.content-y = Math.clamp(body.content-y - step, bottom, 0px);
+                accept
+            }
+        }
+        body := ScrollView {
             x: Space.inset;
             y: Space.inset;
             width: Math.max(Grid.pixel, parent.width - 2 * self.x);

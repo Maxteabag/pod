@@ -38,6 +38,31 @@ component AgentSignal inherits Rectangle {
     }
 }
 
+// A setting can occur in the trailing column or below its description.
+// Its words, spoken value and highlight are identical in both places.
+component SettingValue inherits Rectangle {
+    in property <string> value;
+    in property <bool> positive;
+    in property <length> limit;
+    height: Math.max(Grid.u10, value-text.preferred-height + Space.small);
+    width: Math.max(0px, Math.min(value-text.preferred-width + 2 * Space.normal, root.limit));
+    accessible-role: text;
+    accessible-label: root.value;
+    border-radius: Design.card;
+    background: root.positive ? Palette.accent : Palette.sunken;
+    value-text := Text {
+        x: Space.normal;
+        width: Math.max(0px, parent.width - 2 * self.x);
+        accessible-role: none;
+        text: root.value;
+        overflow: elide;
+        color: root.positive ? Palette.accent-text : Palette.text;
+        font-size: ChromeText.note;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
 // The palette and dedicated searches share this list. Up/Down move,
 // Enter chooses, Escape or a click outside closes.
 // Each row says what it does under its name; a setting shows its value,
@@ -72,8 +97,13 @@ export component Switcher inherits Rectangle {
     // The theme picker contains only previews. Keep its rows uniformly
     // sized so the keyboard scroll calculation also works far down the list.
     property <bool> theme-picker: root.rows.length > 0 && root.rows[0].sample.present && !root.rows[0].adjustable;
+    // At large type on narrow windows a long name and a long setting
+    // compete for the same line. Use a third line across the whole list
+    // to preserve the pitch used by keyboard navigation.
+    property <bool> compact: !root.theme-picker && root.tabs.length == 0 && panel.width < 27 * ChromeText.body;
     property <length> row-height: root.theme-picker ? Math.max(Grid.u31, 58 * Look.unit)
-        : Math.max(Grid.u23, 2 * ChromeText.body + Space.medium);
+        : Math.max(Grid.u23, 2 * ChromeText.body + Space.medium)
+            + (root.compact ? 1.5 * ChromeText.note + Space.medium : 0px);
     callback edited(string);
     callback chosen(int);
     callback moved(int);
@@ -254,7 +284,10 @@ export component Switcher inherits Rectangle {
                 list := ListView {
                     vertical-stretch: 1;
                     changed visible-height => { root.reveal-current(); }
-                    for row[index] in root.rows: Rectangle {
+                    for row[index] in root.rows: result := Rectangle {
+                        property <bool> below: root.compact && row.value != "" && !row.sample.present && row.kind != "agent";
+                        property <bool> positive: row.value == "On" || row.value == "Current"
+                            || row.value == root.on-text || row.value == root.current-text;
                         height: root.row-height;
                         border-radius: Look.keyboard-focus ? Design.fine : Design.control;
                         background: index == root.current ? Palette.control : touch.has-hover ? Palette.hover : transparent;
@@ -348,32 +381,28 @@ export component Switcher inherits Rectangle {
                                     text: row.sample.tagline != "" ? row.sample.tagline : row.detail;
                                     color: Palette.muted;
                                     font-size: ChromeText.note;
-                                    wrap: root.theme-picker ? word-wrap : no-wrap;
-                                    max-height: root.theme-picker ? 30 * Look.unit : ChromeText.headline;
+                                    property <bool> multiline: root.theme-picker || (root.compact && !result.below);
+                                    wrap: self.multiline ? word-wrap : no-wrap;
+                                    max-height: self.multiline ? 30 * Look.unit : ChromeText.headline;
                                     overflow: elide;
+                                }
+                                if result.below: HorizontalLayout {
+                                    alignment: start;
+                                    padding-top: Space.tight;
+                                    SettingValue {
+                                        accessible-id: "switcher-value:" + index;
+                                        value: row.value;
+                                        positive: result.positive;
+                                        limit: Math.max(0px, panel.width - Grid.u40 - 4 * ChromeText.body);
+                                    }
                                 }
                             }
-                            if row.value != "": Rectangle {
+                            if row.value != "" && !result.below: SettingValue {
                                 y: (parent.height - self.height) / 2;
-                                height: Math.max(Grid.u10, value-text.preferred-height + Space.small);
-                                width: Math.min(value-text.preferred-width + 2 * Space.normal,
-                                    panel.width * (row.sample.present ? 0.3 : 0.55));
-                                accessible-role: text;
                                 accessible-id: "switcher-value:" + index;
-                                accessible-label: row.value;
-                                border-radius: Design.card;
-                                background: row.value == "On" || row.value == "Current" || row.value == root.on-text || row.value == root.current-text ? Palette.accent : Palette.sunken;
-                                value-text := Text {
-                                    x: Space.normal;
-                                    width: Math.max(0px, parent.width - 2 * self.x);
-                                    accessible-role: none;
-                                    text: row.value;
-                                    overflow: elide;
-                                    color: row.value == "On" || row.value == "Current" || row.value == root.on-text || row.value == root.current-text ? Palette.accent-text : Palette.text;
-                                    font-size: ChromeText.note;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                }
+                                value: row.value;
+                                positive: result.positive;
+                                limit: panel.width * (row.sample.present ? 0.3 : 0.55);
                             }
                             if row.adjustable && index == root.current: Text {
                                 text: "−  +";
