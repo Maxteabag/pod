@@ -3531,6 +3531,7 @@ class Handler(BaseHTTPRequestHandler):
         record({"method": "POST", "path": url.path, "body": body,
                 "authorization": self.headers.get("Authorization", ""), "client": self.headers.get("X-Clarp-Client", "")})
         if url.path == "/pairing/exchange":
+            hold_native_reply("connection-pair", url.path)
             # Unauthenticated by design: the one-time code is the credential.
             code = body.get("code")
             if code == "123456":
