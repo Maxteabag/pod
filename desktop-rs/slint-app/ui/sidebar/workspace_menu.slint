@@ -195,7 +195,7 @@ export component WorkspacePopover inherits Rectangle {
         height: workspace-scroll.height;
         x: (parent.width - self.width) / 2;
         y: Math.max(Grid.u4, parent.height - self.height - Grid.u28);
-        border-radius: Look.r-card;
+        border-radius: Look.r-menu;
         border-width: Grid.pixel;
         border-color: Palette.border;
         background: Palette.window;
@@ -239,7 +239,7 @@ export component WorkspacePopover inherits Rectangle {
                 for item in root.items: Rectangle {
                     property <bool> is-active: root.surface == item.action;
                     height: Grid.u16;
-                    border-radius: Look.r-control;
+                    border-radius: Look.r-option;
                     background: row-touch.pressed ? Palette.control
                         : is-active ? Palette.accent.with-alpha(0.14)
                         : row-touch.has-hover ? Palette.hover
@@ -316,7 +316,7 @@ export component WorkspacePopover inherits Rectangle {
 
                 Rectangle {
                     height: Grid.u16;
-                    border-radius: Look.r-control;
+                    border-radius: Look.r-option;
                     background: rail-touch.pressed ? Palette.control
                         : rail-touch.has-hover ? Palette.hover
                         : transparent;

@@ -155,7 +155,20 @@ impl App {
         let brief = clarp_presenter::fleet_brief::Brief::read(engine.roster(), engine.attention_items());
         let focus = engine.settings().boolean(clarp_presenter::fleet_brief::DECISIONS_ONLY, false);
         let line = brief.line();
-        if window.get_brief_line() != line.as_str() { window.set_brief_line(line.into()); }
+        if window.get_brief_line() != line.as_str() {
+            // A line break before a count separates it from its label.
+            // Change only the painted whitespace, never the accessible or copied text.
+            let mut display = String::with_capacity(line.len());
+            for (index, c) in line.char_indices() {
+                if c == ' ' && line.as_bytes().get(index + 1).is_some_and(u8::is_ascii_digit) {
+                    display.push('\u{a0}');
+                } else {
+                    display.push(c);
+                }
+            }
+            window.set_brief_display(display.into());
+            window.set_brief_line(line.into());
+        }
         if window.get_brief_watch() != brief.watch.len() as i32 { window.set_brief_watch(brief.watch.len() as i32); }
         if window.get_brief_decisions() != brief.decisions as i32 { window.set_brief_decisions(brief.decisions as i32); }
         if window.get_brief_quiet() != focus { window.set_brief_quiet(focus); }

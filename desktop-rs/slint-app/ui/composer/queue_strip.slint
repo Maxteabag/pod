@@ -89,7 +89,7 @@ export component QueueStrip inherits Rectangle {
             // Keep Manage beside the capsule while the count and action
             // each fit there on their own line.
             property <length> beside: self.width - manage-link.width - Space.normal;
-            property <bool> below: self.beside < Math.max(summary.preferred-width, action.natural-width + 2 * Space.pin);
+            property <bool> below: self.beside < Math.max(summary.preferred-width, action.natural-width + 2 * Space.tight);
             property <length> room: Math.max(Grid.pixel, self.below ? self.width : self.beside);
             property <length> line: Math.max(Grid.u12, manage-text.preferred-height + Space.tight);
             height: self.below ? chip.height + Space.pin + manage-link.height : chip.height;
@@ -99,13 +99,13 @@ export component QueueStrip inherits Rectangle {
                 property <bool> has-action: root.chip-kind != "";
                 property <length> summary-width: summary.preferred-width
                     + (root.reason != "" ? Space.small + Math.min(Grid.u130, detail.preferred-width) : 0);
-                property <length> inline-width: self.summary-width + (self.has-action ? Space.small + action.natural-width : 0);
+                property <length> inline-width: self.summary-width + (self.has-action ? Space.normal + action.natural-width : 0);
                 property <bool> stacked: self.has-action && self.inline-width > parent.room;
                 property <bool> separate-reason: root.reason != "" && self.summary-width > parent.room;
                 property <length> summary-height: self.separate-reason ? 2 * parent.line : parent.line;
                 width: Math.min(parent.room, self.inline-width);
-                height: self.stacked ? self.summary-height + action.height + Space.pin
-                    : Math.max(self.summary-height, action.height + 2 * Space.pin);
+                height: self.stacked ? self.summary-height + action.height + Space.tight
+                    : Math.max(self.summary-height, action.height + 2 * Space.tight);
                 border-radius: Design.card;
                 background: Palette.raised;
                 border-width: Grid.pixel;
@@ -165,8 +165,9 @@ export component QueueStrip inherits Rectangle {
                 }
                 action := ChipAction {
                     visible: chip.has-action;
-                    width: chip.has-action ? Math.min(self.natural-width, Math.max(Grid.pixel, chip.width - 2 * Space.pin)) : 0;
-                    x: chip.stacked ? (chip.width - self.width) / 2 : chip.width - self.width - Space.pin;
+                    border-radius: Look.inner-radius(parent.border-radius, parent.height, Space.tight);
+                    width: chip.has-action ? Math.min(self.natural-width, Math.max(Grid.pixel, chip.width - 2 * Space.tight)) : 0;
+                    x: chip.stacked ? (chip.width - self.width) / 2 : chip.width - self.width - Space.tight;
                     y: chip.stacked ? chip.summary-height : (chip.height - self.height) / 2;
                     icon: root.acting ? @image-url("../icons/refresh.svg")
                         : root.chip-kind == "steer" ? @image-url("../icons/steer.svg")

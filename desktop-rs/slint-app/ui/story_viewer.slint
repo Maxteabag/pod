@@ -186,13 +186,13 @@ export component StoryViewer inherits Rectangle {
                         }
                         if StoryViewerBridge.stamp != "": Text {
                             text: StoryViewerBridge.stamp;
-                            color: Defaults.media-white.with-alpha(0.659);
+                            color: Defaults.media-white.with-alpha(0.8);
                             font-size: ChromeText.small;
                             vertical-alignment: center;
                         }
                         if StoryViewerBridge.slide-count > 1: Text {
                             text: (StoryViewerBridge.slide-index + 1) + " / " + StoryViewerBridge.slide-count;
-                            color: Defaults.media-white.with-alpha(0.565);
+                            color: Defaults.media-white.with-alpha(0.72);
                             font-size: ChromeText.note;
                             vertical-alignment: center;
                         }
@@ -202,7 +202,7 @@ export component StoryViewer inherits Rectangle {
                         alignment: start;
                         if StoryViewerBridge.host-label != "": Text {
                             text: StoryViewerBridge.host-label;
-                            color: Defaults.media-white.with-alpha(0.502);
+                            color: Defaults.media-white.with-alpha(0.72);
                             font-size: ChromeText.note;
                             overflow: elide;
                         }
@@ -324,7 +324,7 @@ export component StoryViewer inherits Rectangle {
                         if StoryViewerBridge.media-loading: Text {
                             // i18n: story viewer, shown while story media downloads
                             text: @tr("Loading media…");
-                            color: Defaults.media-white.with-alpha(0.502);
+                            color: Defaults.media-white.with-alpha(0.72);
                             font-size: ChromeText.detail;
                             horizontal-alignment: center;
                         }
