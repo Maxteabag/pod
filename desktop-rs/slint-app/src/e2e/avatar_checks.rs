@@ -299,9 +299,22 @@ fn story_case(out: String, theme: &'static str, shape: Avatar, compact: bool, de
 fn selection_cursor(out: &str, stages: &mut Vec<Stage>) {
     for mode in ["keyboard", "standard"] {
         let folder = out.to_owned();
-        stages.push(("move cursor to Mike", Box::new(move |_, window, _| {
+        stages.push(("start on selected chat", Box::new(move |_, window, _| {
             crate::look::set_pref(&super::app_now(), window, "interactionmode", mode);
             window.invoke_focus_sidebar();
+            window.set_sidebar_cursor("rachel".into());
+            true
+        })));
+        stages.push(("cursor on the selected chat", Box::new(move |_, window, elapsed| {
+            if elapsed < Duration::from_millis(500) || !window.get_sidebar_focused()
+                || window.get_sidebar_cursor() != "rachel" { return false; }
+            let Some((x, y, width, height)) = super::explorer_row("Rachel") else { return false; };
+            let frame = crate::headless::frame_rgb();
+            let cy = (y + height / 2.).round() as u32;
+            let fill = window.global::<crate::Palette>().get_control();
+            let under = frame.get_pixel((x + width - 28.).round() as u32, cy);
+            check(under[0].abs_diff(fill.red()) <= 5 && under[1].abs_diff(fill.green()) <= 5
+                && under[2].abs_diff(fill.blue()) <= 5, &format!("{mode}: moving the cursor onto the open chat keeps its selected fill"));
             window.set_sidebar_cursor("mike".into());
             true
         })));
@@ -319,8 +332,9 @@ fn selection_cursor(out: &str, stages: &mut Vec<Stage>) {
                         && p[2].abs_diff(color.blue()) <= 5)
             };
             let stroke = [-8., 0., 8.].map(|dy| painted(x + 1., y + h / 2. + dy, palette.get_focus()));
+            let no_accent = (0..3).all(|dx| !painted(x + dx as f32, y + h / 2., palette.get_accent()));
             check(window.global::<crate::Look>().get_keyboard_focus() == keyboard
-                && stroke == [keyboard; 3], &format!("{mode}: separate keyboard cursor on Mike {stroke:?}"));
+                && stroke == [keyboard; 3] && (keyboard || no_accent), &format!("{mode}: separate keyboard cursor on Mike {stroke:?}"));
             let selected = window.get_chats().iter().any(|r| r.session == "rachel" && r.selected);
             check(selected && painted(left + 1., top + height / 2., palette.get_control()),
                 &format!("{mode}: Rachel remains selected by fill alone"));

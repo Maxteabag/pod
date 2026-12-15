@@ -579,6 +579,7 @@ fn selected_chat_uses_fill_and_only_keyboard_navigation_gets_a_cursor() {
     let row = include_str!("../../slint-app/ui/sidebar/row.slint");
     for (from, to) in [
         ("root.chosen ? Palette.control", "root.chosen && !Design.borderless ? Palette.control"),
+        ("root.chosen ? Palette.control", "root.current ? Focus.cursor : root.chosen ? Palette.control"),
         ("Look.keyboard-focus && root.current", "root.current"),
         ("Look.keyboard-focus ? Grid.optical3 : 0px", "Grid.optical3"),
     ] {
