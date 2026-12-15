@@ -10,8 +10,22 @@ use i_slint_core::{
 };
 use slint::platform::Key;
 
+const PLAIN: &str = "Gemini Transcribe 1";
+const SMART: &str = "Gemini Transcribe 1 (Smart)";
+
 fn bounds((x, y, width, height): Rect) -> Box2 {
     Box2(x, y, width, height)
+}
+
+fn fully_visible(item: &ItemRc, scale: f32) -> Option<Box2> {
+    let area = bounds(row_overlap_checks::rect(item));
+    chrome_layout_checks::ancestors(item.clone())
+        .filter(|node| {
+            node.downcast::<Clip>()
+                .is_some_and(|c| c.as_pin_ref().clip())
+        })
+        .all(|clip| bounds(row_overlap_checks::rect(&clip)).shows(Some(area), scale))
+        .then_some(area)
 }
 
 fn name_and_value(w: &crate::AppWindow, name: &str, value: &str) {
@@ -20,14 +34,19 @@ fn name_and_value(w: &crate::AppWindow, name: &str, value: &str) {
     let Some(chip) = chrome_layout_checks::descendant(&tree, &id) else {
         return check(false, "the engine value is visible");
     };
-    let area = bounds(row_overlap_checks::rect(&chip));
     let scale = w.window().scale_factor();
-    // Only accept a narrower chip if the actual renderer can fit the complete
-    // string with wrapping, two lines of height and both original insets.
-    if let Some((width, height)) = options::text_size(&chip, value)
+    let Some(area) = fully_visible(&chip, scale) else {
+        return check(false, "the full engine chip clears every clip");
+    };
+    let visible_label =
+        |owner: &ItemRc, text: &str| fully_visible(&errorbar::label_item(owner, text)?, scale);
+    let label = visible_label(&chip, value);
+    // The short name fits a single line down to the 320px gallery case.
+    // Only the qualified name may wrap, with both original insets.
+    if value == SMART
+        && let Some((width, height)) = options::text_size(&chip, value)
         && width + 16. > area.2
     {
-        let label = errorbar::label_bounds(&chip, value).map(bounds);
         check(
             chip.is_visible()
                 && label.is_some_and(|b| {
@@ -36,10 +55,14 @@ fn name_and_value(w: &crate::AppWindow, name: &str, value: &str) {
             &format!("the full wrapped {value:?} {label:?} fits in {area:?}"),
         );
     } else {
+        check(
+            label.is_some(),
+            "the complete one-line value clears every clip",
+        );
         labels::chip(w, &id, value);
     }
-    // The final delegate root before the list is the entire result, not
-    // a conditional child such as the value or step hints.
+    // The final delegate root before the list contains the whole result,
+    // including the value and the conditional step hints.
     let Some(row) = chrome_layout_checks::ancestors(chip.clone())
         .take_while(|node| node.downcast::<Flickable>().is_none())
         .filter(ItemRc::is_root)
@@ -53,7 +76,9 @@ fn name_and_value(w: &crate::AppWindow, name: &str, value: &str) {
         return check(false, "the value belongs to the results list");
     };
     let viewport = bounds(row_overlap_checks::rect(&list));
-    let frame = bounds(row_overlap_checks::rect(&row));
+    let Some(frame) = fully_visible(&row, scale) else {
+        return check(false, "the selected engine row clears every clip");
+    };
     let offset = list
         .downcast::<Flickable>()
         .unwrap()
@@ -62,21 +87,14 @@ fn name_and_value(w: &crate::AppWindow, name: &str, value: &str) {
         .get();
     let index = w.get_switcher_current();
     let scrolled = (index + 1) as f32 * frame.3 > viewport.3 + 1.;
-    let inside_clips = chrome_layout_checks::ancestors(row.clone())
-        .filter(|node| {
-            node.downcast::<Clip>()
-                .is_some_and(|c| c.as_pin_ref().clip())
-        })
-        .all(|clip| bounds(row_overlap_checks::rect(&clip)).shows(Some(frame), scale));
     check(
-        inside_clips
-            && viewport.shows(Some(frame), scale)
+        viewport.shows(Some(frame), scale)
             && bounds(row_overlap_checks::rect(&tree)).shows(Some(frame), scale)
             && (!scrolled || offset < -1.),
         &format!("selected row {index} {frame:?} inside {viewport:?} at offset {offset}"),
     );
-    let name_area = errorbar::label_bounds(&row, name).map(bounds);
-    let steps = errorbar::label_bounds(&row, "−  +").map(bounds);
+    let name_area = visible_label(&row, name);
+    let steps = visible_label(&row, "−  +");
     check(
         name_area.zip(steps).is_some_and(|(a, b)| {
             a.separates(area, 4.)
@@ -116,16 +134,14 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             true
         }),
     ));
-    let plain = "Gemini Transcribe 1";
-    let smart = "Gemini Transcribe 1 (Smart)";
     for (frame, value, requested, writes_expected) in [
-        ("value-01", plain, ENGINE_GEMINI_VERBATIM, 0),
-        ("value-02", smart, ENGINE_GEMINI_SMART, 1),
-        ("value-03-compact", smart, ENGINE_GEMINI_SMART, 1),
-        ("wide list", smart, ENGINE_GEMINI_SMART, 1),
-        ("narrow list again", smart, ENGINE_GEMINI_SMART, 1),
-        ("value-short", smart, ENGINE_GEMINI_SMART, 1),
-        ("value-04-compact", plain, ENGINE_GEMINI_VERBATIM, 2),
+        ("value-01", PLAIN, ENGINE_GEMINI_VERBATIM, 0),
+        ("value-02", SMART, ENGINE_GEMINI_SMART, 1),
+        ("value-03-compact", SMART, ENGINE_GEMINI_SMART, 1),
+        ("wide list", SMART, ENGINE_GEMINI_SMART, 1),
+        ("narrow list again", SMART, ENGINE_GEMINI_SMART, 1),
+        ("value-short", SMART, ENGINE_GEMINI_SMART, 1),
+        ("value-04-compact", PLAIN, ENGINE_GEMINI_VERBATIM, 2),
     ] {
         let multiple = !matches!(frame, "value-01" | "value-02");
         if frame == "value-03-compact" {

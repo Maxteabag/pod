@@ -2,6 +2,24 @@
 //! the fallback for a single pathological label, never the packing policy.
 use super::{K, Node, ancestors, binding, elements, kind, length};
 
+// A syntactic reference to the font size is insufficient. At 180% a
+// 400px window has a 368px panel and a 27px body. The second line must
+// actually be available at that width.
+fn wraps_in_compact_panel(guard: &str) -> bool {
+    let Some((em, inset)) = guard
+        .strip_prefix("root.compact&&panel.width<")
+        .and_then(|limit| limit.split_once("*ChromeText.body+"))
+    else {
+        return false;
+    };
+    em.parse::<f32>()
+        .ok()
+        .zip(length(inset))
+        .is_some_and(|(em, inset)| {
+            em.is_finite() && em > 0. && inset.is_finite() && em * 27. + inset > 368.
+        })
+}
+
 pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {
     // A button can fit the pane and still crop its own descenders. The
     // scrolled group must also be tall enough to expose the measured row.
@@ -49,9 +67,7 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
         ) || !elements(element)
             .last()
             .and_then(|switcher| binding(&switcher, "wrap-settings"))
-            .is_some_and(|guard| {
-                guard.starts_with("root.compact&&panel.width<") && guard.contains("ChromeText.body")
-            }))
+            .is_some_and(|guard| wraps_in_compact_panel(&guard)))
     {
         report("a stacked setting value needs its full column and a second line");
     }
