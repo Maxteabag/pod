@@ -5,15 +5,16 @@ use crate::AppWindow;
 use chrome_layout_checks::{ancestors, descendant};
 use i_slint_core::{
     item_tree::ItemRc,
-    items::{ComplexText, Flickable, SimpleText, TextInput},
+    items::{Clip, ComplexText, Flickable, SimpleText, TextCursorAffinity, TextInput},
     window::WindowInner,
 };
 use native_ui_checks::{click, element};
 use row_overlap_checks::rect as bounds;
+use slint::platform::Key;
 
 const FAVORITES: [&str; 5] = [
-    "/work/customer-experience-desktop-east",
-    "/work/customer-experience-desktop-west",
+    "/work/engineering/shared/desktop/release-testing/parallel-checkouts/customer-experience-desktop-east",
+    "/work/engineering/shared/desktop/release-testing/parallel-checkouts/customer-experience-desktop-west",
     "/work/reports",
     "/work/east/client",
     "/work/west/client",
@@ -93,6 +94,79 @@ fn chosen(out: &str, shot_name: &'static str, path: String) -> Stage {
                 "the choice did not submit the form",
             );
             shot(&out, shot_name);
+            true
+        }),
+    )
+}
+
+// A correct byte offset does not imply visible ink. Check the first or last
+// word against both the field's own text clip and the scrolling form.
+fn edge(out: &str, label: &'static str, next: Option<Key>) -> Stage {
+    let out = out.to_owned();
+    (
+        label,
+        Box::new(move |_, w, t| {
+            if t < Duration::from_millis(350) {
+                return false;
+            }
+            let Some((node, form)) = target(w, "start-workspace") else {
+                return false;
+            };
+            let clip = ancestors(node.clone())
+                .find(|n| n.downcast::<Clip>().is_some_and(|c| c.as_pin_ref().clip()))
+                .expect("workspace clip");
+            let viewport = bounds(&clip);
+            let field = node.downcast::<TextInput>().expect("workspace input");
+            let input = field.as_pin_ref();
+            let path = FAVORITES[1];
+            let end = label != "Home";
+            let (lo, hi, at) = if end {
+                (path.len() - 4, path.len(), path.len())
+            } else {
+                (0, 5, 0)
+            };
+            let adapter = node.window_adapter().unwrap();
+            let caret = |offset, affinity| {
+                adapter
+                    .renderer()
+                    .text_input_cursor_rect_for_byte_offset(input, &node, offset, affinity)
+            };
+            let left = caret(lo, TextCursorAffinity::NextCharacter);
+            let right = caret(hi, TextCursorAffinity::PreviousCharacter);
+            let pos = bounds(&node);
+            let (x, y, width, height) = (
+                pos.0 + left.origin.x,
+                pos.1 + left.origin.y,
+                right.origin.x - left.origin.x,
+                left.size.height,
+            );
+            check(
+                input.text() == path
+                    && input.has_focus()
+                    && input.selection_anchor_and_cursor() == (at, at),
+                "long path and caret offset",
+            );
+            let word = &path[lo..hi];
+            check(
+                width > 0.
+                    && height > 0.
+                    && within(&viewport, &form)
+                    && within(&(x, y, width, height), &viewport)
+                    && headless::has_text_contrast(
+                        (x - 16., y - 8., width + 40., height + 16.),
+                        w.window().scale_factor(),
+                    ),
+                &format!(
+                    "{label} shows {word} from {x} to {} in {viewport:?}",
+                    x + width
+                ),
+            );
+            if label == "favorite" {
+                shot(&out, "folder-path-end");
+            }
+            if let Some(key) = next {
+                headless::press(key);
+            }
             true
         }),
     )
@@ -208,6 +282,10 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
             true
         }),
     ));
+    stages.push(choose("start-favorite:1"));
+    stages.push(edge(out, "favorite", Some(Key::Home)));
+    stages.push(edge(out, "Home", Some(Key::End)));
+    stages.push(edge(out, "End", None));
     stages.push(choose("start-favorite:4"));
     stages.push(chosen(out, "folder-03-selected", FAVORITES[4].to_owned()));
     stages.push(choose("start-suggestion:1"));
