@@ -235,3 +235,33 @@ fn starter_actions_leave_the_scrollbar_clear() {
         "chat starters",
     );
 }
+
+#[test]
+fn selecting_a_start_folder_reveals_the_exact_workspace() {
+    let start = include_str!("../../slint-app/ui/launch/start_dialog.slint");
+    rejects(
+        start,
+        "form.reveal(workspace.y, workspace.height);",
+        "form.reveal(0px, 0px);",
+        "selected workspace",
+    );
+    rejects(start, "workspace.cursor-to-end();", "", "path ending");
+    rejects(
+        start,
+        "root.choose-folder(path);",
+        "StartAgent.workspace-chosen(path);",
+        "both folder lists",
+    );
+    rejects(
+        start,
+        "hint: folder.path;",
+        "hint: folder.label;",
+        "same folder",
+    );
+    rejects(
+        start,
+        "root.chosen(folder.path);",
+        "root.chosen(folder.label);",
+        "same folder",
+    );
+}
