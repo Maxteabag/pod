@@ -239,8 +239,11 @@ fn the_turn_queue_loads_and_follows_its_actions() {
     assert!(!d.engine.turn_queue_paused());
 
     d.engine.update_queued_turn("q1", "  sooner  ");
+    assert!(d.engine.queued_turn_saving("rachel", "q1"));
+    assert!(!d.engine.queued_turn_saving("rachel", "q2"));
     d.until("edited", |e| e.turn_queue("rachel").first().is_some_and(|i| i["text"] == "sooner"));
     assert_eq!(host.requests("PUT", "/turn-queue/q1")[0]["body"], json!({"text": "sooner"}));
+    assert!(!d.engine.queued_turn_saving("rachel", "q1"));
     // Refused while a turn still runs: the Host's words stay through the
     // reload the refusal brings, and the message waits on.
     host.control("/__control/fail", json!({"path": "/turn-queue/q1/send", "status": 409}));

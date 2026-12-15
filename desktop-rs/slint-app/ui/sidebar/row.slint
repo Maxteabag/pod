@@ -191,6 +191,17 @@ export component ListSwitch inherits SelectableRow {
     in property <int> unread;
     in property <string> unread-label;
     in property <string> stacked-label: root.label;
+    in property <string> short-label: root.label;
+    room-number := RoomTotal { visible: false; text: root.count; }
+    unread-number := RoomUnreadValue { visible: false; text: root.unread; }
+    property <length> marks: (root.unread > 0 ? Space.room + Math.max(Grid.u10, unread-number.preferred-width + Grid.u4) : 0px)
+        + (root.count != "" && (root.unread == 0 || root.count != "\{root.unread}") ? Space.room + room-number.preferred-width : 0px);
+    property <length> label-space: root.width - 2 * Space.medium - ChromeText.body - Space.room - root.marks;
+    full-name := Text {
+        visible: false;
+        text: root.label;
+        font-size: ChromeText.body;
+    }
     callback clicked();
     min-width: 0px;
     clip: true;
@@ -224,11 +235,13 @@ export component ListSwitch inherits SelectableRow {
         padding-left: root.stacked ? Grid.u3 : Space.medium;
         padding-right: root.stacked ? Grid.u3 : Space.medium;
         spacing: root.stacked ? Grid.u2 : Space.room;
+        cross-axis-alignment: center;
         Image { source: root.icon; width: ChromeText.body; height: ChromeText.body; colorize: Palette.muted; accessible-role: none; }
         if root.stacked && root.count != "" && (root.unread == 0 || root.count != "\{root.unread}"): RoomTotal { text: root.count; }
         Text {
             font-size: root.stacked ? ChromeText.detail : ChromeText.body;
-            text: root.stacked ? (root.unread > 0 ? root.unread-label : "") : root.label;
+            text: root.stacked ? (root.unread > 0 ? root.unread-label : "")
+                : root.label-space < full-name.preferred-width ? root.short-label : root.label;
             color: Palette.chrome-text;
             vertical-alignment: center;
             horizontal-alignment: root.stacked ? right : left;
@@ -239,7 +252,6 @@ export component ListSwitch inherits SelectableRow {
         if root.unread > 0: Badge {
             width: Math.max(Grid.u10, unread-value.preferred-width + Grid.u4);
             height: Math.max(Grid.u9, unread-value.preferred-height + Grid.u1);
-            y: (parent.height - self.height) / 2;
             tone: Palette.accent;
             solid: true;
             unread-value := RoomUnreadValue { text: root.unread; }
@@ -651,6 +663,7 @@ export component Row inherits Rectangle {
                     hovered: fold.has-hover;
                     down: fold.pressed;
                     property <bool> can-fold: root.chat.fold-count > 0;
+                    // i18n: Chat list, spoken work badge. {n} is the number of active helpers for this chat.
                     property <string> running: @tr("{n} sub-agent running" | "{n} sub-agents running" % root.chat.running-helpers);
                     accessible-id: self.can-fold ? "fold-helpers:" + root.chat.session : "running-helpers:" + root.chat.session;
                     // i18n: expand or collapse helpers under an agent in the chat list

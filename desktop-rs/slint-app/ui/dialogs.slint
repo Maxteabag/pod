@@ -36,7 +36,7 @@ export component Modal inherits Rectangle {
         // Clicks on the card stay on it.
         TouchArea { }
         @children
-        FocusRing { shown: Focus.mode == "modal" || Focus.mode == "launch" || Focus.mode == "keymap"; }
+        FocusRing { border-radius: parent.border-radius; shown: Focus.mode == "modal" || Focus.mode == "launch" || Focus.mode == "keymap"; }
     }
 }
 
@@ -168,19 +168,21 @@ export component KeymapEditor inherits Modal {
             background: Palette.window;
             border-width: Grid.pixel;
             border-color: Palette.rule;
-            border-radius: Look.r-card;
+            border-radius: Look.r-menu;
             clip: true;
             ListView {
-                width: parent.width;
-                height: parent.height;
+                x: Space.small;
+                y: Space.small;
+                width: parent.width - 2 * self.x;
+                height: parent.height - 2 * self.y;
                 for row in root.rows: Rectangle {
                     height: Grid.u18;
                     Rectangle {
-                        x: Grid.u3;
+                        x: 0px;
                         y: Grid.u1;
-                        width: parent.width - Grid.u6;
+                        width: parent.width - Space.room;
                         height: Grid.u16;
-                        border-radius: Look.r-chip;
+                        border-radius: Look.r-option;
                         background: area.pressed ? Palette.control : row.current ? Palette.accent.with-alpha(0.16) : area.has-hover ? Palette.hover : transparent;
                         animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                         accessible-role: list-item;
@@ -253,6 +255,7 @@ export component KeymapEditor inherits Modal {
                 accessible-label: @tr("Profile JSON");
                 accessible-action-default => { root.show-json = !root.show-json; }
                 json-toggle-row := HorizontalLayout {
+                    cross-axis-alignment: center;
                     padding-left: Space.small;
                     padding-right: Space.small;
                     spacing: Space.small;
@@ -348,10 +351,15 @@ export component ConnectionPage inherits Modal {
     }
     property <bool> show-first-run: root.hosts.length == 0 && root.state != "live" && root.repair-target == "";
     card-width: Grid.u280;
-    card-height: (root.show-first-run ? Grid.u365 : Grid.u275) + (root.hosts.length > 0 ? Grid.u14 + root.hosts.length * Grid.u24 : 0px);
+    card-height: fields.preferred-height;
     dismissed => { if (root.can-cancel || root.state == "live" || root.show-first-run) { root.cancel(); } }
     ScrollView {
-        VerticalLayout {
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        content-height: fields.preferred-height;
+        fields := VerticalLayout {
+            width: Math.max(Grid.pixel, Math.min(root.card-width, root.width - Grid.u20));
+            height: self.preferred-height;
             padding: Space.panel;
             spacing: Space.room;
             // i18n: Connection page, title (verb phrase); Pod is the product name
@@ -375,9 +383,10 @@ export component ConnectionPage inherits Modal {
             // At most six (the app sends no more); Ctrl+K finds every saved Host.
             for host in root.hosts: HorizontalLayout {
                 visible: root.repair-target == "" && host.url != root.switch-from;
-                height: self.visible ? Grid.u20 : 0px;
+                height: self.visible ? Math.max(Grid.u20, saved-name.preferred-height) : 0px;
                 spacing: Space.normal;
-                VerticalLayout {
+                cross-axis-alignment: center;
+                saved-name := VerticalLayout {
                     horizontal-stretch: 1;
                     alignment: center;
                     Text {
@@ -473,13 +482,13 @@ export component ConnectionPage inherits Modal {
                 accessible-label: self.text;
             }
             if !OrgGovBridge.managed-host-busy && root.error != "": Text { text: root.error; color: Palette.danger; font-size: ChromeText.note; wrap: word-wrap; }
-            Rectangle { vertical-stretch: 1; }
+            Rectangle { height: Space.tight; }
             HorizontalLayout {
                 spacing: Space.normal;
+                cross-axis-alignment: center;
                 Rectangle {
                     width: pill.preferred-width + Grid.u8;
-                    height: Grid.u12;
-                    y: Grid.u2;
+                    height: Math.max(Grid.u12, pill.preferred-height + 2 * Space.tight);
                     border-radius: Design.card;
                     background: root.state == "live" ? Palette.success.with-alpha(0.2) : Palette.warning.with-alpha(0.2);
                     // The connection state in the reader's language; an unknown

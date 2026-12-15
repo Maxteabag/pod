@@ -1,7 +1,6 @@
-import { ChromeText } from "theme.slint";
+import { ChromeText, Frame, Palette, Look } from "theme.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
-import { Palette, Look } from "theme.slint";
 
 // The find bar (find_view.rs): words found in one open chat. It shows in
 // pane `pane` at the top right of its chat, as an editor's find widget.
@@ -95,7 +94,7 @@ component FindButton inherits Rectangle {
     }
 }
 
-export component FindBar inherits Rectangle {
+component FindCard inherits Rectangle {
     property <int> text-set: FindBridge.text-set;
     property <int> focus-request: FindBridge.focus-request;
     changed text-set => { field.text = FindBridge.text; }
@@ -111,10 +110,9 @@ export component FindBar inherits Rectangle {
     }
     property <bool> typing: field.has-focus;
     changed typing => { FindBridge.focus-changed(self.typing); }
-    width: Grid.u172;
-    height: FindText.note != "" ? Grid.u29 : Grid.u19;
+    height: content.preferred-height;
     background: Palette.raised;
-    border-radius: Look.keyboard-focus ? Design.chip : Design.card;
+    border-radius: Look.keyboard-focus ? Design.chip : rows.stacked ? Math.min(Design.card, Space.medium) : Design.card;
     border-width: Grid.pixel;
     border-color: root.typing ? Palette.accent : Palette.border;
     drop-shadow-blur: Look.keyboard-focus ? Grid.u4 : Grid.u9;
@@ -123,23 +121,35 @@ export component FindBar inherits Rectangle {
     accessible-role: groupbox;
     accessible-id: "find-bar";
     accessible-label: FindText.title;
-    VerticalLayout {
+    content := VerticalLayout {
         padding-top: Space.small;
         padding-bottom: Space.small;
-        padding-left: Space.medium;
-        padding-right: Space.normal;
+        padding-left: rows.stacked ? Space.normal : Space.medium;
+        padding-right: rows.stacked ? Space.tight : Space.normal;
         spacing: Space.tight;
-        HorizontalLayout {
-            spacing: Space.tight;
-            height: Grid.u13;
+        rows := Rectangle {
+            min-width: 0;
+            // Keep one editor alive across resizes so the selection survives.
+            property <length> line: Math.max(Grid.u13, field.preferred-height, count.preferred-height);
+            property <length> digits: Math.max(Grid.u17, count.preferred-width);
+            property <length> actions: buttons.width + Space.tight;
+            property <bool> stacked: root.width < Space.medium + Space.normal + 8 * ChromeText.label
+                + Space.tight + self.digits + self.actions;
+            property <bool> separate-count: self.stacked && count.preferred-width + self.actions > self.width;
+            height: self.line + (self.stacked ? self.line + Space.tight : 0)
+                + (self.separate-count ? self.line + Space.tight : 0);
             Rectangle {
-                horizontal-stretch: 1;
+                x: 0;
+                y: 0;
+                width: rows.stacked ? rows.width : count.x - Space.tight;
+                height: rows.line;
                 clip: true;
                 if field.text == "": Text {
                     x: 0;
                     width: parent.width;
                     height: parent.height;
                     text: FindText.title;
+                    overflow: elide;
                     color: Palette.faint;
                     font-size: field.font-size;
                     vertical-alignment: center;
@@ -158,39 +168,51 @@ export component FindBar inherits Rectangle {
                     edited => { FindBridge.edited(self.text); }
                 }
             }
-            Text {
+            count := Text {
+                x: rows.stacked ? 0 : rows.width - rows.actions - rows.digits;
+                y: rows.stacked ? rows.line + Space.tight : 0;
+                width: rows.separate-count ? rows.width : rows.width - rows.actions - self.x;
+                height: rows.line;
                 text: FindText.count;
+                overflow: elide;
                 color: Palette.muted;
                 font-size: ChromeText.detail;
                 vertical-alignment: center;
-                horizontal-alignment: right;
-                min-width: Grid.u17;
+                horizontal-alignment: rows.stacked ? left : right;
                 accessible-role: text;
                 accessible-id: "find-count";
                 accessible-label: self.text;
             }
-            FindButton {
-                icon: @image-url("icons/chevron-up.svg");
-                enabled: FindBridge.can-older;
-                label: FindText.previous;
-                id: "find-older";
-                clicked => { FindBridge.older(); }
-            }
-            FindButton {
-                icon: @image-url("icons/chevron-down.svg");
-                enabled: FindBridge.can-newer;
-                label: FindText.next;
-                id: "find-newer";
-                clicked => { FindBridge.newer(); }
-            }
-            FindButton {
-                icon: @image-url("icons/close.svg");
-                label: FindText.close;
-                id: "find-close";
-                clicked => { FindBridge.close(); }
+            buttons := HorizontalLayout {
+                x: rows.width - self.width;
+                y: rows.height - rows.line + (rows.line - self.height) / 2;
+                width: self.preferred-width;
+                height: Grid.u12;
+                spacing: Space.tight;
+                FindButton {
+                    icon: @image-url("icons/chevron-up.svg");
+                    enabled: FindBridge.can-older;
+                    label: FindText.previous;
+                    id: "find-older";
+                    clicked => { FindBridge.older(); }
+                }
+                FindButton {
+                    icon: @image-url("icons/chevron-down.svg");
+                    enabled: FindBridge.can-newer;
+                    label: FindText.next;
+                    id: "find-newer";
+                    clicked => { FindBridge.newer(); }
+                }
+                FindButton {
+                    icon: @image-url("icons/close.svg");
+                    label: FindText.close;
+                    id: "find-close";
+                    clicked => { FindBridge.close(); }
+                }
             }
         }
         if FindText.note != "": Text {
+            height: Math.max(Grid.u8, self.preferred-height);
             text: FindText.note;
             color: Palette.muted;
             font-size: ChromeText.note;
@@ -199,5 +221,16 @@ export component FindBar inherits Rectangle {
             accessible-id: "find-note";
             accessible-label: self.text;
         }
+    }
+}
+
+// The pane anchors our right edge and Rectangle takes its full width.
+// Mirror the pane's inset on the left when the card needs to shrink.
+export component FindBar inherits Rectangle {
+    property <length> inset: Grid.u4 + (Look.keyboard-focus ? Frame.side : 0);
+    height: card.height;
+    card := FindCard {
+        x: parent.width - self.width;
+        width: Math.clamp(parent.width - 2 * root.inset, 0, Grid.u172);
     }
 }

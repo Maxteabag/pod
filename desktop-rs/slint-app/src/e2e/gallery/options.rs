@@ -21,7 +21,7 @@ const LEVELS: [&str; 7] = [
     "persistent",
 ];
 
-fn text_size(row: &ItemRc, expected: &str) -> Option<(f32, f32)> {
+pub(in crate::e2e) fn text_size(row: &ItemRc, expected: &str) -> Option<(f32, f32)> {
     let adapter = row.window_adapter()?;
     let mut size = None;
     row_overlap_checks::visit(row, &mut |item| {

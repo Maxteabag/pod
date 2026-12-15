@@ -186,13 +186,13 @@ export component StoryViewer inherits Rectangle {
                         }
                         if StoryViewerBridge.stamp != "": Text {
                             text: StoryViewerBridge.stamp;
-                            color: Defaults.media-white.with-alpha(0.659);
+                            color: Defaults.media-white.with-alpha(0.8);
                             font-size: ChromeText.small;
                             vertical-alignment: center;
                         }
                         if StoryViewerBridge.slide-count > 1: Text {
                             text: (StoryViewerBridge.slide-index + 1) + " / " + StoryViewerBridge.slide-count;
-                            color: Defaults.media-white.with-alpha(0.565);
+                            color: Defaults.media-white.with-alpha(0.72);
                             font-size: ChromeText.note;
                             vertical-alignment: center;
                         }
@@ -202,7 +202,7 @@ export component StoryViewer inherits Rectangle {
                         alignment: start;
                         if StoryViewerBridge.host-label != "": Text {
                             text: StoryViewerBridge.host-label;
-                            color: Defaults.media-white.with-alpha(0.502);
+                            color: Defaults.media-white.with-alpha(0.72);
                             font-size: ChromeText.note;
                             overflow: elide;
                         }
@@ -275,59 +275,66 @@ export component StoryViewer inherits Rectangle {
                 }
 
                 // Editorial card when there is no image yet (text story, deliverable, loading, or error).
-                if !StoryViewerBridge.media-loaded: VerticalLayout {
+                fallback := Rectangle {
+                    visible: !StoryViewerBridge.media-loaded;
                     width: parent.width;
-                    height: parent.height;
-                    padding: Space.page;
-                    spacing: Space.medium;
-                    alignment: center;
-                    if StoryViewerBridge.artifact-label != "": HorizontalLayout {
+                    property <length> play-room: StoryViewerBridge.media-kind == "video" ? Grid.u22 + Space.large : 0px;
+                    height: Math.max(0px, Math.min(copy.preferred-height, parent.height - self.play-room));
+                    y: Math.max(0px, (parent.height - self.height - self.play-room) / 2);
+                    clip: true;
+                    copy := VerticalLayout {
+                        padding-left: Space.page;
+                        padding-right: Space.page;
+                        spacing: Space.medium;
                         alignment: center;
-                        Rectangle {
-                            height: Grid.u11;
-                            width: kind-lbl.preferred-width + Grid.u8;
-                            border-radius: Design.card;
-                            background: Palette.success.with-alpha(0.2);
-                            border-width: Grid.pixel;
-                            border-color: Palette.success.with-alpha(0.45);
-                            kind-lbl := Text {
-                                text: StoryViewerBridge.artifact-label;
-                                color: Palette.success;
-                                font-size: ChromeText.caption;
-                                font-weight: 700;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
+                        if StoryViewerBridge.artifact-label != "": HorizontalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: Grid.u11;
+                                width: kind-lbl.preferred-width + Grid.u8;
+                                border-radius: Design.card;
+                                background: Defaults.media-white.with-alpha(0.10);
+                                border-width: Grid.pixel;
+                                border-color: Defaults.media-white.with-alpha(0.35);
+                                kind-lbl := Text {
+                                    text: StoryViewerBridge.artifact-label;
+                                    color: Defaults.media-white;
+                                    font-size: ChromeText.caption;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
                             }
                         }
-                    }
-                    Text {
-                        text: StoryViewerBridge.title;
-                        color: Defaults.media-white;
-                        font-size: ChromeText.title;
-                        font-weight: 700;
-                        horizontal-alignment: center;
-                        wrap: word-wrap;
-                    }
-                    if StoryViewerBridge.caption != "": Text {
-                        text: StoryViewerBridge.caption;
-                        color: Defaults.media-white.with-alpha(0.784);
-                        font-size: ChromeText.control;
-                        horizontal-alignment: center;
-                        wrap: word-wrap;
-                    }
-                    if StoryViewerBridge.media-loading: Text {
-                        // i18n: story viewer, shown while story media downloads
-                        text: @tr("Loading media…");
-                        color: Defaults.media-white.with-alpha(0.502);
-                        font-size: ChromeText.detail;
-                        horizontal-alignment: center;
-                    }
-                    if StoryViewerBridge.media-error != "": Text {
-                        text: StoryViewerBridge.media-error;
-                        color: Palette.warning;
-                        font-size: ChromeText.detail;
-                        horizontal-alignment: center;
-                        wrap: word-wrap;
+                        Text {
+                            text: StoryViewerBridge.title;
+                            color: Defaults.media-white;
+                            font-size: ChromeText.title;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                        if StoryViewerBridge.caption != "": Text {
+                            text: StoryViewerBridge.caption;
+                            color: Defaults.media-white.with-alpha(0.784);
+                            font-size: ChromeText.control;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                        if StoryViewerBridge.media-loading: Text {
+                            // i18n: story viewer, shown while story media downloads
+                            text: @tr("Loading media…");
+                            color: Defaults.media-white.with-alpha(0.72);
+                            font-size: ChromeText.detail;
+                            horizontal-alignment: center;
+                        }
+                        if StoryViewerBridge.media-error != "": Text {
+                            text: StoryViewerBridge.media-error;
+                            color: Defaults.media-white;
+                            font-size: ChromeText.detail;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
                     }
                 }
 
@@ -371,14 +378,16 @@ export component StoryViewer inherits Rectangle {
                     Text { text: "›"; color: Defaults.media-white; font-size: ChromeText.title; horizontal-alignment: center; vertical-alignment: center; }
                 }
 
-                // Video play pill centered over video poster or stage.
+                // Keep Play above the navigation hit zones and below the fallback copy.
                 if StoryViewerBridge.media-kind == "video": Rectangle {
                     x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    width: play-row.preferred-width + Grid.u14;
+                    y: StoryViewerBridge.media-loaded ? (parent.height - self.height) / 2
+                        : fallback.y + fallback.height + Space.large;
+                    width: Math.min(parent.width, play-row.preferred-width);
+                    accessible-id: "story-play";
                     height: Grid.u22;
                     border-radius: Design.card;
-                    background: play-touch.has-hover ? Palette.success : Defaults.media-black.with-alpha(0.722);
+                    background: Defaults.media-black.with-alpha(play-touch.has-hover ? 0.92 : 0.78);
                     border-width: Grid.pixel;
                     border-color: Defaults.media-white.with-alpha(0.333);
                     accessible-role: button;
@@ -406,6 +415,7 @@ export component StoryViewer inherits Rectangle {
                             color: Defaults.media-white;
                             font-size: ChromeText.label;
                             font-weight: 600;
+                            overflow: elide;
                             vertical-alignment: center;
                         }
                     }
@@ -540,7 +550,7 @@ export component StoryViewer inherits Rectangle {
                 alignment: center;
                 spacing: Space.gutter;
                 // i18n: story viewer, keyboard hint line at bottom
-                Text { text: @tr("Left/Right Navigate  ·  Space Pause  ·  Esc Close"); color: Defaults.media-white.with-alpha(0.471); font-size: ChromeText.note; }
+                Text { text: @tr("Left/Right Navigate  ·  Space Pause  ·  Esc Close"); color: Defaults.media-white.with-alpha(0.75); font-size: ChromeText.note; }
             }
         }
 

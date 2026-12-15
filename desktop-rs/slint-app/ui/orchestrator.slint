@@ -106,6 +106,7 @@ export component OrchestratorDialog inherits Modal {
             accessible-label: @tr("Advanced tuning");
             accessible-action-default => { OrchestratorBridge.show-advanced = !OrchestratorBridge.show-advanced; }
             HorizontalLayout {
+                cross-axis-alignment: center;
                 padding-left: Space.tight;
                 padding-right: Space.tight;
                 spacing: Space.small;

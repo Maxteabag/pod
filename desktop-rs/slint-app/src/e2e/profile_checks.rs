@@ -472,7 +472,7 @@ pub(super) fn backend_row_check(out: String) {
         })),
         // The sections below the fold are drawn only once scrolled to.
         ("heartbeat once", Box::new(|_, _, _| {
-            if texts(|t| t == "Push alerts").is_empty() {
+            if texts(|t| t == "Heartbeat").is_empty() {
                 headless::wheel(640.0, 400.0, -120.0);
                 return false;
             }
@@ -556,7 +556,7 @@ pub(super) fn backend_row_check(out: String) {
                 return false;
             }
             check(bridge.get_transit_title() == "Move Rachel to Codex · GPT-5.5?", &format!("Move asks first: {}", bridge.get_transit_title()));
-            check(bridge.get_transit_body().contains("takes the conversation's messages along"), "and says what comes along");
+            check(bridge.get_transit_body() == clarp_core::transit::CONFIRM_BODY, "and says what comes along");
             shot(&out4, "backend-04-confirm");
             headless::press(Key::Escape);
             true

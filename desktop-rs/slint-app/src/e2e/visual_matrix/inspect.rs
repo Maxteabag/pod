@@ -285,6 +285,55 @@ impl Audit {
                 self.left(local, host, "settings tabs");
                 self.above(local, search, "tabs and search");
                 self.above(search, setting, "search and first setting");
+                // Search is the inner text input, inset past its icon.
+                // Tab cells align with the list and the outer viewport.
+                let categories = self.add("categories", id("settings-categories"));
+                let list = self.add("settings-list", id("settings-list"));
+                self.above(search, categories, "search and categories");
+                self.above(categories, list, "categories and settings list");
+                self.require(
+                    (categories.0 - list.0).abs() <= 1. && (categories.2 - list.2).abs() <= 1.,
+                    "categories share the list column",
+                );
+                let mut placed = vec![];
+                for tab in [
+                    "all",
+                    "chats",
+                    "appearance",
+                    "reading",
+                    "audio",
+                    "keyboard",
+                    "client",
+                ] {
+                    use beauty_compiler::geometry::Box2;
+                    let key = format!("settings-category:{tab}");
+                    let Some(item) = tree.ids.get(&key) else {
+                        self.errors.push(format!("missing {key}"));
+                        continue;
+                    };
+                    let (x, y, w, h) = bounds(item);
+                    let box_ = Box2(x, y, w, h);
+                    let words = item
+                        .accessible_string_property(AccessibleStringProperty::Label)
+                        .unwrap_or_default();
+                    let text_size = super::super::gallery::options::text_size(item, &words);
+                    self.require(
+                        text_size.is_some_and(|size| box_.fits_choice(size))
+                            && x >= categories.0 - 1.
+                            && x + w <= categories.0 + categories.2 + 1.
+                            && y >= categories.1 - 1.
+                            && (y + h <= categories.1 + categories.3 + 1.
+                                || super::super::chrome_layout_checks::ancestors(item.clone())
+                                    .filter_map(|a| a.downcast::<i_slint_core::items::Flickable>())
+                                    .any(|f| {
+                                        f.as_pin_ref().content_height().get()
+                                            >= y + h - categories.1 - 1.
+                                    }))
+                            && placed.iter().all(|other| box_.separates(*other, 4.)),
+                        format!("{key} {box_:?} must fit {text_size:?} and both insets"),
+                    );
+                    placed.push(box_);
+                }
             }
             "members" | "budgets" => {
                 self.require(

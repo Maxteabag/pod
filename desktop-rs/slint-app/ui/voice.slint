@@ -33,20 +33,14 @@ export global VoiceBridge {
 // Host speaks a greeting in it) and Use for a free one.
 export component VoiceDialog inherits Modal {
     card-width: Grid.u280;
-    card-height: Grid.u340;
+    property <length> voice-height: Math.max(Grid.u27, ChromeText.label + ChromeText.micro + Space.section);
+    property <length> heading-space: 2 * Space.panel + 3 * Space.gutter + Look.header-target + ChromeText.detail;
+    card-height: Math.min(Grid.u340, self.heading-space
+        + Math.max(1, VoiceBridge.voices.length) * (self.voice-height + Space.normal));
     dismissed => { VoiceBridge.close(); }
     // Holds the keyboard while the lazily-mounted dialog shows so Escape reaches the window.
     holder := FocusScope { width: 0; height: 0; }
     init => { holder.focus(); }
-    // The panel's own surface (Theme.raised), under the card's contents.
-    Rectangle {
-        x: Grid.pixel;
-        y: Grid.pixel;
-        width: Math.min(root.card-width, root.width - Grid.u20) - Grid.u1;
-        height: Math.min(root.card-height, root.height - Grid.u20) - Grid.u1;
-        border-radius: Design.fine;
-        background: Palette.raised;
-    }
     VerticalLayout {
         padding: Space.panel;
         spacing: Space.gutter;
@@ -59,6 +53,7 @@ export component VoiceDialog inherits Modal {
                     : @tr("Agent’s voice");
                 color: Palette.text;
                 font-size: ChromeText.subhead;
+                overflow: elide;
                 font-weight: 600;
                 horizontal-stretch: 1;
                 vertical-alignment: center;
@@ -73,8 +68,8 @@ export component VoiceDialog inherits Modal {
             for voice in VoiceBridge.voices: VerticalLayout {
                 padding-bottom: Space.normal;
                 Rectangle {
-                    height: Grid.u27;
-                    border-radius: Design.fine;
+                    height: root.voice-height;
+                    border-radius: Look.r-control;
                     background: voice.current ? Palette.control : Palette.raised;
                     border-width: Grid.pixel;
                     border-color: voice.current ? Palette.accent : Palette.border;
@@ -88,8 +83,8 @@ export component VoiceDialog inherits Modal {
                             alignment: center;
                             spacing: Space.pin;
                             horizontal-stretch: 1;
-                            Text { text: voice.label; color: Palette.text; font-size: ChromeText.label; font-weight: 500; }
-                            Text { text: voice.status; color: voice.taken ? Palette.chrome-text : Palette.faint; font-size: ChromeText.micro; }
+                            Text { min-width: 0px; overflow: elide; text: voice.label; color: Palette.text; font-size: ChromeText.label; font-weight: 500; }
+                            Text { min-width: 0px; overflow: elide; text: voice.status; color: voice.taken ? Palette.chrome-text : Palette.faint; font-size: ChromeText.micro; }
                         }
                         IconButton {
                             y: (parent.height - self.height) / 2;

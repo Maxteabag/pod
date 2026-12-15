@@ -24,6 +24,7 @@ export component Sidebar inherits Surface {
     // The triage chips' counts: working, needing you, snoozed.
     in property <bool> brief-copied;
     in property <string> brief-line;
+    in property <string> brief-display;
     in property <int> brief-watch;
     in property <int> brief-decisions;
     in property <bool> brief-quiet;
@@ -232,7 +233,7 @@ export component Sidebar inherits Surface {
                             : @tr("Search chats…");
                         edited => { root.filter-changed(); }
                     }
-                    FocusRing { shown: Focus.mode == "search"; }
+                    FocusRing { border-radius: search.border-radius; shown: Focus.mode == "search"; }
                 }
                 new-chat := Button {
                     y: (parent.height - self.height) / 2;
@@ -355,8 +356,17 @@ export component Sidebar inherits Surface {
             // short windows, with its pointer hint above the controls.
             if !root.showing-archive && !root.showing-pairs: brief := Rectangle {
                 property <bool> short: root.height < Grid.u290;
-                property <length> line-height: Math.max(Grid.u9, ChromeText.note * Design.ui-leading)
-                    * (root.width < Grid.u110 ? 3 : Look.unit > Grid.pixel ? 2 : 1);
+                // Measure the summary at the real inner width. A monospace
+                // face can wrap even on a 260px sidebar. Reserve a stable
+                // slot during hover so the pointer never moves the list.
+                property <length> line-height: Math.max(Grid.u9, summary.preferred-height + Space.tight);
+                summary := ChromeLabel {
+                    visible: false;
+                    width: parent.width;
+                    text: root.brief-display;
+                    font-size: ChromeText.note;
+                    wrap: word-wrap;
+                }
                 property <length> control-height: self.short ? Grid.u16 : Design.target;
                 property <string> hint: decisions.hover-words != "" ? decisions.hover-words
                     : watch.hover-words != "" ? watch.hover-words
@@ -401,16 +411,16 @@ export component Sidebar inherits Surface {
                         y: 0px;
                         width: parent.width;
                         height: parent.height;
-                        text: brief.hint == "" ? root.brief-line : brief.hint;
-                        wrap: word-wrap;
+                        text: brief.hint == "" ? root.brief-display : brief.hint;
+                        wrap: brief.hint == "" ? word-wrap : no-wrap;
                         color: Palette.muted;
                         font-size: ChromeText.note;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                         accessible-id: "front-desk-summary";
                         accessible-role: text;
-                        accessible-label: self.text;
-                        overflow: clip;
+                        accessible-label: brief.hint == "" ? root.brief-line : brief.hint;
+                        overflow: elide;
                     }
                 }
             }
@@ -457,7 +467,11 @@ export component Sidebar inherits Surface {
             icon: @image-url("icons/swap.svg");
             // i18n: chat list, row that opens the list of conversations between agents (agent-to-agent rooms) (noun)
             label: root.compact || root.width < 17 * ChromeText.body ? @tr("Rooms") : @tr("Agent conversations");
+            // i18n: Sidebar link for the conversations between agents when the longer name would be cut off.
+            short-label: @tr("Rooms");
+            // i18n: Sidebar, compact list of rooms. Unread is a count label beside the number.
             unread-label: @tr("Unread");
+            // i18n: Sidebar heading above the two counts for conversations between agents.
             stacked-label: @tr("Agent conversations");
             // What it counts is the rooms behind it, not the chats below:
             // none shows no number (a 0 above a list of chats read as one).
@@ -696,14 +710,23 @@ export component Sidebar inherits Surface {
                     }
                 }
                 for choice in RowMenu.choices: MenuRow {
-                    height: row-menu.choice-height;
+                    height: Math.max(row-menu.choice-height, caption.preferred-height + 2 * Space.small);
+                    border-radius: Look.inner-radius(row-menu.border-radius, row-menu.width, row-menu.edge);
                     down: item-touch.pressed;
                     hovered: item-touch.has-hover;
                     accessible-role: button;
                     accessible-id: "row-menu:" + choice.value;
                     accessible-label: choice.label;
                     accessible-action-default => { RowMenu.pick(RowMenu.session, choice.value); }
-                    ChromeLabel { x: Grid.u5; width: parent.width - Grid.u10; text: choice.label; color: Palette.text; font-size: ChromeText.detail; height: parent.height; }
+                    caption := ChromeLabel {
+                        x: Space.room;
+                        width: Math.max(Grid.pixel, parent.width - 2 * self.x);
+                        text: choice.label;
+                        wrap: word-wrap;
+                        color: Palette.text;
+                        font-size: ChromeText.detail;
+                        height: parent.height;
+                    }
                     item-touch := TouchArea { mouse-cursor: pointer; clicked => { RowMenu.pick(RowMenu.session, choice.value); } }
                 }
             }

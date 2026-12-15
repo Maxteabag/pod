@@ -370,12 +370,14 @@ export component ArtifactSidePanel inherits Rectangle {
 
         // ---- Top Auxiliary Workspace Tab Strip (Canvas · Diffs · Jobs · Terminal) ----
         ArtifactPanelAuxTabs {
+            width: root.body-width;
             export-menu-open <=> root.export-menu-open;
             version-menu-open <=> root.version-menu-open;
         }
 
         // ---- Canvas Sub-Header (visible on Canvas tab) ----
         if root.on-canvas: ArtifactPanelCanvasHeader {
+            width: root.body-width;
             export-menu-open <=> root.export-menu-open;
             version-menu-open <=> root.version-menu-open;
             show-source-view: root.show-source-view;

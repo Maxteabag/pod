@@ -1,3 +1,4 @@
+import { SettingsCategories } from "settings_categories.slint";
 import { OpacityTrack } from "opacity-track.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -47,38 +48,6 @@ export struct SettingRow {
     // Short localized scope tag shown beside matches during unified search.
     scope-label: string,
     host-update: HostUpdateCardData,
-}
-
-component CategoryPill inherits Rectangle {
-    in property <string> label;
-    in property <bool> selected;
-    callback clicked();
-    height: Grid.u14;
-    width: pill-lbl.preferred-width + Grid.u10;
-    border-radius: Look.r-chip;
-    border-width: Grid.pixel;
-    border-color: root.selected ? Palette.accent : Palette.border;
-    background: root.selected ? Palette.accent.with-alpha(0.16)
-        : pill-touch.pressed ? Palette.control.darker(0.12)
-        : pill-touch.has-hover ? Palette.hover : Palette.control;
-    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-    accessible-role: tab;
-    accessible-label: root.label;
-    accessible-item-selected: root.selected;
-    accessible-action-default => { root.clicked(); }
-    pill-lbl := Text {
-        text: root.label;
-        color: root.selected ? Palette.accent : Palette.chrome-text;
-        font-size: ChromeText.detail;
-        font-weight: root.selected ? 600 : 500;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-    pill-touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
 }
 
 component SoftwareUpdateCard inherits Rectangle {
@@ -560,15 +529,13 @@ export component Settings inherits Rectangle {
                     // i18n: Settings, search hint with the keyboard shortcut and examples of settings
                     ? @tr("Search settings (/): hide, theme, voice…")
                     // i18n: Settings, shorter hint in the settings search field
-                    : @tr("Search settings…");
+                    : @tr("Search settings") + "…";
                 // i18n: Settings page, accessibility label of the search field (verb phrase: search the settings)
                 accessible-label: @tr("Search settings");
                 edited(text) => { root.searched(text); }
             }
-            if !Look.keyboard-focus && root.query == "" && root.scope != "host": HorizontalLayout {
-                spacing: Space.small;
-                alignment: start;
-                for cat in [
+            if !Look.keyboard-focus && root.query == "" && root.scope != "host": SettingsCategories {
+                tabs: [
                     // i18n: Settings page, category tab showing every setting in the active scope
                     { id: "all", label: @tr("All") },
                     // i18n: Settings page, category tab under This Computer for chat preferences
@@ -583,16 +550,12 @@ export component Settings inherits Rectangle {
                     { id: "keyboard", label: @tr("Keyboard") },
                     // i18n: Settings page, category tab under This Computer for client info, credentials, diagnostics, and settings file
                     { id: "client", label: @tr("Client & File") },
-                ]: CategoryPill {
-                    label: cat.label;
-                    selected: root.category == cat.id || (root.category == "" && cat.id == "all");
-                    clicked => { root.category-chosen(cat.id); }
-                }
+                ];
+                active: root.category;
+                choose(id) => { root.category-chosen(id); }
             }
-            if !Look.keyboard-focus && root.query == "" && root.scope == "host": HorizontalLayout {
-                spacing: Space.small;
-                alignment: start;
-                for cat in [
+            if !Look.keyboard-focus && root.query == "" && root.scope == "host": SettingsCategories {
+                tabs: [
                     // i18n: Settings page, category tab showing every setting in the active scope
                     { id: "all", label: @tr("All") },
                     // i18n: Settings page, category tab under Connected Host for Host connection, auto-routing, and kept processes
@@ -603,11 +566,9 @@ export component Settings inherits Rectangle {
                     { id: "speech", label: @tr("Speech & Voice") },
                     // i18n: Settings page, category tab under Connected Host for live Host diagnostics and version
                     { id: "status", label: @tr("Status") },
-                ]: CategoryPill {
-                    label: cat.label;
-                    selected: root.category == cat.id || (root.category == "" && cat.id == "all");
-                    clicked => { root.category-chosen(cat.id); }
-                }
+                ];
+                active: root.category;
+                choose(id) => { root.category-chosen(id); }
             }
             if root.query != "" && root.rows.length == 0: Text {
                 // i18n: Settings page, empty state when no setting matches the search
@@ -671,6 +632,8 @@ export component Settings inherits Rectangle {
                         }
                     }
                     update-card := SoftwareUpdateCard {
+                        x: 0px;
+                        width: Math.max(0px, parent.width - Space.medium);
                         visible: parent.is-update;
                         height: self.preferred-height;
                         update: row.host-update;
@@ -748,6 +711,7 @@ export component Settings inherits Rectangle {
                             if row.description != "" && row.kind != "changelog": HorizontalLayout {
                                 spacing: Space.small;
                                 if row.warning != "": Image {
+                                    cross-axis-self-alignment: center;
                                     source: @image-url("icons/warning.svg");
                                     width: ChromeText.detail;
                                     height: ChromeText.detail;
@@ -789,7 +753,7 @@ export component Settings inherits Rectangle {
                             label: row.label;
                             adjusted(step) => { root.moved(index); root.adjusted(row.id, step); }
                         }
-                        if row.kind == "choice" || row.kind == "number": Rectangle {
+                        if row.kind == "choice" || row.kind == "number": stepper := Rectangle {
                             y: (parent.height - self.height) / 2;
                             height: Grid.u15;
                             width: row.sample.present ? Math.min(stepper-row.preferred-width, Math.max(Grid.u68, root.width * 0.36))
@@ -799,14 +763,14 @@ export component Settings inherits Rectangle {
                             border-width: Grid.pixel;
                             border-color: Palette.border;
                             stepper-row := HorizontalLayout {
+                                cross-axis-alignment: center;
                                 padding-left: Space.pin;
                                 padding-right: Space.pin;
                                 spacing: Space.pin;
                                 Rectangle {
                                     width: Grid.u14;
-                                    height: Grid.u13;
-                                    y: (parent.height - self.height) / 2;
-                                    border-radius: Look.r-chip;
+                                    height: stepper.height - 2 * Space.pin;
+                                    border-radius: Look.inner-radius(stepper.border-radius, stepper.height, Space.pin);
                                     background: prev-touch.pressed ? Palette.control.darker(0.12) : prev-touch.has-hover ? Palette.hover : transparent;
                                     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                                     accessible-role: button;
@@ -832,9 +796,8 @@ export component Settings inherits Rectangle {
                                 if row.sample.present: Image { source: @image-url("icons/chevron-down.svg"); width: ChromeText.hint; height: ChromeText.hint; colorize: Palette.muted; accessible-role: none; }
                                 Rectangle {
                                     width: Grid.u14;
-                                    height: Grid.u13;
-                                    y: (parent.height - self.height) / 2;
-                                    border-radius: Look.r-chip;
+                                    height: stepper.height - 2 * Space.pin;
+                                    border-radius: Look.inner-radius(stepper.border-radius, stepper.height, Space.pin);
                                     background: next-touch.pressed ? Palette.control.darker(0.12) : next-touch.has-hover ? Palette.hover : transparent;
                                     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                                     accessible-role: button;
@@ -874,6 +837,7 @@ export component Settings inherits Rectangle {
                             overflow: elide;
                         }
                         if row.kind == "disclosure" || row.kind == "changelog": HorizontalLayout {
+                            cross-axis-alignment: center;
                             spacing: Space.normal;
                             if row.detail != "": Text {
                                 text: row.detail;

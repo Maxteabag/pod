@@ -129,6 +129,7 @@ export component AppWindow inherits Window {
         triggered => { root.brief-copied = false; }
     }
     in property <string> brief-line;
+    in property <string> brief-display;
     in property <int> brief-watch;
     in property <int> brief-decisions;
     in property <bool> brief-quiet;
@@ -191,6 +192,11 @@ export component AppWindow inherits Window {
     // ---- focus & chrome navigation
     in property <string> sidebar-cursor;
     out property <bool> search-focused: sidebar.search-has-focus;
+    property <bool> workspace-menu-allowed: sidebar.visible && !root.nav-rail-visible
+        && !Look.keyboard-focus && !root.switcher-open && root.overlay == "";
+    changed workspace-menu-allowed => {
+        if (!root.workspace-menu-allowed) { sidebar.workspace-menu-open = false; }
+    }
     out property <bool> sidebar-focused: sidebar.list-has-focus;
     out property <bool> text-input-focused: TextInputInterface.text-input-focused;
     out property <bool> showing-archive: sidebar.showing-archive;
@@ -395,6 +401,11 @@ export component AppWindow inherits Window {
             focus-on-click: false;
             capture-key-pressed(event) => {
                 if (TooltipState.text != "") { TooltipState.dismiss(); }
+                // A workspace menu owns Escape before any chat shortcut.
+                if (event.text == Key.Escape && root.workspace-menu-allowed && sidebar.workspace-menu-open) {
+                    sidebar.workspace-menu-open = false;
+                    return accept;
+                }
                 if (root.history-visible) {
                     if (event.text == Key.Escape) {
                         root.close-history();
@@ -464,6 +475,7 @@ export component AppWindow inherits Window {
                     unread-rooms: root.unread-rooms;
                     brief-copied: root.brief-copied;
                     brief-line: root.brief-line;
+                    brief-display: root.brief-display;
                     brief-watch: root.brief-watch;
                     brief-decisions: root.brief-decisions;
                     brief-quiet: root.brief-quiet;

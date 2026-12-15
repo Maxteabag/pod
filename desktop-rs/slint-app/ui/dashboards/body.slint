@@ -1,11 +1,13 @@
+import { ScrollView } from "std-widgets.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Palette, Look, ChromeText } from "../theme.slint";
 import { DashBand, DashBlockView, NativeBridge, DashboardsBridge } from "models.slint";
-import { DashToneBadge, MetricCard } from "cards.slint";
+import { DashToneBadge, MetricGrid } from "cards.slint";
 import { NativeButton, NativeFilter, NativeTable } from "controls.slint";
 
 component NativeBlock inherits VerticalLayout {
+    in property <length> lane-width;
     in property <DashBlockView> block;
     in property <bool> artifact;
     property <bool> busy: root.artifact ? NativeBridge.busy : DashboardsBridge.action-running;
@@ -35,10 +37,7 @@ component NativeBlock inherits VerticalLayout {
             wrap: word-wrap;
         }
     }
-    if root.block.kind == "metrics": HorizontalLayout {
-        spacing: Design.gap;
-        for item in root.block.metrics: MetricCard { tile: item; }
-    }
+    if root.block.kind == "metrics": MetricGrid { tiles: root.block.metrics; lane-width: root.lane-width; }
     // Progress bars card
     if root.block.kind == "progress": Rectangle {
         background: Palette.raised;
@@ -306,34 +305,56 @@ component NativeBlock inherits VerticalLayout {
             }
         }
     }
-    if root.block.kind == "pills": HorizontalLayout {
-        spacing: Space.small;
-        alignment: start;
-        for pill in root.block.pills: DashToneBadge { label: pill.label; tone: pill.tone; }
-    }
-    if root.block.kind == "actions": HorizontalLayout {
-        spacing: Space.small;
-        alignment: start;
-        for btn in root.block.actions: NativeButton {
-            text: btn.label;
-            primary: btn.style == "primary";
-            danger: btn.style == "destructive";
-            enabled: !root.busy && btn.action-index >= 0;
-            clicked => { root.action(btn.action-index); }
+    // Keep intrinsic label widths. Reserve scrollbar space only on overflow
+    // so a short row retains its measured height in the outer canvas.
+    if root.block.kind == "pills" || root.block.kind == "actions" || root.block.kind == "tabs": strip := ScrollView {
+        min-width: 0px;
+        preferred-width: 0px;
+        vertical-scrollbar-policy: always-off;
+        content-width: Math.max(self.visible-width, choices.preferred-width);
+        content-height: choices.preferred-height;
+        height: choices.preferred-height + (choices.preferred-width > self.width ? Grid.u10 : 0px);
+
+        function show-button(left: length, span: length) {
+            strip.content-x = Math.clamp(strip.content-x, -left,
+                Math.min(0px, strip.visible-width - left - Math.min(span, strip.visible-width)));
         }
-    }
-    if root.block.kind == "tabs": HorizontalLayout {
-        spacing: Space.tight;
-        alignment: start;
-        for item in root.block.choices: NativeButton {
-            text: item.label;
-            primary: root.block.active == item.key;
-            clicked => { NativeBridge.choose(root.artifact, root.block.key, item.key); }
+
+        choices := VerticalLayout {
+            width: strip.content-width;
+            height: self.preferred-height;
+            if root.block.kind == "pills": HorizontalLayout {
+                spacing: Space.small;
+                alignment: start;
+                for pill in root.block.pills: DashToneBadge { label: pill.label; tone: pill.tone; }
+            }
+            if root.block.kind == "actions": HorizontalLayout {
+                spacing: Space.small;
+                alignment: start;
+                for btn in root.block.actions: NativeButton {
+                    text: btn.label;
+                    reveal => { strip.show-button(self.x, self.width); }
+                    primary: btn.style == "primary";
+                    danger: btn.style == "destructive";
+                    enabled: !root.busy && btn.action-index >= 0;
+                    clicked => { root.action(btn.action-index); }
+                }
+            }
+            if root.block.kind == "tabs": HorizontalLayout {
+                spacing: Space.tight;
+                alignment: start;
+                for item in root.block.choices: NativeButton {
+                    text: item.label;
+                    reveal => { strip.show-button(self.x, self.width); }
+                    primary: root.block.active == item.key;
+                    clicked => { NativeBridge.choose(root.artifact, root.block.key, item.key); }
+                }
+            }
         }
     }
     if root.block.kind == "collapsible": NativeButton {
-        // i18n: Native artifact canvas. Expandable details heading.
         icon: root.block.active == "true" ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
+        // i18n: Native artifact canvas. Expandable details heading.
         text: root.block.title == "" ? @tr("Details") : root.block.title;
         clicked => { NativeBridge.expand(root.artifact, root.block.key, root.block.active != "true"); }
     }
@@ -390,6 +411,8 @@ export component NativeBody inherits VerticalLayout {
                 spacing: Space.room;
                 for item in band.lanes[row-number * root.capacity + lane-number].blocks: NativeBlock {
                     block: item;
+                    property <int> peers: Math.max(1, Math.min(root.capacity, band.lanes.length - row-number * root.capacity));
+                    lane-width: (root.available-width + Space.medium) / self.peers - Space.medium;
                     artifact: root.artifact;
                 }
             }

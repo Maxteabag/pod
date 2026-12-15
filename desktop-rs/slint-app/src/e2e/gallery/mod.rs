@@ -1,8 +1,42 @@
 //! Fresh fake Host and real window per gallery walk. Set CLARP_CHECK_THEME
 //! to a catalog ID and CLARP_CHECK_SCALE to the desired UI percentage.
-mod options;
+mod errorbar;
+mod feeds;
+mod findbar;
+mod launch;
+mod library;
+mod menus;
+pub(super) mod options;
+mod overlays;
+mod panebar;
+mod queuebar;
 
 use super::*;
+
+fn preset() -> String {
+    std::env::var("CLARP_CHECK_THEME").unwrap_or_else(|_| "studio-light".into())
+}
+
+fn shot(out: &str, name: &str) {
+    let expected = preset();
+    let selected = app_now().engine.borrow().reading_theme();
+    let w = crate::window().expect("gallery window");
+    let live = w.global::<crate::Palette>();
+    let spec = clarp_core::reading_theme::effective(&expected);
+    check(
+        expected == selected
+            && Some(live.get_accent()) == spec["accent"].as_str().and_then(crate::view::color)
+            && Some(live.get_window()) == spec["window"].as_str().and_then(crate::view::color),
+        &format!("{name} uses {expected} with its live palette (selected {selected})"),
+    );
+    super::shot(out, name);
+}
+
+fn dropdown_open(w: &crate::AppWindow) -> bool {
+    !i_slint_core::window::WindowInner::from_pub(w.window())
+        .active_popups()
+        .is_empty()
+}
 
 pub(super) fn start(name: &str, out: String) {
     let mut stages: Vec<Stage> = vec![
@@ -12,8 +46,7 @@ pub(super) fn start(name: &str, out: String) {
                 if app.engine.borrow().connection_state() != "live" {
                     return false;
                 }
-                let theme =
-                    std::env::var("CLARP_CHECK_THEME").unwrap_or_else(|_| "studio-light".into());
+                let theme = preset();
                 let percent = std::env::var("CLARP_CHECK_SCALE").unwrap_or_else(|_| "100".into());
                 assert!(
                     clarp_core::reading_theme::themes()
@@ -21,7 +54,6 @@ pub(super) fn start(name: &str, out: String) {
                         .any(|item| item["id"] == theme.as_str())
                 );
                 crate::look::set_pref(&app_now(), w, "interactionmode", "standard");
-                crate::look::set_pref(&app_now(), w, "uiscale", "1");
                 crate::look::set_pref(&app_now(), w, "chromesize", &percent);
                 crate::look::set_pref(&app_now(), w, "chatzoom", &percent);
                 app.engine.borrow_mut().set_reading_theme(&theme);
@@ -34,8 +66,9 @@ pub(super) fn start(name: &str, out: String) {
         ),
         (
             "initial chat loaded",
-            Box::new(|app, _, elapsed| {
+            Box::new(|app, window, elapsed| {
                 elapsed >= Duration::from_millis(400)
+                    && window.global::<crate::Look>().get_zoom_note().is_empty()
                     && report().composer_focused
                     && app
                         .engine
@@ -47,6 +80,15 @@ pub(super) fn start(name: &str, out: String) {
     ];
     match name {
         "gallery-options" => options::stages(&mut stages, &out),
+        "gallery-library" => library::stages(&mut stages, &out),
+        "gallery-launch" => launch::stages(&mut stages, &out),
+        "gallery-feeds" => feeds::stages(&mut stages, &out),
+        "gallery-overlays" => overlays::stages(&mut stages, &out),
+        "gallery-errorbar" => errorbar::stages(&mut stages, &out),
+        "gallery-findbar" => findbar::stages(&mut stages, &out),
+        "gallery-menus" => menus::stages(&mut stages, &out),
+        "gallery-panebar" => panebar::stages(&mut stages, &out),
+        "gallery-queuebar" => queuebar::stages(&mut stages, &out),
         _ => panic!("unknown gallery walk {name}"),
     }
     run_stages(stages);

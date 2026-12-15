@@ -47,14 +47,17 @@ export component Confirm inherits Modal {
 // "transit" context, so focus never moves).
 export component TransitPicker inherits Modal {
     card-width: Grid.u230;
-    card-height: ProfileBridge.transit-step == "confirm" ? Grid.u95 : Grid.u210;
+    // A short model list should not leave a full blank page below it.
+    card-height: ProfileBridge.transit-step == "confirm" ? Math.max(Grid.u80, 10 * ChromeText.detail)
+        : Math.min(Grid.u210, Grid.u40 + Math.max(1, ProfileBridge.transit-choices.length)
+            * (3 * ChromeText.label + 2 * Space.room));
     dismissed => { ProfileBridge.transit-back(); }
     VerticalLayout {
         padding: Space.inset;
         spacing: Space.room;
         HorizontalLayout {
             spacing: Space.small;
-            Text { text: ProfileBridge.transit-title; color: Palette.text; font-size: ChromeText.body; font-weight: 600; wrap: word-wrap; horizontal-stretch: 1; }
+            Text { vertical-alignment: center; text: ProfileBridge.transit-title; color: Palette.text; font-size: ChromeText.body; font-weight: 600; wrap: word-wrap; horizontal-stretch: 1; }
             IconButton {
                 icon: @image-url("../icons/close.svg");
                 tip: ProfileBridge.transit-step == "backends"
@@ -101,9 +104,10 @@ export component TransitPicker inherits Modal {
             content-height: choices.preferred-height;
             choices := VerticalLayout {
                 width: parent.width;
+                padding-right: Space.normal;
                 spacing: Space.pin;
                 for choice[index] in ProfileBridge.transit-choices: Rectangle {
-                    border-radius: Look.keyboard-focus ? Design.fine : Design.control;
+                    border-radius: Look.keyboard-focus ? Design.fine : Look.inner-radius(Look.r-panel, root.card-width, Space.inset);
                     background: (touch.has-hover && choice.enabled) || index == ProfileBridge.transit-cursor ? Palette.hover : transparent;
                     accessible-role: button;
                     accessible-label: choice.detail != "" ? choice.label + ", " + choice.detail : choice.label;

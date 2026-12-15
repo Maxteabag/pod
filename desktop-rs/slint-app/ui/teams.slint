@@ -1,6 +1,6 @@
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
-import { ListView, Spinner } from "std-widgets.slint";
+import { ListView, Spinner, ScrollView } from "std-widgets.slint";
 import { Field, Editor } from "fields.slint";
 import { SelectBox } from "agent_controls.slint";
 import { IconButton, TextButton } from "kit/buttons.slint";
@@ -12,6 +12,7 @@ export struct TeamView {
     name: string,
     initial: string,
     colour: color,
+    initial-ink: color,
     depth: int,
     unread: int,
     subtitle: string,
@@ -172,9 +173,9 @@ export component Teams inherits Rectangle {
                         width: parent.width - Grid.u8;
                         height: Grid.u31;
                         border-radius: Look.r-control;
-                        background: team.selected ? Palette.border : touch.has-hover ? Palette.control : transparent;
+                        background: team.selected ? Palette.control : touch.has-hover ? Palette.hover : transparent;
                         border-width: team.selected ? Grid.pixel : 0px;
-                        border-color: Palette.muted;
+                        border-color: Palette.accent;
                         accessible-role: list-item;
                         accessible-label: team.name;
                         touch := TouchArea { mouse-cursor: pointer; clicked => { root.select(team.id); } }
@@ -188,7 +189,16 @@ export component Teams inherits Rectangle {
                                 y: Grid.u7;
                                 border-radius: Look.r-control;
                                 background: team.colour;
-                                Text { text: team.initial; color: Palette.text; font-size: ChromeText.body; font-weight: 600; }
+                                accessible-role: image;
+                                accessible-id: "team-initial:" + team.id;
+                                Text {
+                                    text: team.initial;
+                                    color: team.initial-ink;
+                                    font-size: ChromeText.body;
+                                    font-weight: 600;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
                             }
                             VerticalLayout {
                                 alignment: center;
@@ -257,8 +267,9 @@ export component Teams inherits Rectangle {
                             }
                         }
                     }
-                    if root.selected != "": Rectangle {
-                        height: Grid.u21;
+                    if root.selected != "": member-bar := Rectangle {
+                        property <length> target: Math.max(Grid.u14, ChromeText.note * 1.4 + Space.small);
+                        height: self.target + 2 * Space.small;
                         background: Palette.raised;
                         border-width: Grid.pixel;
                         border-color: Palette.border;
@@ -266,30 +277,46 @@ export component Teams inherits Rectangle {
                             padding-left: Space.medium;
                             padding-right: Space.room;
                             spacing: Space.small;
-                            alignment: start;
-                            for member in root.members: Rectangle {
-                                y: Grid.u3;
-                                height: Grid.u14;
-                                border-radius: Look.r-chip;
-                                background: Palette.border;
-                                HorizontalLayout {
-                                    padding-left: Space.room;
-                                    padding-right: Space.pin;
-                                    spacing: Space.pin;
-                                    Text { text: member.name; color: Palette.text; font-size: ChromeText.small; vertical-alignment: center; }
-                                    IconButton {
-                                        y: Grid.u1;
-                                        size: Grid.u12;
-                                        icon: @image-url("icons/rail-close.svg");
-                                        // i18n: Teams page, member chip, small close button tooltip and accessibility label (an action); {} is the agent's name
-                                        label: @tr("Remove member {}", member.name);
-                                        clicked => { root.remove-member(member.id); }
+                            member-scroll := ScrollView {
+                                // The built-in 50px minimum is taller than the member strip.
+                                min-height: 0px;
+                                min-width: 0px;
+                                horizontal-stretch: 1;
+                                vertical-scrollbar-policy: always-off;
+                                content-width: Math.max(self.visible-width, member-strip.preferred-width);
+                                content-height: self.visible-height;
+                                member-strip := HorizontalLayout {
+                                    x: 0px;
+                                    y: 0px;
+                                    alignment: start;
+                                    spacing: Space.small;
+                                    width: self.preferred-width;
+                                    height: member-scroll.visible-height;
+                                    for member in root.members: Rectangle {
+                                        y: (parent.height - self.height) / 2;
+                                        height: member-bar.target;
+                                        border-radius: Look.r-chip;
+                                        background: Palette.control;
+                                        HorizontalLayout {
+                                            padding-left: Space.room;
+                                            padding-right: Space.pin;
+                                            spacing: Space.pin;
+                                            Text { text: member.name; color: Palette.text; font-size: ChromeText.small; vertical-alignment: center; }
+                                            IconButton {
+                                                y: (parent.height - self.height) / 2;
+                                                size: Grid.u12;
+                                                icon: @image-url("icons/rail-close.svg");
+                                                // i18n: Teams page, member chip, small close button tooltip and accessibility label (an action); {} is the agent's name
+                                                label: @tr("Remove member {}", member.name);
+                                                clicked => { root.remove-member(member.id); }
+                                            }
+                                        }
                                     }
                                 }
                             }
                             Rectangle {
-                                y: Grid.u3;
-                                height: Grid.u14;
+                                y: (parent.height - self.height) / 2;
+                                height: member-bar.target;
                                 width: add.preferred-width + Grid.u8;
                                 border-radius: Look.r-chip;
                                 border-width: Grid.pixel;

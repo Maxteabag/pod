@@ -409,15 +409,17 @@ export component Pane inherits Rectangle {
 
     // Persona selector popover for the Instant New Chat Canvas (declared at
     // Pane root so Slint never places a PopupWindow inside a conditional).
+    property <length> persona-left;
+    property <length> persona-bottom;
     persona-popup := PopupWindow {
-        x: (root.width - Math.min(root.width - Grid.u16, Grid.u410)) / 2 + Grid.u60;
-        y: root.pane-top + Grid.u25;
-        width: Grid.u110;
+        x: Math.clamp(root.persona-left, Grid.u4, Math.max(Grid.u4, root.width - self.width - Grid.u4));
+        y: root.persona-bottom + Space.tight;
+        width: Math.min(Math.max(Grid.u110, 15 * ChromeText.detail), Math.max(Grid.pixel, root.width - Grid.u8));
         height: persona-body.height;
         close-policy: close-on-click-outside;
         persona-body := Rectangle {
             background: Palette.raised;
-            border-radius: Design.card;
+            border-radius: Look.r-menu;
             border-width: Grid.pixel;
             border-color: Palette.border;
             drop-shadow-blur: Grid.u9;
@@ -436,8 +438,8 @@ export component Pane inherits Rectangle {
                     padding: Space.small;
                     spacing: Space.pin;
                     for p-label[pi] in LaunchHub.instant-personas: Rectangle {
-                        height: Grid.u14;
-                        border-radius: Design.chip;
+                        height: Math.max(Grid.u14, ChromeText.detail * 1.4 + Space.small);
+                        border-radius: Look.r-option;
                         background: pi == LaunchHub.instant-persona-index ? Palette.accent.with-alpha(0.15) : pp-touch.has-hover ? Palette.hover : transparent;
                         accessible-role: button;
                         accessible-label: p-label;
@@ -508,6 +510,7 @@ export component Pane inherits Rectangle {
             y: root.pane-top + root.header-height;
             width: parent.width - 2 * root.pane-side;
             height: parent.height - root.pane-top - root.pane-bottom - root.header-height;
+            find-inset: FindBridge.open && FindBridge.pane == root.pane.id ? search-slot.height + Grid.u6 : 0px;
             rows: root.pane.messages;
             branches-offered: root.pane.branches-offered;
             branch-ready: root.pane.branch-ready;
@@ -555,7 +558,11 @@ export component Pane inherits Rectangle {
             width: parent.width - 2 * root.pane-side;
             height: parent.height - root.pane-top - root.pane-bottom;
             has-session: root.pane.session != "";
-            open-persona-popup => { persona-popup.show(); }
+            open-persona-popup(left, bottom) => {
+                root.persona-left = left - root.absolute-position.x;
+                root.persona-bottom = bottom - root.absolute-position.y;
+                persona-popup.show();
+            }
           }
           // The avatar and name open the profile. The inline status shares
           // the row with the right-aligned actions.
@@ -578,10 +585,13 @@ export component Pane inherits Rectangle {
             height: root.branch-height;
             pane: root.pane;
           }
-          // The find bar, at the top right of the chat (under its header).
-          if FindBridge.open && FindBridge.pane == root.pane.id: FindBar {
-            x: parent.width - root.pane-side - Grid.u4 - self.width;
+          // Keep the result readable even when the field takes several lines.
+          search-slot := VerticalLayout {
+            x: -root.pane-side - Grid.u4;
             y: root.pane-top + root.header-height + Grid.u3;
+            width: parent.width;
+            height: self.preferred-height;
+            if FindBridge.open && FindBridge.pane == root.pane.id: FindBar { }
           }
           // The chat's Host does not answer: the calm panel, its saved
           // messages below it.
@@ -716,6 +726,7 @@ export component Pane inherits Rectangle {
             }
           }
           composer := Composer {
+            pane-width: parent.width;
             lifting-text: root.copying && !root.settled;
             x: Look.keyboard-focus ? Frame.side : (parent.width - self.width) / 2;
             y: composer-box.composer-top;

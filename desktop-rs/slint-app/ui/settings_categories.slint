@@ -1,0 +1,91 @@
+import { ScrollView } from "std-widgets.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
+import { ChromeText, Look, Palette } from "theme.slint";
+
+component CategoryPill inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked();
+    border-radius: Look.r-chip;
+    border-width: Grid.pixel;
+    border-color: root.selected ? Palette.accent : Palette.border;
+    background: root.selected ? Palette.accent.with-alpha(0.16)
+        : pill-touch.pressed ? Palette.control.darker(0.12)
+        : pill-touch.has-hover ? Palette.hover : Palette.control;
+    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-item-selected: root.selected;
+    accessible-action-default => { root.clicked(); }
+    Text {
+        x: Space.room;
+        width: Math.max(0px, parent.width - 2 * self.x);
+        overflow: elide;
+        font-family: Palette.chrome-family;
+        text: root.label;
+        color: root.selected ? Palette.accent : Palette.chrome-text;
+        font-size: ChromeText.detail;
+        font-weight: root.selected ? 600 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    pill-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// All categories share the widest measured label. Reserve the selected
+// weight even in the inactive tabs so the pointer target never moves.
+// Very short windows can scroll the extra rows without losing the list.
+export component SettingsCategories inherits ScrollView {
+    in property <[{ id: string, label: string }]> tabs;
+    in property <string> active;
+    callback choose(string);
+    accessible-role: groupbox;
+    accessible-id: "settings-categories";
+    property <length> gap: Space.small;
+    property <length> minimum: measure.preferred-width + 2 * Space.room;
+    property <int> capacity: Math.max(1, Math.floor((root.width - Space.normal + root.gap) / (root.minimum + root.gap)));
+    property <int> rows: Math.max(1, Math.ceil(root.tabs.length / root.capacity));
+    property <int> columns: Math.max(1, Math.ceil(root.tabs.length / root.rows));
+    property <length> cell: Math.max(0px, Math.min(root.minimum,
+        (root.visible-width + root.gap) / root.columns - root.gap));
+    property <length> pitch: Math.max(Grid.u14, line.preferred-height + 2 * Space.small) + root.gap;
+    public pure function offset(index: int) -> length {
+        return Math.floor(index / root.columns) * root.pitch;
+    }
+    min-width: 0px;
+    horizontal-stretch: 1;
+    height: Math.min(2, root.rows) * root.pitch - root.gap;
+    horizontal-scrollbar-policy: always-off;
+    content-width: self.visible-width;
+    content-height: root.rows * root.pitch - root.gap;
+    line := Text {
+        visible: false;
+        font-family: Palette.chrome-family;
+        font-size: ChromeText.detail;
+        font-weight: 600;
+        text: "Ag";
+    }
+    measure := VerticalLayout {
+        visible: false;
+        for tab in root.tabs: Text {
+            text: tab.label;
+            font-family: Palette.chrome-family;
+            font-size: ChromeText.detail;
+            font-weight: 600;
+        }
+    }
+    for tab[i] in root.tabs: CategoryPill {
+        x: Math.mod(i, root.columns) * (root.cell + root.gap);
+        y: root.offset(i);
+        height: root.pitch - root.gap;
+        width: root.cell;
+        accessible-id: "settings-category:" + tab.id;
+        label: tab.label;
+        selected: root.active == tab.id || (root.active == "" && tab.id == "all");
+        clicked => { root.choose(tab.id); }
+    }
+}

@@ -141,6 +141,25 @@ fn updates_presenter_filters_ci_runs_and_projects_armed_delete() {
 }
 
 #[test]
+fn updates_presenter_shows_a_distinct_session_or_host_without_echoing_the_name() {
+    let port = FakeUpdatesPort {
+        attention: vec![
+            json!({"agent_name": "Mike", "session": "mike"}),
+            json!({"agent_name": "Mike", "session": "mike-2"}),
+            json!({"agent_name": "Mike", "session": "@remote/mike"}),
+            json!({"agent_name": "Mike", "session": "@remote/mike", "host": "Office"}),
+            json!({"session": "rachel"}),
+        ],
+        jobs: vec![],
+        artifacts: vec![],
+        pending_keys: vec![],
+    };
+    let vm = UpdatesPresenter.project((&port, None));
+    let labels: Vec<_> = vm.attention.iter().map(|a| a.meta.as_str()).collect();
+    assert_eq!(labels, ["Mike", "Mike  ·  mike-2", "Mike", "Mike  ·  Office", "rachel"]);
+}
+
+#[test]
 fn native_ui_updates_confirmation_and_pending_state_belong_to_one_host() {
     let mut port = FakeUpdatesPort {
         attention: vec![],
