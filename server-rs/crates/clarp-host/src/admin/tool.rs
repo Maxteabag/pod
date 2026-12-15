@@ -193,8 +193,8 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
             },
         };
     }
-    // Only an explicitly supplied owner token can request an update. Never
-    // promote the installed tools token or retry a possibly accepted request.
+    // Keep the direct update path for owner terminals using older Hosts.
+    // Agent invocations go through /tools/run with their own credential.
     if matches!(name.as_str(), "pod-admin" | "clarp-admin")
         && argv == ["update"]
         && owner_mode

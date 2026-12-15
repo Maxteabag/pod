@@ -10413,6 +10413,7 @@ fn a_limited_device_is_refused_as_the_python_host_refuses_it_and_let_through_whe
         ("GET", "/past-sessions", b""),
         ("GET", "/terminal/echo", b""),
         ("POST", "/stop", b"{\"session\":\"echo\"}"),
+        ("POST", "/server-update", b"{}"),
         ("POST", "/agents", b"{}"),
         ("POST", "/controller-actions/a/b/invoke", b"{}"),
         ("POST", "/controller-actions/audit", b"{}"),
@@ -25304,6 +25305,15 @@ fn a_screen_of_something_this_host_has_not_is_answered_and_a_change_to_it_refuse
 
     // Tokenless local access cannot authorize a Host update.
     assert_eq!(host.ask("POST", "/server-update", Some(&json!({}))).0, 403);
+    assert_eq!(
+        host.ask(
+            "POST",
+            "/tools/run",
+            Some(&json!({"tool":"pod-admin","argv":["update"]})),
+        )
+        .0,
+        403
+    );
 
     // Dreaming was removed: `/agent-dreaming` is no route, `/server-info` does not advertise it,
     // snapshots omit `dreaming_enabled`, and older clients sending `dreaming_enabled` are ignored.

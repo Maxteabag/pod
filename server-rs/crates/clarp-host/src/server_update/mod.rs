@@ -7,7 +7,7 @@ use crate::edge::{ApiError, App, Presented, Principal};
 use axum::{
     Extension, Json, Router,
     extract::{Query, State},
-    http::{HeaderMap, StatusCode},
+    http::{Method, StatusCode},
     routing::get,
 };
 use serde_json::{Value, json};
@@ -18,18 +18,26 @@ use std::sync::{
 };
 
 const INSTALL: &str = "curl -fsSL https://raw.githubusercontent.com/Maxteabag/pod/main/server-rs/tools/install-from-release | bash";
+const PATH: &str = "/server-update";
+pub(crate) const AUTH_REQUIRED: &str = "Authenticated Host bearer token required.";
 const OFFLINE: &str = "Could not check for Host updates. Check your connection and try again.";
 
 #[derive(Default)]
-struct Updates {
+pub struct Updates {
     releases: release::Releases,
     starting: AtomicBool,
 }
 
 pub(super) fn routes() -> Router<App> {
-    Router::new()
-        .route("/server-update", get(status).post(start))
-        .layer(Extension(Arc::new(Updates::default())))
+    Router::new().route(PATH, get(status).post(start))
+}
+
+pub(crate) fn is_start(method: &Method, path: &str) -> bool {
+    method == Method::POST && path == PATH
+}
+
+pub(crate) fn authenticated(app: &App, presented: Presented) -> bool {
+    presented == Presented::Header && !app.config.auth_token.is_empty()
 }
 
 fn prefix(sha: &str) -> &str {
@@ -38,7 +46,6 @@ fn prefix(sha: &str) -> &str {
 
 async fn status(
     State(app): State<App>,
-    Extension(updates): Extension<Arc<Updates>>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Json<Value> {
     let mut body = json!(crate::edge::identity(&app));
@@ -47,7 +54,7 @@ async fn status(
     let latest = if version.is_empty() {
         None
     } else {
-        updates.releases.latest(force).await
+        app.server_updates.releases.latest(force).await
     };
     let sha = latest.as_deref().map(prefix).unwrap_or_default();
     let available = !sha.is_empty() && !prefix(version).eq_ignore_ascii_case(sha);
@@ -82,15 +89,12 @@ async fn status(
     Json(body)
 }
 
-type Reply = Result<(StatusCode, Json<Value>), ApiError>;
+type Reply = Result<Json<Value>, ApiError>;
 
 fn accepted(sha: &str, message: &str) -> Reply {
-    Ok((
-        StatusCode::OK,
-        Json(json!({
-            "ok":true, "updating":true, "latest_version":prefix(sha), "message":message
-        })),
-    ))
+    Ok(Json(json!({
+        "ok":true, "updating":true, "latest_version":prefix(sha), "message":message
+    })))
 }
 
 struct Starting(Arc<Updates>);
@@ -102,33 +106,40 @@ impl Drop for Starting {
 
 async fn start(
     State(app): State<App>,
-    Extension(updates): Extension<Arc<Updates>>,
     Extension(principal): Extension<Principal>,
     Extension(presented): Extension<Presented>,
-    headers: HeaderMap,
 ) -> Reply {
-    // Tokenless local requests also get Principal::Administrator. A full
-    // device issued by an agent is not proof of owner authorization either.
-    if presented != Presented::Header
-        || app.config.auth_token.is_empty()
-        || principal.is_agent_request(&headers)
-        || !principal.connector_owner(&app)
-    {
+    if !authenticated(&app, presented) {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, AUTH_REQUIRED));
+    }
+    if matches!(
+        principal,
+        Principal::Device {
+            scope: crate::pairing::Scope::Limited,
+            ..
+        }
+    ) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
-            "Authenticated Host owner required.",
+            clarp_kernel::devices::LIMITED_REFUSAL,
         ));
     }
-    let Some(install) = runner::installation(&app) else {
+    launch(&app).await
+}
+
+pub(crate) async fn launch(app: &App) -> Reply {
+    let Some(install) = runner::installation(app) else {
         let message = "In-app Host updates are not supported. Run the Pod Host installer on the Host machine.";
-        return Ok((
+        return Err(ApiError::custom(
             StatusCode::CONFLICT,
-            Json(json!({
+            message,
+            json!({
                 "ok":false, "can_update_in_app":false, "update_method":"installer",
                 "update_command":INSTALL, "message":message, "error":message
-            })),
+            }),
         ));
     };
+    let updates = &app.server_updates;
     const BUSY: &str = "Update already in progress.";
     if updates.starting.swap(true, Ordering::Acquire) {
         return accepted("", BUSY);
@@ -143,11 +154,10 @@ async fn start(
         .await
         .ok_or_else(|| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, OFFLINE))?;
     if prefix(&sha).eq_ignore_ascii_case(prefix(&app.config.deployed_version)) {
-        return Ok((
-            StatusCode::OK,
-            Json(json!({"ok":true, "updating":false,
-            "latest_version":prefix(&sha), "message":"Your Host is up to date."})),
-        ));
+        return Ok(Json(json!({
+            "ok":true, "updating":false, "latest_version":prefix(&sha),
+            "message":"Your Host is up to date."
+        })));
     }
     let target = sha.clone();
     let launched = tokio::task::spawn_blocking(move || {

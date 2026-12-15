@@ -553,14 +553,22 @@ pub(crate) async fn skills(
     }
 }
 
-/// `pod-admin update`: points callers at the Pod Host release installer.
-pub(crate) fn update() -> ToolAnswer {
-    ToolAnswer::said(
-        crate::tools::NOT_HERE,
-        "pod-admin update: use an owner token or Settings → Software Update. \
-         Install a new release with `curl -fsSL https://raw.githubusercontent.com/Maxteabag/pod/main/server-rs/tools/install-from-release | bash` \
-         or `server-rs/tools/install-host`.",
-    )
+/// `pod-admin update`: use the Host's native, detached release updater.
+pub(crate) async fn update(app: &App, args: &[String]) -> ToolAnswer {
+    if !args.is_empty() {
+        return ToolAnswer::said(2, "usage: pod-admin update");
+    }
+    match crate::server_update::launch(app).await {
+        Ok(body) => ToolAnswer::printed(
+            0,
+            body["message"].as_str().unwrap_or("Host update accepted."),
+        ),
+        Err(why) if why.status() == axum::http::StatusCode::CONFLICT => ToolAnswer::said(
+            crate::tools::NOT_HERE,
+            format!("pod-admin update: {}", why.message()),
+        ),
+        Err(why) => ToolAnswer::said(1, format!("pod-admin update: {}", why.message())),
+    }
 }
 
 /// `pod-admin rollback`: points callers at `install-host --rollback`.

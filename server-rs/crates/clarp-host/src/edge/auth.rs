@@ -321,6 +321,7 @@ pub(super) async fn authorize(
     }
     let picture = path.starts_with(PICTURES) || path.starts_with(SIGNED_PICTURES);
     let read = request.method() == Method::GET;
+    let starts_update = crate::server_update::is_start(request.method(), &path);
     let open = path == EXCHANGE
         || (read && (path == PAIRING_IDENTITY || picture || crate::web_app::public_root(&path)));
     let local = is_local_request(&request);
@@ -348,7 +349,12 @@ pub(super) async fn authorize(
                     .door
                     .refused(&source, "too many authentication failures");
                 too_many.unwrap_or_else(|| {
-                    ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized").into_response()
+                    if starts_update {
+                        ApiError::new(StatusCode::FORBIDDEN, crate::server_update::AUTH_REQUIRED)
+                            .into_response()
+                    } else {
+                        ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized").into_response()
+                    }
                 })
             }
             // A Host without a token is open to whoever is on its machine, and nobody there
@@ -410,10 +416,14 @@ pub(super) async fn authorize(
                         });
                     }
                 }
-                let caller = if principal == Principal::Tools
-                    || turn_of(request.headers()).is_some()
-                {
-                    let verified = crate::coordination::token_of(&app, turn_of(request.headers()))
+                let turn = turn_of(request.headers()).or_else(|| {
+                    request.headers()
+                        .get("x-pod-turn")
+                        .filter(|_| starts_update)
+                        .and_then(|value| value.to_str().ok())
+                });
+                let caller = if principal == Principal::Tools || turn.is_some() {
+                    let verified = crate::coordination::token_of(&app, turn)
                         .await
                         .ok()
                         .flatten()

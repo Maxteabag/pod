@@ -352,7 +352,7 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
         Some((command, rest)) if command == "skills" => {
             crate::admin_ops::skills(app, call, rest, owner_token).await
         }
-        Some((command, _)) if command == "update" => crate::admin_ops::update(),
+        Some((command, rest)) if command == "update" => crate::admin_ops::update(app, rest).await,
         Some((command, _)) if command == "rollback" => crate::admin_ops::rollback(),
         Some((command, rest)) if command == "stop" || command == "repair" => {
             messaging::control(app, call, command, rest).await

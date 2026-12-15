@@ -127,6 +127,7 @@ pub struct App {
     pub pair_cache: Arc<crate::pairs::PairCache>,
     /// Idempotency ledger for retried `/tools/run` write invocations (issue 884).
     pub tool_calls: Arc<crate::tools::CallLedger>,
+    pub server_updates: Arc<crate::server_update::Updates>,
     /// Active verified `clarp_org` policy bundle (empty in default self-hosted mode).
     pub org: crate::org::OrgState,
 }

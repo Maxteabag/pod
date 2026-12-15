@@ -64,16 +64,61 @@ fn start(place: &Place, url: &str, extra: &[(&str, &str)]) -> Host {
     place.start_in(OWNER, &[], &env)
 }
 
+fn agent_turn(host: &Host, place: &Place) -> String {
+    let session = host.new_agent("Updater");
+    host.send(&session, "ready", "update-turn");
+    wait_for("agent turn to finish", || host.state(&session) == "done");
+    let id = bound_privacy::agent_id(host, &session);
+    bound_privacy::first_turn_token(place, &id)
+}
+
+fn agent_update(host: &Host, place: &Place, turn: &str) -> (i32, String, String) {
+    let out = place
+        .host_command()
+        .args(["tool", "pod-admin", "update"])
+        .env("CLARP_HOST_ADDR", &host.address)
+        .env("CLARP_TOOL_TOKEN", clarp_host::tool_token(OWNER))
+        .env("CLARP_PROVIDER_TURN", turn)
+        .ended();
+    (
+        out.status.code().unwrap(),
+        String::from_utf8(out.stdout).unwrap(),
+        String::from_utf8(out.stderr).unwrap(),
+    )
+}
+
 #[test]
-fn server_update_owner_only_and_unsupported() {
+fn server_update_requires_a_bearer_and_a_full_scope() {
     let place = Place::new("update-auth");
     let host = place.start_with_token(OWNER);
     let post = |token| host.ask_as(token, "POST", UPDATE, Some(&json!({})));
-    assert_eq!(post("").0, 401);
+    let turn = agent_turn(&host, &place);
     let tools = clarp_host::tool_token(OWNER);
-    assert_eq!(post(&tools).0, 403);
+    assert_eq!(post(&tools).0, 409);
     let (limited, _) = pair(&host, "limited", "limited");
-    assert_eq!(post(&limited).0, 403);
+    let call = br#"{"tool":"pod-admin","argv":["update"]}"#;
+    let turn_header = [("X-Pod-Turn", turn.as_str())];
+    for token in ["", "bad-token", &limited] {
+        assert_eq!(
+            fetch(&host, token, "POST", UPDATE, &turn_header, b"").status,
+            403
+        );
+    }
+    assert_eq!(
+        fetch(&host, &limited, "POST", "/tools/run", &[], call).status,
+        403
+    );
+    let cookie = format!("claude_pwa_token={OWNER}");
+    let headers = [
+        ("Cookie", cookie.as_str()),
+        ("Content-Type", "application/json"),
+    ];
+    assert_eq!(fetch(&host, "", "POST", UPDATE, &headers, b"").status, 403);
+    assert_eq!(
+        fetch(&host, "", "POST", "/tools/run", &headers, call).status,
+        403
+    );
+    assert_eq!(post("").0, 403);
     let (_, issued) = host.ask_as(
         &tools,
         "POST",
@@ -86,7 +131,7 @@ fn server_update_owner_only_and_unsupported() {
         "/pairing/exchange",
         Some(&json!({"code":issued["code"],"device_name":"tool"})),
     );
-    assert_eq!(post(paired["device"]["token"].as_str().unwrap()).0, 403);
+    assert_eq!(post(paired["device"]["token"].as_str().unwrap()).0, 409);
     let (status, body) = post(OWNER);
     assert_eq!(status, 409);
     assert_eq!(body["ok"], false);
@@ -99,13 +144,22 @@ fn server_update_owner_only_and_unsupported() {
             .unwrap()
             .contains("install-from-release")
     );
-    let native = installed(&place);
     for opt in [
         ("CLARP_DISABLE_IN_APP_UPDATE", "1"),
         ("POD_HOST_MODE", "managed"),
     ] {
+        let root = Place::new("update-disabled");
+        let native = installed(&root);
         let disabled = start(&native, "http://127.0.0.1:1", &[opt]);
         assert_eq!(disabled.ask("POST", UPDATE, None).0, 409);
+        let turn = agent_turn(&disabled, &native);
+        let (exit, stdout, stderr) = agent_update(&disabled, &native, &turn);
+        assert_eq!(exit, 69, "{stderr}");
+        assert!(stdout.is_empty(), "{stdout}");
+        assert!(
+            stderr.contains("In-app Host updates are not supported"),
+            "{stderr}"
+        );
     }
 }
 
@@ -125,6 +179,7 @@ fn server_update_cache_force_fallback_offline() {
         (200, "💥bad".into()),
     ]);
     let host = start(&place, &url, &[]);
+    let turn = agent_turn(&host, &place);
     let get = |suffix: &str| host.ask("GET", &format!("{UPDATE}{suffix}"), None).1;
     let status = get("");
     assert_eq!(status["version"], OLD);
@@ -137,6 +192,11 @@ fn server_update_cache_force_fallback_offline() {
     assert_eq!(get("")["latest_version"], &NEW[..12]);
     assert_eq!(get("?force=1")["update_available"], false);
     assert_eq!(host.ask("POST", UPDATE, None).1["updating"], false);
+    assert_eq!(
+        agent_update(&host, &place, &turn),
+        (0, "Your Host is up to date.\n".into(), String::new())
+    );
+    assert!(!place.root.join("run/self-update.json").exists());
     assert_eq!(get("?force=true")["latest_version"], &NEW[..12]);
     assert_eq!(get("?force=1")["checked"], false);
     server.join().unwrap();
@@ -150,6 +210,13 @@ fn server_update_cache_force_fallback_offline() {
             .contains("Could not check")
     );
     assert_eq!(host.ask("POST", UPDATE, None).0, 503);
+    let (exit, stdout, stderr) = agent_update(&host, &place, &turn);
+    assert_eq!(exit, 1, "{stderr}");
+    assert!(stdout.is_empty(), "{stdout}");
+    assert!(
+        stderr.contains("Could not check for Host updates"),
+        "{stderr}"
+    );
 }
 
 // Exercise the real worker, bundled installer and checksum check without
@@ -171,6 +238,7 @@ fn server_update_detached_single_flight_and_failure_survive_host_exit() {
         "systemd-run",
         r#"
 [[ $1 == --user && $2 == --unit=clarp-host-self-update-* && $3 == --collect ]]
+echo launch >> "$HOME/launches"
 shift 5
 setsid "$@" </dev/null >/dev/null 2>&1 &
 "#,
@@ -199,18 +267,39 @@ fi
     let options = [("PATH", path.as_str()), ("INVOCATION_ID", "mock")];
     let host = start(&place, &url, &options);
     let (phone, _) = pair(&host, "owner", "full");
-    let post = || host.ask_as(&phone, "POST", UPDATE, None);
+    let turn = agent_turn(&host, &place);
+    let tools = clarp_host::tool_token(OWNER);
+    let post = || {
+        let reply = fetch(&host, &tools, "POST", UPDATE, &[("X-Pod-Turn", &turn)], b"");
+        (
+            reply.status,
+            serde_json::from_slice::<Value>(&reply.body).unwrap(),
+        )
+    };
     let lock = place.root.join("run/self-update.lock");
     fs::create_dir_all(lock.parent().unwrap()).unwrap();
     let held = fs::File::create(lock).unwrap();
     held.lock().unwrap();
-    assert_eq!(post().1["message"], "Update already in progress.");
+    assert_eq!(
+        host.ask_as(&phone, "POST", UPDATE, None).1["message"],
+        "Update already in progress."
+    );
     drop(held);
     let (code, reply) = post();
     assert_eq!(code, 200, "{reply}");
     assert_eq!(reply["updating"], true);
     assert_eq!(reply["latest_version"], &NEW[..12]);
-    assert_eq!(post().1["message"], "Update already in progress.");
+    assert!(
+        reply["message"]
+            .as_str()
+            .unwrap()
+            .contains("Host update started")
+    );
+    wait_for("signed update request attribution", || {
+        host.heard.lock().unwrap().lines().any(|line| {
+            line.contains("agent token (agent ") && line.contains("POST /server-update -> 200")
+        })
+    });
     drop(host);
     let attempt = || {
         serde_json::from_slice::<Value>(&fs::read(place.root.join("run/self-update.json")).unwrap())
@@ -219,6 +308,11 @@ fi
     wait_for("the detached installer to reject corrupt assets", || {
         attempt()["result"] == "failed"
     });
+    let home = sealed::home(&place.root);
+    assert_eq!(
+        fs::read_to_string(home.join("launches")).unwrap(),
+        "launch\n"
+    );
     let log = fs::read_to_string(place.root.join("logs/self-update.log")).unwrap();
     assert!(log.contains("do not match"), "{log}");
     assert_eq!(log.matches("Updating Host to").count(), 1);
@@ -231,7 +325,7 @@ fi
     );
     server.join().unwrap();
 
-    // Retry from the owner's CLI with a complete, verified release fixture.
+    // Retry from the agent CLI with a complete, verified release fixture.
     // The stub install-host waits until the old process is gone before it
     // records --start. A second request must see the worker's file lock.
     let assets = sealed::home(&place.root).join("assets");
@@ -265,10 +359,9 @@ sha256sum *.tar.gz > SHA256SUMS
         ])
         .ended();
     assert!(built.status.success(), "{built:?}");
-    let (code, stdout, stderr) = tool(&restarted, &place.root, None, &["pod-admin", "update"]);
+    let (code, stdout, stderr) = agent_update(&restarted, &place, &turn);
     assert_eq!(code, 0, "{stderr}");
     assert!(stdout.contains("Host update started"), "{stdout}");
-    let home = sealed::home(&place.root);
     wait_for("verified installer", || home.join("ready").is_file());
     assert!(
         restarted.get(UPDATE)["status_message"]
@@ -277,8 +370,16 @@ sha256sum *.tar.gz > SHA256SUMS
             .contains("Updating Host")
     );
     assert_eq!(
-        restarted.ask("POST", UPDATE, None).1["message"],
+        restarted.ask_as(&tools, "POST", UPDATE, None).1["message"],
         "Update already in progress."
+    );
+    assert_eq!(
+        agent_update(&restarted, &place, &turn),
+        (0, "Update already in progress.\n".into(), String::new())
+    );
+    assert_eq!(
+        fs::read_to_string(home.join("launches")).unwrap(),
+        "launch\nlaunch\n"
     );
     drop(restarted);
     fs::write(home.join("continue"), "").unwrap();
@@ -298,6 +399,7 @@ fn server_update_stalled_release_is_bounded_and_second_post_does_not_launch() {
     let server = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", server.local_addr().unwrap());
     let host = start(&place, &url, &[]);
+    let turn = agent_turn(&host, &place);
     let address = host.address.clone();
     std::thread::scope(|scope| {
         let first = scope.spawn(|| host.ask("POST", UPDATE, None));
@@ -308,8 +410,9 @@ fn server_update_stalled_release_is_bounded_and_second_post_does_not_launch() {
             stalled.is_some()
         });
         let started = Instant::now();
-        let second = host.ask("POST", UPDATE, None);
-        assert_eq!(second.1["message"], "Update already in progress.");
+        let (code, stdout, stderr) = agent_update(&host, &place, &turn);
+        assert_eq!(code, 0, "{stderr}");
+        assert_eq!(stdout, "Update already in progress.\n");
         assert_eq!(first.join().unwrap().0, 503);
         assert!(started.elapsed() < Duration::from_secs(10), "{address}");
         assert!(!place.root.join("run/self-update.json").exists());
