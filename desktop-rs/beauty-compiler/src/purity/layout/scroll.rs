@@ -42,6 +42,14 @@ fn list_view(element: &Node, component: &str, report: &mut impl FnMut(&str)) {
     {
         report("reserve the list scrollbar gutter outside every action and inside the frame");
     }
+    if component == "SelectBox" && !expression(element).contains("Look.reveal(") {
+        report("reveal the selected choice when its list opens");
+    }
+    if component == "KeymapEditor"
+        && !expression(element).contains("changedvisible-height=>{root.reveal-current()")
+    {
+        report("keep the current key binding in view as the editor resizes");
+    }
     if component == "ProcessPopover"
         && !element.descendants().any(|child| {
             child.kind() == K::Element
@@ -75,6 +83,37 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
         ("SelectBox", "ScrollView")
         | ("KeymapEditor", "ListView")
         | ("ProcessPopover", "ScrollView") => list_view(element, component, report),
+        ("ListScrollbar", "Rectangle") if elements(element).next().is_none() => {
+            if !matches(
+                element,
+                &[
+                    ("width", "Space.gutter"),
+                    ("end-inset", "root.height>=Grid.u32?Space.large:Space.tight"),
+                    ("travel", "root.span-thumb.height"),
+                ],
+            ) {
+                report("reserve thumb travel even in a short list");
+            }
+        }
+        ("ProcessPopover", "Text")
+            if binding(element, "text").as_deref() == Some("root.confirm") =>
+        {
+            if !elements(element)
+                .next()
+                .is_some_and(|p| kind(&p) == "VerticalLayout")
+                || binding(element, "wrap").as_deref() != Some("word-wrap")
+            {
+                report("give process confirmation text a full line above its actions");
+            }
+        }
+        ("Pane", "PaneJumpButton") => {
+            if !binding(element, "x").is_some_and(|x| {
+                x.contains("root.pane-side+transcript.scrollbar-space+Space.small")
+                    && x.contains("-Math.max(")
+            }) {
+                report("keep Jump to latest clear of the expanded scrollbar");
+            }
+        }
         ("ListScrollbar", "Rectangle") if named(element, "thumb") => {
             if !matches(
                 element,
