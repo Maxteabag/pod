@@ -68,11 +68,12 @@ export component ToolGroup inherits Rectangle {
     // Neighbouring groups share a pitch so a wrapped line starts below
     // the tallest control, including a segmented frame and its insets.
     in property <length> shared-height;
+    in property <length> gap: Space.small;
     in property <length> room;
     in property <{right: length, top: length}> after;
     in property <bool> at-end;
     in property <length> reserve;
-    property <length> start: root.after.right > 0px ? root.after.right + Space.small : 0px;
+    property <length> start: root.after.right > 0px ? root.after.right + root.gap : 0px;
     property <bool> wrap-line: root.start > 0px && root.start + root.width + root.reserve > root.room;
     width: Math.min(root.room, root.natural);
     height: Math.max(Grid.u13, strip.natural-height, root.shared-height);

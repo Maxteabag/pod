@@ -99,16 +99,18 @@ export component ArtifactPanelImageView inherits VerticalLayout {
 export component ArtifactPanelSteerBar inherits Rectangle {
     vertical-stretch: 0;
     background: Palette.raised;
+    // Give adjacent presets the same room as the entry in a narrow pane.
+    property <length> side: root.width < Grid.u130 ? Space.small : Space.room;
     height: steer-col.preferred-height;
     Rectangle { y: 0; height: Grid.pixel; width: parent.width; background: Palette.border; }
     steer-col := VerticalLayout {
-        padding-left: Space.room;
-        padding-right: Space.room;
+        padding-left: root.side;
+        padding-right: root.side;
         padding-top: Space.normal;
         padding-bottom: Space.normal;
         spacing: Space.small;
         presets := Rectangle {
-            width: Math.max(0px, root.width - 2 * Space.room);
+            width: Math.max(0px, root.width - 2 * root.side);
             height: fix.position.bottom;
             revise := FlowAction {
                 room: presets.width;
@@ -153,7 +155,7 @@ export component ArtifactPanelSteerBar inherits Rectangle {
             }
         }
         entry := Rectangle {
-            width: Math.max(0px, root.width - 2 * Space.room);
+            width: Math.max(0px, root.width - 2 * root.side);
             height: Math.max(Grid.u14, steer-input.preferred-height + 2 * Space.tight, send.height);
             Rectangle {
                 x: 0px;
