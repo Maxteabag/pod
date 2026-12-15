@@ -10,6 +10,8 @@ pub(super) fn switcher_check(out: String) {
     let out4 = out.clone();
     let theme_before = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
     let theme_before2 = theme_before.clone();
+    let had_stamps = Rc::new(Cell::new(false));
+    let before_toggle = had_stamps.clone();
     fn first(window: &crate::AppWindow) -> String {
         window.get_switcher_rows().row_data(0).map(|r| format!("{}:{}", r.kind, r.label)).unwrap_or_default()
     }
@@ -162,12 +164,15 @@ pub(super) fn switcher_check(out: String) {
             headless::press(Key::Return);
             true
         })),
-        ("split", Box::new(|app, window, _| {
+        ("split", Box::new(move |app, window, _| {
             if window.get_switcher_open() || app.engine.borrow().panes().pane_count() != 2 {
                 return false;
             }
             check(true, "choosing a command runs it");
-            check(rows(window).iter().all(|r| r.stamp.is_empty()), "timestamps are off by default");
+            let initial = clarp_core::prefs::flag(app.engine.borrow().settings(), "timestamps");
+            check(rows(window).iter().any(|r| !r.stamp.is_empty()) == initial,
+                "timestamps follow the active theme before the toggle");
+            before_toggle.set(initial);
             headless::press_with(&[Key::Control], "k");
             true
         })),
@@ -243,8 +248,12 @@ pub(super) fn switcher_check(out: String) {
             headless::press(Key::Return);
             true
         })),
-        ("stamps", Box::new(|_, window, elapsed| {
-            if window.get_switcher_open() || rows(window).iter().all(|r| r.stamp.is_empty()) || !report().composer_focused || elapsed < Duration::from_millis(200) {
+        ("stamps", Box::new(move |app, window, elapsed| {
+            let messages = rows(window);
+            if window.get_switcher_open() || messages.is_empty()
+                || messages.iter().any(|r| !r.stamp.is_empty()) == had_stamps.get()
+                || clarp_core::prefs::flag(app.engine.borrow().settings(), "timestamps") == had_stamps.get()
+                || !report().composer_focused || elapsed < Duration::from_millis(200) {
                 return false;
             }
             check(true, "the setting applies at once");
