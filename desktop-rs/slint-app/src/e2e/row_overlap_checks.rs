@@ -174,6 +174,12 @@ fn fit_of(item: &ItemRc) -> Option<Fit> {
     (!what.is_empty()).then_some(Fit { top, given, needs, what, wraps: wrap != TextWrap::NoWrap, lines, align, clip: (f32::NEG_INFINITY, f32::INFINITY) })
 }
 
+/// The shaped lines at their actual alignment, before any parent clips them.
+pub(super) fn unclipped_lines(item: &ItemRc) -> Option<(f32, f32)> {
+    let fit = fit_of(item)?;
+    (fit.needs <= fit.given + SLACK).then(|| fit.drawn())
+}
+
 /// The active chat's viewport (top, bottom) and the rows drawn in it.
 fn drawn() -> Option<((f32, f32), Vec<Drawn>)> {
     let app = app_now();
