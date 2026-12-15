@@ -14,6 +14,7 @@ export component NativeButton inherits Rectangle {
     in property <bool> danger;
     in property <bool> enabled: true;
     callback clicked();
+    callback reveal();
     height: Math.max(Design.target, ChromeText.detail * Design.ui-leading + Space.medium);
     preferred-width: label.preferred-width + Grid.u12 + (root.icon.width > 0 ? ChromeText.detail + Space.small : 0px);
     min-width: Grid.u18;
@@ -49,7 +50,10 @@ export component NativeButton inherits Rectangle {
     }
     keys := FocusScope {
         enabled: root.enabled;
-        changed has-focus => { NativeBridge.keyboard = self.has-focus; }
+        changed has-focus => {
+            NativeBridge.keyboard = self.has-focus;
+            if (self.has-focus) { root.reveal(); }
+        }
         key-pressed(event) => {
             if (event.text == Key.Return || event.text == " ") {
                 if (!event.repeat && root.enabled) { root.clicked(); }
