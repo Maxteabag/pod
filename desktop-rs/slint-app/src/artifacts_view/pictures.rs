@@ -32,6 +32,7 @@ impl PictureKey {
     fn current(&self, engine: &Engine, session: &str) -> bool {
         engine.transcript_image_pairing(session).as_ref() == Some(&self.pairing)
             && engine.transcript_image_host(session) == Some(self.host.as_str())
+            && (!self.path.starts_with("/upload-image/") || engine.upload_image_supported(session))
             && self.owner.as_ref().is_none_or(|(slug, agent)| {
                 slug == session && agent == engine.transcript_image_agent(session)
             })

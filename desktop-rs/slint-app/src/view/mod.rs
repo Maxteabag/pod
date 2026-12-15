@@ -19,7 +19,7 @@ pub(crate) use markdown::{
 };
 #[allow(unused_imports)]
 pub(crate) use rows::{
-    QueueGrace, RowCache, SEND_STATUS_GRACE, Shown, message_row, message_stamp, queued_shown,
+    ChatImages, QueueGrace, RowCache, SEND_STATUS_GRACE, Shown, message_row, message_stamp, queued_shown,
     receipt_key, receipt_row, record_in_place_update, reuse_message_blocks,
     reuse_message_row_models, send_status_due, sync_rows, sync_stats, tool_row,
 };

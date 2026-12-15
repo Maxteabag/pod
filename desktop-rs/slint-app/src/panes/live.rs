@@ -291,7 +291,8 @@ impl App {
             let preference = changes.iter().any(|c| matches!(c, Change::Preferences | Change::Roster)) && pane.presented_with != Some(presentation);
             let identity_changed = changes.iter().any(|c| matches!(c, Change::Roster))
                 && self.engine.borrow().transcript_identity(&session) != pane.presented_identity();
-            let rebound_images = pane.has_images && !pane.rows.images_current(&self.engine.borrow(), &session);
+            let rebound_images = (pane.has_images || pane.rows.has_uploads)
+                && !pane.rows.images_current(&self.engine.borrow(), &session);
             let full_conv = fresh
                 || identity_changed
                 || rebound_images
