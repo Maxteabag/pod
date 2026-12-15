@@ -172,3 +172,22 @@ fn scrolling_code_cannot_paint_over_the_frame_or_its_gutters() {
         assert!(inspect(&mutation).unwrap_err().contains("code inside"));
     }
 }
+
+#[test]
+fn static_category_lists_can_also_lose_their_last_control() {
+    let row = "component Settings { HorizontalLayout {
+        for name in [\"All\",\"Keyboard\",\"Client & File\"]: CategoryPill { }
+    } }";
+    assert!(inspect(row).unwrap_err().contains("dynamic choices"));
+}
+
+#[test]
+fn heading_markers_and_settings_arrows_belong_on_the_row_axis() {
+    for component in ["Settings", "ArtifactPanelCanvasHeader", "ArtifactCard"] {
+        let row = format!(
+            "component {component} {{ HorizontalLayout {{ Image {{ height: ChromeText.note; }} }} }}"
+        );
+        assert!(inspect(&row).unwrap_err().contains("vertical center"));
+        inspect(&row.replace("Image {", "cross-axis-alignment: center; Image {")).unwrap();
+    }
+}

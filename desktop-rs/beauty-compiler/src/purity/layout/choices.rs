@@ -52,16 +52,20 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
                 });
             // An equal fraction of the available width still collapses
             // when a catalog grows. Picker options need actual shaping.
-            if !scroller && !stacked && (ty == "PickerOption" || (!shares && !bounded)) {
+            if !scroller
+                && !stacked
+                && (matches!(ty, "PickerOption" | "CategoryPill") || (!shares && !bounded))
+            {
                 report(
                     "dynamic choices need wrapping rows or a bounded scroller instead of one shrinking horizontal strip",
                 );
             }
         }
     }
-    if component == "PickerGrid"
-        && ty == "PickerOption"
-        && let Some(grid) = elements(element).next()
+    if matches!(
+        (component, ty),
+        ("PickerGrid", "PickerOption") | ("SettingsCategories", "CategoryPill")
+    ) && let Some(grid) = elements(element).next()
     {
         let measured = binding(&grid, "minimum").is_some_and(|width| {
             width
@@ -91,7 +95,7 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
     {
         report("the full delivery description must wrap inside a measured action row");
     }
-    if component == "PickerOption" && ty == "Text" {
+    if matches!(component, "PickerOption" | "CategoryPill") && ty == "Text" {
         let inset = binding(element, "x").and_then(|s| length(&s));
         if !inset.is_some_and(|x| x >= 8.)
             || binding(element, "width").as_deref() != Some("Math.max(0px,parent.width-2*self.x)")

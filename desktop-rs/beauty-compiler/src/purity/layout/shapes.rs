@@ -70,6 +70,33 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
     {
         report("keep a tab underline inside the rounded selection");
     }
+    if component == "Settings"
+        && ty == "Rectangle"
+        && get("background").is_some_and(|s| s.contains("prev-touch.") || s.contains("next-touch."))
+        && get("border-radius").as_deref()
+            != Some("Look.inner-radius(stepper.border-radius,stepper.height,Space.pin)")
+    {
+        report("stepper hover backgrounds need the same inset corners as their track");
+    }
+    if component == "ConnectionPage"
+        && ty == "ScrollView"
+        && !outer("card-height").is_some_and(|s| s.contains(".preferred-height"))
+    {
+        report("size the connection dialog from the visible fields");
+    }
+    if component == "BudgetEditor"
+        && ty == "ConsoleText"
+        && get("text").as_deref() == Some("OrgConsole.targets[OrgConsole.target-index]")
+        && !super::ancestors(node).any(|n| {
+            n.kind() == super::K::ConditionalElement
+                && super::expression(&n)
+                    .split(':')
+                    .next()
+                    .is_some_and(|s| s.contains(".value-clipped"))
+        })
+    {
+        report("avoid a second copy of an already visible budget target");
+    }
     if ty == "Image"
         && kind(&parent) == "HorizontalLayout"
         && matches!(
@@ -80,6 +107,9 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
                 | "KeymapEditor"
                 | "InstantCanvas"
                 | "ComposerPlusMenuBody"
+                | "Settings"
+                | "ArtifactPanelCanvasHeader"
+                | "ArtifactCard"
         )
         && outer("cross-axis-alignment").as_deref() != Some("center")
         && get("cross-axis-self-alignment").as_deref() != Some("center")
