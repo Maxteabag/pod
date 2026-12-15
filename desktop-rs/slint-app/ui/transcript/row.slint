@@ -172,8 +172,7 @@ export component TranscriptRow inherits TranscriptLane {
     property <bool> side-byline: root.byline && Design.editorial && Design.ruled && !Design.borderless
         && root.lane >= Grid.u210 * ChatText.scale;
     property <bool> inside-copy: root.outgoing && root.has-icons && !root.align-end;
-    property <length> icon-room: (root.message.work-key != "" && root.message.author != "user")
-        || (root.inside-copy && !root.byline) ? (root.narrow-prompt ? root.action-size : root.action-slot) : 0px;
+    property <length> icon-room: root.inside-copy && !root.byline ? (root.narrow-prompt ? root.action-size : root.action-slot) : 0px;
     // Allow for a longer clock format without squeezing the prose. HH:MM
     // takes 3 em in the code face, leaving 7 logical pixels at 15px.
     property <length> clock-width: Math.max(Grid.u20, Grid.u4 * root.message.stamp.character-count) * ChatText.scale;
@@ -199,10 +198,19 @@ export component TranscriptRow inherits TranscriptLane {
     // width. Give wrapping cards the width they will actually be drawn at.
     property <length> content-width: Math.max(Grid.pixel, root.envelope - root.left-pad - root.right-pad);
     property <bool> panel-actions: root.message.can-open-panel || root.message.artifacts.length > 0;
-    property <length> action-clearance: root.inside-copy ? root.user-actions : root.reply-body && !root.side-byline
-        ? Math.min(root.content-width / 2, Grid.u1 + 2 * Space.tight
-            + (root.forkable ? root.action-size + Space.pin : 0px)
-            + (root.panel-actions ? 3 * root.action-size + 2 * Space.pin : root.action-size)) : 0px;
+    property <bool> work-action: root.message.author != "user" && root.message.work-key != "";
+    property <int> reply-actions: (root.has-icons ? 1 + (root.forkable ? 1 : 0) + (root.panel-actions ? 2 : 0) : 0)
+        + (root.work-action ? 1 : 0);
+    property <length> action-inset: Design.stroke + Grid.u1;
+    // Leave clearance inside the bubble's curve even when its radius is larger than the pill's.
+    property <length> action-edge: root.padded
+        ? Math.max(Space.tight, (bubble.border-radius - Design.inner) / 3 + Design.stroke) : Grid.u1;
+    property <length> action-top: root.padded ? root.action-edge : 0px;
+    property <length> action-height: root.action-size + 2 * root.action-inset;
+    property <length> action-clearance: root.inside-copy ? root.user-actions
+        : root.reply-body && !root.side-byline && root.reply-actions > 0
+        ? root.reply-actions * root.action-size + (root.reply-actions - 1) * Space.pin
+            + 2 * root.action-inset + Math.max(0px, root.action-edge - root.side-pad) : 0px;
     property <length> author-room: (Design.tactile ? Grid.u35 : Grid.u22) * ChatText.scale;
     property <length> timed-room: root.author-room + root.clock-width + Space.normal * ChatText.scale;
     property <bool> byline-clock: root.byline && root.stamped && (root.side-byline
@@ -239,7 +247,10 @@ export component TranscriptRow inherits TranscriptLane {
         preferred-width: message-content.preferred-width;
         preferred-height: message-content.preferred-height;
         min-height: Math.max(root.outgoing && root.has-icons ? root.action-size : 0px,
-            root.side-byline || root.log-clock ? root.byline-height + 2 * root.inset : 0px);
+            root.side-byline || root.log-clock ? root.byline-height + 2 * root.inset : 0px,
+            // A work toggle can stay visible on short flush rows, too.
+            (root.padded || root.work-action) && root.reply-actions > 0 && !root.outgoing && !root.delivery && !root.folded
+            ? root.action-top + root.action-height + Design.stroke : 0px);
         // The selected branch's cut stays visible independently of search
         // highlighting. Its marker fits in the existing transcript gutter.
         if root.branch-cut && !root.measuring: Rectangle {
@@ -344,10 +355,9 @@ export component TranscriptRow inherits TranscriptLane {
             border-radius: Design.fine;
             background: Focus.mode == "pane" ? Palette.accent : Palette.faint;
         }
-        // Conversation view (#702): Show work on a finished turn's reply;
-        // always mounted for accessibility, icon drawn when open or hovered.
-        if root.message.work-key != "": Rectangle {
-            x: root.message.author == "user" ? -root.action-slot : parent.width - Grid.u13 * ChatText.scale;
+        // A user message keeps its work action in the left gutter.
+        if root.message.author == "user" && root.message.work-key != "": Rectangle {
+            x: -root.action-slot;
             y: 0px;
             width: Grid.u12 * ChatText.scale;
             height: Grid.u12 * ChatText.scale;
@@ -650,27 +660,31 @@ export component TranscriptRow inherits TranscriptLane {
         // Hover-only floating action pill for assistant messages (rendered on top in z-order;
         // zero permanent icon clutter and zero wasted vertical gap between messages;
         // Expand & Save only on substantive replies).
-        if root.message.author != "user" && root.has-icons && !root.measuring && !root.delivery && !root.folded: floating-actions := Panel {
+        if root.message.author != "user" && (root.has-icons || root.work-action) && !root.measuring && !root.delivery && !root.folded: floating-actions := Panel {
             property <bool> panel-hover: false;
             property <bool> save-hover: false;
             property <bool> fork-hover;
-            property <bool> pointer-active: bubble.hovered || float-copy-touch.has-hover || self.panel-hover || self.save-hover || self.fork-hover;
-            property <bool> active: self.pointer-active || root.copied || root.saved-artifact || root.vim-selected;
-            x: parent.width - self.width - root.icon-room - (root.readout > 0px ? root.side-pad + root.readout : Grid.u1);
-            y: 0px;
+            property <bool> copy-hover;
+            property <bool> work-hover;
+            property <bool> pointer-active: bubble.hovered || self.copy-hover || self.panel-hover || self.save-hover || self.fork-hover || self.work-hover;
+            property <bool> active: self.pointer-active || root.message.work-open || root.copied || root.saved-artifact || root.vim-selected;
+            x: parent.width - self.width - (root.readout > 0px ? root.side-pad + root.readout : root.action-edge);
+            y: root.action-top;
             width: float-row.preferred-width;
-            property <length> action-inset: Design.stroke + Grid.u1;
             property <length> action-radius: Math.min(root.action-size / 2, Math.max(Design.chip, Design.inner - Grid.u1));
-            height: root.action-size + 2 * self.action-inset;
+            height: root.action-height;
             clip: true;
             opaque: true;
             border-radius: Design.inner;
-            visible: self.active;
+            // Keep Show work accessible while its hover pill is at rest.
+            visible: self.active || root.work-action;
+            opacity: self.active ? 1 : 0;
             float-row := HorizontalLayout {
-                padding: floating-actions.action-inset;
+                padding: root.action-inset;
                 spacing: Space.pin;
                 // Copy full message text with 1.5s checkmark feedback.
-                Rectangle {
+                if root.has-icons: Rectangle {
+                    visible: floating-actions.active;
                     width: Grid.u12 * ChatText.scale;
                     height: Grid.u12 * ChatText.scale;
                     y: (parent.height - self.height) / 2;
@@ -694,13 +708,14 @@ export component TranscriptRow inherits TranscriptLane {
                     float-copy-touch := TouchArea {
                         enabled: floating-actions.active;
                         mouse-cursor: pointer;
+                        changed has-hover => { floating-actions.copy-hover = self.has-hover; }
                         clicked => {
                             root.copy-message(root.message.id);
                             root.copied = true;
                         }
                     }
                 }
-                if root.forkable: ForkButton {
+                if root.has-icons && root.forkable: ForkButton {
                     enabled: root.branch-ready;
                     message-id: root.message.id;
                     list-width: root.list-width;
@@ -713,7 +728,8 @@ export component TranscriptRow inherits TranscriptLane {
                     changed hovered => { floating-actions.fork-hover = self.hovered; }
                 }
                 // Open long / code / artifact messages in the right-hand side panel.
-                if root.panel-actions: Rectangle {
+                if root.has-icons && root.panel-actions: Rectangle {
+                    visible: floating-actions.active;
                     width: Grid.u12 * ChatText.scale;
                     height: Grid.u12 * ChatText.scale;
                     y: (parent.height - self.height) / 2;
@@ -739,7 +755,8 @@ export component TranscriptRow inherits TranscriptLane {
                     }
                 }
                 // Quick "Save as artifact" action only on substantive assistant answers.
-                if root.panel-actions: Rectangle {
+                if root.has-icons && root.panel-actions: Rectangle {
+                    visible: floating-actions.active;
                     width: Grid.u12 * ChatText.scale;
                     height: Grid.u12 * ChatText.scale;
                     y: (parent.height - self.height) / 2;
@@ -768,6 +785,29 @@ export component TranscriptRow inherits TranscriptLane {
                             BlockBridge.save-message-artifact(root.pane-id, root.message.id);
                             root.saved-artifact = true;
                         }
+                    }
+                }
+                if root.work-action: Rectangle {
+                    width: root.action-size;
+                    height: root.action-size;
+                    border-radius: floating-actions.action-radius;
+                    background: float-work-touch.pressed ? Palette.control : float-work-touch.has-hover ? Palette.hover : transparent;
+                    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                    accessible-role: button;
+                    accessible-id: "work:" + root.message.id;
+                    accessible-label: root.message.work-open ? @tr("Hide work") : @tr("Show work");
+                    accessible-action-default => { ArtifactBridge.open(root.message.work-key); }
+                    Image {
+                        source: @image-url("../icons/work.svg");
+                        width: Grid.optical13 * ChatText.scale;
+                        height: Grid.optical13 * ChatText.scale;
+                        colorize: root.message.work-open || float-work-touch.has-hover ? Palette.accent : Palette.muted;
+                    }
+                    float-work-touch := TouchArea {
+                        enabled: floating-actions.active;
+                        mouse-cursor: pointer;
+                        changed has-hover => { floating-actions.work-hover = self.has-hover; }
+                        clicked => { ArtifactBridge.open(root.message.work-key); }
                     }
                 }
             }

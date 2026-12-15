@@ -203,7 +203,7 @@ fn read_after_creation(out: String, from_reply: bool) {
 pub fn branch_check(out: String) {
     const ALTERNATIVE: &str = "What about an hourly run instead?";
     let (before, controls, after, fleet) = (out.clone(), out.clone(), out.clone(), out.clone());
-    let (saved, confirm) = (out.clone(), out);
+    let (saved, confirm, header, menu) = (out.clone(), out.clone(), out.clone(), out);
     let mut ready_frame = None;
     let stages: Vec<Stage> = vec![
         (
@@ -238,29 +238,59 @@ pub fn branch_check(out: String) {
                     control("/__control/chat-view", &json!({"on":true,"branches":true})).is_ok(),
                     "enable branches in the fixture",
                 );
+                check(control("/__control/agent", &json!({"session": SESSION, "set": {
+                    "model": "gemini-4-neon", "context_tokens": 50_000, "context_window": 1_000_000
+                }})).is_ok(), "seed the header context readout");
                 app.engine.borrow_mut().reconnect();
                 true
             }),
         ),
         (
             "single header before forking",
-            Box::new(|app, _, _| {
+            Box::new(move |app, _, elapsed| {
                 let id = app.active_id();
+                let pane = view();
+                if !pane.view_switch || !pane.history_offered || !pane.branch_ready || pane.meter.is_empty()
+                    || elapsed < Duration::from_millis(350)
+                {
+                    return false;
+                }
                 let Some(name) = frame(&format!("pane-name:{id}")) else { return false };
-                let Some(detail) = frame(&format!("chat-detail:{id}")) else { return false };
-                let Some(history) = frame(&format!("saved-chats:{id}")) else { return false };
+                let Some(meter) = frame(&format!("composer-meter:{id}")) else { return false };
+                let Some(skills) = frame(&format!("pane-skills:{id}")) else { return false };
                 let center = |r: super::super::Rect| r.1 + r.3 / 2.;
                 check(
-                    name.0 + name.2 <= detail.0 && detail.0 + detail.2 <= history.0
-                        && (center(name) - center(detail)).abs() <= 1.
-                        && (center(detail) - center(history)).abs() <= 1.,
-                    "view switch and Saved chats have separate targets in the name's header row",
+                    name.0 + name.2 <= meter.0 && meter.0 + meter.2 <= skills.0
+                        && (center(name) - center(meter)).abs() <= 1.
+                        && (center(meter) - center(skills)).abs() <= 1.,
+                    "the header aligns the name, context meter and Skills",
                 );
                 check(
-                    ["pane-subtitle", "branch-jump", "branch-compare", "fork-chat"].iter()
+                    ["pane-subtitle", "branch-jump", "branch-compare", "fork-chat",
+                        "chat-detail", "saved-chats", "composer-model"].iter()
                         .all(|role| frame(&format!("{role}:{id}")).is_none()),
-                    "an ordinary chat has no host subtitle or branch strip actions",
+                    "ordinary chat has one header with model, view, and history out of the way",
                 );
+                shot(&header, "quiet-header");
+                check(press(&format!("chat-menu:{id}")), "open the chat menu");
+                true
+            }),
+        ),
+        (
+            "chat menu before forking",
+            Box::new(move |app, window, elapsed| {
+                if elapsed < Duration::from_millis(150) {
+                    return false;
+                }
+                let id = app.active_id();
+                let entries = ["chat-menu-model".to_owned(), "chat-menu-view".to_owned(),
+                    format!("saved-chats:{id}"), format!("fork-chat:{id}")];
+                let rows: Vec<_> = entries.iter().filter_map(|entry| frame(entry)).collect();
+                check(rows.len() == entries.len() && rows.windows(2).all(|p|
+                    p[0].0 == p[1].0 && p[0].1 + p[0].3 <= p[1].1),
+                    &format!("the chat menu fits Model, Chat view, Saved chats and Fork: {rows:?}"));
+                shot(&menu, "quiet-header-menu");
+                crate::chat_menu::close(window);
                 true
             }),
         ),
@@ -415,8 +445,9 @@ pub fn branch_check(out: String) {
                     &format!("cut is marked in the focused source after {} ms", elapsed.as_millis()),
                 );
                 check(
-                    press(&format!("chat-detail:{}", app.active_id())),
-                    "toggle detail on this chat",
+                    press(&format!("chat-menu:{}", app.active_id()))
+                        && press("chat-menu-view") && press("chat-menu-view:conversation"),
+                    "choose Conversation from the chat menu",
                 );
                 let helper = json!({
                     "session": "mike",
@@ -451,8 +482,9 @@ pub fn branch_check(out: String) {
                 );
                 shot(&fleet, "03-watch");
                 check(
-                    press(&format!("saved-chats:{}", app.active_id())),
-                    "open saved chats from the header",
+                    press(&format!("chat-menu:{}", app.active_id()))
+                        && press(&format!("saved-chats:{}", app.active_id())),
+                    "open Saved chats from the chat menu",
                 );
                 true
             }),

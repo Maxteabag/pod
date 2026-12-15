@@ -202,6 +202,8 @@ impl Frame {
         let mut gap = 8.;
         for (id, after) in [
             ("header-policy:", 8.),
+            ("composer-level:", 4.),
+            ("composer-meter:", 4.),
             ("pane-skills:", 4.),
             ("pane-artifacts:", 2.),
             ("chat-menu:", 0.),
@@ -280,16 +282,9 @@ impl Frame {
         let attach = require("composer-attach");
         let editor = require("composer-editor");
         if self.scene == "workspace" {
-            let meter = require("composer-meter:");
-            let model = require("composer-model:");
-            if let (Some(a), Some(b)) = (meter, model) {
-                let delta = (a.center_y() - b.center_y()).abs();
-                if delta > epsilon {
-                    errors.push(format!("meter baseline off by {delta:.2}px"));
-                }
-                if b.0 - a.right() < 2. - epsilon {
-                    errors.push(format!("meter and model contact: {a:?}, {b:?}"));
-                }
+            require("composer-meter:");
+            if self.item("composer-model:").is_some() {
+                errors.push("model picker belongs in the chat menu".into());
             }
         }
         if self.item("composer-send").is_some() {
@@ -501,13 +496,13 @@ mod tests {
             "items":{
                 "header-sidebar-toggle:a":[268,12,32,32],
                 "pane-name:a":[340,19,65,18],"pane-subtitle:a":[421,19,134,18],
-                "header-policy:a":[563,18,88,20],"pane-skills:a":[659,14,60,28],
-                "pane-artifacts:a":[723,14,101,28],"chat-menu:a":[830,12,32,32],
+                "header-policy:a":[563,18,88,20],"composer-meter:a":[659,12,148,32],
+                "pane-skills:a":[813,14,60,28],
+                "pane-artifacts:a":[877,14,101,28],"chat-menu:a":[984,12,32,32],
                 "composer-surface:a":[400,700,600,60],"row:trip-end":[400,422,600,100],
                 "sidebar-new-chat":[208,8,40,40],"sidebar-search-box":[8,8,194,40],
                 "sidebar-avatar:rachel":[12,127,44,44],"row-Rachel":[4,120,248,60],
-                "composer-editor":[460,710,180,40],"composer-attach":[408,710,40,40],"composer-stop":[952,710,40,40],
-                "composer-meter:a":[660,714,148,32],"composer-model:a":[816,710,120,40]
+                "composer-editor":[460,710,180,40],"composer-attach":[408,710,40,40],"composer-stop":[952,710,40,40]
             }
         });
         let mut f: Frame = serde_json::from_value(fixture).unwrap();
@@ -524,7 +519,8 @@ mod tests {
             ("header-policy:a", 0, 10., "header"),
             ("pane-skills:a", 1, 3., "header"),
             ("pane-artifacts:a", 2, 10., "header"),
-            ("composer-meter:a", 1, -4., "baseline"),
+            ("composer-meter:a", 1, -4., "header composer-meter"),
+            ("composer-meter:a", 2, 8., "header pane-skills"),
             ("composer-stop", 0, 6., "clearance"),
             ("composer-editor", 2, -170., "draft space"),
             ("composer-editor", 0, -26., "draft overlaps"),

@@ -42,7 +42,7 @@ fn drawn(id: &str) -> bool {
 fn check_action_row(window: &crate::AppWindow, pane: &str) {
     check(!drawn("composer-voice") && !drawn("composer-send"), "Stop owns the busy slot");
     for ids in [
-        [format!("composer-meter:{pane}"), format!("composer-model:{pane}")],
+        [format!("composer-meter:{pane}"), format!("pane-skills:{pane}")],
         ["composer-attach".to_string(), "composer-stop".to_string()],
     ] {
         let scale = window.window().scale_factor();

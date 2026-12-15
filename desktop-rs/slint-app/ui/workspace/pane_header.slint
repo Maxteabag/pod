@@ -88,10 +88,7 @@ component HeaderAction inherits Rectangle {
 // Agent chat header bar: avatar, name, inline status, policy and actions.
 export component PaneHeader inherits Rectangle {
     in property <PaneView> pane;
-    in property <bool> inline-chat-actions;
     property <string> header-info: root.pane.availability;
-    property <bool> show-detail: root.inline-chat-actions && root.pane.view-switch;
-    property <bool> show-history: root.inline-chat-actions && root.pane.history-offered;
     callback toggle-sidebar();
     property <bool> compact-artifacts: self.width < Grid.u215;
     property <bool> show-skills-pill: !Look.keyboard-focus && self.width >= Grid.u190;
@@ -116,21 +113,16 @@ export component PaneHeader inherits Rectangle {
     // Divide the space after reserving the identity, then fit whole captions.
     property <length> identity-min: Math.max(Grid.u40, 8 * Look.header-note-size);
     property <length> actions-room: self.actions-end - header-name.x - Space.normal - self.identity-min;
-    property <int> action-count: 1 + (self.show-skills-pill ? 1 : 0)
-        + (self.show-detail ? 1 : 0) + (self.show-history ? 1 : 0);
+    property <int> action-count: self.show-skills-pill ? 2 : 1;
     property <length> pill-limit: Math.max(Grid.u16,
         (self.actions-room - (self.action-count - 1) * Space.tight) / self.action-count);
     // Reserve the actual action bounds, including translated labels and counts.
-    // The policy chip and the keyboard meter are mutually exclusive.
-    in property <string> model-label;
-    callback open-picker(length);
-    property <length> readout-end: header-detail.x;
-    // The picker only uses space left after the identity, policy and actions.
-    // Keep this budget independent of text-room, which includes the picker.
+    property <length> readout-end: root.show-skills-pill ? header-skills.x : header-artifacts.x;
     property <length> readout-room: Math.max(0px, root.readout-end - header-name.x
         - Math.max(Grid.u75, self.identity-min) - Space.large
         - (header-policy.visible ? hdr-pol-row.preferred-width + Space.normal : 0px));
-    property <bool> has-readout: root.readout-room >= (Look.keyboard-focus ? Grid.u125 : Grid.u36);
+    property <bool> has-readout: !Look.keyboard-focus && root.pane.meter != ""
+        && root.readout-room >= (root.pane.meter-warn ? Grid.u36 : Grid.u125);
     property <length> actions-start: root.has-readout ? readout.x : root.readout-end;
     property <length> text-room: Math.max(0px, self.actions-start - Space.normal - header-name.x);
     property <length> accessory: Math.max(header-policy.width, header-meter.width);
@@ -180,14 +172,9 @@ export component PaneHeader inherits Rectangle {
       y: (parent.height - self.height) / 2;
       action-size: Look.keyboard-focus ? Grid.u12 : Grid.u16;
       pane-id: root.pane.id;
-      meter: !Look.keyboard-focus && root.has-readout && (root.pane.meter-warn || root.readout-room >= Grid.u125)
-          ? root.pane.meter : "";
+      meter: root.has-readout ? root.pane.meter : "";
       meter-level: root.pane.meter-level;
       meter-warn: root.pane.meter-warn;
-      model-label: root.has-readout ? root.model-label : "";
-      // i18n: chat header, accessibility label of the model and effort selector
-      model-description: root.pane.tiered ? self.model-label : @tr("Model: {}", self.model-label);
-      open-picker => { root.open-picker(self.x + self.width); }
     }
     if !Look.keyboard-focus: TipButton {
       x: root.narrow ? root.key-gap : root.edge-pad;
@@ -395,34 +382,6 @@ export component PaneHeader inherits Rectangle {
         tip-align: "start";
         tip-below: true;
       }
-    }
-    header-detail := HeaderAction {
-      visible: root.show-detail;
-      x: header-history.x - self.width - (self.visible ? Space.tight : 0px);
-      y: (parent.height - self.height) / 2;
-      limit: self.visible ? root.pill-limit : 0px;
-      compact: root.compact-artifacts;
-      icon: @image-url("../icons/chevron-down.svg");
-      caption: root.pane.view-name;
-      accessible-id: "chat-detail:" + root.pane.id;
-      // i18n: switches the same chat between replies and detailed work
-      accessible-label: root.pane.replies-only ? @tr("Show Session with tool activity") : @tr("Show Conversation with replies");
-      accessible-description: root.pane.view-name;
-      activated => { ChatMenu.toggle-detail(root.pane.id); }
-    }
-    header-history := HeaderAction {
-      visible: root.show-history;
-      x: (root.show-skills-pill ? header-skills.x : header-artifacts.x)
-          - self.width - (self.visible ? Space.tight : 0px);
-      y: (parent.height - self.height) / 2;
-      limit: self.visible ? root.pill-limit : 0px;
-      compact: root.compact-artifacts;
-      icon: @image-url("../icons/history.svg");
-      // i18n: archived conversations of the same agent
-      caption: @tr("Saved chats");
-      accessible-id: "saved-chats:" + root.pane.id;
-      accessible-label: self.caption;
-      activated => { ChatMenu.open-history(root.pane.id); }
     }
     header-skills := HeaderAction {
       visible: root.show-skills-pill;
