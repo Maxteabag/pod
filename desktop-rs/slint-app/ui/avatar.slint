@@ -13,10 +13,12 @@ export global AvatarArt {
     in property <float> corner-ratio: 1;
     // The Story stroke and its gap sit outside the portrait. Leave room
     // for both, the row border and the clear strip inside that border.
+    // Global properties have no window from which to derive this conversion.
+    in property <length> device-pixel: Grid.pixel;
     // At half scale, three logical pixels leave half a device pixel
     // beyond the stroke. One edge of an odd-sized mask then touches
     // the face. Reserve the extra pixel in both the ring and the row.
-    out property <length> ring-outset: Math.max(Grid.optical3, Grid.u1 + Grid.device);
+    out property <length> ring-outset: Math.max(Grid.optical3, Grid.u1 + self.device-pixel);
     out property <length> ring-clearance: self.ring-outset + Design.stroke + Space.pin;
     // Bumped when the scale changes: the rings are made again.
     in property <int> revision;
