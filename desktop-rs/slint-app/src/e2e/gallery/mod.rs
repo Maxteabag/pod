@@ -3,6 +3,7 @@
 mod errorbar;
 mod feeds;
 mod findbar;
+pub(super) mod labels;
 mod launch;
 mod library;
 mod menus;
