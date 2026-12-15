@@ -301,6 +301,14 @@ fn a_stacked_setting_keeps_the_distinguishing_end_of_its_value() {
         ),
         ("two-lines: root.wrap-settings", "two-lines: false"),
         (
+            "13 * ChromeText.body + Grid.u40",
+            "0 * ChromeText.body + Grid.u40",
+        ),
+        (
+            "13 * ChromeText.body + Grid.u40",
+            "10 * ChromeText.body + Grid.u40",
+        ),
+        (
             "root.compact && panel.width < 13 * ChromeText.body + Grid.u40",
             "false",
         ),
