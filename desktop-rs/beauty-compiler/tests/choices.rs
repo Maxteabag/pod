@@ -207,3 +207,24 @@ fn unpadded_replies_need_a_search_mark_outside_the_ink() {
     }";
     assert!(inspect(old).unwrap_err().contains("clear flush"));
 }
+
+#[test]
+fn a_warning_cannot_crowd_out_the_chat_name() {
+    let source = "component Row {
+        VerticalLayout {
+            HorizontalLayout { ChromeLabel { text: root.chat.name; } }
+            if root.chat.watch != \"\": ChromeLabel { text: root.chat.watch; wrap: word-wrap; }
+        }
+    }";
+    inspect(source).unwrap();
+    for broken in [
+        source.replace("VerticalLayout", "HorizontalLayout"),
+        source.replace("wrap: word-wrap;", "overflow: elide;"),
+        source.replace("wrap: word-wrap;", "wrap: word-wrap; height: Grid.u10;"),
+    ] {
+        assert!(
+            inspect(&broken).unwrap_err().contains("chat warning"),
+            "{broken}"
+        );
+    }
+}
