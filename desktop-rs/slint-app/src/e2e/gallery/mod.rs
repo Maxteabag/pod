@@ -13,6 +13,25 @@ mod queuebar;
 
 use super::*;
 
+fn preset() -> String {
+    std::env::var("CLARP_CHECK_THEME").unwrap_or_else(|_| "studio-light".into())
+}
+
+fn shot(out: &str, name: &str) {
+    let expected = preset();
+    let selected = app_now().engine.borrow().reading_theme();
+    let w = crate::window().expect("gallery window");
+    let live = w.global::<crate::Palette>();
+    let spec = clarp_core::reading_theme::effective(&expected);
+    check(
+        expected == selected
+            && Some(live.get_accent()) == spec["accent"].as_str().and_then(crate::view::color)
+            && Some(live.get_window()) == spec["window"].as_str().and_then(crate::view::color),
+        &format!("{name} uses {expected} with its live palette (selected {selected})"),
+    );
+    super::shot(out, name);
+}
+
 fn dropdown_open(w: &crate::AppWindow) -> bool {
     !i_slint_core::window::WindowInner::from_pub(w.window())
         .active_popups()
@@ -27,8 +46,7 @@ pub(super) fn start(name: &str, out: String) {
                 if app.engine.borrow().connection_state() != "live" {
                     return false;
                 }
-                let theme =
-                    std::env::var("CLARP_CHECK_THEME").unwrap_or_else(|_| "studio-light".into());
+                let theme = preset();
                 let percent = std::env::var("CLARP_CHECK_SCALE").unwrap_or_else(|_| "100".into());
                 assert!(
                     clarp_core::reading_theme::themes()
