@@ -207,6 +207,14 @@ mod source {
     }
     #[test]
     fn action_ownership_includes_show_work_and_excludes_the_user_gutter() {
+        let twice = REPLY.matches(r#"@image-url("../icons/work.svg")"#).count();
+        assert_eq!(twice, 2);
+        let (prompt, reply) = REPLY
+            .split_once("if root.work-action: Rectangle {")
+            .unwrap();
+        let no_wrench = reply.replacen("icons/work.svg", "icons/copy.svg", 1);
+        let broken = format!("{prompt}if root.work-action: Rectangle {{{no_wrench}");
+        assert!(inspect(&broken).unwrap_err().contains("reply actions"));
         reject(
             REPLY,
             "if root.work-action: Rectangle {",
@@ -264,7 +272,7 @@ fn the_contour_rejects_a_cut_between_the_diagonal_and_tangent() {
             (23.0..24.).contains(&distance)
         };
         let intact = panel.breaks(scale, painted).unwrap();
-        assert_eq!(intact.corners, [0; 4]);
+        assert_eq!(intact.disconnected, [false; 4]);
         assert_eq!(intact.edges, [0; 4]);
         let missing = panel
             .breaks(scale, |x, y| {
@@ -273,13 +281,22 @@ fn the_contour_rejects_a_cut_between_the_diagonal_and_tangent() {
                         && (20. * scale..28. * scale).contains(&(x as f32)))
             })
             .unwrap();
-        assert!(missing.corners[0] > 0);
+        assert!(missing.disconnected[0]);
         assert_eq!(missing.edges, [0; 4]);
+        if scale == 1. {
+            // The rest of the arc and the whole top edge are present.
+            assert!(painted(32, 10));
+            let nick = panel
+                .breaks(scale, |x, y| painted(x, y) && (x, y) != (32, 10))
+                .unwrap();
+            assert_eq!(nick.disconnected, [true, false, false, false]);
+            assert_eq!(nick.edges, [0; 4]);
+        }
         let cut = panel
             .breaks(scale, |x, y| painted(x, y) && y != (40. * scale) as i32)
             .unwrap();
         assert_eq!(cut.edges, [0, 0, 1, 1]);
-        assert_eq!(cut.corners, [0; 4]);
+        assert_eq!(cut.disconnected, [false; 4]);
         assert!(
             panel
                 .breaks(scale, |x, y| painted(x, y) && y > (12. * scale) as i32)
@@ -288,4 +305,22 @@ fn the_contour_rejects_a_cut_between_the_diagonal_and_tangent() {
                 > 0
         );
     }
+}
+
+#[test]
+fn the_fractional_scope_frame_ends_at_its_absolute_bottom() {
+    let track = surface(Box2(340., 50., 383., 30.), 0.);
+    let ink = |x, y| {
+        (425..904).contains(&x)
+            && (63..100).contains(&y)
+            && (x == 425 || x == 903 || y == 63 || y == 99)
+    };
+    assert_eq!(track.breaks(1.25, ink).unwrap().edges, [0; 4]);
+    assert_eq!(
+        track
+            .breaks(1.25, |x, y| ink(x, y) && y != 98)
+            .unwrap()
+            .edges,
+        [0, 0, 1, 1]
+    );
 }

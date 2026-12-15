@@ -119,6 +119,18 @@ fn reply_pill(pill: &Node) -> bool {
             &line,
             &[("padding", "root.action-inset"), ("spacing", "Space.pin")],
         )
+        && controls.iter().any(|button| {
+            visible_when(button).as_deref() == Some("root.work-action")
+                && binding(button, "accessible-id").as_deref() == Some(r#""work:"+root.message.id"#)
+                && children(button)
+                    .filter(|icon| {
+                        kind(icon) == "Image"
+                            && binding(icon, "source").as_deref()
+                                == Some(r#"@image-url("../icons/work.svg")"#)
+                    })
+                    .count()
+                    == 1
+        })
         && ["msg-copy:", "msg-panel:", "msg-save-artifact:", "work:"]
             .iter()
             .all(|id| {
