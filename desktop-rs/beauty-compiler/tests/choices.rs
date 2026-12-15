@@ -368,3 +368,32 @@ fn painted_edges_are_separate_from_the_outer_container() {
         assert!(inspect(&broken).unwrap_err().contains(reason), "{reason}");
     }
 }
+
+#[test]
+fn a_minimum_glass_split_cannot_pay_for_gutters_with_action_width() {
+    let header = include_str!("../../slint-app/ui/workspace/pane_header.slint");
+    inspect(header).unwrap();
+    for (binding, wrong) in [
+        (
+            "self.tight-glass ? Space.pin",
+            "self.tight-glass ? Space.tight",
+        ),
+        (
+            "self.tight-glass ? Space.tight",
+            "self.tight-glass ? Space.small",
+        ),
+        (
+            "self.tight-glass ? Space.normal",
+            "self.tight-glass ? Space.room",
+        ),
+        ("self.width < Grid.u48", "self.width < Grid.u44"),
+    ] {
+        let broken = header.replace(binding, wrong);
+        assert!(
+            inspect(&broken)
+                .unwrap_err()
+                .contains("three header targets"),
+            "{binding}"
+        );
+    }
+}
