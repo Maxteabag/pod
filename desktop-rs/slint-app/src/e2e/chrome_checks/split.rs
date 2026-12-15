@@ -1,19 +1,24 @@
 use super::*;
 use beauty_compiler::geometry::Box2;
 use i_slint_core::{
+    accessibility::AccessibleStringProperty,
     item_tree::ItemRc,
     items::{StyledTextItem, TextInput},
     window::WindowInner,
 };
 
-/// The prompt and the clock have independent columns at minimum width.
+pub(super) enum Clock {
+    Keyboard,
+    Twelve,
+    TwentyFour,
+}
+
+/// The shortest split must still fit a full greeting and timestamp.
 /// Both split panes contain the same message ID. Scope every measurement
 /// to the small one, including the Copy target revealed on hover.
-pub(super) fn compact_prompt(window: &crate::AppWindow, chat: Box2, keyboard: bool) {
+pub(super) fn compact_prompt(window: &crate::AppWindow, chat: Box2, clock: Clock) {
+    let keyboard = matches!(clock, Clock::Keyboard);
     let design = window.global::<crate::Design>();
-    if !design.get_log() && !design.get_bubbles() {
-        return;
-    }
     let scale = window.window().scale_factor();
     let bounds = |item: &ItemRc| {
         let (x, y, width, height) = row_overlap_checks::rect(item);
@@ -40,7 +45,6 @@ pub(super) fn compact_prompt(window: &crate::AppWindow, chat: Box2, keyboard: bo
             .map(bounds)
     };
     let copy = find("msg-copy:r1");
-    let stamp = find("status:r1");
     let mut prose = None;
     row_overlap_checks::visit(&question, &mut |item| {
         if item.is_visible()
@@ -66,32 +70,43 @@ pub(super) fn compact_prompt(window: &crate::AppWindow, chat: Box2, keyboard: bo
             }),
         &format!("one-line greeting in {row:?}: prose {prose:?} with Copy {copy:?}"),
     );
-    if design.get_bubbles() && !keyboard && window.global::<crate::Look>().get_bubble_share() < 0.6
-    {
-        check(
-            row.shows(stamp, scale)
-                && stamp.is_some_and(|time| {
-                    time.fits_mono_ascii(5, body * 11. / 15.)
-                        && prose.is_some_and(|text| text.bottom() <= time.1 + 0.51 / scale)
-                }),
-            &format!("the narrow bubble shows a complete 24-hour clock {stamp:?}"),
-        );
-    }
-    if design.get_log() {
-        check(
-            row.shows(stamp, scale)
-                && row.shows(copy, scale)
-                && stamp.is_some_and(|time| {
-                    time.fits_mono_ascii(8, body * 11. / 15.)
-                        && copy.is_some_and(|button| time.separates(button, 0.))
-                        && prose.is_some_and(|text| text.bottom() <= time.1 + 0.51 / scale)
-                })
-                && (!keyboard || row.3 <= 4. * body),
-            &format!(
-                "complete 12-hour clock {stamp:?} below the prompt {prose:?} and Copy {copy:?}"
-            ),
-        );
-    }
+    let digits = match clock {
+        Clock::Keyboard if !design.get_log() => return,
+        Clock::TwentyFour => 5,
+        Clock::Keyboard | Clock::Twelve => 8,
+    };
+    let Some(label) = chrome_layout_checks::descendant(&question, "status:r1") else {
+        return check(false, "missing timestamp below the prompt");
+    };
+    let time = bounds(&label);
+    let value = label
+        .accessible_string_property(AccessibleStringProperty::Label)
+        .unwrap_or_default();
+    let natural = gallery::options::text_size(&label, &value);
+    // A bubble can put the time underneath the Copy slot. It still
+    // belongs to this row and cannot extend into the other split.
+    let visible = if design.get_bubbles() && digits == 8 {
+        chat.shows(Some(time), scale)
+            && time.bottom() <= row.bottom() + 0.51 / scale
+            && time.right() <= row.right() + 0.51 / scale
+    } else {
+        row.shows(Some(time), scale)
+    };
+    check(
+        visible
+            && label.is_visible()
+            && value.chars().count() == digits
+            && time.fits_mono_ascii(digits, body * 11. / 15.)
+            && natural
+                .is_some_and(|(w, h)| w <= time.2 + 0.51 / scale && h <= time.3 + 0.51 / scale)
+            && (!design.get_log() || row.shows(copy, scale))
+            && copy.is_some_and(|button| time.separates(button, 0.))
+            && prose.is_some_and(|text| text.bottom() <= time.1 + 0.51 / scale)
+            && (!keyboard || row.3 <= 4. * body),
+        &format!(
+            "complete {value:?} clock needs {natural:?} in {time:?} below prompt {prose:?} clear of Copy {copy:?}"
+        ),
+    );
 }
 
 fn compact_tools(w: &crate::AppWindow) {
@@ -168,7 +183,7 @@ pub(super) fn minimum_split(width: f32, frame: &'static str, out: String) -> Sta
                     "{frame} {chat:?}: initial {title:?}, warning {warning:?}, library {library:?}, menu {menu:?}"
                 ),
             );
-            compact_prompt(w, chat, false);
+            compact_prompt(w, chat, Clock::Twelve);
             compact_tools(w);
             warning_ink(warning, w);
             gallery::edges::header(w);
@@ -205,13 +220,10 @@ pub(super) fn share(percent: u8, out: String) -> Stage {
                 (width - 92.).abs() <= 0.51 && (share * 100. - f32::from(percent)).abs() < 0.01,
                 &format!("stored {percent}% remains active in {width}px"),
             );
-            compact_prompt(w, Box2(x, y, width, height), false);
+            compact_prompt(w, Box2(x, y, width, height), Clock::TwentyFour);
             shot(&out, &format!("compact-clock-{percent}"));
             if percent == 30 {
-                let handle = app_now();
-                for name in ["timestamps", "timeformat", "bubblewidth"] {
-                    crate::look::reset_pref(&handle, w, name);
-                }
+                crate::look::reset_pref(&app_now(), w, "bubblewidth");
             }
             true
         }),
