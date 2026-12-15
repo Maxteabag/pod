@@ -187,6 +187,10 @@ fn short_launch_sheets_preserve_the_contact_and_both_actions() {
         "",
         "selected contact",
     );
+}
+
+#[test]
+fn starter_actions_leave_the_scrollbar_clear() {
     let canvas = include_str!("../../slint-app/ui/workspace/instant_canvas.slint");
     rejects(
         canvas,
