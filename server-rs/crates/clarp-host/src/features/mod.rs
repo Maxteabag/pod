@@ -31,7 +31,7 @@
 //! A disabled feature is never constructed: the catalog holds a function that builds it and the
 //! static [`FeatureDescriptor`] the registry needs about it while it is off, and nothing else.
 //!
-//! Every optional product module (all 13 non-baseline modules of `modules.rs`) is in [`CATALOG`].
+//! Every optional product module (all 14 non-baseline modules of `modules.rs`) is in [`CATALOG`].
 //! The 5 baseline modules (`Module::STANDARD`: `chats`, `core`, `settings`, `updates`,
 //! `notifications`) stay wired by the core and are carried in `HostFeatureRegistry.spec` when
 //! enabled; there is no legacy fallback.
@@ -52,6 +52,7 @@ pub mod package_control;
 pub mod speech;
 pub mod stories;
 pub mod voice;
+pub mod widgets;
 
 use std::any::Any;
 use std::sync::Arc;
@@ -398,6 +399,19 @@ pub const CATALOG: &[FeatureEntry] = &[
         },
         shared: &[],
         build: events_only::build_watch,
+    },
+    FeatureEntry {
+        descriptor: FeatureDescriptor {
+            module: Module::Widgets,
+            package: packages::WIDGETS,
+            capabilities: widgets::CAPABILITIES,
+            event_kinds: &widgets::EVENT_KINDS,
+            shared_parts: &[],
+            admin_command: None,
+            agent_tool: None,
+        },
+        shared: &[],
+        build: widgets::build,
     },
 ];
 

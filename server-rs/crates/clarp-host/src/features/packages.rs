@@ -177,3 +177,12 @@ pub(super) const WATCH: Package = package(
     )],
     &[],
 );
+
+pub(super) const WIDGETS: Package = package(
+    &[
+        surface("ios_home_screen", "iOS Home Screen Widget", "Place a native widget on the Home Screen."),
+        surface("chat", "In-Chat Preview", "Open and interact with a widget in a conversation."),
+        surface("settings", "Widgets Manager", "Browse and manage published widgets."),
+    ],
+    &["pod-widgets"],
+);

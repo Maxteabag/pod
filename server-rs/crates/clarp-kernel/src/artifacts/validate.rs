@@ -73,6 +73,22 @@ pub(crate) fn payload_as(value: Option<&Value>, page: bool) -> Result<Map<String
     Ok(payload)
 }
 
+/// Widget previews keep the validated snapshot as sent by the widget renderer.
+pub(super) fn widget_preview(value: Option<&Value>) -> Result<Map<String, Value>, Refused> {
+    let Some(Value::Object(fields)) = value else {
+        return refuse("widget preview requires a payload");
+    };
+    if fields.get("widget_id").and_then(Value::as_str).is_none()
+        || !fields.get("widget").is_some_and(Value::is_object)
+    {
+        return refuse("widget preview requires widget_id and widget");
+    }
+    if serde_json::to_vec(fields).map_or(true, |bytes| bytes.len() > 2 * 1024 * 1024) {
+        return refuse("widget preview exceeds the artifact payload limit");
+    }
+    Ok(fields.clone())
+}
+
 /// The parts of a URL that say whether it is safe to show: `None` when it is not one.
 struct Url<'a> {
     scheme: &'a str,

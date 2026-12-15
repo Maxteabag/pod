@@ -216,6 +216,8 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/voice-humanness", NoWords),
     ("/voice-preview", NoWords),
     ("/voices", NoWords),
+    ("/widgets", OwnerOnly(Nobody)),
+    ("/widgets/{id}", OwnerOnly(Nobody)),
 ];
 
 /// Looks up the privacy class declared for `route`; `None` for undeclared routes.

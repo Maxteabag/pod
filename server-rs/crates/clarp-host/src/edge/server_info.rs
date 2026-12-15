@@ -6,7 +6,10 @@ pub(super) async fn server_info(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
 ) -> Json<Value> {
-    let info = json!(identity(&app));
+    let mut info = json!(identity(&app));
+    if info["contract"]["features"].get("custom_widgets").is_some() {
+        info["features"] = info["capabilities"]["features"].clone();
+    }
     let info = match principal {
         Principal::Device {
             scope: Scope::Limited,
