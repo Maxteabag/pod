@@ -27,13 +27,54 @@ fn bounds(id: &str) -> Option<Rect> {
     element(id).map(|e| rect(&e))
 }
 
-// A contained button can still be shorter than the font, or the group
-// clipping it. Use the actual shaped line and every scrolling ancestor.
+// Shape the actual single-line caption, retaining its alignment. The
+// label slot may cover the entire button, including its blank margins.
+fn caption(
+    item: &i_slint_core::item_tree::ItemRc,
+    label: &str,
+) -> Option<beauty_compiler::geometry::Box2> {
+    use i_slint_core::{
+        item_rendering::RenderText,
+        items::{ComplexText, SimpleText, TextHorizontalAlignment},
+    };
+    let (words, alignment) = if let Some(t) = item.downcast::<SimpleText>() {
+        let t = t.as_pin_ref();
+        (t.text(), RenderText::alignment(t).0)
+    } else {
+        let t = item.downcast::<ComplexText>()?;
+        let t = t.as_pin_ref();
+        (t.text(), RenderText::alignment(t).0)
+    };
+    if words != label {
+        return None;
+    }
+    let (x, _, width, _) = row_overlap_checks::rect(item);
+    let (needed, _) = options::text_size(item, label)?;
+    if needed > width + 1. {
+        return None;
+    }
+    let (top, bottom) = row_overlap_checks::unclipped_lines(item)?;
+    let extra = width - needed;
+    let left = x + match alignment {
+        TextHorizontalAlignment::Center => extra / 2.,
+        TextHorizontalAlignment::Right | TextHorizontalAlignment::End => extra,
+        _ => 0.,
+    };
+    Some(beauty_compiler::geometry::Box2(
+        left,
+        top,
+        needed,
+        bottom - top,
+    ))
+}
+
+// A contained button can still be shorter than the font, and an
+// intermediate clip can hide a shifted label even if the button fits.
 fn check_toolbar_type(w: &crate::AppWindow, more: bool) {
     use chrome_layout_checks::{ancestors, descendant};
     use i_slint_core::{
         item_tree::ItemRc,
-        items::{Clip, ClippedImage, ComplexText, Flickable, ImageItem, SimpleText},
+        items::{Clip, ClippedImage, Flickable, ImageItem},
         window::WindowInner,
     };
     use row_overlap_checks::rect as area;
@@ -64,41 +105,30 @@ fn check_toolbar_type(w: &crate::AppWindow, more: bool) {
             )
             .unwrap_or_default()
         };
-        let (_, y, _, h) = area(&item);
-        let slack = 0.51 / scale;
+        let rect = |i: &ItemRc| {
+            let (x, y, width, height) = area(i);
+            beauty_compiler::geometry::Box2(x, y, width, height)
+        };
+        let button = rect(&item);
         let mut line = None;
-        row_overlap_checks::visit(&item, &mut |text| {
-            if !text.is_visible() || line.is_some() {
+        row_overlap_checks::visit(&item, &mut |node| {
+            if !node.is_visible() || line.is_some() {
                 return true;
             }
-            let matches = text
-                .downcast::<SimpleText>()
-                .is_some_and(|t| t.as_pin_ref().text() == label)
-                || text
-                    .downcast::<ComplexText>()
-                    .is_some_and(|t| t.as_pin_ref().text() == label);
-            if matches && let Some((top, bottom)) = row_overlap_checks::unclipped_lines(text) {
-                let visible = ancestors(text.clone())
+            if let Some(ink) = caption(node, label.as_str()) {
+                let visible = ancestors(node.clone())
                     .filter(|p| {
                         p.downcast::<Flickable>().is_some()
                             || p.downcast::<Clip>().is_some_and(|c| c.as_pin_ref().clip())
                     })
-                    .all(|p| {
-                        let (_, start, _, height) = area(&p);
-                        top >= start - slack && bottom <= start + height + slack
-                    });
-                line = Some((top, bottom, visible));
+                    .all(|p| rect(&p).shows(Some(ink), scale));
+                line = Some((ink, visible));
             }
-            matches
+            line.is_some()
         });
         check(
-            line.is_some_and(|(top, bottom, visible)| {
-                visible && bottom > top && top >= y + 3. - slack && bottom <= y + h - 3. + slack
-            }),
-            &format!(
-                "{id} {label:?} lines {line:?} clear the edges of {y}..{} and all clips",
-                y + h
-            ),
+            line.is_some_and(|(ink, visible)| visible && button.shows(Some(ink.pad(3.)), scale)),
+            &format!("{id} {label:?} lines {line:?} clear {button:?} and all clips"),
         );
     }
     let Some(revise) = descendant(&root, "canvas-revise-selection") else {
@@ -444,18 +474,36 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     }),
                 &format!("interactive terminal button {open:?} fits under the strip {strip:?}"),
             );
-            let tab = bounds("aux-tab-terminal");
             let full = bounds("artifact-panel-fullscreen");
+            let close = bounds("block-view-close");
+            let size = w.window().size().to_logical(w.window().scale_factor());
+            let frame = (0., 0., size.width, size.height);
             check(
-                w.global::<ArtifactPanelBridge>().get_aux_tab() == "terminal"
-                    && tab.zip(full).is_some_and(|(t, f)| {
-                        bounds("artifact-panel-strip")
-                            .is_some_and(|strip| within(&t, &strip) && t.0 + t.2 <= f.0)
-                    })
-                    && full
-                        .zip(bounds("block-view-close"))
-                        .is_some_and(|(f, c)| f.0 + f.2 <= c.0),
-                &format!("Terminal {tab:?} revealed before pinned controls {full:?}"),
+                w.global::<ArtifactPanelBridge>().get_aux_tab() == "terminal",
+                "Terminal is selected",
+            );
+            for id in [
+                "aux-tab-canvas",
+                "aux-tab-diffs",
+                "aux-tab-jobs",
+                "aux-tab-terminal",
+            ] {
+                let tab = bounds(id);
+                check(
+                    tab.zip(strip).zip(full).is_some_and(|((t, s), f)| {
+                        within(&t, &s) && within(&t, &frame) && t.0 + t.2 + 2. <= f.0
+                    }),
+                    &format!("{id} {tab:?} revealed before pinned controls {full:?}"),
+                );
+            }
+            check(
+                full.zip(close).is_some_and(|(f, c)| {
+                    [f, c]
+                        .into_iter()
+                        .all(|r| within(&r, &frame) && r.2 >= 24. && r.3 >= 24.)
+                        && (f.0 + f.2 + 2. <= c.0 || f.1 + f.3 + 2. <= c.1)
+                }),
+                &format!("separate fullscreen {full:?} and close {close:?} hits"),
             );
             true
         }),
