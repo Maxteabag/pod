@@ -50,7 +50,7 @@ fn find(root: &ItemRc, scene: Scene, bounds: impl Fn(&ItemRc) -> Box2) -> Option
     let wanted = if scene == Scene::Chat {
         "TranscriptScrollbar::thumb"
     } else {
-        "ScrollBar::thumb"
+        "ListScrollbar::thumb"
     };
     let shape = |item: &ItemRc| Surface {
         bounds: bounds(item),
@@ -359,10 +359,13 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str, scene: Scene) {
                 true
             }),
         ));
+        if first && scene != Scene::Chat {
+            rail_gestures(stages, scene);
+        }
     }
     confirm_reachability(stages, scene, out);
 }
-// The platform scrollbar overlays the viewport. Check the hit areas too:
+// Check the hit areas at both ends of the viewport:
 // a completely visible thumb can still intercept a click on Stop.
 fn adjacent_targets(w: &AppWindow, scene: Scene, r: Rail, first: bool) {
     use i_slint_backend_testing::AccessibleRole;
@@ -560,6 +563,16 @@ fn confirm_reachability(stages: &mut Vec<Stage>, scene: Scene, out: &str) {
                             .contains("\"version\": 2"),
                         "the test profile contains its version",
                     );
+                    let field = labelled("Keymap JSON");
+                    let height = w
+                        .window()
+                        .size()
+                        .to_logical(w.window().scale_factor())
+                        .height;
+                    check(
+                        field.is_some_and(|(_, y, w, h)| w > 0. && h > 0. && y + h <= height),
+                        &format!("opened profile text area {field:?}"),
+                    );
                     shot(&out, "keymap-json");
                     true
                 }),
@@ -567,4 +580,84 @@ fn confirm_reachability(stages: &mut Vec<Stage>, scene: Scene, out: &str) {
         }
         Scene::Chat => {}
     }
+}
+
+// Exercise the list rail directly, then return to the top. The endpoint
+// stages still have to scroll the actual list with a regular wheel event.
+fn rail_gestures(stages: &mut Vec<Stage>, scene: Scene) {
+    use scrollbar_checks::pointer;
+    stages.push((
+        "step with arrow",
+        Box::new(move |_, w, _| {
+            let Some(r) = rail(w, scene) else {
+                return false;
+            };
+            let b = r.bar.bounds;
+            headless::click(b.0 + b.2 / 2., b.bottom() - 8.);
+            true
+        }),
+    ));
+    stages.push((
+        "start thumb drag",
+        Box::new(move |_, w, t| {
+            if t < Duration::from_millis(200) {
+                return false;
+            }
+            let Some(r) = rail(w, scene) else {
+                return false;
+            };
+            let (b, h) = (r.bar.bounds, r.thumb.bounds);
+            check(
+                h.1 - b.1 > 16.1,
+                &format!("arrow advances the list: {h:?} in {b:?}"),
+            );
+            pointer("press", b.0 + b.2 / 2., h.1 + h.3 / 2.);
+            true
+        }),
+    ));
+    stages.push((
+        "drag to the lower stop",
+        Box::new(move |_, w, _| {
+            let Some(r) = rail(w, scene) else {
+                return false;
+            };
+            let b = r.bar.bounds;
+            pointer("release", b.0 + b.2 / 2., b.bottom() - 8.);
+            true
+        }),
+    ));
+    stages.push((
+        "wheel on scrollbar",
+        Box::new(move |_, w, t| {
+            if t < Duration::from_millis(250) {
+                return false;
+            }
+            let Some(r) = rail(w, scene) else {
+                return false;
+            };
+            let b = r.bar.bounds;
+            check(
+                (b.bottom() - r.thumb.bounds.bottom() - 16.).abs() < 0.55,
+                &format!("drag lands at the last row: {r:?}"),
+            );
+            headless::wheel(b.0 + b.2 / 2., b.1 + b.3 / 2., 9000.);
+            true
+        }),
+    ));
+    stages.push((
+        "returned to top",
+        Box::new(move |_, w, t| {
+            if t < Duration::from_millis(350) {
+                return false;
+            }
+            let Some(r) = rail(w, scene) else {
+                return false;
+            };
+            check(
+                (r.thumb.bounds.1 - r.bar.bounds.1 - 16.).abs() < 0.55,
+                &format!("wheel over the rail returns to the top: {r:?}"),
+            );
+            true
+        }),
+    ));
 }

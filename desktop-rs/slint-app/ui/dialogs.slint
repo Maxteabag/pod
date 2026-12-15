@@ -1,3 +1,4 @@
+import { ListScrollbar } from "kit/list_scrollbar.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { OrgGovBridge } from "org/enterprise_models.slint";
@@ -170,17 +171,19 @@ export component KeymapEditor inherits Modal {
             border-color: Palette.rule;
             border-radius: Look.r-menu;
             clip: true;
-            ListView {
+            bindings := ListView {
                 x: Space.small;
                 y: Space.small;
-                width: parent.width - 2 * self.x;
+                width: parent.width - 2 * self.x - (root.rows.length * Grid.u18 > self.height ? Space.large : 0px);
+                vertical-scrollbar-policy: always-off;
+                horizontal-scrollbar-policy: always-off;
                 height: parent.height - 2 * self.y;
                 for row in root.rows: Rectangle {
                     height: Grid.u18;
                     Rectangle {
                         x: 0px;
                         y: Grid.u1;
-                        width: parent.width - Space.room;
+                        width: parent.width;
                         height: Grid.u16;
                         border-radius: Look.r-option;
                         background: area.pressed ? Palette.control : row.current ? Palette.accent.with-alpha(0.16) : area.has-hover ? Palette.hover : transparent;
@@ -225,6 +228,13 @@ export component KeymapEditor inherits Modal {
                         }
                     }
                 }
+            }
+            ListScrollbar {
+                margin: Space.small;
+                x: parent.width - self.margin - self.width;
+                height: bindings.visible-height;
+                total: bindings.content-height;
+                offset <=> bindings.content-y;
             }
         }
         if root.status != "": Rectangle {

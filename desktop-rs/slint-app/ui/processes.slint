@@ -1,3 +1,4 @@
+import { ListScrollbar } from "kit/list_scrollbar.slint";
 import { ScrollView } from "std-widgets.slint";
 import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
@@ -228,7 +229,7 @@ export component ProcessPopover inherits Rectangle {
     TouchArea { clicked => { root.dismissed(); } }
     card := Rectangle {
         width: root.mode == "output" ? Math.min(Grid.u320, root.width - Grid.u16) : Math.min(Grid.u210, root.width - Grid.u16);
-        height: process-scroll.height;
+        height: process-scroll.height + 2 * Space.normal;
         x: root.centered ? (root.width - self.width) / 2 : Math.max(Grid.u4, Math.min(root.anchor-x - self.width, root.width - self.width - Grid.u4));
         y: root.centered ? Math.max(Grid.u4, (root.height - self.height) / 3) : Math.max(Grid.u4, Math.min(root.anchor-y + Grid.u2, root.height - self.height - Grid.u4));
         background: Palette.raised;
@@ -247,13 +248,19 @@ export component ProcessPopover inherits Rectangle {
         // Clicks on the card stay on it.
         TouchArea { }
         process-scroll := ScrollView {
-            height: Math.min(Math.max(0px, root.height - Grid.u8), process-scroll-col.preferred-height);
-            width: parent.width;
+            x: Space.normal;
+            y: Space.normal;
+            height: Math.min(Math.max(0px, root.height - Grid.u8 - 2 * self.y), process-scroll-col.preferred-height);
+            width: Math.max(0px, parent.width - 2 * self.x);
+            vertical-scrollbar-policy: always-off;
             horizontal-scrollbar-policy: always-off;
             content-width: self.visible-width;
             content-height: process-scroll-col.preferred-height;
             process-scroll-col := VerticalLayout {
-                width: process-scroll.visible-width;
+                // Keep a fixed measuring width. A conditional gutter would
+                // feed the wrapping confirmation height back into itself.
+                x: process-rail.visible ? 0px : Space.normal;
+                width: Math.max(0px, process-scroll.visible-width - Space.large);
                 height: self.preferred-height;
                 HorizontalLayout {
                     padding-left: Space.gutter;
@@ -451,6 +458,18 @@ export component ProcessPopover inherits Rectangle {
                     }
                 }
             }
+        }
+        process-rail := ListScrollbar {
+            margin: Space.normal;
+            x: parent.width - self.margin - self.width;
+            height: process-scroll.visible-height;
+            total: process-scroll.content-height;
+            offset <=> process-scroll.content-y;
+        }
+    }
+    changed confirm => {
+        if (root.confirm != "") {
+            process-scroll.content-y = Math.min(0px, process-scroll.visible-height - process-scroll.content-height);
         }
     }
 }

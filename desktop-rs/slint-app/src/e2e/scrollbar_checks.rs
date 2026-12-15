@@ -71,7 +71,8 @@ fn viewport() -> Option<(f32, f32, f32, f32)> {
 }
 
 /// The chat's scrollbar thumb as drawn: the transcript's own when it has
-/// one, else the standard ScrollView's (its track is the bar less the
+/// one (four pixels inside the groove), else the standard ScrollView's
+/// (its track is the bar less the
 /// 16 px at each end that it keeps for its arrows).
 fn thumb() -> Option<Thumb> {
     use i_slint_backend_testing::ElementQuery;
@@ -89,7 +90,7 @@ fn thumb() -> Option<Thumb> {
             .find(|(p, s)| inside(*p, *s))
     };
     if let (Some((tp, ts)), Some((kp, ks))) = (by_id("TranscriptScrollbar::thumb"), by_id("Transcript::track")) {
-        return Some(Thumb { top: tp.y, height: ts.height, track_top: kp.y, track_bottom: kp.y + ks.height });
+        return Some(Thumb { top: tp.y, height: ts.height, track_top: kp.y + 4.0, track_bottom: kp.y + ks.height - 4.0 });
     }
     let (tp, ts) = by_id("ScrollBar::thumb")?;
     let bar = ElementQuery::from_root(&window)
@@ -434,7 +435,7 @@ fn verdict(label: &str, samples: &[Sample], down: bool, first: bool) {
     }
 }
 
-fn pointer(kind: &str, x: f32, y: f32) {
+pub(super) fn pointer(kind: &str, x: f32, y: f32) {
     use slint::platform::{PointerEventButton, WindowEvent};
     let Some(window) = crate::window() else { return };
     let position = slint::LogicalPosition::new(x, y);

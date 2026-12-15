@@ -1,4 +1,4 @@
-import { Grid } from "@beauty/tokens.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
 import { Palette, ChatLook, Look } from "../theme.slint";
@@ -58,17 +58,28 @@ export component TranscriptScrollbar inherits Rectangle {
 
     width: Math.max(Grid.u7, Look.scrollbar-width * 2 + Grid.u4);
     visible: Look.scrollbar == "always" || (Look.scrollbar != "never" && root.total > root.visible-height + Grid.pixel);
-    border-radius: bar.has-hover || root.dragging ? Design.control : 0px;
-    background: bar.has-hover || root.dragging ? Palette.raised.with-alpha(0.9) : transparent;
-    property <length> thumb-height: Math.min(self.height, Math.max(Grid.u12, self.height * root.visible-height / Math.max(Grid.pixel, root.total)));
-    thumb := Rectangle {
-        width: bar.has-hover || root.dragging ? Look.scrollbar-width * 2 : Look.scrollbar-width;
-        x: parent.width - Grid.u2 - self.width;
-        height: parent.thumb-height;
-        y: (parent.height - self.height) * root.scroll-place;
-        border-radius: self.width / 2;
-        background: root.dragging ? Palette.muted : Palette.faint;
-        animate width { duration: Design.duration; easing: ease-out; }
+    // The painted groove can be narrower than the minimum hit area.
+    // Its inset span is identical to the former thumb travel area.
+    property <length> end-inset: Math.min(Space.tight, self.height / 2);
+    property <length> span: self.height - 2 * self.end-inset;
+    property <length> thumb-height: Math.min(self.span, Math.max(Grid.u12, self.span * root.visible-height / Math.max(Grid.pixel, root.total)));
+    property <length> travel: self.span - self.thumb-height;
+    groove := Rectangle {
+        x: root.width - self.width;
+        y: 0px;
+        width: Look.scrollbar-width * 2 + 2 * root.end-inset;
+        height: root.height;
+        border-radius: Math.min(Design.control, self.width / 2, self.height / 2);
+        background: bar.has-hover || root.dragging ? Palette.raised.with-alpha(0.9) : transparent;
+        thumb := Rectangle {
+            width: bar.has-hover || root.dragging ? Look.scrollbar-width * 2 : Look.scrollbar-width;
+            x: parent.width - root.end-inset - self.width;
+            height: root.thumb-height;
+            y: root.end-inset + root.travel * root.scroll-place;
+            border-radius: Look.inner-radius(parent.border-radius, parent.width, root.end-inset);
+            background: root.dragging ? Palette.muted : Palette.faint;
+            animate width { duration: Design.duration; easing: ease-out; }
+        }
     }
     bar := TouchArea {
         pointer-event(event) => {
@@ -90,7 +101,7 @@ export component TranscriptScrollbar inherits Rectangle {
         }
         moved => {
             if (root.dragging && self.pressed) {
-                root.drag-target = Math.clamp(root.drag-above + (self.mouse-y - root.drag-from) * root.range / Math.max(Grid.pixel, parent.height - parent.thumb-height), 0, root.range);
+                root.drag-target = Math.clamp(root.drag-above + (self.mouse-y - root.drag-from) * root.range / Math.max(Grid.pixel, root.travel), 0, root.range);
                 root.reader-scrolled();
                 root.seek(root.drag-target);
             }

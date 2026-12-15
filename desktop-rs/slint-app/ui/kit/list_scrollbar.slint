@@ -1,0 +1,88 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Palette, Look } from "../theme.slint";
+
+// A narrow, stationary gutter beside a ScrollView or virtual ListView.
+// The view still owns layout, panning and keyboard scrolling. This rail
+// handles pointer input over its own bounds in the same units as content-y.
+export component ListScrollbar inherits Rectangle {
+    in property <length> margin;
+    in property <length> total;
+    in-out property <length> offset;
+    property <length> range: Math.max(0px, root.total - root.height);
+    property <float> position: Math.clamp(-root.offset / Math.max(Grid.pixel, root.range), 0, 1);
+    property <length> end-inset: root.height >= Grid.u24 ? Space.large : Space.tight;
+    property <length> span: Math.max(0px, root.height - 2 * root.end-inset);
+    property <length> travel: root.span - thumb.height;
+    property <bool> expanded: hit.has-hover || hit.pressed;
+    property <bool> dragging;
+    property <length> drag-y;
+    property <length> drag-start;
+    width: Space.gutter;
+    y: root.margin;
+    visible: root.range > 0px && root.span > 0px;
+    border-radius: Look.r-chip;
+    background: root.expanded ? Palette.control : transparent;
+
+    function move-to(value: length) {
+        root.offset = Math.clamp(value, -root.range, 0px);
+    }
+    function begin-drag() {
+        root.drag-y = hit.mouse-y;
+        root.drag-start = root.offset;
+    }
+    // Rebase a live drag if a virtual list updates its extent.
+    changed range => {
+        if (hit.pressed && root.dragging) { root.begin-drag(); }
+    }
+
+    if root.expanded && root.end-inset == Space.large: Image {
+        source: @image-url("../icons/chevron-up.svg");
+        x: (root.width - self.width) / 2;
+        y: (root.end-inset - self.height) / 2;
+        width: Grid.u6;
+        height: self.width;
+        colorize: Palette.muted;
+        accessible-role: none;
+    }
+    thumb := Rectangle {
+        width: root.expanded ? Space.small : Space.pin;
+        height: Math.min(root.span, Math.max(Space.large, root.span * root.height / Math.max(Grid.pixel, root.total)));
+        x: (root.width - self.width) / 2;
+        y: root.end-inset + root.travel * root.position;
+        border-radius: Math.min(self.width / 2, Look.r-chip);
+        background: Palette.muted;
+    }
+    if root.expanded && root.end-inset == Space.large: Image {
+        source: @image-url("../icons/chevron-down.svg");
+        x: (root.width - self.width) / 2;
+        y: root.height - (root.end-inset + self.height) / 2;
+        width: Grid.u6;
+        height: self.width;
+        colorize: Palette.muted;
+        accessible-role: none;
+    }
+    hit := TouchArea {
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                root.dragging = self.mouse-y >= thumb.y && self.mouse-y <= thumb.y + thumb.height;
+                if (root.dragging) {
+                    root.begin-drag();
+                } else {
+                    let step = self.mouse-y < root.end-inset || self.mouse-y > root.height - root.end-inset
+                        ? Space.room : root.height * 0.9;
+                    root.move-to(root.offset + (self.mouse-y < thumb.y ? step : -step));
+                }
+            }
+        }
+        moved => {
+            if (self.pressed && root.dragging && root.travel > 0px) {
+                root.move-to(root.drag-start - (self.mouse-y - root.drag-y) * root.range / root.travel);
+            }
+        }
+        scroll-event(event) => {
+            if (event.delta-y == 0px) { return reject; }
+            root.move-to(root.offset + event.delta-y);
+            accept
+        }
+    }
+}
