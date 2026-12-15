@@ -55,7 +55,7 @@ fn viewport(w: &AppWindow) -> Option<ItemRc> {
 }
 
 // Inspect paging before End can mask a key that went to the draft.
-fn page(w: &AppWindow, key: Key) {
+fn page(w: &AppWindow, key: Key, require_overflow: bool) {
     let Some(body) = viewport(w) else {
         return check(false, "help scroll area stays visible");
     };
@@ -70,7 +70,7 @@ fn page(w: &AppWindow, key: Key) {
         _ => unreachable!(),
     };
     check(
-        height > 0. && limit > 1. && (offset - expected).abs() <= 1.,
+        height > 0. && (!require_overflow || limit > 1.) && (offset - expected).abs() <= 1.,
         &format!("help {key:?} at {offset} of {limit} expected {expected}"),
     );
 }
@@ -187,7 +187,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push((
         "inspect one page down",
         Box::new(|_, w, _| {
-            page(w, Key::PageDown);
+            page(w, Key::PageDown, true);
             headless::press(Key::PageUp);
             true
         }),
@@ -195,7 +195,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push((
         "jump to the last group from the top",
         Box::new(|_, w, _| {
-            page(w, Key::PageUp);
+            page(w, Key::PageUp, true);
             headless::press(Key::End);
             true
         }),
@@ -203,7 +203,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push((
         "jump back from the last shortcut",
         Box::new(|_, w, _| {
-            page(w, Key::End);
+            page(w, Key::End, true);
             end_of_help(w);
             headless::press(Key::Home);
             true
@@ -212,7 +212,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push((
         "restore the original gallery size",
         Box::new(|_, w, _| {
-            page(w, Key::Home);
+            page(w, Key::Home, true);
             let (width, height, _) = headless::size_from_env();
             w.window()
                 .set_size(slint::LogicalSize::new(width as f32, height as f32));
@@ -235,6 +235,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             if elapsed < Duration::from_millis(300) {
                 return false;
             }
+            page(w, Key::End, false);
             end_of_help(w);
             if w.window()
                 .size()
@@ -254,6 +255,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             if elapsed < Duration::from_millis(300) {
                 return false;
             }
+            page(w, Key::Home, false);
             help(w);
             headless::press(Key::Escape);
             true
