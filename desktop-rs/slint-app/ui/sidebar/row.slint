@@ -283,7 +283,6 @@ component ChatSelection inherits SelectableRow {
         : Design.slot || root.keyboard-cursor ? Design.stroke : 0px;
     border-color: root.keyboard-cursor ? Palette.focus : Palette.border.with-alpha(0.45);
     background: root.down ? (Design.slot ? Palette.sunken : Palette.control)
-        : root.keyboard-cursor ? Focus.cursor
         : root.chosen ? Palette.control.transparentize(1 - Design.surface-opacity)
         : root.current ? Focus.cursor
         : root.hovered ? Palette.hover

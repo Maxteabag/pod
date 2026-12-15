@@ -386,14 +386,22 @@ pub(super) fn upload_image(out: String) {
 // A cached caption must gain its thumbnail after the same Host upgrades,
 // and drop it again if the next handshake omits the feature.
 fn change_upload_support(stages: &mut Vec<Stage>) {
+    let old_requests = std::rc::Rc::new(std::cell::Cell::new((0, 0)));
     for supported in [true, false] {
+        let counts = old_requests.clone();
         stages.push(("change preview offer", Box::new(move |app, _, _| {
             check(control("/__control/upload-preview", &json!({"on":supported})).is_ok(),
                   "change the fake Host's preview feature");
-            app.engine.borrow_mut().reconnect();
+            if supported {
+                app.engine.borrow_mut().reconnect();
+            } else {
+                check(control("/__control/event", &json!({"type":"server-version", "version":"9.9.10"})).is_ok(),
+                    "renegotiate the downgraded Host on the existing event stream");
+            }
             true
         })));
-        stages.push(("reproject existing upload", Box::new(move |app, _, elapsed| {
+        let mut clicked = false;
+        stages.push(("reproject existing upload", Box::new(move |app, window, elapsed| {
             if elapsed < Duration::from_millis(1000)
                 || app.engine.borrow().connection_state() != "live"
                 || app.engine.borrow().upload_image_supported("rachel") != supported
@@ -405,13 +413,27 @@ fn change_upload_support(stages: &mut Vec<Stage>) {
             let id = format!("u-{}", body["client_msg_id"].as_str().unwrap());
             let file = body["text"].as_str().unwrap().rsplit('/').next().unwrap();
             let fetches = requests("GET", &format!("/upload-image/rachel/{file}")).len();
+            let handshakes = requests("GET", "/server-info").len();
             if supported {
                 if width(app, "rachel", &id, 0) != 960 { return false; }
-                check(fetches == 1, "the upgraded Host supplies the original upload exactly once");
+                if !clicked {
+                    let pane = app.active_id();
+                    let Some(row) = app.picture_row(&pane, &id) else { return false; };
+                    let Some(block) = row.blocks.row_data(1) else { return false; };
+                    clicked = super::native_ui_checks::click(&format!("photo:{pane}:{}:0", block.key));
+                    return false;
+                }
+                if enlarged(window) != 1360 { return false; }
+                check(fetches == 1, "the upgraded Host supplies the thumbnail and viewer with one GET");
+                counts.set((handshakes, fetches));
             } else {
-                if super::native_ui_checks::element("upload-name:desktop.png").is_none() { return false; }
-                check(fetches == 1 && image(app, "rachel", &id, 0).is_none(),
-                      "downgrading restores the filename without another GET");
+                let (previous, allowed) = counts.get();
+                if handshakes <= previous || super::native_ui_checks::element("upload-name:desktop.png").is_none() {
+                    return false;
+                }
+                check(fetches == allowed && image(app, "rachel", &id, 0).is_none()
+                    && window.get_overlay() != "image" && window.global::<ReportBridge>().get_image_view_images().row_count() == 0,
+                    "downgrading retires the viewer and restores the filename without another GET");
             }
             check(requests("POST", "/send").len() == 1, "no message was resent");
             true

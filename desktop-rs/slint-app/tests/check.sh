@@ -251,6 +251,7 @@ case "$name" in
     upload-image-legacy) export CLARP_TEST_UPLOAD_IMAGE=legacy; name=upload-image ;;
     upload-image-unadvertised) export CLARP_TEST_UPLOAD_IMAGE=unadvertised; name=upload-image ;;
 esac
+[ "$name" = upload-image ] && fixture=tests/upload_host.py
 if [ "$name" = tiers ]; then
     fixture=tests/tier_host.py
     name=composer-buttons

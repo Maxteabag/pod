@@ -315,6 +315,11 @@ fn selection_cursor(out: &str, stages: &mut Vec<Stage>) {
             let under = frame.get_pixel((x + width - 28.).round() as u32, cy);
             check(under[0].abs_diff(fill.red()) <= 5 && under[1].abs_diff(fill.green()) <= 5
                 && under[2].abs_diff(fill.blue()) <= 5, &format!("{mode}: moving the cursor onto the open chat keeps its selected fill"));
+            let focus = window.global::<crate::Palette>().get_focus();
+            let lead = frame.get_pixel(x.round() as u32 + 1, cy);
+            let marked = lead[0].abs_diff(focus.red()) <= 5 && lead[1].abs_diff(focus.green()) <= 5
+                && lead[2].abs_diff(focus.blue()) <= 5;
+            check(marked == (mode == "keyboard"), &format!("{mode}: cursor on the open chat is keyboard-only"));
             window.set_sidebar_cursor("mike".into());
             true
         })));
