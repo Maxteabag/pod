@@ -655,7 +655,6 @@ export component Row inherits Rectangle {
                     if root.chat.unread && !root.chat.busy: UnreadDot {
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
-                        accessible-id: "sidebar-unread:" + root.chat.session;
                     }
                     if root.chat.busy: ProcessSpinner {
                         size: parent.width;

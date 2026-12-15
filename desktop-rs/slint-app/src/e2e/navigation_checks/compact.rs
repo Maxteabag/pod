@@ -510,7 +510,11 @@ pub(super) fn helper_rail(stages: &mut Vec<Stage>, out: String) {
             || !w.get_chats().iter().any(|r| r.session == "mike" && !r.busy && r.unread) {
             return false;
         }
-        let dot = native_ui_checks::element("sidebar-unread:mike").as_ref().map(rect);
+        let mike = native_ui_checks::element("sidebar-row:mike").as_ref().map(rect);
+        let dot = i_slint_backend_testing::ElementQuery::from_root(w)
+            .match_predicate(move |e| e.type_name().is_some_and(|name| name == "UnreadDot")
+                && mike.is_some_and(|row| within(&rect(e), &row)))
+            .find_first().as_ref().map(rect);
         let accent = w.global::<crate::Palette>().get_accent();
         let ink = [accent.red(), accent.green(), accent.blue()];
         let px = |v: f32| (v * w.window().scale_factor()).round() as u32;

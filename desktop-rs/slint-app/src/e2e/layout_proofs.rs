@@ -2,7 +2,7 @@
 //! software frame. Checking a sibling's coordinates cannot prove ownership.
 use super::{
     check,
-    chrome_layout_checks::descendant,
+    chrome_layout_checks::{ancestors, descendant},
     gallery, native_ui_checks,
     row_overlap_checks::{id_of, rect, visit},
 };
@@ -39,6 +39,14 @@ fn surface(item: &ItemRc) -> Option<Surface> {
         bounds: bounds(item),
         radius: radius.get(),
     })
+}
+
+// Start at the actual control, walking past generated layout and clip
+// wrappers. Decorative ancestors need no accessibility nodes of their own.
+fn frame_of(owner: &ItemRc, id: &str) -> Option<ItemRc> {
+    ancestors(descendant(owner, id)?)
+        .skip(1)
+        .find(|p| surface(p).is_some())
 }
 
 fn themed(what: &str) {
@@ -118,7 +126,7 @@ fn outline(w: &AppWindow, name: &str, shape: Surface, ink: Color, paper: Color, 
 pub(super) fn scope(w: &AppWindow, expected: &str) {
     themed("scope tabs");
     let tree = root(w);
-    let Some(frame) = descendant(&tree, "settings-scope-frame") else {
+    let Some(frame) = frame_of(&tree, "settings-this-computer") else {
         return check(false, "missing Settings scope frame");
     };
     let tab = |id| descendant(&frame, id).and_then(|t| surface(&t));
@@ -163,7 +171,7 @@ pub(super) fn actions(w: &AppWindow, id: &str, label: &str) {
     let Some(row) = pick(&root(w), "row") else {
         return check(false, "missing reply");
     };
-    let Some(panel) = pick(&row, "reply-actions") else {
+    let Some(panel) = frame_of(&row, &format!("msg-copy:{id}")) else {
         return check(false, "missing reply pill");
     };
     let Some(pill) = surface(&panel) else {
@@ -235,9 +243,14 @@ pub(super) fn work(w: &AppWindow, ids: &[&str]) -> Result<(), String> {
             descendant(&tree, &format!("row:{id}")).ok_or_else(|| format!("missing row {id}"))?;
         let clip = descendant(&row, &format!("work-box:{id}"))
             .ok_or_else(|| format!("missing band {id}"))?;
-        let paint = descendant(&clip, &format!("work-surface:{id}"))
-            .and_then(|p| surface(&p))
-            .ok_or_else(|| format!("missing work surface {id}"))?;
+        let mut paint = None;
+        visit(&clip, &mut |item| {
+            if item != &clip && paint.is_none() {
+                paint = surface(item);
+            }
+            paint.is_some()
+        });
+        let paint = paint.ok_or_else(|| format!("missing work surface {id}"))?;
         bands.push(WorkBand {
             clip: bounds(&clip),
             paint,

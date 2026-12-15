@@ -373,7 +373,6 @@ export component Settings inherits Rectangle {
                 spacing: Space.medium;
                 alignment: start;
                 scope-frame := Rectangle {
-                    accessible-id: "settings-scope-frame";
                     height: Look.keyboard-focus ? Grid.u15 : Grid.u18;
                     width: scope-track.preferred-width;
                     border-radius: Math.min(self.height / 2, Look.keyboard-focus ? Design.chip : Design.control);
