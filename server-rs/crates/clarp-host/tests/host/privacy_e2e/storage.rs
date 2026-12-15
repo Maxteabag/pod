@@ -18,7 +18,11 @@ const SQL_MARKER: &str = "ECIT-DB-CHECKPOINT-340490";
 const SECRET_FILE: &[u8] = b"an-api-token=ECIT-CLOUD-SECRET-140218";
 const POLICY: &str = "670fff86714a650a49b58fadc1e90fedae0eb32dd51e34931c1e7a1839c08f6f";
 const ALTERED: &str = "770fff86714a650a49b58fadc1e90fedae0eb32dd51e34931c1e7a1839c08f6f";
-const ISSUER: &str = "https://privacy.eastus.attest.azure.net";
+const MAA: &str = "sharedweu.weu.attest.azure.net";
+const ISSUER: &str = "https://sharedweu.weu.attest.azure.net";
+const VAULT: &str = "privacy.vault.azure.net";
+// Test-only private key in the wire format returned by the sidecar.
+const RSA_JWK: &str = include_str!("../../../../clarp-e2e/tests/fixtures/skr-rsa2048.json");
 const KID: &str = "pod-test/58e134f16bc6343d34f6d134ad165c59";
 
 fn stopped_database(place: &Place) -> (PathBuf, Value, PathBuf) {
@@ -90,6 +94,7 @@ fn checkpoint(
     record: &str,
     source: &Path,
     destination: &Path,
+    options: &[&str],
 ) -> Output {
     place
         .host_command()
@@ -98,6 +103,7 @@ fn checkpoint(
         .arg(record)
         .arg(source)
         .arg(destination)
+        .args(options)
         .output()
         .unwrap()
 }
@@ -131,10 +137,24 @@ fn ciphertext_only_host_state_cold_boot_wrong_key_and_tamper() {
     .unwrap();
     for (name, path) in [("fleet.db", db), ("secrets", secrets), ("upload", upload)] {
         let envelope = backing.join(name);
-        success(checkpoint(&place, "seal", &config, name, &path, &envelope));
+        success(checkpoint(
+            &place,
+            "seal",
+            &config,
+            name,
+            &path,
+            &envelope,
+            &[],
+        ));
         let output = restore_dir.join(name);
         success(checkpoint(
-            &restored, "open", &config, name, &envelope, &output,
+            &restored,
+            "open",
+            &config,
+            name,
+            &envelope,
+            &output,
+            &["--min-generation", "1"],
         ));
         assert_eq!(fs::read(&path).unwrap(), fs::read(&output).unwrap());
     }
@@ -148,9 +168,17 @@ fn ciphertext_only_host_state_cold_boot_wrong_key_and_tamper() {
     let rejected = restored.root.join("rejected");
     fs::write(&recovery_file, [68; 32]).unwrap();
     assert!(
-        !checkpoint(&restored, "open", &config, "fleet.db", &envelope, &rejected)
-            .status
-            .success()
+        !checkpoint(
+            &restored,
+            "open",
+            &config,
+            "fleet.db",
+            &envelope,
+            &rejected,
+            &[]
+        )
+        .status
+        .success()
     );
     assert!(!rejected.exists());
     fs::write(&recovery_file, [67; 32]).unwrap();
@@ -159,9 +187,17 @@ fn ciphertext_only_host_state_cold_boot_wrong_key_and_tamper() {
     bytes[ciphertext] ^= 1;
     fs::write(&envelope, bytes).unwrap();
     assert!(
-        !checkpoint(&restored, "open", &config, "fleet.db", &envelope, &rejected)
-            .status
-            .success()
+        !checkpoint(
+            &restored,
+            "open",
+            &config,
+            "fleet.db",
+            &envelope,
+            &rejected,
+            &[]
+        )
+        .status
+        .success()
     );
     assert!(!rejected.exists());
 }
@@ -175,6 +211,7 @@ enum Evidence {
     WrongType,
     BadSignature,
     StaleChallenge,
+    WrongIssuer,
 }
 
 impl Evidence {
@@ -182,6 +219,7 @@ impl Evidence {
         let mut claims = json!({
             "x-ms-attestation-type": if matches!(self, Self::WrongType) { "sgx" } else { "sevsnpvm" },
             "x-ms-sevsnpvm-hostdata": if matches!(self, Self::Altered) { ALTERED } else { POLICY },
+            "x-ms-compliance-status": "azure-compliant-uvm",
             "x-ms-sevsnpvm-is-debuggable": matches!(self, Self::Debug),
         });
         if matches!(self, Self::Missing) {
@@ -203,7 +241,7 @@ struct MockAzure {
 }
 
 async fn attest(State(mock): State<Arc<MockAzure>>, Json(request): Json<Value>) -> Json<Value> {
-    assert_eq!(request["maa_endpoint"], "privacy.eastus.attest.azure.net");
+    assert_eq!(request["maa_endpoint"], MAA);
     let runtime = STANDARD
         .decode(request["runtime_data"].as_str().unwrap())
         .unwrap();
@@ -225,7 +263,11 @@ async fn attest(State(mock): State<Arc<MockAzure>>, Json(request): Json<Value>) 
         .unwrap()
         .as_secs();
     let mut claims = mode.claims();
-    claims["iss"] = json!(ISSUER);
+    claims["iss"] = json!(if matches!(mode, Evidence::WrongIssuer) {
+        "https://other.weu.attest.azure.net"
+    } else {
+        ISSUER
+    });
     claims["nbf"] = json!(now.saturating_sub(1));
     claims["exp"] = json!(now + 60);
     claims["x-ms-sevsnpvm-reportdata"] = json!(report);
@@ -254,11 +296,11 @@ async fn release(
     State(mock): State<Arc<MockAzure>>,
     Json(request): Json<Value>,
 ) -> (StatusCode, Json<Value>) {
-    assert_eq!(request["maa_endpoint"], "privacy.eastus.attest.azure.net");
-    assert_eq!(request["akv_endpoint"], "privacy.managedhsm.azure.net");
+    assert_eq!(request["maa_endpoint"], MAA);
+    assert_eq!(request["akv_endpoint"], VAULT);
     assert_eq!(request["kid"], KID);
     mock.release_calls.fetch_add(1, Ordering::SeqCst);
-    // Managed HSM evaluates a second attestation (the sidecar's release-key attestation).
+    // Key Vault evaluates a second attestation bound to the sidecar's release key.
     // Evaluate the configured AKV policy independently of the Host verifier.
     let attested = mock.evidence.lock().unwrap().1.claims();
     let allowed = mock.policy["anyOf"][0]["allOf"]
@@ -273,8 +315,7 @@ async fn release(
             Json(json!({"error":"release policy rejected"})),
         );
     }
-    let key = json!({"kty":"oct", "k": URL_SAFE_NO_PAD.encode([42;32])});
-    (StatusCode::OK, Json(json!({"key":key.to_string()})))
+    (StatusCode::OK, Json(json!({"key": RSA_JWK})))
 }
 
 fn test_signer(place: &Place) -> signature::RsaKeyPair {
@@ -300,7 +341,7 @@ fn test_signer(place: &Place) -> signature::RsaKeyPair {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn skr_http_policy_pins_cce_and_gates_cold_boot() {
+async fn premium_skr_pins_cce_and_rejects_checkpoint_rollback_on_cold_boot() {
     let place = Place::new("privacy-skr");
     let (db, server_id, _) = stopped_database(&place);
     let signer = test_signer(&place);
@@ -316,8 +357,8 @@ async fn skr_http_policy_pins_cce_and_gates_cold_boot() {
     assert_eq!(mock.policy["anyOf"][0]["authority"], ISSUER);
     let sidecar = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let skr = json!({
-        "sidecar": sidecar.local_addr().unwrap(), "maa_endpoint":"privacy.eastus.attest.azure.net",
-        "issuer":ISSUER, "akv_endpoint":"privacy.managedhsm.azure.net", "kid":KID, "policy":POLICY,
+        "sidecar": sidecar.local_addr().unwrap(), "maa_endpoint":MAA,
+        "issuer":format!("{ISSUER}/"), "akv_endpoint":VAULT, "kid":KID, "policy":POLICY,
         "maa_key":{"kid":"fixture-maa-key","n": URL_SAFE_NO_PAD.encode(public.n), "e":URL_SAFE_NO_PAD.encode(public.e)}
     });
     let server = tokio::spawn(
@@ -336,7 +377,28 @@ async fn skr_http_policy_pins_cce_and_gates_cold_boot() {
     let config = json!({"skr": skr, "recovery_key_file": recovery});
     fs::write(&cfg, config.to_string()).unwrap();
     let ciphertext = place.root.join("checkpoint");
-    success(checkpoint(&place, "seal", &cfg, "fleet", &db, &ciphertext));
+    let older = place.root.join("older-checkpoint");
+    let older_db = place.root.join("older-fleet.db");
+    fs::copy(&db, &older_db).unwrap();
+    let connection = rusqlite::Connection::open(&older_db).unwrap();
+    connection
+        .execute("UPDATE privacy_fixture SET value = 'old state'", [])
+        .unwrap();
+    connection
+        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+        .unwrap();
+    drop(connection);
+    for (source, output, generation) in [(&older_db, &older, "4"), (&db, &ciphertext, "5")] {
+        success(checkpoint(
+            &place,
+            "seal",
+            &cfg,
+            "fleet",
+            source,
+            output,
+            &["--generation", generation, "--alias", "alpha"],
+        ));
+    }
     let restored = Place::new("privacy-attested-boot");
     fs::create_dir(restored.root.join("data")).unwrap();
     let dest = restored.root.join("data/fleet.db");
@@ -347,22 +409,71 @@ async fn skr_http_policy_pins_cce_and_gates_cold_boot() {
         "fleet",
         &ciphertext,
         &dest,
+        &["--min-generation", "5", "--alias", "alpha"],
     ));
+    // The older ciphertext is valid under its own generation floor.
+    let old_dest = restored.root.join("old-fleet.db");
+    success(checkpoint(
+        &restored,
+        "open",
+        &cfg,
+        "fleet",
+        &older,
+        &old_dest,
+        &["--min-generation", "4", "--alias", "alpha"],
+    ));
+    assert_eq!(fs::read(&older_db).unwrap(), fs::read(&old_dest).unwrap());
+    let failed = restored.root.join("no-plaintext-on-refusal");
+    for (source, output, options) in [
+        (
+            &older,
+            &dest,
+            &["--min-generation", "5", "--alias", "alpha"][..],
+        ),
+        (
+            &ciphertext,
+            &failed,
+            &["--min-generation", "5", "--alias", "beta"][..],
+        ),
+        (&ciphertext, &failed, &["--min-generation", "5"][..]),
+    ] {
+        let result = checkpoint(&restored, "open", &cfg, "fleet", source, output, options);
+        assert!(!result.status.success());
+        assert!(
+            String::from_utf8_lossy(&result.stderr)
+                .contains("checkpoint generation or alias rejected")
+        );
+        assert!(!failed.exists());
+    }
     assert_eq!(fs::read(&db).unwrap(), fs::read(&dest).unwrap());
     let host = restored.start_with(ADMIN, &["--launcher", "direct"]);
     assert_eq!(host.get("/peers"), json!([]));
     assert_eq!(host.get("/server-info")["server_id"], server_id);
-    assert_eq!(mock.release_calls.load(Ordering::SeqCst), 2);
+    assert_eq!(mock.release_calls.load(Ordering::SeqCst), 7);
 
     // Demonstrate that a valid recovery slot exists and that neither 403 silently uses it.
     let recovery = Kek::from_bytes(Zeroizing::new([78; 32]));
-    let (_, plain) = Vault::read(&ciphertext, "fleet", Unlock::Recovery(&recovery)).unwrap();
+    let (_, plain) = Vault::read_checkpoint(
+        &ciphertext,
+        "fleet",
+        Unlock::Recovery(&recovery),
+        Some(5),
+        Some("alpha"),
+    )
+    .unwrap();
     assert_eq!(&*plain, &fs::read(&db).unwrap());
 
-    let failed = place.root.join("no-plaintext-on-refusal");
     for evidence in [Evidence::Altered, Evidence::Debug] {
         *mock.evidence.lock().unwrap() = (Evidence::Valid, evidence);
-        let result = checkpoint(&place, "open", &cfg, "fleet", &ciphertext, &failed);
+        let result = checkpoint(
+            &place,
+            "open",
+            &cfg,
+            "fleet",
+            &ciphertext,
+            &failed,
+            &["--min-generation", "5", "--alias", "alpha"],
+        );
         assert!(!result.status.success());
         assert!(
             String::from_utf8_lossy(&result.stderr).contains("secure key release denied (403)")
@@ -378,12 +489,21 @@ async fn skr_http_policy_pins_cce_and_gates_cold_boot() {
         Evidence::WrongType,
         Evidence::BadSignature,
         Evidence::StaleChallenge,
+        Evidence::WrongIssuer,
     ] {
         *mock.evidence.lock().unwrap() = (mode, Evidence::Valid);
         assert!(
-            !checkpoint(&place, "open", &cfg, "fleet", &ciphertext, &failed)
-                .status
-                .success()
+            !checkpoint(
+                &place,
+                "open",
+                &cfg,
+                "fleet",
+                &ciphertext,
+                &failed,
+                &["--min-generation", "5", "--alias", "alpha"]
+            )
+            .status
+            .success()
         );
         assert!(!failed.exists());
     }

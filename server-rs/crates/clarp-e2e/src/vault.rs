@@ -33,6 +33,15 @@ struct Envelope {
     id: [u8; 16],
     skr: Option<SkrSlot>,
     recovery: Option<Vec<u8>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    checkpoint: Option<Checkpoint>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Checkpoint {
+    generation: u64,
+    alias: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -77,9 +86,32 @@ impl Vault {
             .map(|kek| protect(&kek.0, &slot_aad(&id, None), dek.as_ref()))
             .transpose()?;
         Ok(Self {
-            envelope: Envelope { id, skr, recovery },
+            envelope: Envelope {
+                id,
+                skr,
+                recovery,
+                checkpoint: None,
+            },
             dek,
         })
+    }
+
+    /// Create a vault with checkpoint metadata authenticated by the record tag.
+    pub fn create_checkpoint(
+        skr: Option<(&str, &Kek)>,
+        recovery: Option<&Kek>,
+        generation: u64,
+        alias: Option<&str>,
+    ) -> Result<Self> {
+        if alias.is_some_and(|alias| alias.is_empty() || alias.len() > 512) {
+            return Err(Error::Format);
+        }
+        let mut vault = Self::create(skr, recovery)?;
+        vault.envelope.checkpoint = Some(Checkpoint {
+            generation,
+            alias: alias.map(str::to_owned),
+        });
+        Ok(vault)
     }
 
     /// Writes and syncs ciphertext before atomically replacing the target file.
@@ -103,6 +135,18 @@ impl Vault {
         source: &Path,
         record: &str,
         unlock: Unlock<'_>,
+    ) -> Result<(Self, Zeroizing<Vec<u8>>)> {
+        Self::read_checkpoint(source, record, unlock, None, None)
+    }
+
+    /// Check the exact alias and minimum generation only after authenticating the record.
+    /// Legacy records and checkpoints without an alias require an absent expected alias.
+    pub fn read_checkpoint(
+        source: &Path,
+        record: &str,
+        unlock: Unlock<'_>,
+        min_generation: Option<u64>,
+        alias: Option<&str>,
     ) -> Result<(Self, Zeroizing<Vec<u8>>)> {
         let bytes = read_bounded(source, MAX_FILE)?;
         let (header, envelope, body) = split(&bytes)?;
@@ -130,6 +174,13 @@ impl Vault {
         let plaintext = unprotect(&dek, &record_aad(header, record)?, body)?;
         if plaintext.len() > MAX_RECORD {
             return Err(Error::Limit);
+        }
+        let checkpoint = envelope.checkpoint.as_ref();
+        if checkpoint.and_then(|metadata| metadata.alias.as_deref()) != alias
+            || min_generation
+                .is_some_and(|min| checkpoint.is_none_or(|metadata| metadata.generation < min))
+        {
+            return Err(Error::Policy);
         }
         Ok((Self { envelope, dek }, plaintext))
     }
@@ -292,5 +343,51 @@ mod tests {
         )
         .unwrap();
         assert!(Vault::read(&file, "sqlite", both).is_err());
+    }
+
+    #[test]
+    fn checkpoint_policy_checks_authenticated_generation_and_alias() {
+        let dir = std::env::temp_dir().join(format!(
+            "pod-checkpoint-{:032x}",
+            u128::from_be_bytes(crate::random().unwrap())
+        ));
+        fs::create_dir(&dir).unwrap();
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let cleanup = Cleanup(dir);
+        let file = cleanup.0.join("checkpoint");
+        let kek = Kek::generate().unwrap();
+        let unlock = Unlock::Recovery(&kek);
+        let write = |vault: Vault| vault.write(&file, "sqlite", b"private state").unwrap();
+        let read = |min, alias| Vault::read_checkpoint(&file, "sqlite", unlock, min, alias);
+
+        write(Vault::create(None, Some(&kek)).unwrap());
+        assert_eq!(&*read(None, None).unwrap().1, b"private state");
+        assert!(matches!(read(Some(0), None), Err(Error::Policy)));
+        write(Vault::create_checkpoint(None, Some(&kek), 5, Some("alpha")).unwrap());
+        assert_eq!(&*read(Some(5), Some("alpha")).unwrap().1, b"private state");
+        assert!(matches!(read(Some(5), Some("beta")), Err(Error::Policy)));
+        assert!(matches!(read(Some(5), None), Err(Error::Policy)));
+        write(Vault::create_checkpoint(None, Some(&kek), 4, Some("alpha")).unwrap());
+        assert_eq!(&*read(Some(4), Some("alpha")).unwrap().1, b"private state");
+        assert!(matches!(read(Some(5), Some("alpha")), Err(Error::Policy)));
+
+        let bytes = fs::read(&file).unwrap();
+        let (_, mut envelope, body) = split(&bytes).unwrap();
+        envelope.checkpoint.as_mut().unwrap().generation = 5;
+        let encoded = serde_json::to_vec(&envelope).unwrap();
+        atomic_write(
+            &file,
+            &[MAGIC, &(encoded.len() as u32).to_be_bytes(), &encoded, body],
+        )
+        .unwrap();
+        assert!(matches!(
+            read(Some(5), Some("alpha")),
+            Err(Error::Authentication)
+        ));
     }
 }

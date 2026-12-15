@@ -17,9 +17,9 @@ data path.
   distinct from any credential a deployment requires for access to the carrier.
 - **Azure or other cloud Storage Account Admin.** A backing share or blob export contains
   encrypted records, their wrapped DEKs, key identifiers and sizes. Storage can withhold,
-  delete or replay an older authenticated checkpoint. These records do not provide rollback
-  protection. A deployment that needs freshness must pin the expected checkpoint generation
-  in independent trusted state. Include any WAL, secrets, upload files, agent workspaces
+  delete or replay an older authenticated checkpoint. Restore rejects generations
+  below the minimum supplied by the deployment. Keep that minimum in independent,
+  rollback-resistant trusted state. Include any WAL, secrets, upload files, agent workspaces
   and shims’ spools in the appropriate storage policy.
 - **Cloud Subscription Owner or hypervisor.** AMD SEV-SNP and Azure C-ACI protect the
   guest’s in-use data and enforce the CCE policy subject to their hardware, firmware,
@@ -103,12 +103,18 @@ clients to fall back to a clear application request.
 - The **DEK** is 256 random bits, created inside the trusted boundary when a vault
   is initialized. A vault can seal independent records. The offline Host command
   creates a fresh vault for each checkpoint.
-- The **SKR KEK** is a versioned 256-bit exportable `oct-HSM` key with an immutable
-  release policy in Azure Managed HSM. The SKR sidecar unwraps the release under an
-  ephemeral RSA key bound to its own MAA attestation inside the confidential group.
-  Pod receives the octet JWK over loopback and wraps the DEK locally. HSM access
-  grants for the workload should allow release and exclude direct cryptographic
-  operations on this KEK. Provision a distinct versioned KEK for each Host.
+- The **SKR KEK** comes from a versioned exportable RSA-HSM key in Azure Key Vault
+  Premium or a 256-bit exportable `oct-HSM` key in Azure Managed HSM. Both require
+  an immutable release policy. The SKR sidecar unwraps the release under an ephemeral
+  RSA key bound to its own MAA attestation inside the confidential group and returns
+  the private JWK over loopback. For RSA, Pod derives 32 bytes with HKDF-SHA256, salt
+  `clarp-e2e-skr-rsa-v1`, and info `kek || vault hostname || versioned kid`. The input
+  is `d`, `p`, then `q`, each preceded by its four-byte big-endian length. The modulus
+  must be at least 2048 bits, and the decoded private components must be at least
+  256, 128 and 128 bytes respectively. Derivation requires the private components
+  from release. Vault decrypt or unwrap permissions alone do not return them. Pod
+  uses the octet key bytes directly for Managed HSM. Grant the workload release
+  and provision a distinct versioned key per Host.
 - The optional **recovery KEK** is a separately generated 256-bit random secret
   held by the user. Its DEK slot is an independent way to recover the record and
   therefore expands the trust boundary. A managed restore never tries recovery
@@ -116,26 +122,36 @@ clients to fall back to a clear application request.
   containing the recovery file and no SKR configuration.
 
 The envelope records a random 128-bit vault ID, a versioned HSM key identifier when
-used, and independent authenticated DEK wraps for the configured slots. For each
+used, independent authenticated DEK wraps for the configured slots, and any checkpoint
+generation and alias. For each
 wrap or record, HKDF-SHA256 combines the KEK or DEK with a fresh 32-byte random salt
 and domain-separated associated data to derive a one-use ChaCha20-Poly1305 key
 with a zero nonce. Wraps authenticate the vault ID, slot kind and HSM key identifier.
 Record encryption authenticates the complete versioned envelope and a caller-supplied
-logical record ID. Bind that ID to the Host identity and record purpose so a
-shared recovery KEK cannot authorize substitution between Hosts. Opening authenticates the selected slot and entire record before
-returning any plaintext. Keys and owned sensitive buffers use zeroizing storage.
+logical record ID. Use a distinct alias for each Host and a record ID for each
+record purpose so a shared recovery KEK cannot authorize substitution between Hosts.
+Use a non-secret alias because the envelope is visible to backing storage.
+Opening authenticates the selected slot and entire record before returning any plaintext. Keys and owned sensitive buffers use zeroizing storage.
 The cryptographic library, HTTP stack, allocator, operating system and application
 handlers may make transient copies.
 
-`clarp-host e2e seal CONFIG RECORD SOURCE DESTINATION` and `clarp-host e2e open
-CONFIG RECORD SOURCE DESTINATION` operate on one regular file of up to 128 MiB.
+`clarp-host e2e seal CONFIG RECORD SOURCE DESTINATION [--generation N] [--alias NAME]`
+and `clarp-host e2e open CONFIG RECORD SOURCE DESTINATION [--min-generation N]
+[--alias NAME]` operate on one regular file of up to 128 MiB. Seal defaults to
+generation 1. Open requires the same alias used at seal time. Open can read
+legacy checkpoints with neither option, and rejects them when given a minimum
+generation or alias. Use the upgraded opener for newly sealed files.
 A file can be a consistent offline SQLite checkpoint, an archive of a quiesced
 data directory, a secret bundle, or a binary upload. Store only the encrypted output
 on the backing share. Sealing writes a ciphertext-only temporary file on the
 destination filesystem, flushes it and atomically renames it into place. Filesystem
 crash durability depends on the filesystem honoring sync and rename. The operator
 keeps the plaintext snapshot and restore destinations on a private memory-backed
-or independently encrypted filesystem within the Host’s trust boundary.
+or independently encrypted filesystem within the Host’s trust boundary. For
+rollback protection, assign strictly increasing generations per alias and record
+and advance the trusted minimum as part of publishing each durable checkpoint.
+Boot must obtain both the minimum and alias from trusted configuration so backing
+storage cannot supply them alongside its chosen ciphertext.
 
 Confidential boot must run the configured `e2e open` successfully before starting
 the Host with the restored data. The approved boot command and mount policy must
@@ -154,9 +170,9 @@ file, and an optional `skr` object:
 {
   "skr": {
     "sidecar": "127.0.0.1:8080",
-    "maa_endpoint": "privacy.eastus.attest.azure.net",
-    "issuer": "https://privacy.eastus.attest.azure.net",
-    "akv_endpoint": "privacy.managedhsm.azure.net",
+    "maa_endpoint": "sharedweu.weu.attest.azure.net",
+    "issuer": "https://sharedweu.weu.attest.azure.net",
+    "akv_endpoint": "privacy.vault.azure.net",
     "kid": "pod-privacy-key/0123456789abcdef0123456789abcdef",
     "policy": "<64 lowercase hexadecimal characters>",
     "maa_key": {"kid": "<pinned signing key id>", "n": "<base64url modulus>", "e": "AQAB"}
@@ -164,17 +180,21 @@ file, and an optional `skr` object:
 }
 ```
 
-Pin the config and MAA key from an independent trusted provisioning channel. When
-MAA rotates the signing key, update the pin through that channel before restarting.
+Pin the config and MAA key from an independent trusted provisioning channel. Use
+the issuer's OpenID configuration to locate its JWKS and provision the matching
+RSA `kid`, `n`, and `e` in `skr.maa_key`. The CLI reads the pin from that configuration.
+When MAA rotates the signing key, update the pin through that channel before restarting.
 The client disables ambient proxies and redirects and limits requests to the
 configured loopback sidecar. Only approved workloads may share its network
-namespace. The sidecar talks to MAA and Managed HSM using their HTTPS endpoints
-and its authorized workload identity.
+namespace. The sidecar talks to MAA and the configured `.vault.azure.net` or
+`.managedhsm.azure.net` endpoint over HTTPS using its authorized workload identity.
 
 Before requesting release, Pod calls `POST /attest/maa` with fresh, unpredictable
-runtime data, verifies the RS256 JWT with the pinned MAA public key, and checks
-issuer, time window and the signed `reportdata` binding to SHA-256 of its runtime
-data followed by 32 zero bytes. It then checks that:
+runtime data encoded in standard Base64, verifies the RS256 JWT with the pinned
+MAA public key, and checks issuer, time window and the signed `reportdata` binding
+to SHA-256 of its runtime data followed by 32 zero bytes. Issuer comparison accepts
+one optional trailing slash. The report data comparison accepts either hex case.
+The Host also checks that:
 
 - `x-ms-attestation-type` is exactly `sevsnpvm`.
 - `x-ms-sevsnpvm-is-debuggable` is the JSON boolean `false`.
@@ -185,9 +205,10 @@ follows a key URL from the JWT. It next calls `POST /key/release`. The sidecar
 performs a fresh attestation with an ephemeral release key and the HSM independently
 enforces the same three-condition predicate for the configured MAA issuer. Configure
 the HSM release policy with `anyOf` containing one authority and an `allOf` over those
-three claims. Use an independently owned immutable policy on the exact key version.
-The client rejects an HTTP release error or a response other than a valid 256-bit
-octet JWK.
+three claims. Azure C-ACI also reports `x-ms-compliance-status` as
+`azure-compliant-uvm`, which can be added to the Azure key's release policy.
+Use an independently owned immutable policy on the exact key version. The client
+rejects an HTTP release error or a JWK that fails the key-type and size checks above.
 
 CCE policy generation and review must cover all images and their resolved layers,
 entrypoints, arguments, environment, mounts, exec and debug rules, writable code
@@ -219,8 +240,9 @@ cosign verify \
 The verification suite records actual TCP traffic between a real Host and a
 WebSocket client and scans a real backing directory. The agent’s model response
 comes from a deterministic Codex fixture to keep the test offline. The HTTP SKR
-test uses a signed local attestation issuer and a mock HSM release policy. It
-checks the Host’s real checkpoint CLI, including refilling a SQLite Host state
-and failure when release is denied. Actual Azure hardware attestation, cloud IAM,
+test uses signed attestation fixtures and a local mock of the Key Vault Premium
+sidecar release. It checks the Host’s real checkpoint CLI and SQLite cold boot,
+including rejection of an older valid generation, the wrong alias, and a denied
+release. Actual Azure hardware attestation, cloud IAM,
 native-client rollout, and the main-only GHCR signing release require their
 respective environments. [Sigstore keyless CI signing](https://docs.sigstore.dev/quickstart/quickstart-ci/)
