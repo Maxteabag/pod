@@ -395,13 +395,35 @@ fn change_upload_support(stages: &mut Vec<Stage>) {
             if supported {
                 app.engine.borrow_mut().reconnect();
             } else {
+                check(control("/__control/chat-read-feature", &json!({"enabled":false,"hold":true})).is_ok(),
+                    "hold the renewed server-info response");
                 check(control("/__control/event", &json!({"type":"server-version", "version":"9.9.10"})).is_ok(),
                     "renegotiate the downgraded Host on the existing event stream");
             }
             true
         })));
         let mut clicked = false;
+        let mut probe = None;
+        let mut settled = None;
         stages.push(("reproject existing upload", Box::new(move |app, window, elapsed| {
+            // A pending handshake also suppresses previews. Wait for this
+            // specific response and its repaint before testing a downgrade.
+            if !supported {
+                let Some(generation) = probe else {
+                    let engine = app.engine.borrow();
+                    probe = engine.notification_check("rachel", engine.server_id());
+                    if probe.is_some() {
+                        check(control("/__control/chat-read-feature", &json!({"enabled":false})).is_ok(),
+                            "release the same Host's renewed server-info response");
+                    }
+                    return false;
+                };
+                if !app.engine.borrow().notification_check_finished("rachel", generation) {
+                    return false;
+                }
+                let frame = crate::headless::frames_drawn();
+                if *settled.get_or_insert(frame) == frame { return false; }
+            }
             if elapsed < Duration::from_millis(1000)
                 || app.engine.borrow().connection_state() != "live"
                 || app.engine.borrow().upload_image_supported("rachel") != supported
