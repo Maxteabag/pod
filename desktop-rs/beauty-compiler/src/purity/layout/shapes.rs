@@ -9,6 +9,42 @@ fn inset(expr: &str) -> bool {
 
 pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {
     let get = |name| binding(node, name);
+    // Reserve space for the content that is actually on screen. Error
+    // messages and additional controls can change that space mid-dialog.
+    if matches!(
+        component,
+        "RenameAgentDialog" | "AssignAgentDialog" | "SkillsInspector"
+    ) && elements(node).next().is_none()
+        && !get("card-height").is_some_and(|height| height.contains(".preferred-height"))
+    {
+        report("size the dialog to its visible form or notice");
+    }
+    if component == "HelpOverlay"
+        && get("accessible-id").as_deref() == Some(r#""help""#)
+        && (!get("height")
+            .is_some_and(|h| h.contains("Math.min(") && h.contains(".preferred-height"))
+            || !node
+                .descendants()
+                .any(|child| child.kind() == super::K::Element && kind(&child) == "ScrollView"))
+    {
+        report("bound keyboard help and scroll content that cannot fit");
+    }
+    if matches!(component, "HelpOverlay" | "ShortcutGroup")
+        && ty == "Text"
+        && get("text").as_deref() == Some("item.keys")
+        && get("visible").as_deref() != Some("false")
+        && !get("width").is_some_and(|width| width.contains("key-width"))
+    {
+        report("align shortcut descriptions using a shared key-width");
+    }
+    if component == "SkillsInspector"
+        && ty == "Chip"
+        && elements(node)
+            .next()
+            .is_some_and(|p| kind(&p) == "HorizontalLayout")
+    {
+        report("place skill filters on the measured category grid");
+    }
     let Some(parent) = elements(node).next() else {
         if component == "MessageBubble"
             && get("border-width").is_some_and(|expr| expr.contains("root.highlighted"))
