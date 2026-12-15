@@ -141,3 +141,34 @@ fn menu_descriptions_need_height_and_wrapping() {
         assert!(inspect(&mutation).unwrap_err().contains("description"));
     }
 }
+
+#[test]
+fn job_glyphs_share_a_center_line_with_their_stop_actions() {
+    let row = "component ProcessPopover inherits Rectangle {
+        HorizontalLayout { cross-axis-alignment: center; ProcessGlyph { glyph-size: Grid.optical13; } }
+    }";
+    inspect(row).unwrap();
+    for mutation in [
+        row.replace("center", "start"),
+        row.replace("glyph-size:", "y: Grid.pixel; glyph-size:"),
+    ] {
+        assert!(inspect(&mutation).unwrap_err().contains("process icons"));
+    }
+}
+
+#[test]
+fn scrolling_code_cannot_paint_over_the_frame_or_its_gutters() {
+    let good = r#"component Block inherits VerticalLayout {
+        Rectangle { x: Grid.u6; width: Math.max(0px, parent.width - 2 * self.x); clip: true;
+            TextInput { accessible-id: "code-input"; }
+        }
+    }"#;
+    inspect(good).unwrap();
+    for mutation in [
+        good.replace("Grid.u6", "Grid.pixel"),
+        good.replace("clip: true;", ""),
+        good.replace(" - 2 * self.x", ""),
+    ] {
+        assert!(inspect(&mutation).unwrap_err().contains("code inside"));
+    }
+}

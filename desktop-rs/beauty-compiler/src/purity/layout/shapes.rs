@@ -88,6 +88,24 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
     {
         report("align the icon to the vertical center of the action row");
     }
+    if component == "ProcessPopover"
+        && ty == "ProcessGlyph"
+        && kind(&parent) == "HorizontalLayout"
+        && (outer("cross-axis-alignment").as_deref() != Some("center")
+            || get("y").is_some()
+            || get("cross-axis-self-alignment").is_some_and(|v| v != "center"))
+    {
+        report("center process icons and stop buttons in their rows");
+    }
+    if component == "Block"
+        && ty == "TextInput"
+        && get("accessible-id").as_deref() == Some("\"code-input\"")
+        && (outer("clip").as_deref() != Some("true")
+            || !outer("x").is_some_and(|x| inset(&x))
+            || outer("width").as_deref() != Some("Math.max(0px,parent.width-2*self.x)"))
+    {
+        report("clip scrolling code inside both frame gutters");
+    }
     if component == "AttachmentChip"
         && ty == "Rectangle"
         && get("accessible-role").as_deref() == Some("button")
