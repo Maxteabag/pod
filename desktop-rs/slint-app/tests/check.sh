@@ -247,7 +247,7 @@ if [ "$name" = gallery-dashboard ]; then
     fixture=tests/dashboard_host.py
     export CLARP_CHECK_THEME=${CLARP_CHECK_THEME:-cyber-terminal}
     export CLARP_CHECK_SCALE=${CLARP_CHECK_SCALE:-180}
-    export CLARP_HEADLESS_SIZE=${CLARP_HEADLESS_SIZE:-850x800}
+    export CLARP_HEADLESS_SIZE=${CLARP_HEADLESS_SIZE:-850x800@1.25}
 fi
 [[ "$name" == gallery-values || "$name" == gallery-sheets ]] && fixture=tests/switcher_host.py
 [ "$name" = decision-snooze ] && fixture=tests/decision_host.py
