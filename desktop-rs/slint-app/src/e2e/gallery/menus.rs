@@ -101,6 +101,10 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             for chip in view().attachments.iter() {
                 w.invoke_remove_attachment(app_now().active_id(), chip.id);
             }
+            check(
+                element("workspace-popover").is_none(),
+                "Escape closed the workspace menu",
+            );
             run_command(w, "search-messages");
         },
     ));

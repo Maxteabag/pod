@@ -37,7 +37,12 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
         && kind(&parent) == "HorizontalLayout"
         && matches!(
             component,
-            "ListSwitch" | "LinkButton" | "OrchestratorDialog" | "KeymapEditor" | "InstantCanvas"
+            "ListSwitch"
+                | "LinkButton"
+                | "OrchestratorDialog"
+                | "KeymapEditor"
+                | "InstantCanvas"
+                | "ComposerPlusMenuBody"
         )
         && outer("cross-axis-alignment").as_deref() != Some("center")
         && get("cross-axis-self-alignment").as_deref() != Some("center")
@@ -95,5 +100,34 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
         && get("color").is_some_and(|s| s.contains("Palette.accent-text.with-alpha"))
     {
         report("disabled labels must retain a verified ink and surface pair");
+    }
+
+    if component == "QuickSummonOverlay"
+        && get("accessible-id").as_deref() == Some("\"quick-summon-context-chip\"")
+        && get("width").is_some_and(|s| s.contains("panel.width-Grid."))
+    {
+        report("the context must yield width to the actual screenshot action");
+    }
+    if component == "ArtifactCard"
+        && ty == "Rectangle"
+        && get("artifact").is_none()
+        && outer("border-width").is_none()
+        && get("border-width").is_some()
+        && get("vertical-stretch").is_none()
+    {
+        report("a feed card must size to its content");
+    }
+    if component == "FontPicker"
+        && get("text").as_deref() == Some("entry.keys")
+        && get("width").is_some_and(|s| s.ends_with("*Look.unit"))
+    {
+        report("measure font shortcuts at their actual text width");
+    }
+    if component == "TextButton"
+        && ty == "Rectangle"
+        && get("horizontal-stretch").is_none()
+        && get("min-width").is_some()
+    {
+        report("keep secondary actions at their preferred width beside flexible fields");
     }
 }
