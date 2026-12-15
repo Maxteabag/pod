@@ -32,6 +32,18 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
     {
         report("reserve the glass margin before both header insets");
     }
+    // Three 24px slots in 88px leave 16px for the two edge insets
+    // and two gaps. The renderer also verifies the targets and the ink.
+    if component == "PaneHeader"
+        && get("glass-margin").is_some()
+        && (get("key-gap").as_deref() != Some("self.tight-glass?Space.pin:Space.tight")
+            || !get("edge-pad").is_some_and(|pad| pad.contains("self.tight-glass?Space.tight:"))
+            || !get("profile-start")
+                .is_some_and(|pad| pad.contains("self.tight-glass?Space.normal:"))
+            || get("tight-glass").as_deref() != Some("self.frosted&&self.width<Grid.u48"))
+    {
+        report("shrink the gaps before the three header targets in a minimum glass split");
+    }
     if component == "Sidebar"
         && get("accessible-id").as_deref() == Some(r#""front-desk-focus""#)
         && get("primary").as_deref() != Some("false")
