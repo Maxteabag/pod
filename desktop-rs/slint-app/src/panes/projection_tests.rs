@@ -122,6 +122,28 @@ fn a_clock_change_does_not_hide_concurrent_news_or_raise_news_by_itself() {
 }
 
 #[test]
+fn upload_image_handshake_repaints_without_reporting_new_messages() {
+    let mut pane = PaneState::new("pane");
+    pane.report.follows = false;
+    for (index, kind) in ["attachment", "images", "attachment"].into_iter().enumerate() {
+        let row = MessageRow {
+            blocks: slint::ModelRc::new(VecModel::from(vec![crate::MessageBlock {
+                kind: kind.into(),
+                ..Default::default()
+            }])),
+            ..Default::default()
+        };
+        let value = row_signature(&[], &row, Some("host"), index as u64, &Default::default(), "");
+        if let Some(old) = pane.shown.first() {
+            assert_ne!(old.2, value);
+        }
+        pane.shown = vec![(Default::default(), false, value, "message".into())];
+        pane.record_tail();
+        assert!(!pane.view.news);
+    }
+}
+
+#[test]
 fn reloading_the_same_image_updates_its_view_without_marking_it_as_news() {
     let mut pane = PaneState::new("pane");
     pane.report.follows = false;

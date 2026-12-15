@@ -305,7 +305,7 @@ pub(super) fn upload_image(out: String) {
             true
         })));
         if unavailable {
-            stages.push(("compact upload without preview support", Box::new(move |app, window, elapsed| {
+            stages.push(("compact upload without preview support", Box::new(move |app, _, elapsed| {
                 if elapsed < Duration::from_millis(1400) { return false; }
                 let Some(send) = requests("POST", "/send").pop() else { return false };
                 let body = &send["body"];
@@ -318,8 +318,15 @@ pub(super) fn upload_image(out: String) {
                 let Some(ui) = super::native_ui_checks::element(&format!("row:{id}")) else { return false };
                 if row.pending { return false; }
                 shot(&out, theme);
-                let (_, _, _, height) = super::rect(&ui);
-                check(app.engine.borrow().reading_theme() == theme, theme);
+                let (x, y, w, height) = super::rect(&ui);
+                let label = super::native_ui_checks::element("upload-name:desktop.png");
+                check(label.is_some_and(|e| {
+                    let (left, top, width, h) = super::rect(&e);
+                    e.accessible_label().is_some_and(|l| l == "desktop.png")
+                        && width >= 56. && h >= 10. && left >= x && top >= y
+                        && left + width <= x + w + 1. && top + h <= y + height + 1.
+                }), "the compact filename is drawn within the outgoing row");
+                super::gallery::verify_theme("uploaded image", theme);
                 check(suffix.starts_with("u-") && suffix.ends_with("-desktop.png")
                     && requests("GET", &format!("/upload-image/rachel/{suffix}")).is_empty(),
                     "outbound path preserved without requesting unadvertised preview");
@@ -348,7 +355,7 @@ pub(super) fn upload_image(out: String) {
                 .find_first() else { return false };
             let (x, y, w, h) = super::rect(&tile);
             if w <= 0.0 || h <= 0.0 { return false; }
-            check(app.engine.borrow().reading_theme() == theme, theme);
+            super::gallery::verify_theme("uploaded image", theme);
             check(row.author == "user" && row.blocks.row_count() == 2 && row.blocks.row_data(0).unwrap().text == CAPTION
                 && row.blocks.iter().all(|b| !b.text.contains("/data/uploads/")), "only the caption and thumbnail are visible");
             let path = photo.image_paths.row_data(0).unwrap();
@@ -363,6 +370,9 @@ pub(super) fn upload_image(out: String) {
         })));
     }
     if unavailable {
+        if std::env::var("CLARP_TEST_UPLOAD_IMAGE").as_deref() == Ok("legacy") {
+            change_upload_support(&mut stages);
+        }
         return run_stages(stages);
     }
     stages.push(("original image", Box::new(|_, window, _| {
@@ -371,4 +381,40 @@ pub(super) fn upload_image(out: String) {
         true
     })));
     run_stages(stages);
+}
+
+// A cached caption must gain its thumbnail after the same Host upgrades,
+// and drop it again if the next handshake omits the feature.
+fn change_upload_support(stages: &mut Vec<Stage>) {
+    for supported in [true, false] {
+        stages.push(("change preview offer", Box::new(move |app, _, _| {
+            check(control("/__control/upload-preview", &json!({"on":supported})).is_ok(),
+                  "change the fake Host's preview feature");
+            app.engine.borrow_mut().reconnect();
+            true
+        })));
+        stages.push(("reproject existing upload", Box::new(move |app, _, elapsed| {
+            if elapsed < Duration::from_millis(1000)
+                || app.engine.borrow().connection_state() != "live"
+                || app.engine.borrow().upload_image_supported("rachel") != supported
+            {
+                return false;
+            }
+            let Some(send) = requests("POST", "/send").pop() else { return false; };
+            let body = &send["body"];
+            let id = format!("u-{}", body["client_msg_id"].as_str().unwrap());
+            let file = body["text"].as_str().unwrap().rsplit('/').next().unwrap();
+            let fetches = requests("GET", &format!("/upload-image/rachel/{file}")).len();
+            if supported {
+                if width(app, "rachel", &id, 0) != 960 { return false; }
+                check(fetches == 1, "the upgraded Host supplies the original upload exactly once");
+            } else {
+                if super::native_ui_checks::element("upload-name:desktop.png").is_none() { return false; }
+                check(fetches == 1 && image(app, "rachel", &id, 0).is_none(),
+                      "downgrading restores the filename without another GET");
+            }
+            check(requests("POST", "/send").len() == 1, "no message was resent");
+            true
+        })));
+    }
 }
