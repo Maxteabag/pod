@@ -40,13 +40,18 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
         && elements(element)
             .next()
             .is_some_and(|row| super::visible_when(&row).as_deref() == Some("result.below"))
-        && !super::matches(
+        && (!super::matches(
             element,
             &[
                 ("limit", "parent.width"),
                 ("two-lines", "root.wrap-settings"),
             ],
-        )
+        ) || !elements(element)
+            .last()
+            .and_then(|switcher| binding(&switcher, "wrap-settings"))
+            .is_some_and(|guard| {
+                guard.starts_with("root.compact&&panel.width<") && guard.contains("ChromeText.body")
+            }))
     {
         report("a stacked setting value needs its full column and a second line");
     }

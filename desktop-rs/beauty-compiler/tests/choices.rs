@@ -300,6 +300,10 @@ fn a_stacked_setting_keeps_the_distinguishing_end_of_its_value() {
             "limit: panel.width - Grid.u40 - 4 * ChromeText.body",
         ),
         ("two-lines: root.wrap-settings", "two-lines: false"),
+        (
+            "root.compact && panel.width < 13 * ChromeText.body + Grid.u40",
+            "false",
+        ),
         ("root.two-lines ? word-wrap : no-wrap", "no-wrap"),
         (
             "width: Math.max(0px, parent.width - 2 * self.x)",
