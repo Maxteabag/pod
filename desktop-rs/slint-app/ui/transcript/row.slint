@@ -288,6 +288,7 @@ export component TranscriptRow inherits TranscriptLane {
             // Extend the surface past open edges so clipping leaves only the side borders at each join.
             Rectangle {
                 x: 0;
+                accessible-id: root.measuring ? "" : "work-surface:" + root.message.id;
                 y: band.is-top ? 0px : -band.seam;
                 width: parent.width;
                 height: parent.height - self.y + (band.is-bottom ? 0px : band.seam);
@@ -669,6 +670,7 @@ export component TranscriptRow inherits TranscriptLane {
             property <bool> active: self.pointer-active || root.message.work-open || root.copied || root.saved-artifact || root.vim-selected;
             x: parent.width - self.width - (root.readout > 0px ? root.side-pad + root.readout : root.action-edge);
             y: root.action-top;
+            accessible-id: "reply-actions:" + root.message.id;
             width: float-row.preferred-width;
             property <length> action-radius: Math.min(root.action-size / 2, Math.max(Design.chip, Design.inner - Grid.u1));
             height: root.action-height;

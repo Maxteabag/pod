@@ -1,0 +1,228 @@
+//! Each regression has an independent geometry counterexample. The runtime
+//! probes feed the same predicates with Slint layout and shaped text.
+use beauty_compiler::geometry::{Box2, desktop::*};
+
+fn surface(bounds: Box2, radius: f32) -> Surface {
+    Surface { bounds, radius }
+}
+
+#[test]
+fn effort_labels_do_not_fit_in_a_single_shrinking_strip() {
+    let widths = [43., 22., 49., 28., 35., 25., 32., 65.];
+    let pack = |columns: usize| {
+        let cell = (326. + 6.) / columns as f32 - 6.;
+        std::array::from_fn::<_, 8, _>(|i| {
+            let x = (i % columns) as f32 * (cell + 6.);
+            let y = (i / columns) as f32 * 38.;
+            (Box2(x, y, cell, 32.), (widths[i], 15.))
+        })
+    };
+    let mut fitting = pack(3);
+    assert!(effort_grid(&fitting));
+    // Independent of wrapping, one missing pixel of padding is a defect.
+    fitting[7].0.2 = widths[7] + 15.;
+    assert!(!effort_grid(&fitting));
+    assert!(!effort_grid(&pack(8)));
+    assert!(!effort_grid(&[pack(3)[0]; 2]));
+    assert!(!effort_grid(&[]));
+}
+
+#[test]
+fn both_settings_tabs_share_the_tracks_effective_corner_centers() {
+    let track = |r| surface(Box2(16., 24., 344., 36.), r);
+    let tabs = |r| [20., 190.].map(|x| surface(Box2(x, 28., 166., 28.), r));
+    for scale in [1., 1.25, 2.] {
+        for (outer, inner) in [(0., 0.), (3., 0.), (12., 8.), (16., 12.), (40., 14.)] {
+            assert!(scope_tabs(track(outer), tabs(inner), scale));
+        }
+        for index in 0..2 {
+            let mut wrong = tabs(12.);
+            wrong[index].radius = 6.;
+            assert!(!scope_tabs(track(16.), wrong, scale));
+            wrong[index] = tabs(12.)[index];
+            wrong[index].bounds.1 += 1.;
+            assert!(!scope_tabs(track(16.), wrong, scale));
+        }
+        assert!(!scope_tabs(track(f32::NAN), tabs(0.), scale));
+    }
+}
+
+#[test]
+fn a_wrench_aligned_with_copy_can_still_be_outside_the_pill() {
+    let reply = Box2(20., 12., 420., 80.);
+    let pill = surface(Box2(356., 20., 56., 30.), 16.);
+    let buttons = [359., 385.].map(|x| surface(Box2(x, 23., 24., 24.), 12.));
+    let detached = surface(Box2(359., 23., 24., 24.), 12.);
+    for scale in [1., 1.25, 2.] {
+        assert!(reply_actions(reply, pill, &buttons, scale));
+        assert_eq!(pill.clearance(buttons[1]), 3.);
+        // The old reply-bounds and equal-center tests still pass.
+        let copy_only = surface(Box2(356., 20., 30., 30.), 16.);
+        assert!(reply.shows(Some(buttons[1].bounds), scale));
+        assert!(!reply_actions(reply, copy_only, &buttons, scale));
+        assert!(!reply_actions(reply, pill, &[buttons[0], detached], scale));
+        assert!(!reply_actions(reply, pill, &[buttons[0]], scale));
+        let square = surface(buttons[1].bounds, 0.);
+        assert!(pill.bounds.shows(Some(square.bounds), scale));
+        assert!(pill.clearance(square) < 0.);
+        assert!(!reply_actions(reply, pill, &[buttons[0], square], scale));
+    }
+}
+
+#[test]
+fn opened_work_has_four_outer_arcs_and_no_turns_at_the_joins() {
+    let clip = |y| Box2(48., y, 400., 60.);
+    let band = |y, shift, height, radius| WorkBand {
+        clip: clip(y),
+        row: clip(y).pad(-6.),
+        paint: surface(Box2(48., y - shift, 400., height), radius),
+    };
+    let only = band(40., 0., 60., 22.);
+    let top = band(40., 0., 82., 22.);
+    let mid = band(100., 1., 62., 0.);
+    let bottom = band(160., 22., 82., 22.);
+    for scale in [1., 1.25, 2.] {
+        assert!(expanded_work(&[only], 16., scale));
+        assert!(expanded_work(&[top, mid, bottom], 16., scale));
+        for bad in [
+            band(40., 0., 60., 0.),  // straight strokes instead of arcs
+            band(40., 0., 60., 16.), // missing inset
+            band(40., 0., 82., 16.),
+            band(40., 0., 60., 22.), // curve closes at the join
+        ] {
+            assert!(!expanded_work(&[bad, mid, bottom], 16., scale));
+        }
+        let no_bottom_arc = band(160., 22., 82., 0.);
+        assert!(!expanded_work(&[top, mid, no_bottom_arc], 16., scale));
+        assert!(!expanded_work(
+            &[top, band(100., 0., 60., 0.), bottom],
+            16.,
+            scale
+        ));
+        assert!(!expanded_work(&[band(40., 0., 60., 0.)], 16., scale));
+    }
+}
+
+#[test]
+fn busy_ink_requires_an_accent_arc_with_a_clear_center() {
+    let ink = [44, 191, 203];
+    let mark = Box2(0., 0., 16., 16.);
+    for scale in [1., 1.25, 2.] {
+        let shape = |min: f32, max: f32, tone| {
+            mark.spinner_ink(scale, ink, |x, y| {
+                let axis = |p: u32| (p as f32 + 0.5) / scale - 8.;
+                let distance = axis(x).hypot(axis(y));
+                Some(if (min..max).contains(&distance) {
+                    tone
+                } else {
+                    [21, 30, 44]
+                })
+            })
+            .unwrap()
+        };
+        assert!(shape(5., 7., ink).is_arc());
+        assert!(!shape(0., 4., ink).is_arc());
+        assert!(!shape(0., 7., ink).is_arc());
+        assert!(!shape(5., 7., [210, 90, 36]).is_arc());
+        assert!(!shape(0., 0., ink).is_arc());
+    }
+    assert!(mark.spinner_ink(1., ink, |_, _| None).is_none());
+}
+
+#[cfg(feature = "slint-audit")]
+mod source {
+    use beauty_compiler::purity::inspect;
+    const REPLY: &str = include_str!("../../slint-app/ui/transcript/row.slint");
+    const SETTINGS: &str = include_str!("../../slint-app/ui/settings.slint");
+    const PICKER: &str = include_str!("../../slint-app/ui/composer/popovers.slint");
+
+    fn reject(original: &str, before: &str, after: &str, rule: &str) {
+        inspect(original).unwrap();
+        let bad = original.replacen(before, after, 1);
+        assert_ne!(bad, original);
+        let cause = inspect(&bad).unwrap_err();
+        assert!(cause.contains(rule), "{cause}");
+        eprintln!("Rejected {before:?} → {after:?} by {rule}");
+    }
+
+    #[test]
+    fn effort_requires_measured_reflow() {
+        reject(
+            PICKER,
+            "effort-grid := PickerGrid",
+            "effort-grid := HorizontalLayout",
+            "effort choices",
+        );
+        let strip = "component ComposerModelMenuBody inherits Rectangle {
+            HorizontalLayout { for level in MentionBridge.effort-labels: PickerOption { label: level; } }
+        }";
+        assert!(inspect(strip).unwrap_err().contains("dynamic choices"));
+        reject(
+            include_str!("../../slint-app/ui/composer/picker_grid.slint"),
+            "measure.preferred-width + 2 * Space.room",
+            "measure.preferred-width",
+            "measured grid",
+        );
+    }
+    #[test]
+    fn scope_tabs_share_the_track_inset() {
+        reject(
+            SETTINGS,
+            "Look.inner-radius(scope-frame.border-radius, scope-frame.height, Space.tight)",
+            "Design.chip",
+            "scope tabs",
+        );
+        reject(
+            SETTINGS,
+            "scope-track := HorizontalLayout {\n                        padding: Space.tight;",
+            "scope-track := HorizontalLayout { padding: Space.room;",
+            "scope tabs",
+        );
+    }
+    #[test]
+    fn action_ownership_includes_show_work_and_excludes_the_user_gutter() {
+        reject(
+            REPLY,
+            "if root.work-action: Rectangle {",
+            "if root.work-action: Rectangle { x: parent.width;",
+            "reply actions",
+        );
+        reject(
+            REPLY,
+            "if root.terminal-prompt: Image {",
+            r#"if root.work-action: Rectangle {
+                x: parent.width - root.action-size;
+                Image { source: @image-url("../icons/work.svg"); }
+            }
+            if root.terminal-prompt: Image {"#,
+            "outside the floating pill",
+        );
+        reject(
+            REPLY,
+            "root.message.author == \"user\" && root.message.work-key",
+            "root.message.work-key",
+            "reply actions",
+        );
+    }
+    #[test]
+    fn work_box_cannot_replace_its_clipped_arcs_with_four_straight_edges() {
+        reject(
+            REPLY,
+            "border-radius: band.radius;",
+            "border-radius: 0px;",
+            "opened work",
+        );
+        reject(
+            REPLY,
+            "band.is-top ? 0px : -band.seam",
+            "0px",
+            "opened work",
+        );
+        reject(
+            REPLY,
+            "band.is-bottom ? 0px : band.seam",
+            "0px",
+            "opened work",
+        );
+    }
+}

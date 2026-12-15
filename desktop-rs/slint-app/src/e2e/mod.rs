@@ -34,6 +34,7 @@ mod banner_checks;
 // ---- the chat's Send, Stop and jump-to-latest buttons
 mod buttons_checks;
 mod chrome_layout_checks;
+mod layout_proofs;
 // ---- link hints
 mod link_hint_checks;
 mod theme_checks;
@@ -609,7 +610,7 @@ pub fn start_check(name: &str, out: String) {
         app.engine.borrow_mut().settings_mut().set(crate::vim_view::SETTING, false);
         // Exercise actual message hit targets and sibling controls at the
         // same interface and text scales as the theme matrix.
-        if matches!(name, "conversation-view" | "conversation-branches" | "branch-siblings" | "branch-loading" | "branch-reply" | "fleet-brief")
+        if matches!(name, "settings-scope" | "conversation-view" | "conversation-branches" | "branch-siblings" | "branch-loading" | "branch-reply" | "fleet-brief")
             && let Ok(theme) = std::env::var("CLARP_CHECK_THEME")
             && let Some(window) = crate::window()
         {
@@ -659,6 +660,7 @@ pub fn start_check(name: &str, out: String) {
         "split-focus" => split_focus::run(out),
         "switcher" => switcher_check(out),
         "settings" => settings_check(out),
+        "settings-scope" => layout_proofs::settings_scopes(out),
         "host-software-update" => host_update_checks::run(out),
         "modules-ui" => modules_checks::run(out),
         "language" => language_checks::language_check(out),

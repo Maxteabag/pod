@@ -20,7 +20,7 @@ use std::time::Duration;
 use serde_json::json;
 use slint::{ComponentHandle, Model};
 
-use super::{Stage, app_now, check, control, posts, requests, rows, run_stages, shot, view};
+use super::{Stage, app_now, check, control, layout_proofs, posts, requests, rows, run_stages, shot, view};
 
 mod branches;
 pub use branches::{branch_check, branch_loading_check, branch_reply_check};
@@ -117,7 +117,7 @@ fn one_box(ids: &[&str]) -> Result<(), String> {
             return Err(format!("{} and {} leave a gap in the box: {:?} then {:?}", ids[0], ids[1], pair[0], pair[1]));
         }
     }
-    Ok(())
+    layout_proofs::work(&crate::window().expect("window"), ids)
 }
 
 /// W in the chat, as the keyboard runs it.
@@ -137,6 +137,8 @@ fn tagged_rows() -> serde_json::Value {
     json!([
         {"id": "r1", "role": "user", "text": "Hello", "origin": "user", "view": "conversation", "timestamp": "2026-11-23T10:00:00Z"},
         {"id": "r2", "role": "assistant", "text": "Hi, how can I help?", "phase": "final", "view": "conversation", "timestamp": "2026-11-23T10:00:05Z"},
+        {"id":"w-0","role":"assistant","text":"Reading the run summary.","phase":"commentary","trace_id":"t-0","view":"session","timestamp":"2026-11-23T10:00:10Z"},
+        {"id":"f-0","role":"assistant","text":"The summary is ready.","phase":"final","trace_id":"t-0","view":"conversation","session_rows":1,"timestamp":"2026-11-23T10:00:15Z"},
         {"id": "u-1", "role": "user", "text": "Is the build green?", "origin": "user", "trace_id": "t-1", "view": "conversation", "timestamp": "2026-11-23T10:01:00Z"},
         {"id": "w-1", "role": "assistant", "text": "Checking the build log first.", "phase": "commentary", "trace_id": "t-1", "view": "session", "timestamp": "2026-11-23T10:01:01Z"},
         {"id": "w-2", "role": "assistant", "text": "", "trace_id": "t-1", "view": "session", "timestamp": "2026-11-23T10:01:02Z",
@@ -161,6 +163,7 @@ fn menu_open(window: &crate::AppWindow) {
 }
 
 pub fn conversation_view_check(out: String) {
+    let solo = out.clone();
     let (out1, out2, out3, out4, out5, out6, out7) = (out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone());
     let (out8, out9, out10) = (out.clone(), out.clone(), out.clone());
     let stages: Vec<Stage> = vec![
@@ -214,12 +217,34 @@ pub fn conversation_view_check(out: String) {
                 e.accessible_label().as_deref() == Some("Show work") && e.computed_opacity() == 0.),
                 "Show work remains available to accessibility with the pill at rest");
             shot(&out1, "conversation-01-view");
-            // W, with the keyboard on nothing: the latest turn's work.
-            check(w(), "W opens the latest finished turn's work");
-            check(hover_message("f-1"), "hover the reply to reveal the full action pill");
+            check(hover_message("f-0"), "hover a reply with a single hidden step");
             true
         })),
-        ("show work", Box::new(move |_app, _window, elapsed| {
+        ("hover the reply", Box::new(|_, window, elapsed| {
+            if elapsed < Duration::from_millis(300) { return false; }
+            layout_proofs::actions(window, "f-0", "Show work");
+            check(super::native_ui_checks::click("work:f-0"), "click the reply wrench");
+            true
+        })),
+        ("one work band", Box::new(move |_, window, elapsed| {
+            if !has("w-0") || elapsed < Duration::from_millis(350) { return false; }
+            layout_proofs::actions(window, "f-0", "Hide work");
+            let boxed = one_box(&["w-0"]);
+            check(boxed.is_ok(), &format!("one step has four outside corners: {boxed:?}"));
+            shot(&solo, "conversation-single-work");
+            check(press("work:f-0"), "the accessible action folds the same step");
+            crate::headless::pointer_exit();
+            app_now().focus_transcript();
+            true
+        })),
+        ("keyboard opens the last settled turn", Box::new(|_, _, elapsed| {
+            if has("w-0") || !super::report().transcript_focused || elapsed < Duration::from_millis(300) {
+                return false;
+            }
+            crate::headless::press("w");
+            true
+        })),
+        ("show work", Box::new(move |_app, window, elapsed| {
             if !has("w-1") || elapsed < Duration::from_millis(300) {
                 return false;
             }
@@ -227,6 +252,7 @@ pub fn conversation_view_check(out: String) {
             let at = |id: &str| ids.iter().position(|i| i == id).map_or(-1, |i| i as i64);
             check(at("u-1") < at("f-1") && at("f-1") + 1 == at("w-1") && at("w-1") + 1 == at("w-2") && at("w-2") < at("u-2"),
                 &format!("the turn's left-out rows show under its reply, in their order (#727): {ids:?}"));
+            layout_proofs::actions(window, "f-1", "Hide work");
             let boxed = one_box(&["w-1", "w-2"]);
             check(frame("msg-fork:f-1").is_none() && frame("msg-fork:w-2").is_none(),
                 "the reply and its tools have no message-level Fork action");

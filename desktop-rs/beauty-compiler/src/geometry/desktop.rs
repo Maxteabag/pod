@@ -46,6 +46,7 @@ impl Surface {
         r - inner - dx.max(0.).hypot(dy.max(0.)) - dx.max(dy).min(0.)
     }
 }
+
 /// Use the full shaped string, even for text that Slint can elide.
 /// Neighbouring hit targets must have a real gap along at least one axis.
 pub fn effort_grid(choices: &[(Box2, (f32, f32))]) -> bool {

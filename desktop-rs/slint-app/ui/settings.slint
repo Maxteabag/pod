@@ -373,6 +373,7 @@ export component Settings inherits Rectangle {
                 spacing: Space.medium;
                 alignment: start;
                 scope-frame := Rectangle {
+                    accessible-id: "settings-scope-frame";
                     height: Look.keyboard-focus ? Grid.u15 : Grid.u18;
                     width: scope-track.preferred-width;
                     border-radius: Math.min(self.height / 2, Look.keyboard-focus ? Design.chip : Design.control);
@@ -384,10 +385,11 @@ export component Settings inherits Rectangle {
                         spacing: Space.tight;
                         // Tab 1: This Computer (client-local settings.json)
                         client-tab := Rectangle {
+                            accessible-id: "settings-this-computer";
                             property <bool> selected: root.scope != "host";
                             height: scope-frame.height - 2 * Space.tight;
                             width: client-seg.preferred-width + Grid.u10;
-                            border-radius: Math.max(0px, scope-frame.border-radius - Space.tight);
+                            border-radius: Look.inner-radius(scope-frame.border-radius, scope-frame.height, Space.tight);
                             border-width: Grid.pixel;
                             border-color: self.selected ? Palette.accent : transparent;
                             background: self.selected ? Palette.accent.with-alpha(0.16)
@@ -430,7 +432,7 @@ export component Settings inherits Rectangle {
                             property <bool> selected: root.scope == "host";
                             height: scope-frame.height - 2 * Space.tight;
                             width: Math.min(host-seg.preferred-width, Grid.u160);
-                            border-radius: Math.max(0px, scope-frame.border-radius - Space.tight);
+                            border-radius: Look.inner-radius(scope-frame.border-radius, scope-frame.height, Space.tight);
                             border-width: Grid.pixel;
                             border-color: self.selected ? Palette.accent : transparent;
                             background: self.selected ? Palette.accent.with-alpha(0.16)
