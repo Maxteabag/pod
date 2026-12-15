@@ -133,8 +133,15 @@ fn accent_ring_pixels(frame: &image::RgbaImage, bounds: (u32, u32, u32), scale: 
 /// frame and the device box of the first one found.
 fn capture(out: &str, stage: &str, window: &crate::AppWindow, names: &[&str], logical: f32) -> Option<(image::RgbaImage, (u32, u32, u32))> {
     let name = format!("avatars-{stage}");
-    shot(out, &name);
-    let frame = image::open(format!("{out}/{name}.png")).ok()?.to_rgba8();
+    // Filtered runs still check every live frame. Never read an old
+    // screenshot when this stage was not requested for export.
+    let export = super::shot_requested(&name);
+    let frame = if export {
+        shot(out, &name);
+        image::open(format!("{out}/{name}.png")).ok()?.to_rgba8()
+    } else {
+        image::DynamicImage::ImageRgb8(crate::headless::frame_rgb()).into_rgba8()
+    };
     let scale = scale(window);
     let mut first = None;
     for who in names {
@@ -142,13 +149,15 @@ fn capture(out: &str, stage: &str, window: &crate::AppWindow, names: &[&str], lo
         let found = avatar(who, logical);
         let (x, y, w) = found.or_else(|| super::explorer_row(who).map(|r| (r.0 + 8.0, r.1 + 8.0, 40.0, 40.0))).map(|r| (r.0, r.1, r.2))?;
         let device = ((x * scale).round() as u32, (y * scale).round() as u32, (w * scale).round() as u32);
-        // Include the complete Story stroke and the clear strip beyond it at any DPI.
-        let margin = side(6., scale);
-        let (cx, cy) = (device.0.saturating_sub(margin), device.1.saturating_sub(margin));
-        let crop = image::imageops::crop_imm(&frame, cx, cy, device.2 + 2 * margin, device.2 + 2 * margin).to_image();
-        let zoom = image::imageops::resize(&crop, crop.width() * 6, crop.height() * 6, image::imageops::FilterType::Nearest);
-        if let Err(error) = zoom.save(format!("{out}/avatars-{stage}-{}-zoom.png", who.to_lowercase().replace([' ', '&'], ""))) {
-            check(false, &format!("saved the zoomed crop of {who}: {error}"));
+        if export {
+            // Include the complete Story stroke and the clear strip beyond it at any DPI.
+            let margin = side(6., scale);
+            let (cx, cy) = (device.0.saturating_sub(margin), device.1.saturating_sub(margin));
+            let crop = image::imageops::crop_imm(&frame, cx, cy, device.2 + 2 * margin, device.2 + 2 * margin).to_image();
+            let zoom = image::imageops::resize(&crop, crop.width() * 6, crop.height() * 6, image::imageops::FilterType::Nearest);
+            if let Err(error) = zoom.save(format!("{out}/avatars-{stage}-{}-zoom.png", who.to_lowercase().replace([' ', '&'], ""))) {
+                check(false, &format!("saved the zoomed crop of {who}: {error}"));
+            }
         }
         if first.is_none() && found.is_some() {
             first = Some(device);
@@ -202,6 +211,17 @@ fn story_edges(out: &str, stage: &str, window: &crate::AppWindow, logical: f32, 
     let color = window.global::<crate::Palette>().get_accent();
     let ink = |x, y| accent_pixel(&frame, x, y, color);
     let (cx, cy) = (x + size / 2, y + size / 2);
+    let design = window.global::<crate::Design>();
+    if design.get_borderless() && design.get_ruled() {
+        // The six-pixel selection point and the ring share an accent.
+        // A full mask alone cannot detect the two shapes merging.
+        let selected = window.get_chats().iter().any(|r| r.session == "rachel" && r.selected && !r.busy);
+        let start = left.round() as u32;
+        let clear = x.saturating_sub(3) >= start + 10
+            && (8..10).all(|dx| !ink(start + dx, cy));
+        check(selected && ink(start + 4, cy) && clear,
+            &format!("{stage}: selection point ends at {}, Story starts at {}, clear gap {clear}", start + 8, x.saturating_sub(3)));
+    }
     let edges = [2, 3].map(|d| [
         ink(x.saturating_sub(d), cy), ink(cx, y.saturating_sub(d)),
         ink(x + size + d - 1, cy), ink(cx, y + size + d - 1),
@@ -285,6 +305,9 @@ fn story_stages(out: &str, stages: &mut Vec<Stage>) {
                 stages.push(story_case(out.to_owned(), theme, shape, compact, density, pad, false));
             }
         }
+    }
+    for theme in ["zen-dark", "zen-light"] {
+        stages.push(story_case(out.to_owned(), theme, Avatar::Round, true, "compact", -4., false));
     }
     // A helper disclosure shares the live row with the Story. A correct
     // mask can still be covered by the later button in the scene graph.

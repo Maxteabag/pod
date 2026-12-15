@@ -5,6 +5,63 @@ use crate::{AvatarArt, Palette, StoryViewerBridge, headless};
 use slint::{ComponentHandle, Model};
 use std::time::Duration;
 
+// Measure the central diameters from the actual frame. Rachel is a
+// flat blue fixture, so its opaque span also detects resampling and
+// missing rows or columns. The ring rounds independently at each DPI.
+fn raster_sizes(
+    frame: &image::RgbaImage,
+    bounds: (u32, u32, u32),
+    accent: slint::Color,
+    ring: u32,
+    name: &str,
+) {
+    let (x, y, n) = bounds;
+    let (cx, cy) = (x + n / 2, y + n / 2);
+    let pad = ring.div_ceil(2) + 2;
+    let blue = |a, b| {
+        frame.get_pixel_checked(a, b).is_some_and(|p| {
+            p[0].abs_diff(30) <= 2 && p[1].abs_diff(120) <= 2 && p[2].abs_diff(200) <= 2
+        })
+    };
+    for (axis, center) in [("horizontal", cx), ("vertical", cy)] {
+        let at = |point| {
+            if axis == "horizontal" {
+                (point, cy)
+            } else {
+                (cx, point)
+            }
+        };
+        let span = center.saturating_sub(pad)..=center + pad;
+        let face: Vec<_> = span
+            .clone()
+            .filter(|&point| {
+                let (a, b) = at(point);
+                blue(a, b)
+            })
+            .collect();
+        let edge: Vec<_> = span
+            .filter(|&point| {
+                let (a, b) = at(point);
+                accent_pixel(frame, a, b, accent)
+            })
+            .collect();
+        let extent = |coords: &[u32]| -> Option<(u32, u32)> {
+            let (start, end) = (*coords.first()?, *coords.last()?);
+            Some((end - start + 1, start + end))
+        };
+        let observed = extent(&face).zip(extent(&edge));
+        check(
+            face.len() == n as usize
+                && observed.is_some_and(|((width, first), (outer, second))| {
+                    width == n && outer == ring && first.abs_diff(second) <= 1
+                }),
+            &format!(
+                "{name}: {axis} face {n}px, ring {ring}px centered within half a pixel, observed {observed:?}"
+            ),
+        );
+    }
+}
+
 fn fractional(out: String, compact: bool, dpi: f32) -> Stage {
     let layout = if compact { "compact" } else { "narrow" };
     let name = format!("fold-{layout}-{dpi}x");
@@ -77,6 +134,13 @@ fn fractional(out: String, compact: bool, dpi: f32) -> Stage {
             // The separately device-rounded portrait and ring may differ by
             // an odd number of pixels. Count opaque colour along each normal.
             let accent = window.global::<Palette>().get_accent();
+            raster_sizes(
+                &image,
+                (x, y, n),
+                accent,
+                side(expected + 2. * art.get_ring_outset(), dpi),
+                &name,
+            );
             let mut edges = [0; 4];
             for d in 1..=(art.get_ring_outset() * dpi).ceil() as u32 + 1 {
                 let (cx, cy) = (x + n / 2, y + n / 2);
@@ -108,7 +172,7 @@ fn collapsed(window: &crate::AppWindow) -> bool {
 }
 
 pub(super) fn stages(out: &str, stages: &mut Vec<Stage>) {
-    for dpi in [1.25, 1.5, 2.] {
+    for dpi in [1.1, 1.25, 1.5, 2.] {
         for compact in [false, true] {
             stages.push(fractional(out.to_owned(), compact, dpi));
         }
