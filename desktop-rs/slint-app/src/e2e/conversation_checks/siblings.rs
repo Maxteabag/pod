@@ -112,7 +112,7 @@ pub fn sibling_check(out: String) {
                         description.contains("Forks") && description.contains('2')
                     } else {
                         row.fork_tag == session && row.fork_origin.contains("Rachel")
-                            && description.contains(session) && description.contains("Rachel")
+                            && description.matches(session).count() == 1 && description.contains("Rachel")
                     };
                     check(
                         origin && !row.preview.is_empty() && row.depth == 0,

@@ -421,7 +421,8 @@ export component Row inherits Rectangle {
     // i18n: the count of independent forks from the current conversation in the chat list
     property <string> forks: root.chat.fork-count > 0 ? @tr("Forks · {}", root.chat.fork-count) : "";
     property <string> lineage: root.chat.fork-origin == "" ? root.forks
-        : root.chat.fork-tag + " · " + root.chat.fork-origin + (root.forks == "" ? "" : " · " + root.forks);
+        : (root.chat.fork-tag == "" || root.chat.fork-tag == root.chat.session ? "" : root.chat.fork-tag + " · ")
+            + root.chat.fork-origin + (root.forks == "" ? "" : " · " + root.forks);
     // i18n: Accessibility description of the unread dot on a chat
     property <string> unread-description: root.chat.unread ? @tr("Unread messages") : "";
     accessible-description: root.unread-description

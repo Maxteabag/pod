@@ -315,6 +315,11 @@ fn short_row(app: &crate::App, w: &AppWindow, out: &str, shot: &str, width: f32,
     let labels: Vec<_> = marks.iter().map(|(id, n, _)| (id.as_str(), n.as_str())).collect();
     check(labels == [("compact-helpers", "1"), ("compact-processes", "2")],
         &format!("{shot}: one helper and two jobs {labels:?}"));
+    let spinner = native_ui_checks::element("sidebar-busy:rachel").as_ref().map(rect);
+    check(spinner.is_some_and(|r| within(&r, &row) && marks.iter().all(|m| m.2.0 + m.2.2 < r.0)
+        && crate::e2e::chrome_layout_checks::working_arc(&headless::frame_rgb(), r,
+            w.window().scale_factor(), w.global::<crate::Palette>().get_accent())),
+        &format!("{shot}: spinner {spinner:?} fits after both counts in {row:?}"));
     super::transition::record(w, out, shot, &app.active_id());
 }
 
@@ -325,6 +330,7 @@ pub(super) fn short_names(stages: &mut Vec<Stage>, out: String) {
     let before = idle.clone();
     let held = idle.clone();
     let held_out = out.clone();
+    let keyed_out = out.clone();
     stages.push(("one-letter compact names", Box::new(|app, w, _| {
         headless::pointer_exit();
         crate::look::set_pref(&app_now(), w, "compactexplorer", "on");
@@ -362,11 +368,13 @@ pub(super) fn short_names(stages: &mut Vec<Stage>, out: String) {
         eprintln!("short names before work: {names:?}, row {row:?}");
         before.set((geometry(w, "W", width, "short idle"), width));
         start_work(true, "-short");
+        let working = json!({"session":"rachel","set":{"busy":true,"latest_state":"working"}});
+        check(control("/__control/agent", &working).is_ok(), "W is busy alongside both job counts");
         true
     })));
     stages.push(("short name with helper and jobs", Box::new(move |app, w, elapsed| {
         if compact_marks().len() != 2 || elapsed < Duration::from_millis(450)
-            || !w.get_chats().iter().any(|r| r.session == "rachel" && r.fold_count == 1)
+            || !w.get_chats().iter().any(|r| r.session == "rachel" && r.fold_count == 1 && r.busy)
         {
             return false;
         }
@@ -385,6 +393,22 @@ pub(super) fn short_names(stages: &mut Vec<Stage>, out: String) {
             return false;
         }
         short_row(app, w, &out, "sidebar-11-short-released", SHORT_WIDTH, idle.get().0);
+        crate::look::set_pref(&app_now(), w, "interactionmode", "keyboard");
+        w.invoke_choose_scope("all".into());
+        w.invoke_focus_sidebar();
+        w.set_sidebar_cursor("rachel".into());
+        true
+    })));
+    stages.push(("busy keyboard cursor with two job counts", Box::new(move |app, w, elapsed| {
+        if !w.get_sidebar_focused() || w.get_sidebar_cursor() != "rachel"
+            || !w.global::<Look>().get_keyboard_focus() || elapsed < Duration::from_millis(650)
+        {
+            return false;
+        }
+        let row = explorer_row("W").expect("W remains on the keyboard cursor");
+        short_row(app, w, &keyed_out, "sidebar-12-short-cursor", SHORT_WIDTH, row);
+        crate::look::set_pref(&app_now(), w, "interactionmode", "standard");
+        app.focus_composer();
         true
     })));
 }
@@ -396,7 +420,7 @@ pub(super) fn helper_rail(stages: &mut Vec<Stage>, out: String) {
         let send = |path, body| check(control(path, &body).is_ok(), &format!("fixture: {body}"));
         send("/__control/jobs", json!({"jobs":[], "event":{"type":"background-job-updated",
             "job":{"job_id":"w1-short","agent_id":"a1","status":"completed"}}}));
-        send("/__control/agent", json!({"session":"rachel","set":{"persona":"Rachel"}}));
+        send("/__control/agent", json!({"session":"rachel","set":{"persona":"Rachel","busy":false,"latest_state":"idle"}}));
         send("/__control/agent", json!({"session":"mike","set":{"persona":"Mike","role":"agent",
             "parent_agent_id":"","helper_state":"","busy":true,"latest_state":"working"}}));
         for name in ["Anna", "Ben", "Chris"] {
