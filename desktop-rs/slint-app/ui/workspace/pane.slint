@@ -409,15 +409,17 @@ export component Pane inherits Rectangle {
 
     // Persona selector popover for the Instant New Chat Canvas (declared at
     // Pane root so Slint never places a PopupWindow inside a conditional).
+    property <length> persona-left;
+    property <length> persona-bottom;
     persona-popup := PopupWindow {
-        x: (root.width - Math.min(root.width - Grid.u16, Grid.u410)) / 2 + Grid.u60;
-        y: root.pane-top + Grid.u25;
+        x: Math.clamp(root.persona-left, Grid.u4, Math.max(Grid.u4, root.width - self.width - Grid.u4));
+        y: root.persona-bottom + Space.tight;
         width: Grid.u110;
         height: persona-body.height;
         close-policy: close-on-click-outside;
         persona-body := Rectangle {
             background: Palette.raised;
-            border-radius: Design.card;
+            border-radius: Look.r-menu;
             border-width: Grid.pixel;
             border-color: Palette.border;
             drop-shadow-blur: Grid.u9;
@@ -436,8 +438,8 @@ export component Pane inherits Rectangle {
                     padding: Space.small;
                     spacing: Space.pin;
                     for p-label[pi] in LaunchHub.instant-personas: Rectangle {
-                        height: Grid.u14;
-                        border-radius: Design.chip;
+                        height: Math.max(Grid.u14, ChromeText.detail * 1.4 + Space.small);
+                        border-radius: Look.r-option;
                         background: pi == LaunchHub.instant-persona-index ? Palette.accent.with-alpha(0.15) : pp-touch.has-hover ? Palette.hover : transparent;
                         accessible-role: button;
                         accessible-label: p-label;
@@ -556,7 +558,11 @@ export component Pane inherits Rectangle {
             width: parent.width - 2 * root.pane-side;
             height: parent.height - root.pane-top - root.pane-bottom;
             has-session: root.pane.session != "";
-            open-persona-popup => { persona-popup.show(); }
+            open-persona-popup(left, bottom) => {
+                root.persona-left = left - root.absolute-position.x;
+                root.persona-bottom = bottom - root.absolute-position.y;
+                persona-popup.show();
+            }
           }
           // The avatar and name open the profile. The inline status shares
           // the row with the right-aligned actions.

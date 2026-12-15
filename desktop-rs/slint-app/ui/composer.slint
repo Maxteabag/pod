@@ -159,7 +159,7 @@ export component Composer inherits FocusScope {
     plus-menu := PopupWindow {
         x: Grid.u2;
         y: -self.height - Grid.u3;
-        width: Grid.u128;
+        width: Math.max(Grid.u128, 21 * ChromeText.hint);
         close-policy: close-on-click-outside;
         ComposerPlusMenuBody {
             pane-id: root.pane-id;
@@ -203,7 +203,9 @@ export component Composer inherits FocusScope {
                         padding: Look.keyboard-focus ? Space.tight : Design.clearance;
                         spacing: Look.keyboard-focus ? 0px : Space.pin;
                         for option[index] in SendChoice.options: Row {
-                            height: Math.max(Grid.u20, Design.row-height);
+                            height: Math.max(Grid.u20, Design.row-height, words.preferred-height);
+                            border-radius: Look.inner-radius(send-body.border-radius, self.height,
+                                Look.keyboard-focus ? Space.tight : Design.clearance);
                             down: option-touch.pressed;
                             hovered: option-touch.has-hover;
                             current: index == root.choice;
@@ -218,12 +220,16 @@ export component Composer inherits FocusScope {
                             accessible-label: option.label;
                             accessible-description: option.about;
                             accessible-action-default => { root.send-as(option.value); }
-                            VerticalLayout {
+                            words := VerticalLayout {
+                                width: parent.width;
                                 padding-left: Space.room;
                                 padding-right: Space.room;
+                                padding-top: Space.small;
+                                padding-bottom: Space.small;
+                                spacing: Space.pin;
                                 alignment: center;
-                                SectionHeader { text: option.label; color: Palette.text; }
-                                ChromeLabel { text: option.about; color: Palette.muted; font-size: ChromeText.note; overflow: elide; }
+                                SectionHeader { text: option.label; color: Palette.text; wrap: word-wrap; }
+                                ChromeLabel { text: option.about; color: Palette.muted; font-size: ChromeText.note; wrap: word-wrap; }
                             }
                             option-touch := TouchArea { mouse-cursor: pointer; clicked => { root.send-as(option.value); } }
                         }

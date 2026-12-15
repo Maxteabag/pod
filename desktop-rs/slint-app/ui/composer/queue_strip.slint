@@ -97,12 +97,18 @@ export component QueueStrip inherits Rectangle {
                 x: 0;
                 y: 0;
                 property <bool> has-action: root.chip-kind != "";
+                measure-detail := Text {
+                    visible: false;
+                    text: root.reason;
+                    font-size: ChromeText.note;
+                }
                 property <length> summary-width: summary.preferred-width
-                    + (root.reason != "" ? Space.small + Math.min(Grid.u130, detail.preferred-width) : 0);
+                    + (root.reason != "" ? Space.small + Math.min(Grid.u130, measure-detail.preferred-width) : 0);
                 property <length> inline-width: self.summary-width + (self.has-action ? Space.normal + action.natural-width : 0);
                 property <bool> stacked: self.has-action && self.inline-width > parent.room;
                 property <bool> separate-reason: root.reason != "" && self.summary-width > parent.room;
-                property <length> summary-height: self.separate-reason ? 2 * parent.line : parent.line;
+                property <length> summary-height: self.separate-reason
+                    ? parent.line + Math.clamp(detail.preferred-height + Space.tight, parent.line, 3 * parent.line) : parent.line;
                 width: Math.min(parent.room, self.inline-width);
                 height: self.stacked ? self.summary-height + action.height + Space.tight
                     : Math.max(self.summary-height, action.height + 2 * Space.tight);
@@ -154,9 +160,10 @@ export component QueueStrip inherits Rectangle {
                     visible: root.reason != "";
                     x: chip.separate-reason ? Space.normal : summary.width + Space.small - Space.pin;
                     y: chip.separate-reason ? lane.line : 0;
-                    width: Math.min(self.preferred-width, Grid.u130, Math.max(Grid.pixel, chip.width - self.x - Space.pin));
-                    height: summary.height;
+                    width: Math.min(measure-detail.preferred-width, Grid.u130, Math.max(Grid.pixel, chip.width - self.x - Space.pin));
+                    height: chip.separate-reason ? chip.summary-height - lane.line : summary.height;
                     text: root.reason;
+                    wrap: chip.separate-reason ? word-wrap : no-wrap;
                     color: Palette.faint;
                     font-size: ChromeText.note;
                     overflow: elide;

@@ -74,7 +74,7 @@ export component IconTextButton inherits Rectangle {
         : root.primary ? (touch.pressed ? Palette.accent.darker(0.14) : touch.has-hover ? Palette.accent.darker(0.06) : Palette.accent)
         : root.danger ? (touch.pressed ? Palette.danger-surface.darker(0.12) : touch.has-hover ? Palette.danger-surface : Palette.control)
         : touch.pressed ? Palette.control.darker(0.12) : touch.has-hover ? Palette.hover : Palette.control;
-    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate background { duration: root.primary ? 0ms : Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
     accessible-label: root.tip;
@@ -91,7 +91,7 @@ export component IconTextButton inherits Rectangle {
             width: Grid.u7;
             height: Grid.u7;
             y: (parent.height - self.height) / 2;
-            colorize: !root.enabled ? Palette.faint
+            colorize: !root.enabled ? Palette.muted
                 : root.primary ? Palette.accent-text
                 : root.danger ? Palette.danger
                 : Palette.chrome-text;
@@ -99,7 +99,7 @@ export component IconTextButton inherits Rectangle {
         ControlLabel {
             slot-height: root.height;
             text: root.text;
-            color: !root.enabled ? Palette.faint
+            color: !root.enabled ? Palette.muted
                 : root.primary ? Palette.accent-text
                 : root.danger ? Palette.danger
                 : Palette.chrome-text;
@@ -137,7 +137,7 @@ export component TextButton inherits Rectangle {
         : root.primary ? (touch.pressed ? Palette.accent.darker(0.14) : touch.has-hover ? Palette.accent.darker(0.06) : Palette.accent)
         : root.danger ? (touch.pressed ? Palette.danger-surface.darker(0.12) : touch.has-hover ? Palette.danger-surface : Palette.control)
         : touch.pressed ? Palette.control.darker(0.12) : touch.has-hover ? Palette.hover : Palette.control;
-    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate background { duration: root.primary ? 0ms : Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
     accessible-label: root.text;
