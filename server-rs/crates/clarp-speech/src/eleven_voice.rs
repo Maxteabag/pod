@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use tungstenite::Message;
 
 use crate::{
+    markup::strip_ssml_for_plain_tts,
     scribe::Key,
     speak::{Line, Mute, Speaker},
 };
@@ -20,10 +21,11 @@ pub struct ElevenVoice {
 }
 
 fn frames(text: &str, key: &str, speed: f64) -> [Value; 3] {
+    let spoken = strip_ssml_for_plain_tts(text);
     [
         json!({"text":" ","xi_api_key":key,"voice_settings":{"stability":0.5,"similarity_boost":0.75,"speed":speed},
         "generation_config":{"chunk_length_schedule":[50,90,120,150,200]}}),
-        json!({"text":text}),
+        json!({"text":spoken}),
         json!({"text":""}),
     ]
 }
@@ -44,7 +46,8 @@ impl Speaker for ElevenVoice {
             };
             let url = format!("{base}/v1/text-to-speech/{}", line.voice);
             let fail = |why: String| Mute::Failed { why, begun: false };
-            let body = json!({"text":line.text,"model_id":self.model,"voice_settings":{"stability":0.5,"similarity_boost":0.75,"speed":self.speed}});
+            let spoken = strip_ssml_for_plain_tts(line.text);
+            let body = json!({"text":spoken,"model_id":self.model,"voice_settings":{"stability":0.5,"similarity_boost":0.75,"speed":self.speed}});
             let mut r = crate::speak::http_agent()
                 .post(url)
                 .config()
@@ -180,5 +183,49 @@ mod tests {
             json!(frames("A line.", "unit", 1.1)),
             v["eleven"][0]["sent"]
         );
+    }
+
+    #[test]
+    fn elevenlabs_strips_ssml_break_tags_from_stream_and_file_requests() {
+        let sent = frames(
+            r#"Done. <break time="300ms"/> [sigh] Next <break time="1s"/> step."#,
+            "unit",
+            1.0,
+        );
+        assert_eq!(sent[1]["text"], "Done. [sigh] Next step.");
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).unwrap();
+            let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+            let body = req.split("\r\n\r\n").nth(1).unwrap_or_default().to_owned();
+            let reply = b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nID3!";
+            stream.write_all(reply).unwrap();
+            body
+        });
+        let engine = ElevenVoice {
+            key: Box::new(|| Some("unit".into())),
+            model: "eleven_flash_v2_5".into(),
+            speed: 1.0,
+            file: true,
+            base: format!("http://{addr}"),
+        };
+        let mut out = Vec::new();
+        let size = engine
+            .speak(
+                Line {
+                    text: r#"Hello <break time="300ms"/> world."#,
+                    voice: "voice-1",
+                },
+                &mut |b| out.extend_from_slice(b),
+            )
+            .unwrap();
+        assert_eq!(size, 4);
+        let captured: Value = serde_json::from_str(&server.join().unwrap()).unwrap();
+        assert_eq!(captured["text"], "Hello world.");
     }
 }
