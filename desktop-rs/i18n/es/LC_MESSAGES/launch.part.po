@@ -1,0 +1,14 @@
+msgid "CHOOSE DIRECTORY"
+msgstr "ELEGIR DIRECTORIO"
+
+msgid "Create chat"
+msgstr "Crear chat"
+
+msgid "Edit…"
+msgstr "Editar…"
+
+msgid "New contact…"
+msgstr "Nuevo contacto…"
+
+msgid "Use folder"
+msgstr "Usar carpeta"
