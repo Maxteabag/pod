@@ -526,8 +526,9 @@ print(name)
 
     if [ "$created" = 0 ]; then
         if ! python3 - "$data_dir" "$tmp_dir" "${previous:-unknown}" <<'PY'
-import hashlib, json, os, pathlib, sqlite3, sys, time
+import concurrent.futures, hashlib, json, os, pathlib, sqlite3, sys, time
 
+started = time.monotonic()
 data_dir = pathlib.Path(sys.argv[1])
 dest_dir = pathlib.Path(sys.argv[2])
 host_version = sys.argv[3] or "unknown"
@@ -564,36 +565,43 @@ if agents_dir.is_dir() and not agents_dir.is_symlink():
 if not rels:
     raise SystemExit(2)
 
+print(f"install-host: backing up {len(rels)} SQLite databases...", flush=True)
 os.makedirs(dest_dir, mode=0o700, exist_ok=True)
 os.chmod(dest_dir, 0o700)
 
-entries = []
+# Pre-create parent directories once so worker threads never race on chmod/makedirs.
+created_dirs = set()
 for rel in rels:
-    src = data_dir / rel
-    dst = dest_dir / rel
     cur = dest_dir
     for part in rel.parent.parts:
         cur = cur / part
-        os.makedirs(cur, mode=0o700, exist_ok=True)
-        os.chmod(cur, 0o700)
+        if cur not in created_dirs:
+            os.makedirs(cur, mode=0o700, exist_ok=True)
+            os.chmod(cur, 0o700)
+            created_dirs.add(cur)
+
+def backup_one(rel: pathlib.Path) -> dict:
+    src = data_dir / rel
+    dst = dest_dir / rel
     src_conn = sqlite3.connect(str(src), timeout=5.0)
     try:
         dst_conn = sqlite3.connect(str(dst))
         try:
+            # Destination lives inside an un-renamed .tmp snapshot that is discarded wholesale
+            # on failure, so skip per-file journal/fsync barriers (catastrophic on btrfs with
+            # thousands of agent DBs) and issue one durability sync before atomic rename.
+            dst_conn.execute("PRAGMA journal_mode=OFF")
+            dst_conn.execute("PRAGMA synchronous=OFF")
             src_conn.backup(dst_conn)
+            row = dst_conn.execute("PRAGMA integrity_check").fetchone()
+            integrity = row[0] if row else "unknown"
         finally:
             dst_conn.close()
     finally:
         src_conn.close()
-    os.chmod(dst, 0o600)
-    chk = sqlite3.connect(str(dst))
-    try:
-        row = chk.execute("PRAGMA integrity_check").fetchone()
-        integrity = row[0] if row else "unknown"
-    finally:
-        chk.close()
     if integrity != "ok":
-        raise SystemExit(f"integrity_check failed on {rel}: {integrity}")
+        raise RuntimeError(f"integrity_check failed on {rel}: {integrity}")
+    os.chmod(dst, 0o600)
     h = hashlib.sha256()
     size = 0
     with open(dst, "rb") as fh:
@@ -603,12 +611,19 @@ for rel in rels:
                 break
             h.update(chunk)
             size += len(chunk)
-    entries.append({
+    return {
         "relpath": rel.as_posix(),
         "bytes": size,
         "sha256": h.hexdigest(),
         "integrity": integrity,
-    })
+    }
+
+workers = min(8, max(2, os.cpu_count() or 4), len(rels))
+if workers <= 1:
+    entries = [backup_one(rel) for rel in rels]
+else:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        entries = list(pool.map(backup_one, rels))
 
 manifest = {
     "format": 2,
@@ -623,7 +638,16 @@ manifest_path = dest_dir / "manifest.json"
 fd = os.open(str(manifest_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
 with os.fdopen(fd, "w", encoding="utf-8") as out:
     json.dump(manifest, out, indent=2)
+    out.flush()
+    os.fsync(out.fileno())
 os.chmod(manifest_path, 0o600)
+dir_fd = os.open(str(dest_dir), os.O_RDONLY)
+try:
+    os.fsync(dir_fd)
+finally:
+    os.close(dir_fd)
+elapsed = time.monotonic() - started
+print(f"install-host: backed up {len(entries)} SQLite databases in {elapsed:.1f}s", flush=True)
 PY
         then
             rm -rf "$tmp_dir" 2>/dev/null || true
