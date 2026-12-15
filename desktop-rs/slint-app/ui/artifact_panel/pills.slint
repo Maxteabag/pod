@@ -24,24 +24,12 @@ export component PanelTableCell inherits Rectangle {
     }
 }
 
-// A strip only moves to follow the selected pill when its geometry changes.
-// In between, leave it alone so the pointer can reach every other action.
-export component PanelStrip inherits Rectangle {
-    in property <{left: length, span: length}> selection;
+// A single group can still be wider than a very small split (for
+// example, the zoom stepper or a long translated action). Keep it
+// reachable with touch and the wheel instead of shrinking its label.
+component PanelStrip inherits Rectangle {
     out property <length> natural: row.preferred-width;
     clip: true;
-    property <{left: length, span: length, room: length, total: length}> placement: {
-        left: root.selection.left, span: root.selection.span,
-        room: root.width, total: track.content-width,
-    };
-    function fit() {
-        if (root.width > 0px) {
-            track.content-x = Look.reveal(track.content-x, root.selection.left,
-                root.selection.span, root.width, track.content-width);
-        }
-    }
-    init => { root.fit(); }
-    changed placement => { root.fit(); }
     track := Flickable {
         width: root.width;
         height: root.height;
@@ -133,7 +121,6 @@ export component AuxTabPill inherits Rectangle {
     callback clicked();
     height: Grid.u13;
     width: inner.preferred-width;
-    out property <{left: length, span: length}> bounds: { left: self.x, span: self.width };
     border-radius: Look.r-chip;
     background: touch.pressed ? Palette.accent.with-alpha(0.26) : root.active ? Palette.accent.with-alpha(0.18) : touch.has-hover ? Palette.hover : transparent;
     border-width: root.active ? Grid.pixel : 0px;
@@ -206,15 +193,16 @@ export component CanvasActionPill inherits Rectangle {
         alignment: center;
         spacing: Space.small;
         if root.icon.width > 0: Image {
+            y: (parent.height - self.height) / 2;
             source: root.icon;
             width: ChromeText.note;
             height: ChromeText.note;
-            colorize: root.primary ? Palette.window : root.active ? Palette.accent : Palette.chrome-text;
+            colorize: root.primary ? Palette.accent-text : root.active ? Palette.accent : Palette.chrome-text;
             accessible-role: none;
         }
         Text {
             text: root.label;
-            color: root.primary ? Palette.window : root.active ? Palette.accent : Palette.chrome-text;
+            color: root.primary ? Palette.accent-text : root.active ? Palette.accent : Palette.chrome-text;
             font-size: ChromeText.note;
             font-weight: root.primary || root.active ? 600 : 500;
             horizontal-alignment: center;
