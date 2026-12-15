@@ -80,8 +80,32 @@ pub(in crate::e2e) fn form(name: &str, last: &str) {
     );
 }
 
+fn required_skill(w: &AppWindow) -> Option<String> {
+    let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let rows = w.global::<SkillsInspectorBridge>().get_rows();
+    let mut active = None;
+    for entry in rows.iter().take(2) {
+        let id = format!("skill-row:{}", entry.id);
+        let row = chrome_layout_checks::descendant(&tree, &id)?;
+        let name = errorbar::label_bounds(&row, &entry.name);
+        let provenance = errorbar::label_bounds(&row, &entry.badge_label);
+        check(
+            name.zip(provenance)
+                .is_some_and(|(n, p)| n.0 + n.2 + 4. <= p.0 || n.1 + n.3 + 3. <= p.1),
+            &format!(
+                "{} name {name:?} fits beside or above {} {provenance:?}",
+                entry.name, entry.badge_label
+            ),
+        );
+        if entry.locked && entry.name == "Brand style" {
+            active = Some(id);
+        }
+    }
+    active
+}
+
 pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
-    let [keys, last, list, chosen] = std::array::from_fn(|_| out.to_owned());
+    let [keys, last, list, detail, chosen] = std::array::from_fn(|_| out.to_owned());
     stages.push((
         "key help",
         Box::new(|_, w, _| {
@@ -184,9 +208,53 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     &format!("filter {label:?} in bounds {area:?}"),
                 );
             }
-            if let Some((x, y, width, height)) = labelled("MCP Tools (1)") {
-                headless::click(x + width / 2., y + height / 2.);
+            let right = labelled("MCP Tools (1)").zip(container);
+            check(
+                right.is_some_and(|(a, c)| (a.0 + a.2 - c.0 - c.2).abs() <= 10.),
+                &format!("filter columns span the search area {right:?}"),
+            );
+            check(
+                required_skill(w).is_some_and(|id| native_ui_checks::click(&id)),
+                "click the required skill in the list",
+            );
+            true
+        }),
+    ));
+    stages.push((
+        "inspect the required skill",
+        Box::new(move |_, w, elapsed| {
+            let bridge = w.global::<SkillsInspectorBridge>();
+            if elapsed < Duration::from_millis(400) {
+                return false;
             }
+            let selected = bridge.get_selected_row();
+            check(
+                bridge.get_has_selection() && selected.locked && selected.name == "Brand style",
+                "the required skill opens its detail view",
+            );
+            shot(&detail, "tools-detail");
+            if let Some((x, y, width, height)) = labelled("Back to list") {
+                headless::click(x + width / 2., y + height / 2.);
+            } else {
+                check(false, "the detail view has a return action");
+            }
+            true
+        }),
+    ));
+    stages.push((
+        "choose the last filter",
+        Box::new(|_, w, elapsed| {
+            if elapsed < Duration::from_millis(300) {
+                return false;
+            }
+            check(
+                !w.global::<SkillsInspectorBridge>().get_has_selection(),
+                "Back returned to the list",
+            );
+            check(
+                native_ui_checks::click("skills-filter:mcp"),
+                "click the last filter",
+            );
             true
         }),
     ));

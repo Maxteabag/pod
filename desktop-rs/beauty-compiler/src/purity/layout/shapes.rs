@@ -81,6 +81,14 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
         report("align shortcut descriptions using a shared key-width");
     }
     if component == "SkillsInspector"
+        && ty == "Text"
+        && get("text").as_deref() == Some("item.name")
+        && (get("wrap").as_deref() != Some("word-wrap")
+            || get("overflow").as_deref() == Some("elide"))
+    {
+        report("wrap the skill name when origin or policy badges take its space");
+    }
+    if component == "SkillsInspector"
         && ty == "Chip"
         && elements(node)
             .next()
