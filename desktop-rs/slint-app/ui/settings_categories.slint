@@ -39,12 +39,13 @@ component CategoryPill inherits Rectangle {
 // All categories share the widest measured label. Reserve the selected
 // weight even in the inactive tabs so the pointer target never moves.
 // Very short windows can scroll the extra rows without losing the list.
-export component SettingsCategories inherits ScrollView {
+export component CategoryGrid inherits ScrollView {
+    in property <string> tab-prefix;
+    in property <int> visible-rows: 2;
     in property <[{ id: string, label: string }]> tabs;
     in property <string> active;
     callback choose(string);
     accessible-role: groupbox;
-    accessible-id: "settings-categories";
     property <length> gap: Space.small;
     property <length> minimum: measure.preferred-width + 2 * Space.room;
     property <int> capacity: Math.max(1, Math.floor((root.width - Space.normal + root.gap) / (root.minimum + root.gap)));
@@ -58,7 +59,7 @@ export component SettingsCategories inherits ScrollView {
     }
     min-width: 0px;
     horizontal-stretch: 1;
-    height: Math.min(2, root.rows) * root.pitch - root.gap;
+    height: Math.min(root.visible-rows, root.rows) * root.pitch - root.gap;
     horizontal-scrollbar-policy: always-off;
     content-width: self.visible-width;
     content-height: root.rows * root.pitch - root.gap;
@@ -83,9 +84,14 @@ export component SettingsCategories inherits ScrollView {
         y: root.offset(i);
         height: root.pitch - root.gap;
         width: root.cell;
-        accessible-id: "settings-category:" + tab.id;
+        accessible-id: root.tab-prefix + tab.id;
         label: tab.label;
         selected: root.active == tab.id || (root.active == "" && tab.id == "all");
         clicked => { root.choose(tab.id); }
     }
+}
+
+export component SettingsCategories inherits CategoryGrid {
+    accessible-id: "settings-categories";
+    tab-prefix: "settings-category:";
 }

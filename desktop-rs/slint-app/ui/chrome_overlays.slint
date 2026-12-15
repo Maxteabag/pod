@@ -1,3 +1,4 @@
+import { ScrollView } from "std-widgets.slint";
 import { Design } from "design.slint";
 import { Space, Grid, Defaults } from "@beauty/tokens.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
@@ -225,8 +226,46 @@ export component SaveToast inherits Rectangle {
     }
 }
 
-// ? : the keys that matter where the keyboard is. Esc, ? or a
-// click outside closes it.
+// Use the same font for measuring and drawing each keyboard column.
+component Chord inherits Text {
+    color: Palette.accent;
+    font-size: ChromeText.detail;
+    font-weight: 700;
+}
+
+component ShortcutGroup inherits VerticalLayout {
+    in property <HelpGroup> section;
+    in property <length> key-width;
+    spacing: Space.small;
+    alignment: start;
+    min-width: 0px;
+    Text {
+        text: root.section.title;
+        color: Palette.muted;
+        font-size: ChromeText.note;
+        font-weight: 700;
+        wrap: word-wrap;
+    }
+    for item in root.section.items: HorizontalLayout {
+        spacing: Space.medium;
+        Chord {
+            width: root.key-width;
+            text: item.keys;
+            wrap: word-wrap;
+        }
+        Text {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            text: item.label;
+            color: Palette.chrome-text;
+            font-size: ChromeText.detail;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// ? shows shortcuts for the focused surface. An extra group of custom
+// shortcuts or larger type can move whole groups below one another.
 export component HelpOverlay inherits Rectangle {
     in property <string> title;
     in property <[HelpGroup]> groups;
@@ -234,12 +273,30 @@ export component HelpOverlay inherits Rectangle {
     callback close();
     background: Defaults.media-black.with-alpha(0.502);
     TouchArea { clicked => { root.close(); } }
-    Rectangle {
+    keys := VerticalLayout {
+        visible: false;
+        for group in root.groups: VerticalLayout {
+            for hint in group.items: Chord { text: hint.keys; }
+        }
+    }
+    actions := VerticalLayout {
+        visible: false;
+        for group in root.groups: VerticalLayout {
+            for hint in group.items: Text { text: hint.label; font-size: ChromeText.detail; }
+        }
+    }
+    property <length> column: keys.preferred-width + Space.medium + actions.preferred-width;
+    property <length> row-width: root.column * root.groups.length + Space.stack * Math.max(0, root.groups.length - 1);
+    property <length> limit: Math.max(Grid.pixel, Math.min(root.width - Grid.u20, Grid.u490));
+    property <length> edges: 2 * Space.inset + Space.normal;
+    property <bool> inline-groups: root.row-width + root.edges <= root.limit;
+    property <length> key-width: Math.max(Grid.pixel, Math.min(keys.preferred-width, (panel.width - root.edges) / 2));
+    panel := Rectangle {
         accessible-role: list;
         accessible-id: "help";
         accessible-label: root.title;
-        width: Math.min(parent.width - Grid.u20, Grid.u410);
-        height: help-column.preferred-height;
+        width: Math.min(root.limit, Math.max(Grid.u240, root.edges + (root.inline-groups ? root.row-width : root.column)));
+        height: Math.max(Grid.pixel, Math.min(root.height - Grid.u20, help-column.preferred-height + 2 * Space.inset));
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         background: Palette.raised;
@@ -247,25 +304,36 @@ export component HelpOverlay inherits Rectangle {
         border-color: Palette.border;
         border-radius: Design.control;
         TouchArea { }
-        help-column := VerticalLayout {
-            padding: Space.inset;
-            spacing: Space.medium;
-            Text { text: root.title; color: Palette.chrome-text; font-size: ChromeText.body; font-weight: 700; }
-            HorizontalLayout {
-                spacing: Space.stack;
-                alignment: start;
-                for group in root.groups: VerticalLayout {
-                    spacing: Space.tight;
-                    alignment: start;
-                    Text { text: group.title; color: Palette.muted; font-size: ChromeText.note; font-weight: 700; }
-                    for item in group.items: HorizontalLayout {
-                        spacing: Space.room;
-                        Text { text: item.keys; min-width: Grid.u36; color: Palette.accent; font-size: ChromeText.detail; font-weight: 700; }
-                        Text { text: item.label; color: Palette.chrome-text; font-size: ChromeText.detail; }
+        ScrollView {
+            x: Space.inset;
+            y: Space.inset;
+            width: Math.max(Grid.pixel, parent.width - 2 * self.x);
+            height: Math.max(Grid.pixel, parent.height - 2 * self.y);
+            horizontal-scrollbar-policy: always-off;
+            content-width: self.visible-width;
+            content-height: help-column.preferred-height;
+            help-column := VerticalLayout {
+                width: Math.max(Grid.pixel, panel.width - root.edges);
+                height: self.preferred-height;
+                spacing: Space.medium;
+                Text { text: root.title; color: Palette.chrome-text; font-size: ChromeText.body; font-weight: 700; wrap: word-wrap; }
+                if root.inline-groups: HorizontalLayout {
+                    spacing: Space.stack;
+                    for group in root.groups: ShortcutGroup {
+                        width: root.column;
+                        key-width: root.key-width;
+                        section: group;
                     }
                 }
+                if !root.inline-groups: VerticalLayout {
+                    spacing: Space.large;
+                    for group in root.groups: ShortcutGroup {
+                        key-width: root.key-width;
+                        section: group;
+                    }
+                }
+                Text { text: root.footer; color: Palette.muted; font-size: ChromeText.note; wrap: word-wrap; }
             }
-            Text { text: root.footer; color: Palette.muted; font-size: ChromeText.note; wrap: word-wrap; }
         }
     }
 }

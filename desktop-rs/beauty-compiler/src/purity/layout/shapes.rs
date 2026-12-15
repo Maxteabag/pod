@@ -30,7 +30,7 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
         report("bound keyboard help and scroll content that cannot fit");
     }
     if matches!(component, "HelpOverlay" | "ShortcutGroup")
-        && ty == "Text"
+        && matches!(ty, "Text" | "Chord")
         && get("text").as_deref() == Some("item.keys")
         && get("visible").as_deref() != Some("false")
         && !get("width").is_some_and(|width| width.contains("key-width"))

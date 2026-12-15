@@ -98,7 +98,7 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
     }
     if matches!(
         (component, ty),
-        ("PickerGrid", "PickerOption") | ("SettingsCategories", "CategoryPill")
+        ("PickerGrid", "PickerOption") | ("SettingsCategories" | "CategoryGrid", "CategoryPill")
     ) && let Some(grid) = elements(element).next()
     {
         let measured = binding(&grid, "minimum").is_some_and(|width| {

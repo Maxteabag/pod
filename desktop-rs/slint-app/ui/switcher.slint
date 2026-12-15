@@ -124,7 +124,11 @@ export component Switcher inherits Rectangle {
             text: root.hint;
         }
         property <length> guide-width: Math.ceil(guide.preferred-width / Grid.u2) * Grid.u2 + 2 * Space.medium;
-        width: Math.max(0px, Math.min(root.width - Grid.u16, Math.clamp(self.guide-width, Grid.u290, Grid.u320)));
+        // Larger type also needs room for a setting name, its full
+        // value and the two adjustment hints, even in a filtered list.
+        property <length> target-width: Math.min(Grid.u430,
+            Math.max(Grid.u290, Grid.u290 * (Look.unit / Grid.pixel), self.guide-width));
+        width: Math.max(0px, Math.min(root.width - Grid.u16, self.target-width));
         property <length> tab-height: Math.max(Grid.u14, 1.5 * ChromeText.detail + Space.small);
         property <length> ceiling: Math.max(0px, Math.min(Grid.u260, root.height - Grid.u40));
         property <length> fixed: 2 * Space.room + Grid.u20 + Space.small
@@ -352,7 +356,8 @@ export component Switcher inherits Rectangle {
                             if row.value != "": Rectangle {
                                 y: (parent.height - self.height) / 2;
                                 height: Math.max(Grid.u10, value-text.preferred-height + Space.small);
-                                width: Math.min(value-text.preferred-width + 2 * Space.normal, panel.width * 0.3);
+                                width: Math.min(value-text.preferred-width + 2 * Space.normal,
+                                    panel.width * (row.sample.present ? 0.3 : 0.55));
                                 accessible-role: text;
                                 accessible-id: "switcher-value:" + index;
                                 accessible-label: row.value;

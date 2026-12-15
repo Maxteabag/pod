@@ -41,6 +41,23 @@ fn help(w: &AppWindow) {
     );
 }
 
+/// The form leaves one gap above its actions, even when the last line
+/// is a short field. Measure the actual input inside that field.
+pub(in crate::e2e) fn form(name: &str, last: &str) {
+    let box_of = |id: &str| native_ui_checks::element(id).as_ref().map(rect);
+    let field = box_of(last);
+    let button = box_of(&format!("{name}-submit"));
+    let card = box_of(&format!("{name}-contact"));
+    let fits = field.zip(button).zip(card).is_some_and(|((f, b), c)| {
+        let gap = b.1 - f.1 - f.3;
+        within(&f, &c) && within(&b, &c) && (8.0..=36.0).contains(&gap)
+    });
+    check(
+        fits,
+        &format!("{name} field {field:?} and action {button:?} fit the card {card:?}"),
+    );
+}
+
 pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     let (keys, list, chosen) = (out.to_owned(), out.to_owned(), out.to_owned());
     stages.push((
@@ -88,17 +105,23 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             );
             shot(&list, "tools");
             let screen = w.window().size().to_logical(w.window().scale_factor());
-            for label in [
-                "All (5)",
-                "Organization (1)",
-                "Group (1)",
-                "Managed (1)",
-                "Personal (1)",
-                "MCP Tools (1)",
+            let container = native_ui_checks::element("skills-filters")
+                .as_ref()
+                .map(rect);
+            for (id, label) in [
+                ("all", "All (5)"),
+                ("org", "Organization (1)"),
+                ("group", "Group (1)"),
+                ("managed", "Managed (1)"),
+                ("personal", "Personal (1)"),
+                ("mcp", "MCP Tools (1)"),
             ] {
+                labels::chip(w, &format!("skills-filter:{id}"), label);
                 let area = labelled(label);
                 check(
-                    area.is_some_and(|a| within(&a, &(0., 0., screen.width, screen.height))),
+                    area.zip(container).is_some_and(|(a, c)| {
+                        within(&a, &c) && within(&c, &(0., 0., screen.width, screen.height))
+                    }),
                     &format!("filter {label:?} in bounds {area:?}"),
                 );
             }
@@ -123,6 +146,13 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                         .row_data(0)
                         .is_some_and(|r| r.id == "timetable"),
                 "the last filter selects the tool",
+            );
+            let row = native_ui_checks::element("skill-row:timetable")
+                .as_ref()
+                .map(rect);
+            check(
+                row.is_some_and(|r| r.3 > 0. && r.3 <= 165.),
+                &format!("a lone server stays content-sized {row:?}"),
             );
             shot(&chosen, "tools-filtered");
             headless::press(Key::Escape);

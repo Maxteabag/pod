@@ -11,7 +11,7 @@ pub(super) mod options;
 mod overlays;
 mod panebar;
 mod queuebar;
-mod sheets;
+pub(super) mod sheets;
 mod values;
 
 use super::*;
