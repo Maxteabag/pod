@@ -586,10 +586,13 @@ fn ordinary_turns_and_composer_stop_stay_quiet() {
     let row = "component TranscriptRow inherits Rectangle { property <length> lane: Look.reading-lane(root.list-width); property <bool> byline: root.multi-speaker && root.authored; }";
     rejects_change("I:", row, "root.multi-speaker && ", "");
     let composer = r#"component Composer inherits Rectangle {
-        property <length> action-size: Math.min(Grid.u18, Design.target);
+        property <length> action-size: Math.min(Grid.u18, Design.target,
+            Math.max(Grid.u12, root.composer-span / 2 - Space.tight));
         ComposerKey { accessible-id: "composer-stop"; width: root.action-size; height: root.action-size; }
     }"#;
     rejects_change("J:", composer, "Grid.u18", "Grid.u32");
+    rejects_change("J:", composer, "root.composer-span / 2", "root.width / 2");
+    rejects_change("J:", composer, " - Space.tight", "");
     rejects_change("J:", composer, "width: root.action-size", "width: Design.target");
     rejects_change("J:", composer, "height:", "y: Grid.u1; height:");
 }

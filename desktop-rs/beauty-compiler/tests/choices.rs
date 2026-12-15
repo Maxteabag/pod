@@ -397,3 +397,50 @@ fn a_minimum_glass_split_cannot_pay_for_gutters_with_action_width() {
         );
     }
 }
+
+#[test]
+fn cost_badges_and_modules_have_room_inside_the_scroll_view() {
+    let panel = include_str!("../../slint-app/ui/modules_panel.slint");
+    inspect(panel).unwrap();
+    for (from, to, rule) in [
+        (
+            "padding-right: Space.room;",
+            "padding-right: Space.tight;",
+            "scrollbar gutter",
+        ),
+        (
+            "padding-right: Space.medium;",
+            "padding-right: Space.pin;",
+            "module badge corner",
+        ),
+        (
+            "Look.inner-radius(root.border-radius, root.height, Space.medium)",
+            "Look.r-chip",
+            "module badge corner",
+        ),
+    ] {
+        assert!(
+            inspect(&panel.replace(from, to))
+                .unwrap_err()
+                .contains(rule),
+            "{from}"
+        );
+    }
+}
+
+#[test]
+fn accessory_gutters_leave_text_room_in_tiny_panes() {
+    let row = include_str!("../../slint-app/ui/transcript/row.slint");
+    inspect(row).unwrap();
+    for (from, to) in [
+        ("3 * ChatText.body", "ChatText.body"),
+        ("root.action-size + Space.pin", "Grid.u14"),
+    ] {
+        assert!(
+            inspect(&row.replace(from, to))
+                .unwrap_err()
+                .contains("short words"),
+            "{from}"
+        );
+    }
+}

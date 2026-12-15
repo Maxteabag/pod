@@ -50,8 +50,8 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
     {
         report("keep the notification preference distinct from the active Watch filter");
     }
-    if component == "SkillsInspector"
-        && ty == "VerticalLayout"
+    if matches!(component, "SkillsInspector" | "ModulesPanel")
+        && matches!(ty, "VerticalLayout" | "JanitorEditor")
         && elements(node).next().is_some_and(|p| {
             kind(&p) == "ScrollView"
                 && binding(&p, "content-width").as_deref() == Some("self.visible-width")
@@ -60,7 +60,26 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
             .and_then(|v| length(&v))
             .is_some_and(|v| v >= 10.)
     {
-        report("reserve a scrollbar gutter outside the inspector cards");
+        report("reserve a scrollbar gutter outside cards and form controls");
+    }
+    if component == "ModuleRow"
+        && ty == "Badge"
+        && (get("border-radius").as_deref()
+            != Some("Look.inner-radius(root.border-radius,root.height,Space.medium)")
+            || !elements(node).next().is_some_and(|p| {
+                binding(&p, "padding-right").as_deref() == Some("Space.medium")
+                    && binding(&p, "cross-axis-alignment").as_deref() == Some("center")
+            }))
+    {
+        report("derive the module badge corner from its row and the actual inset");
+    }
+    if component == "TranscriptRow"
+        && get("narrow-prompt").is_some()
+        && (!get("prompt-width")
+            .is_some_and(|s| s.contains("root.envelope-root.action-size-3*ChatText.body"))
+            || !get("action-slot").is_some_and(|s| s.contains("root.action-size+Space.pin")))
+    {
+        report("let prompt and copy gutters yield before wrapping short words");
     }
     if component == "TranscriptRow" && get("side-pad").is_some_and(|expr| cramped_bubble(&expr)) {
         report("keep at least 8px of bubble inset available in a narrow split");

@@ -347,9 +347,9 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
             || get("height").as_deref() != Some("root.action-size")
             || get("y").is_some()
             || !elements(element).any(|n| binding(&n, "action-size").as_deref()
-                == Some("Math.min(Grid.u18,Design.target)")))
+                == Some("Math.min(Grid.u18,Design.target,Math.max(Grid.u12,root.composer-span/2-Space.tight))")))
     {
-        report("J: keep Stop centered in the compact composer action slot");
+        report("J: size each centered composer action to its half of the inner span");
     }
     choices::check(element, component, &ty, report);
     shapes::check(element, component, &ty, report);
