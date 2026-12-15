@@ -11,7 +11,7 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
     let get = |name| binding(node, name);
     let Some(parent) = elements(node).next() else {
         if component == "ArtifactCard"
-            && get("border-color").is_some_and(|v| v.contains("root.artifact.failed"))
+            && get("border-width").is_some_and(|v| v.contains("root.selected"))
             && get("vertical-stretch").as_deref() != Some("0")
             && get("height").is_none()
         {
@@ -75,7 +75,8 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
     }
     if component == "FooterIconButton"
         && ty == "Text"
-        && get("text").is_some_and(|t| t.contains("root.badge"))
+        && get("visible").as_deref() != Some("false")
+        && get("text").is_some_and(|t| t.contains("root.badge") || t == "digits.text")
         && outer("width").is_none_or(|w| !w.contains("preferred-width"))
     {
         report("size the footer badge from the displayed count");
