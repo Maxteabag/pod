@@ -52,7 +52,6 @@ export component Pane inherits Rectangle {
     callback new-agent();
     callback open-terminal();
     callback talk();
-    callback toggle-sidebar();
     // Sends the draft; the id of the message's row in this chat, or "" (not
     // sent, or sent to another agent's chat).
     callback send(string, bool) -> string;
@@ -561,7 +560,6 @@ export component Pane inherits Rectangle {
             pane: root.pane;
             model-label: root.model-pill != "" ? root.model-pill : root.pane.active ? MentionBridge.model-pill-label : "";
             open-picker(right) => { root.open-picker(right); }
-            toggle-sidebar => { root.toggle-sidebar(); }
           }
           if root.branch-height > 0px: BranchStrip {
             x: root.pane-side;

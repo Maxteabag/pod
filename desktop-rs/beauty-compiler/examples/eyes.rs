@@ -75,7 +75,7 @@ fn menu_outline(image: &RgbImage, border: [u8; 3], scale: f32) -> Option<Box2> {
     ))
 }
 
-// Keep the portrait and the full inline status in the same native crop.
+// Keep the name and the full inline status in the same native crop.
 // The top follows the header, independent of the measured title height.
 fn header_crop(title: Box2, text_end: f32, height: f32) -> Box2 {
     let left = title.0 - 46.;
@@ -86,8 +86,8 @@ fn header_crop(title: Box2, text_end: f32, height: f32) -> Box2 {
 // Readout ids also occur in archived composer rows. Only controls crossing
 // the header's centreline bound the clear span used to detect a stray rim.
 fn header_sample(frame: &Frame, text_end: f32) -> Option<(u32, u32, u32)> {
-    let toggle = frame.item("header-sidebar-toggle:")?;
-    let y = toggle.1 + toggle.3 / 2.;
+    let title = frame.item("pane-name:")?;
+    let y = title.1 + title.3 / 2.;
     let first = [
         "composer-level:",
         "composer-meter:",
@@ -427,7 +427,7 @@ fn rim_sample_stops_before_the_first_control_on_the_header_line() {
         "scene":"workspace", "theme":"swiss-editorial", "layout":"compact",
         "deviceScale":2, "scale":1.25, "frame":1, "pane":"a", "stroke":1, "header":58,
         "items":{
-            "header-sidebar-toggle:a":[273,13,32,32],
+            "pane-name:a":[273,18,66,22],
             "composer-model:a":[877,13,174,32],
             "pane-skills:a":[1129,15,67,28],
             "pane-artifacts:a":[1200,15,114,28]

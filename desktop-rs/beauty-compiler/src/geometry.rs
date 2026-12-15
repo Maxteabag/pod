@@ -178,12 +178,8 @@ impl Frame {
                 self.scale
             ));
         }
-        if let Some(toggle) = self.item("header-sidebar-toggle:")
-            && (!level(toggle) || toggle.right() + 4. > title.0 + epsilon)
-        {
-            errors.push(format!(
-                "header toggle crowds the name: {toggle:?} vs {title:?}"
-            ));
+        if self.item("header-sidebar-toggle:").is_some() {
+            errors.push("sidebar toggle duplicates the navigation rail in the chat header".into());
         }
         let mut end = title.right();
         if let Some(note) = note {
@@ -491,7 +487,6 @@ mod tests {
             "scene":"workspace","theme":"sample","layout":"wide","deviceScale":2,"scale":1,
             "frame":1,"pane":"a","stroke":2,"header":42,
             "items":{
-                "header-sidebar-toggle:a":[268,5,32,32],
                 "pane-name:a":[340,12,65,18],"pane-subtitle:a":[421,12,134,18],
                 "header-policy:a":[563,11,88,20],"composer-model:a":[659,5,148,32],
                 "pane-skills:a":[813,7,60,28],

@@ -289,17 +289,20 @@ pub(super) fn workspace_chrome(out: String) {
                 return false;
             }
             let area = |role: &str| rect(&element(&format!("{role}:{}", app.active_id())));
-            let (chat, toggle, name, library, menu) = (
-                area("chat"), area("header-sidebar-toggle"), area("pane-name"), area("pane-artifacts"), area("chat-menu"),
+            let (chat, name, library, menu) = (
+                area("chat"), area("pane-name"), area("pane-artifacts"), area("chat-menu"),
             );
+            check(window.get_panes().iter().filter(|pane| pane.shown).all(|pane|
+                !spoken_drawn(&format!("header-sidebar-toggle:{}", pane.id))),
+                "the split panes have no sidebar toggle in their headers");
             let right = |r: Rect| r.0 + r.2;
             check(
                 (view().width - 0.15).abs() < 0.001 && chat.2 < 140.
-                    && toggle.0 >= chat.0 && right(toggle) <= name.0
+                    && (0. ..=8.).contains(&(name.0 - chat.0))
                     && name.2 >= 10. && right(name) <= library.0
                     && right(library) + 1.99 <= menu.0 && right(menu) <= right(chat)
-                    && [toggle, library, menu].iter().all(|r| r.2 >= 24.),
-                &format!("narrow Standard chat {chat:?} fits the sidebar switch {toggle:?}, initial {name:?}, Artifacts {library:?} and menu {menu:?}"),
+                    && [library, menu].iter().all(|r| r.2 >= 24.),
+                &format!("narrow Standard chat {chat:?} fits the identity {name:?}, Artifacts {library:?} and menu {menu:?}"),
             );
             shot(&standard, "standard-split-header");
             headless::click(menu.0 + menu.2 / 2., menu.1 + menu.3 / 2.);
@@ -332,7 +335,7 @@ pub(super) fn workspace_chrome(out: String) {
         ("initial opens the profile", Box::new(|_, window, elapsed| {
             if elapsed < Duration::from_millis(300) { return false; }
             check(window.get_overlay() == "profile" && window.global::<crate::ProfileBridge>().get_info().session == "rachel",
-                "the initial between the actions opens Rachel's profile");
+                "the identity opens Rachel's profile in Standard mode");
             true
         })),
     ]);

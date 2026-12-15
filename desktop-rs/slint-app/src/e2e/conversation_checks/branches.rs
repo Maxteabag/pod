@@ -269,7 +269,9 @@ pub fn branch_check(out: String) {
                         && (center(plus) - center(name)).abs() < 0.5,
                         &format!("glass header {band}px aligns Search {search:?}, New chat {plus:?} and identity {name:?}"));
                 }
-                check(frame(&format!("pane-portrait:{id}")).is_none(), "the chat header shows only the agent name");
+                check(frame(&format!("pane-portrait:{id}")).is_none()
+                    && frame(&format!("header-sidebar-toggle:{id}")).is_none(),
+                    "the agent name is the only control on the left of the chat header");
                 shot(&header, "quiet-header");
                 check(press(&format!("chat-menu:{id}")), "open the chat menu");
                 true
