@@ -10,7 +10,7 @@ import { Modal } from "dialogs.slint";
 // ---- launch dialogs: shared pieces ------------------------------------------
 
 // A provider mark in the New Session hub.
-import { ProviderChip, ContactCard, DirRow, PastRow, McpChoice, Caption, KeyTag, CheckPill, LinkButton, LaunchHub, StartAgent } from "launch/models.slint";
+import { ProviderChip, ContactCard, DirRow, PastRow, McpChoice, Caption, KeyTag, LaunchError, CheckPill, LinkButton, LaunchHub, StartAgent } from "launch/models.slint";
 import { StartAgentDialog } from "launch/start_dialog.slint";
 
 export { ProviderChip, ContactCard, DirRow, PastRow, McpChoice, Caption, LinkButton, LaunchHub, StartAgent, StartAgentDialog }
@@ -151,7 +151,10 @@ component DirectoryPicker inherits VerticalLayout {
         changed request => { if (LaunchHub.focus-target == "directory") { self.focus(); } }
     }
     Rectangle {
-        height: Grid.u112;
+        min-height: 0px;
+        preferred-height: Grid.u112;
+        max-height: Grid.u112;
+        vertical-stretch: 1;
         results := ListView {
             for row[index] in LaunchHub.directory-rows: Rectangle {
                 height: Grid.u16;
@@ -177,8 +180,8 @@ component DirectoryPicker inherits VerticalLayout {
             color: Palette.muted;
         }
     }
-    // The spare height goes below the list, not into the search field.
-    Rectangle { vertical-stretch: 1; }
+    // Let the list shrink before the directory actions.
+    Rectangle { preferred-height: 0px; vertical-stretch: 1; }
     property <int> current: LaunchHub.directory-current;
     changed current => {
         if (self.current >= 0) {
@@ -246,10 +249,10 @@ export component NewSessionHub inherits Modal {
                 vertical-stretch: 0;
                 spacing: Space.room;
                 // i18n: New Session dialog, title (noun: a new chat to start)
-                Text { text: @tr("New chat"); color: Palette.text; font-size: ChromeText.headline; font-weight: 600; vertical-alignment: center; }
+                Text { text: @tr("New chat"); overflow: elide; color: Palette.text; font-size: ChromeText.headline; font-weight: 600; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
                 // i18n: New Session dialog, key hint beside the title: Enter starts, Esc cancels; the key names enter and esc stay untranslated, lower case is intended
-                if Look.keyboard-focus && Look.keyboard-hints: Text { text: @tr("enter start · esc cancel"); color: Palette.faint; font-size: ChromeText.note; vertical-alignment: center; }
+                if Look.keyboard-focus && Look.keyboard-hints: Text { text: @tr("enter start · esc cancel"); min-width: 0px; overflow: elide; color: Palette.faint; font-size: ChromeText.note; vertical-alignment: center; }
                 IconButton {
                     y: (parent.height - self.height) / 2;
                     icon: @image-url("icons/rail-close.svg");
@@ -346,14 +349,14 @@ export component NewSessionHub inherits Modal {
                         }
                     }
                     if LaunchHub.effort-labels.length > 0: VerticalLayout {
-                        width: Grid.u100;
+                        preferred-width: Grid.u100;
+                        max-width: Grid.u100;
                         horizontal-stretch: 0;
                         spacing: Space.tight;
                         // i18n: New Session dialog, label above the reasoning effort selector
                         Text { text: @tr("Effort"); color: Palette.muted; font-size: ChromeText.note; }
                         SelectBox {
-                            width: Grid.u100;
-                            horizontal-stretch: 0;
+                            horizontal-stretch: 1;
                             model: LaunchHub.effort-labels;
                             current-index <=> LaunchHub.effort-index;
                             // i18n: New Session dialog, accessibility label of the drop-down that picks the reasoning effort (noun: how hard the model thinks)
@@ -460,11 +463,9 @@ export component NewSessionHub inherits Modal {
                 }
             }
             if !LaunchHub.connected: Rectangle { vertical-stretch: 1; }
-            if LaunchHub.error != "": Text {
-                font-size: ChromeText.body;
-                text: LaunchHub.error;
-                color: Palette.warning;
-                wrap: word-wrap;
+            if LaunchHub.error != "": LaunchError {
+                message: LaunchHub.error;
+                message-size: ChromeText.body;
             }
             if LaunchHub.connected && !LaunchHub.choosing-directory: HorizontalLayout {
                 vertical-stretch: 0;
