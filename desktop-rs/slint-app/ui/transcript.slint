@@ -41,6 +41,10 @@ export component Transcript inherits FocusScope {
     in property <[float]> before;
     in-out property <bool> follow: true;
     in property <string> marked;
+    changed marked => {
+        if (root.marked == "" && root.revealing) { root.follow = root.at-end; root.revealing = false; }
+        if (root.marked == "") { root.marked-drawn = false; }
+    }
     // Hide the destination until the flying bubble lands, then fade it in.
     in property <string> flight-id;
     in property <float> flight-reveal: 1;
@@ -140,7 +144,7 @@ export component Transcript inherits FocusScope {
             backend: root.backend;
             multi-speaker: root.multi-speaker;
             agent-name: root.agent-name;
-            marked: row.id == root.marked;
+            marked: root.marked != "" && row.id == root.marked;
             reveal: row.id == root.flight-id ? root.flight-reveal : row.id == root.fade-id ? root.fade-reveal : 1;
             flying: row.id == root.flight-id && row.id != "";
             function report-flight() {
@@ -687,10 +691,8 @@ export component Transcript inherits FocusScope {
         root.disarm();
         root.pin("jump-latest");
     }
-    // Message search: brings the row at `index` (the marked one) into view,
-    // a fifth down the chat, and stops following. The list knows where a
-    // row is only once it draws it, so this starts from its estimate and
-    // pages towards the row until it reports where it is drawn.
+    // Seek from the estimate until the marked row reports its position,
+    // then place it a fifth down the chat. Dismissal cancels the seek.
     public function reveal(index: int) {
         ArtifactBridge.reader-moved();
         // A search jump supersedes any old reading-position correction,
@@ -724,7 +726,7 @@ export component Transcript inherits FocusScope {
         running: root.revealing;
         triggered => {
             root.reveal-ticks += 1;
-            if (root.reveal-ticks > 160) {
+            if (root.marked == "" || root.reveal-ticks > 160) {
                 root.revealing = false;
                 return;
             }

@@ -9,6 +9,15 @@ use crate::{App, MessageRow, PaneView};
 use super::*;
 
 impl PaneState {
+    // The persistent fork point belongs to the engine. This is only
+    // the navigation cue and the associated keyboard target.
+    pub(super) fn forget_mark(&mut self) -> bool {
+        let had = !self.marked.1.is_empty();
+        self.branch_mark = None;
+        self.marked = Default::default();
+        had
+    }
+
     /// Reflow must not turn a setting change into an End key. Remember the
     /// top row before layout can replace the old measurements.
     fn keep_reading_row(&mut self) {
@@ -349,17 +358,22 @@ impl App {
         true
     }
 
-    /// Pane `id` no longer marks a row (the find bar closed).
-    pub fn clear_marked(&self, id: &str) {
+    /// Never let a late expiry clear a newer jump in this pane.
+    pub fn clear_marked(&self, id: &str, request: Option<i32>) {
         self.change_pane(id, |pane| {
-            let had = !pane.marked.1.is_empty();
-            pane.branch_mark = None;
-            pane.marked = (String::new(), String::new());
-            had
+            request.is_none_or(|n| n == pane.reveal_request) && pane.forget_mark()
         });
     }
 
-    /// The row message search marked in the active pane (for the checks).
+    /// Only collect the small hit-test keys, and only while a mark exists.
+    pub fn marked_rows(&self) -> Vec<(String, String)> {
+        self.pane_state.borrow().iter()
+            .filter(|p| p.view.shown && !p.view.marked.is_empty())
+            .map(|p| (p.id.clone(), p.view.marked.to_string()))
+            .collect()
+    }
+
+    /// The active pane's temporary target for the Fork command.
     pub fn marked_row(&self) -> String {
         self.active_index().map(|i| self.pane_state.borrow()[i].view.marked.to_string()).unwrap_or_default()
     }
