@@ -28,14 +28,17 @@ export component SelectBox inherits Rectangle {
     accessible-role: combobox;
     accessible-value: root.current-value;
     accessible-enabled: root.enabled;
-    accessible-action-default => { if (root.enabled && root.model.length > 0) { popup.show(); } }
+    accessible-action-default => { root.open-choices(); }
+    function open-choices() {
+        if (root.enabled && root.model.length > 0) { popup.show(); }
+    }
 
     focus-scope := FocusScope {
         enabled: root.enabled;
         key-pressed(event) => {
             if (!root.enabled || root.model.length == 0) { return reject; }
             if (event.text == Key.Return || event.text == " ") {
-                popup.show();
+                if (!event.repeat) { root.open-choices(); }
                 return accept;
             }
             if (event.text == Key.DownArrow) {
@@ -82,11 +85,7 @@ export component SelectBox inherits Rectangle {
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
-        clicked => {
-            if (root.model.length > 0) {
-                popup.show();
-            }
-        }
+        clicked => { root.open-choices(); }
     }
 
     popup := PopupWindow {
@@ -107,6 +106,39 @@ export component SelectBox inherits Rectangle {
             drop-shadow-offset-y: Grid.u3;
             drop-shadow-color: Palette.shadow.with-alpha(0.220);
             clip: true;
+            // An open popup owns its keyboard. Preview changes locally so
+            // Escape never has to undo a provider or account change.
+            menu-keys := FocusScope {
+                init => { self.focus(); }
+                function choose(index: int) {
+                    if (root.enabled && index >= 0 && index < root.model.length) {
+                        root.current-index = index;
+                        root.selected(root.model[index]);
+                        popup.close();
+                    }
+                }
+                capture-key-pressed(event) => {
+                    if (event.text == Key.Escape) { popup.close(); return accept; }
+                    if (event.text == Key.Return || event.text == " ") {
+                        if (!event.repeat && choices.in-view) { self.choose(choices.selection); }
+                        return accept;
+                    }
+                    let last = root.model.length - 1;
+                    if (event.text == Key.Home || event.text == Key.End) {
+                        choices.move-to(event.text == Key.Home ? 0 : last);
+                        return accept;
+                    }
+                    if (event.text == Key.DownArrow || event.text == Key.UpArrow
+                        || event.text == Key.PageDown || event.text == Key.PageUp) {
+                        let down = event.text == Key.DownArrow || event.text == Key.PageDown;
+                        let step = event.text == Key.PageDown || event.text == Key.PageUp ? 8 : 1;
+                        choices.move-to(choices.selection < 0 ? (down ? 0 : last)
+                            : choices.selection + (down ? step : -step));
+                        return accept;
+                    }
+                    reject
+                }
+            }
             choices := ScrollView {
                 x: Space.small;
                 y: Space.small;
@@ -117,6 +149,12 @@ export component SelectBox inherits Rectangle {
                 content-width: self.visible-width;
                 content-height: list-col.preferred-height;
                 property <int> selection: root.current-index;
+                property <length> row-top: self.content-y + self.selection * Grid.u16;
+                property <bool> in-view: self.row-top >= 0px && self.row-top + Grid.u15 <= self.visible-height;
+                function move-to(index: int) {
+                    self.selection = Math.min(root.model.length - 1, Math.max(0, index));
+                    self.reveal-choice();
+                }
                 function reveal-choice() {
                     if (self.selection >= 0 && self.selection < root.model.length) {
                         self.content-y = Look.reveal(self.content-y, self.selection * Grid.u16,
@@ -125,6 +163,7 @@ export component SelectBox inherits Rectangle {
                 }
                 init => { self.reveal-choice(); }
                 changed selection => { self.reveal-choice(); }
+                changed visible-height => { self.reveal-choice(); }
                 list-col := VerticalLayout {
                     width: choices.visible-width;
                     spacing: Space.pin;
@@ -135,7 +174,10 @@ export component SelectBox inherits Rectangle {
                             : item-touch.has-hover ? Palette.hover : transparent;
                         accessible-role: list-item;
                         accessible-label: item;
+                        border-width: idx == choices.selection && idx != root.current-index ? Grid.pixel : 0px;
+                        border-color: Palette.accent;
                         accessible-item-selected: idx == root.current-index;
+                        accessible-action-default => { menu-keys.choose(idx); }
                         HorizontalLayout {
                             padding-left: Space.room;
                             padding-right: Space.room;
@@ -159,11 +201,7 @@ export component SelectBox inherits Rectangle {
                         }
                         item-touch := TouchArea {
                             mouse-cursor: pointer;
-                            clicked => {
-                                root.current-index = idx;
-                                root.selected(item);
-                                popup.close();
-                            }
+                            clicked => { menu-keys.choose(idx); }
                         }
                     }
                 }
