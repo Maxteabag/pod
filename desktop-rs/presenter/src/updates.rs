@@ -287,6 +287,21 @@ pub fn extract_markdown_links(markdown: &str) -> Vec<String> {
 pub fn project_attention(port: &(impl UpdatesDataPort + ?Sized), item: &Object) -> AttentionVm {
     let id = text(item, "decision_id");
     let session = text(item, "session");
+    let name = text(item, "agent_name");
+    let host = text(item, "host");
+    // Local session names often differ from display names only by case.
+    // A peer route is internal. Its Host label is the useful qualifier.
+    let meta = if !host.is_empty() {
+        if name.is_empty() { host } else { format!("{name}  ·  {host}") }
+    } else if clarp_core::all_hosts::is_peer_session(&session) || session.is_empty()
+        || name.to_lowercase() == session.to_lowercase()
+    {
+        name
+    } else if name.is_empty() {
+        session.clone()
+    } else {
+        format!("{name}  ·  {session}")
+    };
     AttentionVm {
         can_snooze: !id.is_empty() && port.can_snooze_decision(&session),
         session,
@@ -296,17 +311,7 @@ pub fn project_attention(port: &(impl UpdatesDataPort + ?Sized), item: &Object) 
         title: first(item, &["title"], &tr!("Decision")),
         question: first(item, &["question", "summary"], ""),
         context: text(item, "context"),
-        meta: match text(item, "host") {
-            host if host.is_empty()
-                && clarp_core::all_hosts::is_peer_session(&text(item, "session")) =>
-            {
-                text(item, "agent_name")
-            }
-            host if host.is_empty() => {
-                format!("{}  ·  {}", text(item, "agent_name"), text(item, "session"))
-            }
-            host => format!("{}  ·  {host}", text(item, "agent_name")),
-        },
+        meta,
         // i18n: decision card, answer button that declines, when the agent names none
         no_label: first(item, &["no_label"], &tr!("answer" => "No")),
         // i18n: decision card, answer button that approves, when the agent names none

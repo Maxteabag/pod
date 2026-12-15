@@ -106,6 +106,32 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                         .is_some_and(|(hit, control)| hit.1 >= control.1 + control.3 - 0.5),
                     &format!("highlight {matched:?} clears the find bar {bar:?}"),
                 );
+                // A ring placed on a flush reply cuts into its initial
+                // and footer. Require the solid mark in the outer gutter.
+                if let Some((x, y, width, h)) = matched
+                    && (window.global::<crate::Design>().get_log() || width < 150.)
+                {
+                    let ink = window.global::<crate::Palette>().get_accent();
+                    let scale = window.window().scale_factor();
+                    let img = headless::frame_rgb();
+                    let count = |column: f32| {
+                        let col = (column * scale).floor() as u32;
+                        ((y * scale).ceil() as u32..((y + h) * scale) as u32)
+                            .filter(|&row| {
+                                img.get_pixel_checked(col, row)
+                                    .is_some_and(|p| p.0 == [ink.red(), ink.green(), ink.blue()])
+                            })
+                            .count()
+                    };
+                    let outside = count(x - 3.);
+                    let inside = count(x + 1.);
+                    check(
+                        outside >= 8 && inside < outside / 2,
+                        &format!(
+                            "Search marks the gutter at x={x} outside={outside} inside={inside}"
+                        ),
+                    );
+                }
                 shot(&out, name);
                 check(native_ui_checks::click("find-older"), "click older");
                 true
