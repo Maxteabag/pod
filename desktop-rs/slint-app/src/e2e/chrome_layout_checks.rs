@@ -115,6 +115,36 @@ fn samples(image: &RgbImage, r: Rect, scale: f32, color: slint::Color) -> usize 
     count
 }
 
+// At 50% scale a thin, six-pixel-high label can have no fully
+// opaque pixels. Measure actual device pixels, accepting only the
+// half-coverage contour in the expected color on the local fill.
+// At normal and larger scales keep the stricter solid-ink thresholds.
+fn text_rows(
+    image: &RgbImage,
+    area: Rect,
+    scale: f32,
+    color: slint::Color,
+    tolerance: u8,
+) -> impl Iterator<Item = u32> + '_ {
+    let (x, y, width, height) = area;
+    let (left, top) = ((x * scale).floor() as u32, (y * scale).floor() as u32);
+    let right = ((x + width) * scale).ceil() as u32;
+    let bottom = ((y + height) * scale).ceil() as u32;
+    let ink = [color.red(), color.green(), color.blue()];
+    let paper = image.get_pixel_checked(left, top).map(|p| p.0);
+    (top..bottom.min(image.height())).flat_map(move |row| {
+        (left..right.min(image.width())).filter_map(move |col| {
+            let pixel = image.get_pixel(col, row).0;
+            let painted = if scale < 1. {
+                paper.is_some_and(|base| beauty_compiler::geometry::status_ink(pixel, base, ink))
+            } else {
+                pixel.into_iter().zip(ink).all(|(a, b)| a.abs_diff(b) <= tolerance)
+            };
+            painted.then_some(row)
+        })
+    })
+}
+
 pub(super) fn descendant(root: &ItemRc, id: &str) -> Option<ItemRc> {
     root.visit_descendants(|item| {
         if item
@@ -204,18 +234,22 @@ fn sidebar(w: &AppWindow) {
             row.1 + row.3 - y - height,
         ];
         check(
-            inside(row, panel) && size == height && gaps.iter().all(|gap| *gap >= 3. + stroke),
+            inside(row, panel) && size == height
+                && gaps.iter().all(|gap| *gap >= (2. + s.recip()).max(3.) + stroke),
             &format!(
                 "C {name} Story fits row {row:?}, avatar {x},{y} {size}x{height}, gaps {gaps:?}"
             ),
         );
         let cx = x + size / 2.;
         let cy = y + size / 2.;
+        // Sample the middle of the stroke on both sides, one device
+        // pixel beyond the face when the UI is scaled down.
+        let offset = 1. + s.recip().max(1.);
         let painted = [
-            accent(x - 2., cy),
-            accent(cx, y - 2.),
-            accent(x + size + 2., cy),
-            accent(cx, y + size + 2.),
+            accent(x - offset, cy),
+            accent(cx, y - offset),
+            accent(x + size + offset, cy),
+            accent(cx, y + size + offset),
         ];
         check(
             painted.iter().all(|&ok| ok),
@@ -225,7 +259,7 @@ fn sidebar(w: &AppWindow) {
         // adjacent selection markers, badges and Story ring.
         let label = bounds(w, &format!("sidebar-name:{session}"));
         let pip = bounds(w, &format!("sidebar-busy:{session}"));
-        let letters = samples(&image, label, s, color);
+        let letters = text_rows(&image, label, s, color, 12).count();
         let dots = samples(&image, pip, s, color);
         check(
             inside(label, row)
@@ -266,7 +300,7 @@ fn inspect_tooltip(w: &AppWindow, name: &str, anchor: Rect, rail: bool) {
     let inner = (r.0 + 4., r.1 + 4., r.2 - 8., r.3 - 8.);
     let palette = w.global::<Palette>();
     let scale = w.window().scale_factor();
-    let text = samples(&image, inner, scale, palette.get_text());
+    let text = text_rows(&image, inner, scale, palette.get_text(), 12).count();
     let fill = samples(&image, inner, scale, palette.get_raised());
     check(
         text >= 3 && fill >= 12,
