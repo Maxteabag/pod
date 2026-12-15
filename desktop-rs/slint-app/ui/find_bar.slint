@@ -94,17 +94,6 @@ component FindButton inherits Rectangle {
     }
 }
 
-// The pane anchors our right edge and Rectangle takes its full width.
-// Mirror the pane's inset on the left when the card needs to shrink.
-export component FindBar inherits Rectangle {
-    property <length> inset: Grid.u4 + (Look.keyboard-focus ? Frame.side : 0);
-    height: card.height;
-    card := FindCard {
-        x: parent.width - self.width;
-        width: Math.clamp(parent.width - 2 * root.inset, 0, Grid.u172);
-    }
-}
-
 component FindCard inherits Rectangle {
     property <int> text-set: FindBridge.text-set;
     property <int> focus-request: FindBridge.focus-request;
@@ -232,5 +221,16 @@ component FindCard inherits Rectangle {
             accessible-id: "find-note";
             accessible-label: self.text;
         }
+    }
+}
+
+// The pane anchors our right edge and Rectangle takes its full width.
+// Mirror the pane's inset on the left when the card needs to shrink.
+export component FindBar inherits Rectangle {
+    property <length> inset: Grid.u4 + (Look.keyboard-focus ? Frame.side : 0);
+    height: card.height;
+    card := FindCard {
+        x: parent.width - self.width;
+        width: Math.clamp(parent.width - 2 * root.inset, 0, Grid.u172);
     }
 }
