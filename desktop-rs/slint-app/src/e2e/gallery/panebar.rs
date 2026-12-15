@@ -33,7 +33,7 @@ fn check_toolbar_type(w: &crate::AppWindow, more: bool) {
     use chrome_layout_checks::{ancestors, descendant};
     use i_slint_core::{
         item_tree::ItemRc,
-        items::{ClippedImage, Flickable, ImageItem},
+        items::{Clip, ClippedImage, ComplexText, Flickable, ImageItem, SimpleText},
         window::WindowInner,
     };
     use row_overlap_checks::rect as area;
@@ -65,17 +65,39 @@ fn check_toolbar_type(w: &crate::AppWindow, more: bool) {
             .unwrap_or_default()
         };
         let (_, y, _, h) = area(&item);
-        let line = options::text_size(&item, label.as_str());
-        let contained = ancestors(item.clone())
-            .filter(|p| p.downcast::<Flickable>().is_some())
-            .all(|p| {
-                let (_, top, _, height) = area(&p);
-                y >= top - 0.51 / scale && y + h <= top + height + 0.51 / scale
-            });
+        let slack = 0.51 / scale;
+        let mut line = None;
+        row_overlap_checks::visit(&item, &mut |text| {
+            if !text.is_visible() || line.is_some() {
+                return true;
+            }
+            let matches = text
+                .downcast::<SimpleText>()
+                .is_some_and(|t| t.as_pin_ref().text() == label)
+                || text
+                    .downcast::<ComplexText>()
+                    .is_some_and(|t| t.as_pin_ref().text() == label);
+            if matches && let Some((top, bottom)) = row_overlap_checks::unclipped_lines(text) {
+                let visible = ancestors(text.clone())
+                    .filter(|p| {
+                        p.downcast::<Flickable>().is_some()
+                            || p.downcast::<Clip>().is_some_and(|c| c.as_pin_ref().clip())
+                    })
+                    .all(|p| {
+                        let (_, start, _, height) = area(&p);
+                        top >= start - slack && bottom <= start + height + slack
+                    });
+                line = Some((top, bottom, visible));
+            }
+            matches
+        });
         check(
-            contained && line.is_some_and(|(_, height)| h >= height + 5.),
+            line.is_some_and(|(top, bottom, visible)| {
+                visible && bottom > top && top >= y + 3. - slack && bottom <= y + h - 3. + slack
+            }),
             &format!(
-                "{id} {label:?} shaped {line:?} has vertical padding in {h}px and clears the clip"
+                "{id} {label:?} lines {line:?} clear the edges of {y}..{} and all clips",
+                y + h
             ),
         );
     }
