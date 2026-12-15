@@ -487,6 +487,13 @@ mod tests {
     }
 
     #[test]
+    fn queue_snapshot_alone_refreshes_an_open_queue_dialog() {
+        let plan = RefreshPlan::classify(&[Change::Queue("rachel".into())], "rachel", false);
+        assert!(plan.launch_overlays);
+        assert!(!plan.chats_changed && !plan.profile_surface);
+    }
+
+    #[test]
     fn surface_changes_wake_only_their_owning_subsystems() {
         let dash = RefreshPlan::classify(&[Change::Dashboards], "s1", false);
         assert!(dash.dashboards_surface);

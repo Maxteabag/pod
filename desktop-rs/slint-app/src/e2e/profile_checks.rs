@@ -472,7 +472,7 @@ pub(super) fn backend_row_check(out: String) {
         })),
         // The sections below the fold are drawn only once scrolled to.
         ("heartbeat once", Box::new(|_, _, _| {
-            if texts(|t| t == "Push alerts").is_empty() {
+            if texts(|t| t == "Heartbeat").is_empty() {
                 headless::wheel(640.0, 400.0, -120.0);
                 return false;
             }
