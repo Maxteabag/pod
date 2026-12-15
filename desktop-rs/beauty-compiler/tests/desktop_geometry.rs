@@ -238,6 +238,31 @@ mod source {
             "reply actions",
         );
     }
+
+    #[test]
+    fn live_titles_do_not_reserve_an_empty_second_line_or_outline_tonal_rows() {
+        let cards = include_str!("../../slint-app/ui/transcript/cards.slint");
+        reject(
+            cards,
+            "height: Grid.u10 * ChatText.scale;",
+            "height: Grid.u10 * ChatText.scale + (root.live.reserve ? root.secondary-height + Space.tight : 0px);",
+            "live title",
+        );
+        let stroke = "root.selected || (root.calm-accordion && !Design.borderless)";
+        reject(
+            cards,
+            stroke,
+            "root.selected || root.calm-accordion",
+            "borderless work row",
+        );
+        reject(
+            cards,
+            stroke,
+            "(root.selected || root.calm-accordion) && !Design.borderless",
+            "keyboard selection",
+        );
+    }
+
     #[test]
     fn work_box_cannot_replace_its_clipped_arcs_with_four_straight_edges() {
         reject(

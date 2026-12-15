@@ -125,7 +125,7 @@ fn a_running_turn_is_one_box_that_opens_to_its_steps() {
     assert_eq!(boxed[0].secondary, "Also working");
     assert!(boxed[0].expandable && !boxed[0].expanded);
     let boxed = chat_view::running_box(&collapsed, "t-2", &look("Running…"));
-    assert!(boxed[0].secondary.is_empty() && boxed[0].reserve_secondary);
+    assert!(boxed[0].secondary.is_empty() && !boxed[0].reserve_secondary, "no empty line under the running title");
 
     let open_fold = Entry { expanded: true, ..fold };
     let opened = vec![open_fold, entry("live:i1", Kind::Tool, "running"), entry("live:m1", Kind::Message, "completed"), entry("live:bad", Kind::Tool, "failed")];
