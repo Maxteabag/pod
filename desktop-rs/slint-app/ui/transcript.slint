@@ -27,6 +27,7 @@ export {
 // Scroll up to pause following. Reach the end or press End to resume.
 export component Transcript inherits FocusScope {
     in property <[MessageRow]> rows;
+    in property <length> find-inset;
     // The scroll book stores each row’s offset and the total measured height per pane.
     in property <string> pane-id;
     in property <string> backend;
@@ -129,7 +130,8 @@ export component Transcript inherits FocusScope {
     list := ListView {
         scrolled => { root.reader-scrolled(); }
         width: parent.width;
-        height: parent.height;
+        y: root.find-inset;
+        height: Math.max(Grid.pixel, parent.height - root.find-inset);
         // Use measured heights for the scrollbar. ListView estimates drift while scrolling.
         vertical-scrollbar-policy: always-off;
         for row[index] in root.rows: TranscriptRow {
@@ -165,8 +167,8 @@ export component Transcript inherits FocusScope {
             changed bubble-height => { self.report-flight(); }
             changed bubble-insets => { self.report-flight(); }
             list-width: list.visible-width;
-            view-top: root.absolute-position.y;
-            view-bottom: root.absolute-position.y + root.height;
+            view-top: list.absolute-position.y;
+            view-bottom: list.absolute-position.y + list.height;
             link-clicked(url) => { root.link-clicked(url); }
             toggle-activity(id, group) => { root.toggle-activity(id, group); }
             copy-message(id) => { root.copy-message(id); }
@@ -272,8 +274,8 @@ export component Transcript inherits FocusScope {
     }
     track := TranscriptScrollbar {
         x: root.width - self.width;
-        y: Grid.u2;
-        height: root.height - Grid.u4;
+        y: list.y + Grid.u2;
+        height: Math.max(0px, list.height - Grid.u4);
         visible-height: list.visible-height;
         total: root.total;
         above: root.above;
