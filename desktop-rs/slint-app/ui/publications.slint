@@ -107,6 +107,7 @@ export component PublicationsPanel inherits Rectangle {
         }
     }
     Modal {
+        card-id: "publications-card";
         width: parent.width;
         height: parent.height;
         card-width: Grid.u410;
@@ -324,8 +325,9 @@ export component PublicationsPanel inherits Rectangle {
                 property <length> required: 2 * Space.medium + (self.stacked
                     ? Math.max(actions.preferred-width, navigation.preferred-width) : self.combined);
                 content-width: Math.max(self.visible-width, self.required);
-                content-height: navigation.y + navigation.height + Space.small;
-                height: self.content-height + (self.required > self.width ? Grid.u10 : 0px);
+                property <length> rows-height: navigation.y + navigation.height + Space.small;
+                content-height: self.rows-height;
+                height: self.rows-height + (self.required > self.width ? Grid.u10 : 0px);
                 actions := HorizontalLayout {
                     x: Space.medium;
                     y: Space.small;

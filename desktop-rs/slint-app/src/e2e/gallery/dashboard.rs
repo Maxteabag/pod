@@ -69,6 +69,21 @@ fn dashboard(w: &AppWindow) {
             .is_some_and(|(p, s)| p.bottom() >= bounds(s).bottom() + 4.),
         "dashboard picker subtitle stays inside its card",
     );
+    let caption = text(&tree, "Last hour").as_ref().map(bounds);
+    let page = text(&tree, "Activity")
+        .and_then(|i| {
+            ancestors(i)
+                .filter(|a| a.downcast::<Flickable>().is_some())
+                .nth(1)
+        })
+        .as_ref()
+        .map(bounds);
+    check(
+        caption
+            .zip(page)
+            .is_some_and(|(c, p)| c.bottom() + 4. <= p.1),
+        &format!("dashboard header {caption:?} clears its canvas {page:?}"),
+    );
     let mut cards = Vec::new();
     for n in 1..=14 {
         let name = format!("Zone {n}");
@@ -162,9 +177,11 @@ fn publications(w: &AppWindow, index: usize) {
         "exactly the requested kind is active",
     );
     let mut visible = None;
-    let mut agent = None;
+    let Some(tree) = chrome_layout_checks::descendant(&root(w), "publications-card") else {
+        return check(false, "no publication card");
+    };
+    let agent = text(&tree, "Rachel").as_ref().map(bounds);
     let mut hints = 0;
-    let tree = root(w);
     visit(&tree, &mut |item| {
         if !item.is_visible() {
             return true;
@@ -173,18 +190,6 @@ fn publications(w: &AppWindow, index: usize) {
             && text(item, chip.key.as_str()).is_some()
         {
             visible = viewport(item).map(|v| (bounds(item), v));
-        }
-        if item
-            .downcast::<SimpleText>()
-            .is_some_and(|t| t.as_pin_ref().text() == "Rachel")
-            || item
-                .downcast::<ComplexText>()
-                .is_some_and(|t| t.as_pin_ref().text() == "Rachel")
-        {
-            let b = bounds(item);
-            if agent.is_none_or(|a: Box2| b.1 < a.1) {
-                agent = Some(b)
-            }
         }
         if index == 0 && id_of(item).as_deref() == Some("key-hint") {
             let b = bounds(item);
