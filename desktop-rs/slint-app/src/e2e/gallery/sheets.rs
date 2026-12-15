@@ -55,7 +55,7 @@ fn viewport(w: &AppWindow) -> Option<ItemRc> {
 }
 
 // Inspect paging before End can mask a key that went to the draft.
-fn page(w: &AppWindow, down: bool) {
+fn page(w: &AppWindow, key: Key) {
     let Some(body) = viewport(w) else {
         return check(false, "help scroll area stays visible");
     };
@@ -63,10 +63,15 @@ fn page(w: &AppWindow, down: bool) {
     let view = body.downcast::<Flickable>().unwrap();
     let offset = -view.as_pin_ref().content_y().get();
     let limit = (view.as_pin_ref().content_height().get() - height).max(0.);
-    let expected = if down { limit.min(height * 0.9) } else { 0. };
+    let expected = match key {
+        Key::PageDown => limit.min(height * 0.9),
+        Key::End => limit,
+        Key::PageUp | Key::Home => 0.,
+        _ => unreachable!(),
+    };
     check(
-        height > 0. && (offset - expected).abs() <= 1.,
-        &format!("help page down={down} at {offset} of {limit} expected {expected}"),
+        height > 0. && limit > 1. && (offset - expected).abs() <= 1.,
+        &format!("help {key:?} at {offset} of {limit} expected {expected}"),
     );
 }
 
@@ -163,6 +168,18 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             }
             help(w);
             shot(&keys, "keys");
+            // A roomy gallery window can show every shortcut at once.
+            // Require real overflow for the keyboard walk in every theme.
+            w.window().set_size(slint::LogicalSize::new(580., 300.));
+            true
+        }),
+    ));
+    stages.push((
+        "page through the short help viewport",
+        Box::new(|_, _, elapsed| {
+            if elapsed < Duration::from_millis(250) {
+                return false;
+            }
             headless::press(Key::PageDown);
             true
         }),
@@ -170,7 +187,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push((
         "inspect one page down",
         Box::new(|_, w, _| {
-            page(w, true);
+            page(w, Key::PageDown);
             headless::press(Key::PageUp);
             true
         }),
@@ -178,7 +195,36 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push((
         "jump to the last group from the top",
         Box::new(|_, w, _| {
-            page(w, false);
+            page(w, Key::PageUp);
+            headless::press(Key::End);
+            true
+        }),
+    ));
+    stages.push((
+        "jump back from the last shortcut",
+        Box::new(|_, w, _| {
+            page(w, Key::End);
+            end_of_help(w);
+            headless::press(Key::Home);
+            true
+        }),
+    ));
+    stages.push((
+        "restore the original gallery size",
+        Box::new(|_, w, _| {
+            page(w, Key::Home);
+            let (width, height, _) = headless::size_from_env();
+            w.window()
+                .set_size(slint::LogicalSize::new(width as f32, height as f32));
+            true
+        }),
+    ));
+    stages.push((
+        "reach the last shortcut at the original size",
+        Box::new(|_, _, elapsed| {
+            if elapsed < Duration::from_millis(250) {
+                return false;
+            }
             headless::press(Key::End);
             true
         }),
@@ -208,7 +254,6 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             if elapsed < Duration::from_millis(300) {
                 return false;
             }
-            page(w, false);
             help(w);
             headless::press(Key::Escape);
             true
