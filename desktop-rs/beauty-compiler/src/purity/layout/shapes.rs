@@ -26,6 +26,30 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
         return;
     };
     let outer = |name| binding(&parent, name);
+    // The first or last highlight can share the frame's rounded edge.
+    // Treat the frame, padding and highlight as one contract.
+    if matches!(component, "WorkspacePopover" | "ComposerPlusMenuBody")
+        && ty == "Rectangle"
+        && get("accessible-role").as_deref() == Some("button")
+        && kind(&parent) == "VerticalLayout"
+    {
+        let edge = elements(node)
+            .skip(1)
+            .find_map(|element| binding(&element, "border-radius"));
+        if edge.as_deref() != Some("Look.r-menu")
+            || outer("padding").as_deref() != Some("Space.small")
+            || get("border-radius").as_deref() != Some("Look.r-option")
+        {
+            report("menu options need inset corners matching the frame and its padding");
+        }
+    }
+    if component == "QueueStrip"
+        && ty == "ChipAction"
+        && get("border-radius").as_deref()
+            != Some("Look.inner-radius(parent.border-radius,parent.height,Space.tight)")
+    {
+        report("a nested queue action needs inset corners inside the capsule");
+    }
     if ty == "FocusRing" {
         if let Some(edge) = outer("border-radius")
             && !get("border-radius").is_some_and(|r| r == edge || r == "parent.border-radius")
