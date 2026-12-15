@@ -10,7 +10,7 @@ export component ListScrollbar inherits Rectangle {
     in-out property <length> offset;
     property <length> range: Math.max(0px, root.total - root.height);
     property <float> position: Math.clamp(-root.offset / Math.max(Grid.pixel, root.range), 0, 1);
-    property <length> end-inset: root.height >= Grid.u24 ? Space.large : Space.tight;
+    property <length> end-inset: root.height >= Grid.u32 ? Space.large : Space.tight;
     property <length> span: Math.max(0px, root.height - 2 * root.end-inset);
     property <length> travel: root.span - thumb.height;
     property <bool> expanded: hit.has-hover || hit.pressed;
@@ -46,7 +46,7 @@ export component ListScrollbar inherits Rectangle {
     }
     thumb := Rectangle {
         width: root.expanded ? Space.small : Space.pin;
-        height: Math.min(root.span, Math.max(Space.large, root.span * root.height / Math.max(Grid.pixel, root.total)));
+        height: Math.min(root.span, Math.max(Math.min(Space.large, root.span / 2), root.span * root.height / Math.max(Grid.pixel, root.total)));
         x: (root.width - self.width) / 2;
         y: root.end-inset + root.travel * root.position;
         border-radius: Math.min(self.width / 2, Look.r-chip);

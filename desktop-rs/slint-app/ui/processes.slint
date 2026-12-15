@@ -4,7 +4,8 @@ import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, Look, ChatLook, Motion } from "theme.slint";
-import { IconButton, TextButton } from "kit/buttons.slint";
+import { IconButton } from "kit/buttons.slint";
+import { FlowAction } from "kit/flow_action.slint";
 import { AvatarArt } from "avatar.slint";
 
 export struct ProcessJob {
@@ -204,6 +205,8 @@ export component ProcessPopover inherits Rectangle {
     in property <int> cursor;
     // The stop being asked about ("" for none).
     in property <string> confirm;
+    property <bool> confirming: root.confirm != "";
+    property <length> before-confirm;
     // The keys that work right now.
     in property <string> hint;
     in property <string> output-title;
@@ -292,7 +295,7 @@ export component ProcessPopover inherits Rectangle {
                     for job[i] in root.jobs: Rectangle {
                         property <bool> highlighted: i == root.cursor;
                         changed highlighted => {
-                            if (self.highlighted) {
+                            if (self.highlighted && !root.confirming) {
                                 process-scroll.content-y = Look.reveal(process-scroll.content-y, parent.y + self.y, self.height, process-scroll.visible-height, process-scroll.content-height);
                             }
                         }
@@ -345,7 +348,7 @@ export component ProcessPopover inherits Rectangle {
                     for helper[h] in root.helpers: Rectangle {
                         property <bool> highlighted: root.jobs.length + h == root.cursor;
                         changed highlighted => {
-                            if (self.highlighted) {
+                            if (self.highlighted && !root.confirming) {
                                 process-scroll.content-y = Look.reveal(process-scroll.content-y, parent.y + self.y, self.height, process-scroll.visible-height, process-scroll.content-height);
                             }
                         }
@@ -427,19 +430,43 @@ export component ProcessPopover inherits Rectangle {
                         }
                     }
                 }
-                if root.confirm != "": Rectangle {
+                if root.confirming: Rectangle {
                     background: Palette.control;
                     accessible-role: groupbox;
                     accessible-id: "process-confirm";
                     accessible-label: root.confirm;
-                    HorizontalLayout {
+                    VerticalLayout {
                         padding: Space.medium;
                         spacing: Space.normal;
-                        Text { text: root.confirm; color: Palette.text; font-size: ChromeText.hint; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
-                        // i18n: process list popover, button in the stop confirmation (an action): cancels the stop and lets the job or sub-agent go on
-                        TextButton { text: @tr("Keep running"); clicked => { root.answered(false); } }
-                        // i18n: process list popover, button in the stop confirmation (verb): stops the job or sub-agent
-                        TextButton { text: @tr("Stop"); danger: true; clicked => { root.answered(true); } }
+                        Text {
+                            text: root.confirm;
+                            color: Palette.text;
+                            font-size: ChromeText.hint;
+                            wrap: word-wrap;
+                        }
+                        choices := Rectangle {
+                            height: stop.position.bottom;
+                            keep := FlowAction {
+                                key-id: "keep-process";
+                                room: choices.width;
+                                label-size: ChromeText.detail;
+                                button-height: Grid.u16;
+                                // i18n: process list popover, cancel the stop and let the job or sub-agent go on
+                                label: @tr("Keep running");
+                                clicked => { root.answered(false); }
+                            }
+                            stop := FlowAction {
+                                key-id: "confirm-process-stop";
+                                room: choices.width;
+                                after: keep.position;
+                                label-size: ChromeText.detail;
+                                button-height: Grid.u16;
+                                danger: true;
+                                // i18n: process list popover, stop the job or sub-agent
+                                label: @tr("Stop");
+                                clicked => { root.answered(true); }
+                            }
+                        }
                     }
                 }
                 if Look.keyboard-focus: Rectangle { height: Grid.pixel; background: Palette.rule; }
@@ -467,9 +494,13 @@ export component ProcessPopover inherits Rectangle {
             offset <=> process-scroll.content-y;
         }
     }
-    changed confirm => {
-        if (root.confirm != "") {
-            process-scroll.content-y = Math.min(0px, process-scroll.visible-height - process-scroll.content-height);
+    changed confirming => {
+        let end = Math.min(0px, process-scroll.visible-height - process-scroll.content-height);
+        if (root.confirming) {
+            root.before-confirm = process-scroll.content-y;
+            process-scroll.content-y = end;
+        } else {
+            process-scroll.content-y = Math.clamp(root.before-confirm, end, 0px);
         }
     }
 }

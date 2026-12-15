@@ -58,6 +58,7 @@ export struct KeymapRow {
 export component KeymapEditor inherits Modal {
     card-id: "keymap-card";
     in property <[KeymapRow]> rows;
+    in property <int> current;
     in property <string> context;
     in property <string> count;
     in property <string> filter;
@@ -74,7 +75,16 @@ export component KeymapEditor inherits Modal {
     callback export-profile();
     callback reset();
     callback done();
-    public function open() { root.show-json = false; search-box.text = ""; list.focus(); }
+    // A keyboard jump can target a row the virtual list has not built.
+    // Use its index here, also when the JSON editor changes the viewport.
+    function reveal-current() {
+        if (root.current >= 0 && root.current < root.rows.length && bindings.visible-height > 0px) {
+            bindings.content-y = Look.reveal(bindings.content-y, root.current * Grid.u18,
+                Grid.u18, bindings.visible-height, root.rows.length * Grid.u18);
+        }
+    }
+    changed current => { root.reveal-current(); }
+    public function open() { root.show-json = false; search-box.text = ""; list.focus(); root.reveal-current(); }
     public function focus-list() { list.focus(); }
     public function focus-json() { root.show-json = true; json.focus(); }
     card-width: Grid.u390;
@@ -178,6 +188,7 @@ export component KeymapEditor inherits Modal {
                 vertical-scrollbar-policy: always-off;
                 horizontal-scrollbar-policy: always-off;
                 height: parent.height - 2 * self.y;
+                changed visible-height => { root.reveal-current(); }
                 for row in root.rows: Rectangle {
                     height: Grid.u18;
                     Rectangle {
