@@ -2,53 +2,91 @@
 use super::*;
 use crate::AppWindow;
 use i_slint_core::{
-    accessibility::AccessibleStringProperty as Property, item_tree::ItemRc, items::Flickable,
+    accessibility::AccessibleStringProperty as Property,
+    item_tree::ItemRc,
+    items::{ComplexText, Flickable, SimpleText},
     window::WindowInner,
 };
 use slint::platform::Key;
 
-fn viewport(w: &AppWindow) -> Rect {
+fn viewport_of(w: &AppWindow) -> Rect {
     let size = w.window().size().to_logical(w.window().scale_factor());
     (0., 0., size.width, size.height)
 }
 
-// An accessible name can survive a partial clip. The whole selected row
-// needs to be visible, including after the keyboard moves down the list.
-fn contact(w: &AppWindow, index: usize) {
-    let hub = w.global::<LaunchHub>();
-    let card = hub.get_rows().row_data(index).expect("fixture contact");
+// A name can survive clipping. Read the item and every enclosing scroll area.
+fn region(w: &AppWindow, matches: impl Fn(&ItemRc) -> bool) -> Option<(Rect, Vec<Rect>)> {
     let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
     let mut bounds = None;
     row_overlap_checks::visit(&root, &mut |item| {
-        if item.accessible_string_property(Property::Label).as_ref() == Some(&card.name)
-            && item.is_visible()
-        {
-            let row = row_overlap_checks::rect(item);
+        if bounds.is_some() {
+            return true;
+        }
+        if matches(item) && item.is_visible() {
             let clips: Vec<_> = chrome_layout_checks::ancestors(item.clone())
                 .filter(|p| p.downcast::<Flickable>().is_some())
                 .map(|p| row_overlap_checks::rect(&p))
                 .collect();
             if !clips.is_empty() {
-                bounds = Some((row, clips));
+                bounds = Some((row_overlap_checks::rect(item), clips));
             }
         }
         bounds.is_some()
+    });
+    bounds
+}
+
+fn contact(w: &AppWindow, index: usize) {
+    let hub = w.global::<LaunchHub>();
+    let card = hub.get_rows().row_data(index).expect("fixture contact");
+    let bounds = region(w, |item| {
+        item.accessible_string_property(Property::Label).as_ref() == Some(&card.name)
     });
     check(
         hub.get_current() == index as i32
             && bounds.as_ref().is_some_and(|(row, clips)| {
                 row.3 > 0.
-                    && within(row, &viewport(w))
+                    && within(row, &viewport_of(w))
                     && clips.iter().all(|clip| within(row, clip))
             }),
         &format!("selected contact {index} clears the scrolling edges {bounds:?}"),
     );
 }
 
+fn error_edge(w: &AppWindow, end: bool) {
+    let message = w.global::<LaunchHub>().get_error();
+    let bounds = region(w, |item| {
+        item.downcast::<SimpleText>()
+            .is_some_and(|t| t.as_pin_ref().text() == message)
+            || item
+                .downcast::<ComplexText>()
+                .is_some_and(|t| t.as_pin_ref().text() == message)
+    });
+    let clip = bounds.as_ref().map(|(_, clips)| clips[0]);
+    check(
+        bounds.as_ref().is_some_and(|(text, clips)| {
+            let viewport = clips[0];
+            let delta = text.1 - viewport.1 + if end { text.3 - viewport.3 } else { 0. };
+            message.ends_with("10 of 10. Choose a writable project folder.")
+                && text.3 > viewport.3
+                && viewport.3 >= 20.
+                && delta.abs() <= 1.
+                && within(&viewport, &viewport_of(w))
+        }),
+        &format!(
+            "scrolling the long error reaches its {} {bounds:?}",
+            if end { "last line" } else { "first line" }
+        ),
+    );
+    if !end && let Some((x, y, width, height)) = clip {
+        headless::wheel(x + width / 2., y + height / 2., -1600.);
+    }
+}
+
 fn actions(w: &AppWindow) -> Option<Rect> {
     let label = w.global::<LaunchHub>().get_confirm_label();
     let actions = labelled("Cancel").zip(labelled(&label));
-    let screen = viewport(w);
+    let screen = viewport_of(w);
     check(
         actions.is_some_and(|(cancel, submit)| {
             [cancel, submit]
@@ -79,15 +117,37 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 check(
                     target
                         .zip(panel)
-                        .is_some_and(|(b, p)| within(&b, &p) && within(&p, &viewport(w))),
+                        .is_some_and(|(b, p)| within(&b, &p) && within(&p, &viewport_of(w))),
                     &format!("{id} {target:?} in {panel:?}"),
                 );
             }
+            if let Some((x, y, width, height)) = panel {
+                headless::wheel(x + width / 2., y + height * 0.75, -1800.);
+            }
+        },
+    ));
+    stages.push((
+        "last starter",
+        Box::new(|_, w, t| {
+            if t < Duration::from_millis(400) {
+                return false;
+            }
+            let bounds = region(w, |item| {
+                row_overlap_checks::id_of(item).as_deref() == Some("instant-starter-4")
+            });
+            check(
+                bounds.as_ref().is_some_and(|(starter, clips)| {
+                    let stage = clips[0];
+                    within(starter, &stage) && stage.0 + stage.2 >= starter.0 + starter.2 + 10.
+                }),
+                &format!("scrolling reveals the last starter clear of the track {bounds:?}"),
+            );
             check(
                 native_ui_checks::click("instant-more-options"),
                 "open the full sheet",
             );
-        },
+            true
+        }),
     ));
     stages.push((
         "open model settings",
@@ -146,9 +206,8 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 "error still visible",
             );
             contact(w, 3);
-            if let Some(b) = actions(w) {
-                headless::wheel(b.0, b.1 - 28., -1600.);
-            }
+            actions(w);
+            error_edge(w, false);
         },
     ));
     stages.push(capture(
@@ -157,6 +216,7 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
         |_| true,
         |w| {
             contact(w, 3);
+            error_edge(w, true);
             if let Some(b) = actions(w) {
                 headless::click(b.0 + b.2 / 2., b.1 + b.3 / 2.);
             }
