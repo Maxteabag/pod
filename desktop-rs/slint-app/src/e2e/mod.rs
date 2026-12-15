@@ -225,8 +225,12 @@ fn finish() {
     }
 }
 
+fn shot_requested(name: &str) -> bool {
+    !std::env::var("CLARP_CHECK_SHOTS").is_ok_and(|names| !names.split(',').any(|n| n == name))
+}
+
 fn shot(out: &str, name: &str) {
-    if std::env::var("CLARP_CHECK_SHOTS").is_ok_and(|names| !names.split(',').any(|n| n == name)) {
+    if !shot_requested(name) {
         return;
     }
     let path = format!("{out}/{name}.png");
