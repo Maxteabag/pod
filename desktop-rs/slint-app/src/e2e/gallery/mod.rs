@@ -30,7 +30,6 @@ pub(super) fn start(name: &str, out: String) {
                         .any(|item| item["id"] == theme.as_str())
                 );
                 crate::look::set_pref(&app_now(), w, "interactionmode", "standard");
-                crate::look::set_pref(&app_now(), w, "uiscale", "1");
                 crate::look::set_pref(&app_now(), w, "chromesize", &percent);
                 crate::look::set_pref(&app_now(), w, "chatzoom", &percent);
                 app.engine.borrow_mut().set_reading_theme(&theme);

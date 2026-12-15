@@ -5,6 +5,36 @@ use crate::AppWindow;
 use native_ui_checks::{click, element};
 use slint::platform::Key;
 
+fn inspect_corners(w: &AppWindow) {
+    use beauty_compiler::geometry::Box2;
+    use chrome_layout_checks::descendant;
+    use i_slint_core::{
+        item_tree::ItemRc,
+        items::{BasicBorderRectangle, BorderRectangle},
+        window::WindowInner,
+    };
+    let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let geometry = |id: &str| {
+        let item = descendant(&root, id)?;
+        let radius = item
+            .downcast::<BasicBorderRectangle>()
+            .map(|r| r.as_pin_ref().border_radius())
+            .or_else(|| {
+                item.downcast::<BorderRectangle>()
+                    .map(|r| r.as_pin_ref().border_radius())
+            })?;
+        let (x, y, width, height) = row_overlap_checks::rect(&item);
+        Some((Box2(x, y, width, height), radius.get()))
+    };
+    let pair = geometry("workspace-popover").zip(geometry("workspace-menu-show-rail"));
+    check(
+        pair.is_some_and(|((frame, outer), (button, inner))| {
+            frame.bottom_row_fits(button, outer, inner, w.window().scale_factor())
+        }),
+        &format!("last menu row shares its frame's inset corners {pair:?}"),
+    );
+}
+
 fn frame(
     out: &str,
     name: &'static str,
@@ -72,7 +102,8 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         out,
         "menu-workspace",
         |_| element("workspace-popover").is_some(),
-        |_| {
+        |w| {
+            inspect_corners(w);
             headless::press(Key::Escape);
             app_now().focus_composer();
         },
