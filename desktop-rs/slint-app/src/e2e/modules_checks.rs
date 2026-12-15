@@ -91,6 +91,7 @@ pub(super) fn run(out: String) {
         return;
     }
     let overview_shot = out.clone();
+    let policy_shot = out.clone();
     let editor_shot = out.clone();
     let actions_shot = out.clone();
     let verification: Vec<Stage> = vec![
@@ -120,9 +121,25 @@ pub(super) fn run(out: String) {
                     "all organization policies are labelled",
                 );
                 bounds::overview(window);
+                bounds::summary(window, "intentions");
                 shot(&overview_shot, "modules-overview");
-                click(window, "module:intentions")
+                true
             }),
+        ),
+        (
+            "show the longest policy beside its module",
+            Box::new(move |_, window, elapsed| {
+                if !bounds::required_visible(window) || !settled(elapsed) {
+                    return false;
+                }
+                bounds::summary(window, "goals");
+                shot(&policy_shot, "modules-policy");
+                true
+            }),
+        ),
+        (
+            "open Intentions after scrolling",
+            Box::new(|_, window, _| click(window, "module:intentions")),
         ),
         (
             "preinstall Intentions detail",

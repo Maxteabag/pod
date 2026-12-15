@@ -28,7 +28,7 @@ fn find(root: &ItemRc, id: &str) -> Option<ItemRc> {
 }
 
 // An accessible name survives clipping. Shape the actual text in its own font.
-pub(super) fn label_bounds(button: &ItemRc, label: &str) -> Option<Rect> {
+pub(in crate::e2e) fn label_bounds(button: &ItemRc, label: &str) -> Option<Rect> {
     let mut matched = None;
     visit(button, &mut |item| {
         if !item.is_visible() {

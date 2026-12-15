@@ -3,15 +3,16 @@ use crate::AppWindow;
 use crate::e2e::{
     check,
     chrome_layout_checks::{ancestors, descendant},
-    gallery::edges,
+    gallery::{edges, errorbar::label_bounds, options::text_size},
     row_overlap_checks::{rect, visit},
 };
+use beauty_compiler::geometry::Box2;
 use i_slint_core::{
     item_tree::ItemRc,
     items::{BasicBorderRectangle, BorderRectangle, Flickable},
     window::WindowInner,
 };
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model};
 
 fn find(window: &AppWindow, id: &str) -> Option<ItemRc> {
     let tree = ItemRc::new_root(WindowInner::from_pub(window.window()).component());
@@ -49,6 +50,65 @@ fn radius(item: &ItemRc) -> Option<f32> {
                 .map(|r| r.as_pin_ref().border_radius())
         })
         .map(|r| r.get())
+}
+
+// The policy and cost badges can both fit while reducing a title to
+// a few pixels or zero. Inspect the visible text separately for all
+// four roles, including rows below the initial fold.
+pub(super) fn summary(window: &AppWindow, id: &str) {
+    let Some(row) = find(window, &format!("module:{id}")) else {
+        return check(false, "module summary is drawn");
+    };
+    let catalog = window.global::<crate::ModulesBridge>().get_catalogue();
+    let data = catalog
+        .iter()
+        .find(|entry| entry.id.as_str() == id)
+        .expect("fixture module");
+    let (x, y, w, h) = rect(&row);
+    let outer = Box2(x, y, w, h);
+    let mut prior = Vec::new();
+    edges::gutter(&row);
+    for label in [&data.title, &data.status, &data.policy, &data.cost] {
+        if label.is_empty() {
+            check(false, &format!("missing fixture label on {id}"));
+            continue;
+        }
+        let full = text_size(&row, label);
+        let shown = label_bounds(&row, label).map(|(x, y, w, h)| Box2(x, y, w, h));
+        check(
+            outer.pad(-5.).shows(shown, window.window().scale_factor())
+                && shown.zip(full).is_some_and(|(box_, (natural, line))| {
+                    // The fixture labels should stay whole when the
+                    // card is wide enough for them, even in a split.
+                    (natural > w - 24. || (box_.2 + 1. >= natural && box_.3 <= line + 2.))
+                        && prior.iter().all(|&other| box_.separates(other, 1.))
+                }),
+            &format!("module {id} {label:?} needs {full:?}, visible {shown:?} in {outer:?}"),
+        );
+        if let Some(shown) = shown {
+            prior.push(shown);
+        }
+    }
+}
+
+pub(super) fn required_visible(window: &AppWindow) -> bool {
+    let Some(row) = find(window, "module:goals") else {
+        return false;
+    };
+    if let Some(view) = ancestors(row.clone()).find(|a| a.downcast::<Flickable>().is_some())
+        && rect(&row).3 > rect(&view).3
+    {
+        check(
+            false,
+            &format!(
+                "module:goals is taller than the whole viewport {:?} vs {:?}",
+                rect(&row),
+                rect(&view)
+            ),
+        );
+        return true;
+    }
+    reveal(window, "module:goals")
 }
 
 pub(super) fn overview(window: &AppWindow) {
