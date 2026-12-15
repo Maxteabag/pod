@@ -206,6 +206,17 @@ export component AgentProfile inherits Modal {
                             KeyBadge { text: "5"; y: (parent.height - self.height) / 2; }
                         }
                     }
+                    if root.info.saved-chats-shown: Spot {
+                        spot: "saved-chats";
+                        IconTextButton {
+                            icon: @image-url("icons/history.svg");
+                            // i18n: agent profile, This chat section, archived conversations of the same agent
+                            text: @tr("Saved chats");
+                            accessible-id: "profile-saved-chats";
+                            clicked => { ProfileBridge.open-saved-chats(); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
                     if root.info.chat-view-shown: Spot {
                         spot: "chat-view";
                         HorizontalLayout {
@@ -592,7 +603,7 @@ export component AgentProfile inherits Modal {
                     }
                 }
                 Card {
-                    // i18n: agent profile, section title in capitals (noun phrase): actions on this chat (relaunch, release)
+                    // i18n: agent profile, section title in capitals (noun phrase): actions on this chat
                     title: @tr("CHAT ACTIONS");
                     HorizontalLayout {
                         spacing: Space.room;

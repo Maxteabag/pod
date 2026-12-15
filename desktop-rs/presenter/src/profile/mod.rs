@@ -50,6 +50,7 @@ pub struct Stop {
 /// What the profile shows that the keyboard can reach, top to bottom.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Shown {
+    pub saved_chats: bool,
     pub chat_view: bool,
     pub agent_messages: bool,
     pub tool_activity: bool,
@@ -602,6 +603,7 @@ pub fn profile_hints(
             "queue" => Some(tr!("Manage queue")),
             // i18n: agent profile, shortcut bar label: starts the agent's process again (imperative verb)
             "relaunch" => Some(tr!("verb" => "Relaunch")),
+            "saved-chats" => Some(tr!("Saved chats")),
             // i18n: agent profile, shortcut bar label: asks before letting the agent's process go (imperative verb with ellipsis)
             "release" => Some(tr!("Release…")),
             // i18n: agent profile, shortcut bar label: opens everything the agent published

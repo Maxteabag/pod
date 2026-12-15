@@ -51,12 +51,6 @@ export component ChatMenuPopup inherits Rectangle {
           value: ChatMenu.view-label;
           clicked => { ChatMenu.submenu = "view"; }
       }
-      if ChatMenu.submenu == "" && root.pane.history-offered: ChatMenuItem {
-          id: "saved-chats:" + root.pane.id;
-          // i18n: archived conversations of the same agent
-          text: @tr("Saved chats");
-          clicked => { ChatMenu.open-history(root.pane.id); }
-      }
       if ChatMenu.submenu == "" && root.pane.branches-offered && root.pane.branch-ready && root.pane.messages.length > 0: ChatMenuItem {
           id: "fork-chat:" + root.pane.id;
           // i18n: create a separate conversation through the latest stored message
