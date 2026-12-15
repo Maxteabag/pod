@@ -3,6 +3,23 @@
 use super::{K, Node, ancestors, binding, elements, kind, length};
 
 pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {
+    // A button can fit the pane and still crop its own descenders. The
+    // scrolled group must also be tall enough to expose the measured row.
+    if ty == "Rectangle" && elements(element).next().is_none() {
+        let bound = match component {
+            "CanvasActionPill" => Some("content.preferred-height+Space.small"),
+            "TabPill" => Some("pill-text.preferred-height+Space.small"),
+            "AuxTabPill" => Some("inner.preferred-height+Space.small"),
+            "ToolGroup" => Some("strip.natural-height"),
+            _ => None,
+        };
+        if let Some(bound) = bound
+            && !binding(element, "height")
+                .is_some_and(|height| super::has_bound(&height, "Math.max(", bound))
+        {
+            report("canvas tools must reserve the measured row height and label clearance");
+        }
+    }
     // Both the warning and the name can have a complete accessible
     // value even when neither has room to show more than a few letters.
     if component == "Row"

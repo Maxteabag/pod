@@ -546,3 +546,24 @@ fn policy_and_cost_yield_before_module_names_break() {
         );
     }
 }
+
+#[test]
+fn canvas_tools_allow_for_the_full_type_height_even_without_a_width_limit() {
+    let source = include_str!("../../slint-app/ui/artifact_panel/pills.slint");
+    inspect(source).unwrap();
+    for measure in [
+        "content.preferred-height + Space.small",
+        "pill-text.preferred-height + Space.small",
+        "inner.preferred-height + Space.small",
+        "strip.natural-height",
+    ] {
+        let fixed = source.replace(measure, "Grid.u11");
+        assert_ne!(fixed, source);
+        assert!(inspect(&fixed).unwrap_err().contains("canvas tools"));
+    }
+    let conditional = source.replace(
+        "Math.max(Grid.u12, content.preferred-height + Space.small)",
+        "root.label-limit < Grid.unbounded ? Math.max(Grid.u12, content.preferred-height + Space.small) : Grid.u12",
+    );
+    assert!(inspect(&conditional).unwrap_err().contains("canvas tools"));
+}
