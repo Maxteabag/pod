@@ -691,12 +691,11 @@ export component Transcript inherits FocusScope {
         root.disarm();
         root.pin("jump-latest");
     }
-    // Seek from the estimate until the marked row reports its position,
-    // then place it a fifth down the chat. Dismissal cancels the seek.
+    // A short chat has only one valid offset, zero. Never seek past it.
+    property <length> reveal-min: Math.min(0px, list.visible-height - list.content-height);
     public function reveal(index: int) {
         ArtifactBridge.reader-moved();
-        // A search jump supersedes any old reading-position correction,
-        // including the one requested when a menu changed language.
+        // A search jump supersedes any old reading-position correction.
         root.goal-ticks = 0;
         root.kept-id = "";
         root.seeking-row = false;
@@ -709,11 +708,12 @@ export component Transcript inherits FocusScope {
         root.reveal-still = 0;
         root.reveal-idle = 0;
         if (!root.marked-drawn) {
-            root.move-to(Math.max(list.visible-height - list.content-height, Math.min(0px, -(index + 0.5) * list.content-height / Math.max(1, root.rows.length) + list.visible-height / 5)), "reveal");
+            root.move-to(Math.clamp(-(index + 0.5) * list.content-height / Math.max(1, root.rows.length) + list.visible-height / 5, root.reveal-min, 0px), "reveal");
         }
         root.revealing = true;
     }
-    out property <bool> revealing;
+    property <bool> revealing;
+    out property <bool> locating-mark: root.revealing && (!root.marked-drawn || root.marked-y >= list.visible-height || root.marked-y + root.marked-height <= 0px);
     property <int> reveal-index;
     property <int> reveal-ticks;
     property <int> reveal-still;
@@ -733,7 +733,7 @@ export component Transcript inherits FocusScope {
             if (root.marked-drawn) {
                 root.reveal-idle = 0;
                 let want = root.marked-height > list.visible-height * 0.8 ? Grid.u4 : list.visible-height / 5;
-                let target = Math.max(list.visible-height - list.content-height, Math.min(0px, list.content-y - (root.marked-y - want)));
+                let target = Math.clamp(list.content-y - (root.marked-y - want), root.reveal-min, 0px);
                 if (Math.abs((target - list.content-y) / Grid.pixel) < 1) {
                     // Held still there (or as near as the chat's ends let it be).
                     root.reveal-still += 1;
@@ -754,7 +754,7 @@ export component Transcript inherits FocusScope {
             }
             root.reveal-idle = 0;
             let page = root.reveal-index < root.top-index ? -list.visible-height * 0.8 : list.visible-height * 0.8;
-            root.move-to(Math.max(list.visible-height - list.content-height, Math.min(0px, list.content-y - page)), "reveal");
+            root.move-to(Math.clamp(list.content-y - page, root.reveal-min, 0px), "reveal");
         }
     }
     // Vim mode's half pages.
