@@ -1,3 +1,4 @@
+mod peer_status;
 use super::*;
 
 /// `--check voice --out DIR`: a clip waiting for the opened chat plays
@@ -545,7 +546,7 @@ pub(super) fn connection_check(out: String) {
         let actual = super::native_ui_checks::element("connection-status").and_then(|v| v.accessible_label());
         check(actual.as_deref() == Some(expected.as_str()), &format!("connection state {actual:?} reads {expected}"));
     }
-    let stages: Vec<Stage> = vec![
+    let mut stages: Vec<Stage> = vec![
         ("live", Box::new(|app, window, _| {
             if app.engine.borrow().connection_state() != "live" {
                 return false;
@@ -662,5 +663,8 @@ pub(super) fn connection_check(out: String) {
             true
         })),
     ];
+    if !all_hosts_checks::peer_url().is_empty() {
+        peer_status::extend(&mut stages, out);
+    }
     run_stages(stages);
 }
