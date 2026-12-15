@@ -157,13 +157,15 @@ fn focused(w: &AppWindow, expected: &str) {
     };
     let b = bounds(&item);
     let view = viewport(&item);
-    let size = options::text_size(&item, expected);
+    // Shape the label in its actual slot, including wrapped lines on a
+    // button wider than the lane. Accessible names do not reflect elision.
+    let label = errorbar::label_bounds(&item, expected);
     check(
         item.is_visible()
             && id_of(&item).is_some_and(|s| s == format!("native-control:{expected}"))
-            && size.is_some_and(|(width, height)| b.fits_choice((width.floor(), height)))
+            && label.is_some_and(|r| r.0 >= b.0 + 5. && r.0 + r.2 <= b.right() - 5.)
             && view.is_some_and(|v| v.shows_choice(b, 0., w.window().scale_factor())),
-        &format!("focused {expected} {b:?} fits {view:?}, shaped {size:?}"),
+        &format!("focused {expected} {b:?} fits {view:?}, label {label:?}"),
     );
 }
 
@@ -200,17 +202,21 @@ fn publications(w: &AppWindow, index: usize) {
                 options::text_size(item, key).zip(options::text_size(item, words))
             });
             check(
-                pair.is_some_and(|(a, z)| a.0 + z.0 + 9. <= b.2 && a.1.max(z.1) <= b.3 + 1.),
+                pair.is_some_and(|(a, z)| a.0 + z.0 + 9. <= b.2 && a.1.max(z.1) <= b.3 + 1.)
+                    && viewport(item).is_some_and(|p| p.shows(Some(b), w.window().scale_factor()))
+                    && bounds(&tree).shows(Some(b), w.window().scale_factor()),
                 &format!("shortcut {label} fits {b:?}"),
             );
             hints += 1;
         }
         false
     });
-    check(
-        index != 0 || hints == 6,
-        &format!("six shortcut hints in the footer ({hints})"),
-    );
+    if index == 0 {
+        check(
+            hints == 6,
+            &format!("six shortcut hints in the footer ({hints})"),
+        );
+    }
     check(
         visible.is_some_and(|(b, v)| {
             v.shows_choice(b, 8., w.window().scale_factor())
@@ -293,8 +299,8 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     return true;
                 };
                 focused(w, name.as_str());
-                if cursor == 1 {
-                    shot(&dest, save)
+                if cursor == if kind == "tabs" { 1 } else { 3 } {
+                    shot(&dest, save);
                 }
                 if cursor == 6 {
                     headless::press(Key::Return);
