@@ -1,6 +1,7 @@
 //! Layout contracts over parsed Slint elements. Check fixed bounds here.
 //! The headless chrome check measures the final boxes and pixels where the
 //! answer depends on the font, viewport, data, or an ancestor in another file.
+mod choices;
 mod meter;
 mod placeholders;
 
@@ -349,6 +350,7 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
     {
         report("J: keep Stop centered in the compact composer action slot");
     }
+    choices::check(element, component, &ty, report);
     placeholders::check(element, component, &ty, report);
     if ty == "PopupWindow"
         && !matches!(
