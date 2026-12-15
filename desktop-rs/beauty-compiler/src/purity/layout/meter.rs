@@ -1,20 +1,8 @@
 //! One accessible meter moves between the composer, inline Keyboard
 //! header and compact warning. Bindings are read without comments or trivia.
-use super::{K, Node, ancestors, binding, elements, expression, kind};
+use super::{K, Node, ancestors, binding, elements, expression, kind, matches, named};
 
 const CENTER: &str = "(parent.height-self.height)/2";
-
-fn named(node: &Node, name: &str) -> bool {
-    node.parent().is_some_and(|p| {
-        p.kind() == K::SubElement && p.child_text(K::Identifier).as_deref() == Some(name)
-    })
-}
-
-fn matches(node: &Node, expected: &[(&str, &str)]) -> bool {
-    expected
-        .iter()
-        .all(|(key, value)| binding(node, key).as_deref() == Some(*value))
-}
 
 fn condition(node: &Node) -> Option<String> {
     ancestors(node)

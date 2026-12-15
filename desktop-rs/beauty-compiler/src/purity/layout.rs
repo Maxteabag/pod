@@ -2,6 +2,7 @@
 //! The headless chrome check measures the final boxes and pixels where the
 //! answer depends on the font, viewport, data, or an ancestor in another file.
 mod choices;
+mod desktop;
 mod meter;
 mod placeholders;
 mod shapes;
@@ -36,6 +37,18 @@ fn visible_when(element: &Node) -> Option<String> {
         .find(|n| n.kind() == K::ConditionalElement)
         .and_then(|n| n.child_node(K::Expression))
         .map(|n| expression(&n))
+}
+
+fn named(node: &Node, name: &str) -> bool {
+    node.parent().is_some_and(|p| {
+        p.kind() == K::SubElement && p.child_text(K::Identifier).as_deref() == Some(name)
+    })
+}
+
+fn matches(node: &Node, expected: &[(&str, &str)]) -> bool {
+    expected
+        .iter()
+        .all(|(key, value)| binding(node, key).as_deref() == Some(*value))
 }
 
 fn binding(node: &Node, name: &str) -> Option<String> {
@@ -360,6 +373,7 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
         report("J: size each centered composer action to its half of the inner span");
     }
     choices::check(element, component, &ty, report);
+    desktop::check(element, component, &ty, report);
     shapes::check(element, component, &ty, report);
     placeholders::check(element, component, &ty, report);
     if ty == "PopupWindow"
@@ -635,21 +649,6 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
             report("C: show the busy status once at full width, clear of queue and mute labels");
         }
     }
-    if component == "Row" && ty == "UnreadDot" {
-        let condition = visible_when(element);
-        let beside_work = elements(element).next().is_some_and(|line| {
-            kind(&line) == "HorizontalLayout"
-                && line.children().any(|n| {
-                    n.kind() == K::ConditionalElement
-                        && n.child_node(K::Expression).is_some_and(|e| expression(&e) == "root.chat.busy")
-                        && n.child_node(K::SubElement).and_then(|s| s.child_node(K::Element))
-                            .is_some_and(|e| kind(&e) == "WorkingPip")
-                })
-        });
-        if !beside_work || condition.as_deref() != Some("root.chat.unread&&!root.chat.busy") {
-            report("C: keep unread status in the working indicator slot when idle");
-        }
-    }
     if component == "Row"
         && get("color").is_some_and(|s| {
             let activity = get("text").as_deref() == Some("root.chat.activity")
@@ -663,13 +662,6 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
         })
     {
         report("E: busy names and their shimmer use the primary accent");
-    }
-    if component == "WorkingPip"
-        && get("background").is_some_and(|s| {
-            s != "Palette.accent" && s != "Palette.accent.with-alpha(0.08+0.12*self.glow)"
-        })
-    {
-        report("E: use the primary accent for the busy indicator and its glow");
     }
     if get("ring-color").is_some_and(|s| {
         (s.contains("story-unseen") || s.contains(".unseen"))
