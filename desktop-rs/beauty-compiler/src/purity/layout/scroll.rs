@@ -89,9 +89,30 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
             }
         }
         ("NewSessionHub", "Flickable") if named(element, "body") => {
-            let body = expression(element);
-            if !body.contains("self.scroll-to(") || !body.contains("ScrollBehavior.instant") {
+            let instant = element.children().any(|node| {
+                node.kind() == K::Function
+                    && node
+                        .child_node(K::DeclaredIdentifier)
+                        .is_some_and(|id| expression(&id) == "reveal")
+                    && expression(&node)
+                        .contains("self.scroll-to({x:0px,y:-offset},ScrollBehavior.instant)")
+            });
+            if !instant {
                 report("replace pending focus motion when revealing launch fields");
+            }
+            if !element.descendants().any(|node| {
+                node.kind() == K::Element
+                    && kind(&node) == "Field"
+                    && matches(
+                        &node,
+                        &[
+                            ("search-icon", "true"),
+                            ("navigation", "root.contact-request"),
+                        ],
+                    )
+                    && expression(&node).contains("changednavigation=>{body.reveal(self.area)}")
+            }) {
+                report("reveal contact search when keyboard navigation returns");
             }
         }
         ("NewSessionHub", "ListView") if named(element, "cards") => {
