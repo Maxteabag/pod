@@ -16,6 +16,21 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
     {
         report("let the chat warning wrap on its own line without squeezing the name");
     }
+    if component == "Switcher"
+        && ty == "Rectangle"
+        && let Some(width) = binding(element, "width")
+    {
+        // The same text that sizes the key or value horizontally also
+        // determines vertical clearance when interface type is enlarged.
+        for label in ["key-cap", "value-text"] {
+            if width.contains(&format!("{label}.preferred-width"))
+                && !binding(element, "height")
+                    .is_some_and(|h| h.contains(&format!("{label}.preferred-height+Space.small")))
+            {
+                report("let switcher keycaps and values grow with their text");
+            }
+        }
+    }
     // A repeated action is safe in a wrapping grid, in a scrolling strip
     // with an explicit content span, or when each width has a finite share.
     if ["Option", "Pill", "Chip", "Button", "Badge"]

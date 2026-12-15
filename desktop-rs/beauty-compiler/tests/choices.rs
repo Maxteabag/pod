@@ -228,3 +228,20 @@ fn a_warning_cannot_crowd_out_the_chat_name() {
         );
     }
 }
+
+#[test]
+fn a_shortcut_must_still_fit_at_larger_type() {
+    for label in ["key-cap", "value-text"] {
+        let row = format!(
+            "component Switcher {{
+            Rectangle {{ width: {label}.preferred-width + Grid.u6; height: Grid.u11; }}
+        }}"
+        );
+        assert!(inspect(&row).unwrap_err().contains("grow with their text"));
+        inspect(&row.replace(
+            "Grid.u11",
+            &format!("Math.max(Grid.u11, {label}.preferred-height + Space.small)"),
+        ))
+        .unwrap();
+    }
+}
