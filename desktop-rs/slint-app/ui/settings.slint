@@ -911,7 +911,9 @@ export component Settings inherits Rectangle {
             }
             }
             if root.scope != "host" && root.query == "" && (root.category == "client" || Look.keyboard-focus): Rectangle {
-                height: Grid.u38;
+                // The toolkit widget includes two lines below the logo.
+                height: attribution.preferred-height;
+                accessible-id: "settings-attribution";
                 border-radius: Look.keyboard-focus ? Design.fine : Design.control;
                 border-width: Grid.pixel;
                 border-color: Palette.border;
@@ -919,7 +921,7 @@ export component Settings inherits Rectangle {
                 accessible-role: text;
                 // i18n: Settings > Host & About, accessibility label for the Slint GUI toolkit license attribution section
                 accessible-label: @tr("About Slint");
-                HorizontalLayout {
+                attribution := HorizontalLayout {
                     padding-left: Space.gutter;
                     padding-right: Space.gutter;
                     padding-top: Space.normal;
@@ -927,9 +929,13 @@ export component Settings inherits Rectangle {
                     spacing: Space.medium;
                     alignment: space-between;
                     VerticalLayout {
+                        min-width: 0px;
+                        horizontal-stretch: 1;
                         alignment: center;
                         spacing: Space.pin;
                         Text {
+                            min-width: 0px;
+                            wrap: word-wrap;
                             // i18n: Settings > Host & About, heading for the Slint Royalty-Free 2.0 attribution badge
                             text: @tr("UI Toolkit Attribution");
                             color: Palette.text;
@@ -937,6 +943,8 @@ export component Settings inherits Rectangle {
                             font-weight: 600;
                         }
                         Text {
+                            min-width: 0px;
+                            wrap: word-wrap;
                             // i18n: Settings > Host & About, subtitle noting the desktop client uses Slint under its Royalty-Free 2.0 license
                             text: @tr("Pod Desktop uses Slint under the Royalty-Free 2.0 license.");
                             color: Palette.muted;
@@ -944,8 +952,8 @@ export component Settings inherits Rectangle {
                         }
                     }
                     AboutSlint {
-                        preferred-height: Grid.u28;
-                        max-height: Grid.u30;
+                        preferred-width: Grid.u80;
+                        preferred-height: self.min-height;
                     }
                 }
             }

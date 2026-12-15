@@ -13,7 +13,7 @@ use beauty_compiler::geometry::{
 };
 use i_slint_core::{
     item_tree::ItemRc,
-    items::{BasicBorderRectangle, BorderRectangle, TouchArea},
+    items::{BasicBorderRectangle, BorderRectangle, ComplexText, SimpleText, TouchArea},
     window::WindowInner,
 };
 use slint::{Color, ComponentHandle};
@@ -120,6 +120,40 @@ fn outline(w: &AppWindow, name: &str, shape: Surface, ink: Color, paper: Color, 
     }
 }
 
+fn attribution(tree: &ItemRc, scale: f32) {
+    let Some(panel) = descendant(tree, "settings-attribution") else {
+        return check(false, "missing attribution on the Keyboard settings page");
+    };
+    let inside = bounds(&panel).pad(-4.);
+    let mut labels = Vec::new();
+    visit(&panel, &mut |item| {
+        if !item.is_visible() {
+            return true;
+        }
+        let text = item
+            .downcast::<SimpleText>()
+            .map(|t| t.as_pin_ref().text())
+            .or_else(|| {
+                item.downcast::<ComplexText>()
+                    .map(|t| t.as_pin_ref().text())
+            });
+        if let Some(text) = text {
+            let area = gallery::errorbar::label_bounds(&panel, &text)
+                .map(|(x, y, width, height)| Box2(x, y, width, height));
+            check(
+                inside.shows(area, scale),
+                &format!("attribution text {area:?} fits {inside:?}"),
+            );
+            labels.push(text);
+        }
+        false
+    });
+    check(
+        labels.len() >= 3 && labels.iter().any(|t| t.contains("\nhttps://")),
+        "the version and link remain visible with both attribution labels",
+    );
+}
+
 pub(super) fn scope(w: &AppWindow, expected: &str) {
     themed("scope tabs");
     let tree = root(w);
@@ -136,6 +170,9 @@ pub(super) fn scope(w: &AppWindow, expected: &str) {
     };
     let scale = w.window().scale_factor();
     let keyboard = w.global::<Look>().get_keyboard_focus();
+    if keyboard && expected == "client" {
+        attribution(&tree, scale);
+    }
     check(
         w.get_settings_scope() == expected && desktop::scope_tabs(track, [client, host], scale),
         &format!(
@@ -288,6 +325,16 @@ pub(super) fn work(w: &AppWindow, ids: &[&str]) -> Result<(), String> {
             palette.get_border(),
             palette.get_window(),
             &joins,
+        );
+    } else if design.get_surface_opacity() == 1. {
+        // Tonal panels have no stroke to sample at the joins.
+        outline(
+            w,
+            "work fill",
+            shape,
+            palette.get_raised(),
+            palette.get_window(),
+            &[],
         );
     }
     Ok(())
