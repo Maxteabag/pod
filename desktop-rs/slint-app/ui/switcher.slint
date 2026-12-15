@@ -44,7 +44,8 @@ component SettingValue inherits Rectangle {
     in property <string> value;
     in property <bool> positive;
     in property <length> limit;
-    height: Math.max(Grid.u10, value-text.preferred-height + Space.small);
+    in property <bool> two-lines;
+    height: Math.max(Grid.u10, Math.min(value-text.preferred-height, 3 * ChromeText.note) + Space.small);
     width: Math.max(0px, Math.min(value-text.preferred-width + 2 * Space.normal, root.limit));
     accessible-role: text;
     accessible-label: root.value;
@@ -55,12 +56,23 @@ component SettingValue inherits Rectangle {
         width: Math.max(0px, parent.width - 2 * self.x);
         accessible-role: none;
         text: root.value;
+        wrap: root.two-lines ? word-wrap : no-wrap;
         overflow: elide;
         color: root.positive ? Palette.accent-text : Palette.text;
         font-size: ChromeText.note;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
+}
+
+component StepHint inherits Text {
+    text: "−  +";
+    color: Palette.accent;
+    font-size: ChromeText.label;
+    font-weight: 700;
+    vertical-alignment: center;
+    // i18n: quick switcher, accessibility label of the "−  +" sign on a setting that steps: the minus and plus keys change its value
+    accessible-label: @tr("Minus or plus steps it");
 }
 
 // The palette and dedicated searches share this list. Up/Down move,
@@ -97,13 +109,15 @@ export component Switcher inherits Rectangle {
     // The theme picker contains only previews. Keep its rows uniformly
     // sized so the keyboard scroll calculation also works far down the list.
     property <bool> theme-picker: root.rows.length > 0 && root.rows[0].sample.present && !root.rows[0].adjustable;
-    // At large type on narrow windows a long name and a long setting
-    // compete for the same line. Use a third line across the whole list
-    // to preserve the pitch used by keyboard navigation.
-    property <bool> compact: !root.theme-picker && root.tabs.length == 0 && panel.width < 27 * ChromeText.body;
+    // Reserve room for the margins, leading mark and step hints as well
+    // as both strings. Keep the pitch stable as the selected value changes.
+    property <bool> compact: !root.theme-picker && root.tabs.length == 0
+        && panel.width < 27 * ChromeText.body + Grid.u50;
+    property <bool> wrap-settings: root.compact && panel.width < 13 * ChromeText.body + Grid.u40;
     property <length> row-height: root.theme-picker ? Math.max(Grid.u31, 58 * Look.unit)
         : Math.max(Grid.u23, 2 * ChromeText.body + Space.medium)
-            + (root.compact ? 1.5 * ChromeText.note + Space.medium : 0px);
+            + (root.compact ? 1.5 * ChromeText.note + Space.medium : 0px)
+            + (root.wrap-settings ? 1.5 * (ChromeText.body + ChromeText.note) : 0px);
     callback edited(string);
     callback chosen(int);
     callback moved(int);
@@ -284,8 +298,12 @@ export component Switcher inherits Rectangle {
                 list := ListView {
                     vertical-stretch: 1;
                     changed visible-height => { root.reveal-current(); }
+                    // The viewport can shrink before the new rows have been laid out.
+                    changed content-height => { root.reveal-current(); }
                     for row[index] in root.rows: result := Rectangle {
                         property <bool> below: root.compact && row.value != "" && !row.sample.present && row.kind != "agent";
+                        property <bool> show-step: row.adjustable && index == root.current;
+                        property <bool> step-on-detail: self.below && row.detail != "";
                         property <bool> positive: row.value == "On" || row.value == "Current"
                             || row.value == root.on-text || row.value == root.current-text;
                         height: root.row-height;
@@ -363,7 +381,15 @@ export component Switcher inherits Rectangle {
                             if row.kind != "agent": VerticalLayout {
                                 alignment: center;
                                 horizontal-stretch: 1;
-                                if row.kind != "message": Text { font-size: ChromeText.body; text: row.label; color: Palette.text; overflow: elide; }
+                                min-width: 0px;
+                                if row.kind != "message": Text {
+                                    font-size: ChromeText.body;
+                                    text: row.label;
+                                    color: Palette.text;
+                                    wrap: result.below && root.wrap-settings ? word-wrap : no-wrap;
+                                    max-height: 3 * ChromeText.body;
+                                    overflow: elide;
+                                }
                                 if row.kind == "message": Text { text: row.label; color: Palette.muted; font-size: ChromeText.note; overflow: elide; }
                                 if row.kind == "message": Rectangle {
                                     height: Math.max(Grid.u8, 1.5 * ChromeText.detail);
@@ -377,23 +403,32 @@ export component Switcher inherits Rectangle {
                                         default-font-size: ChromeText.detail;
                                     }
                                 }
-                                if row.detail != "" && row.kind != "message": Text {
-                                    text: row.sample.tagline != "" ? row.sample.tagline : row.detail;
-                                    color: Palette.muted;
-                                    font-size: ChromeText.note;
-                                    property <bool> multiline: root.theme-picker || (root.compact && !result.below);
-                                    wrap: self.multiline ? word-wrap : no-wrap;
-                                    max-height: self.multiline ? 30 * Look.unit : ChromeText.headline;
-                                    overflow: elide;
+                                if row.detail != "" && row.kind != "message": HorizontalLayout {
+                                    spacing: Space.room;
+                                    Text {
+                                        min-width: 0px;
+                                        horizontal-stretch: 1;
+                                        text: row.sample.tagline != "" ? row.sample.tagline : row.detail;
+                                        color: Palette.muted;
+                                        font-size: ChromeText.note;
+                                        property <bool> multiline: root.theme-picker || (root.compact && !result.below);
+                                        wrap: self.multiline ? word-wrap : no-wrap;
+                                        max-height: self.multiline ? 30 * Look.unit : ChromeText.headline;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                    if result.show-step && result.step-on-detail: StepHint { }
                                 }
-                                if result.below: HorizontalLayout {
-                                    alignment: start;
-                                    padding-top: Space.tight;
-                                    SettingValue {
+                                if result.below: Rectangle {
+                                    height: chip.height + Space.tight;
+                                    chip := SettingValue {
+                                        x: 0px;
+                                        y: Space.tight;
                                         accessible-id: "switcher-value:" + index;
                                         value: row.value;
                                         positive: result.positive;
-                                        limit: Math.max(0px, panel.width - Grid.u40 - 4 * ChromeText.body);
+                                        limit: parent.width;
+                                        two-lines: root.wrap-settings;
                                     }
                                 }
                             }
@@ -404,15 +439,7 @@ export component Switcher inherits Rectangle {
                                 positive: result.positive;
                                 limit: panel.width * (row.sample.present ? 0.3 : 0.55);
                             }
-                            if row.adjustable && index == root.current: Text {
-                                text: "−  +";
-                                color: Palette.accent;
-                                font-size: ChromeText.label;
-                                font-weight: 700;
-                                vertical-alignment: center;
-                                // i18n: quick switcher, accessibility label of the "−  +" sign on a setting that steps: the minus and plus keys change its value
-                                accessible-label: @tr("Minus or plus steps it");
-                            }
+                            if result.show-step && !result.step-on-detail: StepHint { }
                             if row.key != "": Rectangle {
                                 y: (parent.height - self.height) / 2;
                                 height: Math.max(Grid.u11, key-cap.preferred-height + Space.small);
@@ -468,8 +495,8 @@ export component Switcher inherits Rectangle {
     changed current => { root.reveal-current(); }
     changed row-height => { root.reveal-current(); }
     function reveal-current() {
-        if (root.current >= 0) {
-            list.content-y = Math.min(Math.max(list.content-y, -root.current * root.row-height), list.visible-height - (root.current + 1) * root.row-height);
+        if (root.visible && root.current >= 0 && root.current < root.rows.length) {
+            list.ensure-row-visible(root.current, ScrollBehavior.instant);
         }
     }
 }
