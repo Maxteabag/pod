@@ -303,7 +303,7 @@ export component SkillsInspector inherits Modal {
                 width: parent.width;
                 height: self.preferred-height;
                 spacing: Space.medium;
-                padding-right: Space.small;
+                padding-right: Space.room;
                 padding-bottom: Space.normal;
 
                 HorizontalLayout {
@@ -505,7 +505,7 @@ export component SkillsInspector inherits Modal {
                 height: self.preferred-height;
                 spacing: Space.normal;
                 alignment: start;
-                padding-right: Space.small;
+                padding-right: Space.room;
                 padding-bottom: Space.normal;
 
                 if SkillsInspectorBridge.supported && !SkillsInspectorBridge.loading && SkillsInspectorBridge.rows.length == 0: Rectangle {
@@ -543,7 +543,9 @@ export component SkillsInspector inherits Modal {
                         clicked => { SkillsInspectorBridge.select-row(item.kind, item.id); }
                     }
                     row-content := VerticalLayout {
-                        padding: Space.medium;
+                        // Keep the same reading width after allocating the
+                        // overlay scrollbar its own gutter.
+                        padding: Space.room;
                         spacing: Space.tight;
                         HorizontalLayout {
                             spacing: Space.normal;
