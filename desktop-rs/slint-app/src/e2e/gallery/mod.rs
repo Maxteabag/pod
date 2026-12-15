@@ -1,0 +1,53 @@
+//! Fresh fake Host and real window per gallery walk. Set CLARP_CHECK_THEME
+//! to a catalog ID and CLARP_CHECK_SCALE to the desired UI percentage.
+mod options;
+
+use super::*;
+
+pub(super) fn start(name: &str, out: String) {
+    let mut stages: Vec<Stage> = vec![
+        (
+            "apply gallery theme",
+            Box::new(|app, w, _| {
+                if app.engine.borrow().connection_state() != "live" {
+                    return false;
+                }
+                let theme =
+                    std::env::var("CLARP_CHECK_THEME").unwrap_or_else(|_| "studio-light".into());
+                let percent = std::env::var("CLARP_CHECK_SCALE").unwrap_or_else(|_| "100".into());
+                assert!(
+                    clarp_core::reading_theme::themes()
+                        .iter()
+                        .any(|item| item["id"] == theme.as_str())
+                );
+                crate::look::set_pref(&app_now(), w, "interactionmode", "standard");
+                crate::look::set_pref(&app_now(), w, "uiscale", "1");
+                crate::look::set_pref(&app_now(), w, "chromesize", &percent);
+                crate::look::set_pref(&app_now(), w, "chatzoom", &percent);
+                app.engine.borrow_mut().set_reading_theme(&theme);
+                app.engine.borrow_mut().select("rachel");
+                crate::pump();
+                app.focus_composer();
+                check(true, &format!("gallery {theme} at {percent}%"));
+                true
+            }),
+        ),
+        (
+            "initial chat loaded",
+            Box::new(|app, _, elapsed| {
+                elapsed >= Duration::from_millis(400)
+                    && report().composer_focused
+                    && app
+                        .engine
+                        .borrow()
+                        .conversation("rachel")
+                        .is_some_and(|c| !c.loading() && !c.rows().is_empty())
+            }),
+        ),
+    ];
+    match name {
+        "gallery-options" => options::stages(&mut stages, &out),
+        _ => panic!("unknown gallery walk {name}"),
+    }
+    run_stages(stages);
+}

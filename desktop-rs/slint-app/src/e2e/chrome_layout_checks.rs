@@ -120,7 +120,7 @@ fn samples(image: &RgbImage, r: Rect, scale: f32, color: slint::Color) -> usize 
     count
 }
 
-fn descendant(root: &ItemRc, id: &str) -> Option<ItemRc> {
+pub(super) fn descendant(root: &ItemRc, id: &str) -> Option<ItemRc> {
     root.visit_descendants(|item| {
         if item
             .accessible_string_property(Property::Id)
@@ -133,7 +133,7 @@ fn descendant(root: &ItemRc, id: &str) -> Option<ItemRc> {
     })
 }
 
-fn ancestors(item: ItemRc) -> impl Iterator<Item = ItemRc> {
+pub(super) fn ancestors(item: ItemRc) -> impl Iterator<Item = ItemRc> {
     std::iter::successors(Some(item), |it| {
         it.parent_item(ParentItemTraversalMode::StopAtPopups)
     })

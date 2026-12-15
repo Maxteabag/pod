@@ -49,6 +49,7 @@ use navigation_checks::{lifecycle_check, narration_check, select_text_check, sid
 mod transcript_checks;
 use transcript_checks::transcript_check;
 mod feed_checks;
+mod gallery;
 use feed_checks::{updates_check, teams_check};
 mod visual_matrix;
 
@@ -707,6 +708,7 @@ pub fn start_check(name: &str, out: String) {
         "artifact-keys" => artifact_key_checks::artifact_keys_check(out),
         "banner" => banner_checks::banner_check(out),
         "composer-buttons" => buttons_checks::buttons_check(out),
+        name if name.starts_with("gallery-") => gallery::start(name, out),
         "chrome" => chrome_layout_checks::start(out),
         "composer-placeholders" => chrome_layout_checks::placeholders::run(out),
         "composer-carets" => live_checks::composer_carets(out),
