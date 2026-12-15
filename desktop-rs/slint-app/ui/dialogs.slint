@@ -376,7 +376,13 @@ export component ConnectionPage inherits Modal {
     }
     property <bool> show-first-run: root.hosts.length == 0 && root.state != "live" && root.repair-target == "";
     card-width: Grid.u280;
+    property <[SavedHostRow]> listed-hosts: root.repair-target == "" ? root.hosts : [];
     property <bool> signing-in: OrgGovBridge.managed-host-busy && root.org-domain-text != "";
+    property <length> available-height: Math.max(Grid.pixel, root.height - Grid.u20);
+    property <length> body-minimum: Math.min(Grid.u48, root.available-height / 2);
+    property <length> feedback-limit: Math.max(2 * ChromeText.detail, Math.min(
+        6 * ChromeText.detail, root.available-height - root.body-minimum
+            - actions.height - 2 * Space.room - Space.panel));
     property <length> footer-height: actions.y + actions.height + Space.panel;
     card-height: fields.preferred-height + root.footer-height;
     dismissed => { if (root.can-cancel || root.state == "live" || root.show-first-run) { root.cancel(); } }
@@ -386,8 +392,7 @@ export component ConnectionPage inherits Modal {
         x: 0px;
         y: 0px;
         width: root.visible-card-width;
-        height: Math.max(Math.min(Grid.u48, root.visible-card-height / 2),
-            root.visible-card-height - root.footer-height);
+        height: Math.max(root.body-minimum, root.visible-card-height - root.footer-height);
         horizontal-scrollbar-policy: always-off;
         content-width: self.visible-width;
         content-height: fields.preferred-height;
@@ -416,10 +421,10 @@ export component ConnectionPage inherits Modal {
                 guidance: @tr("Run this command in Terminal, then choose Connect.");
             }
             // i18n: Connection page, heading over the Hosts this app has connected to before (Host is the product noun, keep capitalised)
-            if root.hosts.length > 0: Text { text: @tr("Saved Hosts"); wrap: word-wrap; color: Palette.muted; font-size: ChromeText.note; }
+            if root.listed-hosts.length > 0: Text { accessible-id: "connection-hosts-heading"; text: @tr("Saved Hosts"); wrap: word-wrap; color: Palette.muted; font-size: ChromeText.note; }
             // At most six (the app sends no more); Ctrl+K finds every saved Host.
-            for host in root.hosts: HorizontalLayout {
-                visible: root.repair-target == "" && host.url != root.switch-from;
+            for host in root.listed-hosts: HorizontalLayout {
+                visible: host.url != root.switch-from;
                 height: self.visible ? Math.max(Grid.u20, saved-name.preferred-height) : 0px;
                 spacing: Space.normal;
                 cross-axis-alignment: center;
@@ -524,26 +529,36 @@ export component ConnectionPage inherits Modal {
         horizontal-scrollbar-policy: always-off;
         content-width: self.visible-width;
         content-height: root.footer-height;
-        // Feedback must stay with the controls that can trigger it, even
-        // when the last fields are outside the upper scroll viewport.
-        feedback := Text {
+        // Keep retry reachable even if a Host returns several paragraphs.
+        // The message has its own scroll range and its full accessible name.
+        notice := ScrollView {
+            visible: feedback.text != "";
             x: Space.panel;
             y: Space.room;
             width: actions.width;
-            height: self.visible ? self.preferred-height : 0px;
-            visible: self.text != "";
-            text: root.signing-in ? OrgGovBridge.managed-host-status
-                : OrgGovBridge.managed-host-busy ? "" : root.error;
-            color: root.signing-in ? Palette.text : Palette.danger;
-            font-size: root.signing-in ? ChromeText.detail : ChromeText.note;
-            wrap: word-wrap;
-            accessible-id: "connection-feedback";
-            accessible-role: text;
-            accessible-label: self.text;
+            height: self.visible ? Math.min(feedback.preferred-height, root.feedback-limit) : 0px;
+            horizontal-scrollbar-policy: always-off;
+            content-width: self.visible-width;
+            content-height: feedback.preferred-height;
+            feedback := Text {
+                x: 0px;
+                y: 0px;
+                width: Math.max(Grid.pixel, actions.width - Space.large);
+                height: self.preferred-height;
+                text: root.signing-in ? OrgGovBridge.managed-host-status
+                    : OrgGovBridge.managed-host-busy ? "" : root.error;
+                changed text => { notice.content-y = 0px; }
+                color: root.signing-in ? Palette.text : Palette.danger;
+                font-size: root.signing-in ? ChromeText.detail : ChromeText.note;
+                wrap: word-wrap;
+                accessible-id: "connection-feedback";
+                accessible-role: text;
+                accessible-label: self.text;
+            }
         }
         actions := Rectangle {
             x: Space.panel;
-            y: feedback.y + feedback.height + (feedback.visible ? Space.room : 0px);
+            y: notice.y + notice.height + (notice.visible ? Space.room : 0px);
             width: Math.max(Grid.pixel, root.visible-card-width - 2 * self.x);
             property <length> gap: Space.normal;
             property <length> last-two: submit-btn.width + (forget-btn.visible ? forget-btn.width + self.gap : 0px);
