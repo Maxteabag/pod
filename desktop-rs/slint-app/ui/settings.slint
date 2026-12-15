@@ -5,7 +5,20 @@ import { AboutSlint, ListView } from "std-widgets.slint";
 import { ThemeSample, ThemeSwatch } from "theme-sample.slint";
 import { Palette, Focus, FocusRing, Look, ChromeText, ChatLook } from "theme.slint";
 import { Field } from "fields.slint";
-import { IconButton } from "kit/buttons.slint";
+import { IconButton, TextButton } from "kit/buttons.slint";
+
+export struct HostUpdateCardData {
+    current: string,
+    release: string,
+    message: string,
+    command: string,
+    available: bool,
+    checking: bool,
+    updating: bool,
+    can-check: bool,
+    show-update: bool,
+    can-update: bool,
+}
 
 // One line of the settings surface: a section title, a switch, a choice
 // that steps through values, an action, or read-only information.
@@ -33,6 +46,7 @@ export struct SettingRow {
     scope: string,
     // Short localized scope tag shown beside matches during unified search.
     scope-label: string,
+    host-update: HostUpdateCardData,
 }
 
 component CategoryPill inherits Rectangle {
@@ -67,6 +81,106 @@ component CategoryPill inherits Rectangle {
     }
 }
 
+component SoftwareUpdateCard inherits Rectangle {
+    in property <HostUpdateCardData> update;
+    in property <string> title;
+    in property <bool> keyboard-current;
+    in property <bool> secondary;
+    callback action(string);
+    preferred-height: body.preferred-height;
+    border-radius: Look.r-card;
+    border-width: Grid.pixel;
+    border-color: Palette.border;
+    background: Palette.control;
+
+    body := VerticalLayout {
+        padding: Space.gutter;
+        spacing: Space.normal;
+        Text {
+            text: root.title;
+            accessible-role: text;
+            accessible-id: "host-software-update";
+            accessible-label: self.text;
+            color: Palette.chrome-text;
+            font-size: ChromeText.heading;
+            font-weight: 600;
+        }
+        HorizontalLayout {
+            spacing: Space.normal;
+            alignment: start;
+            Text {
+                text: root.update.current;
+                min-width: 0;
+                overflow: elide;
+                vertical-alignment: center;
+                color: Palette.muted;
+                font-size: ChromeText.detail;
+            }
+            if root.update.release != "": Rectangle {
+                height: Grid.u10;
+                min-width: 0;
+                preferred-width: release-label.preferred-width + 2 * Space.normal;
+                border-radius: self.height / 2;
+                background: root.update.available ? Palette.accent.with-alpha(0.17) : Palette.sunken;
+                release-label := Text {
+                    x: Space.normal;
+                    width: parent.width - 2 * Space.normal;
+                    text: root.update.release;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    color: root.update.available ? Palette.accent : Palette.muted;
+                    font-size: ChromeText.detail;
+                    font-weight: 600;
+                }
+            }
+        }
+        if root.update.message != "": Text {
+            text: root.update.message;
+            wrap: word-wrap;
+            color: Palette.chrome-text;
+            font-size: ChromeText.detail;
+        }
+        if root.update.command != "": Text {
+            text: @tr("Run this command on the Host to install the update.");
+            wrap: word-wrap;
+            color: Palette.muted;
+            font-size: ChromeText.detail;
+        }
+        if root.update.command != "": Text {
+            text: root.update.command;
+            wrap: char-wrap;
+            color: Palette.chrome-text;
+            font-family: Palette.code-family;
+            font-size: ChromeText.detail;
+        }
+        HorizontalLayout {
+            spacing: Space.normal;
+            alignment: start;
+            TextButton {
+                text: root.update.checking ? @tr("Checking…") : @tr("Check for updates");
+                accessible-id: "host-update-check";
+                enabled: root.update.can-check;
+                clicked => { root.action("host-software-update"); }
+                FocusRing { shown: root.keyboard-current && !root.secondary; border-radius: Look.r-control; }
+            }
+            if root.update.show-update: TextButton {
+                text: root.update.updating ? @tr("Updating…") : @tr("Update Pod Host");
+                accessible-id: "host-update-start";
+                primary: true;
+                enabled: root.update.can-update;
+                clicked => { root.action("host-update-start"); }
+                FocusRing { shown: root.keyboard-current && root.secondary; border-radius: Look.r-control; }
+            }
+            if root.update.command != "": TextButton {
+                text: @tr("Copy command");
+                accessible-id: "host-update-copy";
+                clicked => { root.action("host-update-copy"); }
+                FocusRing { shown: root.keyboard-current && root.secondary; border-radius: Look.r-control; }
+            }
+        }
+    }
+}
+
 // SettingsPanel.qml: sections of switches and choices. Up/Down (or Tab)
 // move between the rows that do something, Space/Enter change the current
 // one (a number, colour or font opens the value editor), Left/Right or -/+
@@ -87,6 +201,7 @@ export component Settings inherits Rectangle {
     in property <string> scope: "client";
     in property <string> host-label;
     in property <bool> host-connected;
+    in property <bool> host-update-available;
     in property <string> category: "all";
     // Backspace: this row's setting; Shift+Backspace: its section.
     callback reset(string, bool);
@@ -98,6 +213,13 @@ export component Settings inherits Rectangle {
     property <length> row-height: Grid.u27;
     property <bool> show-keys: Look.keyboard-focus && Look.keyboard-hints;
     background: Palette.window;
+
+    property <bool> update-secondary;
+    changed current => { root.update-secondary = false; }
+
+    function update-current() -> bool {
+        return root.actionable(root.current) && root.rows[root.current].kind == "host-software-update";
+    }
 
     function actionable(index: int) -> bool {
         return index >= 0 && index < root.rows.length && root.rows[index].kind != "section" && root.rows[index].kind != "info";
@@ -174,11 +296,20 @@ export component Settings inherits Rectangle {
             if (event.text == Key.Home) { root.navigate(root.next(-1, 1)); return accept; }
             if (event.text == Key.End) { root.navigate(root.next(root.rows.length, -1)); return accept; }
             if (event.text == Key.Return || event.text == " ") {
-                if (root.actionable(root.current)) { root.activated(root.rows[root.current].id); }
+                if (root.update-current() && root.update-secondary) {
+                    let update = root.rows[root.current].host-update;
+                    if (update.can-update) { root.activated("host-update-start"); }
+                    else if (update.command != "") { root.activated("host-update-copy"); }
+                } else if (root.actionable(root.current)) {
+                    root.activated(root.rows[root.current].id);
+                }
                 return accept;
             }
             if (event.text == Key.LeftArrow || event.text == Key.RightArrow || event.text == "+" || event.text == "=" || event.text == "-") {
-                if (root.actionable(root.current)) {
+                if (root.update-current()) {
+                    let update = root.rows[root.current].host-update;
+                    root.update-secondary = event.text == Key.RightArrow && (update.show-update || update.command != "");
+                } else if (root.actionable(root.current)) {
                     root.adjusted(root.rows[root.current].id, event.text == Key.RightArrow || event.text == "+" || event.text == "=" ? 1 : -1);
                 }
                 return accept;
@@ -269,10 +400,10 @@ export component Settings inherits Rectangle {
             HorizontalLayout {
                 spacing: Space.medium;
                 alignment: start;
-                Rectangle {
+                scope-frame := Rectangle {
                     height: Look.keyboard-focus ? Grid.u15 : Grid.u18;
                     width: scope-track.preferred-width;
-                    border-radius: Look.keyboard-focus ? Design.chip : Design.control;
+                    border-radius: Math.min(self.height / 2, Look.keyboard-focus ? Design.chip : Design.control);
                     border-width: Grid.pixel;
                     border-color: Palette.border;
                     background: Palette.sunken;
@@ -282,9 +413,9 @@ export component Settings inherits Rectangle {
                         // Tab 1: This Computer (client-local settings.json)
                         client-tab := Rectangle {
                             property <bool> selected: root.scope != "host";
-                            height: parent.height - Grid.u3;
+                            height: scope-frame.height - 2 * Space.tight;
                             width: client-seg.preferred-width + Grid.u10;
-                            border-radius: Look.keyboard-focus ? Design.fine : Design.chip;
+                            border-radius: Math.max(0px, scope-frame.border-radius - Space.tight);
                             border-width: Grid.pixel;
                             border-color: self.selected ? Palette.accent : transparent;
                             background: self.selected ? Palette.accent.with-alpha(0.16)
@@ -325,9 +456,9 @@ export component Settings inherits Rectangle {
                         // Tab 2: Connected Host (server-wide settings & status)
                         host-tab := Rectangle {
                             property <bool> selected: root.scope == "host";
-                            height: parent.height - Grid.u3;
-                            width: Math.min(host-seg.preferred-width + Grid.u10, Grid.u160);
-                            border-radius: Look.keyboard-focus ? Design.fine : Design.chip;
+                            height: scope-frame.height - 2 * Space.tight;
+                            width: Math.min(host-seg.preferred-width, Grid.u160);
+                            border-radius: Math.max(0px, scope-frame.border-radius - Space.tight);
                             border-width: Grid.pixel;
                             border-color: self.selected ? Palette.accent : transparent;
                             background: self.selected ? Palette.accent.with-alpha(0.16)
@@ -337,10 +468,14 @@ export component Settings inherits Rectangle {
                             animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                             accessible-role: tab;
                             // i18n: Settings page, scope tab label (noun phrase): settings synced on the connected Pod Host server
+                            accessible-id: "settings-connected-host";
                             accessible-label: @tr("Connected Host");
+                            accessible-value: root.host-update-available ? @tr("Host update available") : "";
                             accessible-item-selected: self.selected;
                             accessible-action-default => { root.scope-chosen("host"); keys.focus(); }
                             host-seg := HorizontalLayout {
+                                padding-left: Space.gutter;
+                                padding-right: Space.gutter;
                                 spacing: Space.small;
                                 alignment: center;
                                 if root.show-keys: Text {
@@ -355,7 +490,7 @@ export component Settings inherits Rectangle {
                                     width: Grid.u3;
                                     height: Grid.u3;
                                     y: (parent.height - self.height) / 2;
-                                    border-radius: Design.fine;
+                                    border-radius: self.height / 2;
                                     background: root.host-connected ? Palette.success : Palette.muted;
                                 }
                                 Text {
@@ -367,12 +502,28 @@ export component Settings inherits Rectangle {
                                     vertical-alignment: center;
                                 }
                                 if root.host-label != "": Text {
+                                    min-width: 0;
                                     text: "· " + root.host-label;
                                     color: host-tab.selected ? Palette.accent.with-alpha(0.8) : Palette.muted;
                                     font-size: ChromeText.small;
                                     font-weight: 500;
                                     vertical-alignment: center;
                                     overflow: elide;
+                                }
+                                if root.host-update-available: Rectangle {
+                                    width: Grid.u9;
+                                    height: Grid.u9;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: self.height / 2;
+                                    background: Palette.accent;
+                                    Text {
+                                        text: "1";
+                                        color: Palette.accent-text;
+                                        font-size: ChromeText.micro;
+                                        font-weight: 600;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
                                 }
                             }
                             host-touch := TouchArea {
@@ -469,7 +620,8 @@ export component Settings inherits Rectangle {
                 vertical-stretch: 1;
                 for row[index] in root.rows: Rectangle {
                     // A setting with a description takes a second line.
-                    property <length> header-height: (row.kind == "section" ? Grid.u21 : row.kind != "changelog" && row.description != "" ? Grid.u29 : Grid.u20) + 2 * Look.density-pad;
+                    property <bool> is-update: row.kind == "host-software-update";
+                    property <length> header-height: self.is-update ? update-card.preferred-height + Space.small : (row.kind == "section" ? Grid.u21 : row.kind != "changelog" && row.description != "" ? Grid.u29 : Grid.u20) + 2 * Look.density-pad;
                     property <bool> reading-notes: row.kind == "changelog" && row.on;
                     height: self.header-height + (self.reading-notes ? notes.preferred-height + Space.medium : 0);
                     changed reading-notes => {
@@ -509,13 +661,27 @@ export component Settings inherits Rectangle {
                         : touch.has-hover && root.actionable(index) ? Palette.hover : transparent;
                     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     touch := TouchArea {
-                        enabled: root.actionable(index);
+                        enabled: !parent.is-update && root.actionable(index);
                         mouse-cursor: root.actionable(index) ? pointer : default;
                         clicked => {
                             root.moved(index);
                             keys.focus();
                             // A picker or editor opened by the action takes focus last.
                             root.activated(row.id);
+                        }
+                    }
+                    update-card := SoftwareUpdateCard {
+                        visible: parent.is-update;
+                        height: self.preferred-height;
+                        update: row.host-update;
+                        title: row.label;
+                        keyboard-current: parent.is-current && keys.has-focus;
+                        secondary: root.update-secondary;
+                        action(id) => {
+                            root.moved(index);
+                            keys.focus();
+                            root.update-secondary = id != "host-software-update";
+                            root.activated(id);
                         }
                     }
                     if row.kind == "section": VerticalLayout {
@@ -537,7 +703,7 @@ export component Settings inherits Rectangle {
                             background: Palette.rule;
                         }
                     }
-                    if row.kind != "section": HorizontalLayout {
+                    if row.kind != "section" && !self.is-update: HorizontalLayout {
                         y: 0;
                         height: parent.header-height;
                         padding-left: Space.medium;

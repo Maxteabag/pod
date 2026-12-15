@@ -81,6 +81,9 @@ impl Engine {
         if self.retired_cache_reply(tag) {
             return;
         }
+        if self.host_update_json(tag, object) {
+            return;
+        }
         // An answer from a popup the Host holds: the popup offers Undo.
         self.notification_answer_json(tag, object);
         if self.history_reply(tag, Some(object)) || self.branch_reply(tag, Some(object)) || self.form_events_json(tag, object) {
@@ -307,6 +310,9 @@ impl Engine {
             self.reject_peer_cache();
         }
         if self.retired_cache_reply(tag) {
+            return;
+        }
+        if self.host_update_failure(tag, message, status) {
             return;
         }
         // A retry uses the same idempotency key. An earlier failure must

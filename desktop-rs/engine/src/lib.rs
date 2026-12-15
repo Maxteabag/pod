@@ -42,6 +42,8 @@ pub use voice::{DictationAgent, MediaPairing};
 mod narrator;
 mod outage;
 mod host_status;
+mod host_update;
+pub use host_update::HostUpdateState;
 pub mod host_down;
 mod intentions;
 pub mod lifecycle;
@@ -157,6 +159,7 @@ pub enum Change {
     Endpoint,
     /// Diagnostics, speech to text or the voice providers changed.
     HostStatus,
+    HostUpdate,
     /// A chat's composer attachments changed.
     Composer(String),
     /// Something for the user the desktop may pop up (`notifications.rs`).
@@ -418,6 +421,7 @@ pub struct Engine {
     server_contract: Option<u32>,
     decision_snooze_offered: bool,
     server_info_loaded: bool,
+    host_update: HostUpdateState,
     host_modules: clarp_core::modules::HostModuleManifest,
     features: DesktopFeatureRegistry,
 
@@ -684,6 +688,7 @@ impl Engine {
             server_contract: None,
             decision_snooze_offered: false,
             server_info_loaded: false,
+            host_update: HostUpdateState::default(),
             host_modules: clarp_core::modules::HostModuleManifest::default(),
             features: DesktopFeatureRegistry::from_catalog(),
             roster,
