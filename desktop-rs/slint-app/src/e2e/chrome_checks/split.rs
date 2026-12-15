@@ -134,6 +134,72 @@ fn compact_tools(w: &crate::AppWindow) {
     );
 }
 
+// The Keyboard frame takes extra space inside the pane. Resize using the
+// outer composer box so a change to the transcript inset can't move the test.
+pub(super) fn keyboard_split(width: f32, frame: &'static str, out: String) -> Stage {
+    let mut resized = None;
+    (
+        "read both turns inside the Keyboard frame",
+        Box::new(move |app, w, elapsed| {
+            let outer = rect(&element(&format!("composer-box:{}", app.active_id())));
+            let Some(start) = resized else {
+                let size = w.window().size().to_logical(w.window().scale_factor());
+                let target = size.width + (width - outer.2) / view().width;
+                w.window()
+                    .set_size(slint::LogicalSize::new(target.round(), size.height));
+                resized = Some(elapsed);
+                return false;
+            };
+            if elapsed - start < Duration::from_millis(450) {
+                return false;
+            }
+            let (x, y, span, height) = rect(&element(&format!("chat:{}", app.active_id())));
+            let chat = Box2(x, y, span, height);
+            check(
+                w.global::<crate::Look>().get_keyboard_focus()
+                    && (view().width - 0.15).abs() < 0.001
+                    && (outer.2 - width).abs() <= 0.51,
+                &format!("{frame} pane {outer:?} contains transcript {chat:?}"),
+            );
+            compact_prompt(w, chat, Clock::Keyboard);
+            reply_clock(w, chat);
+            shot(&out, frame);
+            true
+        }),
+    )
+}
+
+fn reply_clock(w: &crate::AppWindow, chat: Box2) {
+    let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let scale = w.window().scale_factor();
+    let mut measured = None;
+    row_overlap_checks::visit(&tree, &mut |item| {
+        if measured.is_none()
+            && item.is_visible()
+            && row_overlap_checks::id_of(item).as_deref() == Some("status:r2")
+        {
+            let (x, y, width, h) = row_overlap_checks::rect(item);
+            let area = Box2(x, y, width, h);
+            if chat.shows(Some(area), scale) {
+                let text = item
+                    .accessible_string_property(AccessibleStringProperty::Label)
+                    .unwrap_or_default();
+                measured = Some((area, gallery::options::text_size(item, &text), text));
+            }
+        }
+        measured.is_some()
+    });
+    check(
+        measured.as_ref().is_some_and(|(area, natural, text)| {
+            text.replace(['\u{202f}', '\u{a0}'], " ") == "10:00 AM"
+                && natural.is_some_and(|(width, height)| {
+                    width <= area.2 + 0.51 / scale && height <= area.3 + 0.51 / scale
+                })
+        }),
+        &format!("complete reply clock in the narrow pane {measured:?}"),
+    );
+}
+
 // Exercise the warning at the threshold where the gap between targets
 // must shrink. Resize the window, keeping a real 15% split throughout.
 pub(super) fn minimum_split(width: f32, frame: &'static str, out: String) -> Stage {
@@ -188,7 +254,7 @@ pub(super) fn minimum_split(width: f32, frame: &'static str, out: String) -> Sta
 
 // Hover from the bubble into the transparent bridge, then actually copy
 // the prompt. A box that merely fits need not be reachable under a clip.
-pub(super) fn use_copy(out: String) -> Stage {
+pub(super) fn use_copy(frame: &'static str, out: String) -> Stage {
     let mut pointed = None;
     (
         "use the compact copy button",
@@ -222,7 +288,7 @@ pub(super) fn use_copy(out: String) -> Stage {
                 copy.computed_opacity() > 0.,
                 "hover reaches Copy without dropping the active target",
             );
-            shot(&out, "compact-copy");
+            shot(&out, frame);
             crate::platform::clipboard::copy("prior").unwrap();
             headless::click(aim, center);
             check(
