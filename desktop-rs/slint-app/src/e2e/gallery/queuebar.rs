@@ -132,6 +132,11 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             true
         }),
     ));
+    let large = if std::env::var("CLARP_CHECK_SCALE").as_deref() == Ok("180") {
+        180
+    } else {
+        150
+    };
     for name in ["queuebar-split", "queuebar-split-large"] {
         let out = out.to_owned();
         stages.push((
@@ -146,10 +151,16 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                         && view().chip_reason == clarp_core::send_while_working::CANT_STEER,
                     "the busy queue keeps its action and reason after layout",
                 );
+                let unit = w.global::<crate::Look>().get_unit();
+                let expected = if name == "queuebar-split" { 100 } else { large };
+                check(
+                    (unit * 100. - expected as f32).abs() < 0.01,
+                    &format!("queue chrome is {expected}%"),
+                );
                 check_strip(w);
                 shot(&out, name);
                 if name == "queuebar-split" {
-                    crate::look::set_pref(&app_now(), w, "chromesize", "150");
+                    crate::look::set_pref(&app_now(), w, "chromesize", &large.to_string());
                 }
                 true
             }),

@@ -64,12 +64,15 @@ fn find(root: &ItemRc, scene: Scene, bounds: impl Fn(&ItemRc) -> Box2) -> Option
             return false;
         }
         let thumb = shape(item);
-        if thumb.bounds.3 < 12. || thumb.bounds.2 <= 0. || thumb.bounds.2 > 20. {
+        if thumb.bounds.3 < 12. || thumb.bounds.2 <= 0. || thumb.bounds.2 > 32. {
             return false;
         }
         let Some(bar) = ancestors(item.clone()).skip(1).find(|p| {
             let b = bounds(p);
-            b.2 > thumb.bounds.2 && b.2 < 40. && b.3 > thumb.bounds.3
+            b.2 > thumb.bounds.2
+                && b.2 <= 40.
+                && b.3 > thumb.bounds.3
+                && (scene == Scene::Chat || radius(p).is_some())
         }) else {
             return false;
         };
@@ -215,7 +218,15 @@ fn setup(stages: &mut Vec<Stage>, scene: Scene) {
         Scene::Chat => {
             stages.push((
                 "new chat to scroll",
-                Box::new(|_, _, _| {
+                Box::new(|_, w, _| {
+                    if let Ok(width) = std::env::var("CLARP_TEST_SCROLL_WIDTH") {
+                        crate::look::set_pref(&app_now(), w, "scrollbarwidth", &width);
+                        check(
+                            width.parse::<f32>().ok()
+                                == Some(w.global::<crate::Look>().get_scrollbar_width()),
+                            "the requested scrollbar width is live",
+                        );
+                    }
                     check(
                         control(
                             "/__control/add-agent",
@@ -252,11 +263,20 @@ fn inspect(w: &AppWindow, scene: Scene, r: Rail, first: bool) {
     let expected = if scene == Scene::Chat { margin } else { 16. };
     let actual = r.frame.clearance(r.thumb);
     check(
-        (gap - expected).abs() * scale <= 1. && margin >= 3.9 && th.2 > 2. && actual > 0.,
+        (gap - expected).abs() * scale <= 1. && margin >= 3.9 && th.2 >= 2. && actual > 0.,
         &format!(
             "{scene:?} top={first} at {scale}x: end gap {gap}, right {margin}, rounded clearance {actual}, {r:?}"
         ),
     );
+    if scene != Scene::Chat {
+        adjacent_targets(w, scene, r, first);
+    } else {
+        let width = w.global::<crate::Look>().get_scrollbar_width();
+        check(
+            (th.2 - 2. * width).abs() * scale <= 0.51,
+            &format!("chat thumb {th:?} expands on hover at width {width}"),
+        );
+    }
     let center = th.0 + th.2 / 2.;
     let y = if first {
         th.1 + th.2 / 2.
@@ -335,5 +355,212 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str, scene: Scene) {
                 true
             }),
         ));
+    }
+    confirm_reachability(stages, scene, out);
+}
+// The platform scrollbar overlays the viewport. Check the hit areas too:
+// a completely visible thumb can still intercept a click on Stop.
+fn adjacent_targets(w: &AppWindow, scene: Scene, r: Rail, first: bool) {
+    use i_slint_backend_testing::AccessibleRole;
+    use i_slint_core::accessibility::AccessibleStringProperty as Property;
+    let b = r.bar.bounds;
+    let scale = w.window().scale_factor();
+    let eps = 0.51 / scale;
+    let frame_gap = r.frame.clearance(r.bar);
+    check(
+        frame_gap >= 1. - eps,
+        &format!("the scrollbar stays inside the rounded frame, gap {frame_gap}"),
+    );
+    let mut rows = Vec::new();
+    match scene {
+        Scene::Jobs => {
+            let name = if first {
+                "Stop Build step 1"
+            } else {
+                "Stop Build step 26"
+            };
+            rows.extend(labelled(name));
+        }
+        Scene::Keys => {
+            rows.extend(
+                ElementQuery::from_root(w)
+                    .match_predicate(|e| e.accessible_role() == Some(AccessibleRole::ListItem))
+                    .find_all()
+                    .iter()
+                    .map(rect)
+                    .filter(|&(x, y, width, h)| {
+                        x >= r.frame.bounds.0
+                            && x < b.0
+                            && width > b.2
+                            && y >= b.1 - eps
+                            && y + h <= b.bottom() + eps
+                    }),
+            );
+        }
+        Scene::Models => {
+            let inner = WindowInner::from_pub(w.window());
+            for popup in inner.active_popups().iter() {
+                let PopupWindowLocation::ChildWindow(origin) = &popup.location else {
+                    continue;
+                };
+                row_overlap_checks::visit(
+                    &ItemRc::new_root(popup.component.clone()),
+                    &mut |item| {
+                        if item
+                            .accessible_string_property(Property::ItemSelected)
+                            .is_some()
+                        {
+                            let g = item.geometry();
+                            let p = item.map_to_item_tree(g.origin, &popup.component);
+                            let y = p.y + origin.y;
+                            if y < b.bottom() - eps && y + g.size.height > b.1 + eps {
+                                rows.push((p.x + origin.x, y, g.size.width, g.size.height));
+                            }
+                        }
+                        false
+                    },
+                );
+            }
+            check(
+                rows.len() == 8,
+                &format!(
+                    "the nine-option menu shows eight whole choices at either endpoint, found {}",
+                    rows.len()
+                ),
+            );
+        }
+        Scene::Chat => unreachable!(),
+    }
+    let smallest = rows
+        .iter()
+        .map(|&(x, _, width, _)| b.0 - x - width)
+        .fold(f32::INFINITY, f32::min);
+    check(
+        !rows.is_empty()
+            && smallest >= 2. - eps
+            && rows.iter().all(|&(x, y, width, h)| {
+                width > 0.
+                    && h > 0.
+                    && x >= r.frame.bounds.0
+                    && y >= b.1 - eps
+                    && y + h <= b.bottom() + eps
+            }),
+        &format!(
+            "{scene:?} has {} visible targets clear of the groove, minimum gap {smallest}: {:?} ... {:?}",
+            rows.len(),
+            rows.first(),
+            rows.last()
+        ),
+    );
+}
+
+// The actual pointer must reach the last choice and the action beside
+// the process scrollbar. No confirmation is accepted in this fixture.
+fn confirm_reachability(stages: &mut Vec<Stage>, scene: Scene, out: &str) {
+    match scene {
+        Scene::Models => {
+            stages.push((
+                "select the final model",
+                Box::new(|_, w, _| {
+                    let Some(r) = rail(w, Scene::Models) else {
+                        return false;
+                    };
+                    let b = r.bar.bounds;
+                    let f = r.frame.bounds;
+                    headless::click(f.0 + f.2 / 2., b.bottom() - 18.);
+                    true
+                }),
+            ));
+            stages.push((
+                "verify the selection",
+                Box::new(|_, w, t| {
+                    if t < Duration::from_millis(350) {
+                        return false;
+                    }
+                    let hub = w.global::<LaunchHub>();
+                    check(
+                        !dropdown_open(w)
+                            && hub.get_model_index() == 8
+                            && hub.get_model_labels().row_data(8).as_deref() == Some("Model 8"),
+                        &format!(
+                            "clicking a revealed row selects the matching model, index {}",
+                            hub.get_model_index()
+                        ),
+                    );
+                    true
+                }),
+            ));
+        }
+        Scene::Jobs => {
+            stages.push((
+                "click near the right of the last job action",
+                Box::new(|_, _, _| {
+                    let Some((x, y, width, height)) = labelled("Stop Build step 26") else {
+                        return false;
+                    };
+                    headless::click(x + width - 2., y + height / 2.);
+                    true
+                }),
+            ));
+            let out = out.to_owned();
+            stages.push((
+                "read the confirmation",
+                Box::new(move |_, w, t| {
+                    if t < Duration::from_millis(300) {
+                        return false;
+                    }
+                    let text = w.global::<ProcessesBridge>().get_confirm();
+                    let visible = native_ui_checks::element("process-confirm")
+                        .zip(rail(w, Scene::Jobs))
+                        .is_some_and(|(confirm, r)| {
+                            let b = r.bar.bounds;
+                            let (x, y, width, h) = rect(&confirm);
+                            width > 0.
+                                && h > 0.
+                                && y >= b.1
+                                && y + h <= b.bottom() + 0.51
+                                && x + width <= b.0
+                        });
+                    check(visible, "stop confirmation scrolls into view");
+                    check(
+                        text.contains("Build step 26"),
+                        &format!("the scrollbar leaves the stop button clickable: {text}"),
+                    );
+                    shot(&out, "confirmation");
+                    headless::press(Key::Escape);
+                    true
+                }),
+            ));
+        }
+        Scene::Keys => {
+            stages.push((
+                "open keymap JSON",
+                Box::new(|_, _, _| {
+                    let Some((x, y, width, height)) = labelled("Profile JSON") else {
+                        return false;
+                    };
+                    headless::click(x + width / 2., y + height / 2.);
+                    true
+                }),
+            ));
+            let out = out.to_owned();
+            stages.push((
+                "read keymap JSON",
+                Box::new(move |_, w, t| {
+                    if t < Duration::from_millis(350) {
+                        return false;
+                    }
+                    check(
+                        w.global::<crate::KeymapBridge>()
+                            .get_profile()
+                            .contains("\"version\": 2"),
+                        "the test profile contains its version",
+                    );
+                    shot(&out, "keymap-json");
+                    true
+                }),
+            ));
+        }
+        Scene::Chat => {}
     }
 }
