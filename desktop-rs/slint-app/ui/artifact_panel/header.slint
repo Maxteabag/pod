@@ -3,7 +3,7 @@ import { Design } from "../design.slint";
 import { Palette, Look, ChromeText } from "../theme.slint";
 import { BlockIcon, CopyIcon } from "../transcript.slint";
 import { ArtifactPanelBridge } from "models.slint";
-import { ToolGroup, TabPill, AuxTabPill, CanvasActionPill } from "pills.slint";
+import { ToolGroup, TabPill, AuxTabPill, FlowAction, CanvasActionPill } from "pills.slint";
 
 // Top Auxiliary Workspace Tab Strip (Canvas · Diffs · Jobs · Terminal)
 export component ArtifactPanelAuxTabs inherits Rectangle {
@@ -337,7 +337,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 // Keep each action whole as the available width changes.
                 options := Rectangle {
                     width: Math.max(Grid.pixel, root.width - 2 * (Space.room + Space.small));
-                    height: revise.end-position.top + revise.height;
+                    height: revise.position.bottom;
                     zoom := ToolGroup {
                         room: options.width;
                         Rectangle {
@@ -406,106 +406,98 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                             }
                         }
                     }
-                    toggle := ToolGroup {
+                    toggle := FlowAction {
                         room: options.width;
-                        after: zoom.end-position;
-                        if root.show-tabs: CanvasActionPill {
-                            label: ArtifactPanelBridge.toolbar-expanded
-                                // i18n: artifact overflow menu toggle hiding the source/diff/edit toolbar
-                                ? @tr("Hide tools")
-                                // i18n: artifact overflow menu toggle showing the source/diff/edit toolbar
-                                : @tr("Source & tools");
-                            active: ArtifactPanelBridge.toolbar-expanded;
-                            key-id: "artifact-panel-tools-toggle";
-                            clicked => {
-                                ArtifactPanelBridge.toolbar-expanded = !ArtifactPanelBridge.toolbar-expanded;
-                                root.export-menu-open = false;
-                            }
+                        after: { right: zoom.width, top: 0px, bottom: zoom.height };
+                        visible: root.show-tabs;
+                        label: ArtifactPanelBridge.toolbar-expanded
+                            // i18n: artifact overflow menu toggle hiding the source/diff/edit toolbar
+                            ? @tr("Hide tools")
+                            // i18n: artifact overflow menu toggle showing the source/diff/edit toolbar
+                            : @tr("Source & tools");
+                        active: ArtifactPanelBridge.toolbar-expanded;
+                        key-id: "artifact-panel-tools-toggle";
+                        clicked => {
+                            ArtifactPanelBridge.toolbar-expanded = !ArtifactPanelBridge.toolbar-expanded;
+                            root.export-menu-open = false;
                         }
                     }
-                    revise := ToolGroup {
+                    revise := FlowAction {
                         room: options.width;
-                        after: toggle.end-position;
-                        if ArtifactPanelBridge.editable: CanvasActionPill {
-                            icon: @image-url("../icons/sparkle.svg");
-                            // i18n: artifact overflow menu toggle revealing the bottom revise bar
-                            label: @tr("Revise");
-                            active: ArtifactPanelBridge.revise-open;
-                            key-id: "artifact-panel-revise-toggle";
-                            clicked => {
-                                ArtifactPanelBridge.revise-open = !ArtifactPanelBridge.revise-open;
-                                root.export-menu-open = false;
-                            }
+                        after: toggle.position;
+                        visible: ArtifactPanelBridge.editable;
+                        icon: @image-url("../icons/sparkle.svg");
+                        // i18n: artifact overflow menu toggle revealing the bottom revise bar
+                        label: @tr("Revise");
+                        active: ArtifactPanelBridge.revise-open;
+                        key-id: "artifact-panel-revise-toggle";
+                        clicked => {
+                            ArtifactPanelBridge.revise-open = !ArtifactPanelBridge.revise-open;
+                            root.export-menu-open = false;
                         }
                     }
                 }
                 formats := Rectangle {
                     width: options.width;
-                    height: audio.end-position.top + audio.height;
-                    copy := ToolGroup {
+                    height: audio.position.bottom;
+                    copy := FlowAction {
                         room: formats.width;
-                        if ArtifactPanelBridge.export-text != "": CanvasActionPill {
-                            // i18n: export menu item: copy raw content
-                            label: @tr("Copy");
-                            key-id: "export-copy";
-                            clicked => {
-                                root.export-menu-open = false;
-                                ArtifactPanelBridge.export-action("copy");
-                            }
+                        visible: ArtifactPanelBridge.export-text != "";
+                        // i18n: export menu item: copy raw content
+                        label: @tr("Copy");
+                        key-id: "export-copy";
+                        clicked => {
+                            root.export-menu-open = false;
+                            ArtifactPanelBridge.export-action("copy");
                         }
                     }
-                    markdown := ToolGroup {
+                    markdown := FlowAction {
                         room: formats.width;
-                        after: copy.end-position;
-                        if ArtifactPanelBridge.export-text != "": CanvasActionPill {
-                            // i18n: export menu item: save as Markdown file
-                            label: @tr("Save .md");
-                            key-id: "export-md";
-                            clicked => {
-                                root.export-menu-open = false;
-                                ArtifactPanelBridge.export-action("save-md");
-                            }
+                        after: copy.position;
+                        visible: ArtifactPanelBridge.export-text != "";
+                        // i18n: export menu item: save as Markdown file
+                        label: @tr("Save .md");
+                        key-id: "export-md";
+                        clicked => {
+                            root.export-menu-open = false;
+                            ArtifactPanelBridge.export-action("save-md");
                         }
                     }
-                    html := ToolGroup {
+                    html := FlowAction {
                         room: formats.width;
-                        after: markdown.end-position;
-                        if ArtifactPanelBridge.export-text != "": CanvasActionPill {
-                            // i18n: export menu item: save as standalone HTML file
-                            label: @tr("Save .html");
-                            key-id: "export-html";
-                            clicked => {
-                                root.export-menu-open = false;
-                                ArtifactPanelBridge.export-action("save-html");
-                            }
+                        after: markdown.position;
+                        visible: ArtifactPanelBridge.export-text != "";
+                        // i18n: export menu item: save as standalone HTML file
+                        label: @tr("Save .html");
+                        key-id: "export-html";
+                        clicked => {
+                            root.export-menu-open = false;
+                            ArtifactPanelBridge.export-action("save-html");
                         }
                     }
-                    save := ToolGroup {
+                    save := FlowAction {
                         room: formats.width;
-                        after: html.end-position;
-                        if ArtifactPanelBridge.can-save-artifact: CanvasActionPill {
-                            // i18n: export menu item: save the inspected chat message as an artifact
-                            label: ArtifactPanelBridge.saved-artifact ? @tr("Saved as artifact") : @tr("Save as artifact");
-                            active: ArtifactPanelBridge.saved-artifact;
-                            key-id: "artifact-panel-save";
-                            clicked => {
-                                root.export-menu-open = false;
-                                ArtifactPanelBridge.export-action("save-artifact");
-                            }
+                        after: html.position;
+                        visible: ArtifactPanelBridge.can-save-artifact;
+                        // i18n: export menu item: save the inspected chat message as an artifact
+                        label: ArtifactPanelBridge.saved-artifact ? @tr("Saved as artifact") : @tr("Save as artifact");
+                        active: ArtifactPanelBridge.saved-artifact;
+                        key-id: "artifact-panel-save";
+                        clicked => {
+                            root.export-menu-open = false;
+                            ArtifactPanelBridge.export-action("save-artifact");
                         }
                     }
-                    audio := ToolGroup {
+                    audio := FlowAction {
                         room: formats.width;
-                        after: save.end-position;
-                        CanvasActionPill {
-                            icon: @image-url("../icons/sparkle.svg");
-                            // i18n: export menu item: ask agent to generate a spoken audio overview of this artifact
-                            label: @tr("Create Audio Overview");
-                            key-id: "export-audio-overview";
-                            clicked => {
-                                root.export-menu-open = false;
-                                ArtifactPanelBridge.export-action("audio-overview");
-                            }
+                        after: save.position;
+                        icon: @image-url("../icons/sparkle.svg");
+                        // i18n: export menu item: ask agent to generate a spoken audio overview of this artifact
+                        label: @tr("Create Audio Overview");
+                        key-id: "export-audio-overview";
+                        clicked => {
+                            root.export-menu-open = false;
+                            ArtifactPanelBridge.export-action("audio-overview");
                         }
                     }
                 }
@@ -534,8 +526,10 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
             }
         }
 
-        // Keep each set of actions together as the pane or label sizes change.
-        if root.show-toolbar && (root.show-tabs || root.show-switcher || (ArtifactPanelBridge.editable && !ArtifactPanelBridge.read-only) || ArtifactPanelBridge.version-count > 1): tools := Rectangle {
+        // In a narrow split More temporarily occupies the toolbar space.
+        // The editor and its footer remain usable while choosing an action.
+        if root.show-toolbar && !(root.export-menu-open && root.compact-actions)
+                && (root.show-tabs || root.show-switcher || (ArtifactPanelBridge.editable && !ArtifactPanelBridge.read-only) || ArtifactPanelBridge.version-count > 1): tools := Rectangle {
             width: Math.max(0px, root.width - 2 * Space.room);
             height: pager.end-position.top + pager.height;
             tabs := ToolGroup {
