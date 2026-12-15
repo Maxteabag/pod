@@ -29,6 +29,10 @@ fn find(root: &ItemRc, id: &str) -> Option<ItemRc> {
 
 // An accessible name survives clipping. Shape the actual text in its own font.
 pub(in crate::e2e) fn label_bounds(button: &ItemRc, label: &str) -> Option<Rect> {
+    label_item(button, label).as_ref().map(bounds)
+}
+
+pub(super) fn label_item(button: &ItemRc, label: &str) -> Option<ItemRc> {
     let mut matched = None;
     visit(button, &mut |item| {
         if !item.is_visible() {
@@ -63,12 +67,12 @@ pub(in crate::e2e) fn label_bounds(button: &ItemRc, label: &str) -> Option<Rect>
         if let Some(t) = item.downcast::<SimpleText>() {
             let t = t.as_pin_ref();
             if t.text() == label && measure(t, RenderText::wrap(t)) {
-                matched = Some(area);
+                matched = Some(item.clone());
             }
         } else if let Some(t) = item.downcast::<ComplexText>() {
             let t = t.as_pin_ref();
             if t.text() == label && measure(t, RenderText::wrap(t)) {
-                matched = Some(area);
+                matched = Some(item.clone());
             }
         }
         matched.is_some()
