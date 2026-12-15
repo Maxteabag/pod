@@ -29,6 +29,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 TOKEN = "probe-token"
 upload_images = {}
+upload_image_mode = {"value": os.environ.get("CLARP_TEST_UPLOAD_IMAGE")}
 
 
 def reader_pdf(page_count=41):
@@ -2063,7 +2064,7 @@ class Handler(BaseHTTPRequestHandler):
                     "capabilities": {"version": 1, "features": features}}
             info["previous_server_ids"] = previous_server_ids
             info["contract"] = {"host": 999, "min_ios": 1, "features": {"backend_agy_acp": 165}}
-            uploads = os.environ.get("CLARP_TEST_UPLOAD_IMAGE")
+            uploads = upload_image_mode["value"]
             if uploads == "1":
                 features.append("upload_image")
                 info["contract"]["features"]["upload_image"] = 254
@@ -2314,7 +2315,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply_bytes(200, solid_png(710, 200, (40, 200, 120, 255)), "image/png")
             return self.reply_bytes(200, solid_png(280, 200, (200, 80, 40, 255)), "image/png")
         if url.path in upload_images:
-            if os.environ.get("CLARP_TEST_UPLOAD_IMAGE") != "1":
+            if upload_image_mode["value"] != "1":
                 return self.reply(404, {"error": "unknown endpoint"})
             return self.reply_bytes(200, upload_images[url.path], "image/png")
         if url.path == "/media/reader.png":
@@ -3299,6 +3300,9 @@ class Handler(BaseHTTPRequestHandler):
                 events_release.clear()
             else:
                 events_release.set()
+            return self.reply(200, {"ok": True})
+        if url.path == "/__control/upload-preview":
+            upload_image_mode["value"] = "1" if body["on"] else "legacy"
             return self.reply(200, {"ok": True})
         if url.path == "/__control/chat-read-feature":
             global chat_read_cursor

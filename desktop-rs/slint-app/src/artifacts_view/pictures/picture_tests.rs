@@ -29,6 +29,46 @@ fn want(sizes: u8) -> Wanted {
 }
 
 #[test]
+fn upload_image_capability_reprojects_cached_labels_and_thumbnails() {
+    let host = offline();
+    let upload = "/srv/data/uploads/chat/u-0123456789abcdef01234567-";
+    let text = format!("{upload}one.png {upload}two.jpg");
+    let messages = [
+        serde_json::json!({"id":"files","role":"user","text":text}),
+        serde_json::json!({"id":"plain","role":"user","text":"Plain text"}),
+    ].map(|v| clarp_core::protocol::Message::from_json(v.as_object().unwrap()));
+    let rows = clarp_core::presentation::present(&messages, &mut Default::default(), None).rows;
+    let mut cache = crate::view::RowCache::default();
+    for (uploads, count) in [(false, 2), (false, 2), (true, 3), (true, 3), (false, 4)] {
+        let mut source = crate::view::ChatImages::new(&host, SESSION, HOST);
+        source.uploads = uploads;
+        let shown = cache.rows(&rows, false, &Default::default(), SESSION, Some(source), None);
+        cache.index_images(&shown);
+        assert_eq!(cache.built, count, "only the upload row should be rebuilt");
+        assert_eq!(cache.has_upload_labels, !uploads);
+        assert_eq!(cache.image_rows.is_empty(), !uploads);
+        let blocks = &shown[0].blocks;
+        if uploads {
+            let block = blocks.row_data(0).unwrap();
+            assert_eq!(blocks.row_count(), 1);
+            assert!(block.gallery && block.kind == "images");
+            assert_eq!(block.images.row_count(), 2);
+            assert_eq!(block.image_paths.row_count(), 2);
+        } else {
+            assert_eq!(blocks.row_count(), 2);
+            for (i, name) in ["one.png", "two.jpg"].iter().enumerate() {
+                let block = blocks.row_data(i).unwrap();
+                assert_eq!(block.kind, "attachment");
+                assert_eq!(block.text, *name);
+                assert_eq!(block.images.row_count(), 0);
+                assert!(block.key.is_empty());
+            }
+        }
+        assert_eq!(messages[0].text, text);
+    }
+}
+
+#[test]
 fn same_url_replacement_invalidates_both_the_picture_and_the_parsed_row() {
     let old = offline();
     let new = offline();

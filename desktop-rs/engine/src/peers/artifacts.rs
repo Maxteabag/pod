@@ -236,6 +236,37 @@ mod preview_tests {
     }
 
     #[test]
+    fn upload_image_support_follows_the_owner_and_the_current_handshake() {
+        let mut app = library(json!({"type": "file", "artifact_id": "doc"}));
+        let path = "/upload-image/author/u-0123456789abcdef01234567-test.png";
+        let advertised = json!({"capabilities":{"features":["upload_image"]}});
+        let absent = json!({"contract":{"host":999,"features":{"upload_image":254}}});
+        app.server_info_loaded = true;
+        app.note_upload_image_offer(absent.as_object().unwrap());
+        assert!(!app.upload_image_supported("author"));
+        assert!(app.fetch_inline_picture("author", "https://primary.invalid", path).is_none());
+        app.note_upload_image_offer(advertised.as_object().unwrap());
+        assert!(app.upload_image_supported("author"));
+        assert!(!app.upload_image_supported("@missing/author"));
+        assert!(!app.upload_image_supported("@b/author"));
+        assert!(app.fetch_inline_picture("@b/author", "https://peer.invalid", path).is_none());
+        {
+            let peer = &mut app.peers.list[0].engine;
+            peer.server_info_loaded = true;
+            peer.note_upload_image_offer(advertised.as_object().unwrap());
+        }
+        app.note_upload_image_offer(absent.as_object().unwrap());
+        assert!(app.upload_image_supported("@b/author"));
+        assert!(!app.upload_image_supported("author"));
+        app.peers.list[0].engine.invalidate_notification_features();
+        assert!(!app.upload_image_supported("@b/author"));
+        assert!(app.fetch_transcript_image("@b/author", "https://peer.invalid", path).is_none());
+        app.note_upload_image_offer(advertised.as_object().unwrap());
+        app.server_info_loaded = false;
+        assert!(!app.upload_image_supported("author"));
+    }
+
+    #[test]
     fn artifact_preview_consumes_only_the_file_owners_reply_with_or_without_chat() {
         let row = json!({"type":"file","artifact_id":"doc","url":"/same"});
         for session in [None, Some(""), Some("author")] {

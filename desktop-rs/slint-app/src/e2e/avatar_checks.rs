@@ -294,6 +294,42 @@ fn story_case(out: String, theme: &'static str, shape: Avatar, compact: bool, de
     }))
 }
 
+// The pinned chat and the keyboard cursor can be different rows.
+// Standard mode must not retain a leading mark even with list focus.
+fn selection_cursor(out: &str, stages: &mut Vec<Stage>) {
+    for mode in ["keyboard", "standard"] {
+        let folder = out.to_owned();
+        stages.push(("move cursor to Mike", Box::new(move |_, window, _| {
+            crate::look::set_pref(&super::app_now(), window, "interactionmode", mode);
+            window.invoke_focus_sidebar();
+            window.set_sidebar_cursor("mike".into());
+            true
+        })));
+        stages.push(("selection and cursor paint", Box::new(move |_, window, elapsed| {
+            if elapsed < Duration::from_millis(600) || !window.get_sidebar_focused()
+                || window.get_sidebar_cursor() != "mike" { return false; }
+            let Some((x, y, _, h)) = super::explorer_row("Mike") else { return false; };
+            let Some((left, top, _, height)) = super::explorer_row("Rachel") else { return false; };
+            let keyboard = mode == "keyboard";
+            let palette = window.global::<crate::Palette>();
+            let frame = crate::headless::frame_rgb();
+            let painted = |x: f32, y: f32, color: slint::Color| {
+                frame.get_pixel_checked(x.round() as u32, y.round() as u32).is_some_and(|p|
+                    p[0].abs_diff(color.red()) <= 5 && p[1].abs_diff(color.green()) <= 5
+                        && p[2].abs_diff(color.blue()) <= 5)
+            };
+            let stroke = [-8., 0., 8.].map(|dy| painted(x + 1., y + h / 2. + dy, palette.get_focus()));
+            check(window.global::<crate::Look>().get_keyboard_focus() == keyboard
+                && stroke == [keyboard; 3], &format!("{mode}: separate keyboard cursor on Mike {stroke:?}"));
+            let selected = window.get_chats().iter().any(|r| r.session == "rachel" && r.selected);
+            check(selected && painted(left + 1., top + height / 2., palette.get_control()),
+                &format!("{mode}: Rachel remains selected by fill alone"));
+            shot(&folder, &format!("selection-{mode}"));
+            true
+        })));
+    }
+}
+
 fn story_stages(out: &str, stages: &mut Vec<Stage>) {
     stages.push(("new story", Box::new(|app, window, _| {
         crate::profile_view::close(app, window);
@@ -324,6 +360,7 @@ fn story_stages(out: &str, stages: &mut Vec<Stage>) {
     for theme in ["zen-dark", "zen-light"] {
         stages.push(story_case(out.to_owned(), theme, Avatar::Round, true, "compact", -4., false));
     }
+    selection_cursor(out, stages);
     // A helper disclosure shares the live row with the Story. A correct
     // mask can still be covered by the later button in the scene graph.
     stages.push(("add a helper under the Story", Box::new(|_, window, _| {
