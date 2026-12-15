@@ -339,9 +339,9 @@ export component ProcessPopover inherits Rectangle {
                                 accessible-role: button;
                                 // i18n: process list popover, accessibility label of a job's stop button (an action: asks to stop it); {} is the job's title
                                 accessible-label: @tr("Stop {}", job.title);
-                                accessible-action-default => { root.stop-asked("job", job.id); }
+                                accessible-action-default => { root.request-stop("job", job.id); }
                                 Image { width: Grid.u6; height: Grid.u6; source: @image-url("icons/stop.svg"); colorize: Palette.muted; }
-                                stop-touch := TouchArea { mouse-cursor: pointer; clicked => { root.stop-asked("job", job.id); } }
+                                stop-touch := TouchArea { mouse-cursor: pointer; clicked => { root.request-stop("job", job.id); } }
                             }
                         }
                     }
@@ -380,9 +380,9 @@ export component ProcessPopover inherits Rectangle {
                                 accessible-role: button;
                                 // i18n: process list popover, accessibility label of a sub-agent's stop button (an action: asks to stop it); {} is the sub-agent's name
                                 accessible-label: @tr("Stop {}", helper.name);
-                                accessible-action-default => { root.stop-asked("helper", helper.session); }
+                                accessible-action-default => { root.request-stop("helper", helper.session); }
                                 Image { width: Grid.u6; height: Grid.u6; source: @image-url("icons/stop.svg"); colorize: Palette.muted; }
-                                helper-stop := TouchArea { mouse-cursor: pointer; clicked => { root.stop-asked("helper", helper.session); } }
+                                helper-stop := TouchArea { mouse-cursor: pointer; clicked => { root.request-stop("helper", helper.session); } }
                             }
                             Text { text: "›"; color: Palette.chrome-text; font-size: ChromeText.control; vertical-alignment: center; }
                         }
@@ -494,12 +494,22 @@ export component ProcessPopover inherits Rectangle {
             offset <=> process-scroll.content-y;
         }
     }
+    function show-question() {
+        process-scroll.content-y = Math.min(0px, process-scroll.visible-height - process-scroll.content-height);
+    }
+    function request-stop(kind: string, id: string) {
+        // A replacement can leave both the confirming flag and the title
+        // unchanged. Reveal it without overwriting the return position.
+        let pending = root.confirming;
+        root.stop-asked(kind, id);
+        if (pending && root.confirming) { root.show-question(); }
+    }
     changed confirming => {
-        let end = Math.min(0px, process-scroll.visible-height - process-scroll.content-height);
         if (root.confirming) {
             root.before-confirm = process-scroll.content-y;
-            process-scroll.content-y = end;
+            root.show-question();
         } else {
+            let end = Math.min(0px, process-scroll.visible-height - process-scroll.content-height);
             process-scroll.content-y = Math.clamp(root.before-confirm, end, 0px);
         }
     }
