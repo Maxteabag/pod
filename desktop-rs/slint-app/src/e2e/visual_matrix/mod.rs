@@ -278,7 +278,7 @@ pub(super) fn start(out: String) {
                             app.set_draft_at(&app.active_id(), "", 0);
                             let (x, y) = crate::org_view::check::center(
                                 w,
-                                &format!("header-sidebar-toggle:{}", app.active_id()),
+                                &format!("chat-menu:{}", app.active_id()),
                             );
                             headless::pointer_move(x, y);
                         }

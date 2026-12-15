@@ -90,7 +90,6 @@ export component PaneHeader inherits Rectangle {
     property <string> header-info: root.pane.availability;
     in property <string> model-label;
     callback open-picker(length);
-    callback toggle-sidebar();
     property <bool> compact-artifacts: self.width < Grid.u215;
     property <bool> show-skills-pill: !Look.keyboard-focus && self.width >= Grid.u190;
     property <bool> menu-in-header: !Look.keyboard-focus || !Look.keyboard-hints;
@@ -103,14 +102,12 @@ export component PaneHeader inherits Rectangle {
     property <length> small-left: Math.max(0px, self.width - 2 * self.small-button - Space.tight);
     property <length> edge-pad: Design.glass && !Look.keyboard-focus && self.width >= Grid.u215 ? Grid.u7 : Grid.u4;
     property <length> menu-width: root.menu-in-header ? Grid.u17 + root.edge-pad : Grid.u4;
-    // Standard mode has one more target than Keyboard mode. Even in a
-    // minimum split, keep the switch, agent initial, Artifacts and menu separate.
+    // Give the identity, Artifacts and chat menu distinct targets in a narrow split.
     property <bool> narrow: !Look.keyboard-focus && self.width < Grid.u90;
-    property <length> key-gap: Math.clamp((self.width - 4 * Grid.u12) / 5, 0px, Space.tight);
-    property <length> key-width: self.narrow ? Math.min(Grid.u16, (self.width - 5 * self.key-gap) / 4) : Grid.u16;
-    property <length> profile-start: self.tiny ? Space.pin : Look.keyboard-focus ? Grid.u4
-        : self.narrow ? self.key-width + 2 * self.key-gap : self.edge-pad + self.key-width + Space.tight;
-    property <bool> compact-name: self.tiny || self.narrow;
+    property <length> key-gap: Space.tight;
+    property <length> key-width: self.narrow ? Math.clamp((self.width - 4 * self.key-gap) / 3, 0px, Grid.u16) : Grid.u16;
+    property <length> profile-start: self.tiny ? Space.pin : self.narrow ? self.key-gap : self.edge-pad;
+    property <bool> compact-name: self.tiny || (self.narrow && self.identity-room < Grid.u16);
     property <length> actions-end: self.narrow ? self.width - self.key-width - 2 * self.key-gap
         : self.width - self.menu-width - (Look.keyboard-focus ? 0px : Space.tight);
     // Divide the space after reserving the identity, then fit whole captions.
@@ -184,23 +181,6 @@ export component PaneHeader inherits Rectangle {
       model-description: root.pane.tiered ? self.model-label : @tr("Model: {}", self.model-label);
       open-picker => { root.open-picker(self.x + self.width); }
     }
-    if !Look.keyboard-focus: TipButton {
-      x: root.narrow ? root.key-gap : root.edge-pad;
-      width: root.key-width;
-      icon-size: Math.min(Grid.u9, self.width);
-      y: (parent.height - self.height) / 2;
-      corner-radius: Look.r-control;
-      tip-below: true;
-      tip-start: true;
-      icon: @image-url("../icons/sidebar.svg");
-      // i18n: chat header, tooltip and accessibility label for toggling the sidebar
-      label: @tr("Toggle sidebar");
-      // i18n: Conversation pane header, tooltip for showing or hiding the chat list
-      tip: @tr("Toggle sidebar");
-      tint: Palette.muted;
-      accessible-id: "header-sidebar-toggle:" + root.pane.id;
-      clicked => { root.toggle-sidebar(); }
-    }
     Rectangle {
       x: header-name.x;
       y: header-name.y;
@@ -239,7 +219,7 @@ export component PaneHeader inherits Rectangle {
       // Leave room for the warning in the smallest split and for status on wider panes.
       width: root.tiny ? Math.max(0px, root.small-left - self.x - Space.pin
           - (root.pane.meter-warn && root.pane.meter != "" ? Grid.u7 + Space.pin : 0px))
-          : Math.max(0px, Math.min(root.narrow ? root.key-width : self.preferred-width,
+          : Math.max(0px, Math.min(root.compact-name ? root.key-width : self.preferred-width,
               root.identity-room - (root.show-info
               ? Math.min(root.identity-room * 0.45, 7 * Look.header-note-size, status-label.preferred-width + root.info-gap) : 0px)));
       text: root.compact-name ? root.pane.initial : root.full-name;
