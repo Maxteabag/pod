@@ -326,3 +326,19 @@ fn keyboard_help_requires_a_keyboard_path_to_the_last_shortcut() {
         );
     }
 }
+
+#[test]
+fn names_in_a_skill_list_can_use_another_line() {
+    let list = "component SkillsInspector inherits Modal {
+        card-height: body.preferred-height;
+        Text { text: item.name; wrap: word-wrap; }
+    }";
+    inspect(list).unwrap();
+    for broken in ["overflow: elide;", "wrap: no-wrap;", ""] {
+        assert!(
+            inspect(&list.replace("wrap: word-wrap;", broken))
+                .unwrap_err()
+                .contains("wrap the skill name")
+        );
+    }
+}
