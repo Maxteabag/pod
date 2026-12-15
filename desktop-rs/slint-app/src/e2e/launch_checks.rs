@@ -693,8 +693,11 @@ pub(super) fn agent_dialogs_check(out: String) {
                 recorded["program"] == "xdg-terminal-exec" && recorded["directory"] == directory.to_string_lossy().as_ref(),
                 &format!("Ctrl+Alt+T opens the agent's terminal in its folder: {recorded}"),
             );
-            let bridge = recorded["arguments"].as_array().map(|a| a.iter().skip_while(|v| *v != "--").skip(2).cloned().collect::<Vec<_>>()).unwrap_or_default();
-            check(bridge.first().is_some_and(|v| v == "--agent-terminal") && bridge.get(1).is_some_and(|v| v == "rachel"), &format!("through the Host's terminal: {bridge:?}"));
+            let bridge = recorded["arguments"].as_array().map(|a| a.iter().skip_while(|v| *v != "--").skip(1).cloned().collect::<Vec<_>>()).unwrap_or_default();
+            let host = std::env::var("CLARP_BASE_URL").expect("fixture Host");
+            let desktop = std::env::current_exe().expect("test executable");
+            check(bridge == [json!(desktop), json!("--agent-terminal"), json!("rachel"), json!("--host"), json!(host)],
+                &format!("the same desktop bridges to the selected Host and agent: {bridge:?}"));
             check(app.engine.borrow().error().is_empty(), &format!("without an error: {:?}", app.engine.borrow().error()));
             app.engine.borrow_mut().select("mike");
             crate::pump();

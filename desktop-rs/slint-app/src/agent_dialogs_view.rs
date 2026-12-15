@@ -10,7 +10,7 @@ use std::rc::Rc;
 use clarp_core::json;
 use clarp_engine::Change;
 use serde_json::Value;
-use slint::{ComponentHandle, SharedString};
+use slint::{ComponentHandle, Model, SharedString};
 
 use crate::commands::{close_overlay, open_overlay};
 use crate::{AgentDialogs, App, AppWindow, QueuedTurn, pump_now};
@@ -67,7 +67,7 @@ fn show(app: &App, window: &AppWindow) {
     let globals = window.global::<AgentDialogs>();
     globals.set_connected(engine.connected());
     globals.set_error(engine.error().into());
-    state(|s| {
+    let lost_focus = state(|s| {
         globals.set_submitting(s.submitting);
         globals.set_rename_session(s.session.clone().into());
         globals.set_assign_mode(s.mode.clone().into());
@@ -93,6 +93,7 @@ fn show(app: &App, window: &AppWindow) {
                 let id = if id.is_empty() { json::string(item, "id") } else { id };
                 let text: SharedString = json::string(item, "text").into();
                 QueuedTurn {
+                    saving: engine.queued_turn_saving(&id),
                     draft: s.queue_drafts.get(id.as_str()).cloned().unwrap_or_else(|| text.clone()),
                     id: id.into(),
                     text,
@@ -100,11 +101,41 @@ fn show(app: &App, window: &AppWindow) {
                 }
             })
             .collect();
-        // Unsent edits follow their message through refreshes and reordering.
-        // Acknowledgements and removals retire only the affected draft.
-        s.queue_drafts.retain(|id, draft| items.iter().any(|row| row.id == id.as_str() && row.text != *draft));
-        crate::model_sync::sync_model_rc(&globals.get_queue_items(), items, |m| globals.set_queue_items(m));
+        // A stale snapshot can still match a newer edit (A to B to A)
+        // until the PUT and its following GET have both completed.
+        if !engine.turn_queue_loading() && engine.turn_queue_error().is_empty() {
+            s.queue_drafts.retain(|id, draft| {
+                items.iter().any(|row| row.id == id.as_str() && (row.saving || row.text != *draft))
+            });
+        }
+        let focused = globals.get_queue_focus_id();
+        let current = globals.get_queue_items();
+        let moved = !focused.is_empty() && current.iter().position(|row| row.id == focused)
+            != items.iter().position(|row| row.id == focused);
+        crate::model_sync::sync_model_rc(&current, items, |m| globals.set_queue_items(m));
+        moved
     });
+    if lost_focus && window.get_overlay() == QUEUE && !window.get_switcher_open() {
+        globals.set_queue_focus_id(SharedString::new());
+        focus(window, "queue");
+    }
+}
+
+// The editor is virtualized. Keep its current model row up to date too
+// so scrolling off screen and back works without waiting for a Host event.
+fn draft(window: &AppWindow, id: &str, text: SharedString) {
+    let rows = window.global::<AgentDialogs>().get_queue_items();
+    if !id.is_empty()
+        && let Some((index, mut row)) = rows.iter().enumerate().find(|(_, row)| row.id == id)
+    {
+        state(|s| {
+            s.queue_drafts.insert(id.to_owned(), text.clone());
+        });
+        if row.draft != text {
+            row.draft = text;
+            rows.set_row_data(index, row);
+        }
+    }
 }
 
 // ---- RenameAgentDialog.qml ----------------------------------------------------
@@ -212,6 +243,7 @@ pub fn open_queue(app: &Rc<App>, window: &AppWindow, session: &str) {
         s.queue_drafts.clear();
         s.queue_session = session.to_owned();
     });
+    window.global::<AgentDialogs>().set_queue_focus_id(SharedString::new());
     open_overlay(app, window, QUEUE);
     app.engine.borrow_mut().load_turn_queue(session);
     pump_now(app);
@@ -315,15 +347,14 @@ pub fn wire(window: &AppWindow) {
         pump_now(app);
         show(app, window);
     }));
-    globals.on_queue_edited(|id, text| {
-        if !id.is_empty() {
-            state(|s| {
-                s.queue_drafts.insert(id.to_string(), text);
-            });
+    globals.on_queue_edited(|id, text| with_window(|_, window| draft(window, &id, text)));
+    globals.on_queue_save(|id, text| with_window(|app, window| {
+        let trimmed = text.trim();
+        if trimmed.is_empty() || app.engine.borrow().queued_turn_saving(&id) {
+            return;
         }
-    });
-    globals.on_queue_save(|id, text| with_window(|app, _| {
-        app.engine.borrow_mut().update_queued_turn(&id, &text);
+        draft(window, &id, trimmed.into());
+        app.engine.borrow_mut().update_queued_turn(&id, trimmed);
         pump_now(app);
     }));
     globals.on_queue_send(|id| with_window(|app, _| {

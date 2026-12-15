@@ -1,7 +1,13 @@
 //! Edit the real TextEdit while the fixture holds a PUT. A second edit
 //! can equal the obsolete server value and must survive the first reply.
 use super::{AgentDialogs, Stage, check, control, headless, json, report, requests, shot, waited};
-use crate::{AppWindow, e2e::labelled};
+use crate::{
+    AppWindow,
+    e2e::{
+        labelled,
+        native_ui_checks::{click as click_id, element},
+    },
+};
 use i_slint_backend_testing::ElementQuery;
 use slint::{ComponentHandle, Model, platform::Key};
 
@@ -50,6 +56,28 @@ fn saved(w: &AppWindow, text: &str) -> bool {
             .is_some_and(|i| i.text == text)
 }
 
+fn long_queue(expanded: bool) {
+    let mut items = vec![
+        json!({"queue_id":"q1","text":"earliest"}),
+        json!({"queue_id":"q2","text":"and this"}),
+    ];
+    if expanded {
+        items.extend(
+            (3..=22).map(
+                |index| json!({"queue_id":format!("q{index}"),"text":format!("Draft {index}")}),
+            ),
+        );
+    }
+    check(
+        control(
+            "/__control/turn-queue",
+            &json!({"session":"rachel","items":items}),
+        )
+        .is_ok(),
+        "update the Host queue",
+    );
+}
+
 pub(super) fn stages(out: String) -> Vec<Stage> {
     vec![
         (
@@ -75,7 +103,9 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
         ),
         (
             "save the first draft",
-            Box::new(|_, w, _| contents(w).as_deref() == Some("sooner") && click("Save")),
+            Box::new(|_, w, _| {
+                contents(w).as_deref() == Some("sooner") && click_id("queue-save:q1")
+            }),
         ),
         (
             "edit during the delayed save",
@@ -83,6 +113,16 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
                 if requests("HELD", EDIT).is_empty() {
                     return false;
                 }
+                for id in ["queue-save:q1", "queue-send:q1", "queue-delete:q1"] {
+                    check(
+                        element(id).is_some_and(|e| e.accessible_enabled() == Some(false)),
+                        &format!("no conflicting action on {id} during save"),
+                    );
+                }
+                check(
+                    element("queue-send:q2").is_some_and(|e| e.accessible_enabled() == Some(true)),
+                    "the other item is still available",
+                );
                 draft("later please");
                 true
             }),
@@ -133,7 +173,9 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
         ),
         (
             "save with surrounding spaces",
-            Box::new(|_, w, _| contents(w).as_deref() == Some("  earliest  ") && click("Save")),
+            Box::new(|_, w, _| {
+                contents(w).as_deref() == Some("  earliest  ") && click_id("queue-save:q1")
+            }),
         ),
         (
             "the Host has the normalized text",
@@ -150,21 +192,87 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
                     contents(w).as_deref() == Some("earliest"),
                     "the editor reflects the actual saved value",
                 );
+                check(
+                    element("queue-save:q1").is_some_and(|e| e.accessible_enabled() == Some(false)),
+                    "no extra save after whitespace normalization",
+                );
+                long_queue(true);
+                true
+            }),
+        ),
+        (
+            "edit a long queue",
+            Box::new(|_, w, elapsed| {
+                if !waited(elapsed, 350)
+                    || w.global::<AgentDialogs>().get_queue_items().row_count() != 22
+                {
+                    return false;
+                }
                 draft("unsaved for q1");
+                true
+            }),
+        ),
+        (
+            "scroll the edited row out of the viewport",
+            Box::new(|_, w, elapsed| {
+                if !waited(elapsed, 300) || contents(w).as_deref() != Some("unsaved for q1") {
+                    return false;
+                }
+                let first = w.global::<AgentDialogs>().get_queue_items().row_data(0);
+                check(
+                    first.is_some_and(|i| i.draft == "unsaved for q1"),
+                    "the virtualized list has the draft before the next reload",
+                );
+                let Some((x, y, width, height)) = labelled("Queued message") else {
+                    return false;
+                };
+                headless::wheel(x + width / 2., y + height + 14., -3300.);
+                true
+            }),
+        ),
+        (
+            "return to the edited row",
+            Box::new(|_, _, elapsed| {
+                if !waited(elapsed, 500) || element("queue-send:q22").is_none() {
+                    return false;
+                }
+                check(element("queue-send:q1").is_none(), "q1 left the viewport");
+                let Some(last) = element("queue-send:q22") else {
+                    return false;
+                };
+                let r = crate::e2e::rect(&last);
+                headless::wheel(r.0 - 160., r.1 + r.3 / 2., 3300.);
+                true
+            }),
+        ),
+        (
+            "the offscreen draft returns",
+            Box::new(|_, w, elapsed| {
+                if !waited(elapsed, 500) || element("queue-send:q1").is_none() {
+                    return false;
+                }
+                check(
+                    contents(w).as_deref() == Some("unsaved for q1"),
+                    "the visible editor regained its draft",
+                );
+                long_queue(false);
                 true
             }),
         ),
         (
             "queued unsaved draft",
             Box::new(|_, w, elapsed| {
-                if !waited(elapsed, 300) {
+                if w.global::<AgentDialogs>().get_queue_items().row_count() != 2
+                    || !waited(elapsed, 300)
+                {
                     return false;
                 }
                 check(
                     contents(w).as_deref() == Some("unsaved for q1"),
                     "the first editor has an unsaved change",
                 );
-                check(click("Send now"), "send the first saved item");
+                check(click("Queued message"), "focus the row before removing it");
+                check(click_id("queue-send:q1"), "send the first saved item");
                 true
             }),
         ),
@@ -201,7 +309,7 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
                     contents(w).as_deref() == Some("and this") && !report().composer_focused,
                     "typing into the removed editor cannot change q2 or the composer",
                 );
-                check(click("Remove queued message"), "delete the last item");
+                check(click_id("queue-delete:q2"), "delete the last item");
                 true
             }),
         ),
