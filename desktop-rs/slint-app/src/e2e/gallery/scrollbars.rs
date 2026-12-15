@@ -1,5 +1,6 @@
 //! Real hover and wheel endpoints. A scrollbar may be clipped by a
 //! rounded ancestor even though its rectangular hit box is on screen.
+mod actions;
 use super::*;
 use crate::{AppWindow, LaunchHub, ProcessesBridge};
 use beauty_compiler::geometry::{Box2, desktop::Surface};
@@ -129,14 +130,24 @@ fn rail(w: &AppWindow, scene: Scene) -> Option<Rail> {
 fn setup(stages: &mut Vec<Stage>, scene: Scene) {
     match scene {
         Scene::Models => {
-            stages.push(("nine model choices",Box::new(|app,_,_| {
-                let models:Vec<_>=(1..=8).map(|n|json!({"id":format!("test-{n}"),"label":format!("Model {n}")})).collect();
-                let catalog=json!({"providers":{"claude":{"label":"Claude","available":true,"sort_index":1,"models":models}}});
-                check(control("/__control/catalog",&catalog).is_ok(),"seed eight models plus Default");
-                app.engine.borrow_mut().reconnect();
-                crate::pump();
-                true
-            })));
+            stages.push((
+                "nine model choices",
+                Box::new(|app, _, _| {
+                    let models: Vec<_> = (1..=8)
+                        .map(|n| json!({"id":format!("test-{n}"),"label":format!("Model {n}")}))
+                        .collect();
+                    let catalog = json!({"providers":{"claude":{
+                        "label":"Claude","available":true,"sort_index":1,"models":models
+                    }}});
+                    check(
+                        control("/__control/catalog", &catalog).is_ok(),
+                        "seed eight models plus Default",
+                    );
+                    app.engine.borrow_mut().reconnect();
+                    crate::pump();
+                    true
+                }),
+            ));
             stages.push((
                 "open Advanced",
                 Box::new(|app, w, _| {
@@ -167,28 +178,34 @@ fn setup(stages: &mut Vec<Stage>, scene: Scene) {
                             labels.iter().collect::<Vec<_>>()
                         ),
                     );
-                    let Some(field) = ElementQuery::from_root(w)
-                        .match_predicate(|e| {
-                            e.accessible_label().as_deref() == Some("Model")
-                                && e.accessible_value().is_some_and(|v| !v.is_empty())
-                        })
-                        .find_first()
-                    else {
-                        return false;
-                    };
-                    let (x, y, width, height) = rect(&field);
-                    headless::click(x + width / 2., y + height / 2.);
-                    true
+                    actions::open_model(w)
                 }),
             ));
         }
         Scene::Jobs => {
-            stages.push(("process fixture",Box::new(|_,_,_|{
-                let now=chrono::Utc::now().timestamp_millis();
-                let jobs:Vec<_>=(1..=26).map(|n|json!({"job_id":format!("test-{n}"),"session":"rachel","agent_id":"a1","status":"running","kind":"watch","title":format!("Build step {n}"),"started_at":now-100000+n*1000,"heartbeat_at":now,"updated_at":now,"generation":1})).collect();
-                check(control("/__control/jobs",&json!({"jobs":jobs,"event":{"type":"background-job-updated","job":jobs[0]}})).is_ok(),"26 private jobs");
-                true
-            })));
+            stages.push((
+                "process fixture",
+                Box::new(|_, _, _| {
+                    let now = chrono::Utc::now().timestamp_millis();
+                    let jobs: Vec<_> = (1..=26)
+                        .map(|n| {
+                            json!({
+                                "job_id":format!("test-{n}"),"session":"rachel","agent_id":"a1",
+                                "status":"running","kind":"watch","title":format!("Build step {n}"),
+                                "started_at":now-100000+n*1000,"heartbeat_at":now,
+                                "updated_at":now,"generation":1
+                            })
+                        })
+                        .collect();
+                    let event = json!({"type":"background-job-updated","job":jobs[0]});
+                    let payload = json!({"jobs":jobs,"event":event});
+                    check(
+                        control("/__control/jobs", &payload).is_ok(),
+                        "26 private jobs",
+                    );
+                    true
+                }),
+            ));
             stages.push((
                 "open processes",
                 Box::new(|app, _, _| {
@@ -238,14 +255,30 @@ fn setup(stages: &mut Vec<Stage>, scene: Scene) {
                     true
                 }),
             ));
-            stages.push(("populate history",Box::new(|app,_,_|{
-                if app.engine.borrow().roster().find("edges").is_none(){return false}
-                let turns:Vec<_>=(0..48).map(|n|json!({"id":format!("step-{n}"),"role":"assistant","text":format!("Chapter {n} · A short trip by train.")})).collect();
-                check(control("/__control/turns",&json!({"session":"edges","turns":turns})).is_ok(),"load a long transcript");
-                app.engine.borrow_mut().select("edges");
-                crate::pump();
-                true
-            })));
+            stages.push((
+                "populate history",
+                Box::new(|app, _, _| {
+                    if app.engine.borrow().roster().find("edges").is_none() {
+                        return false;
+                    }
+                    let turns: Vec<_> = (0..48)
+                        .map(|n| {
+                            json!({
+                                "id":format!("step-{n}"),"role":"assistant",
+                                "text":format!("Chapter {n} · A short trip by train.")
+                            })
+                        })
+                        .collect();
+                    let payload = json!({"session":"edges","turns":turns});
+                    check(
+                        control("/__control/turns", &payload).is_ok(),
+                        "load a long transcript",
+                    );
+                    app.engine.borrow_mut().select("edges");
+                    crate::pump();
+                    true
+                }),
+            ));
         }
     }
 }
@@ -360,10 +393,14 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str, scene: Scene) {
             }),
         ));
         if first && scene != Scene::Chat {
-            rail_gestures(stages, scene);
+            actions::rail_gestures(stages, scene);
+            if scene == Scene::Jobs {
+                actions::cancel_at_top(stages, false);
+                actions::cancel_at_top(stages, true);
+            }
         }
     }
-    confirm_reachability(stages, scene, out);
+    actions::confirm_reachability(stages, scene, out);
 }
 // Check the hit areas at both ends of the viewport:
 // a completely visible thumb can still intercept a click on Stop.
@@ -459,205 +496,4 @@ fn adjacent_targets(w: &AppWindow, scene: Scene, r: Rail, first: bool) {
             rows.last()
         ),
     );
-}
-
-// The actual pointer must reach the last choice and the action beside
-// the process scrollbar. No confirmation is accepted in this fixture.
-fn confirm_reachability(stages: &mut Vec<Stage>, scene: Scene, out: &str) {
-    match scene {
-        Scene::Models => {
-            stages.push((
-                "select the final model",
-                Box::new(|_, w, _| {
-                    let Some(r) = rail(w, Scene::Models) else {
-                        return false;
-                    };
-                    let b = r.bar.bounds;
-                    let f = r.frame.bounds;
-                    headless::click(f.0 + f.2 / 2., b.bottom() - 18.);
-                    true
-                }),
-            ));
-            stages.push((
-                "verify the selection",
-                Box::new(|_, w, t| {
-                    if t < Duration::from_millis(350) {
-                        return false;
-                    }
-                    let hub = w.global::<LaunchHub>();
-                    check(
-                        !dropdown_open(w)
-                            && hub.get_model_index() == 8
-                            && hub.get_model_labels().row_data(8).as_deref() == Some("Model 8"),
-                        &format!(
-                            "clicking a revealed row selects the matching model, index {}",
-                            hub.get_model_index()
-                        ),
-                    );
-                    true
-                }),
-            ));
-        }
-        Scene::Jobs => {
-            stages.push((
-                "click near the right of the last job action",
-                Box::new(|_, _, _| {
-                    let Some((x, y, width, height)) = labelled("Stop Build step 26") else {
-                        return false;
-                    };
-                    headless::click(x + width - 2., y + height / 2.);
-                    true
-                }),
-            ));
-            let out = out.to_owned();
-            stages.push((
-                "read the confirmation",
-                Box::new(move |_, w, t| {
-                    if t < Duration::from_millis(300) {
-                        return false;
-                    }
-                    let text = w.global::<ProcessesBridge>().get_confirm();
-                    let visible = native_ui_checks::element("process-confirm")
-                        .zip(rail(w, Scene::Jobs))
-                        .is_some_and(|(confirm, r)| {
-                            let b = r.bar.bounds;
-                            let (x, y, width, h) = rect(&confirm);
-                            width > 0.
-                                && h > 0.
-                                && y >= b.1
-                                && y + h <= b.bottom() + 0.51
-                                && x + width <= b.0
-                        });
-                    check(visible, "stop confirmation scrolls into view");
-                    check(
-                        text.contains("Build step 26"),
-                        &format!("the scrollbar leaves the stop button clickable: {text}"),
-                    );
-                    shot(&out, "confirmation");
-                    headless::press(Key::Escape);
-                    true
-                }),
-            ));
-        }
-        Scene::Keys => {
-            stages.push((
-                "open keymap JSON",
-                Box::new(|_, _, _| {
-                    let Some((x, y, width, height)) = labelled("Profile JSON") else {
-                        return false;
-                    };
-                    headless::click(x + width / 2., y + height / 2.);
-                    true
-                }),
-            ));
-            let out = out.to_owned();
-            stages.push((
-                "read keymap JSON",
-                Box::new(move |_, w, t| {
-                    if t < Duration::from_millis(350) {
-                        return false;
-                    }
-                    check(
-                        w.global::<crate::KeymapBridge>()
-                            .get_profile()
-                            .contains("\"version\": 2"),
-                        "the test profile contains its version",
-                    );
-                    let field = labelled("Keymap JSON");
-                    let height = w
-                        .window()
-                        .size()
-                        .to_logical(w.window().scale_factor())
-                        .height;
-                    check(
-                        field.is_some_and(|(_, y, w, h)| w > 0. && h > 0. && y + h <= height),
-                        &format!("opened profile text area {field:?}"),
-                    );
-                    shot(&out, "keymap-json");
-                    true
-                }),
-            ));
-        }
-        Scene::Chat => {}
-    }
-}
-
-// Exercise the list rail directly, then return to the top. The endpoint
-// stages still have to scroll the actual list with a regular wheel event.
-fn rail_gestures(stages: &mut Vec<Stage>, scene: Scene) {
-    use scrollbar_checks::pointer;
-    stages.push((
-        "step with arrow",
-        Box::new(move |_, w, _| {
-            let Some(r) = rail(w, scene) else {
-                return false;
-            };
-            let b = r.bar.bounds;
-            headless::click(b.0 + b.2 / 2., b.bottom() - 8.);
-            true
-        }),
-    ));
-    stages.push((
-        "start thumb drag",
-        Box::new(move |_, w, t| {
-            if t < Duration::from_millis(200) {
-                return false;
-            }
-            let Some(r) = rail(w, scene) else {
-                return false;
-            };
-            let (b, h) = (r.bar.bounds, r.thumb.bounds);
-            check(
-                h.1 - b.1 > 16.1,
-                &format!("arrow advances the list: {h:?} in {b:?}"),
-            );
-            pointer("press", b.0 + b.2 / 2., h.1 + h.3 / 2.);
-            true
-        }),
-    ));
-    stages.push((
-        "drag to the lower stop",
-        Box::new(move |_, w, _| {
-            let Some(r) = rail(w, scene) else {
-                return false;
-            };
-            let b = r.bar.bounds;
-            pointer("release", b.0 + b.2 / 2., b.bottom() - 8.);
-            true
-        }),
-    ));
-    stages.push((
-        "wheel on scrollbar",
-        Box::new(move |_, w, t| {
-            if t < Duration::from_millis(250) {
-                return false;
-            }
-            let Some(r) = rail(w, scene) else {
-                return false;
-            };
-            let b = r.bar.bounds;
-            check(
-                (b.bottom() - r.thumb.bounds.bottom() - 16.).abs() < 0.55,
-                &format!("drag lands at the last row: {r:?}"),
-            );
-            headless::wheel(b.0 + b.2 / 2., b.1 + b.3 / 2., 9000.);
-            true
-        }),
-    ));
-    stages.push((
-        "returned to top",
-        Box::new(move |_, w, t| {
-            if t < Duration::from_millis(350) {
-                return false;
-            }
-            let Some(r) = rail(w, scene) else {
-                return false;
-            };
-            check(
-                (r.thumb.bounds.1 - r.bar.bounds.1 - 16.).abs() < 0.55,
-                &format!("wheel over the rail returns to the top: {r:?}"),
-            );
-            true
-        }),
-    ));
 }

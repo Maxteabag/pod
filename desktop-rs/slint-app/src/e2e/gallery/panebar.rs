@@ -3,6 +3,26 @@ use super::*;
 use crate::ArtifactPanelBridge;
 use native_ui_checks::element;
 
+const SOURCE: &str = "| Line | Time |\n| --- | --- |\n| West | 08:30 |\n| East | 09:00 |";
+
+fn check_confirmation(w: &crate::AppWindow, title: &str) {
+    let editor = w.global::<crate::PrefEditor>();
+    let open = w.get_overlay() == crate::look::CONFIRM;
+    check(
+        open && editor.get_confirm_title() == title
+            && editor.get_confirm_message().starts_with("rachel")
+            && sends().is_empty(),
+        &format!(
+            "pointer opens {title} with the original recipient and no sends: {:?} {:?}",
+            editor.get_confirm_title(),
+            editor.get_confirm_message()
+        ),
+    );
+    if open {
+        headless::press(slint::platform::Key::Escape);
+    }
+}
+
 fn bounds(id: &str) -> Option<Rect> {
     element(id).map(|e| rect(&e))
 }
@@ -40,7 +60,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push((
         "expand a table and change a cell",
         Box::new(|app, w, _| {
-            let source = "| Line | Time |\n| --- | --- |\n| West | 08:30 |\n| East | 09:00 |";
+            let source = SOURCE;
             let block = crate::view::message_block(&clarp_engine::blocks::blocks(source)[0], false);
             let head = block.rows.row_data(0).expect("table header");
             let rows: Vec<_> = block.rows.iter().skip(1).collect();
@@ -172,9 +192,63 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 );
             }
             check(
-                native_ui_checks::click("artifact-panel-export"),
-                "close More",
+                native_ui_checks::click("export-audio-overview"),
+                "activate Audio Overview",
             );
+            true
+        }),
+    ));
+    stages.push((
+        "check audio confirmation",
+        Box::new(|_, w, elapsed| {
+            if elapsed < Duration::from_millis(250) {
+                return false;
+            }
+            check_confirmation(w, "Request Audio Overview?");
+            true
+        }),
+    ));
+    stages.push((
+        "draft preserved when More closes",
+        Box::new(|_, w, elapsed| {
+            if elapsed < Duration::from_millis(350) {
+                return false;
+            }
+            let panel = w.global::<ArtifactPanelBridge>();
+            check(
+                w.get_overlay().is_empty()
+                    && panel.get_editing()
+                    && panel.get_dirty()
+                    && panel.get_edit_text() == SOURCE.replace("08:30", "08:45").as_str()
+                    && ["artifact-panel-save-edit", "artifact-panel-revert-edit"]
+                        .iter()
+                        .all(|id| bounds(id).is_some_and(|r| r.2 > 0. && r.3 > 0.)),
+                "closing More restores Save and Revert with the exact edit",
+            );
+            panel.set_steer_instruction("Keep West first".into());
+            true
+        }),
+    ));
+    stages.push((
+        "start revision from the footer",
+        Box::new(|_, _, elapsed| {
+            if elapsed < Duration::from_millis(200) {
+                return false;
+            }
+            check(
+                native_ui_checks::click("canvas-steer-send"),
+                "activate the wrapped footer action",
+            );
+            true
+        }),
+    ));
+    stages.push((
+        "check revision confirmation",
+        Box::new(|_, w, elapsed| {
+            if elapsed < Duration::from_millis(250) {
+                return false;
+            }
+            check_confirmation(w, "Send revision request?");
             true
         }),
     ));
@@ -184,6 +258,10 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             if elapsed < Duration::from_millis(200) {
                 return false;
             }
+            check(
+                sends().is_empty(),
+                "canceling revision and audio sent nothing",
+            );
             // Reveal the last tab with the mouse. A clipped element is not
             // reachable through the testing backend's accessibility tree.
             if let Some((x, y, _, h)) = bounds("artifact-panel-fullscreen") {
