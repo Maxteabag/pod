@@ -163,6 +163,8 @@ fn menu_open(window: &crate::AppWindow) {
 }
 
 pub fn conversation_view_check(out: String) {
+    let writing = out.clone();
+    let focused = out.clone();
     let solo = out.clone();
     let (out1, out2, out3, out4, out5, out6, out7) = (out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone());
     let (out8, out9, out10) = (out.clone(), out.clone(), out.clone());
@@ -288,7 +290,7 @@ pub fn conversation_view_check(out: String) {
             check(control("/__control/agent", &json!({"session": SESSION, "set": {"latest_state": "thinking", "busy": true, "turn_started_at": now_ms() - 65_000}})).is_ok(), "the agent starts working");
             true
         })),
-        ("running from the snapshot", Box::new(move |_app, _window, elapsed| {
+        ("running from the snapshot", Box::new(move |_app, window, elapsed| {
             let Some(boxed) = row(BOX) else { return false };
             if elapsed < Duration::from_millis(300) {
                 return false;
@@ -298,6 +300,7 @@ pub fn conversation_view_check(out: String) {
             check(boxed.live.shimmer == "accent", "it shimmers while the turn runs");
             let ids = ids();
             check(ids.last().map(String::as_str) == Some(BOX), &format!("under the newest message: {ids:?}"));
+            layout_proofs::running_header(window, &boxed, false);
             shot(&out3, "conversation-03-running");
             check(control("/__control/live", &json!({"on": true})).is_ok(), "the Host turns live items on");
             app_now().engine.borrow_mut().reconnect();
@@ -311,21 +314,48 @@ pub fn conversation_view_check(out: String) {
             }
             let at = now_ms();
             let event = json!({"ops": [
-                {"op": "turn", "turn": {"turn_id": "t-2", "status": "running", "started_at_ms": at - 5_000}},
-                {"op": "status", "activity": {"state": "tool", "headline": "", "turn_started_ms": at - 5_000, "tool": {"name": "Bash", "label": "cargo build", "started_at_ms": at - 2_000}}},
+                {"op": "turn", "turn": {"turn_id": "t-2", "status": "running", "started_at_ms": at - 16_000}},
+                {"op": "status", "activity": {"state": "responding", "turn_started_ms": at - 16_000}},
                 {"op": "upsert", "id": "it-failed", "kind": "tool", "rev": 1, "item": {"turn_id": "t-2", "kind": "tool", "status": "failed", "ordinal": 1, "started_at_ms": at - 3_000,
                     "tool": {"name": "Bash", "call_id": "call-failed", "category": "exec", "label": "make check", "command": "make check"}}},
                 {"op": "upsert", "id": "it-1", "kind": "tool", "rev": 1, "item": {"turn_id": "t-2", "kind": "tool", "status": "running", "ordinal": 2, "started_at_ms": at - 2_000,
                     "tool": {"name": "Bash", "call_id": "call-2", "category": "exec", "label": "cargo build", "command": "cargo build"}}},
                 {"op": "upsert", "id": "it-0", "kind": "message", "rev": 1, "item": {"turn_id": "t-2", "kind": "message", "status": "completed", "phase": "commentary", "ordinal": 0,
                     "started_at_ms": at - 4_000, "text": "Let me build it first."}},
+            ]});
+            check(control("/__control/live-event", &json!({"session": SESSION, "event": event})).is_ok(), "the turn is writing after using tools");
+            crate::artifacts_view::leave(app);
+            app_now().focus_transcript();
+            true
+        })),
+        ("single-line writing", Box::new(move |_, window, elapsed| {
+            let Some(boxed) = row(BOX) else { return false };
+            if boxed.live.title != "Writing…" || !super::report().transcript_focused || elapsed < Duration::from_millis(450) {
+                return false;
+            }
+            check(boxed.live.secondary.is_empty() && boxed.live.expandable && !boxed.live.expanded
+                && !boxed.live.meta.is_empty(), "Writing has a clock and chevron without a subtitle");
+            layout_proofs::running_header(window, &boxed, false);
+            shot(&writing, "conversation-03-writing");
+            crate::headless::press("k");
+            true
+        })),
+        ("focus the writing row", Box::new(move |app, window, elapsed| {
+            if elapsed < Duration::from_millis(450) { return false; }
+            check(crate::artifacts_view::selected(app).as_deref() == Some(BOX), "K selects the writing row");
+            layout_proofs::running_header(window, &row(BOX).unwrap(), true);
+            shot(&focused, "conversation-03-focus");
+            crate::artifacts_view::leave(app);
+            let at = now_ms();
+            let event = json!({"ops": [
+                {"op": "status", "activity": {"state": "tool", "headline": "", "turn_started_ms": at - 17_000, "tool": {"name": "Bash", "label": "cargo build", "started_at_ms": at - 2_000}}},
                 {"op": "main_turn", "main_turn": {"turn_id": "t-main", "audience": "agents", "status": "running", "started_at_ms": at - 60_000, "tool_count": 2,
                     "activity": {"state": "tool", "tool": {"name": "Read"}}}},
             ]});
             check(control("/__control/live-event", &json!({"session": SESSION, "event": event})).is_ok(), "a fork's turn runs a tool while the agent's own turn works for another agent");
             true
         })),
-        ("running live", Box::new(move |_app, _window, elapsed| {
+        ("running live", Box::new(move |_app, window, elapsed| {
             let Some(boxed) = row(BOX) else { return false };
             if boxed.live.title != "Running cargo build…" || elapsed < Duration::from_millis(400) {
                 return false;
@@ -334,6 +364,7 @@ pub fn conversation_view_check(out: String) {
             check(boxed.live.expandable && !boxed.live.expanded, "the box opens in place");
             let ids = ids();
             check(!ids.iter().any(|i| matches!(i.as_str(), "live:it-1" | "live:it-failed" | "live:it-0")), &format!("the turn's tools and its words in between are not drawn: {ids:?}"));
+            layout_proofs::running_header(window, &boxed, false);
             shot(&out4, "conversation-04-running-live");
             crate::artifacts_view::toggle_live(&app_now(), BOX);
             true
