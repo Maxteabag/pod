@@ -122,10 +122,21 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 &format!("Open {external:?} and More {more:?} above {viewport:?}"),
             );
             check_steering(w);
-            // Accessibility can select an offscreen tab. Its whole hit box must then be visible.
-            if let Some(tab) = element("aux-tab-terminal") {
-                tab.invoke_accessible_default_action();
+            // Reveal the last tab with the mouse. A clipped element is not
+            // reachable through the testing backend's accessibility tree.
+            if let Some((x, y, _, h)) = bounds("artifact-panel-fullscreen") {
+                headless::wheel(x - 32., y + h / 2., -450.);
             }
+            true
+        }),
+    ));
+    stages.push((
+        "choose the revealed terminal",
+        Box::new(|_, _, elapsed| {
+            if elapsed < Duration::from_millis(350) {
+                return false;
+            }
+            check(native_ui_checks::click("aux-tab-terminal"), "wheel exposes Terminal");
             true
         }),
     ));
@@ -141,7 +152,10 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             let full = bounds("artifact-panel-fullscreen");
             check(
                 w.global::<ArtifactPanelBridge>().get_aux_tab() == "terminal"
-                    && tab.zip(full).is_some_and(|(t, f)| t.0 + t.2 <= f.0)
+                    && tab.zip(full).is_some_and(|(t, f)| {
+                        bounds("artifact-panel-strip")
+                            .is_some_and(|strip| within(&t, &strip) && t.0 + t.2 <= f.0)
+                    })
                     && full
                         .zip(bounds("block-view-close"))
                         .is_some_and(|(f, c)| f.0 + f.2 <= c.0),

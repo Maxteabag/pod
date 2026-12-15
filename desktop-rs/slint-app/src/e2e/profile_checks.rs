@@ -556,7 +556,7 @@ pub(super) fn backend_row_check(out: String) {
                 return false;
             }
             check(bridge.get_transit_title() == "Move Rachel to Codex · GPT-5.5?", &format!("Move asks first: {}", bridge.get_transit_title()));
-            check(bridge.get_transit_body().contains("takes the conversation's messages along"), "and says what comes along");
+            check(bridge.get_transit_body() == clarp_core::transit::CONFIRM_BODY, "and says what comes along");
             shot(&out4, "backend-04-confirm");
             headless::press(Key::Escape);
             true

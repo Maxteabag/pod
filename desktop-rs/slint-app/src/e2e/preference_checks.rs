@@ -343,14 +343,16 @@ pub(super) fn switcher_check(out: String) {
             if !window.get_switcher_placeholder().starts_with("Font size") || elapsed < Duration::from_millis(200) {
                 return false;
             }
-            headless::type_text("18");
+            // Use a size distinct from every bundled default. Choosing a
+            // theme's own size clears the override by design.
+            headless::type_text("21");
             true
         })),
-        ("18 px", Box::new(|_, window, elapsed| {
-            if window.get_switcher_query() != "18" || elapsed < Duration::from_millis(200) {
+        ("21 px", Box::new(|_, window, elapsed| {
+            if window.get_switcher_query() != "21" || elapsed < Duration::from_millis(200) {
                 return false;
             }
-            check(first(window) == "command:18 px", &format!("its sizes are listed: {}", first(window)));
+            check(first(window) == "command:21 px", &format!("its sizes are listed: {}", first(window)));
             headless::press(Key::Return);
             true
         })),
@@ -359,10 +361,10 @@ pub(super) fn switcher_check(out: String) {
                 let engine = app.engine.borrow();
                 engine.font_override(&engine.reading_theme()).and_then(|f| f.size)
             };
-            if window.get_switcher_open() || size != Some(18.0) || !report().composer_focused || elapsed < Duration::from_millis(200) {
+            if window.get_switcher_open() || size != Some(21.0) || !report().composer_focused || elapsed < Duration::from_millis(200) {
                 return false;
             }
-            check(true, "choosing 18 px sets the chat's font size");
+            check(true, "choosing 21 px sets the chat's font size");
             // A number steps from where it is: back to the theme's size, then +1.
             let size = || {
                 let app = app_now();

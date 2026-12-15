@@ -17,6 +17,8 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
         padding-right: Space.normal;
         spacing: Space.tight;
         PanelStrip {
+            accessible-role: groupbox;
+            accessible-id: "artifact-panel-strip";
             min-width: 0px;
             horizontal-stretch: 1;
             selection: terminal.active ? terminal.bounds : jobs.active ? jobs.bounds
@@ -129,6 +131,13 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
     in property <bool> show-switcher;
     vertical-stretch: 0;
     background: Palette.raised;
+    property <bool> external: ArtifactPanelBridge.mode != "list" && (ArtifactPanelBridge.browser || ArtifactPanelBridge.can-open-external);
+    property <bool> compact-actions: root.width < Grid.u180 + 3 * ChromeText.label;
+    function open-original() {
+        root.export-menu-open = false;
+        root.version-menu-open = false;
+        ArtifactPanelBridge.open-external();
+    }
     height: header-col.preferred-height;
     header-col := VerticalLayout {
         padding-left: Space.room;
@@ -177,7 +186,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 vertical-alignment: center;
             }
             // Subtle zoom indicator appears in the header ONLY when zoomed away from 100%.
-            if ArtifactPanelBridge.mode != "list" && Math.abs(ArtifactPanelBridge.zoom - 1.0) > 0.01: Rectangle {
+            if !root.compact-actions && ArtifactPanelBridge.mode != "list" && Math.abs(ArtifactPanelBridge.zoom - 1.0) > 0.01: Rectangle {
                 y: (parent.height - self.height) / 2;
                 height: Grid.u11;
                 width: zoom-ind.preferred-width + Grid.u5;
@@ -241,16 +250,21 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                         : @tr("Copy");
             }
             // First-class 1-click Open button (browser for HTML reports, OS default viewer for any other format)
-            if ArtifactPanelBridge.mode != "list" && (ArtifactPanelBridge.browser || ArtifactPanelBridge.can-open-external): CanvasActionPill {
+            if root.external && !root.compact-actions: CanvasActionPill {
                 y: (parent.height - self.height) / 2;
                 // i18n: artifact side panel header, open artifact in system browser or default OS viewer
                 label: @tr("Open externally");
                 key-id: "artifact-panel-open-external";
-                clicked => {
-                    root.export-menu-open = false;
-                    root.version-menu-open = false;
-                    ArtifactPanelBridge.open-external();
-                }
+                clicked => { root.open-original(); }
+            }
+            if root.external && root.compact-actions: BlockIcon {
+                y: (parent.height - self.height) / 2;
+                accessible-id: "artifact-panel-open-external";
+                size: Grid.optical15;
+                icon: @image-url("../icons/external-link.svg");
+                // i18n: Same action in a narrow artifact split.
+                label: @tr("Open externally");
+                clicked => { root.open-original(); }
             }
             // Compact overflow menu button (Zoom, Copy, Export, Source & tools, Revise)
             if ArtifactPanelBridge.mode != "list": BlockIcon {

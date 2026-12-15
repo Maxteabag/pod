@@ -25,7 +25,7 @@ component ModeButton inherits LinkButton {
 // Leave room for the icon and a useful path or server name in each column.
 component ChoiceGrid inherits Rectangle {
     in property <int> count;
-    property <int> columns: Math.max(1, Math.floor((self.width + Space.small) / (Grid.u80 + Space.small)));
+    property <int> columns: Math.max(1, Math.min(root.count, Math.floor((self.width + Space.small) / (Grid.u80 + Space.small))));
     property <int> rows: Math.ceil(root.count / root.columns);
     out property <length> span: (self.width + Space.small) / self.columns - Space.small;
     height: self.rows * (Grid.u15 + Space.small) - Space.small;
@@ -105,7 +105,7 @@ export component StartAgentDialog inherits Modal {
                             y: parent.cell-y(index);
                             cell-width: parent.span;
                             text: path;
-                            clicked => { StartAgent.suggestion-chosen(index); }
+                            clicked => { StartAgent.suggestion-chosen(index); form.content-y = 0px; }
                         }
                     }
                     if StartAgent.favorites.length > 0: ChoiceGrid {
@@ -116,7 +116,7 @@ export component StartAgentDialog inherits Modal {
                             cell-width: parent.span;
                             icon: @image-url("../icons/star.svg");
                             text: path;
-                            clicked => { StartAgent.favorite-chosen(index); }
+                            clicked => { StartAgent.favorite-chosen(index); form.content-y = 0px; }
                         }
                     }
                     HorizontalLayout {
