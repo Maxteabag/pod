@@ -663,6 +663,7 @@ export component Row inherits Rectangle {
                     hovered: fold.has-hover;
                     down: fold.pressed;
                     property <bool> can-fold: root.chat.fold-count > 0;
+                    // i18n: Chat list, spoken work badge. {n} is the number of active helpers for this chat.
                     property <string> running: @tr("{n} sub-agent running" | "{n} sub-agents running" % root.chat.running-helpers);
                     accessible-id: self.can-fold ? "fold-helpers:" + root.chat.session : "running-helpers:" + root.chat.session;
                     // i18n: expand or collapse helpers under an agent in the chat list

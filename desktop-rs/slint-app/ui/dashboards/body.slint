@@ -353,8 +353,8 @@ component NativeBlock inherits VerticalLayout {
         }
     }
     if root.block.kind == "collapsible": NativeButton {
-        // i18n: Native artifact canvas. Expandable details heading.
         icon: root.block.active == "true" ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
+        // i18n: Native artifact canvas. Expandable details heading.
         text: root.block.title == "" ? @tr("Details") : root.block.title;
         clicked => { NativeBridge.expand(root.artifact, root.block.key, root.block.active != "true"); }
     }
