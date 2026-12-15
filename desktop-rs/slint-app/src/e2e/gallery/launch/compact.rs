@@ -265,19 +265,17 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
             true
         }),
     ));
-    stages.push((
-        "keep the active contact with search",
-        Box::new(|_, w, t| {
-            if t < Duration::from_millis(350) {
-                return false;
-            }
+    stages.push(capture(
+        out,
+        "search-return",
+        |_| true,
+        |w| {
             focus(w, "Search contacts");
             contact(w, 3);
             if let Some(b) = actions(w) {
                 headless::click(b.0 + b.2 / 2., b.1 + b.3 / 2.);
             }
-            true
-        }),
+        },
     ));
     stages.push((
         "confirm pointer dismissal",

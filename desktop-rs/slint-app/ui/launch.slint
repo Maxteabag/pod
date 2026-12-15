@@ -128,6 +128,9 @@ component ContactRow inherits Rectangle {
 // move, Tab completes the highlighted folder, Enter chooses.
 component DirectoryPicker inherits VerticalLayout {
     spacing: Space.room;
+    out property <bool> editing: search.has-focus;
+    out property <length> search-top: search.absolute-position.y;
+    out property <length> search-span: search.height + Space.room + Grid.u16;
     HorizontalLayout {
         vertical-stretch: 0;
         spacing: Space.normal;
@@ -150,7 +153,7 @@ component DirectoryPicker inherits VerticalLayout {
         changed request => { if (LaunchHub.focus-target == "directory") { self.focus(); } }
     }
     Rectangle {
-        min-height: 0px;
+        min-height: Grid.u16;
         preferred-height: Grid.u112;
         max-height: Grid.u112;
         vertical-stretch: 1;
@@ -187,6 +190,15 @@ component DirectoryPicker inherits VerticalLayout {
             results.content-y = Math.min(Math.max(results.content-y, -self.current * Grid.u16), results.visible-height - (self.current + 1) * Grid.u16);
         }
     }
+}
+
+// Relative to the scrolling content, so a wheel gesture alone never
+// changes the target or forces the viewport back to the focused field.
+struct LaunchFocus {
+    active: bool,
+    top: length,
+    span: length,
+    viewport: length,
 }
 
 // The one-screen New Session hub (NewSessionHub.qml): provider marks, the
@@ -292,17 +304,16 @@ export component NewSessionHub inherits Modal {
                     horizontal-scrollbar-policy: always-off;
                     content-width: self.visible-width;
                     content-height: Math.max(self.visible-height, fields.min-height);
-                    function reveal-input() {
-                        if (!LaunchHub.editing-model || (!root.model-focus && !root.effort-focus)) {
-                            self.content-y = Math.min(0px, self.visible-height - self.content-height);
+                    pure function target(active: bool, top: length, span: length) -> LaunchFocus {
+                        return { active: active, top: top - fields.absolute-position.y,
+                            span: span, viewport: self.visible-height };
+                    }
+                    function reveal(area: LaunchFocus) {
+                        if (area.active && area.viewport > 0px) {
+                            self.content-y = Look.reveal(self.content-y, area.top,
+                                Math.min(area.span, area.viewport), area.viewport, self.content-height);
                         }
                     }
-                    function reveal-choice(top: length, span: length) {
-                        self.content-y = Look.reveal(self.content-y, top - fields.absolute-position.y,
-                            span, self.visible-height, self.content-height);
-                    }
-                    changed visible-height => { self.reveal-input(); }
-                    changed content-height => { self.reveal-input(); }
                     fields := VerticalLayout {
                         x: 0px;
                         width: body.visible-width - Space.room;
@@ -389,10 +400,9 @@ export component NewSessionHub inherits Modal {
                                     SelectBox {
                                         horizontal-stretch: 1;
                                         init => { root.model-focus = self.has-focus; }
-                                        changed has-focus => {
-                                            root.model-focus = self.has-focus;
-                                            if (self.has-focus) { body.reveal-choice(parent.absolute-position.y, parent.height); }
-                                        }
+                                        changed has-focus => { root.model-focus = self.has-focus; }
+                                        property <LaunchFocus> area: body.target(self.has-focus, parent.absolute-position.y, parent.height);
+                                        changed area => { body.reveal(self.area); }
                                         model: LaunchHub.model-labels;
                                         current-index <=> LaunchHub.model-index;
                                         // i18n: New Session dialog, accessibility label of the drop-down that picks the AI model (noun)
@@ -410,10 +420,9 @@ export component NewSessionHub inherits Modal {
                                     SelectBox {
                                         horizontal-stretch: 1;
                                         init => { root.effort-focus = self.has-focus; }
-                                        changed has-focus => {
-                                            root.effort-focus = self.has-focus;
-                                            if (self.has-focus) { body.reveal-choice(parent.absolute-position.y, parent.height); }
-                                        }
+                                        changed has-focus => { root.effort-focus = self.has-focus; }
+                                        property <LaunchFocus> area: body.target(self.has-focus, parent.absolute-position.y, parent.height);
+                                        changed area => { body.reveal(self.area); }
                                         model: LaunchHub.effort-labels;
                                         current-index <=> LaunchHub.effort-index;
                                         // i18n: New Session dialog, accessibility label of the drop-down that picks the reasoning effort (noun: how hard the model thinks)
@@ -441,7 +450,11 @@ export component NewSessionHub inherits Modal {
                             // i18n: New Session dialog, button beside the start folder (verb: choose another folder)
                             LinkButton { text: @tr("Change…"); clicked => { LaunchHub.change-directory(); } }
                         }
-                        if LaunchHub.connected && LaunchHub.choosing-directory: DirectoryPicker { vertical-stretch: 1; }
+                        if LaunchHub.connected && LaunchHub.choosing-directory: DirectoryPicker {
+                            vertical-stretch: 1;
+                            property <LaunchFocus> area: body.target(self.editing, self.search-top, self.search-span);
+                            changed area => { body.reveal(self.area); }
+                        }
                         if LaunchHub.connected && !LaunchHub.choosing-directory: VerticalLayout {
                             spacing: Space.normal;
                             vertical-stretch: 1;
@@ -476,6 +489,9 @@ export component NewSessionHub inherits Modal {
                                 accessible-label: @tr("Contact name");
                                 edited(text) => { LaunchHub.name-edited(text); }
                                 init => { if (LaunchHub.open && LaunchHub.focus-target == "name") { self.focus(); } }
+                                property <LaunchFocus> area: body.target(self.has-focus, self.absolute-position.y,
+                                    self.height);
+                                changed area => { body.reveal(self.area); }
                                 property <int> request: LaunchHub.focus-request;
                                 changed request => { if (LaunchHub.focus-target == "name") { self.focus(); } }
                             }
@@ -490,6 +506,9 @@ export component NewSessionHub inherits Modal {
                                 accessible-label: @tr("Search contacts");
                                 edited(text) => { LaunchHub.search-edited(text); }
                                 init => { if (LaunchHub.open && LaunchHub.focus-target == "search") { self.focus(); } }
+                                property <LaunchFocus> area: body.target(self.has-focus, self.absolute-position.y,
+                                    self.height + Space.normal + root.contact-pitch);
+                                changed area => { body.reveal(self.area); }
                                 property <int> request: LaunchHub.focus-request;
                                 changed request => { if (LaunchHub.focus-target == "search") { self.focus(); } }
                             }
@@ -504,7 +523,10 @@ export component NewSessionHub inherits Modal {
                                                 root.contact-height, self.visible-height, LaunchHub.rows.length * root.contact-pitch);
                                         }
                                     }
-                                    changed current => { self.reveal-contact(); body.reveal-input(); }
+                                    changed current => {
+                                        self.reveal-contact();
+                                        body.reveal(body.target(self.current >= 0, self.absolute-position.y, self.height));
+                                    }
                                     changed visible-height => { self.reveal-contact(); }
                                     for card[index] in LaunchHub.rows: VerticalLayout {
                                         padding-right: Space.medium;
