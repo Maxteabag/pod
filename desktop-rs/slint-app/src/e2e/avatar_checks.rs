@@ -1,6 +1,6 @@
 //! `--check avatars --out DIR`: agent portraits are drawn at the device
 //! size they are shown at, with soft (antialiased) round edges, in two
-//! themes, at two interface scales and at two avatar sizes: the explorer,
+//! themes, multiple device scales and all three avatar sizes: the explorer,
 //! the compact explorer, a pair room and the profile header. Inspect the
 //! Story stroke for each shape and density in both sidebar layouts at 1x.
 //! Each stage saves the window and a zoomed crop of Rachel's and Mike's
@@ -21,10 +21,11 @@ use crate::ProfileBridge;
 
 /// The default (medium) sizes, in logical pixels: explorer row, compact
 /// row and profile header.
-const ROW: f32 = 44.0;
+const ROW: f32 = 52.0;
+const COMPACT: f32 = 40.0;
 /// The large sizes.
-const LARGE_ROW: f32 = 52.0;
-const LARGE_COMPACT: f32 = 38.0;
+const LARGE_ROW: f32 = 60.0;
+const LARGE_COMPACT: f32 = 48.0;
 const LARGE_CARD: f32 = 48.0;
 /// How long a stage waits for what the new size or scale should bring,
 /// before it measures anyway (and fails, if it never came).
@@ -141,7 +142,8 @@ fn capture(out: &str, stage: &str, window: &crate::AppWindow, names: &[&str], lo
         let found = avatar(who, logical);
         let (x, y, w) = found.or_else(|| super::explorer_row(who).map(|r| (r.0 + 8.0, r.1 + 8.0, 40.0, 40.0))).map(|r| (r.0, r.1, r.2))?;
         let device = ((x * scale).round() as u32, (y * scale).round() as u32, (w * scale).round() as u32);
-        let margin = 4;
+        // Include the complete Story stroke and the clear strip beyond it at any DPI.
+        let margin = side(6., scale);
         let (cx, cy) = (device.0.saturating_sub(margin), device.1.saturating_sub(margin));
         let crop = image::imageops::crop_imm(&frame, cx, cy, device.2 + 2 * margin, device.2 + 2 * margin).to_image();
         let zoom = image::imageops::resize(&crop, crop.width() * 6, crop.height() * 6, image::imageops::FilterType::Nearest);
@@ -299,6 +301,31 @@ fn story_stages(out: &str, stages: &mut Vec<Stage>) {
     }
 }
 
+// Change the preference while the list is already compact. Both the
+// sidebar and the decoder must resize without waiting for a roster event.
+fn compact_size(out: String, previous: f32, logical: f32, stage: &'static str) -> Stage {
+    let mut changed = None;
+    (stage, Box::new(move |_, window, elapsed| {
+        let Some(start) = changed else {
+            let width = window.get_explorer_compact_width();
+            change_setting(window, "avatar-size");
+            let updated = window.get_explorer_compact_width();
+            check((updated - width - (logical - previous)).abs() < 0.5,
+                &format!("{stage}: compact sidebar resizes immediately from {width} to {updated} for {previous} to {logical}"));
+            changed = Some(elapsed);
+            return false;
+        };
+        let want = side(logical, scale(window));
+        let ready = ["rachel", "mike"].iter().all(|id| row_portrait(window, id) == want);
+        if elapsed - start < Duration::from_millis(500) || (!ready && elapsed - start < SETTLE) {
+            return false;
+        }
+        check(ready && window.get_explorer_compact(), &format!("{stage}: both portraits reach {want} device pixels"));
+        measure(&out, stage, window, logical);
+        true
+    }))
+}
+
 pub fn avatars_check(out: String) {
     let o = |n: usize| (0..n).map(|_| out.clone()).collect::<Vec<_>>();
     let [o1, o2, o3, o4, o5, o6, o7, o8, o9] = <[String; 9]>::try_from(o(9)).expect("nine");
@@ -376,6 +403,12 @@ pub fn avatars_check(out: String) {
                 return false;
             }
             measure(&o6, "paper-1.5x-large-compact", window, LARGE_COMPACT);
+            true
+        })),
+        compact_size(out.clone(), LARGE_COMPACT, 28., "paper-1.5x-small-compact"),
+        compact_size(out.clone(), 28., COMPACT, "paper-1.5x-medium-compact"),
+        ("restore large size", Box::new(|_, window, _| {
+            change_setting(window, "avatar-size");
             change_setting(window, "compact-explorer");
             if let Some(app) = crate::app() {
                 crate::commands::run(&app, window, "list-rooms");

@@ -115,3 +115,20 @@ fn prewarmed_portraits_only_follow_size_changes_within_the_same_shape() {
         assert_eq!(state.lookup(&key(other), None).unwrap_err().size().width, 0);
     }
 }
+
+#[test]
+fn sidebar_sizes_match_the_preference_labels_and_preserve_card_sizes() {
+    use clarp_core::prefs::{Kind, find};
+    let Kind::Choice { default, options, .. } = find("avatarsize").unwrap().kind else {
+        panic!("avatar sizes must remain selectable");
+    };
+    assert_eq!(default, CHOICES[DEFAULT].0);
+    assert_eq!(options.len(), CHOICES.len());
+    let expected = [(36., 28., 34.), (52., 40., 40.), (60., 48., 48.)];
+    assert_eq!(CHOICES.len(), expected.len());
+    for ((&(id, name, size), &(key, label)), dims) in CHOICES.iter().zip(options).zip(expected) {
+        assert_eq!(key, id);
+        assert_eq!(label, format!("{name} · {} px", size.row));
+        assert_eq!((size.row, size.compact, size.card), dims);
+    }
+}

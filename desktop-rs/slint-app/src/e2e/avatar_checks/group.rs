@@ -52,6 +52,15 @@ fn fractional(out: String, compact: bool, dpi: f32) -> Stage {
             if frame == *ready.get_or_insert(frame) {
                 return false;
             }
+            let expected = if compact { super::COMPACT } else { super::ROW };
+            check(
+                (size - expected).abs() < 0.01
+                    && row_portrait(window, "rachel") == side(expected, dpi),
+                &format!(
+                    "{name}: medium {expected}px face at {dpi}x is {} device pixels",
+                    row_portrait(window, "rachel")
+                ),
+            );
             let row = explorer_row("Rachel").unwrap_or_default();
             check(
                 row.2 > 0. && row.2 < 220.,
@@ -99,7 +108,7 @@ fn collapsed(window: &crate::AppWindow) -> bool {
 }
 
 pub(super) fn stages(out: &str, stages: &mut Vec<Stage>) {
-    for dpi in [1.25, 1.5] {
+    for dpi in [1.25, 1.5, 2.] {
         for compact in [false, true] {
             stages.push(fractional(out.to_owned(), compact, dpi));
         }

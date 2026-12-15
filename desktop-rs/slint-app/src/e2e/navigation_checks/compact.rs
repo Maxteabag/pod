@@ -259,9 +259,9 @@ fn exercise_case(stages: &mut Vec<Stage>, mode: &'static str, density: &'static 
     })));
 }
 
-// The fixture uses the medium 32px portrait and 100% chrome. Its
+// The fixture uses the medium 40px portrait and 100% chrome. Its
 // declared group floor and the separate queue slot are both observable.
-const SHORT_WIDTH: f32 = 176.;
+const SHORT_WIDTH: f32 = 184.;
 
 pub(super) fn decision_indicator(stages: &mut Vec<Stage>, out: String) {
     use i_slint_backend_testing::AccessibleRole;
