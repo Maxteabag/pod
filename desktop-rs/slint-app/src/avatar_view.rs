@@ -86,7 +86,7 @@ pub fn apply(app: &App, window: &AppWindow) {
     let sizes = sizes(app);
     let art = window.global::<AvatarArt>();
     art.set_corner_ratio(avatar_corner_ratio(SHAPE.get()));
-    art.set_device_pixel(window.window().scale_factor().recip());
+    art.set_device_scale(window.window().scale_factor());
     if (art.get_row() - sizes.row).abs() > f32::EPSILON {
         art.set_row(sizes.row);
     }
@@ -118,7 +118,7 @@ pub fn remake() {
     let Some(window) = crate::window() else { return };
     let art = window.global::<AvatarArt>();
     art.set_corner_ratio(avatar_corner_ratio(SHAPE.get()));
-    art.set_device_pixel(window.window().scale_factor().recip());
+    art.set_device_scale(window.window().scale_factor());
     art.set_revision(art.get_revision() + 1);
     // After the scale change is handled, not inside it.
     slint::Timer::single_shot(std::time::Duration::ZERO, || refresh_for_portraits("avatar device size changed".into()));

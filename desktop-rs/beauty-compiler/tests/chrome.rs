@@ -534,7 +534,7 @@ fn portrait_defaults_and_fractional_edges_follow_the_decoder() {
     rejects_change(
         "reserve a device pixel",
         ui,
-        "Math.max(Grid.optical3, Grid.u1 + self.device-pixel)",
+        "Math.max(Grid.optical3, Grid.u1 + Grid.pixel / self.device-scale)",
         "Grid.optical3",
     );
     for (from, to) in [
