@@ -127,6 +127,28 @@ pub(super) fn overview(window: &AppWindow) {
         }
         false
     });
+    // Compact rows deliberately show two full-width lines in place of
+    // badges. Require them both below the name and status. A wide row
+    // must still pass the original badge corner and centering checks.
+    if last.is_none() {
+        let catalog = window.global::<crate::ModulesBridge>().get_catalogue();
+        let data = catalog
+            .iter()
+            .find(|entry| entry.id == "intentions")
+            .unwrap();
+        let labels = [&data.title, &data.status, &data.policy, &data.cost];
+        let [title, status, policy, cost] =
+            labels.map(|text| text_size(&row, text).map_or(0., |(width, _)| width.ceil()));
+        // Two card insets, a gap before each tag, and two insets per tag.
+        let inline = 2. * 12. + title.max(status) + policy + cost + 6. * 8.;
+        let lines = labels.map(|text| label_bounds(&row, text));
+        check(
+            inline > width - 0.51 && lines.windows(2).all(|pair|
+                matches!(pair, [Some(a), Some(b)] if a.1 + a.3 <= b.1 && (a.0-b.0).abs() < 1.)),
+            &format!("all four labels stack when {inline}px cannot fit in {width}px: {lines:?}"),
+        );
+        return;
+    }
     let outer = radius(&row);
     check(
         last.zip(outer)
@@ -157,4 +179,17 @@ pub(super) fn form(window: &AppWindow) {
         return check(false, "the editor has a Hook selector");
     };
     edges::gutter(&hook);
+    let frame = find(window, "module-editor-model")
+        .and_then(|input| ancestors(input).find(|it| radius(it).is_some()));
+    let tree = ItemRc::new_root(WindowInner::from_pub(window.window()).component());
+    let label = label_bounds(&tree, "Model override · locked by policy");
+    check(
+        label
+            .zip(frame.as_ref().map(rect))
+            .is_some_and(|(caption, field)| field.1 - caption.1 - caption.3 >= 3.9),
+        &format!(
+            "model caption {label:?} clears the field {:?}",
+            frame.as_ref().map(rect)
+        ),
+    );
 }

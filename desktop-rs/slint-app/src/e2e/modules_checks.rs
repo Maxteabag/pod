@@ -179,7 +179,11 @@ pub(super) fn run(out: String) {
                 );
                 check(
                     detail.janitors.row_data(0).is_some_and(|row| {
-                        row.observed.contains("1068.4 avg tokens") && row.runs.row_count() == 2
+                        row.observed.contains("1068.4 avg tokens")
+                            && row
+                                .observed
+                                .ends_with("5341\u{a0}tokens\u{a0}in\u{a0}24\u{a0}h")
+                            && row.runs.row_count() == 2
                     }),
                     "observed usage and recent logs are mapped from the Host",
                 );

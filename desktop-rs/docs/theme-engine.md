@@ -319,9 +319,14 @@ exercises both 30% and 55% with a 24-hour timestamp. It also measures the
 full AM/PM string with the renderer. A long clock can move below a short
 outgoing bubble. In other streams it can use the inline Copy column once
 the footer clears the button. Both remain part of the measured message.
-The `modules-ui` check
-scrolls the editor and measures the cost badge and the expanded scrollbar
-gutter independently of the label exposed to assistive technology.
+A hover and click check reaches Copy and verifies the isolated clipboard.
+Two more log cases leave little or no spacing after the first line.
+
+The `modules-ui` check scrolls to a required module. It shapes the title,
+status, policy and cost independently of the accessible name. Compact cards
+stack all four labels when the badges would consume the name. Wide ones
+preserve the inset badge corners. The check also measures the editor caption
+gap and the clearance needed by an expanded scrollbar.
 
 Inspect the PNGs alongside `manifest.json`. The manifest records the
 binary hash, each captured image hash and failures. A missing capture,
