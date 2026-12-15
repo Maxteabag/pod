@@ -251,7 +251,10 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         out,
         "menu-palette",
         |w| w.get_switcher_open(),
-        |_| headless::press(Key::Escape),
+        |w| {
+            labels::guide(w);
+            headless::press(Key::Escape);
+        },
     ));
     stages.push((
         "open font options",

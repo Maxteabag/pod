@@ -137,7 +137,8 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                         &format!("{name} {id} {item:?} fits"),
                     );
                 }
-                let matched = bounds(&format!("row:{}", app.marked_row()));
+                check(app.marked_row() == "r2", "the first highlight is the reply");
+                let matched = bounds("row:r2");
                 check(
                     matched
                         .zip(bar)
@@ -160,7 +161,11 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     window.global::<FindBridge>().get_number() == 1,
                     "older match shown",
                 );
-                mark(window, bounds(&format!("row:{}", app.marked_row())), true);
+                check(
+                    app.marked_row() == "r1",
+                    "Older moved the highlight to the prompt",
+                );
+                mark(window, bounds("row:r1"), true);
                 check(native_ui_checks::click("find-close"), "click close");
                 true
             }),

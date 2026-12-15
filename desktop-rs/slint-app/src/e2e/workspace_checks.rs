@@ -16,6 +16,10 @@ pub(super) fn composer_check(out: String) {
             // The buttons check covers Standard mode. Exercise the compact
             // keyboard composer with the same fake upload and send paths.
             crate::look::set_pref(&app_now(), window, "interactionmode", "keyboard");
+            if let Ok(theme) = std::env::var("CLARP_CHECK_THEME") {
+                app.engine.borrow_mut().set_reading_theme(&theme);
+                crate::pump();
+            }
             // The fake Host listens on loopback. Exercise the upload path
             // even though a loopback Host normally reads files in place.
             app.engine.borrow_mut().set_shared_filesystem(false);
@@ -100,12 +104,13 @@ pub(super) fn composer_check(out: String) {
             check(control("/__control/agent", &quota).is_ok(), "the Host reports a queue and an exhausted quota");
             true
         })),
-        ("notices", Box::new(move |_, _window, elapsed| {
+        ("notices", Box::new(move |_, window, elapsed| {
             let ready = view().attachments.row_data(0).is_some_and(|c| c.status == "ready");
             if !ready || view().queued != 2 || elapsed < Duration::from_millis(300) {
                 return false;
             }
             check(view().quota_notice.starts_with("Claude is out of quota"), &format!("the quota notice shows: {:?}", view().quota_notice));
+            gallery::labels::quota(window);
             shot(&out2, "composer-01-notices");
             app_now().focus_composer();
             headless::press_with(&[Key::Control], Key::Return);
