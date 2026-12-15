@@ -61,7 +61,21 @@ fn inspect(w: &AppWindow, dialog: bool, state: &str, words: &str) {
                 check(false, &format!("missing {action}"));
                 continue;
             };
+            let expected =
+                action == "connection-cancel" || !matches!(state, "connecting" | "pairing");
+            check(
+                button.accessible_enabled() == Some(expected),
+                &format!("{state} {action} enabled={expected}"),
+            );
+            let caption = button.accessible_label().unwrap_or_default();
             let b = rect(&button);
+            let ink = chrome_layout_checks::descendant(&tree, action)
+                .and_then(|node| errorbar::label_bounds(&node, &caption));
+            check(
+                !caption.is_empty()
+                    && ink.is_some_and(|i| i.0 - b.0 >= 11.5 && b.0 + b.2 - i.0 - i.2 >= 11.5),
+                &format!("{action} {caption:?} fits {b:?} with text in {ink:?}"),
+            );
             let fits = within(&b, &parent)
                 && within(&b, &(0., 0., size.width, size.height))
                 && occupied
@@ -190,8 +204,8 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                         let value = setting.value(app);
                         let label = clarp_core::i18n::translate("", words, "", None, &[]);
                         check(
-                            value.ends_with(&label),
-                            &format!("Host setting ends in {label:?}"),
+                            value.starts_with(&label),
+                            &format!("Host setting begins with {label:?}"),
                         );
                     }
                     inspect(w, dialog, state, words);
@@ -204,4 +218,65 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             ));
         }
     }
+    // An unavailable second Host must never borrow the live Host's
+    // green dot or expose the primary device's Forget action.
+    stages.push((
+        "open peer repair",
+        Box::new(|_, w, _| {
+            w.invoke_open_host_action("http://127.0.0.1:9".into(), "pair".into());
+            true
+        }),
+    ));
+    for (state, words) in [("unauthorized", "Sign in again"), ("pairing", "Pairing…")] {
+        let mut ready = None;
+        stages.push((
+            "separate peer and primary",
+            Box::new(move |_, w, t| {
+                let bridge = w.global::<ConnectionBridge>();
+                if bridge.get_dialog_state() != state || !bridge.get_stored_credential() {
+                    bridge.set_stored_credential(true);
+                    bridge.set_dialog_state(state.into());
+                    ready = None;
+                }
+                if t - *ready.get_or_insert(t) < Duration::from_millis(350) {
+                    return false;
+                }
+                let translated = |s| clarp_core::i18n::translate("", s, "", None, &[]);
+                let name = |id| element(id).and_then(|b| b.accessible_label());
+                check(
+                    !w.get_repair_target().is_empty()
+                        && name("shortcut-status").as_deref()
+                            == Some(translated("Connected").as_str())
+                        && name("connection-status").as_deref() == Some(translated(words).as_str()),
+                    &format!("primary stays connected during peer {state}"),
+                );
+                let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+                check(
+                    chrome_layout_checks::descendant(&tree, "connection-forget")
+                        .is_none_or(|b| !b.is_visible())
+                        && element("connection-submit").and_then(|b| b.accessible_enabled())
+                            == Some(state != "pairing"),
+                    "peer cannot forget primary credentials or submit twice",
+                );
+                true
+            }),
+        ));
+    }
+    stages.push((
+        "cancel peer repair",
+        Box::new(|_, _, _| native_ui_checks::click("connection-cancel")),
+    ));
+    stages.push((
+        "cancel returned to the same Host",
+        Box::new(|app, w, t| {
+            if t < Duration::from_millis(350) {
+                return false;
+            }
+            check(
+                w.get_overlay().is_empty() && app.engine.borrow().connection_state() == "live",
+                "cancel preserves the primary connection",
+            );
+            true
+        }),
+    ));
 }

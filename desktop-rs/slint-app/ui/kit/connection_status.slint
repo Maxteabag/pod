@@ -24,6 +24,7 @@ export global ConnectionLabels {
 
 export component ConnectionStatus inherits Rectangle {
     in property <string> state;
+    in property <bool> allow-wrap;
     in property <length> room: Grid.unbounded;
     visible: root.state != "";
     horizontal-stretch: 0;
@@ -48,7 +49,8 @@ export component ConnectionStatus inherits Rectangle {
         font-size: ChromeText.detail;
         text: ConnectionLabels.describe(root.state);
         color: Palette.muted;
-        overflow: elide;
+        wrap: root.allow-wrap ? word-wrap : no-wrap;
+        overflow: root.allow-wrap ? clip : elide;
         accessible-role: none;
     }
 }

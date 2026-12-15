@@ -606,7 +606,7 @@ fn host() -> Vec<Setting> {
             let engine = app.engine.borrow();
             let Some(window) = app.window.upgrade() else { return engine.base_url().to_owned() };
             let label = window.global::<crate::ConnectionLabels>().invoke_describe(engine.connection_state().into());
-            format!("{}  ·  {label}", engine.base_url())
+            format!("{label}  ·  {}", engine.base_url())
         }),
         Setting::action(
             entry::ORCHESTRATOR,

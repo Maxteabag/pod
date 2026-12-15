@@ -373,19 +373,29 @@ export component ConnectionPage inherits Modal {
     }
     property <bool> show-first-run: root.hosts.length == 0 && root.state != "live" && root.repair-target == "";
     card-width: Grid.u280;
-    card-height: fields.preferred-height;
+    card-height: fields.preferred-height + Space.room + actions.height + Space.panel;
     dismissed => { if (root.can-cancel || root.state == "live" || root.show-first-run) { root.cancel(); } }
-    ScrollView {
+    // Keep the status and the primary action in view when saved Hosts
+    // or large text make the fields taller than the dialog.
+    body := ScrollView {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: Math.max(Math.min(Grid.u48, parent.height / 2),
+            parent.height - Space.room - actions.height - Space.panel);
         horizontal-scrollbar-policy: always-off;
         content-width: self.visible-width;
         content-height: fields.preferred-height;
         fields := VerticalLayout {
             width: Math.max(Grid.pixel, Math.min(root.card-width, root.width - Grid.u20));
             height: self.preferred-height;
-            padding: Space.panel;
+            padding-left: Space.panel;
+            padding-right: Space.panel;
+            padding-top: Space.panel;
+            padding-bottom: 0px;
             spacing: Space.room;
             // i18n: Connection page, title (verb phrase); Pod is the product name
-            Text { accessible-id: "connection-heading"; text: @tr("Connect to Pod"); color: Palette.text; font-size: ChromeText.subhead; font-weight: 600; }
+            Text { accessible-id: "connection-heading"; text: @tr("Connect to Pod"); wrap: word-wrap; color: Palette.text; font-size: ChromeText.subhead; font-weight: 600; }
             if root.show-first-run: FirstSteps {
                 prefix: "connection-";
                 show-install <=> HostDownBridge.show-install;
@@ -401,7 +411,7 @@ export component ConnectionPage inherits Modal {
                 guidance: @tr("Run this command in Terminal, then choose Connect.");
             }
             // i18n: Connection page, heading over the Hosts this app has connected to before (Host is the product noun, keep capitalised)
-            if root.hosts.length > 0: Text { text: @tr("Saved Hosts"); color: Palette.muted; font-size: ChromeText.note; }
+            if root.hosts.length > 0: Text { text: @tr("Saved Hosts"); wrap: word-wrap; color: Palette.muted; font-size: ChromeText.note; }
             // At most six (the app sends no more); Ctrl+K finds every saved Host.
             for host in root.hosts: HorizontalLayout {
                 visible: root.repair-target == "" && host.url != root.switch-from;
@@ -476,7 +486,7 @@ export component ConnectionPage inherits Modal {
             }
             if root.repair-target == "" && root.switch-from == "": Rectangle { height: Grid.pixel; background: Palette.border; }
             // i18n: Connection page, section heading for adding an organization-managed Host by domain or URL
-            if root.repair-target == "" && root.switch-from == "": Text { text: @tr("Sign in through work"); color: Palette.muted; font-size: ChromeText.note; }
+            if root.repair-target == "" && root.switch-from == "": Text { text: @tr("Sign in through work"); wrap: word-wrap; color: Palette.muted; font-size: ChromeText.note; }
             if root.repair-target == "" && root.switch-from == "": HorizontalLayout {
                 spacing: Space.normal;
                 Field {
@@ -505,66 +515,83 @@ export component ConnectionPage inherits Modal {
             }
             if !OrgGovBridge.managed-host-busy && root.error != "": Text { text: root.error; color: Palette.danger; font-size: ChromeText.note; wrap: word-wrap; }
             Rectangle { height: Space.tight; }
-            // Keep the primary action at the trailing edge. When space is
-            // tight, wrap whole actions before squeezing the status text.
-            actions := Rectangle {
-                property <length> line: Grid.u16;
-                property <length> gap: Space.normal;
-                property <length> last-two: submit-btn.width + (forget-btn.visible ? forget-btn.width + self.gap : 0px);
-                property <bool> split-key: self.last-two > self.width;
-                property <bool> split-cancel: cancel-btn.visible
-                    && cancel-btn.width + self.gap + self.last-two > self.width;
-                property <length> first-width: self.split-cancel ? cancel-btn.width
-                    : self.split-key ? forget-btn.width
-                    : self.last-two + (cancel-btn.visible ? cancel-btn.width + self.gap : 0px);
-                property <length> first-y: status.visible && status.width + Space.medium + self.first-width > self.width
-                    ? status.height + self.gap : 0px;
-                height: submit-btn.y + submit-btn.height;
-                status := ConnectionStatus {
-                    accessible-id: "connection-status";
-                    state: root.state;
-                    room: parent.width;
-                    x: 0px;
-                    y: actions.first-y > 0px ? 0px : (actions.line - self.height) / 2;
-                }
-                cancel-btn := TextButton {
-                    visible: root.can-cancel || root.state == "live" || root.show-first-run;
-                    enabled: self.visible;
-                    accessible-id: "connection-cancel";
-                    // i18n: Connection page, button (verb): close the page without connecting
-                    text: @tr("Cancel");
-                    width: self.min-width;
-                    x: parent.width - actions.first-width;
-                    y: actions.first-y;
-                    clicked => { root.cancel(); }
-                }
-                forget-btn := TextButton {
-                    visible: root.repair-target == "" && root.switch-from == "" && root.stored && server.text == root.base-url;
-                    accessible-id: "connection-forget";
-                    // i18n: Connection page, button (verb phrase): delete the access token this computer has saved
-                    text: @tr("Forget device key");
-                    danger: true;
-                    width: self.min-width;
-                    x: parent.width - (actions.split-key ? self.width : actions.last-two);
-                    y: actions.first-y + (actions.split-cancel ? actions.line + actions.gap : 0px);
-                    enabled: self.visible && !root.connecting;
-                    clicked => { token.text = ""; code.text = ""; root.forget(); }
-                }
-                submit-btn := TextButton {
-                    accessible-id: "connection-submit";
-                    // i18n: Connection page, main button while connecting (a state)
-                    text: root.connecting ? @tr("Connecting…")
-                        // i18n: Connection page, main button when a code has been entered, pairs the computer
-                        : code.text != "" ? @tr("Pair")
-                        // i18n: Connection page, main button to connect to a saved computer
-                        : @tr("Connect");
-                    primary: true;
-                    width: self.min-width;
-                    x: parent.width - self.width;
-                    y: forget-btn.y + (actions.split-key ? actions.line + actions.gap : 0px);
-                    enabled: !root.connecting;
-                    clicked => { root.submit(code.text != ""); }
-                }
+        }
+    }
+    // Normally fixed. In a very short window, even the actions can
+    // require scrolling when translated labels wrap.
+    ScrollView {
+        x: 0px;
+        y: body.height;
+        width: parent.width;
+        height: Math.max(Grid.pixel, parent.height - self.y);
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        content-height: Space.room + actions.height + Space.panel;
+        actions := Rectangle {
+            x: Space.panel;
+            y: Space.room;
+            width: Math.max(Grid.pixel, Math.min(root.card-width, root.width - Grid.u20) - 2 * self.x);
+            property <length> gap: Space.normal;
+            property <length> last-two: submit-btn.width + (forget-btn.visible ? forget-btn.width + self.gap : 0px);
+            property <bool> split-key: forget-btn.visible && self.last-two > self.width;
+            property <bool> split-cancel: cancel-btn.visible
+                && cancel-btn.width + self.gap + self.last-two > self.width;
+            property <length> first-width: self.split-cancel ? cancel-btn.width
+                : self.split-key ? forget-btn.width
+                : self.last-two + (cancel-btn.visible ? cancel-btn.width + self.gap : 0px);
+            property <length> first-y: status.visible && status.width + Space.medium + self.first-width > self.width
+                ? status.height + self.gap : 0px;
+            property <length> first-height: self.split-cancel ? cancel-btn.height
+                : self.split-key ? forget-btn.height : submit-btn.height;
+            height: submit-btn.y + submit-btn.height;
+            status := ConnectionStatus {
+                accessible-id: "connection-status";
+                state: root.state;
+                room: parent.width;
+                allow-wrap: true;
+                x: 0px;
+                y: actions.first-y > 0px ? 0px : (actions.first-height - self.height) / 2;
+            }
+            cancel-btn := TextButton {
+                visible: root.can-cancel || root.state == "live" || root.show-first-run;
+                enabled: self.visible;
+                accessible-id: "connection-cancel";
+                // i18n: Connection page, button (verb): close the page without connecting
+                text: @tr("Cancel");
+                width-limit: parent.width;
+                width: self.min-width;
+                x: parent.width - actions.first-width;
+                y: actions.first-y;
+                clicked => { root.cancel(); }
+            }
+            forget-btn := TextButton {
+                visible: root.repair-target == "" && root.switch-from == "" && root.stored && server.text == root.base-url;
+                accessible-id: "connection-forget";
+                // i18n: Connection page, button (verb phrase): delete the access token this computer has saved
+                text: @tr("Forget device key");
+                danger: true;
+                width-limit: parent.width;
+                width: self.min-width;
+                x: parent.width - (actions.split-key ? self.width : actions.last-two);
+                y: actions.first-y + (actions.split-cancel ? cancel-btn.height + actions.gap : 0px);
+                enabled: self.visible && !root.connecting;
+                clicked => { token.text = ""; code.text = ""; root.forget(); }
+            }
+            submit-btn := TextButton {
+                accessible-id: "connection-submit";
+                // i18n: Connection page, main button while connecting (a state)
+                text: root.connecting ? @tr("Connecting…")
+                    // i18n: Connection page, main button when a code has been entered, pairs the computer
+                    : code.text != "" ? @tr("Pair")
+                    // i18n: Connection page, main button to connect to a saved computer
+                    : @tr("Connect");
+                primary: true;
+                width-limit: parent.width;
+                width: self.min-width;
+                x: parent.width - self.width;
+                y: forget-btn.y + (actions.split-key ? forget-btn.height + actions.gap : 0px);
+                enabled: !root.connecting;
+                clicked => { root.submit(code.text != ""); }
             }
         }
     }
