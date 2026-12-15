@@ -32,7 +32,25 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
                                 || (expr.contains("Math.min(") && expr.contains("capacity"))
                         })
                 });
-            if !scroller && !shares && !bounded {
+            // A measured strip with a stacked fallback is bounded by
+            // construction. Require both branches to contain this control.
+            let root = elements(element).last().unwrap();
+            let stacked = binding(&root, "stack-actions")
+                .is_some_and(|value| value.contains(".preferred-width>"))
+                && ancestors(element).any(|n| {
+                    n.kind() == K::ConditionalElement
+                        && super::expression(&n)
+                            .split(':')
+                            .next()
+                            .is_some_and(|guard| guard.contains("!root.stack-actions"))
+                })
+                && root.descendants().any(|n| {
+                    n.kind() == K::ConditionalElement
+                        && super::expression(&n).contains("&&root.stack-actions:VerticalLayout")
+                        && n.descendants()
+                            .any(|child| child.kind() == K::Element && kind(&child) == ty)
+                });
+            if !scroller && !shares && !bounded && !stacked {
                 report(
                     "dynamic choices need wrapping rows or a bounded scroller instead of one shrinking horizontal strip",
                 );
