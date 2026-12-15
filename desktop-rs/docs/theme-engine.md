@@ -320,7 +320,10 @@ full AM/PM string with the renderer. A long clock can move below a short
 outgoing bubble. In other streams it can use the inline Copy column once
 the footer clears the button. Both remain part of the measured message.
 A hover and click check reaches Copy and verifies the isolated clipboard.
-Two more log cases leave little or no spacing after the first line.
+Two more log cases leave little or no spacing after the first line. Run
+`CLARP_CHECK_THEME=hacker slint-app/tests/check.sh workspace-chrome OUT`
+on the test machine for both log cases. Use `CLARP_CHECK_THEME=lemon-pop`
+for the bubble width cases. The running app verifies the requested palette.
 
 The `modules-ui` check scrolls to a required module. It shapes the title,
 status, policy and cost independently of the accessible name. Compact cards

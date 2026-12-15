@@ -68,12 +68,17 @@ pub(super) fn summary(window: &AppWindow, id: &str) {
     let outer = Box2(x, y, w, h);
     let mut prior = Vec::new();
     edges::gutter(&row);
-    for label in [&data.title, &data.status, &data.policy, &data.cost] {
+    let mut sizes = [0_f32; 4];
+    for (size, label) in sizes
+        .iter_mut()
+        .zip([&data.title, &data.status, &data.policy, &data.cost])
+    {
         if label.is_empty() {
             check(false, &format!("missing fixture label on {id}"));
             continue;
         }
         let full = text_size(&row, label);
+        *size = full.map_or(0., |(width, _)| width.ceil());
         let shown = label_bounds(&row, label).map(|(x, y, w, h)| Box2(x, y, w, h));
         check(
             outer.pad(-5.).shows(shown, window.window().scale_factor())
@@ -89,6 +94,10 @@ pub(super) fn summary(window: &AppWindow, id: &str) {
             prior.push(shown);
         }
     }
+    let [title, status, policy, cost] = sizes;
+    // Two card insets, a gap before each tag and two insets per tag.
+    let inline = 2. * 12. + title.max(status) + policy + cost + 6. * 8.;
+    placement(&row, &prior, inline);
 }
 
 pub(super) fn required_visible(window: &AppWindow) -> bool {
@@ -111,14 +120,10 @@ pub(super) fn required_visible(window: &AppWindow) -> bool {
     reveal(window, "module:goals")
 }
 
-pub(super) fn overview(window: &AppWindow) {
-    let Some(row) = find(window, "module:intentions") else {
-        return check(false, "the Intentions summary is visible");
-    };
-    edges::gutter(&row);
-    let (left, top, width, height) = rect(&row);
+fn placement(row: &ItemRc, lines: &[Box2], inline: f32) {
+    let (left, top, width, height) = rect(row);
     let mut last = None;
-    visit(&row, &mut |it| {
+    visit(row, &mut |it| {
         if let Some(r) = radius(it) {
             let (x, y, w, h) = rect(it);
             if x > left && w > 0. && h > 0. && last.is_none_or(|(end, _, _, _)| x + w > end) {
@@ -131,25 +136,17 @@ pub(super) fn overview(window: &AppWindow) {
     // badges. Require them both below the name and status. A wide row
     // must still pass the original badge corner and centering checks.
     if last.is_none() {
-        let catalog = window.global::<crate::ModulesBridge>().get_catalogue();
-        let data = catalog
-            .iter()
-            .find(|entry| entry.id == "intentions")
-            .unwrap();
-        let labels = [&data.title, &data.status, &data.policy, &data.cost];
-        let [title, status, policy, cost] =
-            labels.map(|text| text_size(&row, text).map_or(0., |(width, _)| width.ceil()));
-        // Two card insets, a gap before each tag, and two insets per tag.
-        let inline = 2. * 12. + title.max(status) + policy + cost + 6. * 8.;
-        let lines = labels.map(|text| label_bounds(&row, text));
         check(
-            inline > width - 0.51 && lines.windows(2).all(|pair|
-                matches!(pair, [Some(a), Some(b)] if a.1 + a.3 <= b.1 && (a.0-b.0).abs() < 1.)),
+            inline > width - 0.51
+                && lines.len() == 4
+                && lines.windows(2).all(|pair| {
+                    pair[0].bottom() <= pair[1].1 && (pair[0].0 - pair[1].0).abs() < 1.
+                }),
             &format!("all four labels stack when {inline}px cannot fit in {width}px: {lines:?}"),
         );
         return;
     }
-    let outer = radius(&row);
+    let outer = radius(row);
     check(
         last.zip(outer)
             .is_some_and(|((end, center, r, h), outside)| {
@@ -172,6 +169,45 @@ pub(super) fn card(window: &AppWindow) {
         return check(false, "the editor has a containing card");
     };
     edges::gutter(&card);
+    recent_metric(window, &card);
+}
+
+// A label can wrap within its box yet leave a single letter as the
+// entire final line. Measure ink there, independently of whitespace
+// characters or how the renderer segments words.
+fn recent_metric(window: &AppWindow, card: &ItemRc) {
+    let data = window
+        .global::<crate::ModulesBridge>()
+        .get_detail()
+        .janitors
+        .row_data(0)
+        .unwrap();
+    let text = &data.observed;
+    let Some((_, line)) = text_size(card, text) else {
+        return check(false, "missing usage numbers");
+    };
+    let Some((x, y, w, h)) = label_bounds(card, text) else {
+        return check(false, "the observed cost fits the module card");
+    };
+    let frame = crate::headless::frame_rgb();
+    let colors = window.global::<crate::Palette>();
+    let rgb = |c: slint::Color| [c.red(), c.green(), c.blue()];
+    let paper = rgb(colors.get_control());
+    let ink = rgb(colors.get_muted());
+    let scale = window.window().scale_factor();
+    let px = |v: f32| (v * scale).round() as u32;
+    let start = px(x);
+    let last = (start..px(x + w)).rev().find(|column| {
+        (px(y + h - line)..px(y + h)).any(|row| {
+            frame
+                .get_pixel_checked(*column, row)
+                .is_some_and(|p| beauty_compiler::geometry::status_ink(p.0, paper, ink))
+        })
+    });
+    check(
+        last.is_some_and(|pos| pos >= start + px(2. * line)),
+        &format!("observed cost ends in a complete group, ink from column {start} to {last:?}"),
+    );
 }
 
 pub(super) fn form(window: &AppWindow) {

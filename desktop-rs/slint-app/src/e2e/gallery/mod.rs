@@ -21,18 +21,21 @@ fn preset() -> String {
     std::env::var("CLARP_CHECK_THEME").unwrap_or_else(|_| "studio-light".into())
 }
 
-fn shot(out: &str, name: &str) {
-    let expected = preset();
+pub(super) fn verify_theme(name: &str, expected: &str) {
     let selected = app_now().engine.borrow().reading_theme();
     let w = crate::window().expect("gallery window");
     let live = w.global::<crate::Palette>();
-    let spec = clarp_core::reading_theme::effective(&expected);
+    let spec = clarp_core::reading_theme::effective(expected);
     check(
         expected == selected
             && Some(live.get_accent()) == spec["accent"].as_str().and_then(crate::view::color)
             && Some(live.get_window()) == spec["window"].as_str().and_then(crate::view::color),
         &format!("{name} uses {expected} with its live palette (selected {selected})"),
     );
+}
+
+fn shot(out: &str, name: &str) {
+    verify_theme(name, &preset());
     super::shot(out, name);
 }
 

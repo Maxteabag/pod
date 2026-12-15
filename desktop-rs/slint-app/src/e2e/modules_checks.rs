@@ -120,7 +120,9 @@ pub(super) fn run(out: String) {
                         && modules.iter().any(|row| row.policy == "Org default"),
                     "all organization policies are labelled",
                 );
-                bounds::overview(window);
+                if let Ok(theme) = std::env::var("CLARP_CHECK_THEME") {
+                    super::gallery::verify_theme("modules", &theme);
+                }
                 bounds::summary(window, "intentions");
                 shot(&overview_shot, "modules-overview");
                 true

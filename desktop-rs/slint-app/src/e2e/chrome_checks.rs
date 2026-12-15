@@ -64,6 +64,10 @@ pub(super) fn workspace_chrome(out: String) {
             if !report().composer_focused || view().session != "rachel" || app.engine.borrow().updates_loading() {
                 return false;
             }
+            if let Ok(theme) = std::env::var("CLARP_CHECK_THEME") {
+                app.engine.borrow_mut().set_reading_theme(&theme);
+                crate::pump();
+            }
             run_command(window, "mode-keyboard");
             control("/__control/agent", &serde_json::json!({
                 "session":"rachel", "set":{"context_tokens":198_000, "context_window":1_000_000}
@@ -205,6 +209,12 @@ pub(super) fn workspace_chrome(out: String) {
             headless::press_with(&[Key::Control, Key::Alt], "v");
             true
         })),
+        ("use the full AM/PM clock", Box::new(|_, window, _| {
+            let handle = app_now();
+            crate::look::set_pref(&handle, window, "timestamps", "on");
+            crate::look::set_pref(&handle, window, "timeformat", "12h");
+            true
+        })),
         ("drag split to its minimum", Box::new(|_, window, _| {
             let Some(divider) = window.get_splits().row_data(0) else { return false };
             check(divider.vertical, "the split is vertical");
@@ -263,12 +273,15 @@ pub(super) fn workspace_chrome(out: String) {
             true
         })),
         ("settle Standard mode", Box::new(|_, window, elapsed| {
-            elapsed >= Duration::from_millis(500) && !window.global::<crate::Look>().get_keyboard_focus()
-        })),
-        ("use the full AM/PM clock", Box::new(|_, window, _| {
-            let handle = app_now();
-            crate::look::set_pref(&handle, window, "timestamps", "on");
-            crate::look::set_pref(&handle, window, "timeformat", "12h");
+            if elapsed < Duration::from_millis(500) || window.global::<crate::Look>().get_keyboard_focus() {
+                return false;
+            }
+            if let Ok(theme) = std::env::var("CLARP_CHECK_THEME") {
+                gallery::verify_theme("compact workspace", &theme);
+            }
+            // A profile with no explicit theme can inherit a different
+            // timestamp default when returning from Keyboard mode.
+            crate::look::set_pref(&app_now(), window, "timestamps", "on");
             true
         })),
         minimum_split(88., "standard-split-88", standard.clone()),

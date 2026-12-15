@@ -71,7 +71,6 @@ pub(super) fn compact_prompt(window: &crate::AppWindow, chat: Box2, clock: Clock
         &format!("one-line greeting in {row:?}: prose {prose:?} with Copy {copy:?}"),
     );
     let expected = match clock {
-        Clock::Keyboard if !design.get_log() => return,
         Clock::TwentyFour => "10:00",
         Clock::Keyboard | Clock::Twelve => "10:00 AM",
     };
@@ -96,7 +95,7 @@ pub(super) fn compact_prompt(window: &crate::AppWindow, chat: Box2, clock: Clock
             && (!design.get_log() || row.shows(copy, scale))
             && copy.is_some_and(|button| time.separates(button, 0.))
             && prose.is_some_and(|text| text.bottom() <= time.1 + 0.51 / scale)
-            && (!keyboard || row.3 <= 4. * body),
+            && (!keyboard || !design.get_log() || row.3 <= 4. * body),
         &format!(
             "complete {value:?} clock needs {natural:?} in {time:?} below prompt {prose:?} clear of Copy {copy:?}"
         ),
