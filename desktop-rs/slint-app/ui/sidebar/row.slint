@@ -276,7 +276,10 @@ component ChatSelection inherits SelectableRow {
     in property <bool> working;
     in property <length> corner-limit;
     property <bool> active: root.chosen || root.current;
-    property <bool> spot: Design.borderless && Design.ruled && !Look.keyboard-focus && !root.current;
+    // Keep the rail fixed when selection or keyboard focus moves.
+    property <bool> spot-lane: Design.borderless && Design.ruled && !Look.keyboard-focus;
+    property <bool> spot: root.spot-lane && !root.current;
+    out property <length> marker-end: root.spot-lane ? Space.pin + Grid.u3 : Grid.optical3;
     property <color> glint: Palette.light ? Palette.sunken : Palette.chrome-text;
     border-radius: Look.keyboard-focus || Design.ruled ? 0px
         : Math.min(root.corner-limit, Design.slot ? Design.inner : Design.radius);
@@ -332,7 +335,7 @@ component ChatSelection inherits SelectableRow {
     // cursor is a longer stroke, distinct from the open conversation.
     Rectangle {
         x: root.spot ? Space.pin : 0px;
-        width: root.spot ? Grid.u3 : Grid.optical3;
+        width: root.spot ? root.marker-end - self.x : Grid.optical3;
         height: root.spot ? self.width : root.current ? parent.height - Space.medium
             : Math.min(Grid.u12, parent.height - Space.large);
         y: (parent.height - self.height) / 2;
@@ -426,7 +429,9 @@ export component Row inherits Rectangle {
         : Look.keyboard-focus ? Space.medium
         : Design.ruled ? Space.inset
         : root.column-gap + (root.elevated ? Space.tight : 0px);
-    property <length> text-space: Math.max(0px, root.width - root.avatar-size - 2 * root.side-pad
+    property <length> portrait-inset: Math.max(root.side-pad,
+        selection.x + selection.marker-end + AvatarArt.ring-outset + Space.pin);
+    property <length> text-space: Math.max(0px, root.width - root.avatar-size - root.portrait-inset - root.side-pad
         - root.column-gap - (root.chat.archived ? Grid.u15 + root.column-gap : 0px));
     property <length> indent: Math.min(root.chat.depth * Space.inset, Math.max(0px, root.text-space - Grid.u32));
     property <length> column-room: root.text-space - root.indent;
@@ -442,7 +447,7 @@ export component Row inherits Rectangle {
     height: Math.max(root.top-height, text-col.preferred-height);
     opacity: root.chat.archived && !root.chat.busy ? 0.65 : 1;
     property <bool> quiet: root.reduced-motion || ChatLook.reduced-motion;
-    ChatSelection {
+    selection := ChatSelection {
         x: root.elevated ? Space.tight : 0px;
         y: root.inset-y;
         width: Math.max(0px, parent.width - 2 * self.x);
@@ -493,7 +498,7 @@ export component Row inherits Rectangle {
     HorizontalLayout {
         min-width: 0px;
         height: root.height;
-        padding-left: root.side-pad + root.indent;
+        padding-left: root.portrait-inset + root.indent;
         padding-right: root.side-pad;
         spacing: root.column-gap;
         // A seen Story stays quiet unless the attention queue needs the accent.
