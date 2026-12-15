@@ -557,6 +557,26 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
     {
         report("C: draw the complete Story mask at its rasterized device size");
     }
+    if component == "ChatSelection" && ty == "SelectableRow" {
+        let fill = get("background").unwrap_or_default();
+        if !fill.contains("root.chosen?Palette.control.transparentize(1-Design.surface-opacity):")
+            || get("spot").is_some()
+            || get("spot-lane").is_some()
+            || get("keyboard-cursor").as_deref() != Some("Look.keyboard-focus&&root.current")
+            || get("cursor-width").as_deref() != Some("Look.keyboard-focus?Grid.optical3:0px")
+        {
+            report("C: use the selected chat's background in every sidebar style");
+        }
+    }
+    if component == "ChatSelection" && ty == "Rectangle"
+        && get("background").is_some_and(|fill| fill.contains("Palette.accent") || fill.contains("Palette.focus"))
+        && (visible_when(element).as_deref() != Some("root.keyboard-cursor")
+            || get("background").as_deref() != Some("Palette.focus")
+            || get("width").as_deref() != Some("root.cursor-width")
+            || get("height").as_deref() != Some("parent.height-Space.medium"))
+    {
+        report("C: only the current keyboard cursor may draw a leading stroke");
+    }
     if ty == "AgentAvatar"
         && get("accessible-id").is_some_and(|id| id.contains(r#""sidebar-avatar:"#))
     {
@@ -566,10 +586,10 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
         if leading.as_deref() != Some("root.portrait-inset+root.indent")
             || reserve.as_deref()
                 != Some(
-                    "Math.max(root.side-pad,selection.x+selection.marker-end+AvatarArt.ring-outset+Space.pin)",
+                    "Math.max(root.side-pad,selection.x+selection.cursor-width+AvatarArt.ring-outset+Space.pin)",
                 )
         {
-            report("C: keep a clear strip between the selection marker and the Story ring");
+            report("C: keep a clear strip between the keyboard cursor and the Story ring");
         }
     }
     if get("accessible-id").is_some_and(|id| id.contains(r#""fold-helpers:"#))

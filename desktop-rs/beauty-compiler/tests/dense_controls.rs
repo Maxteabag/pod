@@ -77,8 +77,8 @@ fn defective_layouts_fail_even_if_documented_in_comments() {
             "compact caption",
         ),
         (
-            "Rectangle { x: root.spot ? Space.pin : 0px; opacity: root.active ? 1 : 0; }",
-            "duplicate signal",
+            "Rectangle { x: root.spot ? Space.pin : 0px; opacity: root.active && !root.working ? 1 : 0; }",
+            "selection dot",
         ),
         (
             "background: Palette.raised.with-alpha(Design.surface-opacity);",

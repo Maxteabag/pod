@@ -287,13 +287,8 @@ pub(crate) fn inspect(root: &SyntaxNode, problems: &mut Vec<String>) {
                         "compact caption · allow a text-only label before collapsing to an icon",
                     );
                 }
-                if binding(&node, "x").starts_with("root.spot ?")
-                    && !binding(&node, "opacity").contains("root.working")
-                {
-                    reject(
-                        problems,
-                        "duplicate signal · separate the active cue from the work light",
-                    );
+                if binding(&node, "x").starts_with("root.spot ?") {
+                    reject(problems, "selection dot · use the selected chat's fill");
                 }
                 if background.contains("multi-pane") && background.contains("Palette.window") {
                     reject(

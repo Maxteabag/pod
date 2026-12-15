@@ -575,7 +575,27 @@ fn activity_fallback_occupies_one_line_without_suppressing_idle_warnings() {
 }
 
 #[test]
-fn selection_marker_cannot_share_the_story_outline() {
+fn selected_chat_uses_fill_and_only_keyboard_navigation_gets_a_cursor() {
+    let row = include_str!("../../slint-app/ui/sidebar/row.slint");
+    for (from, to) in [
+        ("root.chosen ? Palette.control", "root.chosen && !Design.borderless ? Palette.control"),
+        ("Look.keyboard-focus && root.current", "root.current"),
+        ("Look.keyboard-focus ? Grid.optical3 : 0px", "Grid.optical3"),
+    ] {
+        rejects_change("selected chat's background", row, from, to);
+    }
+    for (from, to) in [
+        ("if root.keyboard-cursor: Rectangle", "if root.chosen: Rectangle"),
+        ("background: Palette.focus;", "background: Palette.accent;"),
+        ("height: parent.height - Space.medium;", "height: self.width;"),
+        ("width: root.cursor-width;", "width: Grid.u3;"),
+    ] {
+        rejects_change("only the current keyboard cursor", row, from, to);
+    }
+}
+
+#[test]
+fn keyboard_cursor_cannot_share_the_story_outline() {
     let row = include_str!("../../slint-app/ui/sidebar/row.slint");
     for (from, to) in [
         (
@@ -583,12 +603,12 @@ fn selection_marker_cannot_share_the_story_outline() {
             "root.side-pad + root.indent",
         ),
         (
-            "selection.marker-end + AvatarArt.ring-outset",
-            "selection.marker-end",
+            "selection.cursor-width + AvatarArt.ring-outset",
+            "selection.cursor-width",
         ),
         ("AvatarArt.ring-outset + Space.pin", "AvatarArt.ring-outset"),
     ] {
-        rejects_change("selection marker", row, from, to);
+        rejects_change("keyboard cursor", row, from, to);
     }
 }
 
