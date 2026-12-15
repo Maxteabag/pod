@@ -343,7 +343,21 @@ fn show(app: &App, window: &AppWindow) {
 fn go(app: &Rc<App>, window: &AppWindow, step: isize) {
     let Some(find) = FIND.with(|f| f.borrow().clone()) else { return };
     let results = results(app, &find);
-    if results.ids.is_empty() || results.query != find.asked {
+    if results.query != find.asked {
+        return;
+    }
+    if results.pending && find.current.is_none() && step < 0 {
+        // Enter after debounce, but before the Host has replied, is still
+        // an explicit request to show the newest result. Do not ask twice.
+        FIND.with_borrow_mut(|slot| {
+            if let Some(find) = slot {
+                find.newest = true;
+            }
+        });
+        quiet(app, false);
+        return;
+    }
+    if results.ids.is_empty() {
         return;
     }
     let (index, ..) = place(&find, &results);
