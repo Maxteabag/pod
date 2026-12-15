@@ -78,6 +78,22 @@ fn long_queue(expanded: bool) {
     );
 }
 
+fn check_counts(w: &AppWindow, expected: i32) {
+    let sidebar = w
+        .get_chats()
+        .iter()
+        .find(|c| c.session == "rachel")
+        .map(|c| c.queued);
+    let pane = crate::e2e::view();
+    check(
+        sidebar == Some(expected) && pane.session == "rachel" && pane.queued == expected,
+        &format!(
+            "Rachel queue expected {expected}, sidebar {sidebar:?}, pane {}",
+            pane.queued
+        ),
+    );
+}
+
 pub(super) fn stages(out: String) -> Vec<Stage> {
     vec![
         (
@@ -96,6 +112,7 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
                 );
                 check(!report().composer_focused, "the queue takes the keyboard");
                 shot(&out, "agent-dialogs-04-queue");
+                check_counts(w, 2);
                 hold(true);
                 draft("sooner");
                 true
@@ -309,6 +326,7 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
                     contents(w).as_deref() == Some("and this") && !report().composer_focused,
                     "typing into the removed editor cannot change q2 or the composer",
                 );
+                check_counts(w, 1);
                 check(click_id("queue-delete:q2"), "delete the last item");
                 true
             }),
@@ -325,6 +343,8 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
                     requests("DELETE", "/turn-queue/q2").len() == 1,
                     "Delete removes q2",
                 );
+                // DELETE only reloads the queue. No roster event follows it.
+                check_counts(w, 0);
                 headless::press(Key::Escape);
                 true
             }),

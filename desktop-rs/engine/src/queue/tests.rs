@@ -2,7 +2,7 @@
 use super::*;
 use clarp_core::settings::Settings;
 
-fn editing() -> Engine {
+fn with_queue() -> Engine {
     let mut e = Engine::new(
         crate::Config {
             base_url: "http://127.0.0.1:1".into(),
@@ -21,6 +21,11 @@ fn editing() -> Engine {
         json!({"queue_id":"q1","text":"old"}),
         json!({"queue_id":"q2","text":"other"}),
     ];
+    e
+}
+
+fn editing() -> Engine {
+    let mut e = with_queue();
     e.update_queued_turn("q1", "  saved  ");
     e
 }
@@ -80,4 +85,34 @@ fn a_switched_chat_never_displays_the_previous_edit_error() {
     assert_eq!(e.turn_queue_session(), "mike");
     assert!(e.turn_queue_error().is_empty());
     assert!(e.queue.edits.is_empty());
+}
+
+#[test]
+fn queue_read_notifies_the_roster_only_when_count_or_pause_changes() {
+    let mut e = with_queue();
+    let snapshot = json!({"agents":[{"session":"rachel","queued_turn_count":2}]});
+    e.mutate_roster(|r| r.apply_snapshot(snapshot.as_object().unwrap()));
+    assert_eq!(e.queue_count("rachel"), 2);
+    e.changes.clear();
+
+    // No queue-updated event precedes this reply. A later refresh may
+    // return the same depth with different text, or only change pause.
+    for (count, paused, changed) in [
+        (1, false, true),
+        (1, false, false),
+        (1, true, true),
+        (0, true, true),
+        (0, true, false),
+    ] {
+        e.queue.generation += 1;
+        let tag = format!("turn-queue:{}:rachel", e.queue.generation);
+        let items = vec![json!({"queue_id":"q2","text":tag}); count];
+        let answer = json!({"items":items, "paused":paused});
+        assert!(e.queue_json(&tag, answer.as_object().unwrap()));
+        assert_eq!(e.queue_count("rachel"), count as i32);
+        assert_eq!(e.queue_paused("rachel"), paused);
+        assert!(e.changes.contains(&Change::Queue("rachel".into())));
+        assert_eq!(e.changes.contains(&Change::Roster), changed);
+        e.changes.clear();
+    }
 }
