@@ -74,6 +74,41 @@ fn compact_log(window: &crate::AppWindow, chat: beauty_compiler::geometry::Box2)
         &format!("one-line greeting and full 12-hour time in narrow log: {row:?} {stamp:?}"));
 }
 
+// Exercise the warning at the threshold where the gap between targets
+// must shrink. Resize the window, keeping a real 15% split throughout.
+fn minimum_split(width: f32, frame: &'static str, out: String) -> Stage {
+    let mut resized = None;
+    ("fit the smallest header", Box::new(move |app, w, elapsed| {
+        let area = |role: &str| {
+            let (x,y,width,h) = rect(&element(&format!("{role}:{}", app.active_id())));
+            beauty_compiler::geometry::Box2(x,y,width,h)
+        };
+        let chat = area("chat");
+        let Some(start) = resized else {
+            let current = w.window().size().to_logical(w.window().scale_factor());
+            let target = current.width + (width - chat.2) / view().width;
+            w.window().set_size(slint::LogicalSize::new(target.round(), current.height));
+            resized = Some(elapsed);
+            return false;
+        };
+        if elapsed - start < Duration::from_millis(350) { return false; }
+        let title = area("pane-name");
+        let warning = area("composer-meter");
+        let library = area("pane-artifacts");
+        let menu = area("chat-menu");
+        check((chat.2 - width).abs() <= 0.51 && view().meter_warn
+            && title.2 >= 10. && title.right() <= warning.0
+            && warning.2 >= 10. && warning.right() + 1.99 <= library.0
+            && library.2 >= 24. && library.right() + 1.99 <= menu.0
+            && menu.2 >= 24. && menu.right() <= chat.right(),
+            &format!("{frame} {chat:?}: initial {title:?}, warning {warning:?}, library {library:?}, menu {menu:?}"));
+        warning_ink(warning, w);
+        gallery::edges::header(w);
+        shot(&out, frame);
+        true
+    }))
+}
+
 pub(super) fn workspace_chrome(out: String) {
     let before = Rc::new(Cell::new(None));
     let measured = before.clone();
@@ -284,6 +319,15 @@ pub(super) fn workspace_chrome(out: String) {
             run_command(window, "mode-standard");
             true
         })),
+        ("settle Standard mode", Box::new(|_, window, elapsed| {
+            elapsed >= Duration::from_millis(500) && !window.global::<crate::Look>().get_keyboard_focus()
+        })),
+        minimum_split(88., "standard-split-88", standard.clone()),
+        minimum_split(92., "standard-split-92", standard.clone()),
+        ("restore the compact workspace", Box::new(|_, window, _| {
+            window.window().set_size(slint::LogicalSize::new(1120., 720.));
+            true
+        })),
         ("Standard split header", Box::new(move |app, window, elapsed| {
             if elapsed < Duration::from_millis(500) || window.global::<crate::Look>().get_keyboard_focus() {
                 return false;
@@ -296,9 +340,15 @@ pub(super) fn workspace_chrome(out: String) {
                 !spoken_drawn(&format!("header-sidebar-toggle:{}", pane.id))),
                 "the split panes have no sidebar toggle in their headers");
             let right = |r: Rect| r.0 + r.2;
+            // Glass has an inset rim. Check the title's ink against the
+            // rim too, while preserving the flat header's 8px limit.
+            let glass = window.global::<crate::Design>().get_glass();
+            gallery::edges::header(window);
+            let leading = name.0 - chat.0;
+            let expected = if glass { 8. ..=14. } else { 0. ..=8. };
             check(
                 (view().width - 0.15).abs() < 0.001 && chat.2 < 140.
-                    && (0. ..=8.).contains(&(name.0 - chat.0))
+                    && expected.contains(&leading)
                     && name.2 >= 10. && right(name) <= library.0
                     && right(library) + 1.99 <= menu.0 && right(menu) <= right(chat)
                     && [library, menu].iter().all(|r| r.2 >= 24.),

@@ -138,13 +138,23 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 true
             }),
         ));
+        // On high-DPI software draws the stage timer can run before the
+        // debounced answer. Require the actual result and a paint of it.
+        let mut answer_frame = None;
         stages.push((
             name,
             Box::new(move |app, window, elapsed| {
-                if elapsed < Duration::from_millis(550) {
+                let find = window.global::<FindBridge>();
+                if find.get_total() != 2 || app.marked_row() != "r2" {
+                    answer_frame = None;
                     return false;
                 }
-                let find = window.global::<FindBridge>();
+                let painted = headless::frames_drawn();
+                if elapsed < Duration::from_millis(550)
+                    || painted <= *answer_frame.get_or_insert(painted)
+                {
+                    return false;
+                }
                 check(
                     find.get_text() == "hel" && find.get_total() == 2,
                     "both matches found",
