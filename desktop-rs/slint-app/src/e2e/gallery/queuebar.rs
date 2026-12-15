@@ -59,7 +59,13 @@ fn check_strip(w: &crate::AppWindow) {
 // The row has 10 logical pixels of horizontal padding. At least the inner
 // five pixels on both sides must be clear of ink, even after word wrapping.
 // Ignore the curved corners. Check for real text between the gutters too.
-fn clear_margins(frame: &image::RgbImage, scale: f32, (x, y, w, h): Rect) -> bool {
+fn clear_margins(
+    frame: &image::RgbImage,
+    scale: f32,
+    (x, y, w, h): Rect,
+    start: f32,
+    end: f32,
+) -> bool {
     let px = |v: f32| (v * scale).round() as u32;
     if x < 0.
         || y < 0.
@@ -71,7 +77,7 @@ fn clear_margins(frame: &image::RgbImage, scale: f32, (x, y, w, h): Rect) -> boo
         return false;
     }
     let mut ink = 0;
-    for line in px(y + 10.)..px(y + h - 10.) {
+    for line in px((y + 10.).max(start))..px((y + h - 10.).min(end)) {
         let base = frame.get_pixel(px(x + 5.), line).0;
         let contrast = |column| {
             frame
@@ -83,8 +89,8 @@ fn clear_margins(frame: &image::RgbImage, scale: f32, (x, y, w, h): Rect) -> boo
                 .max()
                 .unwrap_or(0)
         };
-        if (px(x + 4.)..px(x + 9.))
-            .chain(px(x + w - 9.)..px(x + w - 4.))
+        if (px(x + 5.)..px(x + 10.))
+            .chain(px(x + w - 10.)..px(x + w - 5.))
             .any(|col| contrast(col) > 12)
         {
             return false;
@@ -213,14 +219,30 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                         ))
                     })
                     .any(|(button, area)| {
-                        let clear = clear_margins(&image, w.window().scale_factor(), area);
-                        check(
-                            clear,
-                            &format!("{id} has painted text and clear side margins at {area:?}"),
-                        );
-                        [option.label.as_str(), option.about.as_str()]
-                            .into_iter()
-                            .all(|words| errorbar::label_fits(&button, words))
+                        let (_, local_top, _, _) = row_overlap_checks::rect(&button);
+                        let labels = [option.label.as_str(), option.about.as_str()];
+                        let fits = labels.map(|words| {
+                            let Some((_, top, _, height)) = errorbar::label_bounds(&button, words)
+                            else {
+                                return false;
+                            };
+                            let start = area.1 + top - local_top;
+                            let clear = clear_margins(
+                                &image,
+                                w.window().scale_factor(),
+                                area,
+                                start,
+                                start + height,
+                            );
+                            check(
+                                clear,
+                                &format!(
+                                    "{id} {words:?} painted with clear side margins in {area:?}"
+                                ),
+                            );
+                            clear
+                        });
+                        fits == [true, true]
                     });
                 check(
                     option_fits,
