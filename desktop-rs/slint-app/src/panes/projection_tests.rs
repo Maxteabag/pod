@@ -122,6 +122,32 @@ fn a_clock_change_does_not_hide_concurrent_news_or_raise_news_by_itself() {
 }
 
 #[test]
+fn finding_or_dismissing_the_tail_only_changes_its_presentation() {
+    let mut pane = PaneState::new("pane");
+    pane.report.follows = false;
+    let mut row = MessageRow {
+        id: "reply".into(),
+        ..Default::default()
+    };
+    let lit = std::collections::HashSet::from(["reply".to_owned()]);
+    let paint = |row: &MessageRow, key: &str| row_signature(&[], row, None, 0, &lit, key);
+    pane.shown
+        .push((Default::default(), false, paint(&row, ""), "reply".into()));
+    pane.record_tail();
+    for key in ["route<u>", "route", ""] {
+        let shown = paint(&row, key);
+        assert_ne!(shown, pane.shown[0].2, "the visible style updates");
+        pane.shown[0].2 = shown;
+        pane.record_tail();
+        assert!(!pane.view.news, "Find is not new content");
+    }
+    row.work_key = "new".into();
+    pane.shown[0].2 = paint(&row, "route<u>");
+    pane.record_tail();
+    assert!(pane.view.news, "real changes are still visible");
+}
+
+#[test]
 fn upload_image_handshake_repaints_without_reporting_new_messages() {
     let mut pane = PaneState::new("pane");
     pane.report.follows = false;
