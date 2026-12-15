@@ -1,7 +1,7 @@
-//! Dashboards, Teams and Stories as `PodHostFeature`s (with Oracle, Goals and Janitors beside
+//! Dashboards and Stories as `PodHostFeature`s (with Oracle, Goals and Janitors beside
 //! them): registered, each serves what it served before; disabled at boot, none is registered:
 //! its paths answer 404, its command or tool is not there, `modules` and `FEATURES` leave it
-//! out, and it opens and starts nothing (no `teams.db`, no dashboards folder).
+//! out, and it opens and starts nothing (no dashboards folder).
 
 use super::*;
 
@@ -17,15 +17,6 @@ fn feature_routes() -> Vec<(&'static str, &'static str, Option<Value>)> {
         ("DELETE", "/dashboards/ops", None),
         ("POST", "/dashboards/ops/action", Some(json!({ "action": "go" }))),
         ("GET", "/dashboards/ops/assets/a.png", None),
-        ("GET", "/teams", None),
-        ("POST", "/teams", Some(json!({ "name": "Runtime" }))),
-        ("POST", "/teams/team-x", Some(json!({ "name": "Other" }))),
-        ("DELETE", "/teams/team-x", None),
-        ("POST", "/teams/team-x/members", Some(json!({ "agent_id": "a1" }))),
-        ("DELETE", "/teams/team-x/members/a1", None),
-        ("GET", "/teams/team-x/messages", None),
-        ("POST", "/teams/team-x/messages", Some(json!({ "text": "hi" }))),
-        ("POST", "/team-nudging", Some(json!({ "team_id": "team-x", "enabled": true }))),
         ("GET", "/oracle/status", None),
         ("GET", "/janitors", None),
         ("GET", "/janitor-policy", None),
@@ -33,17 +24,16 @@ fn feature_routes() -> Vec<(&'static str, &'static str, Option<Value>)> {
 }
 
 #[test]
-fn registered_dashboards_teams_and_stories_serve_what_they_served() {
+fn registered_dashboards_and_stories_serve_what_they_served() {
     let place = Place::new("wave2-features-on");
     // An owner's token: the Oracle's routes answer only an authenticated caller.
     let host = place.start_with(TOKEN, &[]);
 
     let info = host.get("/server-info");
     let modules = info["modules"].as_array().unwrap();
-    for key in ["dashboards", "teams", "stories", "oracle", "goals", "janitors"] {
+    for key in ["dashboards", "stories", "oracle", "goals", "janitors"] {
         assert!(modules.contains(&json!(key)), "{key}: {info}");
     }
-    assert_eq!(info["contract"]["features"]["teams"], 1, "{info}");
     assert!(info["contract"]["features"]["oracle"].is_number(), "{info}");
     assert!(info["contract"]["features"]["janitor_scheduled_tasks"].is_number(), "{info}");
 
@@ -80,26 +70,6 @@ fn registered_dashboards_teams_and_stories_serve_what_they_served() {
     let (status, _) = host.ask("GET", "/dashboards/ops", None);
     assert_eq!(status, 404);
 
-    // Teams: teams.db is open, a team is made, listed and deleted.
-    assert!(place.root.join("data/teams.db").is_file());
-    let (status, made) = host.ask("POST", "/teams", Some(&json!({ "name": "Runtime" })));
-    assert_eq!(status, 200, "{made}");
-    let team = made["team"]["team_id"].as_str().unwrap().to_string();
-    let listed = host.get("/teams");
-    assert_eq!(listed["teams"][0]["name"], "Runtime", "{listed}");
-    let (status, _) = host.ask("DELETE", &format!("/teams/{team}"), None);
-    assert_eq!(status, 200);
-    assert_eq!(host.get("/teams"), json!({ "teams": [] }));
-    // `leader-decision` is the Teams feature's: asked outside a leader's turn, it refuses.
-    let (exit, stdout, stderr) = tool(
-        &host,
-        &place.root,
-        None,
-        &["clarp-admin", "leader-decision", "search", "--question", "q"],
-    );
-    assert_eq!(exit, 1, "{stdout}{stderr}");
-    assert!(stderr.contains("a current team leader must ask"), "{stderr}");
-
     // Stories: `clarp-story` is the Stories feature's tool.
     let (exit, stdout, stderr) = tool(&host, &place.root, None, &["clarp-story", "--help"]);
     assert_eq!(exit, 0, "{stdout}{stderr}");
@@ -113,19 +83,19 @@ fn registered_dashboards_teams_and_stories_serve_what_they_served() {
 }
 
 #[test]
-fn disabled_dashboards_teams_and_stories_are_never_registered_and_open_nothing() {
+fn disabled_dashboards_and_stories_are_never_registered_and_open_nothing() {
     let place = Place::new("wave2-features-off");
     let host = place.start_in(
         TOKEN,
         &[],
         &[(
             "CLARP_MODULES_DISABLE",
-            "dashboards,teams,stories,oracle,goals,janitors",
+            "dashboards,stories,oracle,goals,janitors",
         )],
     );
 
     let info = host.get("/server-info");
-    let off = ["dashboards", "teams", "stories", "oracle", "goals", "janitors"];
+    let off = ["dashboards", "stories", "oracle", "goals", "janitors"];
     let expected: Vec<&str> = clarp_host::modules::Module::ALL
         .iter()
         .map(|module| module.key())
@@ -134,7 +104,6 @@ fn disabled_dashboards_teams_and_stories_are_never_registered_and_open_nothing()
     assert_eq!(info["modules"], json!(expected), "{info}");
     let features = &info["contract"]["features"];
     for capability in [
-        "teams",
         "oracle",
         "oracle_contact",
         "oracle_internal_primary",
@@ -150,20 +119,11 @@ fn disabled_dashboards_teams_and_stories_are_never_registered_and_open_nothing()
         assert_eq!(status, 404, "{method} {path}: {answer}");
     }
 
-    let (exit, stdout, stderr) = tool(
-        &host,
-        &place.root,
-        None,
-        &["clarp-admin", "leader-decision", "search", "--question", "q"],
-    );
-    assert_ne!(exit, 0, "{stdout}{stderr}");
-    assert!(!stderr.contains("team leader"), "{stderr}");
     let (exit, stdout, stderr) = tool(&host, &place.root, None, &["clarp-story", "--help"]);
     assert_eq!(exit, 69, "{stdout}{stderr}");
     assert!(stderr.contains("not available"), "{stderr}");
 
     // Nothing of theirs was opened or seeded, and core chats still work.
-    assert!(!place.root.join("data/teams.db").exists());
     assert!(!place.root.join("data/dashboards").exists());
     let snapshot = host.get("/agents/snapshot");
     assert!(

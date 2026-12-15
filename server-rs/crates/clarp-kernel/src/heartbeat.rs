@@ -12,6 +12,7 @@
 //! why not, why an agent gets no heartbeat at a moment or that it is due, and how long its
 //! interval is.
 
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -26,7 +27,7 @@ pub const OK: &str = "HEARTBEAT_OK";
 /// What an agent is sent.
 pub const PROMPT: &str = "This is a continuity check, not a new task. Read HEARTBEAT.md if it exists \
 (workspace context). Follow it strictly. Review the durable goal/task plan \
-included below, current commitments, and queued team updates. If a pending \
+included below and your current commitments. If a pending \
 or in-progress plan item can be advanced safely, continue it now; do not \
 reply HEARTBEAT_OK merely because no new chat message arrived. Do not infer \
 or repeat old tasks from prior chats. Do not restart completed or stale work. \
@@ -140,10 +141,20 @@ impl Settings {
 
 // ---- the prompt, and the answer that says nothing is to be done ------------------------------
 
+/// Refreshes a queued heartbeat from an older Host before it reaches the provider.
+pub fn current_prompt(text: &str) -> Cow<'_, str> {
+    const LEGACY: &str = "included below, current commitments, and queued team updates.";
+    if text.contains(LEGACY) {
+        Cow::Owned(text.replacen(LEGACY, "included below and your current commitments.", 1))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
 /// Whether a message is the heartbeat's prompt: it is not shown in the conversation.
 pub fn is_prompt(text: &str) -> bool {
     let clean = python::strip(text);
-    clean.starts_with(PROMPT)
+    current_prompt(clean).starts_with(PROMPT)
         || clean.starts_with(RESTART_PREFIX)
         || clean.starts_with(INTERRUPTED_PREFIX)
 }
@@ -435,7 +446,7 @@ impl State {
         }
     }
 
-    /// A sign from outside (its user wrote, its team moved): an agent that had backed off
+    /// A sign from outside (its user wrote): an agent that had backed off
     /// or gone dormant is asked again at the owner's interval. Answers whether the sign was
     /// new.
     pub fn woken_by(&mut self, latest_signal_ms: i64) -> bool {

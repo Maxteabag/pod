@@ -8,7 +8,6 @@ use super::{
 pub(crate) fn agent_row_typed(
     member: &Member,
     context: &AgentRowContext<'_>,
-    team_ids: Vec<String>,
     live_call_available: bool,
     call_mode: &'static str,
 ) -> wire::WireAgentRow {
@@ -224,7 +223,6 @@ pub(crate) fn agent_row_typed(
         helper_state: families.helper_state(member).map(str::to_owned),
         child_count: keep_usize(child_count),
         running_children: keep_usize(running_children),
-        team_ids,
         schedules: (!archived).then_some(&[]),
         goal: view
             .native_goal
@@ -338,15 +336,6 @@ pub(in crate::edge) async fn agent_rows_typed(
     };
     let owners = app.mouth.owners_from(directory);
     let forks = crate::conversation_forks::Named::read();
-    let teams = app
-        .teams
-        .read(|teams, _| clarp_kernel::teams::memberships(teams));
-    let team_ids = |member: &Member| {
-        teams
-            .get(&member.record.agent_id)
-            .cloned()
-            .unwrap_or_default()
-    };
     let context = AgentRowContext {
         routing: &crate::config::EffectiveGateway::for_app(app),
         directory,
@@ -372,7 +361,6 @@ pub(in crate::edge) async fn agent_rows_typed(
             agent_row_typed(
                 member,
                 &context,
-                team_ids(member),
                 live_call_available,
                 call_mode,
             )
@@ -381,7 +369,7 @@ pub(in crate::edge) async fn agent_rows_typed(
     if directory.janitors.iter().any(|member| wanted(member)) {
         let jobs = crate::janitors::jobs(app).await;
         for member in directory.janitors.iter().filter(|member| wanted(member)) {
-            let mut row = agent_row_typed(member, &context, team_ids(member), false, "classic");
+            let mut row = agent_row_typed(member, &context, false, "classic");
             let job = jobs.get(&member.record.agent_id).map_or("", String::as_str);
             row.avatar_url = app.faces.janitor(clarp_kernel::janitors::portrait(job));
             row.model_avatar_url = row.archived_at.is_none().then(String::new);
@@ -566,14 +554,6 @@ pub(in crate::edge) async fn agent_rows(
     let (live_defaults, live_available) = app.calls.taking(app).await;
     let owners = app.mouth.owners_from(directory);
     let forks = crate::conversation_forks::Named::read();
-    let teams = app
-        .teams
-        .read(|teams, _| clarp_kernel::teams::memberships(teams));
-    let team_ids = |member: &Member| {
-        teams
-            .get(&member.record.agent_id)
-            .map_or(&[][..], Vec::as_slice)
-    };
     let context = AgentRowContext {
         routing: &crate::config::EffectiveGateway::for_app(app),
         directory,
@@ -588,7 +568,6 @@ pub(in crate::edge) async fn agent_rows(
         if target.record.is_janitor {
             let jobs = crate::janitors::jobs(app).await;
             let mut row = agent_row(target, &context);
-            row["team_ids"] = json!(team_ids(target));
             row["live_call_available"] = json!(false);
             let job = jobs.get(&target.record.agent_id).map_or("", String::as_str);
             row["avatar_url"] = json!(app.faces.janitor(clarp_kernel::janitors::portrait(job)));
@@ -596,7 +575,6 @@ pub(in crate::edge) async fn agent_rows(
             vec![row]
         } else {
             let mut row = agent_row(target, &context);
-            row["team_ids"] = json!(team_ids(target));
             row["live_call_available"] = json!(live_available.contains(&target.record.session));
             if live_defaults.contains(&target.record.session) {
                 row["call_mode"] = json!(clarp_kernel::live_call::LIVE);
@@ -610,7 +588,6 @@ pub(in crate::edge) async fn agent_rows(
             .filter(|member| wanted(member))
             .map(|member| {
                 let mut row = agent_row(member, &context);
-                row["team_ids"] = json!(team_ids(member));
                 row["live_call_available"] = json!(live_available.contains(&member.record.session));
                 if live_defaults.contains(&member.record.session) {
                     row["call_mode"] = json!(clarp_kernel::live_call::LIVE);
@@ -625,7 +602,6 @@ pub(in crate::edge) async fn agent_rows(
             let jobs = crate::janitors::jobs(app).await;
             for member in directory.janitors.iter().filter(|member| wanted(member)) {
                 let mut row = agent_row(member, &context);
-                row["team_ids"] = json!(team_ids(member));
                 row["live_call_available"] = json!(false);
                 let job = jobs.get(&member.record.agent_id).map_or("", String::as_str);
                 row["avatar_url"] = json!(app.faces.janitor(clarp_kernel::janitors::portrait(job)));

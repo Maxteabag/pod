@@ -8,10 +8,6 @@ pub const REFUSED: &str = "bound_conversation";
 /// The exit code an agent tool returns when reading a withheld agent's words (`EX_NOPERM`).
 pub const TOOL_REFUSED: i32 = 77;
 
-/// Team update line used when sender or reader cannot be placed.
-pub const UNPLACED_UPDATE: &str =
-    "posted an update (words withheld: its sender could not be placed)";
-
 /// Refusal message for routes whose responses cannot be JSON-redacted while an agent is withheld.
 pub const OWNER_ONLY_MESSAGE: &str = "Only the owner reads this while the Host has an agent bound to a model \
         provider of its own whose words are not yours to read.";
@@ -147,15 +143,6 @@ pub fn withheld_message(sender: &AgentPrivacy<'_>, recipient: &AgentPrivacy<'_>)
          its own, and you are not one of the agents its owner lets read it.",
         sender.persona
     ))
-}
-
-/// Team update replacement when a bound teammate posts an update to a reader that may not read it.
-/// Returns `None` when the reader is permitted to read the sender.
-pub fn withheld_update(sender: &AgentPrivacy<'_>, reader: &AgentPrivacy<'_>) -> Option<String> {
-    if may_read(&Reader::from_agent(reader), sender) {
-        return None;
-    }
-    Some("posted an update (words withheld: bound to a model provider of its own)".to_string())
 }
 
 /// Whether a verb of an agent tool reads what an agent wrote (goals, artifacts, stories).

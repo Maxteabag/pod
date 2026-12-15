@@ -920,12 +920,12 @@ fn a_status_becomes_a_snapshot_row_with_every_field() {
     assert_eq!(row.get("archived_by"), Some(&serde_json::Value::Null));
     assert_eq!(
         row.as_object().unwrap().len(),
-        // The Python Host's 55 minus removed `dreaming_enabled`, plus Rust's `transit`,
-        // `archived_by` and `last_message_preview` (contract 219, chat_preview_parts).
-        57,
+        56,
         "the fields of the snapshot row"
     );
+    assert!(row.get("team_ids").is_none());
     let mut legacy_row = row.clone();
+    legacy_row["team_ids"] = json!(["legacy-team"]);
     legacy_row["dreaming_enabled"] = json!(false);
     let typed_legacy: AgentSummary = serde_json::from_value(legacy_row).unwrap();
     assert_eq!(typed_legacy.session, "maximus");

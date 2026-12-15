@@ -113,15 +113,9 @@ impl ActiveSubAgents {
 /// `PRAGMA shrink_memory` across the Host's shared SQLite databases through their owning
 /// writers (never opening competing connections or stalling active readers/writers).
 pub async fn maintain_shared_databases(app: &App) -> SharedDbHygieneReport {
-    let teams = app.teams.clone();
-    let teams_ok = tokio::task::spawn_blocking(move || teams.maintain())
-        .await
-        .ok()
-        .is_some_and(|res| res.is_ok());
     SharedDbHygieneReport {
         fleet: app.fleet.maintain().await.is_ok(),
         gallery: app.gallery.maintain().await.is_ok(),
-        teams: teams_ok,
         playback: app.audio.maintain_playback().await.is_ok(),
         client_events: app.client_events.maintain().await.is_ok(),
         search: app.search.maintain().await.is_ok(),

@@ -7,13 +7,6 @@ use crate::{
     FeatureManifestEntry, RegistrySpec, classify_event,
 };
 
-const TEAMS_EVENTS: EventKinds = EventKinds {
-    exact: &[],
-    prefixes: &["team-", "teams-", "team_"],
-    roster_prefixes: &["team-", "teams-"],
-    artifact_types: &[],
-};
-
 const ORACLE_EVENTS: EventKinds = EventKinds {
     exact: &["orchestrator-decision"],
     prefixes: &["oracle_v2.", "oracle-", "oracle_"],
@@ -163,14 +156,6 @@ const SAMPLE_CATALOG: &[FeatureDescriptor] = &[
         agent_tool: Some("clarp-story"),
     },
     FeatureDescriptor {
-        module: Module::Teams,
-        capabilities: &["teams"],
-        event_kinds: &TEAMS_EVENTS,
-        shared_parts: &[],
-        admin_command: Some("leader-decision"),
-        agent_tool: None,
-    },
-    FeatureDescriptor {
         module: Module::Voice,
         capabilities: &[],
         event_kinds: &EventPrefixPolicy {
@@ -214,8 +199,8 @@ fn event_classification_routes_exact_prefix_roster_and_artifact_kinds() {
         Some(Module::Oracle)
     );
     assert_eq!(
-        classify_event(SAMPLE_CATALOG, "agent-roster", Some("teams-updated"), None),
-        Some(Module::Teams)
+        classify_event(SAMPLE_CATALOG, "dashboard-updated", None, None),
+        Some(Module::Dashboards)
     );
     assert_eq!(
         classify_event(SAMPLE_CATALOG, "artifact-updated", None, Some("story")),
@@ -240,33 +225,31 @@ fn registry_spec_deduplicates_shared_parts_withholds_disabled_capabilities_and_b
         full.shared_part_keys,
         vec!["listen-first-generation", "speech"]
     );
-    assert!(full.advertises("teams"));
     assert!(full.advertises("oracle"));
     assert_eq!(full.modules_manifest(), ModulePreset::Full.manifest());
 
-    let no_teams_or_calls = RegistrySpec::resolve(SAMPLE_CATALOG, |m| {
-        !matches!(m, Module::Teams | Module::Calls | Module::Voice)
+    let no_oracle_or_calls = RegistrySpec::resolve(SAMPLE_CATALOG, |m| {
+        !matches!(m, Module::Oracle | Module::Calls | Module::Voice)
     });
-    assert!(!no_teams_or_calls.advertises("teams"));
-    assert!(no_teams_or_calls.advertises("oracle"));
-    assert!(no_teams_or_calls.shares("speech"));
-    assert!(!no_teams_or_calls.shares("listen-first-generation"));
-    assert!(!no_teams_or_calls.modules_manifest().has(Module::Teams));
-    assert!(no_teams_or_calls.modules_manifest().has(Module::Meetings));
+    assert!(!no_oracle_or_calls.advertises("oracle"));
+    assert!(no_oracle_or_calls.shares("speech"));
+    assert!(!no_oracle_or_calls.shares("listen-first-generation"));
+    assert!(!no_oracle_or_calls.modules_manifest().has(Module::Oracle));
+    assert!(no_oracle_or_calls.modules_manifest().has(Module::Meetings));
 }
 
 #[test]
 fn feature_manifest_entry_round_trips_through_serde_json() {
     let entry = SAMPLE_CATALOG
         .iter()
-        .find(|d| d.module == Module::Teams)
+        .find(|d| d.module == Module::Stories)
         .unwrap()
         .to_manifest_entry(true);
     let json = serde_json::to_string(&entry).unwrap();
     let decoded: FeatureManifestEntry = serde_json::from_str(&json).unwrap();
     assert_eq!(decoded, entry);
-    assert_eq!(decoded.id, "teams");
-    assert_eq!(decoded.admin_command.as_deref(), Some("leader-decision"));
+    assert_eq!(decoded.id, "stories");
+    assert_eq!(decoded.agent_tool.as_deref(), Some("clarp-story"));
 }
 
 #[test]
@@ -294,7 +277,7 @@ fn catalog_audit_catches_missing_duplicate_baseline_and_overlapping_claims() {
             agent_tool: Some("tool"),
         },
         FeatureDescriptor {
-            module: Module::Teams,
+            module: Module::Stories,
             capabilities: &["cap-x"],
             event_kinds: &BAD_EVENTS_B,
             shared_parts: &[],
@@ -302,7 +285,7 @@ fn catalog_audit_catches_missing_duplicate_baseline_and_overlapping_claims() {
             agent_tool: Some("tool"),
         },
         FeatureDescriptor {
-            module: Module::Teams,
+            module: Module::Stories,
             capabilities: &[],
             event_kinds: &EventPrefixPolicy::NONE,
             shared_parts: &[],
@@ -315,7 +298,7 @@ fn catalog_audit_catches_missing_duplicate_baseline_and_overlapping_claims() {
     assert!(errors.contains(&CatalogViolation::BaselineModuleInOptionalCatalog(
         Module::Core
     )));
-    assert!(errors.contains(&CatalogViolation::DuplicateModule(Module::Teams)));
+    assert!(errors.contains(&CatalogViolation::DuplicateModule(Module::Stories)));
     assert!(errors.contains(&CatalogViolation::MissingOptionalModule(Module::Oracle)));
     assert!(errors.iter().any(|e| matches!(
         e,
@@ -376,6 +359,6 @@ fn empty_event_policy_reports_is_empty_and_matches_nothing() {
     assert!(!EventPrefixPolicy::NONE.owns_type("anything"));
     assert!(!EventPrefixPolicy::NONE.owns_roster("anything"));
     assert!(!EventPrefixPolicy::NONE.owns_artifact("anything"));
-    assert!(!TEAMS_EVENTS.is_empty());
-    assert!(TEAMS_EVENTS.overlaps(&ORACLE_EVENTS).is_empty());
+    assert!(!STORIES_EVENTS.is_empty());
+    assert!(STORIES_EVENTS.overlaps(&ORACLE_EVENTS).is_empty());
 }

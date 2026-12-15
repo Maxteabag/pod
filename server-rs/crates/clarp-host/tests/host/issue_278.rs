@@ -44,42 +44,6 @@ fn a_calendar_response_returns_to_the_agent_that_asked() {
     );
 }
 
-#[test]
-fn an_app_can_post_as_the_user_to_a_team_feed() {
-    let place = Place::new("team-user-post");
-    let host = place.start();
-    let team = host.post("/teams", json!({"name": "Team"}));
-    let id = team["team"]["team_id"].as_str().unwrap();
-    let team_path = format!("/teams/{id}");
-    let messages = format!("{team_path}/messages");
-    let body = json!({"text": "  Prioritize the release.  ", "source_agent_id": "forged"});
-    assert_eq!(host.ask("POST", &messages, Some(&body)).0, 400);
-    host.post(&team_path, json!({"communication_enabled": true}));
-    let session = host.new_agent("Member");
-    let snapshot = host.get("/agents/snapshot");
-    let member = snapshot["agents"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| row["session"] == session)
-        .unwrap();
-    host.post(
-        &format!("{team_path}/members"),
-        json!({"agent_id":member["agent_id"]}),
-    );
-    assert_eq!(
-        host.ask("POST", &messages, Some(&json!({"text": ""}))).0,
-        400
-    );
-    let posted = host.post(&messages, body);
-    let feed = host.get(&messages);
-    let row = &feed["messages"][0];
-    assert_eq!(row["team_message_id"], posted["team_message_id"]);
-    assert_eq!(row["text"], "Prioritize the release.");
-    assert_eq!(row["source_name"], "User");
-    assert_eq!(row["source_agent_id"], "user");
-    assert_eq!(host.get("/teams")["teams"][0]["unread_count"], 1);
-}
 
 #[test]
 fn a_paused_goal_stays_visible_and_its_change_is_announced() {

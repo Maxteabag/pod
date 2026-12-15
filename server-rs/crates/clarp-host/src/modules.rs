@@ -3,7 +3,7 @@
 //! Canonical module IDs match the client `ClarpModule` host keys 1-for-1:
 //! - Always-on core (3): `chats`, `settings`, `core`
 //! - Standard baseline (+2): `updates`, `notifications`
-//! - Optional (+14): `voice`, `calls`, `oracle`, `meetings`, `teams`, `stories`, `dashboards`,
+//! - Optional (+13): `voice`, `calls`, `oracle`, `meetings`, `stories`, `dashboards`,
 //!   `goals`, `intentions`, `janitors`, `podcasts`, `car_mode`, `watch`, `flic`
 //!
 //! When `[modules]` is omitted from `config.toml` and no preset flag/env override is given,
@@ -31,7 +31,7 @@ impl Default for ModulesConfig {
 }
 
 impl ModulesConfig {
-    /// Full backward-compatible Host profile (all 19 modules + search enabled).
+    /// Full backward-compatible Host profile (all 18 modules + search enabled).
     pub fn full() -> Self {
         Self::from_preset(Preset::Full)
     }
@@ -225,7 +225,6 @@ mod tests {
                 "podcasts",
                 "settings",
                 "stories",
-                "teams",
                 "updates",
                 "voice",
                 "watch",
@@ -243,7 +242,6 @@ mod tests {
         let minimal = ModulesConfig::from_preset(Preset::Minimal);
         assert_eq!(minimal.manifest(), vec!["chats", "core", "settings"]);
         assert!(!minimal.is_enabled(Module::Updates));
-        assert!(!minimal.is_enabled(Module::Teams));
         assert!(!minimal.is_enabled(Module::Janitors));
         assert!(minimal.search_enabled());
 
@@ -254,13 +252,11 @@ mod tests {
         );
         assert!(standard.is_enabled(Module::Updates));
         assert!(standard.is_enabled(Module::Notifications));
-        assert!(!standard.is_enabled(Module::Teams));
         assert!(!standard.is_enabled(Module::Janitors));
         assert!(standard.search_enabled());
 
         let full = ModulesConfig::from_preset(Preset::Full);
-        assert_eq!(full.manifest().len(), 19);
-        assert!(full.is_enabled(Module::Teams));
+        assert_eq!(full.manifest().len(), 18);
         assert!(full.is_enabled(Module::Janitors));
         assert!(full.is_enabled(Module::CarMode));
         assert!(full.search_enabled());
@@ -270,7 +266,7 @@ mod tests {
     fn omitted_modules_config_defaults_to_full_for_backward_compatibility() {
         let resolved = ModulesConfig::resolve(None, None, None, None, None, &[]).unwrap();
         assert_eq!(resolved.preset(), Preset::Full);
-        assert_eq!(resolved.manifest().len(), 19);
+        assert_eq!(resolved.manifest().len(), 18);
         assert!(resolved.search_enabled());
     }
 
@@ -319,11 +315,10 @@ enable = ["goals", "carMode"]
             ModulesConfig::resolve(None, None, None, None, Some(true), &[&cfg_bool]).unwrap();
         assert!(re_enabled.search_enabled());
 
-        let cfg_disable = doc("[modules]\ndisable = [\"search\", \"teams\"]\n");
+        let cfg_disable = doc("[modules]\ndisable = [\"search\"]\n");
         let resolved =
             ModulesConfig::resolve(None, None, None, None, None, &[&cfg_disable]).unwrap();
         assert!(!resolved.search_enabled());
-        assert!(!resolved.is_enabled(Module::Teams));
 
         let env_disabled =
             ModulesConfig::resolve(None, None, None, Some("search"), None, &[]).unwrap();

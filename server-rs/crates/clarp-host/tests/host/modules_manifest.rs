@@ -43,10 +43,9 @@ fn default_host_preserves_full_backward_compatibility_and_advertises_contract_23
         "{limited_info}"
     );
 
-    // Backward-compatible default seeds built-in janitors and opens teams.db + search.db.
+    // The default seeds built-in janitors and opens search.db.
     let janitors = host.get("/janitors")["janitors"].as_array().unwrap().len();
     assert_eq!(janitors, clarp_kernel::janitors::roles().len());
-    assert!(place.root.join("data").join("teams.db").is_file());
     wait_for("search.db created on default Host", || {
         place
             .root
@@ -78,7 +77,7 @@ fn oracle_managed_model_receipt_needs_the_oracle_module() {
 }
 
 #[test]
-fn standard_preset_exposes_lean_manifest_and_skips_janitors_and_teams_db() {
+fn standard_preset_exposes_lean_manifest_and_skips_janitors() {
     let place = Place::new("modules-standard");
     let cfg_dir = place.root.join("cfg");
     std::fs::create_dir_all(&cfg_dir).unwrap();
@@ -104,13 +103,6 @@ fn standard_preset_exposes_lean_manifest_and_skips_janitors_and_teams_db() {
         "{info}"
     );
 
-    // `teams` disabled: the feature is never built, so teams.db is never created and its
-    // routes answer 404.
-    assert!(
-        !place.root.join("data").join("teams.db").exists(),
-        "teams.db must not be opened when teams module is disabled"
-    );
-    assert_eq!(host.ask("GET", "/teams", None).0, 404);
 
     // `janitors` disabled: zero built-in janitor agents are auto-seeded at boot, and the
     // janitors' routes answer 404.
@@ -158,7 +150,6 @@ fn minimal_preset_and_search_disabled_skip_search_db_and_keep_core_enabled() {
         "search_positions must not be advertised when search = false: {info}"
     );
 
-    assert!(!place.root.join("data").join("teams.db").exists());
     assert!(
         !place
             .root
@@ -404,4 +395,34 @@ fn install_host_wires_clarp_aliases_alongside_pod_and_never_installs_bare_pod() 
             .unwrap()
             .contains("# managed-by-clarp")
     );
+}
+
+#[test]
+fn retired_teams_routes_and_store_are_absent_on_a_full_host() {
+    let place = Place::new("retired-teams");
+    let legacy = place.root.join("data/teams.db");
+    let host = place.start_with_token("retired-teams-owner-token");
+    let info = host.get("/server-info");
+    assert!(info["contract"]["features"].get("teams").is_none());
+    assert_eq!(info["contract"]["features"]["teams_retired"], 256);
+    assert!(!info["modules"].as_array().unwrap().contains(&json!("teams")));
+    assert!(!legacy.exists());
+    for (method, path) in [
+        ("GET", "/teams"),
+        ("POST", "/teams"),
+        ("POST", "/teams/team-x/members"),
+        ("GET", "/teams/team-x/messages"),
+        ("POST", "/team-nudging"),
+    ] {
+        let (status, answer) = host.ask(method, path, Some(&json!({})));
+        assert_eq!(status, 404, "{method} {path}: {answer}");
+    }
+    drop(host);
+
+    // A non-SQLite marker would make startup fail if the Host reopened the old store.
+    let existing = b"legacy database";
+    std::fs::write(&legacy, existing).unwrap();
+    let host = place.start_with_token("retired-teams-owner-token");
+    assert!(host.get("/server-info").is_object());
+    assert_eq!(std::fs::read(&legacy).unwrap(), existing);
 }

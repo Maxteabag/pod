@@ -312,7 +312,7 @@ It must contain: rebuilt environment and exact expected `git status`; what NOT t
 the current task; hard constraints stated verbatim ("open a PR, do not merge"); the
 task-plan item list with per-item status, because **plans live in the server DB and are
 per-host** — the agent must recreate its plan on the target; and **anything that could
-not travel** — a Teams message, a browser tab, or the source machine's database
+not travel** — a Microsoft Teams message, a browser tab, or the source machine's database
 container is not in the repo, and the agent must be told to ask for it.
 
 ### 5b. The dossier — do not skip this

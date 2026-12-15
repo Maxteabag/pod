@@ -68,9 +68,8 @@ async fn serve(config: Config) -> Result<(), String> {
         .open(&config.data_dir.join("media"))
         .map_err(|error| error.to_string())?;
     // Open the independent SQLite stores (`fleet.db`, `gallery.db`) concurrently with the
-    // composition of the optional features, which open what they keep (`teams.db` when Teams is
-    // on, the listen-first generation when Calls or Voice is), so warm boot pays the slowest of
-    // them instead of their sum.
+    // composition of the optional features so warm boot pays the slowest of them instead of
+    // their sum.
     let tables_ref = tables.as_ref();
     let data_dir = &config.data_dir;
     let (store_res, gallery_res, features_res) = std::thread::scope(|scope| {
@@ -182,12 +181,6 @@ async fn serve(config: Config) -> Result<(), String> {
             || clarp_host::calls::opening_launch::channel().0,
             |gate| (*gate).clone(),
         );
-    // The Teams desk the Teams feature opened, read by every agent's turn boundary and by the
-    // snapshot; an empty one when the feature is off.
-    let team_desk = features.service::<clarp_teams::Desk>();
-    let teams = team_desk
-        .clone()
-        .unwrap_or_else(|| Arc::new(clarp_teams::Desk::disabled()));
     // Where a plain send of the owner's is kept while its agent is opened (issue 935): made
     // before any agent opens, which takes what was kept for it. Its store is opened by its own
     // thread, beside the start: a disk that is slow to make it holds no answer of the Host's.
@@ -207,7 +200,6 @@ async fn serve(config: Config) -> Result<(), String> {
     clarp_host::org::maybe_spawn_bundle_poller(config.org_url.as_deref(), org.clone());
     let works = Works {
         org: org.clone(),
-        teams: team_desk,
         runtime: tokio::runtime::Handle::current(),
         opening_gate,
         config: config.clone(),
@@ -312,7 +304,6 @@ async fn serve(config: Config) -> Result<(), String> {
     client_events.age_out(clock.clone());
     let app = App {
         client_events,
-        teams,
         capture,
         turns,
         form_event_writer: Arc::default(),

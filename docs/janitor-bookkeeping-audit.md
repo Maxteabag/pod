@@ -4,7 +4,7 @@ Status: investigation, September 2026. No code changes.
 
 Goal: a task agent should be able to work inside Clarp knowing almost nothing
 about Clarp. Everything the app needs in order to render tasks, jobs, decisions,
-artifacts, team feeds and labels should be observed by the Host or produced by a
+artifacts and labels should be observed by the Host or produced by a
 Janitor from bounded evidence. This audit lists what the Host currently asks
 agents to do for it, sorts that into what needs no model at all, what a Janitor
 should own, and what genuinely belongs to the working agent.
@@ -20,7 +20,6 @@ explanations. This document applies it to the rest.
 | `codex_runner.py:171` persona identity | every app turn, all backends | "Use the installed clarp-background-jobs skill for work that continues after your final response" |
 | `_NO_INTERACTIVE_QUESTIONS` in `codex_runner.py:73` and duplicated in `plugin/hooks/pwa_source_flag.py:218` | every app turn | never use CLI question tools; use the clarp-decisions helper for questions and approvals; never self-resolve |
 | `_SPEAK_INSTRUCTIONS` / `_VOICE_INSTRUCTION` / `_NATURAL_SPEECH` | voice turns | `<speak>` gating, first-line spoken ack before any tool call, split long summaries into ~1 minute blocks, fillers in `<vox>`, breaks, speed |
-| `team_store.py:355-450` team wrappers | turns of agents on teams | post `<team>` updates on start/finish/blocker/handoff; report terminal results to the leader via self-prompt `--from`; leaders track owner/objective/proof/risk/time |
 | `heartbeat.py:25` | idle heartbeat | read HEARTBEAT.md, review the durable plan, "audit durable background jobs and update stale ones", reply HEARTBEAT_OK |
 | `server.py:4314` job-cancelled prompt | user cancels a job | run `clarp-agent-bg job-cancelled` and verify worker identity before stopping anything |
 | 33 managed skills symlinked into `~/.claude/skills` and `~/.codex/skills` (`managed_skills.py`) | always; the core pack cannot be disabled | see section 2 |
@@ -28,7 +27,7 @@ explanations. This document applies it to the rest.
 
 The Host already observes a lot without asking: hook sensors write thinking/tool/
 done/waiting/compacting states and tool summaries (`plugin/hooks/*.py`),
-transcript tails extract `<speak>` and `<team>` blocks, runners record token
+transcript tails extract `<speak>` blocks, runners record token
 usage and terminal results, and `janitor_context.build_context` already
 reconstructs the user objective, active plan and latest reply for the task-label
 Janitor. What the Host does not observe at all today: **git state in the agent's
@@ -116,17 +115,7 @@ new commits (`git diff --shortstat`, `rev-parse`, remote URL), replacing
 | Choose chart kind for `data`, sources for `research` | A or J | Mostly authoring; sources are recoverable from fetched URLs in the transcript |
 | Wire HTML forms to `window.clarpForm` | A | Authoring, not bookkeeping |
 
-### 2.6 Teams and leader (`team_store.py`, `leader_memory.py`, `team_leader.py`)
-
-| Obligation today | Owner | Why |
-|---|---|---|
-| Write `<team>` updates on start/finish/blocker/handoff | J | Turn start, terminal state, `waiting` state and the final reply are all observed. A **team-feed Janitor** posts the one-line update; agents that write `<team>` voluntarily still can |
-| Report terminal results to the leader via `self-prompt --from me --to leader` | H | Terminal turn plus final answer is the evidence; the Host can deliver it, with `--from` filled in by the server |
-| `--from` and `--origin automation` on agent-to-agent prompts | H | The server knows the caller |
-| Leader standing orders, decision log CLI | A | Leader judgment; out of scope here |
-| Pending digest injection | H (keep) | Already Host-owned |
-
-### 2.7 Voice formatting
+### 2.6 Voice formatting
 
 `<speak>` gating, first-line ack, splitting into one-minute blocks, `<vox>`
 fillers and `<break>` cues are persona and delivery rules, not bookkeeping, but
@@ -137,7 +126,7 @@ acknowledgement is latency-sensitive and should stay with the agent or be
 synthesised by the Host. Treat this as optional and evaluate after the items
 above.
 
-### 2.8 Admin skills (`clarp-janitors`, `clarp-agent-admin`, `clarp-server-admin`, transcription, voice adapters)
+### 2.7 Admin skills (`clarp-janitors`, `clarp-agent-admin`, `clarp-server-admin`, transcription, voice adapters)
 
 These are operator tasks, not per-turn burdens. Their remaining bookkeeping is
 Host mechanics: `--expected-revision` fetched by the helper, request-id ledgers
@@ -169,7 +158,7 @@ Additions, in dependency order:
    background-job wrapper owning PID, heartbeat, exit code and cancellation;
    produced-file detection from Write/Bash activity.
 2. **Effects**: `task_plan`, `decision_question`, `artifact_publish`,
-   `team_message`, `background_job_meta`. Each keeps the existing contract:
+   `background_job_meta`. Each keeps the existing contract:
    frozen candidates, atomic receipt, generation fence, no-op becomes
    `same_task`-style outcome, user-owned text preserved.
 3. **Generalised context builder**: `janitor_context.build_context` is
@@ -180,7 +169,7 @@ Additions, in dependency order:
    question-shaping and speech-shaping workers, following the routing-requested
    claim/expiry pattern so a reply is shaped once and never twice.
 5. **Templates**: `task-plans`, `workspace` (uncommitted work + code_change),
-   `deliverables`, `team-feed`, `question-shaper`. Same rusty-robot family,
+   `deliverables`, `question-shaper`. Same rusty-robot family,
    Codex Spark defaults, paused on creation.
 
 ## 5. Suggested order
@@ -196,9 +185,8 @@ Additions, in dependency order:
 3. Task-plan Janitor as an extension of task labels.
 4. Question-shaping demand worker; shrink `_NO_INTERACTIVE_QUESTIONS` to one
    sentence and delete its duplicate.
-5. Team-feed Janitor and Host-delivered terminal reports to leaders.
-6. Deliverable Janitor.
-7. Evaluate speech shaping.
+5. Deliverable Janitor.
+6. Evaluate speech shaping.
 
 ## 6. What an agent would still need to know
 

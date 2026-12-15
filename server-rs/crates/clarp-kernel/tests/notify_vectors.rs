@@ -50,8 +50,8 @@ fn a_turn_tells_the_user_exactly_when_the_python_host_says_so() {
         };
         let text = |name: &str| fact(name).as_str().unwrap();
         let flag = |name: &str| fact(name).as_bool().unwrap();
-        if text("origin") == "dreaming" {
-            // Dreaming was removed from Clarp; the retired Python Host fixture still carries it.
+        if matches!(text("origin"), "dreaming" | "leader_tick") {
+            // These retired origins are still in the historical fixture.
             continue;
         }
         let turn = Completed {
@@ -65,7 +65,6 @@ fn a_turn_tells_the_user_exactly_when_the_python_host_says_so() {
             present: flag("present"),
             can_chat: flag("can_chat"),
             muted: flag("muted"),
-            is_team_leader: flag("is_team_leader"),
             quiet: flag("quiet"),
         };
         let ours = match decide(text("origin"), &turn, &agent, flag("special_automation")) {

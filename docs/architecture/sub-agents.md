@@ -30,9 +30,6 @@ first-class Clarp agent that reports to it?
 - **Reporting back already works.** `pod-admin prompt --from` makes an
   agent-origin message, and `agent_conversations.py` builds the parent–helper
   pair chat from it.
-- **Grouping already exists for teams.** iOS (`AgentTeam.overviewRows`) walks
-  `parent_team_id` depth-first. The same walk
-  works for agents keyed on a parent id.
 - **An earlier design stops halfway.** claude-pwa PR #11 (open, design only,
   2026-08-26) defines a `ChildRun` entity for delegated runs. It deliberately
   says a child run is not a session, so it would not make helpers
@@ -73,8 +70,7 @@ caller, and cleanup when done.
 
 ## How the apps show it
 
-- Helpers nest under their parent in the chat list, iOS and desktop, reusing
-  the team tree walk. They never sort to the top level. A "show helpers as
+- Helpers nest under their parent in the chat list on iOS and desktop. They never sort to the top level. A "show helpers as
   peers" switch reuses the grouped/flat toggle.
 - The parent row shows a small animated agent glyph and a count while any
   helper is running. This sits next to the existing blue hourglass, which

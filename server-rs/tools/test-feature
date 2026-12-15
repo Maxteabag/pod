@@ -27,7 +27,6 @@ STANDALONE_CRATES=(
     clarp-vocabulary
     clarp-dashboards
     clarp-intentions
-    clarp-teams
     clarp-schedules
     clarp-skills
     clarp-quota
@@ -64,7 +63,6 @@ Standalone feature crates:
   vocabulary    (clarp-vocabulary)
   dashboards    (clarp-dashboards)
   intentions    (clarp-intentions)
-  teams         (clarp-teams)
   schedules     (clarp-schedules)
   skills        (clarp-skills)
   quota         (clarp-quota)

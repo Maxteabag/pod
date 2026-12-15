@@ -159,7 +159,7 @@ pub(in crate::edge) async fn send_as_with(
     // Who it comes from. A sender named in the body is a claim. It supplies the message's
     // sender, while a user or Oracle origin still governs the coordination audience (PR 482).
     // Without a sender, use the origin the client names if it is allowed, or the user.
-    // Only the Host can stamp an origin such as a janitor or a leader's tick.
+    // Only the Host can stamp an origin such as a janitor.
     //
     // Who made it decides too (the Python Host's `SendRequest.from_payload`, its PR 482): a
     // send made from another agent's own turn (the token it presents) is that agent's, its
@@ -244,16 +244,7 @@ pub(in crate::edge) async fn send_as_with(
             .map(|sender| sender.agent_id.clone())
             .unwrap_or_default(),
     };
-    use clarp_kernel::teams::runtime::{self as team, LEADER_TICK};
-    let named = if own && request.origin.as_deref() == Some(LEADER_TICK) {
-        if !app
-            .teams
-            .read(|teams, _| team::nudge_allowed(teams, &member.record.agent_id))
-        {
-            return Err(ApiError::plain(StatusCode::CONFLICT, team::NUDGE_DISABLED));
-        }
-        LEADER_TICK.to_owned()
-    } else if foreign.is_some() {
+    let named = if foreign.is_some() {
         "agent".to_owned()
     } else {
         coordination::origin(request.origin.as_deref(), &principal, made.peer)
@@ -276,7 +267,7 @@ pub(in crate::edge) async fn send_as_with(
     }
     let origin = match (sender.is_some(), named.as_str()) {
         (true, _) | (false, "agent") => from_agent(),
-        (false, "oracle" | "schedule" | "automation" | "watcher" | "heartbeat" | LEADER_TICK) => {
+        (false, "oracle" | "schedule" | "automation" | "watcher" | "heartbeat") => {
             Origin::Trigger {
                 name: named.clone(),
             }

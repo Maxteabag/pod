@@ -82,7 +82,6 @@ pub mod provider_jobs;
 mod said;
 mod steering;
 pub mod takeover;
-pub mod teams;
 mod together;
 
 use conversation::{Draft, Page, REVISION_STEP, Versioned, Which};
@@ -119,7 +118,7 @@ pub use open::{
 pub(crate) use queries::explain_into;
 pub use types::{
     Action, ActorError, ByHand, Changed, CutShort, GoesFirst, ImportedRow, JobEvent, JoinedRead,
-    Kept, LaunchDefaults, LaunchPreferences, LiveStatus, LiveTool, MADE_WAY, Marks, Noted,
+    Kept, LaunchDefaults, LaunchPreferences, TurnSettings, TurnPreferences, LiveStatus, LiveTool, MADE_WAY, Marks, Noted,
     OpeningOrder, Outputs, Pooled, Profile, QueueItemStatus, QueueState, Sent, ShimOrder, Status,
     Steered, Steering, Stepped, TRACE_TAKEN, TRANSIT_ROW, TakenOver, TraceTaken, TurnFate, Waiting,
 };
@@ -127,7 +126,7 @@ pub use types::{
 use turn_failures::{
     AfterRefusal, Facts, Failure, NO_TOOL, after_refusal, attempt_of, closed_by_marker,
     closing, compaction_said, cut_off, ending_notice, failure_marker, follow, handoff_notice, kept,
-    kept_words, never_run, resets_of, show, signal_name, turn_name, written,
+    never_run, resets_of, show, signal_name, turn_name, written,
 };
 use open::{after_stop, io_error, record_item, records, write_whole};
 use queries::{message_at, read_message_at};
@@ -340,8 +339,7 @@ impl NetworkStep {
 
 pub struct Actor {
     launch_defaults: Option<LaunchDefaults>,
-    teams: Option<Arc<dyn teams::Runtime>>,
-    team_effect_through: Seq,
+    turn_settings: Option<TurnSettings>,
     profile: Profile,
     backend: Arc<dyn Backend>,
     recorder: Recorder,

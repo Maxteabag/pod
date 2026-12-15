@@ -1,6 +1,5 @@
 use clarp_kernel::agent::Command;
 use clarp_kernel::conversation::Message;
-use clarp_kernel::journal::kind;
 use clarp_kernel::takeover;
 use clarp_kernel::turn::{Origin, TurnId};
 
@@ -249,23 +248,7 @@ impl Actor {
             }
             _ => None,
         };
-        // The reference steers with team instructions and the inbox only. Its coordination
-        // reminder belongs to a new attempt's protocol.
-        let brief = self.teams.as_ref().map(|teams| {
-            let mut origin = "user".to_owned();
-            if let Some(waiting) = self
-                .recorder
-                .agent()
-                .waiting()
-                .find(|waiting| waiting.id == turn)
-            {
-                origin = waiting.origin.name().to_owned();
-            }
-            teams.brief(&self.profile.agent_id, &self.profile.session, &origin)
-        });
-        let prompt = brief
-            .as_ref()
-            .map_or_else(|| text.to_owned(), |brief| brief.prompt(text));
+        let prompt = text.to_owned();
         // A message that asks for its answer to be spoken, read into a turn whose tool was not
         // told how to speak: it is told now, as it would have been at the turn's launch, so
         // that the answer is written for the ear.
@@ -321,15 +304,6 @@ impl Actor {
         let mut batch = self.recorder.batch();
         if batch.command(Command::Join { turn, join }, now_ms).is_err() {
             return Ok(None);
-        }
-        if let Some(brief) = brief.filter(|brief| !brief.ids.is_empty()) {
-            let key = clarp_kernel::journal::team_transit::followup_key(turn);
-            batch.item(crate::record_item(
-                kind::TEAM_PROMPT,
-                key,
-                &brief.ids,
-                now_ms,
-            )?);
         }
         batch.commit()?;
         if tell.is_some()

@@ -152,8 +152,6 @@ pub(crate) struct WireAgentRow {
     pub child_count: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub running_children: Option<usize>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub team_ids: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub schedules: Option<&'static [(); 0]>,
     #[serde(skip_serializing_if = "Option::is_none")]

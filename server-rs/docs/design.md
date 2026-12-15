@@ -108,7 +108,7 @@ A helper rebuilt workstation's 224,589 messages in the proposed layout on a copy
 
 ### 4.7 Triggers: one mechanism for autonomy
 
-Heartbeats, dreaming, janitors, the team leader, schedules, goal continuations and decision delivery are seven workers today, each with its own loop, tables and admission adapter (`dispatch_adapters.py`). In the proposal each is a row: *when* (a time, an event pattern, or a dependency such as "job X ended"), *what* (a message template and an origin), *to whom*, *under which admission policy*. One engine in the autonomy context keeps them in `fleet.db`, fires them, and records what became of each firing. A goal's wake, a janitor's schedule and a "remind me in ten minutes" are the same thing. The watchers that poll tables (`state-log-watcher`, `runtime-event-watcher`, `background-job-watcher`, `decision-delivery`, `tts-worker`) become subscriptions. **Cost:** each feature's particular semantics (idle-only heartbeats, janitor quotas, goal recovery backoff) must be expressed as policy and re-tested; this is where most of stage 4's work is.
+Heartbeats, dreaming, janitors, schedules, goal continuations and decision delivery are separate workers, each with its own loop, tables and admission adapter (`dispatch_adapters.py`). In the proposal each is a row: *when* (a time, an event pattern, or a dependency such as "job X ended"), *what* (a message template and an origin), *to whom*, *under which admission policy*. One engine in the autonomy context keeps them in `fleet.db`, fires them, and records what became of each firing. A goal's wake, a janitor's schedule and a "remind me in ten minutes" are the same thing. The watchers that poll tables (`state-log-watcher`, `runtime-event-watcher`, `background-job-watcher`, `decision-delivery`, `tts-worker`) become subscriptions. **Cost:** each feature's particular semantics (idle-only heartbeats, janitor quotas, goal recovery backoff) must be expressed as policy and re-tested; this is where most of stage 4's work is.
 
 ### 4.8 Voice
 
@@ -124,7 +124,7 @@ You mentioned domain-driven design. I take two of its parts: bounded contexts an
 |----|----|----|
 | `clarp-protocol` | wire types, generated schemas | to every client |
 | `clarp-kernel` | actors, mailboxes, turn state machines, the journal, timers | commands in, events out |
-| `fleet` | agents, personas, teams, helpers, focus | agent created, archived, moved |
+| `fleet` | agents, personas, helpers, focus | agent created, archived, moved |
 | `conversation` | items, logs, previews, search | item appended, range read |
 | `execution` | backend adapters, shims, spools, accounts and seats, usage | turn started, output, ended; account exhausted |
 | `voice` | speech in and out, clips, live calls | utterance, clip ready |

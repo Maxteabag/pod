@@ -314,10 +314,6 @@ fn sqlite_log_drop_and_compact_truncate_wal_and_kv_uses_bounded_cache_tiers() {
         vacuum::SMALL_DB_CACHE_SIZE_KIB
     );
     assert_eq!(
-        kv_cache_size_kib(Path::new("/tmp/teams.db")),
-        vacuum::SMALL_DB_CACHE_SIZE_KIB
-    );
-    assert_eq!(
         kv_cache_size_kib(Path::new("/tmp/playback-receipts.sqlite")),
         vacuum::SMALL_DB_CACHE_SIZE_KIB
     );

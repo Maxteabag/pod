@@ -161,8 +161,6 @@ mod language_set;
 mod launch_directories;
 #[path = "host/launch_refused.rs"]
 mod launch_refused;
-#[path = "host/leader_memory.rs"]
-mod leader_memory;
 #[path = "host/list_etags.rs"]
 mod list_etags;
 #[path = "host/live_model.rs"]
@@ -291,8 +289,6 @@ mod stop_text;
 mod story_tool;
 #[path = "host/takeover_b.rs"]
 mod takeover_b;
-#[path = "host/teams_runtime.rs"]
-mod teams_runtime;
 #[path = "host/terminal_turn.rs"]
 mod terminal_turn;
 #[path = "host/tools_owner_free.rs"]
@@ -20552,7 +20548,6 @@ fn an_app_says_which_agent_its_user_looks_at_and_whether_it_is_in_front() {
     assert_eq!(host.get("/status?session=nobody-here")["busy"], false);
     // The lists an app's screens are made of, for what this Host keeps nothing of: each is
     // a list, and empty, in the fields an app reads.
-    assert_eq!(host.get("/teams"), json!({ "teams": [] }));
     assert_eq!(
         host.get("/automation-settings"),
         json!({ "special_treatment": false })

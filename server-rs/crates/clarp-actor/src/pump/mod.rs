@@ -634,7 +634,6 @@ impl Actor {
                             live,
                             &mut self.shown,
                             &mut self.shown_events,
-                            self.teams.is_some(),
                             &mut batch,
                             turn,
                             reply,

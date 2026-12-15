@@ -114,6 +114,14 @@ pub struct LaunchPreferences {
 
 pub type LaunchDefaults = Box<dyn Fn(&str) -> LaunchPreferences + Send + Sync>;
 
+pub type TurnSettings = Box<dyn Fn() -> TurnPreferences + Send + Sync>;
+
+#[derive(Default)]
+pub struct TurnPreferences {
+    pub chat_view: clarp_kernel::chat_view::View,
+    pub text_ack: bool,
+}
+
 /// Everything a shim needs to take a turn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShimOrder {

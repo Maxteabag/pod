@@ -128,7 +128,7 @@ fn storage_baseline_suite() {
     }
     report("log.db SpoolChanged append (3 items)", &mut small_append_ms);
 
-    // 1c. Paged reads (ROWS tail 100, ARTIFACT indexed 500, TEAM_EFFECT missing 0 rows,
+    // 1c. Paged reads (ROWS tail 100, ARTIFACT indexed 500,
     //     SPOOL_CURSOR latest 1, indexed AGENT_EVENT replay)
     let mut rows_tail_ms = Vec::with_capacity(50);
     for _ in 0..50 {
@@ -140,15 +140,6 @@ fn storage_baseline_suite() {
         rows_tail_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
     }
     report("log.db read_before ROWS (limit 100)", &mut rows_tail_ms);
-
-    let mut team_ms = Vec::with_capacity(50);
-    for _ in 0..50 {
-        let t0 = Instant::now();
-        let got = log.read_before(Seq::MAX, Kinds::only(903), 1).unwrap();
-        assert!(got.is_empty());
-        team_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
-    }
-    report("log.db read_before TEAM_EFFECT (0 rows)", &mut team_ms);
 
     let mut cursor_ms = Vec::with_capacity(50);
     for _ in 0..50 {
