@@ -482,8 +482,19 @@ fn a_compact_clock_needs_room_below_the_actual_copy_target() {
             "in every compact stream",
         ),
         (
-            "parent.y >= root.copy-top + root.action-size",
+            "root.outgoing && root.lane < Grid.u48",
+            "root.outgoing && root.lane < Grid.u48 && root.align-end",
+            "in every compact stream",
+        ),
+        (
+            "parent.y + self.y >= root.copy-top + root.action-size",
             "parent.y >= root.action-size",
+            "entire button",
+        ),
+        ("y: parent.clearance;", "y: 0px;", "entire button"),
+        (
+            "root.icon-room - (root.narrow-prompt",
+            "0px - (root.narrow-prompt",
             "entire button",
         ),
         (
@@ -495,6 +506,42 @@ fn a_compact_clock_needs_room_below_the_actual_copy_target() {
         assert!(row.contains(from), "missing fixture: {from}");
         assert!(
             inspect(&row.replace(from, to)).unwrap_err().contains(rule),
+            "{from}"
+        );
+    }
+}
+
+#[test]
+fn policy_and_cost_yield_before_module_names_break() {
+    let panel = include_str!("../../slint-app/ui/modules_panel.slint");
+    inspect(panel).unwrap();
+    for from in ["title", "status", "policy-size", "cost-size"] {
+        let bad = panel.replace(&format!("{from}.preferred-width"), "Grid.pixel");
+        assert!(
+            inspect(&bad)
+                .unwrap_err()
+                .contains("measure the module title"),
+            "{from}"
+        );
+    }
+    for (from, to, rule) in [
+        (
+            "root.inline-width > root.width",
+            "false",
+            "measure the module title",
+        ),
+        (
+            "if !root.stacked: Badge",
+            "if true: Badge",
+            "move the module badges",
+        ),
+        ("spacing: Space.tight;", "spacing: 0px;", "field label"),
+    ] {
+        assert!(panel.contains(from), "missing fixture: {from}");
+        assert!(
+            inspect(&panel.replace(from, to))
+                .unwrap_err()
+                .contains(rule),
             "{from}"
         );
     }

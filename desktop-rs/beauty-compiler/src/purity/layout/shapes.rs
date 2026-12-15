@@ -62,6 +62,39 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
     {
         report("reserve a scrollbar gutter outside cards and form controls");
     }
+    // The title must not be the only flexible cell next to two
+    // intrinsic labels. All four strings participate in the budget.
+    if component == "ModuleRow"
+        && get("can-open").is_some()
+        && (get("stacked").as_deref() != Some("root.inline-width>root.width")
+            || !get("inline-width").is_some_and(|expr| {
+                ["title", "status", "policy-size", "cost-size"]
+                    .iter()
+                    .all(|role| expr.contains(&format!("{role}.preferred-width")))
+            }))
+    {
+        report("measure the module title, status, policy and cost before keeping a single row");
+    }
+    if component == "ModuleRow"
+        && ty == "Badge"
+        && !super::ancestors(node).any(|n| {
+            n.kind() == super::K::ConditionalElement
+                && super::expression(&n).starts_with("if!root.stacked")
+        })
+    {
+        report("move the module badges below the title before it collapses");
+    }
+    if component == "JanitorEditor"
+        && matches!(ty, "Field" | "SelectBox")
+        && elements(node).next().is_some_and(|p| {
+            kind(&p) == "VerticalLayout"
+                && !binding(&p, "spacing")
+                    .and_then(|v| length(&v))
+                    .is_some_and(|v| v >= 4.)
+        })
+    {
+        report("leave an inset between the field label and its outline");
+    }
     if component == "ModuleRow"
         && ty == "Badge"
         && (get("border-radius").as_deref()
@@ -98,15 +131,26 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
         };
         if !yields("clock-below")
             || !yields("shared-footer")
-            || !get("tiny-turn").is_some_and(|guard| guard.contains("root.outgoing"))
+            || get("tiny-turn").as_deref() != Some("root.outgoing&&root.lane<Grid.u48")
         {
             report("reserve the full clock below Copy in every compact stream");
         }
     }
     if component == "TranscriptRow" && ty == "MessageTime" {
-        if let Some(width) = get("width")
-            && width.contains("root.icon-room")
-            && !width.contains("parent.y>=root.copy-top+root.action-size")
+        if super::ancestors(node).any(|n| {
+            n.kind() == super::K::ConditionalElement
+                && super::expression(&n).starts_with("ifroot.footer-clock&&root.shared-footer:")
+        }) && (get("y").as_deref() != Some("parent.clearance")
+            || !get("width").is_some_and(|width| {
+                width.contains("parent.y+self.y>=root.copy-top+root.action-size")
+                    && width.contains("root.icon-room")
+            })
+            || !elements(node).next().is_some_and(|p| {
+                binding(&p, "height").as_deref()
+                    == Some("self.clearance+compact-time.preferred-height")
+                    && binding(&p, "clearance")
+                        .is_some_and(|s| s.contains("root.copy-top+root.action-size+Space.pin"))
+            }))
         {
             report("reuse Copy clearance only below the entire button");
         }
