@@ -218,7 +218,12 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 bounds.as_ref().is_some_and(|(starter, clips)| {
                     let stage = clips[0];
                     let edge = bar.map_or(stage.0 + stage.2 - 14., |b| b.0);
-                    within(starter, &stage) && edge >= starter.0 + starter.2 + 1.
+                    within(starter, &stage)
+                        && edge >= starter.0 + starter.2 + 1.
+                        && native_ui_checks::element("instant-new-chat-canvas").is_some_and(|p| {
+                            let panel = rect(&p);
+                            starter.1 + starter.3 + 6. <= panel.1 + panel.3
+                        })
                 }),
                 &format!("last starter {bounds:?} clears the hovered track {bar:?}"),
             );

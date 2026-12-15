@@ -96,6 +96,11 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
             }
         }
         ("InstantCanvas", "ScrollView") if named(element, "stage") => {
+            if !binding(element, "height")
+                .is_some_and(|h| h.contains("root.height-self.y-Space.normal"))
+            {
+                report("keep a gap between the final starter and the composer");
+            }
             let separate = element.descendants().any(|n| {
                 n.kind() == K::Element
                     && named(&n, "greeting")

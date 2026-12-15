@@ -200,6 +200,12 @@ fn starter_actions_leave_the_scrollbar_clear() {
     let canvas = include_str!("../../slint-app/ui/workspace/instant_canvas.slint");
     rejects(
         canvas,
+        "root.height - self.y - Space.normal",
+        "root.height - self.y",
+        "final starter",
+    );
+    rejects(
+        canvas,
         "width: root.stage-w + Space.medium;",
         "width: root.stage-w;",
         "chat starters",
