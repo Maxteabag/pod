@@ -3,7 +3,11 @@
 use super::*;
 use beauty_compiler::geometry::Box2;
 use clarp_core::transcription::{ENGINE_GEMINI_SMART, ENGINE_GEMINI_VERBATIM, SETTINGS_PATH};
-use i_slint_core::{item_tree::ItemRc, items::Flickable, window::WindowInner};
+use i_slint_core::{
+    item_tree::ItemRc,
+    items::{Clip, Flickable},
+    window::WindowInner,
+};
 use slint::platform::Key;
 
 fn bounds((x, y, width, height): Rect) -> Box2 {
@@ -34,23 +38,53 @@ fn name_and_value(w: &crate::AppWindow, name: &str, value: &str) {
     } else {
         labels::chip(w, &id, value);
     }
-    let Some(list) =
-        chrome_layout_checks::ancestors(chip).find(|node| node.downcast::<Flickable>().is_some())
+    // The final delegate root before the list is the entire result, not
+    // a conditional child such as the value or step hints.
+    let Some(row) = chrome_layout_checks::ancestors(chip.clone())
+        .take_while(|node| node.downcast::<Flickable>().is_none())
+        .filter(ItemRc::is_root)
+        .last()
+    else {
+        return check(false, "the value belongs to a result row");
+    };
+    let Some(list) = chrome_layout_checks::ancestors(row.clone())
+        .find(|node| node.downcast::<Flickable>().is_some())
     else {
         return check(false, "the value belongs to the results list");
     };
     let viewport = bounds(row_overlap_checks::rect(&list));
-    let name_area = errorbar::label_bounds(&list, name).map(bounds);
-    let steps = errorbar::label_bounds(&list, "−  +").map(bounds);
+    let frame = bounds(row_overlap_checks::rect(&row));
+    let offset = list
+        .downcast::<Flickable>()
+        .unwrap()
+        .as_pin_ref()
+        .content_y()
+        .get();
+    let index = w.get_switcher_current();
+    let scrolled = (index + 1) as f32 * frame.3 > viewport.3 + 1.;
+    let inside_clips = chrome_layout_checks::ancestors(row.clone())
+        .filter(|node| {
+            node.downcast::<Clip>()
+                .is_some_and(|c| c.as_pin_ref().clip())
+        })
+        .all(|clip| bounds(row_overlap_checks::rect(&clip)).shows(Some(frame), scale));
+    check(
+        inside_clips
+            && viewport.shows(Some(frame), scale)
+            && bounds(row_overlap_checks::rect(&tree)).shows(Some(frame), scale)
+            && (!scrolled || offset < -1.),
+        &format!("selected row {index} {frame:?} inside {viewport:?} at offset {offset}"),
+    );
+    let name_area = errorbar::label_bounds(&row, name).map(bounds);
+    let steps = errorbar::label_bounds(&row, "−  +").map(bounds);
     check(
         name_area.zip(steps).is_some_and(|(a, b)| {
             a.separates(area, 4.)
                 && b.separates(area, 4.)
                 && a.separates(b, 0.)
-                && [a, b, area].into_iter().all(|item| {
-                    viewport.shows(Some(item), scale)
-                        && bounds(row_overlap_checks::rect(&tree)).shows(Some(item), scale)
-                })
+                && [a, b, area]
+                    .into_iter()
+                    .all(|item| frame.shows(Some(item), scale))
         }),
         &format!(
             "the full setting name {name_area:?}, hints {steps:?} and {value:?} {area:?} fit in {viewport:?}"
@@ -88,9 +122,12 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         ("value-01", plain, ENGINE_GEMINI_VERBATIM, 0),
         ("value-02", smart, ENGINE_GEMINI_SMART, 1),
         ("value-03-compact", smart, ENGINE_GEMINI_SMART, 1),
+        ("wide list", smart, ENGINE_GEMINI_SMART, 1),
+        ("narrow list again", smart, ENGINE_GEMINI_SMART, 1),
+        ("value-short", smart, ENGINE_GEMINI_SMART, 1),
         ("value-04-compact", plain, ENGINE_GEMINI_VERBATIM, 2),
     ] {
-        let compact = frame.ends_with("-compact");
+        let multiple = !matches!(frame, "value-01" | "value-02");
         if frame == "value-03-compact" {
             // Shrinking a list can leave its old offset between rows. Keep
             // the same setting selected below two other matching engines.
@@ -105,7 +142,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     else {
                         return false;
                     };
-                    if elapsed < Duration::from_millis(250) || index == 0 {
+                    if elapsed < Duration::from_millis(250) || index < 2 {
                         return false;
                     }
                     if w.get_switcher_current() != index {
@@ -116,6 +153,32 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                         });
                         return false;
                     }
+                    w.window().set_size(slint::LogicalSize::new(400., 520.));
+                    true
+                }),
+            ));
+        }
+        if frame == "value-04-compact" {
+            stages.push((
+                "move back to the engine before stepping it down",
+                Box::new(|_, w, elapsed| {
+                    if elapsed < Duration::from_millis(250) {
+                        return false;
+                    }
+                    let rows = w.get_switcher_rows();
+                    let next = (w.get_switcher_current() + 1) as usize;
+                    if rows
+                        .row_data(next)
+                        .is_none_or(|row| row.label != "Transcription engine")
+                    {
+                        return false;
+                    }
+                    headless::press(Key::DownArrow);
+                    check(
+                        w.get_switcher_current() as usize == next,
+                        "Down returns to the engine",
+                    );
+                    headless::press("-");
                     w.window().set_size(slint::LogicalSize::new(400., 520.));
                     true
                 }),
@@ -138,8 +201,8 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 {
                     return false;
                 }
-                let query_matches = if compact {
-                    index > 0 && w.get_switcher_query() == "engine"
+                let query_matches = if multiple {
+                    index >= 2 && w.get_switcher_query() == "engine"
                 } else {
                     index == 0 && w.get_switcher_query() == "transcription engine"
                 };
@@ -150,7 +213,9 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     "the same engine setting is selected",
                 );
                 name_and_value(w, &selected.label, value);
-                shot(&out, frame);
+                if frame.starts_with("value-") {
+                    shot(&out, frame);
+                }
                 let writes = posts(SETTINGS_PATH);
                 check(
                     writes.len() == writes_expected
@@ -171,7 +236,10 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                         headless::press_with(&[Key::Control], "a");
                         headless::type_text("engine");
                     }
-                    "value-03-compact" => headless::press("-"),
+                    "value-03-compact" => w.window().set_size(slint::LogicalSize::new(1280., 800.)),
+                    "wide list" => w.window().set_size(slint::LogicalSize::new(400., 520.)),
+                    "narrow list again" => w.window().set_size(slint::LogicalSize::new(400., 300.)),
+                    "value-short" => headless::press(Key::UpArrow),
                     _ => headless::press(Key::Escape),
                 }
                 true

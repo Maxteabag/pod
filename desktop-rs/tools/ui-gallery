@@ -21,7 +21,7 @@ WALKS = {
     "scroll-jobs": ["top", "bottom", "confirmation"],
     "scroll-chat": ["top", "bottom"],
     "sheets": ["keys", "tools", "tools-detail", "tools-filtered"],
-    "values": ["value-01", "value-02", "value-03-compact", "value-04-compact"],
+    "values": ["value-01", "value-02", "value-03-compact", "value-short", "value-04-compact"],
     "feeds": ["feeds-" + name for name in ("updates", "report", "members", "budgets")],
     "dashboard": ["dashboard", "dashboard-tab", "dashboard-action", "filters", "last"],
     "library": ["library-" + name for name in ("side", "native", "artifacts", "dashboard")],
@@ -71,6 +71,8 @@ def capture(args, theme, walk):
             height = 350
         if walk == "values" and name.endswith("-compact"):
             width, height = 400, 520
+        if walk == "values" and name == "value-short":
+            width, height = 400, 300
         if header[:8] != b"\x89PNG\r\n\x1a\n" or header[16:24] != struct.pack(">II", width, height):
             errors.append(f"{name} must be a {width}x{height} PNG")
         images[str(image.relative_to(args.out))] = sha256(image)
