@@ -98,3 +98,29 @@ fn host_scope_announces_the_connection_independently_of_updates() {
             .contains("separately from update availability")
     );
 }
+
+#[test]
+fn removing_the_live_translation_cannot_expose_an_engine_code() {
+    let source = include_str!("../../slint-app/ui/kit/connection_status.slint");
+    let removed = source.replace(r#"if (state == "live") { return @tr("Connected"); }"#, "");
+    assert_ne!(source, removed);
+    assert!(
+        inspect(&removed)
+            .unwrap_err()
+            .contains("localized connection label")
+    );
+}
+
+#[test]
+fn modal_children_cannot_take_the_entire_windows_size() {
+    let source = include_str!("../../slint-app/ui/dialogs.slint");
+    inspect(source).unwrap();
+    for (from, to) in [
+        ("root.visible-card-width", "parent.width"),
+        ("root.visible-card-height", "parent.height"),
+    ] {
+        let changed = source.replace(from, to);
+        assert_ne!(changed, source);
+        assert!(inspect(&changed).unwrap_err().contains("clipped card"));
+    }
+}

@@ -28,11 +28,25 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
     {
         report("describe the Host state separately from update availability");
     }
+    // The logical parent of a child of Modal is the whole overlay. Use
+    // the actual clipped card for any explicitly sized scroll viewport.
+    if component == "ConnectionPage"
+        && ty == "ScrollView"
+        && ["width", "height"]
+            .iter()
+            .any(|axis| binding(node, axis).is_some_and(|v| v.contains("parent.")))
+    {
+        report("size connection viewports from the clipped card");
+    }
     if elements(node).next().is_some() {
         return;
     }
-    if component == "ConnectionLabels" && expression(node).contains(r#"@tr("live")"#) {
-        report("use a localized connection label instead of the live code");
+    if component == "ConnectionLabels" {
+        let mapping = expression(node);
+        if !mapping.contains(r#"if(state=="live"){return@tr("Connected")}"#) {
+            report("use a localized connection label instead of the live code");
+        }
+        return;
     }
     let parts = || node.descendants().filter(|n| n.kind() == K::Element);
     let expected = match component {
