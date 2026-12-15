@@ -223,7 +223,7 @@ pub(super) fn workspace_chrome(out: String) {
                 beauty_compiler::geometry::Box2(x, y, w, h)
             };
             let chat = area("chat");
-            compact_prompt(window, chat, true);
+            compact_prompt(window, chat, split::Clock::Keyboard);
             let meter = area("composer-meter");
             let identity = area("pane-name");
             let library = area("pane-artifacts");
@@ -265,11 +265,21 @@ pub(super) fn workspace_chrome(out: String) {
         ("settle Standard mode", Box::new(|_, window, elapsed| {
             elapsed >= Duration::from_millis(500) && !window.global::<crate::Look>().get_keyboard_focus()
         })),
+        ("use the full AM/PM clock", Box::new(|_, window, _| {
+            let handle = app_now();
+            crate::look::set_pref(&handle, window, "timestamps", "on");
+            crate::look::set_pref(&handle, window, "timeformat", "12h");
+            true
+        })),
         minimum_split(88., "standard-split-88", standard.clone()),
         minimum_split(92., "standard-split-92", standard.clone()),
         split::share(55, standard.clone()),
         split::share(30, standard.clone()),
         ("restore the compact workspace", Box::new(|_, window, _| {
+            let handle = app_now();
+            for name in ["timestamps", "timeformat"] {
+                crate::look::reset_pref(&handle, window, name);
+            }
             window.window().set_size(slint::LogicalSize::new(1120., 720.));
             true
         })),
