@@ -24,6 +24,7 @@ export component ArtifactPanelDiffsTab inherits VerticalLayout {
             color: Palette.muted;
             font-size: ChromeText.label;
             horizontal-alignment: center;
+            wrap: word-wrap;
         }
         Text {
             // i18n: auxiliary diffs tab empty hint
@@ -142,6 +143,7 @@ export component ArtifactPanelJobsTab inherits VerticalLayout {
             color: Palette.muted;
             font-size: ChromeText.label;
             horizontal-alignment: center;
+            wrap: word-wrap;
         }
         Text {
             // i18n: auxiliary jobs tab empty hint
@@ -299,27 +301,29 @@ export component ArtifactPanelTerminalTab inherits VerticalLayout {
     spacing: 0px;
     Rectangle {
         vertical-stretch: 0;
-        height: Grid.u18;
+        property <length> line: Math.max(Grid.u18, ChromeText.note + Space.normal);
+        property <bool> stacked: caption.preferred-width + launch.width + Space.normal + 2 * Space.medium > self.width;
+        height: self.stacked ? caption.height + self.line + Space.small : self.line;
         background: Palette.raised;
-        HorizontalLayout {
-            padding-left: Space.medium;
-            padding-right: Space.room;
-            spacing: Space.normal;
-            alignment: space-between;
-            Text {
-                // i18n: terminal tab sub-header title
-                text: @tr("Recent shell commands & output");
-                color: Palette.muted;
-                font-size: ChromeText.small;
-                vertical-alignment: center;
-            }
-            CanvasActionPill {
-                y: (parent.height - self.height) / 2;
-                // i18n: terminal tab launch interactive agent terminal button
-                label: @tr(">_ Interactive terminal");
-                key-id: "aux-open-terminal";
-                clicked => { ArtifactPanelBridge.open-interactive-terminal(); }
-            }
+        caption := Text {
+            // i18n: terminal tab sub-header title
+            text: @tr("Recent shell commands & output");
+            color: Palette.muted;
+            font-size: ChromeText.small;
+            x: Space.medium;
+            y: parent.stacked ? Space.small : 0px;
+            width: Math.max(Grid.pixel, parent.width - 2 * self.x - (parent.stacked ? 0px : launch.width + Space.normal));
+            height: parent.stacked ? self.preferred-height : parent.line;
+            wrap: word-wrap;
+            vertical-alignment: center;
+        }
+        launch := CanvasActionPill {
+            x: parent.stacked ? Space.medium : parent.width - Space.medium - self.width;
+            y: parent.height - (parent.line + self.height) / 2;
+            // i18n: terminal tab launch interactive agent terminal button
+            label: @tr(">_ Interactive terminal");
+            key-id: "aux-open-terminal";
+            clicked => { ArtifactPanelBridge.open-interactive-terminal(); }
         }
     }
     Rectangle { height: Grid.pixel; background: Palette.border; }
@@ -334,6 +338,7 @@ export component ArtifactPanelTerminalTab inherits VerticalLayout {
             color: Palette.muted;
             font-size: ChromeText.label;
             horizontal-alignment: center;
+            wrap: word-wrap;
         }
         Text {
             // i18n: auxiliary terminal tab empty hint
@@ -445,6 +450,7 @@ export component ArtifactPanelSourcesTab inherits VerticalLayout {
             color: Palette.muted;
             font-size: ChromeText.label;
             horizontal-alignment: center;
+            wrap: word-wrap;
         }
         Text {
             // i18n: sources drawer empty hint
