@@ -95,6 +95,7 @@ export component StartAgentDialog inherits Modal {
                     // i18n: Start agent dialog, label above the field for the folder the agent works in (noun)
                     Label { text: @tr("Workspace"); }
                     workspace := Field {
+                        input-id: "start-workspace";
                         placeholder-text: "~/Projects/example";
                         text <=> StartAgent.workspace;
                         // i18n: Start agent dialog, accessibility label of the field for the folder the agent works in (noun)
@@ -104,6 +105,7 @@ export component StartAgentDialog inherits Modal {
                     if StartAgent.suggestions.length > 0: ChoiceGrid {
                         count: StartAgent.suggestions.length;
                         for path[index] in StartAgent.suggestions: LinkButton {
+                            accessible-id: "start-suggestion:" + index;
                             x: parent.cell-x(index);
                             y: parent.cell-y(index);
                             cell-width: parent.span;
@@ -114,6 +116,7 @@ export component StartAgentDialog inherits Modal {
                     if StartAgent.favorites.length > 0: ChoiceGrid {
                         count: StartAgent.favorites.length;
                         for path[index] in StartAgent.favorites: LinkButton {
+                            accessible-id: "start-favorite:" + index;
                             x: parent.cell-x(index);
                             y: parent.cell-y(index);
                             cell-width: parent.span;
@@ -227,6 +230,7 @@ export component StartAgentDialog inherits Modal {
                         // i18n: Start agent dialog, main button (verb: start the agent)
                         : @tr("Start");
                     primary: true;
+                    accessible-id: "start-submit";
                     enabled: StartAgent.can-start;
                     clicked => { StartAgent.start(); }
                 }

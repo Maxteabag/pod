@@ -1,0 +1,216 @@
+//! A short Start form can fit a folder row or the workspace field but not
+//! both. Use the real folder requests, hit targets, clips and Start payload.
+use super::*;
+use crate::AppWindow;
+use chrome_layout_checks::{ancestors, descendant};
+use i_slint_core::{
+    item_tree::ItemRc,
+    items::{Flickable, TextInput},
+    window::WindowInner,
+};
+use native_ui_checks::{click, element};
+use row_overlap_checks::rect as bounds;
+
+const FAVORITES: [&str; 5] = [
+    "/work/customer-experience-desktop-east",
+    "/work/customer-experience-desktop-west",
+    "/work/reports",
+    "/work/east/client",
+    "/work/west/client",
+];
+
+fn target(w: &AppWindow, id: &str) -> Option<(ItemRc, Rect)> {
+    let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let item = descendant(&root, id)?;
+    let clip = ancestors(item.clone()).find(|a| a.downcast::<Flickable>().is_some())?;
+    Some((item, bounds(&clip)))
+}
+
+fn choose(id: &'static str) -> Stage {
+    let mut moved = None;
+    (
+        "scroll to a folder and choose it",
+        Box::new(move |_, w, t| {
+            if t < Duration::from_millis(350) {
+                return false;
+            }
+            let Some((item, clip)) = target(w, id) else {
+                return false;
+            };
+            let button = bounds(&item);
+            if moved.is_some_and(|when| t - when < Duration::from_millis(400)) {
+                return false;
+            }
+            if !within(&button, &clip) {
+                let center = clip.1 + clip.3 / 2.;
+                headless::wheel(
+                    clip.0 + clip.2 / 2.,
+                    center,
+                    center - button.1 - button.3 / 2.,
+                );
+                moved = Some(t);
+                return false;
+            }
+            check(
+                item.is_visible(),
+                &format!("visible choice {id} {button:?} in {clip:?}"),
+            );
+            headless::click(button.0 + button.2 / 2., button.1 + button.3 / 2.);
+            true
+        }),
+    )
+}
+
+fn chosen(out: &str, shot_name: &'static str, path: String) -> Stage {
+    let out = out.to_owned();
+    (
+        shot_name,
+        Box::new(move |_, w, t| {
+            if t < Duration::from_millis(500) {
+                return false;
+            }
+            let start = w.global::<StartAgent>();
+            let Some((node, clip)) = target(w, "start-workspace") else {
+                return false;
+            };
+            let place = bounds(&node);
+            let field = node.downcast::<TextInput>().expect("workspace input");
+            let input = field.as_pin_ref();
+            check(
+                start.get_workspace() == path.as_str() && input.text() == path.as_str(),
+                &format!("the workspace holds {path}"),
+            );
+            check(
+                node.is_visible() && within(&place, &clip),
+                &format!("the chosen workspace {place:?} fits in {clip:?}"),
+            );
+            check(
+                input.has_focus() && input.selection_anchor_and_cursor().1 == path.len(),
+                "the workspace owns the caret at the end of the path",
+            );
+            check(
+                start.get_can_start() && posts("/agents").is_empty(),
+                "the choice did not submit the form",
+            );
+            shot(&out, shot_name);
+            true
+        }),
+    )
+}
+
+pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
+    stages.push(("seed distinct workspace paths",Box::new(|app,_,_|{
+        let catalog=json!({"providers":{"claude":{"available":true,"label":"Claude","models":[{"id":"opus","label":"Opus"}]}}});
+        check(control("/__control/catalog",&catalog).is_ok(),"available backend");
+        check(control("/__control/favorite-paths",&json!({"paths":FAVORITES})).is_ok(),"seed five favorites");
+        app.engine.borrow_mut().reconnect();
+        true
+    })));
+    stages.push((
+        "start an agent",
+        Box::new(|app, w, t| {
+            if !app.engine.borrow().model_catalog_loaded()
+                || app.engine.borrow().connection_state() != "live"
+                || t < Duration::from_millis(350)
+            {
+                return false;
+            }
+            launch_view::open_start_agent(&app_now(), w, "", "Louisa");
+            w.global::<StartAgent>().invoke_backend_chosen(0);
+            true
+        }),
+    ));
+    let gallery = out.to_owned();
+    stages.push((
+        "distinguish similar names",
+        Box::new(move |_, w, t| {
+            let form = w.global::<StartAgent>();
+            if t < Duration::from_millis(600)
+                || form.get_favorites().row_count() != 5
+                || form.get_suggestions().row_count() != 2
+            {
+                return false;
+            }
+            for (i, path) in FAVORITES.iter().enumerate() {
+                let id = format!("start-favorite:{i}");
+                let Some(b) = element(&id) else {
+                    return false;
+                };
+                let label = b.accessible_label().unwrap_or_default();
+                check(
+                    b.accessible_description().as_deref() == Some(*path),
+                    &format!("full path for {id}"),
+                );
+                let Some((item, clip)) = target(w, &id) else {
+                    return false;
+                };
+                let size = options::text_size(&item, &label);
+                check(
+                    size.is_some_and(|(n, _)| n + 36. <= b.size().width),
+                    &format!("choice {label} {size:?} has room in {}", b.size().width),
+                );
+                check(
+                    within(&bounds(&item), &clip),
+                    "all five choices fit the tall form",
+                );
+                if i >= 3 {
+                    check(
+                        label.ends_with(if i == 3 { "east/client" } else { "west/client" }),
+                        &format!("same name identifies the parent: {label}"),
+                    );
+                }
+            }
+            shot(&gallery, "folder-01-names");
+            let Some((target, _)) = target(w, "start-favorite:4") else {
+                return false;
+            };
+            let (x, y, width, height) = bounds(&target);
+            headless::pointer_move(x + width / 2., y + height / 2.);
+            true
+        }),
+    ));
+    let header = out.to_owned();
+    stages.push((
+        "full path on hover",
+        Box::new(move |_, w, t| {
+            if t < Duration::from_millis(600) {
+                return false;
+            }
+            let tip = element("tooltip-overlay").and_then(|e| e.accessible_label());
+            check(
+                tip.as_deref() == Some(FAVORITES[4]),
+                &format!("the full path on hover {tip:?}"),
+            );
+            shot(&header, "folder-02-tooltip");
+            headless::pointer_exit();
+            w.window().set_size(slint::LogicalSize::new(720., 260.));
+            true
+        }),
+    ));
+    stages.push(choose("start-favorite:4"));
+    stages.push(chosen(out, "folder-03-selected", FAVORITES[4].to_owned()));
+    stages.push(choose("start-suggestion:1"));
+    let cwd = format!("{}/two", FAVORITES[4]);
+    stages.push(chosen(out, "folder-04-child", cwd.clone()));
+    stages.push((
+        "start with this workspace",
+        Box::new(|_, _, _| {
+            check(click("start-submit"), "press Start");
+            true
+        }),
+    ));
+    stages.push((
+        "one workspace was submitted",
+        Box::new(move |_, _, t| {
+            let sent = posts("/agents");
+            if sent.is_empty() || t < Duration::from_millis(300) {
+                return false;
+            }
+            check(
+                sent.len() == 1 && sent[0]["body"]["cwd"] == cwd,
+                &format!("one Start request uses {cwd}"),
+            );
+            true
+        }),
+    ));
+}

@@ -1,5 +1,6 @@
 //! Standard New Chat through advanced launch, named start and Rachel's profile.
 pub(super) mod compact;
+pub(super) mod folders;
 
 use super::*;
 use crate::{LaunchHub, ProfileBridge, StartAgent, launch_view};

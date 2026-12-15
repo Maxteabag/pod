@@ -163,6 +163,7 @@ create_mode = "modern"
 personas = [{"id": "p", "name": "Paula"}]
 # /agent-model-options; /__control/catalog replaces it.
 model_options = {"backends": []}
+favorite_paths = ["/home/fake/src", "/home/fake/notes"]
 next_create_response = None
 # What POST /stop answers; /__control/stop scripts it (contract 61 receipts).
 stop_response = {"ok": True}
@@ -2400,7 +2401,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/dirs":
             return self.reply(200, {"matches": [query.get("path", "") + "/one", query.get("path", "") + "/two"]})
         if url.path == "/favorite-paths":
-            return self.reply(200, {"paths": ["/home/fake/src", "/home/fake/notes"][: int(query.get("limit", "5"))]})
+            return self.reply(200, {"paths": favorite_paths[: int(query.get("limit", "5"))]})
         if url.path == "/log":
             session = query.get("session", "")
             if session == "fork-2" and chat_view.get("fork_unavailable"):
@@ -2740,6 +2741,9 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/__control/create":
             create_mode = body.get("mode", create_mode)
             next_create_response = body.get("respond")
+            return self.reply(200, {"ok": True})
+        if url.path == "/__control/favorite-paths":
+            favorite_paths[:] = body["paths"]
             return self.reply(200, {"ok": True})
         if url.path == "/__control/catalog":
             # Test control: the model catalog /agent-model-options answers.
