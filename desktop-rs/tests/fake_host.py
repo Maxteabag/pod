@@ -296,6 +296,8 @@ notification_settings = {
 # `positions` also offers search_positions: a chat's search (`session`)
 # with `positions=1` lists every matching row of it, oldest first.
 message_search = {"on": False, "partial": False, "page": 0, "positions": False}
+search_positions_release = threading.Event()
+search_positions_release.set()
 # Steer now and take over for waiting messages (feature queue_steer): off
 # until /__control/queue-steer turns it on. Then GET /turn-queue items carry
 # `steerable` (a `waiting` item of the user's while its agent works).
@@ -2449,6 +2451,8 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/search":
             if not message_search["on"]:
                 return self.reply(404, {"error": "not found"})
+            if query.get("positions") == "1" and not search_positions_release.wait(12):
+                return self.reply(503, {"error": "fixture held Find results"})
             return self.reply(*search_answer(query))
         if url.path == "/live":
             session = query.get("session", "")
@@ -3122,6 +3126,10 @@ class Handler(BaseHTTPRequestHandler):
             send_while_working["fallback"] = body.get("fallback")
             return self.reply(200, {"ok": True})
         if url.path == "/__control/message-search":
+            if body.get("hold_positions"):
+                search_positions_release.clear()
+            else:
+                search_positions_release.set()
             # Test control: message search on or off, partial, and a page cap
             # (read from /server-info on connecting).
             message_search.update({"on": bool(body.get("on", True)), "partial": bool(body.get("partial", False)),

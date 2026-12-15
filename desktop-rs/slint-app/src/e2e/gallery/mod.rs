@@ -107,6 +107,7 @@ pub(super) fn start(name: &str, out: String) {
         "gallery-findbar" => findbar::stages(&mut stages, &out),
         "gallery-marks" => marks::stages(&mut stages, &out),
         "gallery-mark-focus" => marks::navigation::focus(&mut stages),
+        "gallery-mark-input" => marks::input::stages(&mut stages, &out),
         "gallery-menus" => menus::stages(&mut stages, &out),
         "gallery-panebar" => panebar::stages(&mut stages, &out),
         "gallery-queuebar" => queuebar::stages(&mut stages, &out),

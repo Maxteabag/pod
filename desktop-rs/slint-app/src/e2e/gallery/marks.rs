@@ -1,5 +1,6 @@
 //! A jump is a temporary reading cue. It must not rewrap the message,
 //! steal a pointer event, or leave the keyboard targeting a hidden mark.
+pub(super) mod input;
 pub(super) mod navigation;
 
 use super::*;
