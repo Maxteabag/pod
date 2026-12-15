@@ -44,7 +44,7 @@ component ChoiceGrid inherits Rectangle {
 export component StartAgentDialog inherits Modal {
     card-width: Grid.u310;
     // The form scrolls inside the window cap with the actions always reachable.
-    card-height: Math.min(Grid.u380, form.content-height + title.preferred-height
+    card-height: Math.min(Grid.u380, fields.preferred-height + title.preferred-height
         + actions.preferred-height + 2 * Space.panel + 3 * Space.room + Grid.pixel
         + (StartAgent.error == "" ? 0px : Grid.u24));
     dismissed => { StartAgent.cancel(); }
@@ -76,7 +76,7 @@ export component StartAgentDialog inherits Modal {
                 content-width: self.visible-width;
                 content-height: fields.preferred-height;
                 fields := VerticalLayout {
-                    width: form.visible-width;
+                    width: Math.max(Grid.pixel, Math.min(root.card-width, root.width - Grid.u20) - 2 * Space.panel);
                     height: self.preferred-height;
                     spacing: Space.room;
                     padding-right: Space.normal;
