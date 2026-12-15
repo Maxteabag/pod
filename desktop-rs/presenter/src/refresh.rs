@@ -318,6 +318,7 @@ impl RefreshPlan {
                     plan.profile_surface = true;
                 }
                 Change::LaunchPoolEmpty
+                | Change::Queue(_)
                 | Change::AssignmentSucceeded(_)
                 | Change::AssignmentRequested { .. } => {
                     plan.launch_overlays = true;
