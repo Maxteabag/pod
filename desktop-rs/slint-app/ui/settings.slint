@@ -1,4 +1,5 @@
 import { SettingsCategories } from "settings_categories.slint";
+import { ModulesPanel } from "modules_panel.slint";
 import { OpacityTrack } from "opacity-track.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -172,6 +173,7 @@ export component Settings inherits Rectangle {
     in property <bool> host-connected;
     in property <bool> host-update-available;
     in property <string> category: "all";
+    property <bool> modules-open: root.scope == "host" && root.category == "modules" && root.query == "";
     // Backspace: this row's setting; Shift+Backspace: its section.
     callback reset(string, bool);
     public function focus-list() { keys.focus(); }
@@ -248,6 +250,7 @@ export component Settings inherits Rectangle {
         width: parent.width;
         height: parent.height;
         key-pressed(event) => {
+            if (root.modules-open) { return reject; }
             if (event.text == Key.DownArrow || (event.text == Key.Tab && !event.modifiers.shift)) {
                 root.navigate(root.next(root.current, 1));
                 return accept;
@@ -554,7 +557,7 @@ export component Settings inherits Rectangle {
                 active: root.category;
                 choose(id) => { root.category-chosen(id); }
             }
-            if !Look.keyboard-focus && root.query == "" && root.scope == "host": SettingsCategories {
+            if (!Look.keyboard-focus || root.modules-open) && root.query == "" && root.scope == "host": SettingsCategories {
                 tabs: [
                     // i18n: Settings page, category tab showing every setting in the active scope
                     { id: "all", label: @tr("All") },
@@ -566,6 +569,7 @@ export component Settings inherits Rectangle {
                     { id: "speech", label: @tr("Speech & Voice") },
                     // i18n: Settings page, category tab under Connected Host for live Host diagnostics and version
                     { id: "status", label: @tr("Status") },
+                    { id: "modules", label: @tr("Modules") },
                 ];
                 active: root.category;
                 choose(id) => { root.category-chosen(id); }
@@ -576,9 +580,17 @@ export component Settings inherits Rectangle {
                 color: Palette.faint;
                 font-size: ChromeText.hint;
             }
-            list := ListView {
-                accessible-id: "settings-list";
+            Rectangle {
                 vertical-stretch: 1;
+                if root.modules-open: ModulesPanel {
+                    width: parent.width;
+                    height: parent.height;
+                }
+                list := ListView {
+                    visible: !root.modules-open;
+                    width: parent.width;
+                    height: parent.height;
+                    accessible-id: "settings-list";
                 for row[index] in root.rows: Rectangle {
                     // A setting with a description takes a second line.
                     property <bool> is-update: row.kind == "host-software-update";
@@ -895,6 +907,7 @@ export component Settings inherits Rectangle {
                         }
                     }
                 }
+            }
             }
             if root.scope != "host" && root.query == "" && (root.category == "client" || Look.keyboard-focus): Rectangle {
                 height: Grid.u38;

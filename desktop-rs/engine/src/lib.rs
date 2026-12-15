@@ -46,6 +46,8 @@ mod host_update;
 pub use host_update::HostUpdateState;
 pub mod host_down;
 mod intentions;
+pub mod module_catalogue;
+pub use clarp_net::modules;
 pub mod lifecycle;
 pub mod live;
 mod loaded_skills;
@@ -195,6 +197,7 @@ pub enum Change {
     Teams,
     /// Tracked intentions, projected activity, filters, or mutation status changed.
     Intentions,
+    Modules,
     /// Custom Host dashboards, active spec/HTML payload, or action status changed.
     Dashboards,
     /// The profile's plan, heartbeat, prompts, loading or error.
@@ -564,6 +567,7 @@ pub struct Engine {
     render_specs: render_spec::RenderSpecs,
     teams: teams::Teams,
     intentions: intentions::Intentions,
+    module_catalogue: module_catalogue::Modules,
     dashboards: dashboards::Dashboards,
     profile: profile::Profile,
     publications: publications::Publications,
@@ -791,6 +795,7 @@ impl Engine {
             render_specs: Default::default(),
             teams: Default::default(),
             intentions: Default::default(),
+            module_catalogue: Default::default(),
             dashboards: Default::default(),
             profile: Default::default(),
             publications: Default::default(),

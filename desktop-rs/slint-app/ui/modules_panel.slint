@@ -1,0 +1,508 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { CheckBox, ScrollView } from "std-widgets.slint";
+import { ChromeText, FocusRing, Look, Palette } from "theme.slint";
+import { TextButton } from "kit/buttons.slint";
+import { Editor, Field } from "fields.slint";
+import { SelectBox } from "agent_controls.slint";
+
+export struct ModuleSummary {
+    id: string,
+    title: string,
+    status: string,
+    policy: string,
+    cost: string,
+}
+
+export struct ModuleLine {
+    title: string,
+    detail: string,
+}
+
+export struct ModuleJanitor {
+    id: string,
+    title: string,
+    description: string,
+    hook: string,
+    routing: string,
+    estimate: string,
+    observed: string,
+    customized: bool,
+    active: bool,
+    runs: [string],
+}
+
+export struct ModuleDetail {
+    summary: ModuleSummary,
+    description: string,
+    managed: string,
+    lock-note: string,
+    action: string,
+    installation-locked: bool,
+    janitors-locked: bool,
+    surfaces: [ModuleLine],
+    janitors: [ModuleJanitor],
+    instruction-cost: string,
+    instructions: [ModuleLine],
+}
+
+export struct ModuleJanitorDraft {
+    hook: int,
+    tier: int,
+    debounce: string,
+    interval: string,
+    idle: string,
+    model: string,
+    prompt: string,
+    active: bool,
+}
+
+export struct ModuleJanitorEdit {
+    id: string,
+    draft: ModuleJanitorDraft,
+    hooks: [string],
+    tiers: [string],
+    uses-model: bool,
+    managed: bool,
+    automatic-routing: string,
+    lock-hook: bool,
+    lock-tier: bool,
+    lock-debounce: bool,
+    lock-interval: bool,
+    lock-idle: bool,
+    lock-model: bool,
+    lock-prompt: bool,
+    lock-enabled: bool,
+}
+
+export global ModulesBridge {
+    in property <[ModuleSummary]> catalogue;
+    in property <ModuleDetail> detail;
+    in property <bool> busy;
+    in property <bool> online;
+    in property <bool> offered;
+    in property <string> notice;
+    in property <string> error;
+    in property <ModuleJanitorEdit> editor;
+    in property <string> edit-error;
+    callback refresh();
+    callback overview();
+    callback open-module(string);
+    callback toggle-installation(string);
+    callback open-editor(string);
+    callback close-editor();
+    callback save(string, ModuleJanitorDraft);
+    callback reset-janitor(string);
+}
+
+component Heading inherits Text {
+    color: Palette.chrome-text;
+    font-family: Palette.chrome-family;
+    font-size: ChromeText.heading;
+    font-weight: 650;
+    wrap: word-wrap;
+    min-width: 0px;
+    vertical-alignment: center;
+}
+
+component DetailText inherits Text {
+    color: Palette.muted;
+    font-family: Palette.chrome-family;
+    font-size: ChromeText.detail;
+    wrap: word-wrap;
+    min-width: 0px;
+    vertical-alignment: center;
+}
+
+component Badge inherits Rectangle {
+    in property <string> text;
+    in property <bool> accent;
+    border-radius: Look.r-chip;
+    background: root.accent ? Palette.accent.with-alpha(0.14) : Palette.sunken;
+    min-width: 0px;
+    preferred-width: badge-text.preferred-width + 2 * Space.normal;
+    preferred-height: badge-text.preferred-height + 2 * Space.small;
+    max-width: self.preferred-width;
+    max-height: self.preferred-height;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    badge-text := DetailText {
+        x: Space.normal;
+        width: Math.max(0px, parent.width - 2 * self.x);
+        text: root.text;
+        color: root.accent ? Palette.accent : Palette.muted;
+        overflow: elide;
+        wrap: no-wrap;
+    }
+}
+
+component ModuleButton inherits TextButton {
+    FocusRing { shown: button-keys.has-focus; border-radius: Look.r-control; }
+    button-keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (root.enabled && (event.text == Key.Return || event.text == " ")) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+component ModuleRow inherits Rectangle {
+    in property <ModuleSummary> module;
+    accessible-role: button;
+    accessible-id: "module:" + root.module.id;
+    accessible-label: root.module.title;
+    accessible-description: root.module.status + " · " + root.module.cost + (root.module.policy == "" ? "" : " · " + root.module.policy);
+    property <bool> can-open: !ModulesBridge.busy && ModulesBridge.online;
+    accessible-enabled: root.can-open;
+    accessible-action-default => {
+        if (root.can-open) { ModulesBridge.open-module(root.module.id); }
+    }
+    border-radius: Look.r-card;
+    border-width: Grid.pixel;
+    border-color: focus.has-focus ? Palette.accent : Palette.border;
+    background: touch.has-hover ? Palette.hover : Palette.control;
+
+    HorizontalLayout {
+        padding-left: Space.medium;
+        padding-right: Space.medium;
+        padding-top: Space.small;
+        padding-bottom: Space.small;
+        spacing: Space.normal;
+        cross-axis-alignment: center;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Space.pin;
+            Heading { text: root.module.title; }
+            DetailText { text: root.module.status; }
+        }
+        if root.module.policy != "": Badge { text: root.module.policy; accent: true; }
+        Badge { text: root.module.cost; }
+    }
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (root.can-open && (event.text == Key.Return || event.text == " ")) {
+                ModulesBridge.open-module(root.module.id);
+                return accept;
+            }
+            reject
+        }
+        enabled: root.can-open;
+    }
+    touch := TouchArea {
+        enabled: root.can-open;
+        mouse-cursor: pointer;
+        clicked => { ModulesBridge.open-module(root.module.id); }
+    }
+}
+
+component JanitorEditor inherits VerticalLayout {
+    in property <ModuleJanitorEdit> editor;
+    spacing: Space.normal;
+    property <bool> ready: !ModulesBridge.busy && ModulesBridge.online;
+    Heading { text: @tr("Edit janitor"); }
+    DetailText { text: root.editor.lock-hook ? @tr("Hook · locked by policy") : @tr("Hook"); }
+    hook := SelectBox {
+        accessible-id: "module-editor-hook";
+        accessible-label: @tr("Hook");
+        enabled: root.ready && !root.editor.lock-hook;
+        model: root.editor.hooks;
+        current-index: root.editor.draft.hook;
+    }
+    HorizontalLayout {
+        spacing: Space.normal;
+        VerticalLayout {
+            visible: root.editor.uses-model;
+            DetailText { text: root.editor.lock-debounce ? @tr("Debounce (seconds) · locked by policy") : @tr("Debounce (seconds)"); }
+            debounce := Field {
+                input-id: "module-editor-debounce";
+                accessible-label: @tr("Debounce (seconds)");
+                text: root.editor.draft.debounce;
+                enabled: root.ready && !root.editor.lock-debounce;
+            }
+        }
+        VerticalLayout {
+            visible: !root.editor.uses-model;
+            DetailText { text: root.editor.lock-interval ? @tr("Interval (seconds) · locked by policy") : @tr("Interval (seconds)"); }
+            interval := Field {
+                input-id: "module-editor-interval";
+                accessible-label: @tr("Interval (seconds)");
+                text: root.editor.draft.interval;
+                enabled: root.ready && !root.editor.lock-interval;
+            }
+        }
+        VerticalLayout {
+            visible: !root.editor.uses-model;
+            DetailText { text: root.editor.lock-idle ? @tr("Idle threshold (seconds) · locked by policy") : @tr("Idle threshold (seconds)"); }
+            idle := Field {
+                input-id: "module-editor-idle";
+                accessible-label: @tr("Idle threshold (seconds)");
+                text: root.editor.draft.idle;
+                enabled: root.ready && !root.editor.lock-idle;
+            }
+        }
+    }
+    if root.editor.uses-model: DetailText { text: root.editor.automatic-routing; }
+    HorizontalLayout {
+        visible: root.editor.uses-model;
+        spacing: Space.normal;
+        VerticalLayout {
+            DetailText { text: root.editor.lock-model ? @tr("Model override · locked by policy") : @tr("Model override"); }
+            model-id := Field {
+                input-id: "module-editor-model";
+                accessible-label: @tr("Model override");
+                placeholder-text: @tr("Host default");
+                text: root.editor.draft.model;
+                enabled: root.ready && !root.editor.lock-model;
+            }
+        }
+        VerticalLayout {
+            visible: root.editor.managed;
+            DetailText { text: root.editor.lock-tier ? @tr("Residency tier · locked by policy") : @tr("Residency tier"); }
+            tier := SelectBox {
+                accessible-label: @tr("Residency tier");
+                enabled: root.ready && !root.editor.lock-tier && root.editor.tiers.length > 0;
+                model: root.editor.tiers;
+                current-index: root.editor.draft.tier;
+            }
+        }
+    }
+    if root.editor.uses-model: DetailText { text: root.editor.lock-prompt ? @tr("Prompt · locked by policy") : @tr("Prompt"); }
+    prompt := Editor {
+        visible: root.editor.uses-model;
+        accessible-label: @tr("Prompt");
+        preferred-height: Grid.u60;
+        text: root.editor.draft.prompt;
+        wrap: word-wrap;
+        enabled: root.ready && !root.editor.lock-prompt;
+    }
+    active := CheckBox {
+        accessible-id: "module-editor-enabled";
+        text: root.editor.lock-enabled ? @tr("Janitor enabled · locked by policy") : @tr("Janitor enabled");
+        enabled: root.ready && !root.editor.lock-enabled;
+        checked: root.editor.draft.active;
+    }
+    if ModulesBridge.edit-error != "": DetailText {
+        text: ModulesBridge.edit-error;
+        color: Palette.accent;
+    }
+    HorizontalLayout {
+        alignment: start;
+        spacing: Space.normal;
+        ModuleButton {
+            text: @tr("Save settings");
+            accessible-id: "module-editor-save";
+            enabled: root.ready;
+            primary: true;
+            clicked => {
+                ModulesBridge.save(root.editor.id, {
+                    hook: hook.current-index, tier: tier.current-index,
+                    debounce: debounce.text, interval: interval.text, idle: idle.text,
+                    model: model-id.text, prompt: prompt.text, active: active.checked,
+                });
+            }
+        }
+        ModuleButton {
+            text: @tr("Cancel");
+            enabled: !ModulesBridge.busy;
+            clicked => { ModulesBridge.close-editor(); }
+        }
+    }
+}
+
+component JanitorCard inherits Rectangle {
+    in property <ModuleJanitor> janitor;
+    in property <bool> locked;
+    property <bool> log-open;
+    border-radius: Look.r-card;
+    border-width: Grid.pixel;
+    border-color: Palette.border;
+    background: Palette.control;
+    VerticalLayout {
+        padding: Space.normal;
+        spacing: Space.pin;
+        HorizontalLayout {
+            spacing: Space.normal;
+            Heading { text: root.janitor.title; horizontal-stretch: 1; }
+            if root.janitor.customized: Badge {
+                text: @tr("Customized");
+                accent: true;
+                accessible-role: text;
+                accessible-label: self.text;
+                accessible-id: "module-customized:" + root.janitor.id;
+            }
+            if !root.janitor.active: Badge { text: @tr("Disabled"); }
+            ModuleButton {
+                text: @tr("Edit");
+                accessible-id: "module-edit:" + root.janitor.id;
+                accessible-description: @tr("Edit {}", root.janitor.title);
+                enabled: !root.locked && !ModulesBridge.busy && ModulesBridge.online && ModulesBridge.editor.id == "";
+                clicked => { ModulesBridge.open-editor(root.janitor.id); }
+            }
+            ModuleButton {
+                text: @tr("Reset to default");
+                accessible-id: "module-reset:" + root.janitor.id;
+                enabled: !root.locked && !ModulesBridge.busy && ModulesBridge.online && ModulesBridge.editor.id == "";
+                clicked => { ModulesBridge.reset-janitor(root.janitor.id); }
+            }
+        }
+        DetailText { text: root.janitor.description; }
+        DetailText {
+            text: @tr("Hook · {}", root.janitor.hook);
+            accessible-role: text;
+            accessible-label: self.text;
+            accessible-id: "module-hook:" + root.janitor.id;
+        }
+        DetailText { text: @tr("Model · {}", root.janitor.routing); }
+        DetailText {
+            text: root.janitor.estimate;
+            color: Palette.chrome-text;
+            accessible-role: text;
+            accessible-label: self.text;
+            accessible-id: "module-estimate:" + root.janitor.id;
+        }
+        DetailText { text: root.janitor.observed; }
+        if root.janitor.runs.length > 0: HorizontalLayout {
+            alignment: start;
+            ModuleButton {
+                text: root.log-open ? @tr("Hide recent runs") : @tr("Recent runs ({})", root.janitor.runs.length);
+                clicked => { root.log-open = !root.log-open; }
+            }
+        }
+        if root.log-open: VerticalLayout {
+            for run in root.janitor.runs: DetailText { text: run; }
+        }
+    }
+}
+
+export component ModulesPanel inherits VerticalLayout {
+    spacing: Space.normal;
+    vertical-stretch: 1;
+    property <bool> detail: ModulesBridge.detail.summary.id != "";
+    property <bool> editing: ModulesBridge.editor.id != "";
+    HorizontalLayout {
+        spacing: Space.normal;
+        if root.detail: ModuleButton {
+            text: @tr("All modules");
+            accessible-id: "modules-overview";
+            enabled: !ModulesBridge.busy && !root.editing;
+            clicked => { ModulesBridge.overview(); }
+        }
+        Heading {
+            horizontal-stretch: 1;
+            text: root.detail ? ModulesBridge.detail.summary.title : @tr("Host modules");
+            font-size: ChromeText.body;
+        }
+        if ModulesBridge.offered: ModuleButton {
+            text: ModulesBridge.busy ? @tr("Working…") : @tr("Refresh");
+            accessible-id: "modules-refresh";
+            enabled: !ModulesBridge.busy && !root.editing && ModulesBridge.online;
+            clicked => { ModulesBridge.refresh(); }
+        }
+        if root.detail: ModuleButton {
+            primary: true;
+            text: ModulesBridge.detail.action;
+            accessible-id: "module-installation";
+            accessible-description: ModulesBridge.detail.lock-note;
+            enabled: !ModulesBridge.detail.installation-locked && !ModulesBridge.busy && !root.editing && ModulesBridge.online;
+            clicked => { ModulesBridge.toggle-installation(ModulesBridge.detail.summary.id); }
+        }
+    }
+    if ModulesBridge.notice != "": DetailText {
+        text: ModulesBridge.notice;
+        accessible-role: text;
+        accessible-label: self.text;
+        accessible-id: "modules-notice";
+    }
+    if ModulesBridge.error != "": DetailText {
+        text: ModulesBridge.error;
+        color: Palette.accent;
+        accessible-role: text;
+        accessible-label: self.text;
+    }
+    if !root.detail: overview-scroll := ScrollView {
+        vertical-stretch: 1;
+        min-height: 0px;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        content-height: overview-content.preferred-height;
+        overview-content := VerticalLayout {
+            width: overview-scroll.visible-width;
+            height: self.preferred-height;
+            spacing: Space.small;
+            for module in ModulesBridge.catalogue: ModuleRow { module: module; }
+        }
+    }
+    if root.detail && root.editing: edit-scroll := ScrollView {
+        vertical-stretch: 1;
+        min-height: 0px;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        content-height: edit-content.preferred-height;
+        edit-content := JanitorEditor {
+            width: edit-scroll.visible-width;
+            height: self.preferred-height;
+            editor: ModulesBridge.editor;
+        }
+    }
+    if root.detail && !root.editing: detail-scroll := ScrollView {
+        vertical-stretch: 1;
+        min-height: 0px;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        content-height: detail-content.preferred-height;
+        detail-content := VerticalLayout {
+            width: detail-scroll.visible-width;
+            height: self.preferred-height;
+            spacing: Space.small;
+            HorizontalLayout {
+                alignment: start;
+                spacing: Space.normal;
+                Badge { text: ModulesBridge.detail.summary.status; }
+                if ModulesBridge.detail.managed != "": Badge { text: ModulesBridge.detail.managed; accent: true; }
+            }
+            DetailText { text: ModulesBridge.detail.description; }
+            if ModulesBridge.detail.lock-note != "": DetailText { text: ModulesBridge.detail.lock-note; }
+            Heading {
+                text: @tr("New UI");
+                accessible-id: "module-surfaces";
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+            if ModulesBridge.detail.surfaces.length == 0: DetailText { text: @tr("No UI surfaces listed by the Host."); }
+            for surface in ModulesBridge.detail.surfaces: DetailText {
+                text: surface.title + " · " + surface.detail;
+                accessible-role: text;
+                accessible-label: self.text;
+                accessible-id: "module-surface";
+            }
+            Heading { text: @tr("Janitors"); }
+            if ModulesBridge.detail.janitors.length == 0: DetailText { text: @tr("No module janitors."); }
+            for janitor in ModulesBridge.detail.janitors: JanitorCard {
+                janitor: janitor;
+                locked: ModulesBridge.detail.janitors-locked;
+            }
+            HorizontalLayout {
+                alignment: start;
+                spacing: Space.normal;
+                Heading { text: @tr("Instructions & Skills"); }
+                Badge {
+                    text: ModulesBridge.detail.instruction-cost;
+                    accent: true;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                    accessible-id: "module-instructions-cost";
+                }
+            }
+            if ModulesBridge.detail.instructions.length == 0: DetailText { text: @tr("No instruction files or skills added."); }
+            for instruction in ModulesBridge.detail.instructions: DetailText {
+                text: instruction.title + " · " + instruction.detail;
+            }
+        }
+    }
+}

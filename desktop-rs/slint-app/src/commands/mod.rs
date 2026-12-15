@@ -411,6 +411,19 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
     // On macOS Cmd and the Control key are both Ctrl here.
     let control = held.shortcut_control();
     let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return false };
+    if crate::modules_view::visible(&window)
+        && !window.global::<crate::ModulesBridge>().get_editor().id.is_empty()
+        && !control && !alt && !meta
+    {
+        if text == slint::SharedString::from(slint::platform::Key::Escape).as_str() {
+            if !app.engine.borrow().modules().busy() {
+                crate::modules_view::clear_editor(&window);
+            }
+            return true;
+        }
+        // Keep normal text, Tab, and selector navigation with the editor.
+        return false;
+    }
     // A selection takes precedence over stop-agent. Each copy has one
     // owner, including Ctrl+Insert from a desktop universal-copy binding.
     let is_insert = text == slint::SharedString::from(slint::platform::Key::Insert).as_str();
