@@ -98,6 +98,7 @@ pub(super) fn start(name: &str, out: String) {
         "gallery-options" => options::stages(&mut stages, &out),
         "gallery-dashboard" => dashboard::stages(&mut stages, &out),
         "gallery-library" => library::stages(&mut stages, &out),
+        "gallery-launch-fit" => launch::compact::stages(&mut stages, &out),
         "gallery-launch" => launch::stages(&mut stages, &out),
         "gallery-feeds" => feeds::stages(&mut stages, &out),
         "gallery-overlays" => overlays::stages(&mut stages, &out),
