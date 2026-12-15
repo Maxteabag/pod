@@ -1,9 +1,14 @@
 //! The connection state is readable without its signal colour. Only the
 //! small dot takes the signal colour, directly over the surrounding surface.
-use super::{K, Node, binding, elements, kind, length, matches, named};
+use super::{K, Node, binding, elements, expression, kind, length, matches, named};
 
 pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {
-    if matches!(ty, "Text" | "ControlLabel" | "Badge" | "Chip")
+    let surface = matches!(
+        component,
+        "ConnectionPage" | "ShortcutBar" | "ConnectionStatus"
+    );
+    if surface
+        && matches!(ty, "Text" | "ControlLabel" | "Badge" | "Chip")
         && ["text", "label", "words"].iter().any(|key| {
             binding(node, key).is_some_and(|s| s == r#""live""# || s.contains(r#"@tr("live")"#))
         })
@@ -11,8 +16,23 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
         report("use a localized connection label instead of the live code");
     }
 
+    if component == "Settings"
+        && named(node, "host-tab")
+        && !matches(
+            node,
+            &[(
+                "accessible-description",
+                "ConnectionLabels.describe(root.host-state)",
+            )],
+        )
+    {
+        report("describe the Host state separately from update availability");
+    }
     if elements(node).next().is_some() {
         return;
+    }
+    if component == "ConnectionLabels" && expression(node).contains(r#"@tr("live")"#) {
+        report("use a localized connection label instead of the live code");
     }
     let parts = || node.descendants().filter(|n| n.kind() == K::Element);
     let expected = match component {

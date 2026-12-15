@@ -24,10 +24,10 @@ fn desktop_uses_the_connection_indicator_for_both_hosts() {
 }
 
 #[test]
-fn a_dialog_cannot_show_the_raw_connection_code() {
+fn connection_surfaces_cannot_show_the_raw_connection_code() {
     for source in [
-        r#"component Dialog inherits Rectangle { Text { text: @tr("live"); } }"#,
-        r#"component Card inherits Rectangle { Badge { label: "live"; } }"#,
+        r#"component ConnectionPage inherits Rectangle { Text { text: @tr("live"); } }"#,
+        r#"component ShortcutBar inherits Rectangle { Badge { label: "live"; } }"#,
     ] {
         assert!(
             inspect(source)
@@ -35,7 +35,14 @@ fn a_dialog_cannot_show_the_raw_connection_code() {
                 .contains("localized connection label")
         );
     }
-    inspect(r#"component Card inherits Rectangle { Text { text: "Live preview"; } }"#).unwrap();
+    inspect(r#"component SearchHelp inherits Rectangle { Text { text: "live"; } }"#).unwrap();
+    let indicator = include_str!("../../slint-app/ui/kit/connection_status.slint");
+    let raw = indicator.replace(r#"@tr("Connected")"#, r#"@tr("live")"#);
+    assert!(
+        inspect(&raw)
+            .unwrap_err()
+            .contains("localized connection label")
+    );
 }
 
 #[test]
@@ -75,4 +82,19 @@ fn the_dot_is_the_only_status_surface_and_the_words_are_accessible() {
         let errors = inspect(&changed).unwrap_err();
         assert!(errors.contains(why), "{errors}");
     }
+}
+
+#[test]
+fn host_scope_announces_the_connection_independently_of_updates() {
+    let source = include_str!("../../slint-app/ui/settings.slint");
+    inspect(source).unwrap();
+    let missing = source.replace(
+        "ConnectionLabels.describe(root.host-state)",
+        "root.host-state",
+    );
+    assert!(
+        inspect(&missing)
+            .unwrap_err()
+            .contains("separately from update availability")
+    );
 }
