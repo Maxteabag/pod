@@ -35,3 +35,32 @@ fn elision_does_not_create_a_text_inset() {
         );
     }
 }
+
+#[test]
+fn outlines_and_selected_tab_edges_must_fit_their_parent() {
+    let outline = "component Pane inherits Rectangle { border-radius: Look.r-card; FocusRing { border-radius: parent.border-radius; } }";
+    inspect(outline).unwrap();
+    assert!(
+        inspect(&outline.replace("parent.border-radius", "Look.r-chip"))
+            .unwrap_err()
+            .contains("focus outline")
+    );
+    let tab = "component Tab inherits Rectangle { accessible-role: AccessibleRole.tab; border-radius: Look.r-card; clip: true; Rectangle { y: parent.height - Space.pin; height: Space.pin; } }";
+    inspect(tab).unwrap();
+    assert!(
+        inspect(&tab.replace("clip: true;", ""))
+            .unwrap_err()
+            .contains("underline")
+    );
+}
+
+#[test]
+fn scroll_width_must_cover_the_real_strip() {
+    let strip = "component Actions { ScrollView { content-width: row.preferred-width; row := HorizontalLayout { for a in actions: TextButton { text: a; } } } }";
+    inspect(strip).unwrap();
+    assert!(
+        inspect(&strip.replace("row.preferred-width", "self.visible-width"))
+            .unwrap_err()
+            .contains("dynamic choices")
+    );
+}

@@ -1,0 +1,99 @@
+//! Checks for painted edges, independent of palette and scale. The
+//! Slint compiler cannot infer that a focus ring is a second outline
+//! of the same surface, or that an underline needs to follow an arc.
+use super::{Node, binding, elements, kind, length};
+
+fn inset(expr: &str) -> bool {
+    length(expr).is_some_and(|n| n >= 6.) || expr.starts_with("Look.inner-radius(")
+}
+
+pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {
+    let get = |name| binding(node, name);
+    let Some(parent) = elements(node).next() else {
+        return;
+    };
+    let outer = |name| binding(&parent, name);
+    if ty == "FocusRing" {
+        if let Some(edge) = outer("border-radius")
+            && !get("border-radius").is_some_and(|r| r == edge || r == "parent.border-radius")
+        {
+            report("a focus outline must follow the same corners as its frame");
+        }
+        if component == "Sidebar" && get("border-radius").as_deref() != Some("search.border-radius")
+        {
+            report("the search focus outline must follow the search field");
+        }
+    }
+    if ty == "Rectangle"
+        && outer("accessible-role").is_some_and(|role| role.ends_with(".tab"))
+        && outer("border-radius").is_some()
+        && outer("clip").as_deref() != Some("true")
+        && get("y").is_some_and(|y| y.starts_with("parent.height-"))
+        && !get("x").is_some_and(|x| x.contains("border-radius"))
+    {
+        report("keep a tab underline inside the rounded selection");
+    }
+    if ty == "Image"
+        && kind(&parent) == "HorizontalLayout"
+        && matches!(
+            component,
+            "ListSwitch" | "LinkButton" | "OrchestratorDialog" | "KeymapEditor" | "InstantCanvas"
+        )
+        && outer("cross-axis-alignment").as_deref() != Some("center")
+        && get("cross-axis-self-alignment").as_deref() != Some("center")
+        && get("y").is_none()
+        && get("height").is_some()
+    {
+        report("align the icon to the vertical center of the action row");
+    }
+    if component == "AttachmentChip"
+        && ty == "Rectangle"
+        && get("accessible-role").as_deref() == Some("button")
+        && outer("clip").as_deref() == Some("true")
+        && get("x").is_some_and(|x| x.starts_with("parent.width-"))
+        && !get("y").is_some_and(|y| inset(&y))
+    {
+        report("keep the close button clear of the thumbnail clip");
+    }
+    if component == "FooterIconButton"
+        && ty == "Text"
+        && get("text").is_some_and(|t| t.contains("root.badge"))
+        && outer("width").is_none_or(|w| !w.contains("preferred-width"))
+    {
+        report("size the footer badge from the displayed count");
+    }
+    if component == "Sidebar"
+        && get("line-height")
+            .is_some_and(|h| h.contains("root.width<") && !h.contains("preferred-height"))
+    {
+        report("measure wrapped sidebar summaries rather than guessing a line count");
+    }
+    if component == "Teams"
+        && get("text").as_deref() == Some("team.initial")
+        && get("color").as_deref() == Some("Palette.text")
+        && outer("background").as_deref() == Some("team.colour")
+    {
+        report("team initials need ink chosen against the supplied tile colour");
+    }
+    if component == "StoryViewer"
+        && get("accessible-label").is_some_and(|label| {
+            label.contains("\"Playvideo\"") || label.contains("\"Play video\"")
+        })
+        && get("y").as_deref() == Some("(parent.height-self.height)/2")
+        && !super::ancestors(node).any(|p| {
+            p.kind() == super::K::ConditionalElement
+                && super::expression(&p)
+                    .split(':')
+                    .next()
+                    .is_some_and(|condition| condition.contains("media-loaded"))
+        })
+    {
+        report("reserve a separate play target for a posterless video title");
+    }
+    if component == "TextButton"
+        && ty == "ControlLabel"
+        && get("color").is_some_and(|s| s.contains("Palette.accent-text.with-alpha"))
+    {
+        report("disabled labels must retain a verified ink and surface pair");
+    }
+}
