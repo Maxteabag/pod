@@ -3,7 +3,7 @@ import { Design } from "../design.slint";
 import { Palette, Look, ChromeText } from "../theme.slint";
 import { BlockIcon, CopyIcon } from "../transcript.slint";
 import { ArtifactPanelBridge } from "models.slint";
-import { TabPill, AuxTabPill, CanvasActionPill } from "pills.slint";
+import { PanelStrip, ToolGroup, TabPill, AuxTabPill, CanvasActionPill } from "pills.slint";
 
 // Top Auxiliary Workspace Tab Strip (Canvas · Diffs · Jobs · Terminal)
 export component ArtifactPanelAuxTabs inherits Rectangle {
@@ -16,71 +16,61 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
         padding-left: Space.normal;
         padding-right: Space.normal;
         spacing: Space.tight;
-        Rectangle {
-            horizontal-stretch: 1;
+        PanelStrip {
             min-width: 0px;
-            clip: true;
-            HorizontalLayout {
-                x: 0px;
-                y: 0px;
-                height: parent.height;
-                spacing: Space.tight;
-                alignment: start;
-                AuxTabPill {
-                    y: (parent.height - self.height) / 2;
-                    // i18n: auxiliary side panel tab for active artifact / editable canvas
-                    label: @tr("Canvas");
-                    count: ArtifactPanelBridge.total-count;
-                    active: ArtifactPanelBridge.aux-tab == "canvas";
-                    key-id: "aux-tab-canvas";
-                    clicked => {
-                        root.export-menu-open = false;
-                        root.version-menu-open = false;
-                        ArtifactPanelBridge.aux-tab = "canvas";
-                        ArtifactPanelBridge.aux-tab-changed("canvas");
-                    }
+            horizontal-stretch: 1;
+            selection: terminal.active ? terminal.bounds : jobs.active ? jobs.bounds
+                : diffs.active ? diffs.bounds : canvas.bounds;
+            canvas := AuxTabPill {
+                // i18n: auxiliary side panel tab for active artifact / editable canvas
+                label: @tr("Canvas");
+                count: ArtifactPanelBridge.total-count;
+                active: ArtifactPanelBridge.aux-tab == "canvas";
+                key-id: "aux-tab-canvas";
+                clicked => {
+                    root.export-menu-open = false;
+                    root.version-menu-open = false;
+                    ArtifactPanelBridge.aux-tab = "canvas";
+                    ArtifactPanelBridge.aux-tab-changed("canvas");
                 }
-                AuxTabPill {
-                    y: (parent.height - self.height) / 2;
-                    // i18n: auxiliary side panel tab for workspace file diffs
-                    label: @tr("Diffs");
-                    count: ArtifactPanelBridge.diffs-count;
-                    active: ArtifactPanelBridge.aux-tab == "diffs";
-                    key-id: "aux-tab-diffs";
-                    clicked => {
-                        root.export-menu-open = false;
-                        root.version-menu-open = false;
-                        ArtifactPanelBridge.aux-tab = "diffs";
-                        ArtifactPanelBridge.aux-tab-changed("diffs");
-                    }
+            }
+            diffs := AuxTabPill {
+                // i18n: auxiliary side panel tab for workspace file diffs
+                label: @tr("Diffs");
+                count: ArtifactPanelBridge.diffs-count;
+                active: ArtifactPanelBridge.aux-tab == "diffs";
+                key-id: "aux-tab-diffs";
+                clicked => {
+                    root.export-menu-open = false;
+                    root.version-menu-open = false;
+                    ArtifactPanelBridge.aux-tab = "diffs";
+                    ArtifactPanelBridge.aux-tab-changed("diffs");
                 }
-                AuxTabPill {
-                    y: (parent.height - self.height) / 2;
-                    // i18n: auxiliary side panel tab for running subagents and background jobs
-                    label: @tr("Jobs");
-                    count: ArtifactPanelBridge.jobs-count;
-                    active: ArtifactPanelBridge.aux-tab == "jobs";
-                    key-id: "aux-tab-jobs";
-                    clicked => {
-                        root.export-menu-open = false;
-                        root.version-menu-open = false;
-                        ArtifactPanelBridge.aux-tab = "jobs";
-                        ArtifactPanelBridge.aux-tab-changed("jobs");
-                    }
+            }
+            jobs := AuxTabPill {
+                // i18n: auxiliary side panel tab for running subagents and background jobs
+                label: @tr("Jobs");
+                count: ArtifactPanelBridge.jobs-count;
+                active: ArtifactPanelBridge.aux-tab == "jobs";
+                key-id: "aux-tab-jobs";
+                clicked => {
+                    root.export-menu-open = false;
+                    root.version-menu-open = false;
+                    ArtifactPanelBridge.aux-tab = "jobs";
+                    ArtifactPanelBridge.aux-tab-changed("jobs");
                 }
-                AuxTabPill {
-                    y: (parent.height - self.height) / 2;
-                    // i18n: auxiliary side panel tab for recent shell command outputs
-                    label: @tr("Terminal");
-                    count: ArtifactPanelBridge.terminal-count;
-                    active: ArtifactPanelBridge.aux-tab == "terminal";
-                    key-id: "aux-tab-terminal";
-                    clicked => {
-                        root.export-menu-open = false;
-                        root.version-menu-open = false;
-                        ArtifactPanelBridge.aux-tab = "terminal";
-                        ArtifactPanelBridge.aux-tab-changed("terminal");
-                    }
+            }
+            terminal := AuxTabPill {
+                // i18n: auxiliary side panel tab for recent shell command outputs
+                label: @tr("Terminal");
+                count: ArtifactPanelBridge.terminal-count;
+                active: ArtifactPanelBridge.aux-tab == "terminal";
+                key-id: "aux-tab-terminal";
+                clicked => {
+                    root.export-menu-open = false;
+                    root.version-menu-open = false;
+                    ArtifactPanelBridge.aux-tab = "terminal";
+                    ArtifactPanelBridge.aux-tab-changed("terminal");
                 }
             }
         }
@@ -461,14 +451,12 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
             }
         }
 
-        // Row 2 (hidden by default on read-only reports & single-version previews):
-        // Preview | Source | Diff + Edit/Save/Revert + Version stepper + Switcher
-        if root.show-toolbar && (root.show-tabs || root.show-switcher || (ArtifactPanelBridge.editable && !ArtifactPanelBridge.read-only) || ArtifactPanelBridge.version-count > 1): HorizontalLayout {
-            spacing: Space.small;
-            alignment: space-between;
-            HorizontalLayout {
-                spacing: Space.small;
-                alignment: start;
+        // Keep each set of actions together as the pane or label sizes change.
+        if root.show-toolbar && (root.show-tabs || root.show-switcher || (ArtifactPanelBridge.editable && !ArtifactPanelBridge.read-only) || ArtifactPanelBridge.version-count > 1): tools := Rectangle {
+            width: Math.max(0px, root.width - 2 * Space.room);
+            height: pager.end-position.top + pager.height;
+            tabs := ToolGroup {
+                room: tools.width;
                 if root.show-tabs: Rectangle {
                     height: Grid.u13;
                     width: tabs-row.preferred-width;
@@ -513,8 +501,11 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                         }
                     }
                 }
+            }
+            edit := ToolGroup {
+                room: tools.width;
+                after: tabs.end-position;
                 if ArtifactPanelBridge.editable && !ArtifactPanelBridge.read-only: CanvasActionPill {
-                    y: (parent.height - self.height) / 2;
                     // i18n: living canvas edit toggle button
                     label: ArtifactPanelBridge.editing ? @tr("Editing") : @tr("Edit");
                     active: ArtifactPanelBridge.editing;
@@ -523,6 +514,10 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                         ArtifactPanelBridge.toggle-edit();
                     }
                 }
+            }
+            draft := ToolGroup {
+                room: tools.width;
+                after: edit.end-position;
                 if ArtifactPanelBridge.dirty: HorizontalLayout {
                     spacing: Space.tight;
                     Rectangle {
@@ -549,9 +544,12 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                     }
                 }
             }
-            HorizontalLayout {
-                spacing: Space.small;
-                alignment: end;
+            version := ToolGroup {
+                room: tools.width;
+                after: draft.end-position;
+                at-end: true;
+                reserve: pager.natural > 0px && self.natural + Space.small + pager.natural <= tools.width
+                    ? Space.small + pager.natural : 0px;
                 // Version stepper (shown when multiple versions exist or editing)
                 if ArtifactPanelBridge.version-count > 1 || (!ArtifactPanelBridge.read-only && ArtifactPanelBridge.version-count > 0): Rectangle {
                     height: Grid.u13;
@@ -623,6 +621,11 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                         }
                     }
                 }
+            }
+            pager := ToolGroup {
+                room: tools.width;
+                after: version.end-position;
+                at-end: true;
                 if root.show-switcher: Rectangle {
                     height: Grid.u13;
                     width: switcher-row.preferred-width;
