@@ -200,6 +200,7 @@ pub(super) fn run(out: String) {
                     draft.lock_model && draft.automatic_routing.contains("clamped"),
                     "editor respects the model lock and explains the residency ceiling",
                 );
+                bounds::form(window);
                 shot(&editor_shot, "modules-editor");
                 true
             }),

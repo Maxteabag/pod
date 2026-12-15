@@ -91,3 +91,10 @@ pub(super) fn card(window: &AppWindow) {
     };
     edges::gutter(&card);
 }
+
+pub(super) fn form(window: &AppWindow) {
+    let Some(hook) = find(window, "module-editor-hook") else {
+        return check(false, "the editor has a Hook selector");
+    };
+    edges::gutter(&hook);
+}

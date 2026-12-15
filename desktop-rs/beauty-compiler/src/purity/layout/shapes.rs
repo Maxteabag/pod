@@ -58,7 +58,7 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
         })
         && !get("padding-right")
             .and_then(|v| length(&v))
-            .is_some_and(|v| v >= 10.)
+            .is_some_and(|v| v >= 16.)
     {
         report("reserve a scrollbar gutter outside cards and form controls");
     }

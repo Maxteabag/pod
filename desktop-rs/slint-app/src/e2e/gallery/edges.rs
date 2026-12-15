@@ -84,7 +84,8 @@ pub(in crate::e2e) fn header(window: &AppWindow) {
 }
 
 /// The desktop scroll thumb is overlaid inside the right edge of the
-/// clip. Reserve its track and a gap before the trailing border of a card.
+/// clip. It widens to 14px on hover. Keep its track and another two
+/// pixels clear of the trailing border of the card or field.
 pub(in crate::e2e) fn gutter(row: &ItemRc) {
     use i_slint_core::items::Flickable;
     let (x, _, width, _) = row_overlap_checks::rect(row);
@@ -95,7 +96,7 @@ pub(in crate::e2e) fn gutter(row: &ItemRc) {
             vx + vw - x - width
         });
     check(
-        inset.is_some_and(|px| px >= 9.9),
+        inset.is_some_and(|px| px >= 15.9),
         &format!("list end inset leaves the scrollbar clear of the card {inset:?}"),
     );
 }
