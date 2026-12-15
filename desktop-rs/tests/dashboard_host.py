@@ -15,7 +15,8 @@ def metrics(first):
 def dashboard():
     tabs = ["Activity", "Latency percentiles", "Archive statistics", "Cloud services",
             "Requests by district", "Audit history", "Deployment overview"]
-    actions = ["Inspect", "Check replica", "Scan primary node", "Generate full summary",
+    actions = ["Inspect", "Check replica", "Scan primary node",
+               "Generate the summary for all service nodes",
                "Read history", "Inspect failures", "Probe last node"]
     statuses = ["Accepting jobs", "Metrics ready", "Full queue", "7 available",
                 "No recent outages", "Production connected", "Export complete"]
