@@ -60,6 +60,8 @@ fn unfold(window: &crate::AppWindow, session: &str) {
 }
 
 pub fn nested_helper_check(out: String) {
+    let queued = out.clone();
+    let mut shown = None;
     let (o1, o2, o3, o4, o5) = (out.clone(), out.clone(), out.clone(), out.clone(), out);
     let stages: Vec<Stage> = vec![
         ("live", Box::new(|_, window, _| {
@@ -144,6 +146,29 @@ pub fn nested_helper_check(out: String) {
             check(selected == "nina", &format!("clicking the running grandchild's row opens its chat (selected {selected:?})"));
             super::navigation_checks::check_busy_preview(window, "nina", "Running the tests");
             shot(&o3, "nested-03-opened");
+            let model = control("/__control/turn-queue", &json!({"session": "nina",
+                "items": [{"queue_id": "nq", "text": "After this one"}], "announce": false}));
+            check(model.is_ok(), "the fake queue and snapshot agree");
+            let paused = control("/__control/agent", &json!({"session": "nina", "set": {
+                "queued_turn_count": 1, "queue_paused": true}}));
+            check(paused.is_ok(), "Nina has a paused queue beside her activity");
+            true
+        })),
+        ("queued busy preview", Box::new(move |_, window, elapsed| {
+            let Some(nina) = chat(window, "nina") else { return false };
+            if nina.queued != 1 || !nina.queue_paused { return false; }
+            // A queue rise has a grace period, then the caption fades in.
+            if elapsed - *shown.get_or_insert(elapsed) < Duration::from_millis(500) { return false; }
+            check(nina.busy && nina.activity == nina.preview && nina.activity == "Running the tests",
+                  "the busy activity also supplies the empty preview");
+            super::navigation_checks::check_busy_preview(window, "nina", "Running the tests");
+            super::navigation_checks::check_busy_preview(window, "nina", "1 queued · paused");
+            shot(&queued, "nested-03b-queued");
+            let model = control("/__control/turn-queue", &json!({"session": "nina", "items": [], "announce": false}));
+            check(model.is_ok(), "empty the fake queue");
+            let clear = control("/__control/agent", &json!({"session": "nina", "set": {
+                "queued_turn_count": 0, "queue_paused": false}}));
+            check(clear.is_ok(), "clear the fixture queue before search");
             window.invoke_focus_search();
             true
         })),

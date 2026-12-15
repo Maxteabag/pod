@@ -28,9 +28,12 @@ pub(super) fn check_busy_preview(window: &crate::AppWindow, session: &str, text:
         }
         false
     });
+    let natural = gallery::options::text_size(&row, text);
     check(
-        matches!(labels.as_slice(), [(_, _, w, h)] if *w > 0. && *h > 0.),
-        &format!("{session} shows {text} just once in its row: {labels:?}"),
+        matches!(labels.as_slice(), [(_, _, w, h)] if natural.is_some_and(
+            |(width, height)| width > 0. && *w + 0.5 >= width && *h + 0.5 >= height
+        )),
+        &format!("{session} shows {text} once, requiring {natural:?} in {labels:?}"),
     );
 }
 
