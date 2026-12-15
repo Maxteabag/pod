@@ -7,6 +7,35 @@ fn bounds(id: &str) -> Option<Rect> {
     element(id).map(|e| rect(&e))
 }
 
+fn check_steering(w: &crate::AppWindow) {
+    let size = w.window().size().to_logical(w.window().scale_factor());
+    let footer = bounds("reader-source-viewport").map(|(x, y, width, height)| {
+        (x, y + height, width, size.height - y - height)
+    });
+    let mut seen = Vec::<Rect>::new();
+    for id in [
+        "canvas-revise-selection",
+        "canvas-steer-shorter",
+        "canvas-steer-clearer",
+        "canvas-steer-fix",
+        "canvas-steer-input",
+        "canvas-steer-send",
+    ] {
+        let target = bounds(id);
+        check(
+            target.zip(footer).is_some_and(|(r, area)| {
+                r.2 > 0. && r.3 > 0. && within(&r, &area)
+                    && seen.iter().all(|p| {
+                        p.0 + p.2 <= r.0 || r.0 + r.2 <= p.0
+                            || p.1 + p.3 <= r.1 || r.1 + r.3 <= p.1
+                    })
+            }),
+            &format!("{id} {target:?} fits without overlap below the editor in {footer:?}"),
+        );
+        seen.extend(target);
+    }
+}
+
 pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push((
         "expand a table and change a cell",
@@ -65,8 +94,21 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     &format!("{id} {button:?} fits above editor {body:?}"),
                 );
             }
-            // Accessibility can select an offscreen tab. Its whole hit box must then be visible.
+            check_steering(w);
             w.invoke_resize_split(w.get_splits().row_data(0).expect("split").id, 0.78);
+            true
+        }),
+    ));
+    let narrow = out.to_owned();
+    stages.push((
+        "inspect steering before switching tabs",
+        Box::new(move |_, w, elapsed| {
+            if elapsed < Duration::from_millis(300) {
+                return false;
+            }
+            shot(&narrow, "panebar-draft-narrow");
+            check_steering(w);
+            // Accessibility can select an offscreen tab. Its whole hit box must then be visible.
             if let Some(tab) = element("aux-tab-terminal") {
                 tab.invoke_accessible_default_action();
             }
