@@ -410,10 +410,18 @@ fn key_hit(stages: &mut Vec<Stage>) {
             if t < Duration::from_millis(250) {
                 return false;
             }
-            let status = w.global::<crate::KeymapBridge>().get_status();
+            let editor = w.global::<crate::KeymapBridge>();
+            let status = editor.get_status();
+            let rows = editor.get_rows();
+            let chosen = rows.row_data(rows.row_count().saturating_sub(1));
             let capturing = status.starts_with("Press a key");
             check(
-                capturing,
+                chosen.is_some_and(|row| {
+                    row.current
+                        && status
+                            == format!("Press a key for {} in {}", row.label, editor.get_context())
+                                .as_str()
+                }),
                 &format!("key row receives rebind click beside the scrollbar: {status}"),
             );
             if capturing {
@@ -478,5 +486,118 @@ fn check_selected_key(w: &AppWindow, last: bool) {
             y >= bar.1 - 0.51 && y + height <= bar.bottom() + 0.51
         }),
         &format!("selected key row {index} is visible at {target:?} with the JSON editor open"),
+    );
+}
+
+// The confirmation stays pending when a user scrolls to another job.
+// Replacing or repeating the target must bring the question back, and
+// canceling should restore the original reading position.
+pub(super) fn replace_job(stages: &mut Vec<Stage>) {
+    let first = std::rc::Rc::new(std::cell::Cell::new(None));
+    let mark = first.clone();
+    stages.push((
+        "read midway through the jobs",
+        Box::new(|_, w, t| {
+            if t < Duration::from_millis(200) {
+                return false;
+            }
+            let Some(r) = rail(w, Scene::Jobs) else {
+                return false;
+            };
+            let b = r.bar.bounds;
+            headless::wheel(b.0 + b.2 / 2., b.1 + b.3 / 2., -160.);
+            true
+        }),
+    ));
+    stages.push((
+        "ask about an intermediate row",
+        Box::new(move |_, w, t| {
+            if t < Duration::from_millis(250) {
+                return false;
+            }
+            let Some(r) = rail(w, Scene::Jobs) else {
+                return false;
+            };
+            let b = r.bar.bounds;
+            let row = labelled("Stop Build step 7");
+            check(
+                row.is_some()
+                    && r.thumb.bounds.1 > b.1 + 17.
+                    && r.thumb.bounds.bottom() < b.bottom() - 17.,
+                &format!("start between both stops: {row:?} {r:?}"),
+            );
+            if let Some((x, y, width, height)) = row {
+                mark.set(Some(y));
+                headless::click(x + width / 2., y + height / 2.);
+            }
+            true
+        }),
+    ));
+    for previous in [7, 2] {
+        stages.push((
+            "return to the other job with a question pending",
+            Box::new(move |_, w, t| {
+                if t < Duration::from_millis(300) {
+                    return false;
+                }
+                let Some(r) = rail(w, Scene::Jobs) else {
+                    return false;
+                };
+                check_prompt(w, previous, r);
+                let b = r.bar.bounds;
+                headless::wheel(b.0 + b.2 / 2., b.1 + b.3 / 2., 9000.);
+                true
+            }),
+        ));
+        stages.push((
+            "ask about the second job",
+            Box::new(|_, _, t| {
+                if t < Duration::from_millis(250) {
+                    return false;
+                }
+                let Some((x, y, width, height)) = labelled("Stop Build step 2") else {
+                    return false;
+                };
+                headless::click(x + width / 2., y + height / 2.);
+                true
+            }),
+        ));
+    }
+    stages.push((
+        "same request shows again",
+        Box::new(|_, w, t| {
+            if t < Duration::from_millis(300) {
+                return false;
+            }
+            let Some(r) = rail(w, Scene::Jobs) else {
+                return false;
+            };
+            check_prompt(w, 2, r);
+            headless::press(Key::Escape);
+            true
+        }),
+    ));
+    stages.push(("check the original reading position",Box::new(move|_,w,t|{
+        if t<Duration::from_millis(300){return false}
+        let row=labelled("Stop Build step 7");
+        check(first.get().zip(row).is_some_and(|(start,(_,y,_,_))|(start-y).abs()<=0.51) &&
+            w.global::<ProcessesBridge>().get_confirm().is_empty() &&
+            [7,2].into_iter().all(|n|requests("DELETE",&format!("/background-jobs/test-{n}")).is_empty()),
+            &format!("cancel returns to the original position from {:?} to {row:?} without stopping either run",first.get()));
+        true
+    })));
+}
+
+fn check_prompt(w: &AppWindow, job: i32, rail: Rail) {
+    let panel = w.global::<ProcessesBridge>();
+    let text = panel.get_confirm();
+    let target = native_ui_checks::element("process-confirm").map(|e| rect(&e));
+    let b = rail.bar.bounds;
+    check(
+        text.starts_with(&format!("Stop Build step {job}?"))
+            && target.is_some_and(|(x, y, width, h)| {
+                y >= b.1 - 0.51 && y + h <= b.bottom() + 0.51 && x + width <= b.0
+            }),
+        &format!("visible question for job {job} at {target:?}: {text}"),
     );
 }

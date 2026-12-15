@@ -160,17 +160,24 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             shot(&more, "panebar-more");
             check_steering(w);
             let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
-            let audio = chrome_layout_checks::descendant(&root, "export-audio-overview");
-            let label = audio
-                .as_ref()
-                .and_then(|a| errorbar::label_bounds(a, "Create Audio Overview"));
-            check(
-                audio.as_ref().zip(label).is_some_and(|(a, l)| {
-                    let b = row_overlap_checks::rect(a);
-                    l.0 - b.0 >= 7. && b.0 + b.2 - l.0 - l.2 >= 7.
-                }),
-                &format!("Audio Overview fits its button with both margins: {label:?}"),
-            );
+            for (id, name) in [
+                ("export-copy", "Copy"),
+                ("export-md", "Save .md"),
+                ("export-html", "Save .html"),
+                ("export-audio-overview", "Create Audio Overview"),
+            ] {
+                let action = chrome_layout_checks::descendant(&root, id);
+                let label = action
+                    .as_ref()
+                    .and_then(|a| errorbar::label_bounds(a, name));
+                check(
+                    action.as_ref().zip(label).is_some_and(|(a, l)| {
+                        let b = row_overlap_checks::rect(a);
+                        l.0 - b.0 >= 7. && b.0 + b.2 - l.0 - l.2 >= 7.
+                    }),
+                    &format!("{name} fits its button with both margins: {label:?}"),
+                );
+            }
             let viewport = bounds("reader-source-viewport");
             for id in [
                 "artifact-panel-zoom-out",
