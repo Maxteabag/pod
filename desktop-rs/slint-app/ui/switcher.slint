@@ -51,9 +51,12 @@ component SettingValue inherits Rectangle {
     accessible-label: root.value;
     border-radius: Design.card;
     background: root.positive ? Palette.accent : Palette.sunken;
+    clip: true;
     value-text := Text {
         x: Space.normal;
+        y: Space.small / 2;
         width: Math.max(0px, parent.width - 2 * self.x);
+        height: Math.max(0px, parent.height - 2 * self.y);
         accessible-role: none;
         text: root.value;
         wrap: root.two-lines ? word-wrap : no-wrap;
@@ -116,7 +119,7 @@ export component Switcher inherits Rectangle {
     property <bool> wrap-settings: root.compact && panel.width < 13 * ChromeText.body + Grid.u40;
     property <length> row-height: root.theme-picker ? Math.max(Grid.u31, 58 * Look.unit)
         : Math.max(Grid.u23, 2 * ChromeText.body + Space.medium)
-            + (root.compact ? 1.5 * ChromeText.note + Space.medium : 0px)
+            + (root.compact ? 1.5 * ChromeText.note + Space.section : 0px)
             + (root.wrap-settings ? 1.5 * (ChromeText.body + ChromeText.note) : 0px);
     callback edited(string);
     callback chosen(int);
@@ -174,10 +177,14 @@ export component Switcher inherits Rectangle {
             Math.max(Grid.u290, Grid.u290 * (Look.unit / Grid.pixel), self.guide-width));
         width: Math.max(0px, Math.min(root.width - Grid.u16, self.target-width));
         property <length> tab-height: Math.max(Grid.u14, 1.5 * ChromeText.detail + Space.small);
-        property <length> ceiling: Math.max(0px, Math.min(Grid.u260, root.height - Grid.u40));
         property <length> fixed: 2 * Space.room + Grid.u20 + Space.small
             + (root.tabs.length > 0 ? self.tab-height + Space.small : 0px);
-        property <length> help-space: Math.max(0px, self.ceiling - self.fixed - root.row-height - 2 * Space.small);
+        // On a short window trade outer space for one complete result
+        // before allocating any space to the optional notes.
+        property <length> one-row: self.fixed + root.row-height + 2 * Space.small;
+        property <length> ceiling: Math.max(0px, Math.min(Grid.u260, root.height - 2 * Space.room,
+            Math.max(root.height - Grid.u40, self.one-row)));
+        property <length> help-space: Math.max(0px, self.ceiling - self.one-row);
         property <length> note-space: Math.min(self.help-space, note-size.preferred-height);
         property <length> hint-space: Math.min(self.help-space - self.note-space, hint-size.preferred-height);
         property <length> rows-room: self.ceiling - self.fixed
@@ -200,7 +207,8 @@ export component Switcher inherits Rectangle {
             wrap: word-wrap;
         }
         x: (root.width - self.width) / 2;
-        property <length> open-y: Math.min(Grid.u65, root.height * 0.14);
+        property <length> open-y: Math.max(0px, Math.min(Grid.u65, root.height * 0.14,
+            (root.height - self.height) / 2));
         y: root.visible ? self.open-y : self.open-y - Grid.u4;
         animate y { duration: Design.feedback; easing: ease-out; }
         border-radius: Look.keyboard-focus ? Design.fine : Design.card;
@@ -341,7 +349,10 @@ export component Switcher inherits Rectangle {
                                 active: row.group == "active";
                             }
                             if !row.sample.present && row.kind == "host": Image { y: (parent.height - self.height) / 2; source: @image-url("icons/swap.svg"); width: ChromeText.body; height: ChromeText.body; colorize: Palette.faint; accessible-role: none; }
-                            if !row.sample.present && row.kind != "agent" && row.kind != "host": Text {
+                            // The wrapped value needs the full lane. Its leading
+                            // chevron is decorative, the step hints stay visible.
+                            if !row.sample.present && row.kind != "agent" && row.kind != "host"
+                                && !(result.below && root.wrap-settings): Text {
                                 font-size: ChromeText.body;
                                 text: row.kind == "contact" ? "+" : row.kind == "message" ? "“" : "›";
                                 color: Palette.faint;
@@ -382,6 +393,7 @@ export component Switcher inherits Rectangle {
                                 alignment: center;
                                 horizontal-stretch: 1;
                                 min-width: 0px;
+                                spacing: result.below ? Space.pin : 0px;
                                 if row.kind != "message": Text {
                                     font-size: ChromeText.body;
                                     text: row.label;
