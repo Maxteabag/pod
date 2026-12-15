@@ -158,7 +158,7 @@ export component NativeCanvas inherits VerticalLayout {
         content := VerticalLayout {
             alignment: start;
             spacing: Space.room;
-            padding-right: Space.tight;
+            padding-right: Space.medium;
             if NativeBridge.title != "" || NativeBridge.badge != "": HorizontalLayout {
                 spacing: Design.gap;
                 Text {
@@ -188,7 +188,7 @@ export component NativeCanvas inherits VerticalLayout {
             NativeBody {
                 bands: NativeBridge.bands;
                 artifact: true;
-                available-width: view.visible-width - Grid.u2;
+                available-width: view.visible-width - Space.medium;
             }
         }
     }

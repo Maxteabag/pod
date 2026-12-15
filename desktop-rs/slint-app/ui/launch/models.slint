@@ -1,3 +1,4 @@
+import { TooltipArea } from "../tooltip.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
@@ -164,7 +165,8 @@ export component LinkButton inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    touch := TouchArea {
+    touch := TooltipArea {
+        tip: label.preferred-width > label.width ? root.text : "";
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }

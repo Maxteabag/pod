@@ -440,6 +440,7 @@ export component NewSessionHub inherits Modal {
                     vertical-stretch: 1;
                     cards := ListView {
                         for card[index] in LaunchHub.rows: VerticalLayout {
+                            padding-right: Space.medium;
                             padding-bottom: Space.tight;
                             ContactRow {
                                 card: card;
