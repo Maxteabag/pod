@@ -16,6 +16,9 @@ export component Modal inherits Rectangle {
     in property <string> card-id;
     in property <length> card-width: Grid.u280;
     in property <length> card-height: Grid.u210;
+    // A Modal's content is clipped to the card inside the window overlay.
+    out property <length> visible-card-width: card.width;
+    out property <length> visible-card-height: card.height;
     callback dismissed();
     background: Palette.scrim;
     TouchArea { clicked => { root.dismissed(); } }
@@ -373,21 +376,23 @@ export component ConnectionPage inherits Modal {
     }
     property <bool> show-first-run: root.hosts.length == 0 && root.state != "live" && root.repair-target == "";
     card-width: Grid.u280;
-    card-height: fields.preferred-height + Space.room + actions.height + Space.panel;
+    property <bool> signing-in: OrgGovBridge.managed-host-busy && root.org-domain-text != "";
+    property <length> footer-height: actions.y + actions.height + Space.panel;
+    card-height: fields.preferred-height + root.footer-height;
     dismissed => { if (root.can-cancel || root.state == "live" || root.show-first-run) { root.cancel(); } }
     // Keep the status and the primary action in view when saved Hosts
     // or large text make the fields taller than the dialog.
     body := ScrollView {
         x: 0px;
         y: 0px;
-        width: parent.width;
-        height: Math.max(Math.min(Grid.u48, parent.height / 2),
-            parent.height - Space.room - actions.height - Space.panel);
+        width: root.visible-card-width;
+        height: Math.max(Math.min(Grid.u48, root.visible-card-height / 2),
+            root.visible-card-height - root.footer-height);
         horizontal-scrollbar-policy: always-off;
         content-width: self.visible-width;
         content-height: fields.preferred-height;
         fields := VerticalLayout {
-            width: Math.max(Grid.pixel, Math.min(root.card-width, root.width - Grid.u20));
+            width: Math.max(Grid.pixel, root.visible-card-width);
             height: self.preferred-height;
             padding-left: Space.panel;
             padding-right: Space.panel;
@@ -455,6 +460,7 @@ export component ConnectionPage inherits Modal {
                 accessible-label: @tr("Server");
             }
             token := Field {
+                input-id: "connection-device-key";
                 // i18n: Connection page, placeholder of the optional device token field (not required for local Hosts)
                 placeholder-text: @tr("Device key (optional on this computer)");
                 input-type: password;
@@ -505,15 +511,6 @@ export component ConnectionPage inherits Modal {
                     clicked => { root.add-managed(root.org-domain-text); }
                 }
             }
-            if OrgGovBridge.managed-host-busy && root.org-domain-text != "": Text {
-                text: OrgGovBridge.managed-host-status;
-                color: Palette.text;
-                font-size: ChromeText.detail;
-                wrap: word-wrap;
-                accessible-role: text;
-                accessible-label: self.text;
-            }
-            if !OrgGovBridge.managed-host-busy && root.error != "": Text { text: root.error; color: Palette.danger; font-size: ChromeText.note; wrap: word-wrap; }
             Rectangle { height: Space.tight; }
         }
     }
@@ -522,15 +519,32 @@ export component ConnectionPage inherits Modal {
     ScrollView {
         x: 0px;
         y: body.height;
-        width: parent.width;
-        height: Math.max(Grid.pixel, parent.height - self.y);
+        width: root.visible-card-width;
+        height: Math.max(Grid.pixel, root.visible-card-height - self.y);
         horizontal-scrollbar-policy: always-off;
         content-width: self.visible-width;
-        content-height: Space.room + actions.height + Space.panel;
-        actions := Rectangle {
+        content-height: root.footer-height;
+        // Feedback must stay with the controls that can trigger it, even
+        // when the last fields are outside the upper scroll viewport.
+        feedback := Text {
             x: Space.panel;
             y: Space.room;
-            width: Math.max(Grid.pixel, Math.min(root.card-width, root.width - Grid.u20) - 2 * self.x);
+            width: actions.width;
+            height: self.visible ? self.preferred-height : 0px;
+            visible: self.text != "";
+            text: root.signing-in ? OrgGovBridge.managed-host-status
+                : OrgGovBridge.managed-host-busy ? "" : root.error;
+            color: root.signing-in ? Palette.text : Palette.danger;
+            font-size: root.signing-in ? ChromeText.detail : ChromeText.note;
+            wrap: word-wrap;
+            accessible-id: "connection-feedback";
+            accessible-role: text;
+            accessible-label: self.text;
+        }
+        actions := Rectangle {
+            x: Space.panel;
+            y: feedback.y + feedback.height + (feedback.visible ? Space.room : 0px);
+            width: Math.max(Grid.pixel, root.visible-card-width - 2 * self.x);
             property <length> gap: Space.normal;
             property <length> last-two: submit-btn.width + (forget-btn.visible ? forget-btn.width + self.gap : 0px);
             property <bool> split-key: forget-btn.visible && self.last-two > self.width;

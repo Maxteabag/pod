@@ -112,11 +112,9 @@ pub(super) fn extend(stages: &mut Vec<Stage>, out: String) {
             if t < Duration::from_millis(400) || w.get_overlay() != "connection" {
                 return false;
             }
-            let key = clarp_core::i18n::translate("", "Device key", "", None, &[]);
-            let Some((x, y, width, height)) = labelled(&key) else {
+            if !click("connection-device-key") {
                 return false;
-            };
-            headless::click(x + width / 2., y + height / 2.);
+            }
             headless::type_text("wrong-token");
             w.window().set_size(slint::LogicalSize::new(720., 260.));
             true
