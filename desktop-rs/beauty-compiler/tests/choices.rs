@@ -97,3 +97,47 @@ fn menu_highlights_and_waiting_actions_follow_inset_corners() {
         );
     }
 }
+
+#[test]
+fn a_division_or_a_fixed_list_cannot_replace_the_picker_measurement() {
+    for items in ["root.labels", "[1,2,3,4,5,6,7,8]"] {
+        let src = format!(
+            "component Menu {{ HorizontalLayout {{ for item in {items}: PickerOption {{ width: parent.width / root.labels.length; }} }} }}"
+        );
+        assert!(inspect(&src).unwrap_err().contains("dynamic choices"));
+    }
+    let real = include_str!("../../slint-app/ui/composer/picker_grid.slint");
+    inspect(real).unwrap();
+    for mutation in [
+        real.replace("measure.preferred-width", "Grid.u16"),
+        real.replace("2 * Space.room", "2 * Space.pin"),
+        real.replace("root.minimum + root.gap", "Grid.u11 + root.gap"),
+        real.replace(
+            "width: root.cell;",
+            "width: root.width / root.labels.length;",
+        ),
+        real.replace("y: root.offset(i);", "y: 0px;"),
+    ] {
+        assert!(inspect(&mutation).unwrap_err().contains("measured grid"));
+    }
+}
+
+#[test]
+fn menu_descriptions_need_height_and_wrapping() {
+    let good = "component Composer inherits Rectangle {
+        for option in choices: Row {
+            accessible-id: \"send-choice:\" + option.value;
+            height: Math.max(Design.row-height, words.preferred-height);
+            words := VerticalLayout {
+                ChromeLabel { text: option.about; wrap: word-wrap; }
+            }
+        }
+    }";
+    inspect(good).unwrap();
+    for mutation in [
+        good.replace("words.preferred-height", "Grid.u20"),
+        good.replace("word-wrap", "no-wrap"),
+    ] {
+        assert!(inspect(&mutation).unwrap_err().contains("description"));
+    }
+}
