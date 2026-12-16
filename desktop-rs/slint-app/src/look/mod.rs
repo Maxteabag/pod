@@ -146,6 +146,7 @@ struct ShapeInputs {
     measure: f32,
     bubble_width: f32,
     message_spacing: f32,
+    reserved_track: f32,
     code_font: SharedString,
     font_weight: String,
     body_size: f32,
@@ -234,6 +235,7 @@ pub fn apply(app: &App, window: &AppWindow) {
         measure: measure_px,
         bubble_width,
         message_spacing,
+        reserved_track: look.get_reserved_track(),
         code_font: palette.get_code_family(),
         font_weight,
         body_size: body,
@@ -704,6 +706,7 @@ mod tests {
             measure: 72.0,
             bubble_width: 80.0,
             message_spacing: 14.0,
+            reserved_track: 14.0,
             code_font: "JetBrains Mono".into(),
             font_weight: "400".into(),
             body_size: 15.0,
@@ -714,6 +717,8 @@ mod tests {
             layout: "bubble/regular/1.4".into(),
         };
         assert_eq!(base, base.clone());
+        assert_ne!(base, ShapeInputs { reserved_track: 40., ..base.clone() });
+        assert_ne!(base, ShapeInputs { reserved_track: 0., ..base.clone() });
         assert_ne!(base, ShapeInputs { measure: 450., ..base.clone() });
         assert_ne!(base, ShapeInputs { layout: "bubble/regular/1.55".into(), ..base.clone() });
         assert_ne!(base, ShapeInputs { font_weight: "500".into(), ..base.clone() });

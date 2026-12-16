@@ -134,7 +134,8 @@ export component TranscriptRow inherits TranscriptLane {
     property <length> action-size: root.tiny-turn ? Grid.u12 : Grid.u12 * ChatText.scale;
     property <length> action-slot: root.tiny-turn ? root.action-size + Space.pin : Grid.u14 * ChatText.scale;
     property <length> tree-indent: (Space.room + Grid.u6 + Space.normal) * ChatText.scale;
-    property <length> available: Math.max(Grid.pixel, root.lane);
+    property <length> available: Math.max(Grid.pixel, root.banded
+        ? root.list-width - root.left-edge - root.right-edge : root.lane);
     // A small preferred percentage can leave less than a single glyph.
     // Reserve a short word and both insets, still bounded by the Copy slot.
     property <length> envelope: !root.align-end ? root.available
@@ -214,10 +215,23 @@ export component TranscriptRow inherits TranscriptLane {
     // it, without moving the stamp when a reply gains more actions.
     property <length> readout: Design.tactile && root.byline-clock ? root.clock-width + Space.normal * ChatText.scale : 0px;
     property <length> paragraph-gap: Look.paragraph-spacing * Look.zoom * Design.leading / 1.45 * Design.density;
-    property <length> half-gap: Look.message-spacing * Look.zoom / 2;
+    // Each work band extends by half a gap on all four sides. Keep both
+    // outer arcs clear of the scrollbar, including its wider hover state.
+    property <bool> banded: root.message.work-box != "";
+    property <length> work-room: Math.max(0px, root.list-width - Look.reserved-track - 2 * Space.pin);
+    property <length> half-gap: root.banded
+        ? Math.min(root.work-room / 8, Math.max(Space.small, Look.message-spacing * Look.zoom / 2))
+        : Look.message-spacing * Look.zoom / 2;
+    property <length> right-edge: root.banded
+        ? Math.max(root.gutter, Look.reserved-track + Space.pin + root.half-gap) : root.gutter;
+    // Center a work group until doing so would leave too little text.
+    // Then borrow space from the left, keeping the same inset on every band.
+    property <length> left-edge: root.banded
+        ? Math.min(root.right-edge, Math.max(Space.pin + root.half-gap, root.list-width - root.right-edge - Grid.u24))
+        : root.gutter;
     card-width: root.available;
-    padding-left: root.gutter;
-    padding-right: root.gutter;
+    padding-left: root.left-edge;
+    padding-right: root.right-edge;
     // Animate within the bubble. Its landing rectangle and row spacing stay fixed.
     property <float> remaining: 1 - root.reveal;
     property <length> rise: Design.log || !root.outgoing ? 0px
@@ -667,7 +681,12 @@ export component TranscriptRow inherits TranscriptLane {
             property <bool> work-hover;
             property <bool> pointer-active: bubble.hovered || self.copy-hover || self.panel-hover || self.save-hover || self.work-hover;
             property <bool> active: self.pointer-active || root.message.work-open || root.copied || root.saved-artifact;
-            x: parent.width - self.width - (root.readout > 0px ? root.side-pad + root.readout : root.action-edge);
+            // In tiny splits the text keeps its measure. Use spare room on
+            // the left of the pill before it can fall under the scroll target.
+            property <length> edge: root.readout > 0px ? root.side-pad + root.readout : root.action-edge;
+            property <length> track-inset: Look.reserved-track + Space.pin - root.right-edge;
+            x: parent.width - self.width - Math.max(self.edge,
+                Math.min(self.track-inset, parent.width - self.width - root.action-edge));
             y: root.action-top;
             width: float-row.preferred-width;
             property <length> action-radius: Math.min(root.action-size / 2, Math.max(Design.chip, Design.inner - Grid.u1));
