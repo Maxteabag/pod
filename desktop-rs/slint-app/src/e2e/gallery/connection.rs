@@ -18,6 +18,35 @@ fn rgb(color: slint::Color) -> [u8; 3] {
     [color.red(), color.green(), color.blue()]
 }
 
+fn shortcut_hints(w: &AppWindow, tree: &ItemRc, footer: &Rect, status: &Rect) {
+    let Some(bar) = chrome_layout_checks::descendant(tree, "shortcut-footer") else {
+        return check(false, "missing shortcut footer");
+    };
+    let mut lane = None;
+    row_overlap_checks::visit(&bar, &mut |item| {
+        if item.downcast::<i_slint_core::items::Flickable>().is_some() && item.is_visible() {
+            lane = Some(row_overlap_checks::rect(item));
+        }
+        lane.is_some()
+    });
+    let first = w.get_hints().row_data(0);
+    let keys = first.as_ref().is_some_and(|hint| {
+        !hint.keys.is_empty() && options::text_size(&bar, &hint.keys).is_some()
+    });
+    check(
+        keys && lane.is_some_and(|r| {
+            let inline = r.0 + r.2 + 15.5 <= status.0;
+            r.2 >= 119.5
+                && r.3 >= 29.5
+                && within(&r, footer)
+                && (inline || (r.1 + r.3 <= status.1 + 0.5 && footer.2 < status.2 + 152.5))
+        }),
+        &format!(
+            "shortcut hints {lane:?} carry the first chord and clear the status {status:?} inside {footer:?}"
+        ),
+    );
+}
+
 fn inspect(w: &AppWindow, dialog: bool, state: &str, words: &str) {
     let id = if dialog {
         "connection-status"
@@ -90,6 +119,8 @@ fn inspect(w: &AppWindow, dialog: bool, state: &str, words: &str) {
             );
             occupied.push(b);
         }
+    } else {
+        shortcut_hints(w, &tree, &parent, &r);
     }
     let palette = w.global::<Palette>();
     let paper = rgb(if dialog {
