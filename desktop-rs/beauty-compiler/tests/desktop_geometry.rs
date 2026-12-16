@@ -491,6 +491,46 @@ mod source {
     }
 
     #[test]
+    fn live_outline_accepts_equivalent_conditions_but_requires_all_states() {
+        let cards = include_str!("../../slint-app/ui/transcript/cards.slint");
+        let width =
+            "root.selected || (root.calm-accordion && !Design.borderless) ? Grid.pixel : 0px";
+        for equivalent in [
+            "root.selected ? Grid.pixel : (root.calm-accordion && !Design.borderless ? Grid.pixel : 0px)",
+            "(!Design.borderless && root.calm-accordion) || root.selected ? Grid.pixel : 0px",
+            "!(root.selected || (root.calm-accordion && !Design.borderless)) ? 0px : Grid.pixel",
+        ] {
+            let changed = cards.replacen(width, equivalent, 1);
+            assert_ne!(changed, cards);
+            inspect(&changed).unwrap();
+        }
+        for wrong in [
+            "root.selected ? Grid.pixel : 0px",
+            "root.selected ? Grid.pixel : (Design.borderless ? 0px : Grid.pixel)",
+            "root.selected ? Grid.pixel : (root.calm-accordion ? Grid.pixel : 0px)",
+        ] {
+            reject(cards, width, wrong, "borderless work row");
+        }
+    }
+
+    #[test]
+    fn live_title_height_still_applies_through_a_text_alias() {
+        let cards = include_str!("../../slint-app/ui/transcript/cards.slint");
+        let alias = cards.replace("root.live.title", "root.caption").replacen(
+            "in property <LiveRow> live;",
+            "in property <LiveRow> live; property <string> caption: root.live.title;",
+            1,
+        );
+        assert!(alias.contains("text: root.caption;"));
+        reject(
+            &alias,
+            "height: Grid.u10 * ChatText.scale;",
+            "height: Grid.u10 * ChatText.scale + root.secondary-height;",
+            "live title",
+        );
+    }
+
+    #[test]
     fn work_box_cannot_replace_its_clipped_arcs_with_four_straight_edges() {
         reject(
             REPLY,
