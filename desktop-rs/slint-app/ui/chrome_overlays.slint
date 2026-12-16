@@ -19,37 +19,41 @@ export struct HelpGroup {
 export component ShortcutBar inherits Rectangle {
     in property <[Hint]> hints;
     in property <string> connection;
-    height: self.visible ? Grid.u15 : 0px;
+    property <length> lane: Math.max(0px, self.width - 2 * Space.normal);
+    // Keep a scrollable run of hints even when the connection label needs
+    // the full width. The workspace follows this bar's actual height.
+    property <bool> stacked: status.visible && root.hints.length > 0
+        && status.width + Space.large + Math.min(Grid.u60, hint-row.preferred-width) > self.lane;
+    height: !self.visible ? 0px : self.stacked ? Grid.u15 + status.height + Space.tight
+        : Math.max(Grid.u15, status.height);
     background: Palette.sunken;
     Rectangle { y: 0; height: Grid.pixel; background: Palette.border; }
-    HorizontalLayout {
-        padding-left: Space.normal;
-        padding-right: Space.normal;
-        spacing: Space.large;
-        // Preserve the connection status and let long or customized shortcut rows scroll.
-        hint-strip := Flickable {
-            horizontal-stretch: 1;
-            min-width: 0px;
-            content-width: Math.max(self.width, hint-row.preferred-width);
-            content-height: self.height;
-            hint-row := HorizontalLayout {
-                width: self.preferred-width;
-                height: hint-strip.height;
-                spacing: Space.normal;
-                for hint in root.hints: HorizontalLayout {
-                    spacing: Space.small;
-                    // i18n: shortcut bar, action label before its key chord; keep {}, localize the colon spacing
-                    Text { text: @tr("shortcut label" => "{}:", hint.label); color: Palette.muted; font-size: ChromeText.note; vertical-alignment: center; }
-                    Text { text: hint.keys; color: Palette.accent; font-size: ChromeText.note; font-weight: 700; vertical-alignment: center; }
-                }
+    hint-strip := Flickable {
+        x: Space.normal;
+        y: 0px;
+        width: Math.max(0px, root.lane - (status.visible && !root.stacked ? status.width + Space.large : 0px));
+        height: Grid.u15;
+        content-width: Math.max(self.width, hint-row.preferred-width);
+        content-height: self.height;
+        hint-row := HorizontalLayout {
+            width: self.preferred-width;
+            height: hint-strip.height;
+            spacing: Space.normal;
+            for hint in root.hints: HorizontalLayout {
+                spacing: Space.small;
+                // i18n: shortcut bar, action label before its key chord; keep {}, localize the colon spacing
+                Text { text: @tr("shortcut label" => "{}:", hint.label); color: Palette.muted; font-size: ChromeText.note; vertical-alignment: center; }
+                Text { text: hint.keys; color: Palette.accent; font-size: ChromeText.note; font-weight: 700; vertical-alignment: center; }
             }
         }
-        ConnectionStatus {
-            accessible-id: "shortcut-status";
-            state: root.connection;
-            room: Math.max(0px, root.width - 2 * Space.normal);
-            y: (root.height - self.height) / 2;
-        }
+    }
+    status := ConnectionStatus {
+        accessible-id: "shortcut-status";
+        state: root.connection;
+        room: root.lane;
+        allow-wrap: true;
+        x: root.width - Space.normal - self.width;
+        y: root.stacked ? Grid.u15 : (root.height - self.height) / 2;
     }
 }
 

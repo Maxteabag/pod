@@ -295,6 +295,11 @@ fresh output directory for each scene and the prebuilt E2E binary.
   the fake Host. It also tries to pack the measured strings on one line.
 - `settings-scope` selects both tabs by click and number key in the desktop layout. It checks the actual inset, effective radii and
   painted curves of the frame and selected tab.
+- `gallery-connection` checks six states in the shortcut bar and dialog.
+  With `CLARP_HEADLESS_SIZE=290x800 CLARP_LANGUAGE=es CLARP_CHECK_SCALE=180`
+  and `CLARP_CHECK_THEME=cyber-terminal`, the retry prompt needs two lines.
+  The check scrolls to the saved Host, pairing and work sign-in actions,
+  checks each translated caption and removes a temporary saved Host.
 - `gallery-connection-scope` switches both Settings tabs at 290 px. It
   checks caption fit, the Host status dot, the independent update badge
   and the visible connection action during an outage, retry and recovery.

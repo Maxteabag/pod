@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 THEMES = ["obsidian-frost-dark", "studio-light", "cyber-terminal", "hacker", "lemon-pop"]
 WALKS = {
     "options": ["effort"],
-    "connection": ["shortcut-live"] + ["connection-" + state for state in
+    "connection": ["shortcut-live", "shortcut-unauthorized", "connection-saved", "connection-pair", "connection-work"] + ["connection-" + state for state in
                                        ("live", "reconnecting", "offline", "unauthorized", "connecting", "pairing")],
     "scroll-models": ["top", "bottom"],
     "scroll-keys": ["top", "bottom", "keymap-json"],

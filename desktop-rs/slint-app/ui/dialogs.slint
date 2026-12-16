@@ -331,6 +331,56 @@ export struct SavedHostRow {
     org-name: string,
 }
 
+// Saved Hosts, pairing and work sign-in share a field or name and one
+// or two actions. Give the actions their own lines before squeezing the
+// field. A single long translation can also wrap inside its button.
+component ConnectionRow inherits Rectangle {
+    in property <length> content-height: Grid.u18;
+    in property <string> first-text;
+    in property <string> first-id;
+    in property <bool> first-enabled;
+    in property <string> action-text;
+    in property <string> action-id;
+    in property <bool> action-enabled;
+    in property <bool> destructive;
+    callback first-clicked();
+    callback action-clicked();
+
+    property <length> buttons: last.width + (first.visible ? Space.normal + first.width : 0px);
+    property <bool> below: self.buttons + Space.normal + Grid.u60 > self.width;
+    property <bool> split: first.visible && self.buttons > self.width;
+    property <length> actions-height: self.split ? first.height + Space.small + last.height
+        : Math.max(first.visible ? first.height : 0px, last.height);
+    out property <length> content-width: self.below ? self.width : self.width - Space.normal - self.buttons;
+    out property <length> content-y: self.below ? 0px : (self.height - self.content-height) / 2;
+    height: !self.visible ? 0px : self.below ? self.content-height + Space.small + self.actions-height
+        : Math.max(self.content-height, self.actions-height);
+    horizontal-stretch: 1;
+    @children
+    first := TextButton {
+        visible: root.first-text != "";
+        enabled: self.visible && root.first-enabled;
+        accessible-id: root.first-id;
+        text: root.first-text;
+        width-limit: root.width;
+        width: self.min-width;
+        x: root.width - (root.split ? self.width : root.buttons);
+        y: root.below ? root.content-height + Space.small : (root.height - self.height) / 2;
+        clicked => { root.first-clicked(); }
+    }
+    last := TextButton {
+        enabled: root.action-enabled;
+        danger: root.destructive;
+        accessible-id: root.action-id;
+        text: root.action-text;
+        width-limit: root.width;
+        width: self.min-width;
+        x: root.width - self.width;
+        y: root.below ? root.height - self.height : (root.height - self.height) / 2;
+        clicked => { root.action-clicked(); }
+    }
+}
+
 // ConnectionPage.qml: the Host's address and a token, or a one-time pairing
 // code; the device token then stays in the keyring. The Hosts connected to
 // before are listed above, each one click from being the Host again.
@@ -422,15 +472,28 @@ export component ConnectionPage inherits Modal {
             // i18n: Connection page, heading over the Hosts this app has connected to before (Host is the product noun, keep capitalised)
             if root.listed-hosts.length > 0: Text { accessible-id: "connection-hosts-heading"; text: @tr("Saved Hosts"); wrap: word-wrap; color: Palette.muted; font-size: ChromeText.note; }
             // At most six (the app sends no more); Ctrl+K finds every saved Host.
-            for host in root.listed-hosts: HorizontalLayout {
+            for host[i] in root.listed-hosts: ConnectionRow {
                 visible: host.url != root.switch-from;
-                height: self.visible ? Math.max(Grid.u20, saved-name.preferred-height) : 0px;
-                spacing: Space.normal;
-                cross-axis-alignment: center;
+                content-height: Math.max(Grid.u20, saved-name.preferred-height);
+                first-id: "connection-saved-connect:" + i;
+                // i18n: Connection page, saved Host row, button (verb): connect to this Host
+                first-text: !host.current || root.switch-from != "" ? @tr("Connect") : "";
+                first-enabled: !root.connecting;
+                first-clicked => { if (root.switch-from != "") { root.switch-content(host.url); } else { root.connect(host.url, ""); } }
+                action-id: "connection-saved-remove:" + i;
+                // i18n: Connection page, saved Host row, button (verb): forget this saved Host
+                action-text: @tr("Remove");
+                destructive: true;
+                action-enabled: !host.current;
+                action-clicked => { root.remove(host.url); }
                 saved-name := VerticalLayout {
-                    horizontal-stretch: 1;
+                    x: 0px;
+                    y: parent.content-y;
+                    width: parent.content-width;
+                    height: parent.content-height;
                     alignment: center;
                     Text {
+                        accessible-id: "connection-saved-name:" + i;
                         text: host.name + (host.managed ? (host.org-name != "" ? " · " + host.org-name : " · Managed") : "");
                         color: host.current ? Palette.success : Palette.text;
                         font-size: ChromeText.detail;
@@ -441,19 +504,6 @@ export component ConnectionPage inherits Modal {
                             : @tr("Saved Host {}", host.name);
                     }
                     Text { text: host.url; color: Palette.muted; font-size: ChromeText.micro; overflow: elide; }
-                }
-                if !host.current || root.switch-from != "": TextButton {
-                    // i18n: Connection page, saved Host row, button (verb): connect to this Host
-                    text: @tr("Connect");
-                    enabled: !root.connecting;
-                    clicked => { if (root.switch-from != "") { root.switch-content(host.url); } else { root.connect(host.url, ""); } }
-                }
-                TextButton {
-                    // i18n: Connection page, saved Host row, button (verb): forget this saved Host
-                    text: @tr("Remove");
-                    danger: true;
-                    enabled: !host.current;
-                    clicked => { root.remove(host.url); }
                 }
             }
             server := Field {
@@ -475,9 +525,17 @@ export component ConnectionPage inherits Modal {
             Rectangle { height: Grid.pixel; background: Palette.border; }
             // i18n: Connection page, line over the pairing code field: pair a remote Host using a one-time code or pairing link
             Text { text: @tr("Paste a pairing link, or enter the address above and a one-time code below."); color: Palette.muted; font-size: ChromeText.note; wrap: word-wrap; }
-            HorizontalLayout {
-                spacing: Space.normal;
+            ConnectionRow {
+                action-id: "connection-pair";
+                // i18n: Connection page, button (verb): pair with the Host using the one-time code
+                action-text: @tr("Pair");
+                action-enabled: code.text != "" && !root.connecting;
+                action-clicked => { root.submit(true); }
                 code := Field {
+                    x: 0px;
+                    y: parent.content-y;
+                    width: parent.content-width;
+                    height: parent.content-height;
                     input-id: "connection-code";
                     // i18n: Pairing field, hint for the one-time secret
                     placeholder-text: @tr("Pairing link or code");
@@ -486,20 +544,22 @@ export component ConnectionPage inherits Modal {
                     accessible-label: @tr("Pairing code");
                     accepted => { root.submit(true); }
                 }
-                TextButton {
-                    accessible-id: "connection-pair";
-                    // i18n: Connection page, button (verb): pair with the Host using the one-time code
-                    text: @tr("Pair");
-                    enabled: code.text != "" && !root.connecting;
-                    clicked => { root.submit(true); }
-                }
             }
             if root.repair-target == "" && root.switch-from == "": Rectangle { height: Grid.pixel; background: Palette.border; }
             // i18n: Connection page, section heading for adding an organization-managed Host by domain or URL
             if root.repair-target == "" && root.switch-from == "": Text { text: @tr("Sign in through work"); wrap: word-wrap; color: Palette.muted; font-size: ChromeText.note; }
-            if root.repair-target == "" && root.switch-from == "": HorizontalLayout {
-                spacing: Space.normal;
+            if root.repair-target == "" && root.switch-from == "": ConnectionRow {
+                action-id: "connection-sign-in";
+                // i18n: Connection page, button (verb phrase): discover and add an organization-managed Host
+                action-text: @tr("Sign in");
+                action-enabled: root.org-domain-text != "" && !root.connecting && !OrgGovBridge.managed-host-busy;
+                action-clicked => { root.add-managed(root.org-domain-text); }
                 Field {
+                    input-id: "connection-organization";
+                    x: 0px;
+                    y: parent.content-y;
+                    width: parent.content-width;
+                    height: parent.content-height;
                     text <=> root.org-domain-text;
                     enabled: !OrgGovBridge.managed-host-busy;
                     // i18n: Connection page, placeholder for organization domain or URL to discover a Managed Host
@@ -507,12 +567,6 @@ export component ConnectionPage inherits Modal {
                     // i18n: Connection page, accessibility label for organization domain input
                     accessible-label: @tr("Organization domain");
                     accepted => { if (root.org-domain-text != "" && !root.connecting && !OrgGovBridge.managed-host-busy) { root.add-managed(root.org-domain-text); } }
-                }
-                TextButton {
-                    // i18n: Connection page, button (verb phrase): discover and add an organization-managed Host
-                    text: @tr("Sign in");
-                    enabled: root.org-domain-text != "" && !root.connecting && !OrgGovBridge.managed-host-busy;
-                    clicked => { root.add-managed(root.org-domain-text); }
                 }
             }
             Rectangle { height: Space.tight; }

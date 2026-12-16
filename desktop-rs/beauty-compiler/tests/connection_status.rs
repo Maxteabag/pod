@@ -169,3 +169,27 @@ fn narrow_connection_actions_wrap_individually_and_skip_hidden_keys() {
             .contains("when Forget is visible")
     );
 }
+
+#[test]
+fn narrow_body_actions_and_the_shortcut_status_allow_full_translations() {
+    let page = include_str!("../../slint-app/ui/dialogs.slint");
+    let bar = include_str!("../../slint-app/ui/chrome_overlays.slint");
+    let (row, _) = page.split_once("export component ConnectionPage").unwrap();
+    for name in ["first", "last"] {
+        let (start, button) = row.split_once(&format!("{name} := TextButton")).unwrap();
+        let changed = button.replacen("width-limit: root.width;", "", 1);
+        assert_ne!(button, changed);
+        assert!(
+            inspect(&format!("{start}{name} := TextButton{changed}"))
+                .unwrap_err()
+                .contains("each connection action")
+        );
+    }
+    let clipped = bar.replace("allow-wrap: true;", "allow-wrap: false;");
+    assert_ne!(clipped, bar);
+    assert!(
+        inspect(&clipped)
+            .unwrap_err()
+            .contains("wrap the shortcut status")
+    );
+}

@@ -1,6 +1,7 @@
 //! Measure the actual connection status, including the dot and its backdrop.
 //! The Host stays live. Other states and the presence of a device key are
 //! exercised on the presentation bridge only, with no credential changes.
+mod body;
 pub(super) mod scope;
 
 use super::*;
@@ -211,7 +212,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                         );
                     }
                     inspect(w, dialog, state, words);
-                    if dialog || state == "live" {
+                    if dialog || matches!(state, "live" | "unauthorized") {
                         let prefix = if dialog { "connection" } else { "shortcut" };
                         shot(&out, &format!("{prefix}-{state}"));
                     }
@@ -220,6 +221,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             ));
         }
     }
+    body::stages(stages, out);
     stages.push((
         "close Connection",
         Box::new(|_, w, _| {
