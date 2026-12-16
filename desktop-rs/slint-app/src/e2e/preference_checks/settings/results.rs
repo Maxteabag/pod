@@ -7,6 +7,7 @@ use crate::e2e::{
     gallery::{
         errorbar::{label_bounds, label_item},
         options::text_size,
+        verify_theme,
     },
     row_overlap_checks::rect,
 };
@@ -65,37 +66,46 @@ fn query(w: &AppWindow, words: &str) {
 }
 
 pub(super) fn stages(out: String) -> Vec<Stage> {
-    let mut stages: Vec<Stage> = vec![(
-        "search for the export path and navigation keys",
-        Box::new(|app, w, _| {
-            let theme = std::env::var("CLARP_CHECK_THEME").unwrap_or_else(|_| "hacker".into());
-            app.engine.borrow_mut().set_reading_theme(&theme);
-            crate::pump();
-            w.window().set_size(slint::LogicalSize::new(760., 660.));
-            query(w, "home");
-            true
-        }),
-    )];
-    for (name, width, scale) in [
-        ("settings-results", 1280., 100),
-        ("settings-wide", 760., 150),
-        ("settings-large", 760., 100),
-        ("settings-short", 760., 100),
+    let mut stages: Vec<Stage> = Vec::new();
+    for (name, width, scale, words) in [
+        ("settings-results", 760., 100, "home"),
+        ("settings-wide", 1280., 100, "home"),
+        ("settings-large", 760., 150, "home"),
+        ("settings-short", 760., 100, "show / hide sidebar"),
     ] {
         let out = out.clone();
+        let theme = std::env::var("CLARP_CHECK_THEME").unwrap_or_else(|_| "hacker".into());
+        let mut start = true;
         stages.push((
             name,
-            Box::new(move |_, w, elapsed| {
+            Box::new(move |app, w, elapsed| {
+                if std::mem::take(&mut start) {
+                    if name == "settings-results" {
+                        app.engine.borrow_mut().set_reading_theme(&theme);
+                        crate::pump();
+                    }
+                    w.window().set_size(slint::LogicalSize::new(width, 660.));
+                    crate::look::set_pref(&app_now(), w, "chromesize", &scale.to_string());
+                    if w.get_settings_query() != words {
+                        query(w, words);
+                    }
+                    return false;
+                }
                 if elapsed < Duration::from_millis(500) {
                     return false;
                 }
+                let size = w.window().size().to_logical(w.window().scale_factor());
+                verify_theme(name, &theme);
+                check(
+                    w.get_settings_query() == words
+                        && (size.width - width).abs() < 0.51
+                        && (w.global::<crate::Look>().get_unit() * 100. - scale as f32).abs()
+                            < 0.01,
+                    &format!("Settings search {words:?} at {width}px and {scale}%"),
+                );
                 if name == "settings-short" {
                     inspect(w, &["Show / hide sidebar"], true);
                 } else {
-                    check(
-                        w.get_settings_query() == "home",
-                        "the Settings search kept its query",
-                    );
                     inspect(
                         w,
                         &["Export settings", "Navigate settings"],
@@ -103,13 +113,6 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
                     );
                 }
                 shot(&out, name);
-                if name != "settings-short" {
-                    w.window().set_size(slint::LogicalSize::new(width, 660.));
-                    crate::look::set_pref(&app_now(), w, "chromesize", &scale.to_string());
-                    if name == "settings-large" {
-                        query(w, "show / hide sidebar");
-                    }
-                }
                 true
             }),
         ));
