@@ -252,7 +252,10 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
     let supported = match vm.mode.as_str() {
         "resume" => catalog_ready && vm.can_resume,
         "fork" => catalog_ready && vm.can_fork,
-        _ => start_state(|s| s.backend == vm.resolved_backend),
+        _ => {
+            app.engine.borrow().fresh_catalog_available()
+                && start_state(|s| s.backend == vm.resolved_backend)
+        }
     };
     globals.set_past_ready(vm.past_ready && supported && !waiting_for_host());
     globals.set_error(vm.error.into());

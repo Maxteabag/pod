@@ -206,6 +206,7 @@ impl Engine {
         if tag == "model-catalog" {
             self.read_tier_catalog(object);
             self.launch.catalog = object.clone();
+            self.launch.catalog_owner = Some((self.base_url.clone(), self.server_id.clone()));
             if self.launch.tiers.is_some() {
                 self.changes.push(Change::Roster);
             }

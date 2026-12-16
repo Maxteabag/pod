@@ -280,7 +280,7 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
     let header = out.to_owned();
     stages.push((
         "full path on hover",
-        Box::new(move |_, w, t| {
+        Box::new(move |_, _, t| {
             if t < Duration::from_millis(600) {
                 return false;
             }
@@ -585,6 +585,7 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 return true;
             }
             cached_reads = Some(requests("GET", "/dirs").len());
+            ordering::hold("/agent-model-options", "", true);
             check(
                 control("/__control/server-id", &json!({"server_id":"third"})).is_ok(),
                 "replace the Host while identification is pending",
@@ -594,6 +595,37 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 "release identification",
             );
             false
+        }),
+    ));
+    stages.push((
+        "the replacement Host needs its own provider list",
+        Box::new(|app, w, _| {
+            launch_view::open_start_agent(&app_now(), w, "", "Nora");
+            let start = w.global::<StartAgent>();
+            check(
+                app.engine.borrow().model_catalog_pending() && !start.get_can_start(),
+                "Fresh cannot use the previous Host's available backend",
+            );
+            start.invoke_start();
+            ordering::hold("/agent-model-options", "", false);
+            true
+        }),
+    ));
+    stages.push((
+        "current providers enable Fresh",
+        Box::new(|app, w, t| {
+            if t < Duration::from_millis(350) || !app.engine.borrow().model_catalog_loaded() {
+                return false;
+            }
+            let start = w.global::<StartAgent>();
+            check(
+                w.get_overlay() == launch_view::START
+                    && start.get_can_start()
+                    && posts("/agents").len() == 1,
+                "only the replacement Host's catalog enables Fresh, without submitting",
+            );
+            start.invoke_cancel();
+            true
         }),
     ));
 }
