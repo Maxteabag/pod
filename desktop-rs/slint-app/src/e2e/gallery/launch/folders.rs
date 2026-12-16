@@ -376,6 +376,52 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
             true
         }),
     ));
+    stages.push((
+        "the original backend is no longer offered",
+        Box::new(|app, _, _| {
+            let catalog = json!({"providers":{"codex":{
+                "available":true, "supports_resume":true,"label":"Codex",
+                "models":[{"id":"gpt-5","label":"GPT-5"}]
+            }}});
+            check(
+                control("/__control/catalog", &catalog).is_ok(),
+                "switch available backend",
+            );
+            app.engine.borrow_mut().reconnect();
+            crate::pump();
+            true
+        }),
+    ));
+    stages.push((
+        "the replacement backend has its own history",
+        Box::new(|app, w, _| {
+            let start = w.global::<StartAgent>();
+            if !app.engine.borrow().model_catalog_loaded()
+                || start.get_past_sessions().row_count() != 1
+                || start.get_favorites().row_count() != FAVORITES.len()
+            {
+                return false;
+            }
+            let queries = requests("GET", "/past-sessions");
+            let backends: Vec<_> = queries
+                .iter()
+                .filter(|r| r["query"]["cwd"] == "/current")
+                .filter_map(|r| r["query"]["backend"].as_str())
+                .collect();
+            check(
+                backends == ["claude", "codex"]
+                    && start.get_past_current() == -1
+                    && !start.get_can_start(),
+                &format!("the replacement backend cannot reuse a session selection {backends:?}"),
+            );
+            start.invoke_past_chosen(0);
+            check(
+                start.get_can_start(),
+                "select history on the replacement backend",
+            );
+            true
+        }),
+    ));
     stages.push(choose("start-favorite:4"));
     stages.push((
         "favorite owns its history",
@@ -413,7 +459,10 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 return false;
             }
             check(
-                sent.len() == 1 && sent[0]["body"]["cwd"] == cwd,
+                sent.len() == 1
+                    && sent[0]["body"]["cwd"] == cwd
+                    && sent[0]["body"]["backend"] == "codex"
+                    && sent[0]["body"].get("resume_session_id").is_none(),
                 &format!("one Start request uses {cwd}"),
             );
             true
@@ -460,6 +509,59 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
             );
             app.engine.borrow_mut().reconnect();
             crate::pump();
+            false
+        }),
+    ));
+    let mut cached_reads = None;
+    stages.push((
+        "open Relaunch while the cached Host is being checked",
+        Box::new(|app, w, _| {
+            check(
+                control(
+                    "/__control/chat-read-feature",
+                    &json!({"enabled":false,"hold":true}),
+                )
+                .is_ok(),
+                "hold the primary identity reply",
+            );
+            app.engine.borrow_mut().reconnect();
+            crate::pump();
+            launch_view::open_start_agent(&app_now(), w, "rachel", "Rachel");
+            let start = w.global::<StartAgent>();
+            check(
+                app.engine.borrow().confirmed_server_id().is_none()
+                    && start.get_relaunch()
+                    && !start.get_can_start(),
+                "cached Relaunch waits for its Host",
+            );
+            true
+        }),
+    ));
+    stages.push((
+        "the cached agent belongs to the previous Host",
+        Box::new(move |app, w, t| {
+            if let Some(before) = cached_reads {
+                if t < Duration::from_millis(600) || app.engine.borrow().server_id() != "third" {
+                    return false;
+                }
+                check(
+                    w.get_overlay() != launch_view::START
+                        && requests("GET", "/favorite-paths").len() == 4
+                        && requests("GET", "/dirs").len() == before
+                        && posts("/agents").len() == 1,
+                    "cached Relaunch closes before any lookup on a different Host",
+                );
+                return true;
+            }
+            cached_reads = Some(requests("GET", "/dirs").len());
+            check(
+                control("/__control/server-id", &json!({"server_id":"third"})).is_ok(),
+                "replace the Host while identification is pending",
+            );
+            check(
+                control("/__control/chat-read-feature", &json!({"enabled":false})).is_ok(),
+                "release identification",
+            );
             false
         }),
     ));
