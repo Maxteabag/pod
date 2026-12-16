@@ -63,8 +63,7 @@ fn unfold(window: &crate::AppWindow, session: &str) {
 
 pub fn nested_helper_check(out: String) {
     let queued = out.clone();
-    let crowded = narrow::stage(&out, false);
-    let distinct = narrow::stage(&out, true);
+    let [muted, crowded, distinct, restored] = narrow::stages(&out);
     let mut shown = None;
     let (o1, o2, o3, o4, o5) = (out.clone(), out.clone(), out.clone(), out.clone(), out);
     let stages: Vec<Stage> = vec![
@@ -174,13 +173,13 @@ pub fn nested_helper_check(out: String) {
             if let Ok(theme) = std::env::var("CLARP_CHECK_THEME") {
                 app.engine.borrow_mut().set_reading_theme(&theme);
             }
-            crate::look::set_pref(&app, window, "explorerwidth", "180");
             true
         })),
+        muted,
         crowded,
         distinct,
+        restored,
         ("restore the sidebar", Box::new(|_, window, _| {
-            crate::look::reset_pref(&super::app_now(), window, "explorerwidth");
             let model = control("/__control/turn-queue", &json!({"session": "nina", "items": [], "announce": false}));
             check(model.is_ok(), "empty the fake queue");
             let clear = control("/__control/agent", &json!({"session": "nina", "set": {
