@@ -4,6 +4,7 @@ mod connection;
 mod dashboard;
 pub(super) mod edges;
 pub(super) mod errorbar;
+mod exports;
 mod feeds;
 mod findbar;
 pub(super) mod labels;
@@ -114,6 +115,7 @@ pub(super) fn start(name: &str, out: String) {
         "gallery-mark-focus" => marks::navigation::focus(&mut stages),
         "gallery-mark-input" => marks::input::stages(&mut stages, &out),
         "gallery-menus" => menus::stages(&mut stages, &out),
+        "gallery-exports" => exports::stages(&mut stages, &out),
         "gallery-panebar" => panebar::stages(&mut stages, &out),
         "gallery-queuebar" => queuebar::stages(&mut stages, &out),
         _ => panic!("unknown gallery walk {name}"),

@@ -264,6 +264,10 @@ if [ "$name" = modules-ui ]; then
     export CLARP_TEST_MODULE_CATALOGUE="${CLARP_TEST_MODULE_CATALOGUE:-257}"
 fi
 fixture=tests/fake_host.py
+if [ "$name" = gallery-exports ]; then
+    fixture=tests/export_host.py
+    mkdir "$scratch/home/Downloads" || exit 1
+fi
 if [ "$name" = gallery-dashboard ]; then
     fixture=tests/dashboard_host.py
     export CLARP_CHECK_THEME=${CLARP_CHECK_THEME:-cyber-terminal}
