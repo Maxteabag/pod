@@ -300,23 +300,18 @@ pub fn branch_check(out: String) {
             }),
         ),
         (
-            "hover and fork command",
-            Box::new(move |app, window, elapsed| {
-                if !app.engine.borrow().branch_ready(SESSION)
-                    || app.engine.borrow().log_waiting(SESSION)
-                    || elapsed < Duration::from_millis(300)
-                {
-                    return false;
-                }
-                for id in ["r2", "r1"] {
-                    check(
-                        super::hover_message(id)
-                            && super::element(&format!("msg-copy:{id}"))
-                                .is_some_and(|item| item.computed_opacity() > 0.)
-                            && frame(&format!("msg-fork:{id}")).is_none(),
-                        &format!("{id} exposes Copy on hover with no Fork button"),
-                    );
-                }
+            "ready to hover",
+            Box::new(|app, _, elapsed| {
+                app.engine.borrow().branch_ready(SESSION)
+                    && !app.engine.borrow().log_waiting(SESSION)
+                    && elapsed >= Duration::from_millis(300)
+            }),
+        ),
+        super::viewport::hover("r2"),
+        super::viewport::hover("r1"),
+        (
+            "fork from the hovered message",
+            Box::new(move |app, window, _| {
                 shot(&controls, "01-controls");
                 check(
                     super::row("r1").is_some_and(|row| row.branch_revision == "1")

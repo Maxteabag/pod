@@ -27,6 +27,7 @@ pub use branches::{branch_check, branch_loading_check, branch_reply_check};
 mod fleet;
 pub use fleet::fleet_check;
 mod siblings;
+mod viewport;
 pub use siblings::sibling_check;
 
 const SESSION: &str = "rachel";
@@ -76,15 +77,6 @@ fn frame(id: &str) -> Option<(f32, f32, f32, f32)> {
         let (p, s) = (e.absolute_position(), e.size());
         (p.x, p.y, s.width, s.height)
     })
-}
-
-/// Reveal the action bar with a real pointer move.
-fn hover_message(id: &str) -> bool {
-    let Some((x, y, width, height)) = frame(&format!("row:{id}")) else {
-        return false;
-    };
-    crate::headless::pointer_move(x + width / 2.0, y + height / 2.0);
-    true
 }
 
 /// #727: the rows `ids` are drawn as one bordered box, in that order: the
@@ -166,6 +158,7 @@ pub fn conversation_view_check(out: String) {
     let writing = out.clone();
     let focused = out.clone();
     let solo = out.clone();
+    let hovered = out.clone();
     let (out1, out2, out3, out4, out5, out6, out7) = (out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone());
     let (out8, out9, out10) = (out.clone(), out.clone(), out.clone());
     let stages: Vec<Stage> = vec![
@@ -219,15 +212,17 @@ pub fn conversation_view_check(out: String) {
                 e.accessible_label().as_deref() == Some("Show work") && e.computed_opacity() == 0.),
                 "Show work remains available to accessibility with the pill at rest");
             shot(&out1, "conversation-01-view");
-            check(hover_message("f-0"), "hover a reply with a single hidden step");
             true
         })),
-        ("hover the reply", Box::new(|_, window, elapsed| {
+        viewport::hover("f-0"),
+        ("hover the reply", Box::new(move |_, window, elapsed| {
             if elapsed < Duration::from_millis(300) { return false; }
             layout_proofs::actions(window, "f-0", "Show work", false);
+            shot(&hovered, "conversation-01-hover");
             check(super::native_ui_checks::click("work:f-0"), "click the reply wrench");
             true
         })),
+        viewport::expanded("f-0", "w-0"),
         ("one work band", Box::new(move |_, window, elapsed| {
             if !has("w-0") || elapsed < Duration::from_millis(350) { return false; }
             layout_proofs::actions(window, "f-0", "Hide work", false);
@@ -246,6 +241,7 @@ pub fn conversation_view_check(out: String) {
             crate::headless::press("w");
             true
         })),
+        viewport::expanded("f-1", "w-2"),
         ("show work", Box::new(move |_app, window, elapsed| {
             if !has("w-1") || elapsed < Duration::from_millis(300) {
                 return false;
@@ -280,12 +276,14 @@ pub fn conversation_view_check(out: String) {
             }
             true
         })),
-        ("hide work", Box::new(|_app, _window, elapsed| {
+        ("hide work", Box::new(|app, _window, elapsed| {
             if has("w-1") || elapsed < Duration::from_millis(300) {
                 return false;
             }
             check(row("f-1").is_some_and(|r| !r.work_open), "Hide work folds them away again");
             check(shown().iter().all(|r| r.work_box.is_empty()), "and no box is left");
+            // Resume following after inspecting earlier replies in a short chat.
+            if !app.active_report().reading_the_end() { app.to_latest(); }
             // The agent works on the user's next message; no live turn says so.
             check(control("/__control/agent", &json!({"session": SESSION, "set": {"latest_state": "thinking", "busy": true, "turn_started_at": now_ms() - 65_000}})).is_ok(), "the agent starts working");
             true
