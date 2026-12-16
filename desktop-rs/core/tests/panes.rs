@@ -450,6 +450,43 @@ fn reader_zoom_belongs_to_one_workspace_and_is_never_saved_as_chat_zoom() {
 }
 
 #[test]
+fn a_hidden_reader_never_replaces_a_chat_layout_on_restart() {
+    for (depth, manual) in [(1, true), (8, false)] {
+        let (store, dir) = temp_store();
+        let mut panes = PaneTree::persisted(&store, false);
+        let main = panes.active_workspace().to_owned();
+        panes.set_active_session("first");
+        for i in 0..depth {
+            panes.split_active("vertical", &format!("nested-{i}"));
+        }
+        let layout = panes.pane_layout();
+        let owner = panes.active_pane_id().to_owned();
+        panes.open_artifact_pane(&owner);
+        panes.zoom_compact_reader();
+        panes.navigate("left");
+        if manual {
+            panes.toggle_zoom();
+            panes.toggle_zoom();
+        }
+        panes.create_workspace("Other");
+        panes.set_active_session("remote");
+        panes.flush_writes(&store);
+        let mut resumed = PaneTree::persisted(&store, true);
+        assert_eq!(resumed.workspaces().len(), 2);
+        assert_eq!(resumed.active_session(), "remote");
+        resumed.switch_workspace(&main);
+        assert!(resumed.find_artifact_pane().is_none());
+        assert_eq!(resumed.active_pane_id(), owner);
+        assert_eq!(resumed.zoomed_pane_id(), if manual { owner.as_str() } else { "" });
+        if manual {
+            resumed.toggle_zoom();
+        }
+        assert_eq!(resumed.pane_layout(), layout);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
 fn move_active_and_toggle_split_flip_between_horizontal_and_vertical() {
     let mut panes = PaneTree::new();
     panes.set_active_session("top");
