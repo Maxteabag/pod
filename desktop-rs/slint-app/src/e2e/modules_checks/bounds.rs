@@ -207,10 +207,11 @@ fn group_width(item: &ItemRc, words: &str) -> Option<f32> {
             .font_request(item)
     };
     let group = Group(font, words.into());
+    let pinned = Pin::new(&group);
     Some(
         item.window_adapter()?
             .renderer()
-            .text_size(Pin::new(&group), item, None, TextWrap::NoWrap)
+            .text_size(pinned, item, None, TextWrap::NoWrap)
             .width,
     )
 }
