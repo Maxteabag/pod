@@ -173,7 +173,7 @@ pub(super) fn card(window: &AppWindow) {
         return check(false, "the editor has a containing card");
     };
     edges::gutter(&card);
-    usage_metrics(window, &card);
+    detail_metrics(window, &card);
 }
 
 // Shape just the final count, unit and period in the label's actual font.
@@ -216,7 +216,7 @@ fn group_width(item: &ItemRc, words: &str) -> Option<f32> {
     )
 }
 
-fn usage_metrics(window: &AppWindow, card: &ItemRc) {
+fn detail_metrics(window: &AppWindow, card: &ItemRc) {
     let data = window
         .global::<crate::ModulesBridge>()
         .get_detail()
@@ -229,17 +229,19 @@ fn usage_metrics(window: &AppWindow, card: &ItemRc) {
     let paper = rgb(colors.get_control());
     let scale = window.window().scale_factor();
     let px = |v: f32| (v * scale).round() as u32;
+    let hook: slint::SharedString = format!("Hook · {}", data.hook).into();
     for (kind, text, tone) in [
-        ("estimated", &data.estimate, colors.get_chrome_text()),
-        ("observed", &data.observed, colors.get_muted()),
+        ("hook timing", &hook, colors.get_muted()),
+        ("estimated cost", &data.estimate, colors.get_chrome_text()),
+        ("observed cost", &data.observed, colors.get_muted()),
     ] {
         let ink = rgb(tone);
         let Some((_, line)) = text_size(card, text) else {
-            check(false, &format!("missing {kind} usage numbers"));
+            check(false, &format!("missing {kind} text"));
             continue;
         };
         let Some(label) = label_item(card, text) else {
-            check(false, &format!("the {kind} cost fits the module card"));
+            check(false, &format!("the {kind} fits the module card"));
             continue;
         };
         let (x, y, w, h) = rect(&label);
@@ -247,7 +249,7 @@ fn usage_metrics(window: &AppWindow, card: &ItemRc) {
             .rsplit_once('·')
             .and_then(|(_, tail)| group_width(&label, tail.trim()))
         else {
-            check(false, &format!("missing final {kind} usage group"));
+            check(false, &format!("missing final {kind} group"));
             continue;
         };
         let start = px(x);
@@ -263,7 +265,7 @@ fn usage_metrics(window: &AppWindow, card: &ItemRc) {
         check(
             group > 0. && span >= 2. * line && span + 2. >= group,
             &format!(
-                "{kind} cost ends in a complete group, last-line ink reaches {span}px for a {group}px group"
+                "{kind} ends in a complete group, last-line ink reaches {span}px for a {group}px group"
             ),
         );
     }
