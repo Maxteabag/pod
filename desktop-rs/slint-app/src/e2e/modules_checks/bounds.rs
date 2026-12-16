@@ -173,7 +173,7 @@ pub(super) fn card(window: &AppWindow) {
         return check(false, "the editor has a containing card");
     };
     edges::gutter(&card);
-    recent_metric(window, &card);
+    usage_metrics(window, &card);
 }
 
 // Shape just the final count, unit and period in the label's actual font.
@@ -216,50 +216,57 @@ fn group_width(item: &ItemRc, words: &str) -> Option<f32> {
     )
 }
 
-fn recent_metric(window: &AppWindow, card: &ItemRc) {
+fn usage_metrics(window: &AppWindow, card: &ItemRc) {
     let data = window
         .global::<crate::ModulesBridge>()
         .get_detail()
         .janitors
         .row_data(0)
         .unwrap();
-    let text = &data.observed;
-    let Some((_, line)) = text_size(card, text) else {
-        return check(false, "missing usage numbers");
-    };
-    let Some(label) = label_item(card, text) else {
-        return check(false, "the observed cost fits the module card");
-    };
-    let (x, y, w, h) = rect(&label);
-    let Some(group) = text
-        .rsplit_once('·')
-        .and_then(|(_, tail)| group_width(&label, tail.trim()))
-    else {
-        return check(false, "missing final usage group");
-    };
     let frame = crate::headless::frame_rgb();
     let colors = window.global::<crate::Palette>();
     let rgb = |c: slint::Color| [c.red(), c.green(), c.blue()];
     let paper = rgb(colors.get_control());
-    let ink = rgb(colors.get_muted());
     let scale = window.window().scale_factor();
     let px = |v: f32| (v * scale).round() as u32;
-    let start = px(x);
-    let last = (start..px(x + w)).rev().find(|column| {
-        (px(y + h - line)..px(y + h)).any(|row| {
-            frame
-                .get_pixel_checked(*column, row)
-                .is_some_and(|p| beauty_compiler::geometry::status_ink(p.0, paper, ink))
-        })
-    });
-    // Allow the last glyph's side bearing and device-pixel rounding.
-    let span = last.map_or(0., |pos| (pos + 1 - start) as f32 / scale);
-    check(
-        group > 0. && span >= 2. * line && span + 2. >= group,
-        &format!(
-            "observed cost ends in a complete group, last-line ink reaches {span}px for a {group}px group"
-        ),
-    );
+    for (kind, text, tone) in [
+        ("estimated", &data.estimate, colors.get_chrome_text()),
+        ("observed", &data.observed, colors.get_muted()),
+    ] {
+        let ink = rgb(tone);
+        let Some((_, line)) = text_size(card, text) else {
+            check(false, &format!("missing {kind} usage numbers"));
+            continue;
+        };
+        let Some(label) = label_item(card, text) else {
+            check(false, &format!("the {kind} cost fits the module card"));
+            continue;
+        };
+        let (x, y, w, h) = rect(&label);
+        let Some(group) = text
+            .rsplit_once('·')
+            .and_then(|(_, tail)| group_width(&label, tail.trim()))
+        else {
+            check(false, &format!("missing final {kind} usage group"));
+            continue;
+        };
+        let start = px(x);
+        let last = (start..px(x + w)).rev().find(|column| {
+            (px(y + h - line)..px(y + h)).any(|row| {
+                frame
+                    .get_pixel_checked(*column, row)
+                    .is_some_and(|p| beauty_compiler::geometry::status_ink(p.0, paper, ink))
+            })
+        });
+        // Allow the last glyph's side bearing and device-pixel rounding.
+        let span = last.map_or(0., |pos| (pos + 1 - start) as f32 / scale);
+        check(
+            group > 0. && span >= 2. * line && span + 2. >= group,
+            &format!(
+                "{kind} cost ends in a complete group, last-line ink reaches {span}px for a {group}px group"
+            ),
+        );
+    }
 }
 
 pub(super) fn form(window: &AppWindow) {
