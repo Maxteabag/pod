@@ -384,8 +384,8 @@ Set `CLARP_CHECK_THEME` to exercise a specific preset in the same walk.
 The `modules-ui` check scrolls to a required module. It shapes the title,
 status, policy and cost independently of the accessible name. Compact cards
 stack all four labels when the badges would consume the name. Wide ones
-preserve the inset badge corners. The check also compares the last line of
-observed usage against the shaped width of its count, unit and time period.
+preserve the inset badge corners. The check also compares the rightmost ink
+on the last usage line with the shaped width of its count, unit and period.
 It measures the editor caption gap and the clearance needed by an expanded
 scrollbar.
 
