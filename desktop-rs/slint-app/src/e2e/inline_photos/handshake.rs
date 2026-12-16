@@ -124,6 +124,40 @@ fn pending(app: &App) -> bool {
     engine.upload_image_offer(LOCAL).is_none() && engine.upload_image_offer(PEER).is_none()
 }
 
+// The full viewer uses a dark backdrop in every theme. Test each label
+// independently, since a readable key can sit between two invisible words.
+fn footer(window: &AppWindow) -> Option<(f32, f32)> {
+    let root = ItemRc::new_root(WindowInner::from_pub(window.window()).component());
+    let Some(bar) = descendant(&root, "image-view-footer") else {
+        check(false, "missing image viewer footer");
+        return None;
+    };
+    let frame = crate::headless::frame_rgb();
+    let px = |n: f32| (n * window.window().scale_factor()).round() as u32;
+    let mut close = None;
+    for text in ["desktop.png", "Esc", "Close"] {
+        let Some((x, y, w, h)) = gallery::errorbar::label_bounds(&bar, text) else {
+            check(
+                false,
+                &format!("missing or clipped image viewer text {text}"),
+            );
+            continue;
+        };
+        let points = (px(y)..px(y + h).min(frame.height()))
+            .flat_map(|j| (px(x)..px(x + w).min(frame.width())).map(move |i| (i, j)));
+        let ratio =
+            beauty_compiler::geometry::ink_ratio(points.map(|(i, j)| frame.get_pixel(i, j).0));
+        check(
+            ratio >= 4.5,
+            &format!("image viewer {text} ink {ratio:.2}:1"),
+        );
+        if text == "Close" {
+            close = Some((x + w / 2., y + h / 2.));
+        }
+    }
+    close
+}
+
 pub(in crate::e2e) fn run(out: String) {
     let before = out.clone();
     let first = out.clone();
@@ -239,6 +273,7 @@ pub(in crate::e2e) fn run(out: String) {
                     return false;
                 };
                 remember.replace(Some((pane, photo.key, photo.image_ticket)));
+                let _ = footer(window);
                 shot(&peer, "03-peer-viewer");
                 switch_offers(true);
                 both("/__control/outage", json!({"seconds":0}));
@@ -323,9 +358,27 @@ pub(in crate::e2e) fn run(out: String) {
                 );
                 record("viewer");
                 shot(&out, "05-primary-viewer");
-                crate::commands::close_overlay(app, window);
+                if let Some((x, y)) = footer(window) {
+                    crate::headless::pointer_move(x, y);
+                }
                 true
             }),
+        ),
+        (
+            "hover and close the viewer",
+            Box::new(|_, window, elapsed| {
+                if elapsed < Duration::from_millis(350) {
+                    return false;
+                }
+                if let Some((x, y)) = footer(window) {
+                    crate::headless::click(x, y);
+                }
+                true
+            }),
+        ),
+        (
+            "closed by the hint",
+            Box::new(|_, window, _| window.get_overlay() != "image"),
         ),
     ];
     run_stages(stages);

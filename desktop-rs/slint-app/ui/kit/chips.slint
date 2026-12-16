@@ -1,5 +1,5 @@
 import { ControlLabel } from "../theme.slint";
-import { Space, Grid } from "@beauty/tokens.slint";
+import { Defaults, Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
 import { Palette, Look, ChatText, ChatLook } from "../theme.slint";
@@ -127,16 +127,19 @@ export component KeyHint inherits Rectangle {
     in property <string> label;
     in property <bool> emphasised;
     in property <bool> chosen;
+    // The image viewer always draws over a dark scrim, even in light themes.
+    in property <bool> on-media;
     // In a chat row: sized with the row's text (ChatText), not the chrome.
     in property <bool> chat;
     property <float> scale: root.chat ? ChatText.scale : 1;
     callback clicked();
 
-    height: Grid.u10 * root.scale;
+    height: root.on-media ? Math.max(Grid.u10, row.preferred-height + Space.pin) : Grid.u10 * root.scale;
     min-width: key-text.preferred-width + Grid.u6 * root.scale;
     preferred-width: row.preferred-width;
     border-radius: Design.chip;
-    background: area.pressed ? Palette.control : area.has-hover ? Palette.hover : root.chosen ? Palette.accent.with-alpha(0.16) : transparent;
+    background: root.on-media ? Defaults.media-white.with-alpha(area.pressed ? 0.188 : area.has-hover ? 0.102 : 0)
+        : area.pressed ? Palette.control : area.has-hover ? Palette.hover : root.chosen ? Palette.accent.with-alpha(0.16) : transparent;
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
     accessible-id: "key-hint";
@@ -149,14 +152,16 @@ export component KeyHint inherits Rectangle {
         spacing: Space.small * root.scale;
         key-text := Text {
             text: root.key;
-            color: root.emphasised || root.chosen ? Palette.accent : Palette.accent.with-alpha(0.6);
+            color: root.on-media ? Defaults.media-white
+                : root.emphasised || root.chosen ? Palette.accent : Palette.accent.with-alpha(0.6);
             font-size: root.chat ? ChatText.note : ChromeText.note;
             font-weight: 700;
             vertical-alignment: center;
         }
         Text {
             text: root.label;
-            color: root.emphasised || root.chosen ? Palette.text : Palette.muted;
+            color: root.on-media ? Defaults.media-white
+                : root.emphasised || root.chosen ? Palette.text : Palette.muted;
             font-size: root.chat ? ChatText.note : ChromeText.note;
             font-weight: root.chosen ? 600 : 400;
             vertical-alignment: center;
