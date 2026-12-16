@@ -331,3 +331,86 @@ impl Surface {
         })
     }
 }
+
+/// Percentage of the middle half of each horizontal edge that matches the
+/// expected outline. Sample clear padding on the same column, so a tint or
+/// textured canvas does not count as a stroke. None means no outline.
+pub fn live_edges(
+    panel: Box2,
+    scale: f32,
+    outline: Option<[u8; 4]>,
+    pixel: impl Fn(i32, i32) -> Option<[u8; 3]>,
+) -> Option<[u8; 2]> {
+    if !valid(panel) || !scale.is_finite() || scale <= 0. {
+        return None;
+    }
+    let px = |v: f32| (v * scale).round() as i32;
+    let left = px(panel.0 + panel.2 * 0.25);
+    let right = px(panel.0 + panel.2 * 0.75);
+    let top = px(panel.1);
+    let bottom = px(panel.bottom()) - 1;
+    let inset = px(3.).max(2);
+    if right <= left || bottom - top <= 2 * inset {
+        return None;
+    }
+    let edge = |y, step| {
+        let mut matched = 0;
+        for x in left..right {
+            let paper = pixel(x, y + step * inset)?;
+            let matches = |sample: [u8; 3]| {
+                let contrast = sample
+                    .into_iter()
+                    .zip(paper)
+                    .map(|(a, b)| a.abs_diff(b))
+                    .max()
+                    .unwrap();
+                let Some(rgba) = outline else {
+                    return contrast <= 6;
+                };
+                let alpha = f32::from(rgba[3]) / 255.;
+                let over = std::array::from_fn(|i| {
+                    (f32::from(paper[i]) * (1. - alpha) + f32::from(rgba[i]) * alpha).round() as u8
+                });
+                contrast > 6 && stroke_pixel(sample, over, paper, None)
+            };
+            // A fractional origin may round the last painted pixel inward.
+            let at_edge = matches(pixel(x, y)?);
+            let inside = matches(pixel(x, y + step)?);
+            let painted = if outline.is_some() {
+                at_edge || inside
+            } else {
+                at_edge && inside
+            };
+            matched += i32::from(painted);
+        }
+        Some((100 * matched / (right - left)) as u8)
+    };
+    Some([edge(top, 1)?, edge(bottom, -1)?])
+}
+
+/// The real second line must contain glyphs, even if the string elides
+/// in a split. A reserved empty line or a surviving title is not evidence.
+pub fn live_subtitle(
+    panel: Box2,
+    line: Box2,
+    scale: f32,
+    ink: [u8; 3],
+    pixel: impl Fn(i32, i32) -> Option<[u8; 3]>,
+) -> bool {
+    if !panel.shows(Some(line), scale) || line.1 <= panel.center_y() {
+        return false;
+    }
+    let px = |v: f32| (v * scale).round() as i32;
+    let (left, right) = (px(line.0), px(line.right()));
+    let paper_y = px((line.bottom() + panel.bottom()) / 2.);
+    let columns = (left..right).filter(|&x| {
+        let Some(paper) = pixel(x, paper_y) else {
+            return false;
+        };
+        (px(line.1)..px(line.bottom()))
+            .any(|y| pixel(x, y).is_some_and(|p| super::status_ink(p, paper, ink)))
+    });
+    // Require distributed ink, independent of the thickness of each stroke.
+    let needed = ((right - left) / 10).clamp(4, 32) as usize;
+    columns.take(needed).count() == needed
+}
