@@ -382,6 +382,19 @@ pub(super) fn work(w: &AppWindow, ids: &[&str]) -> Result<(), String> {
     let first = bands[0];
     let mut outer = first.clip;
     outer.3 = bands.last().unwrap().clip.bottom() - outer.1;
+    let id = format!("chat:{}", super::app_now().active_id());
+    let chat = descendant(&tree, &id).ok_or_else(|| format!("missing {id}"))?;
+    let viewport = bounds(&chat);
+    let look = w.global::<Look>();
+    let track = if look.get_scrollbar() == "never" {
+        0.
+    } else {
+        (2. * look.get_scrollbar_width() + 8.).max(14.)
+    };
+    check(
+        desktop::work_clearance(viewport, outer, track, scale),
+        &format!("work {ids:?} clears the {track}px scrollbar track: {outer:?} in {viewport:?}"),
+    );
     let shape = Surface {
         bounds: outer,
         radius: first.paint.radius,

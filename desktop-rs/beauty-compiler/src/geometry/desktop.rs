@@ -168,6 +168,18 @@ pub fn reply_actions(reply: Box2, pill: Surface, buttons: &[Surface], scale: f32
         && (first.bounds.0 - frame.0 - (frame.right() - last.bounds.right())).abs() <= eps
 }
 
+/// The expanded box needs two clear logical pixels on each side, even
+/// beside the full scrollbar hit area. The thumb widens on hover.
+pub fn work_clearance(chat: Box2, panel: Box2, track: f32, scale: f32) -> bool {
+    let gap = 2. - tolerance(scale);
+    valid(chat)
+        && valid(panel)
+        && track.is_finite()
+        && track >= 0.
+        && panel.0 - chat.0 >= gap
+        && chat.right() - panel.right() - track >= gap
+}
+
 /// A clipped band extends its paint through the open ends. Only the
 /// outside corners may turn. Measure the inset from the actual child row.
 #[derive(Clone, Copy, Debug)]

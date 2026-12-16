@@ -112,6 +112,25 @@ fn a_wrench_aligned_with_copy_can_still_be_outside_the_pill() {
 }
 
 #[test]
+fn work_frame_clears_the_full_scrollbar_track() {
+    let chat = Box2(260., 46., 700., 322.);
+    let old = Box2(266., 195.33, 688., 115.);
+    for scale in [1., 1.25, 2.] {
+        // The thumb at x=953 painted over the right edge of this box.
+        assert!(!work_clearance(chat, old, 14., scale));
+        assert!(work_clearance(chat, old, 0., scale));
+        for track in [14., 40.] {
+            let good = Box2(262., 195.33, 696. - track, 115.);
+            assert!(work_clearance(chat, good, track, scale));
+            for left in [261., 263.] {
+                let shifted = Box2(left, good.1, good.2, good.3);
+                assert!(!work_clearance(chat, shifted, track, scale));
+            }
+        }
+    }
+}
+
+#[test]
 fn opened_work_has_four_outer_arcs_and_no_turns_at_the_joins() {
     let clip = |y| Box2(48., y, 400., 60.);
     let band = |y, shift, height, radius| WorkBand {
