@@ -2,11 +2,15 @@
 use super::*;
 use crate::{AppWindow, ArtifactPanelBridge};
 use native_ui_checks::{click, element};
-use std::path::PathBuf;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 const ANSWER: &str = "# Route\n\nWest & East meet at 08:30.";
 const MORE: &str = "artifact-panel-export";
 const SAVE: &str = "artifact-panel-save";
+const ACTIONS: [&str; 4] = ["export-copy", "export-md", "export-html", SAVE];
 
 pub(super) fn check_formats(w: &AppWindow, saved: Option<bool>) {
     use i_slint_core::{item_tree::ItemRc, window::WindowInner};
@@ -76,8 +80,8 @@ fn scratch() -> PathBuf {
     assert!(url_host(&std::env::var("CLARP_BASE_URL").unwrap()).is_some());
     let downloads = dir.join("home/Downloads");
     assert_eq!(clarp_core::dirs::downloads(), downloads);
-    assert_eq!(std::fs::canonicalize(&downloads).unwrap(), downloads);
-    assert!(std::fs::read_dir(&downloads).unwrap().next().is_none());
+    assert_eq!(fs::canonicalize(&downloads).unwrap(), downloads);
+    assert!(fs::read_dir(&downloads).unwrap().next().is_none());
     downloads
 }
 
@@ -110,6 +114,54 @@ fn inspect(w: &AppWindow, saved: bool) {
     }
 }
 
+// Check the whole set before and after each click. Opening the menu cannot
+// produce a result, and a later action cannot clobber a previous file.
+fn outputs(w: &AppWindow, dir: &Path, done: &[&str]) {
+    let clipboard = PathBuf::from(std::env::var_os("CLARP_TEST_CLIPBOARD").unwrap());
+    let copied = if done.contains(&"export-copy") {
+        fs::read_to_string(clipboard).is_ok_and(|text| text == ANSWER)
+    } else {
+        matches!(clipboard.try_exists(), Ok(false))
+    };
+    let mut expected = std::collections::BTreeMap::new();
+    if done.contains(&"export-md") {
+        expected.insert(dir.join("Rachel.md"), ANSWER.to_owned());
+    }
+    if done.contains(&"export-html") {
+        let html = clarp_presenter::artifact_panel::format_html_export_doc("Rachel", ANSWER);
+        check(
+            html.contains("<title>Rachel</title>")
+                && html.contains("<pre># Route\n\nWest &amp; East meet at 08:30.</pre>"),
+            "HTML preserves the title and escapes the answer",
+        );
+        expected.insert(dir.join("Rachel.html"), html);
+    }
+    let files = fs::read_dir(dir).and_then(|entries| {
+        entries
+            .map(|entry| {
+                let path = entry?.path();
+                let bytes = fs::read_to_string(&path)?;
+                Ok((path, bytes))
+            })
+            .collect::<std::io::Result<std::collections::BTreeMap<_, _>>>()
+    });
+    check(
+        copied && files.as_ref().is_ok_and(|actual| actual == &expected),
+        &format!("exact clipboard and Downloads after {done:?}"),
+    );
+    let writes = posts("/artifacts");
+    let saved = done.contains(&SAVE);
+    check(
+        w.global::<ArtifactPanelBridge>().get_saved_artifact() == saved
+            && writes.len() == usize::from(saved)
+            && writes.iter().all(|row| {
+                row["body"]["payload"]["content"] == ANSWER && row["body"]["session"] == "rachel"
+            })
+            && sends().is_empty(),
+        &format!("matching save count and no sends after {done:?}"),
+    );
+}
+
 pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     let downloads = scratch();
     stages.push((
@@ -133,7 +185,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             true
         }),
     ));
-    for id in ["export-copy", "export-md", "export-html", SAVE] {
+    for (index, id) in ACTIONS.into_iter().enumerate() {
         stages.push((
             "open the answer's More menu",
             Box::new(|_, w, t| {
@@ -144,14 +196,13 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 assert_eq!(panel.get_title().as_str(), "Rachel");
                 assert_eq!(panel.get_export_text().as_str(), ANSWER);
                 check(
-                    panel.get_can_save_artifact()
-                        && !panel.get_saved_artifact()
-                        && posts("/artifacts").is_empty(),
-                    "only the message save action can create an artifact",
+                    panel.get_can_save_artifact(),
+                    "the open answer supports saving",
                 );
                 click(MORE)
             }),
         ));
+        let dir = downloads.clone();
         let out = out.to_owned();
         stages.push((
             "activate the displayed export",
@@ -159,6 +210,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 if t < Duration::from_millis(300) {
                     return false;
                 }
+                outputs(w, &dir, &ACTIONS[..index]);
                 if id == "export-copy" {
                     shot(&out, "message-more");
                     inspect(w, false);
@@ -174,40 +226,18 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 if t < Duration::from_millis(200) {
                     return false;
                 }
-                let md = std::fs::read_to_string(dir.join("Rachel.md")).ok();
-                let html = std::fs::read_to_string(dir.join("Rachel.html")).ok();
-                let expected =
-                    match id {
-                        "export-copy" => {
-                            crate::platform::clipboard::text().as_deref() == Some(ANSWER)
-                                && md.is_none()
-                                && html.is_none()
-                        }
-                        "export-md" => md.as_deref() == Some(ANSWER) && html.is_none(),
-                        "export-html" => html.is_some_and(|body| {
-                            body.contains("<title>Rachel</title>")
-                                && body.contains(
-                                    "<pre># Route\n\nWest &amp; East meet at 08:30.</pre>",
-                                )
-                        }),
-                        SAVE => {
-                            if !app.engine.borrow().update_artifacts().iter().any(|a| {
-                                a["artifact_id"] == "saved-reply" && a["session"] == "rachel"
-                            }) {
-                                return false;
-                            }
-                            let writes = posts("/artifacts");
-                            w.global::<ArtifactPanelBridge>().get_saved_artifact()
-                                && writes.len() == 1
-                                && writes[0]["body"]["payload"]["content"] == ANSWER
-                                && writes[0]["body"]["session"] == "rachel"
-                        }
-                        _ => unreachable!(),
-                    };
-                check(
-                    expected && element(id).is_none() && sends().is_empty(),
-                    &format!("{id} produced the expected result and closed More"),
-                );
+                if id == SAVE
+                    && !app
+                        .engine
+                        .borrow()
+                        .update_artifacts()
+                        .iter()
+                        .any(|a| a["artifact_id"] == "saved-reply" && a["session"] == "rachel")
+                {
+                    return false;
+                }
+                outputs(w, &dir, &ACTIONS[..=index]);
+                check(element(id).is_none(), &format!("{id} closed More"));
                 true
             }),
         ));
@@ -222,10 +252,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             }
             shot(&out, "message-saved");
             inspect(w, true);
-            check(
-                posts("/artifacts").len() == 1 && sends().is_empty(),
-                "one artifact and no chat sends",
-            );
+            outputs(w, &downloads, &ACTIONS);
             true
         }),
     ));
