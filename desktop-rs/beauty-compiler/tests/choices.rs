@@ -555,6 +555,28 @@ fn outgoing_copy_cannot_share_the_scrollbar_hit_target() {
 }
 
 #[test]
+fn a_narrow_pair_reserves_the_copy_slot_beside_the_sender() {
+    let row = include_str!("../../slint-app/ui/transcript/row.slint");
+    inspect(row).unwrap();
+    for (from, to) in [
+        ("root.tight-copy && root.byline", "false"),
+        (
+            "root.byline-copy ? root.action-size",
+            "false ? root.action-size",
+        ),
+        ("!root.align-end || root.byline-copy", "!root.align-end"),
+    ] {
+        assert!(row.contains(from), "missing fixture: {from}");
+        assert!(
+            inspect(&row.replace(from, to))
+                .unwrap_err()
+                .contains("narrow Pair bubble"),
+            "{from}"
+        );
+    }
+}
+
+#[test]
 fn a_compact_clock_needs_room_below_the_actual_copy_target() {
     let row = include_str!("../../slint-app/ui/transcript/row.slint");
     inspect(row).unwrap();
@@ -570,6 +592,11 @@ fn a_compact_clock_needs_room_below_the_actual_copy_target() {
         (
             "root.outgoing && root.lane < Grid.u48",
             "root.align-end && root.lane < Grid.u48",
+            "in every compact stream",
+        ),
+        (
+            "root.tight-track && root.reply-body && root.content-width < root.clock-width",
+            "root.tight-track && root.reply-body && root.content-width < ChatText.note",
             "in every compact stream",
         ),
         (

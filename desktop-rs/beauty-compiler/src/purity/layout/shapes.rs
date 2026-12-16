@@ -136,6 +136,15 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
     {
         report("keep the message and its Copy target clear of the scrollbar track");
     }
+    if component == "TranscriptRow"
+        && get("tight-copy").is_some()
+        && (get("byline-copy").as_deref() != Some("root.tight-copy&&root.byline")
+            || !get("byline-line")
+                .is_some_and(|s| s.starts_with("Math.max(root.byline-copy?root.action-size:"))
+            || !get("inside-copy").is_some_and(|s| s.contains("!root.align-end||root.byline-copy")))
+    {
+        report("reserve the byline height and width for Copy in a narrow Pair bubble");
+    }
     // A short prompt can fit long before its AM/PM clock does. The
     // clock needs either a separate line below the bubble or the space
     // vacated by an inline Copy button, depending on the stream.
@@ -143,8 +152,13 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
         let yields = |name| {
             get(name).is_some_and(|expr| expr.contains("root.content-width<root.clock-width"))
         };
-        if !yields("clock-below")
-            || !yields("shared-footer")
+        if !get("clock-below").is_some_and(|s| {
+            s.contains("root.align-end&&root.content-width<root.clock-width")
+                && s.contains(
+                    "root.tight-track&&root.reply-body&&root.content-width<root.clock-width",
+                )
+                && s.contains("root.tight-copy")
+        }) || !yields("shared-footer")
             || get("tiny-turn").as_deref() != Some("root.outgoing&&root.lane<Grid.u48")
         {
             report("reserve the full clock below Copy in every compact stream");

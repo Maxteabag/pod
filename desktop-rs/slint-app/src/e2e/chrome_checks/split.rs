@@ -534,7 +534,7 @@ pub(super) fn with_track(width: f32, frame: &'static str, out: String) -> Stage 
                     return false;
                 }
                 if w.global::<crate::Design>().get_log() {
-                    idle = layout_proofs::icon_mask(w, button, ink_color);
+                    idle = layout_proofs::icon_mask(w, button, ink_color, true);
                 }
                 headless::pointer_move(x + bw / 2., center);
                 hover = Some((elapsed, headless::frames_drawn()));
@@ -560,13 +560,20 @@ pub(super) fn with_track(width: f32, frame: &'static str, out: String) -> Stage 
                     check(false, &format!("{frame} has no complete {id}"));
                 }
             }
+            if view().pair {
+                let title = find("author:r2").as_ref().map(rect);
+                check(
+                    title.is_some_and(|r| r.2 >= 40.),
+                    &format!("{frame} the resting reply name has room {title:?}"),
+                );
+            }
             let clock = if w.global::<crate::Design>().get_log() {
                 Clock::Twelve
             } else {
                 Clock::TwentyFour
             };
             compact_prompt(w, Box2(chat.0, chat.1, chat.2, chat.3), clock);
-            let active = layout_proofs::icon_mask(w, button, ink_color);
+            let active = layout_proofs::icon_mask(w, button, ink_color, false);
             let ink = active.len();
             if w.global::<crate::Design>().get_log() {
                 let added = active.iter().filter(|point| !idle.contains(point)).count();

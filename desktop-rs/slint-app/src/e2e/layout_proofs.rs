@@ -265,21 +265,37 @@ fn check_track(w: &AppWindow, tree: &ItemRc, outer: Box2, label: &str) {
 }
 
 pub(super) fn icon_ink(w: &AppWindow, button: Box2, color: Color) -> usize {
-    icon_mask(w, button, color).len()
+    icon_mask(w, button, color, false).len()
 }
 
-pub(super) fn icon_mask(w: &AppWindow, button: Box2, color: Color) -> Vec<(u32, u32)> {
+pub(super) fn icon_mask(
+    w: &AppWindow,
+    button: Box2,
+    color: Color,
+    thin_strokes: bool,
+) -> Vec<(u32, u32)> {
     let frame = headless::frame_rgb();
     let scale = w.window().scale_factor();
     let area = button.pad(-button.2 * 0.2);
     let px = |n: f32| (n * scale).round() as u32;
     let ink = [color.red(), color.green(), color.blue()];
+    // At 1× the terminal chevron has a single nearly opaque pixel.
+    // Include half-covered strokes against the adjacent flat surface
+    // when comparing that shape. Active icons still require solid ink.
+    let limit = if thin_strokes {
+        frame
+            .get_pixel_checked(px(area.0), px(area.1))
+            .and_then(|p| p.0.into_iter().zip(ink).map(|(a, b)| a.abs_diff(b)).max())
+            .unwrap_or_default() / 2
+    } else {
+        36
+    };
     (px(area.1)..px(area.bottom()))
         .flat_map(|y| (px(area.0)..px(area.right())).map(move |x| (x, y)))
         .filter(|&(x, y)| {
             frame
                 .get_pixel_checked(x, y)
-                .is_some_and(|p| p.0.into_iter().zip(ink).all(|(a, b)| a.abs_diff(b) <= 36))
+                .is_some_and(|p| p.0.into_iter().zip(ink).all(|(a, b)| a.abs_diff(b) <= limit))
         })
         .collect()
 }
