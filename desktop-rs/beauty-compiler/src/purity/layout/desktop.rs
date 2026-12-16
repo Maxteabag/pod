@@ -172,15 +172,17 @@ fn action_kind(test: &str) -> Option<&str> {
 // The shared image chooses its normal glyph by action. Confirmations can
 // temporarily replace Copy and Save, but must never replace Work.
 fn confirmation_excludes_work(action: &Node) -> bool {
+    let valid = |test: &str, state: &str| {
+        matches!(
+            (action_kind(test), state.trim_matches(['(', ')'])),
+            (Some("msg-copy"), "root.copied") | (Some("msg-save-artifact"), "root.saved")
+        )
+    };
     binding(action, "confirmed").is_some_and(|guard| {
         guard.split("||").all(|clause| {
-            let Some((test, state)) = clause.trim_matches(['(', ')']).split_once("&&") else {
-                return false;
-            };
-            matches!(
-                (action_kind(test), state),
-                (Some("msg-copy"), "root.copied") | (Some("msg-save-artifact"), "root.saved")
-            )
+            clause
+                .split_once("&&")
+                .is_some_and(|(a, b)| valid(a, b) || valid(b, a))
         })
     })
 }
