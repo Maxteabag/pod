@@ -541,6 +541,27 @@ mod source {
                 "live title",
             );
         }
+        // The outer row remains correct while the inner title grows.
+        let nested = format!(
+            "if root.tiny: HorizontalLayout {{ height: Grid.u10 * ChatText.scale;
+                Rectangle {{ height: parent.height;
+                    HorizontalLayout {{ height: parent.height; Text {{ text: root.caption; }} }}
+                }}
+            }} {timing}"
+        );
+        let wrapped = alias.replacen(timing, &nested, 1);
+        reject(
+            &wrapped,
+            "height: parent.height; Text { text: root.caption;",
+            "height: Grid.u20 * ChatText.scale; Text { text: root.caption;",
+            "live title",
+        );
+        reject(
+            &wrapped,
+            "Rectangle { height: parent.height;",
+            "Rectangle { height: Grid.u20 * ChatText.scale;",
+            "live title",
+        );
         reject(
             &alias,
             "height: Grid.u10 * ChatText.scale;",
