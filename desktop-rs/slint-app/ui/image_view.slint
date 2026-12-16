@@ -50,15 +50,18 @@ export component ImageView inherits Rectangle {
             }
         }
         HorizontalLayout {
+            accessible-role: groupbox;
             accessible-id: "image-view-footer";
+            accessible-label: caption.text;
             alignment: center;
             cross-axis-alignment: center;
             spacing: Space.gutter;
             min-height: Grid.u11;
             vertical-stretch: 0;
             min-width: 0px;
-            Text {
+            caption := Text {
                 min-width: 0px;
+                horizontal-stretch: 1;
                 overflow: elide;
                 text: root.shown.alt + (root.images.length > 1 ? "  ·  " + (root.index + 1) + " / " + root.images.length : "");
                 color: Defaults.media-white;

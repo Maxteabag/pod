@@ -158,6 +158,46 @@ fn footer(window: &AppWindow) -> Option<(f32, f32)> {
     close
 }
 
+fn action(key: &'static str) -> Option<i_slint_backend_testing::ElementHandle> {
+    native_ui_checks::element("image-view-footer")?
+        .query_descendants()
+        .match_predicate(move |e| {
+            e.accessible_id().is_some_and(|id| id == "key-hint")
+                && e.accessible_label().is_some_and(|s| s.starts_with(key))
+        })
+        .find_first()
+}
+
+// Exercise the hint's pointer handler. A click passing through to the
+// backdrop would dismiss the gallery instead of advancing to the next tile.
+pub(super) fn advance(window: &AppWindow) {
+    let tree = ItemRc::new_root(WindowInner::from_pub(window.window()).component());
+    let Some(bar) = descendant(&tree, "image-view-footer") else {
+        return check(false, "missing gallery footer");
+    };
+    let full = native_ui_checks::element("image-view-footer").and_then(|e| e.accessible_label());
+    check(
+        full.is_some_and(|s| s.len() > 250 && s.ends_with("1 / 2")),
+        "the accessible caption keeps the full title and image count",
+    );
+    for key in ["Left/Right ", "Esc "] {
+        let Some(button) = action(key) else {
+            return check(false, "missing gallery action");
+        };
+        let label = button.accessible_label().unwrap();
+        let words = label.strip_prefix(key).unwrap();
+        check(
+            !words.is_empty()
+                && gallery::errorbar::label_bounds(&bar, words).is_some()
+                && within(&crate::e2e::rect(&button), &rect(&bar)),
+            &format!("a long caption leaves room for {label}"),
+        );
+    }
+    if let Some((x, y, w, h)) = action("Left/Right ").as_ref().map(crate::e2e::rect) {
+        crate::headless::click(x + w / 2., y + h / 2.);
+    }
+}
+
 pub(in crate::e2e) fn run(out: String) {
     let before = out.clone();
     let first = out.clone();
@@ -370,9 +410,12 @@ pub(in crate::e2e) fn run(out: String) {
                 if elapsed < Duration::from_millis(350) {
                     return false;
                 }
-                if let Some((x, y)) = footer(window) {
-                    crate::headless::click(x, y);
-                }
+                let _ = footer(window);
+                let Some(close) = action("Esc ") else {
+                    check(false, "missing accessible Close action");
+                    return true;
+                };
+                close.invoke_accessible_default_action();
                 true
             }),
         ),
