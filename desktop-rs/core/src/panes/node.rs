@@ -311,8 +311,24 @@ pub(super) fn text(value: Option<&Value>) -> String {
 /// Rebuild a tree from saved JSON, rejecting anything malformed, deeper than
 /// 8 levels or with more than 16 panes. Tracks the highest numeric id.
 pub fn deserialize(value: &Value, depth: usize, leaf_count: &mut usize, highest: &mut u64) -> Option<Node> {
+    decode(value, depth, MAXIMUM_DEPTH, leaf_count, highest)
+}
+
+pub(super) fn has_reader(value: &Value) -> bool {
+    value.get("session").and_then(Value::as_str).is_some_and(is_artifact_session)
+        || value.get("first").is_some_and(has_reader)
+        || value.get("second").is_some_and(has_reader)
+}
+
+/// Only for live tabs previously built by PaneTree. A temporary reader can
+/// add a split below the deepest saved chat. Keep disk input on deserialize.
+pub(super) fn live_layout(value: &Value, leaf_count: &mut usize, highest: &mut u64) -> Option<Node> {
+    decode(value, 0, MAXIMUM_DEPTH + usize::from(has_reader(value)), leaf_count, highest)
+}
+
+fn decode(value: &Value, depth: usize, limit: usize, leaf_count: &mut usize, highest: &mut u64) -> Option<Node> {
     static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:pane|split)-(\d+)$").expect("pattern"));
-    if depth > MAXIMUM_DEPTH {
+    if depth > limit {
         return None;
     }
     let id = text(value.get("id"));
@@ -331,8 +347,8 @@ pub fn deserialize(value: &Value, depth: usize, leaf_count: &mut usize, highest:
     }
     let direction = if text(value.get("direction")) == "horizontal" { "horizontal" } else { "vertical" };
     let ratio = clamped_ratio(variant_double(value.get("ratio"), 0.5));
-    let first = deserialize(value.get("first").unwrap_or(&Value::Null), depth + 1, leaf_count, highest)?;
-    let second = deserialize(value.get("second").unwrap_or(&Value::Null), depth + 1, leaf_count, highest)?;
+    let first = decode(value.get("first").unwrap_or(&Value::Null), depth + 1, limit, leaf_count, highest)?;
+    let second = decode(value.get("second").unwrap_or(&Value::Null), depth + 1, limit, leaf_count, highest)?;
     Some(Node::Split { id, direction: direction.into(), ratio, first: Box::new(first), second: Box::new(second) })
 }
 
