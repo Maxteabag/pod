@@ -30,7 +30,7 @@ WALKS = {
     "launch": ["launch-01-new-chat", "launch-personas", "launch-02-hub", "launch-effort", "launch-03-start-agent", "launch-04-profile", "launch-05-backends"],
     "overlays": ["overlays-01-summon", "overlays-02-targets", "overlays-03-voices", "overlays-04-story", "overlays-05-story-video"],
     "menus": ["menu-" + name for name in ("snooze", "context", "chat", "workspace", "attachment", "search", "palette", "fonts")],
-    "mark-input": ["jump-05-selection", "jump-06-before-edit", "jump-07-held-selection"],
+    "mark-input": ["jump-05-selection", "jump-06-before-edit", "jump-07-held-selection", "jump-08-cross-paragraph"],
     "mark-dismiss": ["mark-reply", "escape-reply", "mark-question", "escape-question"],
     "findbar": ["findbar-01-compact", "findbar-02-narrow"],
     "exports": ["message-more", "message-saved"],

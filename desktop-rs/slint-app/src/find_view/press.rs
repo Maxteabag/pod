@@ -1,11 +1,12 @@
 //! Observe window presses before child controls consume them. Do not place
 //! a TouchArea over selectable text, links, or the composer.
 
-use super::{FIND, quiet, show};
+use super::{FIND, Find, quiet, show};
 use crate::AppWindow;
 use i_slint_core::{
     accessibility::AccessibleStringProperty::Id,
     item_tree::{ItemRc, ParentItemTraversalMode},
+    items::TextInput,
     window::WindowInner,
 };
 use slint::{ComponentHandle, LogicalPosition};
@@ -75,10 +76,14 @@ fn hit(window: &AppWindow, point: LogicalPosition, marks: &[(String, String)]) -
     })
 }
 
-pub(crate) fn pressed(window: &AppWindow, point: LogicalPosition) {
+pub(crate) fn pressed(window: &AppWindow, point: LogicalPosition, primary: bool) {
     let Some(app) = crate::app() else { return };
     let marks = app.marked_rows();
-    let find = FIND.with_borrow(|f| f.as_ref().filter(|f| !f.quiet).map(|f| f.pane.clone()));
+    let find = FIND.with_borrow_mut(|slot| {
+        let find = slot.as_mut()?;
+        find.pointer_down |= primary;
+        (!find.quiet).then(|| find.pane.clone())
+    });
     let target = if marks.is_empty() && find.is_none() {
         None
     } else {
@@ -101,4 +106,70 @@ pub(crate) fn pressed(window: &AppWindow, point: LogicalPosition) {
         quiet(&app, true);
         show(&app, window);
     }
+}
+
+// A read-only selection belongs to its own transcript, not to a selected
+// query in the Find field or a draft in another pane.
+fn selected(window: &AppWindow, pane: &str) -> bool {
+    let inner = WindowInner::from_pub(window.window());
+    let Some(item) = inner.focus_item.borrow().upgrade() else {
+        return false;
+    };
+    if !item.downcast::<TextInput>().is_some_and(|input| {
+        let input = input.as_pin_ref();
+        input.read_only() && input.has_selection()
+    }) {
+        return false;
+    }
+    let mut parent = item.parent_item(ParentItemTraversalMode::StopAtPopups);
+    while let Some(ancestor) = parent {
+        if let Some(id) = ancestor.accessible_string_property(Id)
+            && let Some(owner) = id.strip_prefix("chat:")
+        {
+            return owner == pane;
+        }
+        parent = ancestor.parent_item(ParentItemTraversalMode::StopAtPopups);
+    }
+    false
+}
+
+pub(super) fn release_layout(find: &mut Find, window: &AppWindow) -> bool {
+    if !find.deferred_layout || find.pointer_down || selected(window, &find.pane) {
+        return false;
+    }
+    find.deferred_layout = false;
+    find.layout_terms.clear();
+    true
+}
+
+pub(crate) fn released() {
+    FIND.with_borrow_mut(|slot| {
+        if let Some(find) = slot {
+            find.pointer_down = false;
+        }
+    });
+    selection_changed();
+}
+
+pub(crate) fn selection_changed() {
+    if !FIND.with_borrow(|slot| {
+        slot.as_ref()
+            .is_some_and(|f| f.deferred_layout && !f.pointer_down)
+    }) {
+        return;
+    }
+    // The window filter runs before Slint delivers the event. Wait until
+    // the child has finalized its selection and any click has landed.
+    let _ = slint::invoke_from_event_loop(|| {
+        let (Some(app), Some(window)) = (crate::app(), crate::window()) else {
+            return;
+        };
+        let session = FIND.with_borrow_mut(|slot| {
+            let find = slot.as_mut()?;
+            release_layout(find, &window).then(|| find.session.clone())
+        });
+        if let Some(session) = session {
+            super::rows_again(&app, &session);
+        }
+    });
 }

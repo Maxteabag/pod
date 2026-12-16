@@ -176,19 +176,20 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
 }
 
 const MIDDLE: &str = "Select these words.";
+const FULL: &str = "I packed a map.\n\nSelect these words.\n\nReady for the walk.";
 
 // A whole-row measurement misses a paragraph rebuilt into a larger TextInput.
-fn paragraph(w: &AppWindow) -> Option<ItemRc> {
+fn prose(w: &AppWindow, expected: &str) -> Option<ItemRc> {
     let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
     let row = chrome_layout_checks::descendant(&tree, "row:map")?;
     let mut found = None;
     row_overlap_checks::visit(&row, &mut |item| {
         if item.is_visible()
             && (item.downcast::<StyledTextItem>().is_some_and(|t| {
-                i_slint_core::styled_text::get_raw_text(&t.as_pin_ref().text()) == MIDDLE
+                i_slint_core::styled_text::get_raw_text(&t.as_pin_ref().text()) == expected
             }) || item
                 .downcast::<TextInput>()
-                .is_some_and(|t| t.as_pin_ref().text() == MIDDLE))
+                .is_some_and(|t| t.as_pin_ref().text() == expected))
         {
             found = Some(item.clone());
         }
@@ -200,15 +201,25 @@ fn paragraph(w: &AppWindow) -> Option<ItemRc> {
 // Change the query, then start a drag before the debounce. Keep the mouse down
 // through the lookup so the old match has to keep its original text target.
 fn pending_drag(stages: &mut Vec<Stage>, out: &str) {
-    stages.push(("load a reply with three paragraphs", Box::new(|_, w, _| {
-        check(click("find-close"), "close the first search");
-        check(control("/__control/turns", &json!({"session":"mike","turns":[
-            {"id":"map","role":"assistant","text":format!("I packed a map.\n\n{MIDDLE}\n\nReady for the walk.")},
-            {"id":"list","role":"user","text":"Check the packing list."}
-        ]})).is_ok(), "seed two prefix matches");
-        w.invoke_chat_chosen("mike".into());
-        true
-    })));
+    stages.push((
+        "load a reply with three paragraphs",
+        Box::new(|_, w, _| {
+            check(click("find-close"), "close the first search");
+            check(
+                control(
+                    "/__control/turns",
+                    &json!({"session":"mike","turns":[
+                        {"id":"map","role":"assistant","text":FULL},
+                        {"id":"list","role":"user","text":"Check the packing list."}
+                    ]}),
+                )
+                .is_ok(),
+                "seed two prefix matches",
+            );
+            w.invoke_chat_chosen("mike".into());
+            true
+        }),
+    ));
     stages.push((
         "open Find for the new chat",
         Box::new(|app, _, _| {
@@ -241,7 +252,7 @@ fn pending_drag(stages: &mut Vec<Stage>, out: &str) {
             {
                 return false;
             }
-            let Some(line) = paragraph(w) else {
+            let Some(line) = prose(w, MIDDLE) else {
                 return false;
             };
             let (x, y, _, height) = row_overlap_checks::rect(&line);
@@ -273,7 +284,7 @@ fn pending_drag(stages: &mut Vec<Stage>, out: &str) {
             {
                 return false;
             }
-            let bounds = paragraph(w).map(|line| row_overlap_checks::rect(&line));
+            let bounds = prose(w, MIDDLE).map(|line| row_overlap_checks::rect(&line));
             let (x, y) = held.get();
             check(
                 app.marked_row().is_empty()
@@ -310,7 +321,7 @@ fn pending_drag(stages: &mut Vec<Stage>, out: &str) {
             if t < Duration::from_millis(300) {
                 return false;
             }
-            let span = paragraph(w).and_then(|line| {
+            let span = prose(w, MIDDLE).and_then(|line| {
                 line.downcast::<TextInput>()
                     .map(|input| input.as_pin_ref().selection_anchor_and_cursor())
             });
@@ -335,9 +346,97 @@ fn pending_drag(stages: &mut Vec<Stage>, out: &str) {
                 current.is_some_and(|h| h.visible && h.terms == ["packing"])
                     && app.marked_row() == "list"
                     && w.global::<FindBridge>().get_total() == 1
-                    && paragraph(w).is_none(),
+                    && merged(w).is_some(),
                 "Enter uses only the new term and releases the older layout",
             );
+            check(click("find-field"), "edit the query again");
+            headless::press_with(&[Key::Control], "a");
+            headless::type_text("pack");
+            true
+        }),
+    ));
+    cross_paragraph(stages, out);
+}
+
+fn merged(w: &AppWindow) -> Option<ItemRc> {
+    prose(w, FULL).filter(|item| {
+        item.downcast::<TextInput>()
+            .is_some_and(|input| input.as_pin_ref().read_only())
+    })
+}
+
+// An ordinary click in the composer must release the obsolete layout. The
+// next drag needs one read-only input that spans the paragraph break.
+fn cross_paragraph(stages: &mut Vec<Stage>, out: &str) {
+    stages.push((
+        "clear the query and leave Find",
+        Box::new(|app, w, t| {
+            if t < Duration::from_millis(650)
+                || w.global::<FindBridge>().get_total() != 2
+                || app.marked_row() != "list"
+            {
+                return false;
+            }
+            check(
+                prose(w, MIDDLE).is_some(),
+                "the old match occupies separate blocks again",
+            );
+            headless::press_with(&[Key::Control], "a");
+            headless::press(Key::Backspace);
+            check(
+                click("composer-editor"),
+                "leave an empty query before debounce",
+            );
+            true
+        }),
+    ));
+    stages.push((
+        "select across the previously marked paragraphs",
+        Box::new(|app, w, t| {
+            if t < Duration::from_millis(550) {
+                return false;
+            }
+            let bar = w.global::<FindBridge>();
+            check(
+                bar.get_open()
+                    && bar.get_text().is_empty()
+                    && bar.get_phase().is_empty()
+                    && crate::find_view::highlight(&app.active_id(), "mike").is_none(),
+                "cleared query releases its old layout without closing Find",
+            );
+            let Some(input) = merged(w) else {
+                check(
+                    false,
+                    "the original three paragraphs share a visible text input",
+                );
+                return true;
+            };
+            let (x, y, _, h) = row_overlap_checks::rect(&input);
+            let (start, first, middle) = (x + 1., y + h / 10., y + h / 2.);
+            headless::pointer_move(start, first);
+            crate::platform::desktop::pane_press(slint::LogicalPosition::new(start, first), true);
+            scrollbar_checks::pointer("press", start, first);
+            headless::pointer_move(x + 65., middle);
+            scrollbar_checks::pointer("release", x + 65., middle);
+            true
+        }),
+    ));
+    let shots = out.to_owned();
+    stages.push((
+        "read the selection across paragraphs",
+        Box::new(move |_, w, t| {
+            if t < Duration::from_millis(300) {
+                return false;
+            }
+            let copied = crate::platform::keyboard::focused_selected_text(w.window());
+            check(
+                copied
+                    .as_deref()
+                    .is_some_and(|text| text.starts_with("I packed a map.\n\nSe")),
+                &format!("selection crosses the paragraph break {copied:?}"),
+            );
+            shot(&shots, "jump-08-cross-paragraph");
+            check(click("find-close"), "close empty Find");
             true
         }),
     ));

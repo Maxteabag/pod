@@ -506,6 +506,7 @@ pub fn click(x: f32, y: f32) {
     window.dispatch_event(WindowEvent::PointerMoved { position });
     crate::platform::desktop::pane_press(position, true);
     window.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+    crate::find_view::released();
     window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
 }
 
