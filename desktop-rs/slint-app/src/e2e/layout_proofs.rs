@@ -549,23 +549,23 @@ fn running_paint(w: &AppWindow, panel: &ItemRc, selected: bool, secondary: &str)
 
     // A narrow pane is allowed to elide. Find the actual Text in this row
     // and check the frame for glyphs instead of demanding its natural width.
+    let muted = palette.get_muted();
     let mut line = None;
     visit(panel, &mut |child| {
         if !child.is_visible() {
             return true;
         }
-        if child
-            .downcast::<SimpleText>()
-            .is_some_and(|t| t.as_pin_ref().text() == secondary)
-            || child
-                .downcast::<ComplexText>()
-                .is_some_and(|t| t.as_pin_ref().text() == secondary)
-        {
+        if child.downcast::<SimpleText>().is_some_and(|t| {
+            let t = t.as_pin_ref();
+            t.text() == secondary && t.color().color() == muted
+        }) || child.downcast::<ComplexText>().is_some_and(|t| {
+            let t = t.as_pin_ref();
+            t.text() == secondary && t.color().color() == muted
+        }) {
             line = Some(bounds(child));
         }
         line.is_some()
     });
-    let muted = palette.get_muted();
     let ink = [muted.red(), muted.green(), muted.blue()];
     check(
         line.is_some_and(|b| desktop::live_subtitle(area, b, scale, ink, sample)),
