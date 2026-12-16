@@ -126,3 +126,46 @@ fn modal_children_cannot_take_the_entire_windows_size() {
         assert!(inspect(&changed).unwrap_err().contains("clipped card"));
     }
 }
+
+#[test]
+fn settings_signal_tracks_the_host_even_when_an_update_is_available() {
+    let settings = include_str!("../../slint-app/ui/settings.slint");
+    inspect(settings).unwrap();
+    for color in ["Palette.success", "Palette.muted"] {
+        let fixed = settings.replace(
+            r#"root.host-state == "live" ? Palette.success : Palette.warning"#,
+            color,
+        );
+        assert_ne!(fixed, settings);
+        assert!(inspect(&fixed).unwrap_err().contains("Settings Host dot"));
+    }
+}
+
+#[test]
+fn narrow_connection_actions_wrap_individually_and_skip_hidden_keys() {
+    let page = include_str!("../../slint-app/ui/dialogs.slint");
+    inspect(page).unwrap();
+    for id in [
+        "connection-forget",
+        "connection-submit",
+        "connection-cancel",
+    ] {
+        let anchor = format!(r#"accessible-id: "{id}";"#);
+        let (before, after) = page.split_once(&anchor).unwrap();
+        let overflow = after.replacen("width-limit: parent.width;", "", 1);
+        assert_ne!(overflow, after);
+        let changed = format!(r#"{before}accessible-id: "{id}";{overflow}"#);
+        assert!(
+            inspect(&changed)
+                .unwrap_err()
+                .contains("each connection action")
+        );
+    }
+    let empty_row = page.replace("forget-btn.visible && self.last-two", "self.last-two");
+    assert_ne!(empty_row, page);
+    assert!(
+        inspect(&empty_row)
+            .unwrap_err()
+            .contains("when Forget is visible")
+    );
+}

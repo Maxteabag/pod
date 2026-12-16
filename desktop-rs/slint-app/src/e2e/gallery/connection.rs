@@ -1,6 +1,8 @@
 //! Measure the actual connection status, including the dot and its backdrop.
 //! The Host stays live. Other states and the presence of a device key are
 //! exercised on the presentation bridge only, with no credential changes.
+pub(super) mod scope;
+
 use super::*;
 use crate::{AppWindow, ConnectionBridge, Palette};
 use beauty_compiler::geometry::status_ink;

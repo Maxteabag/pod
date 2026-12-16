@@ -295,6 +295,11 @@ fresh output directory for each scene and the prebuilt E2E binary.
   the fake Host. It also tries to pack the measured strings on one line.
 - `settings-scope` selects both tabs by click and number key in the desktop layout. It checks the actual inset, effective radii and
   painted curves of the frame and selected tab.
+- `gallery-connection-scope` switches both Settings tabs at 290 px. It
+  checks caption fit, the Host status dot, the independent update badge
+  and the visible connection action during an outage, retry and recovery.
+  Use `CLARP_CHECK_THEME=cyber-terminal CLARP_CHECK_SCALE=180` and run
+  with `CLARP_LANGUAGE=en` and `CLARP_LANGUAGE=es` for long labels.
 - `conversation-view` opens a single step with the pointer and a longer
   reply's work with W. It checks that the wrench and its hit target share
   the same pill as Copy. The frame check follows the outer curves and
