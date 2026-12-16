@@ -24,6 +24,8 @@ struct TooltipAnchor {
     align: string,
     below: bool,
     beside: bool,
+    clear-left: length,
+    clear-right: length,
 }
 
 // One owner per window. A late exit from the previous button must not
@@ -53,6 +55,10 @@ export component TooltipArea inherits TouchArea {
     in property <string> tip-align: "end";
     in property <bool> tip-below;
     in property <bool> tip-beside;
+    // A side hint can clear the whole compound control without changing
+    // the hit area. The nearer unobstructed side is preferred.
+    in property <length> clear-left;
+    in property <length> clear-right;
     // A compound control can keep the hint clear of its outer frame.
     in property <length> anchor-top: self.absolute-position.y;
     property <length> anchor-height: self.absolute-position.y + self.height - self.anchor-top;
@@ -74,6 +80,7 @@ export component TooltipArea inherits TouchArea {
                 x: root.absolute-position.x, y: root.anchor-top,
                 width: root.width, height: root.anchor-height,
                 align: root.tip-align, below: root.tip-below, beside: root.tip-beside,
+                clear-left: root.clear-left, clear-right: root.clear-right,
             };
             TooltipState.confirmed = TooltipState.probe;
             TooltipState.shortcut = root.shortcut;
@@ -110,7 +117,8 @@ export component TooltipArea inherits TouchArea {
     // without a pointer event. Don't follow it across the window.
     property <bool> displaced: self.owns && (!self.enabled
         || self.absolute-position.x != TooltipState.anchor.x || self.anchor-top != TooltipState.anchor.y
-        || self.width != TooltipState.anchor.width || self.anchor-height != TooltipState.anchor.height);
+        || self.width != TooltipState.anchor.width || self.anchor-height != TooltipState.anchor.height
+        || self.clear-left != TooltipState.anchor.clear-left || self.clear-right != TooltipState.anchor.clear-right);
     changed displaced => { if (self.displaced) { TooltipState.dismiss(); } }
 
     property <int> probe: self.owns && self.has-hover && self.enabled ? TooltipState.probe : -1;
@@ -145,13 +153,14 @@ export component TooltipOverlay inherits Rectangle {
 
     // Rail hints prefer the right, then the left. With no room on either
     // side, use the same above/below placement as other controls.
-    property <length> after: self.anchor.x + self.anchor.width + self.gap;
-    property <length> before: self.anchor.x - self.gap - self.width;
+    property <length> after: self.anchor.x + self.anchor.width + self.anchor.clear-right + self.gap;
+    property <length> before: self.anchor.x - self.anchor.clear-left - self.gap - self.width;
     property <bool> right-fits: self.anchor.beside && self.after + self.width <= self.viewport-width - self.edge;
     property <bool> left-fits: self.anchor.beside && self.before >= self.edge;
     property <length> aligned-x: self.anchor.x + (self.anchor.align == "start" ? 0px
         : self.anchor.align == "center" ? (self.anchor.width - self.width) / 2 : self.anchor.width - self.width);
-    x: Math.clamp(self.right-fits ? self.after : self.left-fits ? self.before : self.aligned-x,
+    property <bool> use-left: self.left-fits && (!self.right-fits || self.anchor.clear-left < self.anchor.clear-right);
+    x: Math.clamp(self.use-left ? self.before : self.right-fits ? self.after : self.aligned-x,
         self.edge, Math.max(self.edge, self.viewport-width - self.edge - self.width));
 
     property <length> above: self.anchor.y - self.gap - self.edge;
