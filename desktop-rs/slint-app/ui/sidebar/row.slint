@@ -86,6 +86,7 @@ export component ScopePill inherits Button {
     in property <string> full-label: root.label;
     in property <image> icon;
     out property <bool> tight: self.width < measured.preferred-width + Grid.u5;
+    in property <string> shortcut-action;
     in property <bool> icon-only: self.tight;
     out property <string> hover-words: touch.has-hover && self.icon-only ? self.words : "";
     in property <bool> show-icon-count;
@@ -154,6 +155,7 @@ export component ScopePill inherits Button {
     }
     touch := TooltipArea {
         tip: root.icon-only ? root.words : "";
+        shortcut-action: root.shortcut-action;
         tip-align: "center";
         tip-below: true;
         mouse-cursor: pointer;
@@ -674,7 +676,10 @@ export component Row inherits Rectangle {
                             colorize: work-toggle.ink;
                         }
                     }
-                    fold := TouchArea { mouse-cursor: pointer; clicked => { parent.activate(); } }
+                    fold := TooltipArea {
+                        tip: work-toggle.accessible-label;
+                        shortcut-action: root.chat.selected
+                            ? (work-toggle.can-fold ? (root.chat.folded ? "unfold" : "fold") : "agent-processes") : ""; mouse-cursor: pointer; clicked => { parent.activate(); } }
                 }
                 if root.chat.unread: status-slot := Rectangle {
                     width: root.chat.unread-count > 0 ? Math.max(self.height, unread-number.preferred-width + Grid.u4) : Grid.u8;
@@ -818,7 +823,9 @@ export component Row inherits Rectangle {
                     text: @tr("Background jobs");
                     color: parent.hovered ? Palette.chrome-text.mix(Palette.muted, 0.28) : Palette.muted;
                 }
-                jobs := TouchArea { mouse-cursor: pointer; clicked => { parent.open(); } }
+                jobs := TooltipArea {
+                    tip: @tr("Background processes");
+                    shortcut-action: root.chat.selected ? "agent-processes" : ""; mouse-cursor: pointer; clicked => { parent.open(); } }
             }
             if !root.compact && root.chat.done-count > 0: Rectangle {
                 min-width: 0px;

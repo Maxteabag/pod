@@ -531,3 +531,28 @@ fn zen_reading_has_one_conflict_free_customizable_chord_in_chats() {
     assert_eq!(action_for("composer", "Ctrl+Shift+F12", &mine, all()), Some(action));
     assert_eq!(action_for("modal", chord, &none, all()), None);
 }
+
+#[test]
+fn tooltip_labels_follow_platform_and_active_bindings() {
+    use super::editing::display_for_os;
+
+    assert_eq!(display_for_os("Ctrl+Shift+O", "macos"), "Cmd+Shift+O");
+    assert_eq!(display_for_os("Ctrl+M", "macos"), "Ctrl+M");
+    for os in ["linux", "windows"] {
+        assert_eq!(display_for_os("Ctrl+Shift+O", os), "Ctrl+Shift+O");
+        assert_eq!(display_for_os("Ctrl+Return", os), "Ctrl+Enter");
+    }
+    let defaults = Overrides::new();
+    assert_eq!(shortcut_label("composer", "attach", &defaults), Some(display("Ctrl+Shift+O")));
+    let custom_attach = add(&defaults, "attach", "composer", "Ctrl+Alt+Shift+O").unwrap();
+    assert_eq!(shortcut_label("composer", "attach", &custom_attach), Some(display("Ctrl+Alt+Shift+O")));
+    assert_eq!(action_for("composer", "Ctrl+Alt+Shift+O", &custom_attach, all()), Some("attach"));
+    assert_eq!(shortcut_label("sidebar", "new", &defaults), Some(display("Ctrl+N")));
+    assert_eq!(shortcut_label("composer", "new", &defaults), Some(display("Ctrl+N")));
+
+    let custom = add(&defaults, "new", "sidebar", "Ctrl+Alt+J").unwrap();
+    assert_eq!(shortcut_label("sidebar", "new", &custom), Some(display("Ctrl+Alt+J")));
+    assert_eq!(shortcut_label("composer", "new", &custom), Some(display("Ctrl+N")));
+    let removed = remove(&defaults, "new", "main", "Ctrl+N");
+    assert_eq!(shortcut_label("composer", "new", &removed), None);
+}

@@ -1,6 +1,19 @@
 import { Grid, Space } from "@beauty/tokens.slint";
 import { Design } from "design.slint";
 import { ChatLook, ChromeText, Palette } from "theme.slint";
+import { ShortcutKeycap } from "kit/chips.slint";
+
+// The dispatcher publishes its current context. Controls with a local
+// keyboard scope (such as the composer editor) can specify that scope.
+export global Keys {
+    in property <string> context;
+    in property <int> revision;
+    pure callback resolve(string, string, int) -> string;
+
+    public pure function label(action: string) -> string {
+        return self.resolve(self.context, action, self.revision);
+    }
+}
 
 // Window coordinates. Only the hovered control reads absolute-position.
 struct TooltipAnchor {
@@ -19,16 +32,24 @@ export global TooltipState {
     in-out property <int> serial;
     in-out property <TooltipAnchor> anchor;
     in-out property <string> text;
+    in-out property <string> shortcut;
     in-out property <int> probe;
     in-out property <int> confirmed;
 
-    public function dismiss() { self.text = ""; }
+    public function dismiss() {
+        self.text = "";
+        self.shortcut = "";
+    }
 }
 
 // Replace the control's existing hit area. No second pointer target, focus
 // scope or popup is involved. A press dismisses until the pointer leaves.
 export component TooltipArea inherits TouchArea {
     in property <string> tip;
+    in property <string> shortcut-action;
+    in property <string> shortcut-context: Keys.context;
+    in property <string> shortcut: self.has-hover && self.shortcut-action != ""
+        ? Keys.resolve(self.shortcut-context, self.shortcut-action, Keys.revision) : "";
     in property <string> tip-align: "end";
     in property <bool> tip-below;
     in property <bool> tip-beside;
@@ -55,6 +76,7 @@ export component TooltipArea inherits TouchArea {
                 align: root.tip-align, below: root.tip-below, beside: root.tip-beside,
             };
             TooltipState.confirmed = TooltipState.probe;
+            TooltipState.shortcut = root.shortcut;
             TooltipState.text = root.tip;
         }
     }
@@ -76,7 +98,13 @@ export component TooltipArea inherits TouchArea {
     }
 
     // A translation or key binding can change under a stationary pointer.
-    changed tip => { if (root.owns) { TooltipState.text = root.tip; } }
+    changed tip => {
+        if (root.owns) {
+            if (root.tip == "") { TooltipState.dismiss(); }
+            else { TooltipState.text = root.tip; }
+        }
+    }
+    changed shortcut => { if (root.owns) { TooltipState.shortcut = root.shortcut; } }
 
     // A keyboard scroll, resize or layout change can move the button away
     // without a pointer event. Don't follow it across the window.
@@ -100,7 +128,20 @@ export component TooltipOverlay inherits Rectangle {
     property <length> pad-x: Math.min(Space.room, self.viewport-width / 8);
     property <length> pad-y: Math.min(Space.tight + Design.stroke, self.viewport-height / 8);
 
-    width: Math.min(caption.preferred-width + 2 * self.pad-x, Grid.u180, self.viewport-width - 2 * self.edge);
+    property <bool> has-key: TooltipState.shortcut != "";
+    property <length> available: Math.max(0px, self.viewport-width - 2 * (self.edge + self.pad-x));
+    property <length> caption-want: Math.min(caption.preferred-width, Grid.u180);
+    property <bool> stacked: self.has-key && keycap.preferred-width + Space.normal
+        + Math.min(Grid.u48, self.caption-want) > self.available;
+    property <length> key-span: self.has-key ? Math.min(self.available, keycap.preferred-width) : 0px;
+    property <length> key-gap: self.has-key ? Space.normal : 0px;
+    property <length> row-key-span: self.stacked ? 0px : self.key-span + self.key-gap;
+    property <length> content-height: self.stacked
+        ? caption.preferred-height + self.key-gap + keycap.height
+        : Math.max(caption.preferred-height, self.has-key ? keycap.height : 0px);
+
+    width: 2 * self.pad-x + Math.min(self.available,
+        Math.max(self.caption-want + self.row-key-span, self.key-span));
 
     // Rail hints prefer the right, then the left. With no room on either
     // side, use the same above/below placement as other controls.
@@ -119,7 +160,7 @@ export component TooltipOverlay inherits Rectangle {
     // exposed wherever a line fits. The accessible label stays complete.
     property <length> room: self.right-fits || self.left-fits
         ? self.viewport-height : Math.max(Grid.u12, self.above, self.below);
-    height: Math.min(Math.max(Grid.u12, caption.preferred-height + 2 * self.pad-y),
+    height: Math.min(Math.max(Grid.u12, self.content-height + 2 * self.pad-y),
         self.room, self.viewport-height - 2 * self.edge);
     property <bool> use-below: self.anchor.below
         ? self.below >= self.height || self.below >= self.above
@@ -132,6 +173,8 @@ export component TooltipOverlay inherits Rectangle {
     accessible-role: text;
     accessible-id: "tooltip-overlay";
     accessible-label: TooltipState.text;
+    accessible-description: TooltipState.shortcut;
+    clip: true;
     background: Palette.raised.with-alpha(1);
     border-color: Palette.border;
     border-width: Design.stroke;
@@ -144,8 +187,9 @@ export component TooltipOverlay inherits Rectangle {
         accessible-role: none;
         x: root.pad-x;
         y: root.pad-y;
-        width: Math.max(0px, root.width - 2 * root.pad-x);
-        height: Math.max(0px, root.height - 2 * root.pad-y);
+        width: Math.max(0px, root.width - 2 * root.pad-x - root.row-key-span);
+        height: Math.max(0px, root.height - 2 * root.pad-y
+            - (root.stacked ? keycap.height + root.key-gap : 0px));
         text: TooltipState.text;
         color: Palette.text;
         font-family: Palette.chrome-family;
@@ -153,6 +197,14 @@ export component TooltipOverlay inherits Rectangle {
         wrap: word-wrap;
         overflow: elide;
         vertical-alignment: center;
+    }
+
+    keycap := ShortcutKeycap {
+        visible: root.has-key;
+        key: TooltipState.shortcut;
+        width: root.key-span;
+        x: root.stacked ? root.pad-x : root.width - root.pad-x - self.width;
+        y: root.stacked ? root.height - root.pad-y - self.height : (root.height - self.height) / 2;
     }
 
     // Conditional controls can be destroyed without receiving an exit.

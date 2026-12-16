@@ -326,6 +326,7 @@ export component StartAgentDialog inherits Modal {
                     icon: @image-url("../icons/rail-close.svg");
                     // i18n: Start agent dialog, accessibility label and tooltip of the close button (verb: cancel)
                     label: @tr("Cancel");
+                    shortcut-action: "escape";
                     clicked => { StartAgent.cancel(); }
                 }
                 TextButton {

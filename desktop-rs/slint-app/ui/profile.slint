@@ -107,6 +107,7 @@ export component AgentProfile inherits Modal {
                 icon: @image-url("icons/close.svg");
                 // i18n: agent profile, tooltip of the icon button at the top right that closes the profile panel (verb)
                 tip: @tr("Close");
+                shortcut-action: "escape";
                 clicked => { ProfileBridge.close(); }
             }
         }

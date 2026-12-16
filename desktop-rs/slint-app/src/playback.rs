@@ -484,7 +484,10 @@ pub fn key_pressed(key: &str, shift: bool) -> bool {
     }
     let is = |k: Key| key == SharedString::from(k).as_str();
     let (video, sound) = NOW.with(|now| now.borrow().as_ref().map_or((false, false), |p| (p.kind == Kind::Video, p.video.is_some() || p.web_video())));
-    if is(Key::Escape) {
+    let chord = if is(Key::Escape) { "Escape".into() }
+        else if key == " " { "Space".into() } else { key.to_ascii_uppercase() };
+    let action = crate::keymap::local_action("playback", &chord);
+    if action == Some("media-close") {
         if floating::escape() { return true; }
         let full = crate::window().is_some_and(|w| w.global::<PlaybackBridge>().get_fullscreen());
         if full {
@@ -492,14 +495,14 @@ pub fn key_pressed(key: &str, shift: bool) -> bool {
         }
         return full;
     }
-    match key {
-        " " | "k" | "K" => toggle(),
+    match action.unwrap_or(key) {
+        "media-toggle" => toggle(),
         "j" | "J" => seek_by(-JUMP),
         "l" | "L" => seek_by(JUMP),
-        "m" | "M" if sound => toggle_mute(),
+        "media-mute" if sound => toggle_mute(),
         "s" | "S" => return controls::cycle_rate(),
-        "p" | "P" => return floating::toggle(),
-        "f" | "F" if video => toggle_fullscreen(),
+        "media-float" => return floating::toggle(),
+        "media-fullscreen" if video => toggle_fullscreen(),
         _ if is(Key::LeftArrow) => seek_by(if shift { -LONG_STEP } else { -STEP }),
         _ if is(Key::RightArrow) => seek_by(if shift { LONG_STEP } else { STEP }),
         _ if is(Key::Home) => seek_to(0.0),

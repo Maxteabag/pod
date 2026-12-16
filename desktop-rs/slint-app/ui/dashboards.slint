@@ -84,6 +84,7 @@ export component Dashboards inherits Rectangle {
                     icon: @image-url("icons/close.svg");
                     // i18n: Dashboard library, navigation button returning to conversations
                     label: @tr("Back to chats");
+                    shortcut-action: "chats";
                     clicked => { root.close(); }
                 }
             }

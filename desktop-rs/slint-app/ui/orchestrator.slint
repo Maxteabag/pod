@@ -64,7 +64,7 @@ export component OrchestratorDialog inherits Modal {
             Text { text: @tr("Auto-routing"); color: Palette.text; font-size: ChromeText.headline; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; }
             if OrchestratorBridge.loading: Busy { reduced-motion: OrchestratorBridge.reduced-motion; }
             // i18n: Auto-routing dialog, tooltip of the close button at the top (verb)
-            IconButton { icon: @image-url("icons/close.svg"); tip: @tr("Close"); clicked => { OrchestratorBridge.close(); } }
+            IconButton { icon: @image-url("icons/close.svg"); tip: @tr("Close"); shortcut-action: "escape"; clicked => { OrchestratorBridge.close(); } }
         }
         ToggleRow {
             // i18n: Auto-routing dialog, label beside the switch that turns automatic AI routing on

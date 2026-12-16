@@ -1,3 +1,4 @@
+import { TooltipArea } from "../tooltip.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
@@ -212,7 +213,12 @@ export component QueueStrip inherits Rectangle {
                     font-size: ChromeText.note;
                     vertical-alignment: center;
                 }
-                manage-touch := TouchArea { mouse-cursor: pointer; clicked => { root.manage(); } }
+                manage-touch := TooltipArea {
+                    tip: @tr("Manage waiting messages");
+                    shortcut-action: "manage-queue";
+                    mouse-cursor: pointer;
+                    clicked => { root.manage(); }
+                }
             }
         }
         // What the Host did with a send instead (#920), as it said it,

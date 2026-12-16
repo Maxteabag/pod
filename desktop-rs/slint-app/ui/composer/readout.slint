@@ -10,6 +10,7 @@ export component ComposerReadout inherits Rectangle {
     in property <string> meter;
     in property <bool> meter-warn;
     in property <string> model-label;
+    in property <string> model-shortcut-action;
     in property <string> model-description;
     in property <length> action-size;
     in property <length> available;
@@ -181,7 +182,8 @@ export component ComposerReadout inherits Rectangle {
         model-touch := TooltipArea {
             anchor-top: root.anchor-top;
             tip-below: true;
-            tip: root.model-span < root.model-want ? root.model-description : "";
+            tip: root.model-description;
+            shortcut-action: root.model-shortcut-action;
             mouse-cursor: pointer;
             clicked => { root.open-picker(); }
         }

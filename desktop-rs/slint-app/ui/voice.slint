@@ -59,7 +59,7 @@ export component VoiceDialog inherits Modal {
                 vertical-alignment: center;
             }
             // i18n: voice picker dialog, tooltip of the close button (verb)
-            IconButton { icon: @image-url("icons/close.svg"); tip: @tr("Close"); clicked => { VoiceBridge.close(); } }
+            IconButton { icon: @image-url("icons/close.svg"); tip: @tr("Close"); shortcut-action: "escape"; clicked => { VoiceBridge.close(); } }
         }
         if VoiceBridge.bio != "": Text { text: VoiceBridge.bio; color: Palette.muted; font-size: ChromeText.detail; wrap: word-wrap; }
         if VoiceBridge.loading: Busy { height: Grid.u9; reduced-motion: VoiceBridge.reduced-motion; }

@@ -1,3 +1,4 @@
+import { Keys, TooltipArea } from "../tooltip.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Palette, Focus, ChatLook, Look, ChatText } from "../theme.slint";
@@ -44,6 +45,8 @@ export global TableFit {
 export component BlockIcon inherits Rectangle {
     in property <image> icon;
     in property <string> label;
+    in property <string> shortcut-action;
+    in property <string> shortcut-context: Keys.context;
     in property <length> size: Grid.u8 * ChatText.scale;
     // A toggle that is on (the viewer's wrap) stays lit.
     in property <bool> on;
@@ -63,7 +66,10 @@ export component BlockIcon inherits Rectangle {
         height: root.size;
         colorize: touch.has-hover || root.on ? Palette.accent : Palette.faint;
     }
-    touch := TouchArea {
+    touch := TooltipArea {
+        tip: root.label;
+        shortcut-action: root.shortcut-action;
+        shortcut-context: root.shortcut-context;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -77,11 +83,15 @@ export component CopyIcon inherits Rectangle {
     in property <length> size: Grid.u8 * ChatText.scale;
     // Its button's accessible id.
     in property <string> key;
+    in property <string> shortcut-action;
+    in property <string> shortcut-context: Keys.context;
     out property <bool> copied;
     width: button.width;
     height: button.height;
     button := BlockIcon {
         accessible-id: root.key;
+        shortcut-action: root.shortcut-action;
+        shortcut-context: root.shortcut-context;
         size: root.size;
         icon: root.copied ? @image-url("../icons/check.svg") : @image-url("../icons/copy.svg");
         // i18n: chat and code/table viewer, accessibility label the copy icon takes for a moment after copying (a state: the text was copied)

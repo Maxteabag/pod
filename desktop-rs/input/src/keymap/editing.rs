@@ -63,11 +63,26 @@ pub fn parse_key(text: &str) -> Result<String, String> {
     }
 }
 
-/// A key as people read it: "Enter", "Esc", "Del", "Right ×2"; on macOS
-/// Ctrl reads "Cmd", the key that runs it there (the Control key does too).
+/// Chords for which macOS keeps Command for the window, text field or OS.
+/// Pod actions bound to these chords still accept the physical Control key.
+pub fn mac_system_chord(chord: &str) -> bool {
+    const SYSTEM: &[&str] = &[
+        "Ctrl+A", "Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+Z", "Ctrl+Shift+Z",
+        "Ctrl+Y", "Ctrl+Backspace", "Ctrl+Q", "Ctrl+H", "Ctrl+M",
+    ];
+    SYSTEM.contains(&chord)
+}
+
+/// Spells the physical key that can invoke the action on this platform.
 pub fn display(key: &str) -> String {
-    let control = if cfg!(target_os = "macos") { "Cmd+" } else { "Ctrl+" };
-    let one = |k: &str| k.replace("Ctrl+", control).replace("Return", "Enter").replace("Escape", "Esc").replace("Delete", "Del");
+    display_for_os(key, std::env::consts::OS)
+}
+
+pub(super) fn display_for_os(key: &str, os: &str) -> String {
+    let one = |key: &str| {
+        let control = if os == "macos" && !mac_system_chord(key) { "Cmd+" } else { "Ctrl+" };
+        key.replace("Ctrl+", control).replace("Return", "Enter").replace("Escape", "Esc").replace("Delete", "Del")
+    };
     match key.split_once(' ') {
         Some((first, _)) => format!("{} ×2", one(first)),
         None => one(key),

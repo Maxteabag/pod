@@ -104,7 +104,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It goes back to the reading theme's own typeface and size.
             b("reset-font", &[], tr!("Reset font to theme default"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It the Clarp Host this window talks to, and its address and state.
-            b("connection", &[], tr!("Host connection"), false, Always, false),
+            b("connection", &["Ctrl+Alt+H"], tr!("Host connection"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows every chat in the explorer.
             b("list-all", &[], tr!("Agents: all chats"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows only chats with unread messages in the explorer.
@@ -140,7 +140,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the open agent's profile: its artifacts and images, files, terminal, voice, plan, prompt history, model and backend.
             b("agent-profile", &["Ctrl+I"], tr!("Agent profile"), true, Agent, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the open chat's queue of waiting messages
-            b("manage-queue", &[], tr!("Message queue"), false, Agent, false),
+            b("manage-queue", &["Ctrl+Alt+Q"], tr!("Message queue"), false, Agent, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It hides the strip of waiting messages above the composer, or shows it again (the setting Show the queue).
             b("toggle-queue", &[], tr!("Show/hide queue"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It closes the error banner above the chat.
@@ -174,6 +174,10 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the settings page.
             b("settings", &["Ctrl+,", "Ctrl+4"], tr!("Settings"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It goes to the chats.
+            b("artifacts", &["Ctrl+3"], tr!("Artifacts"), false, Always, false),
+            b("dashboards", &["Ctrl+5"], tr!("Dashboards"), false, Always, false),
+            b("intentions", &["Ctrl+6"], tr!("Intentions"), false, Always, false),
+            b("organization", &["Ctrl+7"], tr!("Organization"), false, Always, false),
             b("chats", &["Ctrl+1"], tr!("Chats"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It goes to the updates feed.
             b("updates", &["Ctrl+2"], tr!("Updates"), false, Always, false),
@@ -209,6 +213,11 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("ui-reset", &["Ctrl+Alt+0"], tr!("Reset scale"), false, Always, false),
         ],
         "workspace" => vec![
+            b("agent-search", &["Ctrl+Shift+E"], tr!("Search chats"), false, Always, false),
+            b("model-picker", &["Ctrl+Alt+E"], tr!("Choose model"), false, Agent, false),
+            b("workspace-menu", &["Ctrl+Alt+B"], tr!("Workspace menu"), false, Always, false),
+            b("composer-menu", &["Ctrl+Alt+O"], tr!("Add context, files, or modes"), false, Agent, false),
+
             // i18n: customizable shortcut to show only the active chat transcript
             b("toggle-zen-reading", &["Ctrl+Shift+F11"], tr!("Zen reading mode"), false, Always, false),
             // Ctrl+E / Ctrl+H reach the explorer and the chat from anywhere,
@@ -258,6 +267,9 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("zoom", &["Ctrl+Alt+Z"], tr!("Zoom pane"), false, Always, false),
             // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It makes every pane the same size.
             b("balance", &["Ctrl+Alt+="], tr!("Balance panes"), false, Always, false),
+            b("loaded-skills", &["Ctrl+Alt+I"], tr!("Loaded skills & tools"), false, Agent, false),
+            b("chat-artifacts", &["Ctrl+Alt+A"], tr!("Chat artifacts"), false, Agent, false),
+            b("chat-menu", &["Ctrl+Shift+I"], tr!("Chat menu"), false, Agent, false),
             // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the agent's CLI, run by its Host, in a terminal.
             b("agent-terminal", &["Ctrl+Alt+T"], tr!("Terminal"), false, Agent, false),
             // i18n: Keys (key context “Chats”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It ends the open agent's session and frees its contact.
@@ -379,7 +391,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             // i18n: Keys (key context “Explorer”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It opens the chat under the cursor
             b("agent-open", &["Return", "Enter"], tr!("verb" => "Open"), false, Rows, false),
             // i18n: Keys (key context “Explorer”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It puts the keyboard in the explorer's search field
-            b("agent-search", &["/"], tr!("verb" => "Search"), true, Always, false),
+            b("agent-search", &["/", "Ctrl+Shift+E"], tr!("verb" => "Search"), true, Always, false),
             // i18n: Keys (key context “Explorer”): the name of a key's action (noun), in the shortcut bar, Keys help (?) and the key-binding editor. It turns the explorer live preview on or off
             b("toggle-preview", &["P"], tr!("keys" => "Preview"), true, Always, false),
             // i18n: Keys (key context “Explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It switches the explorer to its compact view and back
@@ -415,7 +427,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("focus-sidebar", &["Ctrl+E"], tr!("Explorer"), false, Always, false),
             // The composer has no buttons: its actions are keys, shown here.
             // i18n: Keys (key context “Composer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It attaches a file to the message
-            b("attach", &["Ctrl+Shift+O"], tr!("Attach"), true, Agent, true),
+            b("attach", &["Ctrl+Shift+O"], tr!("Attach"), true, Always, false),
             // i18n: Keys (key context “Composer”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It interrupts what the open agent is doing.
             b("stop-agent", &["Ctrl+."], tr!("verb" => "Stop"), true, Busy, false),
             // i18n: Keys (key context “Composer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It stops the voice reply that is playing
@@ -521,6 +533,28 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("escape", &["Escape"], tr!("verb" => "Back"), true, Always, false),
         ],
         // i18n: Keys (key context “Dialogs”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It leaves where the keyboard is, back to the place this label names
+        "playback" => vec![
+            b("media-toggle", &["Space", "K"], tr!("Play/pause"), false, Always, true),
+            b("media-mute", &["M"], tr!("verb" => "Mute"), false, Always, true),
+            b("media-float", &["P"], tr!("Open in floating player"), false, Always, true),
+            b("media-fullscreen", &["F"], tr!("Fullscreen"), false, Always, true),
+            b("media-close", &["Escape"], tr!("Close player"), false, Always, true),
+        ],
+        "publications" => vec![
+            b("refresh", &["R", "F5"], tr!("verb" => "Reload"), false, Always, true),
+            b("escape", &["Escape", "Q", "Backspace"], tr!("verb" => "Close"), false, Always, true),
+        ],
+        "artifact-viewer" => vec![
+            b("viewer-fullscreen", &["F11"], tr!("Fullscreen"), false, Always, true),
+            b("viewer-wrap", &["Alt+Z"], tr!("Wrap lines"), false, Always, true),
+            b("viewer-copy", &["Ctrl+Shift+C"], tr!("Copy"), false, Always, true),
+            b("viewer-find", &["Ctrl+F"], tr!("verb" => "Search"), false, Always, true),
+            b("viewer-list", &["Backspace"], tr!("All artifacts"), false, Always, true),
+            b("viewer-previous", &["Left"], tr!("Previous artifact"), false, Always, true),
+            b("viewer-next", &["Right"], tr!("Next artifact"), false, Always, true),
+            b("escape", &["Escape"], tr!("verb" => "Close"), false, Always, true),
+        ],
+        "fonts" | "processes" => vec![b("escape", &["Escape"], tr!("verb" => "Close"), false, Always, true)],
         "modal" => vec![b("escape", &["Escape"], tr!("verb" => "Close"), true, Always, false)],
         // The agent profile's Backend picker (#720): keys move, pick and step back.
         "transit" => vec![
@@ -571,7 +605,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
     }
 }
 
-pub const STATES: &[&str] = &["root", "main", "workspace", "navigation", "pane", "sidebar", "composer", "search", "settings", "settings-search", "updates", "artifacts", "artifacts-search", "intentions", "intentions-search", "dashboards", "organization", "launch", "modal", "profile", "transit", "blocked", "hints"];
+pub const STATES: &[&str] = &["root", "main", "workspace", "navigation", "pane", "sidebar", "composer", "search", "settings", "settings-search", "updates", "artifacts", "artifacts-search", "intentions", "intentions-search", "dashboards", "organization", "launch", "modal", "profile", "transit", "blocked", "hints", "fonts", "processes", "playback", "publications", "artifact-viewer"];
 
 /// What the guards test.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

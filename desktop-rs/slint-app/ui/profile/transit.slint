@@ -58,6 +58,7 @@ export component TransitPicker inherits Modal {
             Text { vertical-alignment: center; text: ProfileBridge.transit-title; color: Palette.text; font-size: ChromeText.body; font-weight: 600; wrap: word-wrap; horizontal-stretch: 1; }
             IconButton {
                 icon: @image-url("../icons/close.svg");
+                shortcut-action: "escape";
                 tip: ProfileBridge.transit-step == "backends"
                     // i18n: backend picker, tooltip of the close icon on the first step (the list of backends): closes the picker without moving (verb)
                     ? @tr("Cancel")

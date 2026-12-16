@@ -421,6 +421,7 @@ pub fn show_hints(app: &App, window: &AppWindow) {
         hints = vec![Hint { keys: "".into(), label: tr!("No links on screen").into() }];
     }
     // Keep focus-aware controls in sync with keyboard routing.
+    window.global::<crate::Keys>().set_context(if state == "find" { "composer" } else { state }.into());
     window.global::<Focus>().set_mode(state.into());
     // Every scroll report comes here: updating the persistent VecModel in place
     // keeps the shortcut bar untouched when hints are unchanged and updates

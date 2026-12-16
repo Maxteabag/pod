@@ -247,7 +247,8 @@ export component InstantCanvas inherits Rectangle {
                 // i18n: Instant New Chat Canvas close button (returns to active chat)
                 label: @tr("Back to chat");
                 // i18n: Quick chat setup, tooltip for returning to chat with the Escape key
-                tip: @tr("Back to chat · Esc");
+                tip: @tr("Back to chat");
+                shortcut-action: "escape";
                 tip-below: true;
                 accessible-id: "instant-close";
                 clicked => { LaunchHub.close-instant(); }

@@ -424,11 +424,13 @@ export component MediaPlayer inherits Rectangle {
                 if !PlaybackBridge.web-video: IconButton {
                     y: (parent.height - self.height) / 2;
                     icon: PlaybackBridge.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg");
+                    shortcut-context: "playback";
+                    shortcut-action: "media-toggle";
                     tip: PlaybackBridge.playing
-                        // i18n: media player, tooltip of the play/pause button while playing (verb); Space is its key, a key name left as is
-                        ? @tr("Pause (Space)")
-                        // i18n: media player, tooltip of the play/pause button while paused (verb); Space is its key, a key name left as is
-                        : @tr("Play (Space)");
+                        // i18n: media player, tooltip of the play/pause button while playing (verb)
+                        ? @tr("Pause")
+                        // i18n: media player, tooltip of the play/pause button while paused (verb)
+                        : @tr("Play");
                     clicked => { root.focus-keys(); PlaybackBridge.toggle(); }
                 }
                 if !PlaybackBridge.web-video: HorizontalLayout {
@@ -489,11 +491,13 @@ export component MediaPlayer inherits Rectangle {
                 if PlaybackBridge.has-volume && !PlaybackBridge.web-video: IconButton {
                     y: (parent.height - self.height) / 2;
                     icon: PlaybackBridge.muted || PlaybackBridge.volume <= 0 ? @image-url("icons/rail-muted.svg") : @image-url("icons/rail-sound.svg");
+                    shortcut-context: "playback";
+                    shortcut-action: "media-mute";
                     tip: PlaybackBridge.muted
-                        // i18n: media player, tooltip of the speaker button while muted (verb); M is its key, a key name left as is
-                        ? @tr("Unmute (M)")
-                        // i18n: media player, tooltip of the speaker button (verb); M is its key, a key name left as is
-                        : @tr("Mute (M)");
+                        // i18n: media player, tooltip of the speaker button while muted (verb)
+                        ? @tr("Unmute")
+                        // i18n: media player, tooltip of the speaker button (verb)
+                        : @tr("Mute");
                     clicked => { root.focus-keys(); PlaybackBridge.toggle-mute(); }
                 }
                 if PlaybackBridge.has-volume && !PlaybackBridge.web-video && root.width >= Grid.u245: Track {
@@ -508,11 +512,13 @@ export component MediaPlayer inherits Rectangle {
                 if PlaybackBridge.has-rate: IconButton {
                     y: (parent.height - self.height) / 2;
                     icon: root.floating ? @image-url("icons/dock-player.svg") : @image-url("icons/float-player.svg");
+                    shortcut-context: "playback";
+                    shortcut-action: "media-float";
                     tip: root.floating
-                        // i18n: media player, move playback back to the main window. P is the key.
-                        ? @tr("Return to player (P)")
-                        // i18n: media player, open an always-on-top window. P is the key.
-                        : @tr("Float player (P)");
+                        // i18n: media player, move playback back to the main window
+                        ? @tr("Return to player")
+                        // i18n: media player, open an always-on-top window
+                        : @tr("Float player");
                     clicked => { PlaybackBridge.toggle-floating(); }
                 }
                 if PlaybackBridge.has-system-player: IconButton {
@@ -527,17 +533,21 @@ export component MediaPlayer inherits Rectangle {
                     y: (parent.height - self.height) / 2;
                     icon: @image-url("icons/close.svg");
                     // i18n: Video player, close the viewer.
+                    shortcut-context: "playback";
+                    shortcut-action: "media-close";
                     tip: @tr("Close player");
                     clicked => { PlaybackBridge.close-video(); }
                 }
                 if root.video: IconButton {
                     y: (parent.height - self.height) / 2;
                     icon: PlaybackBridge.fullscreen ? @image-url("icons/fullscreen-exit.svg") : @image-url("icons/fullscreen.svg");
+                    shortcut-context: "playback";
+                    shortcut-action: "media-fullscreen";
                     tip: PlaybackBridge.fullscreen
-                        // i18n: media player, tooltip of the fullscreen button while in fullscreen (verb phrase); F and Esc are its keys, key names left as is
-                        ? @tr("Leave fullscreen (F or Esc)")
-                        // i18n: media player, tooltip of the fullscreen button (verb sense: show the video fullscreen); F is its key, a key name left as is
-                        : @tr("Fullscreen (F)");
+                        // i18n: media player, tooltip of the fullscreen button while in fullscreen (verb phrase)
+                        ? @tr("Leave fullscreen")
+                        // i18n: media player, tooltip of the fullscreen button (verb sense: show the video fullscreen)
+                        : @tr("Fullscreen");
                     clicked => { root.focus-keys(); PlaybackBridge.toggle-fullscreen(); }
                 }
             }

@@ -6,7 +6,7 @@ import { Panel, Row, Badge, Composer as ComposerSurface, SectionHeader, ChromeLa
 import { PlainEditor } from "fields.slint";
 import { Palette, Look } from "theme.slint";
 import {
-    Attachment, MentionRow, MentionBridge, WaitingTurn, ComposerKeys,
+    Attachment, MentionRow, MentionBridge, WaitingTurn,
     SendOption, SendChoice, TipButton, AttachmentChip,
 } from "composer/models.slint";
 import { ComposerKey, ComposerTool } from "composer/controls.slint";
@@ -16,7 +16,7 @@ import { ComposerNotices } from "composer/notices.slint";
 import { TooltipArea } from "tooltip.slint";
 
 export {
-    Attachment, MentionRow, MentionBridge, WaitingTurn, ComposerKeys,
+    Attachment, MentionRow, MentionBridge, WaitingTurn,
     SendOption, SendChoice, TipButton, QueueStrip,
 }
 
@@ -61,10 +61,6 @@ export component Composer inherits FocusScope {
         }
         if (event.text == Key.End && event.modifiers.control) {
             root.jump-to-latest();
-            return accept;
-        }
-        if ((event.text == "o" || event.text == "O") && event.modifiers.control && event.modifiers.shift) {
-            root.attach();
             return accept;
         }
         reject
@@ -152,6 +148,11 @@ export component Composer inherits FocusScope {
     property <bool> has-notices: root.starting != "" || root.recording || root.transcribing > 0 || root.quota-notice != "" || root.read-only-note != "" || root.stop-notice != "" || (root.queued > 0 && !root.strip-shown) || (root.any-mode-active || MentionBridge.policy-label != "") || root.route != "";
 
     // Universal "+" context & mode menu popover above the left "+" button.
+    in property <bool> active-pane;
+    property <int> context-request: MentionBridge.context-request;
+    changed context-request => {
+        if (root.active-pane && root.active && !root.popup-active) { plus-menu.show(); }
+    }
     plus-menu := PopupWindow {
         x: Grid.u2;
         y: -self.height - Grid.u3;
@@ -364,6 +365,7 @@ export component Composer inherits FocusScope {
                             label: @tr("Add context, files, or modes");
                             // i18n: Message composer, tooltip for the menu of attachments and task options
                             tip: @tr("Add context, files, or modes");
+                            shortcut-action: root.active-pane ? "composer-menu" : "";
                             tint: root.any-mode-active ? Palette.accent : Palette.muted;
                             accessible-id: "composer-attach";
                             clicked => { plus-menu.show(); }
@@ -441,6 +443,7 @@ export component Composer inherits FocusScope {
                             label: root.recording ? @tr("Stop and send") : @tr("Record a voice message");
                             // i18n: Message composer, microphone tooltip toggling between starting and ending a recording
                             tip: root.recording ? @tr("Stop and send") : @tr("Record a voice message");
+                            shortcut-action: "talk";
                             tint: root.recording ? Palette.danger : Palette.muted;
                             accessible-id: "composer-voice";
                             clicked => { root.talk(); }
@@ -466,8 +469,9 @@ export component Composer inherits FocusScope {
                             }
                             stop-touch := TooltipArea {
                                 anchor-top: frame.absolute-position.y;
-                                // i18n: Message composer, tooltip for interrupting the current turn, the optional value is a keyboard shortcut
-                                tip: ComposerKeys.stop == "" ? @tr("Stop") : @tr("Stop · {}", ComposerKeys.stop);
+                                // i18n: Message composer, tooltip for interrupting the current turn
+                                tip: @tr("Stop");
+                                shortcut-action: "stop-agent";
                                 mouse-cursor: pointer;
                                 clicked => { root.stop(); }
                             }

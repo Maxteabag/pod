@@ -2,6 +2,7 @@ import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Palette } from "../theme.slint";
 import { ProfileBridge } from "../profile.slint";
+import { Keys } from "../tooltip.slint";
 import { ChatMenu, ChatMenuItem, PaneView } from "models.slint";
 
 export component ChatMenuPopup inherits Rectangle {
@@ -41,7 +42,7 @@ export component ChatMenuPopup inherits Rectangle {
           id: "chat-menu-search";
           // i18n: the chat's ⋯ menu, item (an action) that opens the find bar to search this chat's messages
           text: @tr("search.in_chat" => "Search in chat");
-          key: "Ctrl+F";
+          key: Keys.label("find-in-chat");
           clicked => { ChatMenu.search-in-chat(); }
       }
       if ChatMenu.submenu == "" && ChatMenu.view-shown: ChatMenuItem {

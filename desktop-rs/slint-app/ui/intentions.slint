@@ -91,6 +91,7 @@ export component Intentions inherits Rectangle {
                     icon: @image-url("icons/refresh.svg");
                     // i18n: Intentions list, accessible name for reloading the list
                     label: @tr("Refresh intentions");
+                    shortcut-action: "refresh";
                     clicked => { IntentionsBridge.refresh(); }
                 }
                 IconButton {
@@ -99,6 +100,7 @@ export component Intentions inherits Rectangle {
                     icon: @image-url("icons/close.svg");
                     // i18n: Intentions list, navigation button returning to conversations
                     label: @tr("Back to chats");
+                    shortcut-action: "chats";
                     clicked => { root.close(); }
                 }
             }

@@ -23,6 +23,12 @@ use super::events::{defer_wake_one_tick, pump_now, with_window};
 
 /// Wires every window callback, Slint global bridge, and feature view onto `window`.
 pub(crate) fn wire_window(state: &Rc<App>, window: &AppWindow) {
+    let app = Rc::downgrade(state);
+    window.global::<crate::Keys>().on_resolve(move |context, action, _revision| {
+        app.upgrade().and_then(|app| {
+            crate::keymap::shortcut_label(&context, &action, &commands::overrides(&app))
+        }).unwrap_or_default().into()
+    });
     look::wire(state, window);
     mention_view::sync_policy_badge(state, window);
     scroll_journal::sync_dashcam_prop();

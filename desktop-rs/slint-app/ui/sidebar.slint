@@ -205,6 +205,7 @@ export component Sidebar inherits Surface {
                     min-width: 0px;
                     search := Field {
                         input-id: "sidebar-search";
+                        shortcut-action: "agent-search";
                         accessible-label: self.placeholder-text;
                         width: parent.width;
                         height: parent.height;
@@ -241,8 +242,9 @@ export component Sidebar inherits Surface {
                         colorize: Palette.accent;
                     }
                     new-touch := TooltipArea {
-                        // i18n: chat list, tooltip for the plus button and its keyboard shortcut
-                        tip: @tr("New chat (Ctrl+N)");
+                        // i18n: chat list, tooltip for the plus button
+                        tip: @tr("New chat");
+                        shortcut-action: "new";
                         tip-below: true;
                         mouse-cursor: pointer;
                         clicked => { root.new-agent(); }
@@ -325,13 +327,13 @@ export component Sidebar inherits Surface {
                     // At the minimum width four targets share 108px including the frame.
                     spacing: scopes.width < Grid.u55 ? Space.pin / 2 : Space.pin;
                     // i18n: chat list, filter pill above the chats: shows every chat
-                    all-filter := ScopePill { icon-only: scopes.icons; accessible-id: "scope-all"; icon: @image-url("icons/rail-chats.svg"); label: @tr("All"); on: root.scope == "all"; clicked => { root.choose-scope("all"); } }
+                    all-filter := ScopePill { icon-only: scopes.icons; accessible-id: "scope-all"; shortcut-action: "list-all"; icon: @image-url("icons/rail-chats.svg"); label: @tr("All"); on: root.scope == "all"; clicked => { root.choose-scope("all"); } }
                     // i18n: chat list, filter pill above the chats: shows the chats whose agent is busy right now
-                    work-filter := ScopePill { icon-only: scopes.icons; icon: @image-url("icons/work.svg"); label: @tr("Working"); count: root.triage-working; on: root.scope == "working"; accessible-id: "scope-working"; clicked => { root.choose-scope("working"); } }
+                    work-filter := ScopePill { icon-only: scopes.icons; icon: @image-url("icons/work.svg"); label: @tr("Working"); count: root.triage-working; on: root.scope == "working"; accessible-id: "scope-working"; shortcut-action: "list-working"; clicked => { root.choose-scope("working"); } }
                     // i18n: chat list, filter pill above the chats: shows the chats waiting for the user's answer or attention
-                    attention-filter := ScopePill { icon-only: scopes.icons; icon: @image-url("icons/rail-updates.svg"); label: root.width < Grid.u124 ? @tr("Needs") : @tr("Needs you"); full-label: @tr("Needs you"); count: root.triage-needs; on: root.scope == "needs-you"; accessible-id: "scope-needs-you"; clicked => { root.choose-scope("needs-you"); } }
+                    attention-filter := ScopePill { icon-only: scopes.icons; icon: @image-url("icons/rail-updates.svg"); label: root.width < Grid.u124 ? @tr("Needs") : @tr("Needs you"); full-label: @tr("Needs you"); count: root.triage-needs; on: root.scope == "needs-you"; accessible-id: "scope-needs-you"; shortcut-action: "list-needs-you"; clicked => { root.choose-scope("needs-you"); } }
                     // i18n: chat list, filter pill above the chats: shows the chats the user put off until later
-                    snooze-filter := ScopePill { icon-only: scopes.icons; icon: @image-url("icons/clock.svg"); label: @tr("Snoozed"); count: root.triage-snoozed; on: root.scope == "snoozed"; accessible-id: "scope-snoozed"; clicked => { root.choose-scope("snoozed"); } }
+                    snooze-filter := ScopePill { icon-only: scopes.icons; icon: @image-url("icons/clock.svg"); label: @tr("Snoozed"); count: root.triage-snoozed; on: root.scope == "snoozed"; accessible-id: "scope-snoozed"; shortcut-action: "list-snoozed"; clicked => { root.choose-scope("snoozed"); } }
                 }
             }
             // At large interface scales a three-line header can leave
@@ -365,9 +367,9 @@ export component Sidebar inherits Surface {
                     // i18n: opens pending requests for decisions
                     decisions := ScopePill { height: parent.height; show-icon-count: true; icon: @image-url("icons/decision.svg"); label: @tr("Decisions"); count: root.brief-decisions; accessible-id: "front-desk-decisions"; clicked => { root.brief-decisions-open(); } }
                     // i18n: shows workers that stalled or have quota warnings
-                    watch := ScopePill { height: parent.height; show-icon-count: true; icon: @image-url("icons/watch.svg"); label: @tr("Watch"); count: root.brief-watch; on: root.scope == "watch"; accessible-id: "front-desk-watch"; clicked => { root.choose-scope(root.scope == "watch" ? "all" : "watch"); } }
+                    watch := ScopePill { height: parent.height; show-icon-count: true; icon: @image-url("icons/watch.svg"); label: @tr("Watch"); count: root.brief-watch; on: root.scope == "watch"; accessible-id: "front-desk-watch"; shortcut-action: root.scope == "watch" ? "list-all" : "list-watch"; clicked => { root.choose-scope(root.scope == "watch" ? "all" : "watch"); } }
                     // i18n: copy a front desk summary to the clipboard
-                    copy-brief := ScopePill { height: parent.height; icon: @image-url("icons/copy.svg"); label: root.brief-copied ? @tr("Copied") : @tr("Copy brief"); accessible-id: "front-desk-copy"; accessible-description: root.brief-line; clicked => { root.brief-copy(); } }
+                    copy-brief := ScopePill { height: parent.height; icon: @image-url("icons/copy.svg"); label: root.brief-copied ? @tr("Copied") : @tr("Copy brief"); accessible-id: "front-desk-copy"; shortcut-action: "copy-brief"; accessible-description: root.brief-line; clicked => { root.brief-copy(); } }
                 }
                 popup-mode := ScopePill {
                     width: brief.short ? Math.min(Design.target, parent.width / 4) : parent.width;

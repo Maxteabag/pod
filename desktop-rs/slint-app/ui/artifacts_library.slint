@@ -473,6 +473,7 @@ export component ArtifactsLibrary inherits Rectangle {
                     icon: @image-url("icons/refresh.svg");
                     // i18n: Artifacts Library page, refresh button (verb phrase)
                     label: @tr("Refresh artifacts");
+                    shortcut-action: "refresh";
                     clicked => { ArtifactsLibraryBridge.refresh(); }
                 }
                 IconButton {
@@ -481,6 +482,7 @@ export component ArtifactsLibrary inherits Rectangle {
                     icon: @image-url("icons/close.svg");
                     // i18n: Artifacts Library page, close button that returns to chats
                     label: @tr("Back to chats");
+                    shortcut-action: "chats";
                     clicked => { root.close(); }
                 }
             }

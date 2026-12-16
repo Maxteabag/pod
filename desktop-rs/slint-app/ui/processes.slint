@@ -287,6 +287,7 @@ export component ProcessPopover inherits Rectangle {
                         icon: @image-url("icons/close.svg");
                         // i18n: process list popover, close button
                         tip: @tr("Close");
+                        shortcut-action: "escape";
                         clicked => { root.dismissed(); }
                     }
                 }
