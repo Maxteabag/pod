@@ -305,6 +305,51 @@ mod source {
         );
     }
     #[test]
+    fn assistant_work_owns_one_wrench_in_the_shared_action() {
+        inspect(REPLY).unwrap();
+        let action = REPLY
+            .split_once("component ReplyAction inherits")
+            .unwrap()
+            .1;
+        let start = action.find("Image {").unwrap();
+        let end = action.find("hit := TooltipArea").unwrap();
+        let icon = action[start..end].trim_end();
+        let wrench = r#"@image-url("../icons/work.svg")"#;
+        let save = r#"@image-url("../icons/artifacts.svg")"#;
+        assert!(icon.contains(wrench) && icon.contains(save));
+
+        // Leave the button, tooltip, accessibility label and hit area intact.
+        let extra = format!("Image {{ source: {wrench}; }}");
+        let mut accepted = Vec::new();
+        for (name, replacement) in [
+            ("missing", String::new()),
+            ("duplicate", format!("{icon} {extra}")),
+            (
+                "nested duplicate",
+                format!("{icon} Rectangle {{ {extra} }}"),
+            ),
+            ("repeated", format!("for item in 2: {icon}")),
+            (
+                "missing on Work",
+                format!(r#"if root.kind != "work": {icon}"#),
+            ),
+            ("two wrench branches", icon.replace(save, wrench)),
+            (
+                "swapped with Save",
+                icon.replace(&format!("{save} : {wrench}"), &format!("{wrench} : {save}")),
+            ),
+        ] {
+            let changed = REPLY.replacen(icon, &replacement, 1);
+            assert_ne!(changed, REPLY, "missing mutation: {name}");
+            match inspect(&changed) {
+                Ok(()) => accepted.push(name),
+                Err(reason) => assert!(reason.contains("reply actions"), "{name}: {reason}"),
+            }
+        }
+        assert!(accepted.is_empty(), "audit accepted {accepted:?}");
+    }
+
+    #[test]
     fn action_ownership_includes_show_work_and_excludes_the_user_gutter() {
         let twice = REPLY.matches(r#"@image-url("../icons/work.svg")"#).count();
         assert_eq!(twice, 2);
