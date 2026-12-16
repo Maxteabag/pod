@@ -340,21 +340,34 @@ fn live_outline(root: &Node) -> bool {
     true
 }
 
-// Both the ordinary title and its shimmering alternative occupy the first
-// row of the live column. A local text alias must not opt out of the check.
+// Check the primary row even if a property hides the title binding, and
+// every title-bearing alternate row, including conditional variants.
 fn live_title(root: &Node) -> bool {
     let Some(column) = children(root).find(|n| kind(n) == "VerticalLayout") else {
         return false;
     };
-    let Some(row) = children(&column).next() else {
+    let Some(first) = children(&column).next() else {
         return false;
     };
-    kind(&row) == "HorizontalLayout"
-        && children(&row).any(|child| kind(&child) == "Text")
-        && matches!(
-            binding(&row, "height").as_deref(),
-            Some("Grid.u10*ChatText.scale" | "ChatText.scale*Grid.u10")
-        )
+    if kind(&first) != "HorizontalLayout" || !children(&first).any(|n| kind(&n) == "Text") {
+        return false;
+    }
+    let title = |child: Node| {
+        binding(&child, "text").is_some_and(|text| {
+            text == "root.live.title"
+                || binding(root, text.strip_prefix("root.").unwrap_or(&text)).as_deref()
+                    == Some("root.live.title")
+        })
+    };
+    root.descendants()
+        .filter(|node| node.kind() == K::Element && kind(node) == "HorizontalLayout")
+        .filter(|row| row.node == first.node || children(row).any(title))
+        .all(|row| {
+            matches!(
+                binding(&row, "height").as_deref(),
+                Some("Grid.u10*ChatText.scale" | "ChatText.scale*Grid.u10")
+            )
+        })
 }
 
 pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {

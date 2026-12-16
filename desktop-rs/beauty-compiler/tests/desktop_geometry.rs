@@ -522,6 +522,13 @@ mod source {
             1,
         );
         assert!(alias.contains("text: root.caption;"));
+        for (source, text) in [(cards, "root.live.title"), (alias.as_str(), "root.caption")] {
+            let timing = r#"if root.stacked && root.live.meta != "": timing"#;
+            let extra = format!(
+                "if root.tiny: HorizontalLayout {{ height: Grid.u20 * ChatText.scale; Text {{ text: {text}; }} }} {timing}"
+            );
+            reject(source, timing, &extra, "live title");
+        }
         reject(
             &alias,
             "height: Grid.u10 * ChatText.scale;",
@@ -637,7 +644,7 @@ fn live_row_requires_real_subtitle_ink_and_each_painted_edge() {
                 } else if (px(40.)..px(111.)).contains(&x)
                     && x % 3 == 0
                     && ((px(11.)..px(19.)).contains(&y)
-                        || (subtitle && (px(39.)..px(48.)).contains(&y)))
+                        || (subtitle && (px(39.) + (x / 3) % 3..px(48.)).contains(&y)))
                 {
                     muted
                 } else {
@@ -649,6 +656,16 @@ fn live_row_requires_real_subtitle_ink_and_each_painted_edge() {
         let empty = frame(paper, paper, false);
         assert!(live_subtitle(panel, line, scale, muted, with_text));
         assert!(!live_subtitle(panel, line, scale, muted, empty));
+        for thickness in [1, 4] {
+            let flat = |x, y| {
+                if (px(41.)..px(41.) + thickness).contains(&y) {
+                    Some(muted)
+                } else {
+                    empty(x, y)
+                }
+            };
+            assert!(!live_subtitle(panel, line, scale, muted, flat));
+        }
         assert!(!live_subtitle(
             panel,
             Box2(38., 10., 120., 17.),
