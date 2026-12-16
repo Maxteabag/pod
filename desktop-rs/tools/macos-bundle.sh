@@ -1,14 +1,26 @@
 #!/usr/bin/env bash
-# Wraps a macOS clarp-slint binary in Clarp.app (Info.plist, the icon from
-# desktop-rs/macos/icon.icns), signs it ad hoc and zips it for download:
+# Wraps and signs a macOS clarp-slint binary for distribution:
 #   desktop-rs/tools/macos-bundle.sh BINARY VERSION ZIP
+#   desktop-rs/tools/macos-bundle.sh BINARY VERSION APP_PATH --app-dir
 # Runs on macOS only (plutil, codesign, ditto); CI calls it.
 set -euo pipefail
-binary=$1 version=$2 zip=$3
+if [[ $# -ne 3 && ( $# -ne 4 || ${4:-} != --app-dir ) ]]; then
+    echo "Usage: $0 BINARY VERSION ZIP | BINARY VERSION APP_PATH --app-dir" >&2
+    exit 2
+fi
+binary=$1 version=$2 output=$3
+app_name=Clarp.app
+if [[ $# -eq 4 ]]; then
+    app_name=$(basename "$output")
+    if [[ $app_name != *.app || -e $output || -L $output ]]; then
+        echo "Expected a new .app output path: $output" >&2
+        exit 2
+    fi
+fi
 root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d "${RUNNER_TEMP:-/var/tmp}/clarp-bundle.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-app="$work/Clarp.app"
+app="$work/$app_name"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/clarp-slint"
 chmod 755 "$app/Contents/MacOS/clarp-slint"
@@ -59,9 +71,37 @@ for lproj in "$root"/desktop-rs/macos/*.lproj; do
     plutil -lint "$app/Contents/Resources/$(basename "$lproj")/InfoPlist.strings"
 done
 
-codesign --force --sign - --timestamp=none "$app"
-codesign --verify --strict --verbose=2 "$app"
-mkdir -p "$(dirname "$zip")"
-rm -f "$zip"
-ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
-echo "bundled $zip"
+if [[ -n ${MACOS_SIGN_IDENTITY:-} ]]; then
+    sign() {
+        if [[ -n ${MACOS_SIGN_KEYCHAIN:-} ]]; then
+            set -- --keychain "$MACOS_SIGN_KEYCHAIN" "$@"
+        fi
+        codesign --force --options runtime --timestamp --sign "$MACOS_SIGN_IDENTITY" "$@"
+    }
+
+    # Sign embedded code from the inside out. The main executable is signed
+    # with the enclosing app, which is the only item that needs microphone access.
+    find "$app/Contents" -depth \( -type d \( -name '*.framework' -o -name '*.app' \
+        -o -name '*.xpc' -o -name '*.appex' \) -o -type f \( -name '*.dylib' \
+        -o -name '*.so' -o -perm -100 \) \) -print0 > "$work/nested-code"
+    while IFS= read -r -d '' item; do
+        if [[ $item == "$app/Contents/MacOS/clarp-slint" ]]; then
+            continue
+        fi
+        if [[ -d $item || $(file -b "$item") == *Mach-O* ]]; then
+            sign "$item"
+        fi
+    done < "$work/nested-code"
+    sign --entitlements "$root/desktop-rs/macos/entitlements.plist" "$app"
+else
+    codesign --force --sign - --timestamp=none "$app"
+fi
+codesign --verify --deep --strict --verbose=2 "$app"
+mkdir -p "$(dirname "$output")"
+if [[ $# -eq 4 ]]; then
+    mv "$app" "$output"
+else
+    rm -f "$output"
+    ditto -c -k --sequesterRsrc --keepParent "$app" "$output"
+fi
+echo "bundled $output"
