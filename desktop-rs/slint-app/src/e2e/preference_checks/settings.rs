@@ -473,8 +473,42 @@ pub(in crate::e2e) fn settings_check(out: String) {
         ("open the final category", Box::new(|_, w, _| {
             check(w.get_settings_category() == "client" && w.get_setting_rows().row_count() > 0,
                 "the scrolled category accepts a pointer click and opens Client & File");
-            use slint::ComponentHandle;
             check(control("sidebar-row:rachel").is_some(), "the wide page includes the chat list");
+            w.invoke_focus_search();
+            true
+        })),
+        ("hide a focused sidebar search", Box::new(|_, w, _| {
+            check(w.get_search_focused(), "the visible chat search has the keyboard");
+            headless::press_with(&[Key::Control], "b");
+            true
+        })),
+        ("handoff from chat search", Box::new(|_, w, _| {
+            check(!w.get_sidebar_visible() && w.get_settings_search_focused(),
+                "hiding chat search gives the keyboard to Settings search");
+            headless::press_with(&[Key::Control], "b");
+            true
+        })),
+        ("focus the wide chat list", Box::new(|_, w, _| {
+            check(w.get_sidebar_visible() && w.get_settings_search_focused(),
+                "showing the chat list keeps the Settings search focus");
+            w.invoke_focus_sidebar();
+            true
+        })),
+        ("hide the focused list", Box::new(|_, w, _| {
+            check(w.get_sidebar_focused(), "the visible chat list has the keyboard");
+            headless::press_with(&[Key::Control], "b");
+            true
+        })),
+        ("handoff from the list", Box::new(|_, w, _| {
+            check(!w.get_sidebar_visible() && w.get_settings_focused(),
+                "hiding the chat list returns the keyboard to the Settings form");
+            headless::press_with(&[Key::Control], "b");
+            true
+        })),
+        ("resize Settings with the sidebar enabled", Box::new(|_, w, _| {
+            use slint::ComponentHandle;
+            check(w.get_sidebar_visible() && w.get_settings_focused(),
+                "showing the sidebar preserves the Settings form focus");
             w.window().set_size(slint::LogicalSize::new(520., 640.));
             w.invoke_focus_settings_search();
             true
