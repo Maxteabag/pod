@@ -239,78 +239,87 @@ component JanitorEditor inherits VerticalLayout {
         model: root.editor.hooks;
         current-index: root.editor.draft.hook;
     }
-    HorizontalLayout {
+    // Keep the draft on the form so fields that do not apply can leave
+    // the layout without changing the values passed to the presenter.
+    property <string> debounce: root.editor.draft.debounce;
+    property <string> interval: root.editor.draft.interval;
+    property <string> idle: root.editor.draft.idle;
+    property <string> model-id: root.editor.draft.model;
+    property <int> tier: root.editor.draft.tier;
+    property <string> prompt: root.editor.draft.prompt;
+
+    if !root.editor.uses-model: HorizontalLayout {
         spacing: Space.normal;
+        cross-axis-alignment: end;
         VerticalLayout {
             spacing: Space.tight;
-            visible: root.editor.uses-model;
-            DetailText { text: root.editor.lock-debounce ? @tr("Debounce (seconds) · locked by policy") : @tr("Debounce (seconds)"); }
-            debounce := Field {
-                input-id: "module-editor-debounce";
-                accessible-label: @tr("Debounce (seconds)");
-                text: root.editor.draft.debounce;
-                enabled: root.ready && !root.editor.lock-debounce;
-            }
-        }
-        VerticalLayout {
-            spacing: Space.tight;
-            visible: !root.editor.uses-model;
             DetailText { text: root.editor.lock-interval ? @tr("Interval (seconds) · locked by policy") : @tr("Interval (seconds)"); }
-            interval := Field {
+            Field {
                 input-id: "module-editor-interval";
                 accessible-label: @tr("Interval (seconds)");
-                text: root.editor.draft.interval;
+                text <=> root.interval;
                 enabled: root.ready && !root.editor.lock-interval;
             }
         }
         VerticalLayout {
             spacing: Space.tight;
-            visible: !root.editor.uses-model;
             DetailText { text: root.editor.lock-idle ? @tr("Idle threshold (seconds) · locked by policy") : @tr("Idle threshold (seconds)"); }
-            idle := Field {
+            Field {
                 input-id: "module-editor-idle";
                 accessible-label: @tr("Idle threshold (seconds)");
-                text: root.editor.draft.idle;
+                text <=> root.idle;
                 enabled: root.ready && !root.editor.lock-idle;
             }
         }
     }
-    if root.editor.uses-model: DetailText { text: root.editor.automatic-routing; }
-    HorizontalLayout {
-        visible: root.editor.uses-model;
+    if root.editor.uses-model: VerticalLayout {
         spacing: Space.normal;
         VerticalLayout {
             spacing: Space.tight;
-            DetailText { text: root.editor.lock-model ? @tr("Model override · locked by policy") : @tr("Model override"); }
-            model-id := Field {
-                input-id: "module-editor-model";
-                accessible-label: @tr("Model override");
-                placeholder-text: @tr("Host default");
-                text: root.editor.draft.model;
-                enabled: root.ready && !root.editor.lock-model;
+            DetailText { text: root.editor.lock-debounce ? @tr("Debounce (seconds) · locked by policy") : @tr("Debounce (seconds)"); }
+            Field {
+                input-id: "module-editor-debounce";
+                accessible-label: @tr("Debounce (seconds)");
+                text <=> root.debounce;
+                enabled: root.ready && !root.editor.lock-debounce;
             }
         }
-        VerticalLayout {
-            spacing: Space.tight;
-            visible: root.editor.managed;
-            DetailText { text: root.editor.lock-tier ? @tr("Residency tier · locked by policy") : @tr("Residency tier"); }
-            tier := SelectBox {
-                height: Grid.u18;
-                accessible-label: @tr("Residency tier");
-                enabled: root.ready && !root.editor.lock-tier && root.editor.tiers.length > 0;
-                model: root.editor.tiers;
-                current-index: root.editor.draft.tier;
+        DetailText { text: root.editor.automatic-routing; }
+        HorizontalLayout {
+            spacing: Space.normal;
+            cross-axis-alignment: end;
+            VerticalLayout {
+                spacing: Space.tight;
+                DetailText { text: root.editor.lock-model ? @tr("Model override · locked by policy") : @tr("Model override"); }
+                Field {
+                    input-id: "module-editor-model";
+                    accessible-label: @tr("Model override");
+                    placeholder-text: @tr("Host default");
+                    text <=> root.model-id;
+                    enabled: root.ready && !root.editor.lock-model;
+                }
+            }
+            if root.editor.managed: VerticalLayout {
+                spacing: Space.tight;
+                DetailText { text: root.editor.lock-tier ? @tr("Residency tier · locked by policy") : @tr("Residency tier"); }
+                SelectBox {
+                    height: Grid.u18;
+                    accessible-id: "module-editor-tier";
+                    accessible-label: @tr("Residency tier");
+                    enabled: root.ready && !root.editor.lock-tier && root.editor.tiers.length > 0;
+                    model: root.editor.tiers;
+                    current-index <=> root.tier;
+                }
             }
         }
-    }
-    if root.editor.uses-model: DetailText { text: root.editor.lock-prompt ? @tr("Prompt · locked by policy") : @tr("Prompt"); }
-    prompt := Editor {
-        visible: root.editor.uses-model;
-        accessible-label: @tr("Prompt");
-        preferred-height: Grid.u60;
-        text: root.editor.draft.prompt;
-        wrap: word-wrap;
-        enabled: root.ready && !root.editor.lock-prompt;
+        DetailText { text: root.editor.lock-prompt ? @tr("Prompt · locked by policy") : @tr("Prompt"); }
+        Editor {
+            accessible-label: @tr("Prompt");
+            preferred-height: Grid.u60;
+            text <=> root.prompt;
+            wrap: word-wrap;
+            enabled: root.ready && !root.editor.lock-prompt;
+        }
     }
     active := CheckBox {
         accessible-id: "module-editor-enabled";
@@ -332,14 +341,15 @@ component JanitorEditor inherits VerticalLayout {
             primary: true;
             clicked => {
                 ModulesBridge.save(root.editor.id, {
-                    hook: hook.current-index, tier: tier.current-index,
-                    debounce: debounce.text, interval: interval.text, idle: idle.text,
-                    model: model-id.text, prompt: prompt.text, active: active.checked,
+                    hook: hook.current-index, tier: root.tier,
+                    debounce: root.debounce, interval: root.interval, idle: root.idle,
+                    model: root.model-id, prompt: root.prompt, active: active.checked,
                 });
             }
         }
         ModuleButton {
             text: @tr("Cancel");
+            accessible-id: "module-editor-cancel";
             enabled: !ModulesBridge.busy;
             clicked => { ModulesBridge.close-editor(); }
         }
