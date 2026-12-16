@@ -113,6 +113,18 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
             }
         }
         ("Field", "TextInput") if named(element, "inner") => {
+            // The outer field also clips, but allows panned text to paint
+            // over the padding. Check the input's immediate viewport.
+            let inset_clip = elements(element).next().is_some_and(|parent| {
+                kind(&parent) == "Rectangle"
+                    && matches(&parent, &[("clip", "true")])
+                    && ["x", "width"].iter().all(|edge| {
+                        binding(&parent, edge).is_some_and(|v| v.contains("Design.input-inset"))
+                    })
+            });
+            if !inset_clip {
+                report("clip the panned input inside both field insets");
+            }
             let follows = binding(element, "x")
                 .is_some_and(|x| x.contains("Look.reveal(") && x.contains("self.caret-x"));
             if !follows

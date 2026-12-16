@@ -282,6 +282,22 @@ fn the_selected_path_can_scroll_inside_the_field() {
 }
 
 #[test]
+fn the_field_outline_cannot_replace_the_inset_clip() {
+    let fields = include_str!("../../slint-app/ui/fields.slint");
+    // Leave the outer clip on in both mutations.
+    let inner = "clip: true;\n        if root.text";
+    for replacement in ["if root.text", "clip: false;\n        if root.text"] {
+        rejects(fields, inner, replacement, "both field insets");
+    }
+    rejects(
+        fields,
+        "parent.width - self.x - Design.input-inset",
+        "parent.width - self.x",
+        "both field insets",
+    );
+}
+
+#[test]
 fn launch_mcp_choices_measure_names_and_wrapped_lines() {
     let start = include_str!("../../slint-app/ui/launch/start_dialog.slint");
     for measure in ["names.preferred-width", "lines.preferred-height"] {
