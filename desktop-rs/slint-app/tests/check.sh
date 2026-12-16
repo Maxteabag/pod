@@ -65,7 +65,7 @@ host_args=()
 # Rachel's prompt is at 10:00 UTC. Exercise the full two-digit hour
 # and English AM/PM marker regardless of the machine's local clock.
 [ "$name" = workspace-chrome ] && export TZ=UTC CLARP_LANGUAGE=en
-[[ "$name" == zen-reading || "$name" == tooltip-shortcuts ]] && export CLARP_HEADLESS_SIZE=1280x800 CLARP_LANGUAGE=en
+[[ "$name" == zen-reading || "$name" == tooltip-shortcuts || "$name" == message-actions ]] && export CLARP_HEADLESS_SIZE=1280x800 CLARP_LANGUAGE=en
 # A 90px live header has room for a short timer and a key, but the
 # hour field changes the fit. Restore this layout only in the test profile.
 if [ "$name" = work-rollover ]; then

@@ -720,13 +720,45 @@ fn check_shortcut(w: &AppWindow, label: &str, chord: &str) {
     let frame = headless::frame_rgb();
     let scale = w.window().scale_factor();
     let palette = w.global::<Palette>();
-    let ink = text_rows(&frame, inset, scale, palette.get_chrome_text(), 16).count();
     let fill = samples(&frame, inset, scale, palette.get_control());
+    // A single glyph can have very few solid pixels at this size. Read
+    // its antialiased strokes against the keycap fill.
+    let pixel = |length: f32| (length * scale).round() as u32;
+    let rgb = |color: slint::Color| [color.red(), color.green(), color.blue()];
+    let paper = rgb(palette.get_control());
+    let glyph = rgb(palette.get_chrome_text());
+    let ink = (pixel(inner.1 + 3.)..pixel(inner.1 + inner.3 - 3.))
+        .flat_map(|y| (pixel(inner.0 + 4.)..pixel(inner.0 + inner.2 - 4.)).map(move |x| (x, y)))
+        .filter_map(|(x, y)| frame.get_pixel_checked(x, y))
+        .filter(|p| beauty_compiler::geometry::status_ink(p.0, paper, glyph))
+        .count();
     check(ink >= 3 && fill >= 8, &format!("{label} keycap paints its glyphs and fill ({ink}, {fill})"));
     let caption = (outer.0, outer.1, inner.0 - outer.0, outer.3);
     check(
         text_rows(&frame, caption, scale, palette.get_text(), 16).count() >= 3,
         &format!("{label} tooltip paints its caption beside the badge"),
+    );
+}
+
+pub(super) fn message_tooltip(w: &AppWindow, label: &str, work: bool) {
+    if work {
+        check_shortcut(w, label, "W");
+        return;
+    }
+    let Some(tip) = element(w, "tooltip-overlay") else {
+        return check(false, &format!("missing tooltip for {label}"));
+    };
+    let area = rect(&tip);
+    check(
+        tip.accessible_label().as_deref() == Some(label)
+            && tip.accessible_description().is_none_or(|s| s.is_empty())
+            && inside(area, screen(w)),
+        &format!("{label} tooltip is unclipped and has no shortcut at {area:?}"),
+    );
+    let palette = w.global::<Palette>();
+    check(
+        text_rows(&headless::frame_rgb(), area, w.window().scale_factor(), palette.get_text(), 16).count() >= 3,
+        &format!("{label} tooltip paints its caption"),
     );
 }
 

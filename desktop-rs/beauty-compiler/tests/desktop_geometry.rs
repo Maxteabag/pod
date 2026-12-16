@@ -159,6 +159,16 @@ fn work_frame_clears_the_full_scrollbar_track() {
 }
 
 #[test]
+fn vertical_reply_actions_fit_alongside_the_reply() {
+    let reply = Box2(20., 12., 420., 80.);
+    let pill = surface(Box2(444., 16., 30., 56.), 16.);
+    let buttons = [19., 45.].map(|y| surface(Box2(447., y, 24., 24.), 12.));
+    assert!(reply_actions(reply, pill, &buttons, 1.));
+    assert!(!reply_actions(Box2(20., 12., 420., 48.), pill, &buttons, 1.));
+    assert!(!reply_actions(Box2(20., 12., 425., 80.), pill, &buttons, 1.));
+}
+
+#[test]
 fn opened_work_has_four_outer_arcs_and_no_turns_at_the_joins() {
     let clip = |y| Box2(48., y, 400., 60.);
     let band = |y, shift, height, radius| WorkBand {
@@ -298,30 +308,29 @@ mod source {
     fn action_ownership_includes_show_work_and_excludes_the_user_gutter() {
         let twice = REPLY.matches(r#"@image-url("../icons/work.svg")"#).count();
         assert_eq!(twice, 2);
-        let (prompt, reply) = REPLY
-            .split_once("if root.work-action: Rectangle {")
-            .unwrap();
-        let no_wrench = reply.replacen("icons/work.svg", "icons/copy.svg", 1);
-        let broken = format!("{prompt}if root.work-action: Rectangle {{{no_wrench}");
-        assert!(inspect(&broken).unwrap_err().contains("reply actions"));
         reject(
             REPLY,
-            "if root.work-action: Rectangle {",
-            "if root.work-action: Rectangle { x: parent.width;",
+            r#": @image-url("../icons/work.svg");"#,
+            r#": @image-url("../icons/copy.svg");"#,
+            "reply actions",
+        );
+        reject(
+            REPLY,
+            "kind: root.action(index);",
+            "kind: root.action(index); x: parent.width;",
             "reply actions",
         );
         for (old, new) in [
-            ("float-row.paired ? 1 : root.reply-actions - 1", "0"),
-            ("x: float-row.cell-x(self.slot);", "x: 0px;"),
-            ("y: float-row.cell-y(self.slot);", "y: 0px;"),
+            ("!inside-grid.paired || index == 0 ? index : index == 3 ? 1 : index + 1", "index"),
+            ("Math.mod(self.slot, root.columns) * inside-grid.step", "0px"),
+            ("y: root.inset + Math.floor(self.slot / root.columns) * inside-grid.step;", "y: 0px;"),
         ] {
             reject(REPLY, old, new, "reply actions");
         }
         reject(
             REPLY,
             "if root.terminal-prompt: Image {",
-            r#"if root.work-action: Rectangle {
-                x: parent.width - root.action-size;
+            r#"Rectangle {
                 Image { source: @image-url("../icons/work.svg"); }
             }
             if root.terminal-prompt: Image {"#,
@@ -329,9 +338,9 @@ mod source {
         );
         reject(
             REPLY,
-            "root.message.author == \"user\" && root.message.work-key",
-            "root.message.work-key",
-            "reply actions",
+            "if root.user-work && !root.measuring: Rectangle {",
+            "if !root.measuring: Rectangle {",
+            "outside the floating pill",
         );
     }
 

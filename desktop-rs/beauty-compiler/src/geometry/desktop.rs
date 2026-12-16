@@ -150,10 +150,16 @@ pub fn reply_actions(reply: Box2, pill: Surface, buttons: &[Surface], scale: f32
         return false;
     };
     let size = first.bounds.2;
+    let outside = frame.0 >= reply.right();
+    let area = if outside {
+        Box2(frame.0, reply.1, frame.2, reply.3)
+    } else {
+        reply
+    };
     if !(2..=4).contains(&buttons.len())
         || !valid(reply)
         || !valid(frame)
-        || !reply.shows(Some(frame), scale)
+        || !area.shows(Some(frame), scale)
         || !buttons.iter().all(|&button| {
             let b = button.bounds;
             valid(b)
@@ -186,7 +192,7 @@ pub fn reply_actions(reply: Box2, pill: Surface, buttons: &[Surface], scale: f32
                 && (b.bounds.1 - top - row as f32 * step).abs() <= eps
         })
     };
-    packed(buttons.len()) || packed(2) || packed(1)
+    packed(1) || (!outside && (packed(buttons.len()) || packed(2)))
 }
 
 /// The expanded box needs two clear logical pixels on each side, even

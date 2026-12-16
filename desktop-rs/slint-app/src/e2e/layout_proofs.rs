@@ -276,6 +276,15 @@ pub(super) fn icon_ink(w: &AppWindow, button: Box2, color: Color) -> usize {
         .count()
 }
 
+pub(super) fn reply_pill(w: &AppWindow, pane: &str, id: &str) -> Option<Box2> {
+    let tree = root(w);
+    let chat = descendant(&tree, &format!("chat:{pane}"))?;
+    let row = descendant(&chat, &format!("row:{id}"))?;
+    let pill = bounds(&frame_of(&row, &format!("msg-copy:{id}"))?);
+    check_track(w, &tree, pill, &format!("reply actions {id}"));
+    Some(pill)
+}
+
 pub(super) fn actions(w: &AppWindow, id: &str, label: &str, long_reply: bool) {
     themed("reply actions");
     let pick = |owner: &ItemRc, key: &str| descendant(owner, &format!("{key}:{id}"));

@@ -1,0 +1,11 @@
+#: slint-app/ui/transcript/row.slint
+msgid "Open in side panel"
+msgstr "在侧边栏中打开"
+
+#: slint-app/ui/transcript/row.slint
+msgid "Save as artifact"
+msgstr "保存为产物"
+
+#: slint-app/ui/transcript/row.slint
+msgid "Saved as artifact"
+msgstr "已保存为产物"
