@@ -157,6 +157,54 @@ fn work_band(band: &Node) -> bool {
         })
 }
 
+// The shared image chooses its normal glyph by action. A confirmation
+// replaces it temporarily for Copy or Save. Resolve the normal choice
+// without relying on the order of the branches or the other icon names.
+fn reply_icon(image: &Node, role: &str) -> Option<Node> {
+    let source = image.children().find(|n| {
+        n.kind() == K::Binding && n.child_text(K::Identifier).as_deref() == Some("source")
+    })?;
+    let mut value = source
+        .child_node(K::BindingExpression)?
+        .child_node(K::Expression)?;
+    while let Some(choice) = value.child_node(K::ConditionalExpression) {
+        let mut parts = choice.children().filter(|n| n.kind() == K::Expression);
+        let test = expression(&parts.next()?);
+        let yes = test != "root.confirmed"
+            && test.strip_prefix("root.kind==\"")?.strip_suffix('"')? == role;
+        value = parts.nth(usize::from(!yes))?;
+    }
+    value.child_node(K::AtImageUrl)
+}
+
+fn owns_work_glyph(action: &Node) -> bool {
+    let mut uses = action.descendants().filter(|n| {
+        n.kind() == K::AtImageUrl
+            && n.child_text(K::StringLiteral).as_deref() == Some(r#""../icons/work.svg""#)
+    });
+    let Some(wrench) = uses.next() else {
+        return false;
+    };
+    let Some(image) = elements(&wrench).next() else {
+        return false;
+    };
+    // A plain SubElement sits directly under the button. A repeater,
+    // conditional or nested wrapper could paint zero or several copies.
+    uses.next().is_none()
+        && kind(&image) == "Image"
+        && image
+            .parent()
+            .filter(|p| p.kind() == K::SubElement)
+            .and_then(|p| p.parent())
+            .is_some_and(|p| p.node == action.node)
+        && ["work", "msg-copy", "msg-panel", "msg-save-artifact"]
+            .iter()
+            .all(|role| {
+                reply_icon(&image, role)
+                    .is_some_and(|icon| (icon.node == wrench.node) == (*role == "work"))
+            })
+}
+
 fn reply_pill(pill: &Node) -> bool {
     let Some(column) = children(pill).find(|n| kind(n) == "VerticalLayout") else {
         return false;
@@ -297,13 +345,12 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
         }
         "ReplyAction" if node.parent().is_some_and(|p| p.kind() == K::Component) => {
             if binding(node, "accessible-id").as_deref() != Some(r#"root.kind+":"+root.message.id"#)
-                || !children(node).any(|child| {
-                    kind(&child) == "Image"
-                        && binding(&child, "source").is_some_and(|s| s.contains(r#"@image-url("../icons/work.svg")"#))
-                })
                 || !children(node).any(|child| kind(&child) == "TooltipArea")
             {
-                report("reply actions must own the work glyph and the tooltip hit target");
+                report("reply actions must own their accessible identity and tooltip hit target");
+            }
+            if !owns_work_glyph(node) {
+                report("reply actions must reserve one wrench for Work alone");
             }
         }
         "TranscriptRow" => {
