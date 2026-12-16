@@ -267,22 +267,104 @@ fn reply_pill(pill: &Node) -> bool {
         })
 }
 
+// The outline is a choice between one pixel and zero. Evaluate the parsed
+// conditions for all three flags, independent of how the choices are nested.
+#[derive(Clone, Copy)]
+struct LiveState {
+    selected: bool,
+    calm: bool,
+    borderless: bool,
+}
+
+impl LiveState {
+    fn stroke(self, value: &Node) -> Option<bool> {
+        if let Some(choice) = value.child_node(K::ConditionalExpression) {
+            let mut parts = choice.children().filter(|n| n.kind() == K::Expression);
+            let yes = self.stroke(&parts.next()?)?;
+            return self.stroke(&parts.nth(usize::from(!yes))?);
+        }
+        if let Some(binary) = value.child_node(K::BinaryExpression) {
+            let mut parts = binary.children().filter(|n| n.kind() == K::Expression);
+            let a = self.stroke(&parts.next()?)?;
+            let b = self.stroke(&parts.next()?)?;
+            return if binary.child_token(K::AndAnd).is_some() {
+                Some(a && b)
+            } else if binary.child_token(K::OrOr).is_some() {
+                Some(a || b)
+            } else {
+                None
+            };
+        }
+        if let Some(unary) = value.child_node(K::UnaryOpExpression) {
+            unary.child_token(K::Bang)?;
+            return Some(!self.stroke(&unary.child_node(K::Expression)?)?);
+        }
+        if value.child_token(K::LParent).is_some() {
+            return self.stroke(&value.child_node(K::Expression)?);
+        }
+        match expression(value).as_str() {
+            "root.selected" => Some(self.selected),
+            "root.calm-accordion" => Some(self.calm),
+            "Design.borderless" => Some(self.borderless),
+            "Grid.pixel" => Some(true),
+            "0px" => Some(false),
+            _ => None,
+        }
+    }
+}
+
+fn live_outline(root: &Node) -> bool {
+    let width = root.children().find(|n| {
+        n.kind() == K::Binding && n.child_text(K::Identifier).as_deref() == Some("border-width")
+    });
+    let Some(value) = width
+        .and_then(|n| n.child_node(K::BindingExpression))
+        .and_then(|n| n.child_node(K::Expression))
+    else {
+        return false;
+    };
+    for selected in [false, true] {
+        for calm in [false, true] {
+            for borderless in [false, true] {
+                let state = LiveState {
+                    selected,
+                    calm,
+                    borderless,
+                };
+                if state.stroke(&value) != Some(selected || (calm && !borderless)) {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+// Both the ordinary title and its shimmering alternative occupy the first
+// row of the live column. A local text alias must not opt out of the check.
+fn live_title(root: &Node) -> bool {
+    let Some(column) = children(root).find(|n| kind(n) == "VerticalLayout") else {
+        return false;
+    };
+    let Some(row) = children(&column).next() else {
+        return false;
+    };
+    kind(&row) == "HorizontalLayout"
+        && children(&row).any(|child| kind(&child) == "Text")
+        && matches!(
+            binding(&row, "height").as_deref(),
+            Some("Grid.u10*ChatText.scale" | "ChatText.scale*Grid.u10")
+        )
+}
+
 pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {
     let get = |key| binding(node, key);
     match component {
         "LiveItem" if node.parent().is_some_and(|p| p.kind() == K::Component) => {
-            if get("border-width").as_deref()
-                != Some("root.selected||(root.calm-accordion&&!Design.borderless)?Grid.pixel:0px")
-            {
+            if !live_outline(node) {
                 report("a borderless work row needs an outline only for keyboard selection");
             }
-        }
-        "LiveItem"
-            if ty == "HorizontalLayout"
-                && children(node)
-                    .any(|child| binding(&child, "text").as_deref() == Some("root.live.title")) =>
-        {
-            if get("height").as_deref() != Some("Grid.u10*ChatText.scale") {
+            if !live_title(node) {
                 report("keep the live title one line high and lay out any subtitle separately");
             }
         }
