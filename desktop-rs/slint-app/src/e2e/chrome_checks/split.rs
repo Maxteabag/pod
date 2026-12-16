@@ -284,6 +284,8 @@ pub(super) fn clock_stages() -> [Stage; 4] {
                 "timeformat",
                 "timestamps",
                 "bubblewidth",
+                "scrollbar",
+                "scrollbarwidth",
             ]
             .map(|name| {
                 let key = prefs::find(name).expect("clock preference").key;
@@ -415,6 +417,84 @@ pub(super) fn share(percent: u8, out: String) -> Stage {
             );
             compact_prompt(w, Box2(x, y, width, height), Clock::TwentyFour);
             shot(&out, &format!("compact-clock-{percent}"));
+            true
+        }),
+    )
+}
+
+/// A scrollbar remains interactive over its whole width, even while
+/// its thumb is at rest. Hit the middle and the last two pixels of Copy
+/// on the real split, where both chats have the same two message IDs.
+pub(super) fn with_track(width: f32, frame: &'static str, out: String) -> Stage {
+    let mut since = None;
+    let mut hover = None;
+    (
+        "copy beside a full scrollbar",
+        Box::new(move |app, w, elapsed| {
+            let chat = rect(&element(&format!("chat:{}", app.active_id())));
+            let Some(start) = since else {
+                headless::pointer_exit();
+                let handle = app_now();
+                crate::look::set_pref(&handle, w, "scrollbar", "always");
+                crate::look::set_pref(&handle, w, "scrollbarwidth", "16");
+                resize_split(w, chat.2, width);
+                since = Some(elapsed);
+                return false;
+            };
+            if elapsed - start < Duration::from_millis(400) {
+                return false;
+            }
+            let find = |id: &'static str| {
+                ElementQuery::from_root(w)
+                    .match_predicate(move |e| {
+                        e.accessible_id().as_deref() == Some(id) && within(&rect(e), &chat)
+                    })
+                    .find_first()
+            };
+            let Some(copy) = find("msg-copy:r1") else {
+                return false;
+            };
+            let (x, y, bw, bh) = rect(&copy);
+            let center = y + bh / 2.;
+            let Some((at, paint)) = hover else {
+                headless::pointer_move(x + bw / 2., center);
+                hover = Some((elapsed, headless::frames_drawn()));
+                return false;
+            };
+            if elapsed - at < Duration::from_millis(220) || headless::frames_drawn() <= paint {
+                return false;
+            }
+            let look = w.global::<crate::Look>();
+            check(
+                look.get_scrollbar() == "always"
+                    && look.get_scrollbar_width() == 16.
+                    && (chat.2 - width).abs() < 0.51
+                    && bw >= 24.
+                    && bh >= 24.,
+                &format!("{frame} Copy {x},{y} {bw}×{bh} at maximum scrollbar width in {chat:?}"),
+            );
+            for id in ["row:r1", "row:r2", "msg-copy:r1"] {
+                if let Some(e) = find(id) {
+                    let (a, b, c, d) = rect(&e);
+                    layout_proofs::chat_clearance(w, Box2(a, b, c, d), &format!("{frame} {id}"));
+                } else {
+                    check(false, &format!("{frame} has no complete {id}"));
+                }
+            }
+            check(
+                copy.computed_opacity() > 0.,
+                &format!("{frame} Copy visible on hover"),
+            );
+            shot(&out, frame);
+            for (spot, target) in [("center", x + bw / 2.), ("right", x + bw - 2.)] {
+                crate::platform::clipboard::copy("prior").unwrap();
+                headless::click(target, center);
+                check(
+                    crate::platform::clipboard::text().as_deref() == Some("Hello"),
+                    &format!("{frame} {spot} click at {target},{center} copies only Hello"),
+                );
+            }
+            headless::pointer_exit();
             true
         }),
     )

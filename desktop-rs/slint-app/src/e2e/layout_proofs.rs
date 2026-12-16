@@ -200,6 +200,10 @@ pub(super) fn scope(w: &AppWindow, expected: &str) {
     );
 }
 
+pub(super) fn chat_clearance(w: &AppWindow, outer: Box2, label: &str) {
+    check_track(w, &root(w), outer, label);
+}
+
 fn check_track(w: &AppWindow, tree: &ItemRc, outer: Box2, label: &str) {
     let id = format!("chat:{}", super::app_now().active_id());
     let Some(chat) = descendant(tree, &id) else {

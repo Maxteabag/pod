@@ -178,9 +178,14 @@ pub(super) fn workspace_chrome(out: String) {
         log,
         split::tight_lines(14, 2, standard.clone()),
         split::tight_lines(15, 0, standard.clone()),
+        split::with_track(122., "copy-log-122", standard.clone()),
+        split::with_track(92., "copy-log-92", standard.clone()),
         bubbles,
         split::share(55, standard.clone()),
         split::share(30, standard.clone()),
+        split::with_track(122., "copy-bubble-122", standard.clone()),
+        split::with_track(97., "copy-bubble-97", standard.clone()),
+        split::with_track(88., "copy-bubble-88", standard.clone()),
         restore_clocks,
         ("restore the compact workspace", Box::new(|_, window, _| {
             window.window().set_size(slint::LogicalSize::new(1120., 720.));
