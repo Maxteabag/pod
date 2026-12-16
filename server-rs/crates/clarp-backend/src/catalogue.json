@@ -46,7 +46,8 @@
      "high",
      "xhigh",
      "max"
-    ]
+    ],
+    "context_tokens": 1000000
    },
    {
     "id": "opus",
@@ -58,7 +59,8 @@
      "high",
      "xhigh",
      "max"
-    ]
+    ],
+    "context_tokens": 1000000
    },
    {
     "id": "sonnet",
@@ -70,7 +72,8 @@
      "high",
      "xhigh",
      "max"
-    ]
+    ],
+    "context_tokens": 1000000
    },
    {
     "id": "haiku",
@@ -82,7 +85,8 @@
      "high",
      "xhigh",
      "max"
-    ]
+    ],
+    "context_tokens": 1000000
    },
    {
     "id": "claude-fable-5-2",
@@ -94,7 +98,8 @@
      "high",
      "xhigh",
      "max"
-    ]
+    ],
+    "context_tokens": 1000000
    },
    {
     "id": "claude-fable-5-1",
@@ -106,7 +111,8 @@
      "high",
      "xhigh",
      "max"
-    ]
+    ],
+    "context_tokens": 1000000
    },
    {
     "id": "claude-opus-5-5",
@@ -118,7 +124,8 @@
      "high",
      "xhigh",
      "max"
-    ]
+    ],
+    "context_tokens": 1000000
    },
    {
     "id": "claude-opus-5",
@@ -130,7 +137,8 @@
      "high",
      "xhigh",
      "max"
-    ]
+    ],
+    "context_tokens": 1000000
    },
    {
     "id": "claude-sonnet-5-5",
@@ -142,7 +150,8 @@
      "high",
      "xhigh",
      "max"
-    ]
+    ],
+    "context_tokens": 1000000
    },
    {
     "id": "claude-sonnet-5",
@@ -154,7 +163,8 @@
      "high",
      "xhigh",
      "max"
-    ]
+    ],
+    "context_tokens": 1000000
    },
    {
     "id": "claude-haiku-4-5",
@@ -166,7 +176,8 @@
      "high",
      "xhigh",
      "max"
-    ]
+    ],
+    "context_tokens": 200000
    },
    {
     "id": "claude-opus-4-8",
@@ -178,7 +189,8 @@
      "high",
      "xhigh",
      "max"
-    ]
+    ],
+    "context_tokens": 1000000
    },
    {
     "id": "claude-sonnet-4-6",
@@ -190,7 +202,8 @@
      "high",
      "xhigh",
      "max"
-    ]
+    ],
+    "context_tokens": 200000
    }
   ],
   "asked": {

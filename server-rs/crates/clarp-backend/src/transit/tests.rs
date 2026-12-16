@@ -400,10 +400,35 @@ fn claude_transcripts_give_the_whole_of_what_the_host_shortened() {
 
 #[test]
 fn a_target_is_given_about_sixty_percent_of_its_model() {
-    assert_eq!(budget("claude", "opus"), 200_000 * 6 / 10 * 3);
-    assert_eq!(budget("claude", "opus[1m]"), 1_000_000 * 6 / 10 * 3);
+    assert_eq!(budget("claude", "claude-haiku-4-5"), 200_000 * 6 / 10 * 3);
+    assert_eq!(budget("claude", "claude-fable-5-2"), 1_000_000 * 6 / 10 * 3);
     assert_eq!(budget("codex", "gpt-5.5"), 272_000 * 6 / 10 * 3);
     assert!(budget("opencode", "anything") < budget("grok", "grok-4.6"));
+}
+
+/// Claude Code runs the catalogue's Fable, Opus and Sonnet 5 models, Opus 4.8 and the aliases
+/// with a 1M window by default; Haiku 4.5, and Opus 4.6 and Sonnet 4.6 without `[1m]`, at 200K.
+#[test]
+fn a_claude_model_takes_in_the_window_claude_code_gives_it() {
+    for model in [
+        "claude-fable-5-2",
+        "claude-fable-5-1",
+        "claude-opus-5-5",
+        "claude-opus-4-8",
+        "claude-sonnet-5-5",
+        "fable",
+        "opus",
+        "best",
+        "opusplan",
+    ] {
+        assert_eq!(context_tokens("claude", model), 1_000_000, "{model}");
+    }
+    for model in ["claude-haiku-4-5", "claude-sonnet-4-6", "claude-opus-4-6"] {
+        assert_eq!(context_tokens("claude", model), 200_000, "{model}");
+    }
+    for model in ["claude-sonnet-4-6[1m]", "claude-opus-4-6[1m]", "opus[1m]"] {
+        assert_eq!(context_tokens("claude", model), 1_000_000, "{model}");
+    }
 }
 
 fn long_said() -> Vec<Said> {

@@ -746,6 +746,27 @@ fn context_meter_hides_old_cumulative_counts_until_a_valid_measurement() {
     }
 }
 
+/// Claude Fable 5.2 runs with a 1M window without `[1m]`; the meter said 200K and showed a
+/// conversation of 457K as more than twice its window.
+#[test]
+fn context_meter_shows_the_window_of_the_claude_model() {
+    let mut agent = record();
+    let mut held = status(None, Some(Outcome::Completed));
+    held.context_tokens = Some(457_743);
+    for (model, window) in [
+        ("claude-fable-5-2", 1_000_000),
+        ("claude-haiku-4-5", 200_000),
+        ("claude-sonnet-4-6[1m]", 1_000_000),
+    ] {
+        agent.model = model.into();
+        assert_eq!(
+            context_meter(&agent, &held),
+            (Some(457_743), Some(window)),
+            "{model}"
+        );
+    }
+}
+
 #[test]
 fn a_status_becomes_a_snapshot_row_with_every_field() {
     let busy = status(
