@@ -82,6 +82,7 @@ pub fn open_start_agent(app: &Rc<App>, window: &AppWindow, replace_session: &str
     {
         let mut engine = app.engine.borrow_mut();
         engine.clear_error();
+        engine.retry_failed_launch_catalog();
         START_HOST.replace(StartHost {
             address: engine.base_url().to_owned(),
             // A cached profile can open during credential or identity lookup.
@@ -154,6 +155,7 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
     // Folders belong to the Host, history also depends on its current
     // provider catalog. A slow catalog must not stall folder navigation.
     let catalog_ready = engine.model_catalog_loaded();
+    let fresh = engine.fresh_catalog_available();
     let (reload, resume_history) = START_HOST.with_borrow_mut(|host| {
         if let Some(id) = id {
             host.id.get_or_insert_with(|| id.to_owned());
@@ -166,7 +168,7 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
     });
     let globals = window.global::<StartAgent>();
     let (mut vm, changed_backend) = start_state(|s| {
-        if waiting_for_host() || !catalog_ready {
+        if waiting_for_host() || !fresh {
             return (presenter::project_start(&*engine, s), false);
         }
         let prior = s.backend.clone();
@@ -252,10 +254,7 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
     let supported = match vm.mode.as_str() {
         "resume" => catalog_ready && vm.can_resume,
         "fork" => catalog_ready && vm.can_fork,
-        _ => {
-            app.engine.borrow().fresh_catalog_available()
-                && start_state(|s| s.backend == vm.resolved_backend)
-        }
+        _ => fresh && start_state(|s| s.backend == vm.resolved_backend),
     };
     globals.set_past_ready(vm.past_ready && supported && !waiting_for_host());
     globals.set_error(vm.error.into());

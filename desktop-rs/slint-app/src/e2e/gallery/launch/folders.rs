@@ -511,6 +511,7 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
             if let Some(before) = reads {
                 if t < Duration::from_millis(600)
                     || app.engine.borrow().server_id() != "replacement"
+                    || !app.engine.borrow().model_catalog_loaded()
                 {
                     return false;
                 }
@@ -519,6 +520,11 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
                         && requests("GET", "/dirs").len() == before
                         && posts("/agents").len() == 1,
                     "a replacement Host receives neither the previous path nor a launch",
+                );
+                check(
+                    app.engine.borrow().backend_options()
+                        == [json!({"id":"codex","label":"Codex"})],
+                    "the replacement Host has an observed Codex-only catalog",
                 );
                 return true;
             }
@@ -585,6 +591,11 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 return true;
             }
             cached_reads = Some(requests("GET", "/dirs").len());
+            let providers = json!({"providers": {"claude":{"label":"Claude","available":true}}});
+            check(
+                control("/__control/catalog", &providers).is_ok(),
+                "the next Host offers only Claude",
+            );
             ordering::hold("/agent-model-options", "", true);
             check(
                 control("/__control/server-id", &json!({"server_id":"third"})).is_ok(),
@@ -621,6 +632,12 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
             check(
                 w.get_overlay() == launch_view::START
                     && start.get_can_start()
+                    && start.get_backend_labels().row_count() == 1
+                    && start
+                        .get_backend_labels()
+                        .row_data(0)
+                        .is_some_and(|s| s == "Claude")
+                    && start.get_backend_index() == 0
                     && posts("/agents").len() == 1,
                 "only the replacement Host's catalog enables Fresh, without submitting",
             );
