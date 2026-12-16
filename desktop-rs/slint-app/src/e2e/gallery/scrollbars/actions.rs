@@ -307,7 +307,7 @@ pub(super) fn cancel_at_top(stages: &mut Vec<Stage>, by_key: bool) {
     ));
 }
 
-/// Check actual fill, not just the corner binding. At a concentric corner
+/// Sample the two painted lower corners. At a concentric corner
 /// the first filled pixel on the diagonal lies (1 - 1/√2) radii inside.
 fn lower_corners(w: &AppWindow, id: &str) {
     let row = native_ui_checks::element(id).map(|e| rect(&e));
