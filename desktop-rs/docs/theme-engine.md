@@ -404,8 +404,11 @@ them. The row grows with the wrapped value. The `settings` check compares
 each visible name with its unwrapped width and verifies the position of
 the badge, the complete value and the next row at 760 and 1280 logical
 pixels. It repeats the compact check at 150% text size and requires the
-short Ctrl+B value to remain inline. Use `CLARP_CHECK_THEME` to select a
-preset for the scope and search checks.
+short Ctrl+B value to remain inline. A separate resize sequence keeps
+the selected Export row and its path in view as the window narrows or
+loses height. In Keyboard mode, a long preference key can wrap below the
+control. Use `CLARP_CHECK_THEME` to select a preset for the scope and
+search checks.
 
 Inspect the PNGs alongside `manifest.json`. The manifest records the
 binary hash, each captured image hash and failures. A missing capture,

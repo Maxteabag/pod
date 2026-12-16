@@ -651,11 +651,12 @@ export component Settings inherits Rectangle {
                     init => { self.report-position(); }
                     changed request => { self.report-position(); }
                     changed y => { self.report-position(); }
-                    changed header-height => {
-                        // Recheck a focused row that grew past the fold, without pulling a scrolled-away row back.
+                    // Recheck on reflow or a shorter viewport. Leave scrolled-away rows alone.
+                    property <length> max-visible-top: list.visible-height - self.header-height;
+                    changed max-visible-top => {
                         let top = self.y + list.content-y;
                         if (keys.has-focus && self.is-current && root.requested < 0 && top >= -Grid.optical0_5
-                            && top < list.visible-height && top + self.header-height > list.visible-height) {
+                            && top < list.visible-height && top > self.max-visible-top) {
                             root.attempts = 0;
                             root.requested = index;
                         }
