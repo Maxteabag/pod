@@ -36,7 +36,7 @@ fn summary(module: &ModuleManifest, org: Option<&str>) -> ModuleSummary {
 // Keep the final count and its unit together. Slashes allow a line
 // break even between words without spaces, as in "agent/day".
 // Translations without a group separator retain their own break points.
-fn usage_line(value: &str) -> slint::SharedString {
+fn group_last_metric(value: &str) -> slint::SharedString {
     let Some((earlier, recent)) = value.rsplit_once(" · ") else {
         return value.into();
     };
@@ -79,11 +79,16 @@ fn janitor_row(janitor: &Janitor) -> ModuleJanitor {
         id: janitor.id.as_str().into(),
         title: janitor.name.as_str().into(),
         description: janitor.description.as_str().into(),
-        hook: trigger.into(),
+        hook: if timing.is_empty() {
+            trigger.as_str().into()
+        } else {
+            group_last_metric(&trigger)
+        },
+        hook_label: trigger.into(),
         routing: present::routing(janitor).into(),
-        estimate: usage_line(&estimate),
+        estimate: group_last_metric(&estimate),
         estimate_label: estimate.into(),
-        observed: usage_line(&tr!(
+        observed: group_last_metric(&tr!(
             "Observed · {} avg tokens · {} runs · {} zero-token skips · {} tokens in 24 h",
             average,
             budget.observed_runs,
@@ -415,23 +420,31 @@ fn save(app: &App, window: &AppWindow, id: &str, draft: &ModuleJanitorDraft) {
 
 #[cfg(test)]
 mod tests {
-    use super::usage_line;
+    use super::group_last_metric;
 
     #[test]
     fn groups_only_the_last_metric_including_breaks_after_slashes() {
         assert_eq!(
-            usage_line("Estimated · 2 tokens/call · 20 tokens/active agent/day").as_str(),
+            group_last_metric("Estimated · 2 tokens/call · 20 tokens/active agent/day").as_str(),
             "Estimated · 2 tokens/call ·\u{a0}20\u{a0}tokens/\u{2060}active\u{a0}agent/\u{2060}day"
         );
         assert_eq!(
-            usage_line("Observed · 3 runs · 19 tokens in 24 h").as_str(),
+            group_last_metric("Observed · 3 runs · 19 tokens in 24 h").as_str(),
             "Observed · 3 runs ·\u{a0}19\u{a0}tokens\u{a0}in\u{a0}24\u{a0}h"
+        );
+    }
+
+    #[test]
+    fn keeps_the_delay_with_its_unit_and_leaves_the_hook_description_wrappable() {
+        assert_eq!(
+            group_last_metric("New message · per chat · 4 s debounce").as_str(),
+            "New message · per chat ·\u{a0}4\u{a0}s\u{a0}debounce"
         );
     }
 
     #[test]
     fn leaves_translations_without_group_separators_unchanged() {
         let text = "20 jetons par agent/jour";
-        assert_eq!(usage_line(text).as_str(), text);
+        assert_eq!(group_last_metric(text).as_str(), text);
     }
 }

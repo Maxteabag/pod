@@ -23,6 +23,7 @@ export struct ModuleJanitor {
     title: string,
     description: string,
     hook: string,
+    hook-label: string,
     routing: string,
     estimate: string,
     estimate-label: string,
@@ -386,7 +387,7 @@ component JanitorCard inherits Rectangle {
         DetailText {
             text: @tr("Hook · {}", root.janitor.hook);
             accessible-role: text;
-            accessible-label: self.text;
+            accessible-label: @tr("Hook · {}", root.janitor.hook-label);
             accessible-id: "module-hook:" + root.janitor.id;
         }
         DetailText { text: @tr("Model · {}", root.janitor.routing); }
