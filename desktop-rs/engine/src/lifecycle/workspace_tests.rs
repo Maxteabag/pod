@@ -22,7 +22,9 @@ fn late_results_and_errors_cannot_replace_identically_named_children() {
     let old = ask(&mut engine, "/old");
     let broken = ask(&mut engine, "/broken");
     let current = ask(&mut engine, "/current");
+    assert!(engine.directory_suggestions_loading());
     folders(&mut engine, &current, "/current");
+    assert!(!engine.directory_suggestions_loading());
     assert_eq!(
         engine.directory_suggestions(),
         ["/current/one", "/current/two"]
@@ -43,7 +45,10 @@ fn late_results_and_errors_cannot_replace_identically_named_children() {
 
     let latest = ask(&mut engine, "/elsewhere");
     assert!(engine.directory_suggestions().is_empty());
+    folders(&mut engine, &old, "/old");
+    assert!(engine.directory_suggestions_loading());
     engine.handle_failure(&latest, "unreadable", 403);
+    assert!(!engine.directory_suggestions_loading());
     assert!(engine.error().contains("unreadable"));
 }
 

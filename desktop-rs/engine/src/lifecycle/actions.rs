@@ -234,6 +234,7 @@ impl Engine {
             }
         } else if let Some(generation) = tag.strip_prefix("directory-suggestions:") {
             if generation.parse::<u64>().ok() == Some(self.launch.suggestion_generation) {
+                self.launch.suggestions_loading = false;
                 self.launch.directory_suggestions = array("matches");
                 self.changes.push(Change::Launch);
             }
@@ -294,6 +295,7 @@ impl Engine {
             if generation.parse::<u64>().ok() != Some(self.launch.suggestion_generation) {
                 return true;
             }
+            self.launch.suggestions_loading = false;
             self.launch.directory_suggestions.clear();
             self.changes.push(Change::Launch);
         } else if let Some(generation) = tag.strip_prefix("favorite-paths:") {

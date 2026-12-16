@@ -99,6 +99,7 @@ pub(crate) struct Launch {
     launch_directory_generation: u64,
     directory_suggestions: Vec<Value>,
     suggestion_generation: u64,
+    suggestions_loading: bool,
     favorite_paths: Vec<Value>,
     favorite_generation: u64,
     assignment_session: String,
@@ -131,6 +132,7 @@ impl Launch {
             launch_directory_generation: 0,
             directory_suggestions: Vec::new(),
             suggestion_generation: 0,
+            suggestions_loading: false,
             favorite_paths: Vec::new(),
             favorite_generation: 0,
             assignment_session: String::new(),
@@ -192,7 +194,9 @@ impl Engine {
 
     fn load_model_catalog(&mut self) {
         self.reset_model_catalog_result();
-        self.api.get("model-catalog", "/agent-model-options", &[]);
+        // Session history needs a current catalog. A hung lookup must
+        // eventually report its error, as the roster and Updates do.
+        self.api.get_with_timeout("model-catalog", "/agent-model-options", Duration::from_secs(60));
     }
 
     /// Installed providers as `{id, label}`.
@@ -317,6 +321,9 @@ impl Engine {
     pub fn launch_directories_loading(&self) -> bool {
         self.launch.launch_directories_loading
     }
+    pub fn directory_suggestions_loading(&self) -> bool {
+        self.launch.suggestions_loading
+    }
     pub fn directory_suggestions(&self) -> Vec<String> {
         path_strings(&self.launch.directory_suggestions)
     }
@@ -374,7 +381,8 @@ impl Engine {
 
     fn clear_directory_suggestions(&mut self) {
         self.launch.suggestion_generation += 1;
-        if !self.launch.directory_suggestions.is_empty() {
+        if self.launch.suggestions_loading || !self.launch.directory_suggestions.is_empty() {
+            self.launch.suggestions_loading = false;
             self.launch.directory_suggestions.clear();
             self.changes.push(Change::Launch);
         }
@@ -386,6 +394,8 @@ impl Engine {
         self.clear_directory_suggestions();
         let path = prefix.trim();
         if !path.is_empty() {
+            self.launch.suggestions_loading = true;
+            self.changes.push(Change::Launch);
             self.api.get(&format!("directory-suggestions:{}", self.launch.suggestion_generation), "/dirs", &[("path", path)]);
         }
     }

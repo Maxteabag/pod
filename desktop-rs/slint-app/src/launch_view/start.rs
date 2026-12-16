@@ -15,6 +15,7 @@ struct StartHost {
     address: String,
     id: Option<String>,
     waiting: bool,
+    history_deferred: bool,
 }
 
 thread_local! {
@@ -92,6 +93,7 @@ pub fn open_start_agent(app: &Rc<App>, window: &AppWindow, replace_session: &str
                     .map(|h| h.server_id)
             }),
             waiting: true,
+            history_deferred: false,
         });
     }
     open_overlay(app, window, START);
@@ -149,19 +151,22 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
         close_overlay(app, window);
         return;
     }
-    // A reconnect may also replace the provider catalog. Wait for both
-    // answers before asking for the new provider's session history.
-    let reload = START_HOST.with_borrow_mut(|host| {
+    // Folders belong to the Host, history also depends on its current
+    // provider catalog. A slow catalog must not stall folder navigation.
+    let catalog_ready = engine.model_catalog_loaded();
+    let (reload, resume_history) = START_HOST.with_borrow_mut(|host| {
         if let Some(id) = id {
             host.id.get_or_insert_with(|| id.to_owned());
         }
-        let was_waiting = host.waiting;
-        host.waiting = id.is_none() || engine.model_catalog_pending();
-        was_waiting && !host.waiting
+        let reload = host.waiting && id.is_some();
+        host.waiting = id.is_none();
+        let resume_history = host.history_deferred && catalog_ready;
+        host.history_deferred = !catalog_ready;
+        (reload, resume_history)
     });
     let globals = window.global::<StartAgent>();
     let (mut vm, changed_backend) = start_state(|s| {
-        if waiting_for_host() {
+        if waiting_for_host() || !catalog_ready {
             return (presenter::project_start(&*engine, s), false);
         }
         let prior = s.backend.clone();
@@ -184,11 +189,17 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
         (vm, changed)
     });
     drop(engine);
-    if reload || changed_backend {
+    if reload {
         SUGGESTION_TIMER.with(slint::Timer::stop);
-        load_workspace(app, window, reload);
+        load_workspace(app, window, true);
+    } else if (resume_history || changed_backend) && !SUGGESTION_TIMER.with(slint::Timer::running) {
+        load_past(app, window);
+    }
+    if reload || changed_backend || resume_history {
         vm = start_state(|s| presenter::project_start(&*app.engine.borrow(), s));
     }
+    globals.set_editing_workspace(SUGGESTION_TIMER.with(slint::Timer::running));
+    globals.set_suggestions_loading(app.engine.borrow().directory_suggestions_loading());
     globals.set_relaunch(vm.relaunch);
     sync_choices(
         globals.get_suggestions(),
@@ -239,21 +250,28 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
     ));
     globals.set_past_loading(vm.past_loading);
     let supported = match vm.mode.as_str() {
-        "resume" => vm.can_resume,
-        "fork" => vm.can_fork,
-        _ => true,
+        "resume" => catalog_ready && vm.can_resume,
+        "fork" => catalog_ready && vm.can_fork,
+        _ => start_state(|s| s.backend == vm.resolved_backend),
     };
     globals.set_past_ready(vm.past_ready && supported && !waiting_for_host());
     globals.set_error(vm.error.into());
 }
 
 fn load_past(app: &App, window: &AppWindow) {
+    if waiting_for_host() {
+        return;
+    }
+    let mut engine = app.engine.borrow_mut();
     let (mode, backend) = start_state(|s| (s.mode.clone(), s.backend.clone()));
-    if mode != "fresh" && !waiting_for_host() {
+    let offered = match mode.as_str() {
+        "resume" => engine.backend_supports_resume(&backend),
+        "fork" => engine.backend_supports_fork(&backend),
+        _ => false,
+    };
+    if offered && engine.model_catalog_loaded() {
         let workspace = window.global::<StartAgent>().get_workspace();
-        app.engine
-            .borrow_mut()
-            .load_past_sessions(&workspace, &backend, false);
+        engine.load_past_sessions(&workspace, &backend, false);
     }
 }
 
