@@ -17,6 +17,11 @@ fn measure(w: &crate::AppWindow, text: &str, at: usize) -> Option<(f32, f32, boo
     if !input.has_focus() || input.text() != text || w.get_switcher_query() != text {
         return None;
     }
+    let font = input.font_size().get();
+    check(
+        (font - 14. * 1.8).abs() < 0.01,
+        &format!("focused query uses 180% of the 14 px control font, got {font}"),
+    );
     let pos = rect(&node);
     let mut clips = ancestors(node.clone())
         .filter(|p| p.downcast::<Clip>().is_some_and(|c| c.as_pin_ref().clip()));
