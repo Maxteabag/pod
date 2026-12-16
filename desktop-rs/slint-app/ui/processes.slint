@@ -239,6 +239,11 @@ export component ProcessPopover inherits Rectangle {
         border-width: Grid.pixel;
         border-color: Palette.border;
         border-radius: Design.card;
+        // Keep the bottom fill parallel to the card. A following question
+        // or note owns that edge, leaving the join with its row straight.
+        property <length> inner-radius: Look.inner-radius(self.border-radius,
+            Math.min(self.width, self.height), process-scroll.y);
+        property <length> row-radius: root.confirming || root.note != "" ? 0px : self.inner-radius;
         drop-shadow-blur: Grid.u12;
         drop-shadow-offset-y: Grid.u4;
         drop-shadow-color: Palette.shadow.with-alpha(0.220);
@@ -301,6 +306,8 @@ export component ProcessPopover inherits Rectangle {
                             }
                         }
                         background: self.highlighted ? Palette.control : job-touch.has-hover ? Palette.hover : transparent;
+                        border-bottom-left-radius: i + 1 == root.jobs.length && root.helpers.length == 0 ? card.row-radius : 0px;
+                        border-bottom-right-radius: self.border-bottom-left-radius;
                         accessible-role: list-item;
                         accessible-id: "process-job:" + job.id;
                         accessible-label: job.title;
@@ -354,6 +361,8 @@ export component ProcessPopover inherits Rectangle {
                             }
                         }
                         background: self.highlighted ? Palette.control : helper-touch.has-hover ? Palette.hover : transparent;
+                        border-bottom-left-radius: h + 1 == root.helpers.length ? card.row-radius : 0px;
+                        border-bottom-right-radius: self.border-bottom-left-radius;
                         accessible-role: button;
                         accessible-id: "process-helper:" + helper.session;
                         // i18n: process list popover, accessibility label of a sub-agent row (verb: opens its chat); {} is the sub-agent's name
@@ -433,6 +442,8 @@ export component ProcessPopover inherits Rectangle {
                 }
                 if root.confirming: Rectangle {
                     background: Palette.control;
+                    border-bottom-left-radius: card.inner-radius;
+                    border-bottom-right-radius: card.inner-radius;
                     accessible-role: groupbox;
                     accessible-id: "process-confirm";
                     accessible-label: root.confirm;
