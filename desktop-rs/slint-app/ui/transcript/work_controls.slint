@@ -1,0 +1,55 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Design } from "../design.slint";
+import { Palette, ChatText } from "../theme.slint";
+import { ArtifactBridge } from "../artifacts.slint";
+import { KeyHint } from "../kit/chips.slint";
+import { LiveRow } from "models.slint";
+
+// i18n-screen: chat
+
+export component WorkShortcut inherits KeyHint {
+    in property <LiveRow> live;
+    in property <bool> compact;
+    chat: true;
+    key: "O";
+    property <string> action: root.live.expanded
+        // i18n: chat, running step row, keyboard hint beside the key O (verb): folds the step's lines away
+        ? @tr("Collapse")
+        // i18n: chat, running step row, keyboard hint beside the key O (verb): unfolds the step's lines
+        : @tr("Expand");
+    label: root.compact ? "" : root.action;
+    accessible-label: root.key + " " + root.action;
+    emphasised: true;
+    clicked => { ArtifactBridge.keyboard-navigation = false; ArtifactBridge.open(root.live.key); }
+}
+
+export component StackedStop inherits Rectangle {
+    in property <LiveRow> live;
+    in property <string> stop-label;
+    in property <bool> tiny;
+    in property <bool> measuring;
+    height: Math.max(Grid.u12, Grid.u10 * ChatText.scale, words.preferred-height + Space.small);
+    border-radius: Math.min(self.height / 2, Design.control);
+    background: hit.pressed ? Palette.control : hit.has-hover ? Palette.hover : Palette.raised;
+    accessible-role: button;
+    accessible-id: root.measuring ? "" : "box-stop:" + root.live.key;
+    accessible-label: root.live.stop + " " + root.stop-label;
+    accessible-action-default => { ArtifactBridge.open("live:stop:" + root.live.key); }
+    words := Text {
+        x: Space.tight;
+        width: Math.max(Grid.pixel, parent.width - 2 * self.x);
+        height: parent.height;
+        text: root.live.stop == "" ? root.stop-label
+            : root.live.stop + (root.tiny ? "\n" : " ") + root.stop-label;
+        font-size: root.tiny ? Math.min(ChatText.note, Grid.u7) : ChatText.note;
+        font-weight: 600;
+        color: Palette.accent;
+        overflow: elide;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    hit := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { ArtifactBridge.open("live:stop:" + root.live.key); }
+    }
+}

@@ -87,6 +87,7 @@ impl Visits {
     fn reveal(self, reply: &'static str, last_band: Option<&'static str>) -> Stage {
         let mut settled = None;
         let mut sought = false;
+        let mut released = false;
         let mut seen = None;
         let stage = if last_band.is_some() {
             "paint the expanded work"
@@ -139,13 +140,22 @@ impl Visits {
                 let drawn = headless::frames_drawn();
                 let geometry = (chat, body, tail);
                 let Some((_, first)) = seen.filter(|(old, _)| *old == geometry) else {
-                    if last_band.is_none() {
+                    if last_band.is_none() && (!sought || released) {
                         headless::pointer_move(body.0 + body.2 / 2., body.1 + body.3 / 2.);
                     }
                     seen = Some((geometry, drawn));
                     return false;
                 };
                 if drawn <= first {
+                    return false;
+                }
+                if sought && !released {
+                    // A row seek can correct its estimate for 20 more frames.
+                    // End just this probe's seek without changing the offset,
+                    // then aim again on a fresh layout before toggling work.
+                    app.scroll_by(0.);
+                    released = true;
+                    seen = None;
                     return false;
                 }
                 if last_band.is_none() {
