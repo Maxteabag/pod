@@ -307,8 +307,8 @@ pub fn branch_check(out: String) {
                     && elapsed >= Duration::from_millis(300)
             }),
         ),
-        super::viewport::hover("r2"),
-        super::viewport::hover("r1"),
+        super::viewport::Visits::default().hover("r2"),
+        super::viewport::Visits::default().hover("r1"),
         (
             "fork from the hovered message",
             Box::new(move |app, window, _| {
