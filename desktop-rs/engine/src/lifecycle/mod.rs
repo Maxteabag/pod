@@ -23,6 +23,8 @@ use clarp_core::tr;
 /// launch says it is still loading.
 mod actions;
 mod tiers;
+#[cfg(test)]
+mod workspace_tests;
 use clarp_core::catalog::{GATEWAY, Tier, selected_tier};
 
 const CREATED_SNAPSHOT_ATTEMPTS: u32 = 5;

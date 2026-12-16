@@ -29,11 +29,16 @@ fn target(w: &AppWindow, id: &str) -> Option<(ItemRc, Rect)> {
 
 fn choose(id: &'static str) -> Stage {
     let mut moved = None;
+    let mut pressed = None;
     (
         "scroll to a folder and choose it",
         Box::new(move |_, w, t| {
             if t < Duration::from_millis(350) {
                 return false;
+            }
+            if let Some((x, y)) = pressed {
+                scrollbar_checks::pointer("release", x, y);
+                return true;
             }
             let Some((item, clip)) = target(w, id) else {
                 return false;
@@ -56,8 +61,14 @@ fn choose(id: &'static str) -> Stage {
                 item.is_visible(),
                 &format!("visible choice {id} {button:?} in {clip:?}"),
             );
-            headless::click(button.0 + button.2 / 2., button.1 + button.3 / 2.);
-            true
+            let (x, y) = (button.0 + button.2 / 2., button.1 + button.3 / 2.);
+            crate::platform::desktop::pane_press(slint::LogicalPosition::new(x, y), true);
+            scrollbar_checks::pointer("press", x, y);
+            // Reproject while the pointer is down. The next tick must
+            // release the same painted button, with its original path.
+            launch_view::refresh(&app_now(), w, &[clarp_engine::Change::Launch]);
+            pressed = Some((x, y));
+            false
         }),
     )
 }
@@ -174,7 +185,7 @@ fn edge(out: &str, label: &'static str, next: Option<Key>) -> Stage {
 
 pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push(("seed distinct workspace paths",Box::new(|app,_,_|{
-        let catalog=json!({"providers":{"claude":{"available":true,"label":"Claude","models":[{"id":"opus","label":"Opus"}]}}});
+        let catalog=json!({"providers":{"claude":{"available":true,"supports_resume":true,"label":"Claude","models":[{"id":"opus","label":"Opus"}]}}});
         check(control("/__control/catalog",&catalog).is_ok(),"available backend");
         check(control("/__control/favorite-paths",&json!({"paths":FAVORITES})).is_ok(),"seed five favorites");
         app.engine.borrow_mut().reconnect();
@@ -286,7 +297,79 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push(edge(out, "favorite", Some(Key::Home)));
     stages.push(edge(out, "Home", Some(Key::End)));
     stages.push(edge(out, "End", None));
+    stages.push((
+        "resume in the first folder",
+        Box::new(|_, w, _| {
+            let start = w.global::<StartAgent>();
+            check(start.get_can_resume(), "the fixture offers Resume");
+            start.invoke_mode_chosen("resume".into());
+            true
+        }),
+    ));
+    stages.push((
+        "edit the path with a past session selected",
+        Box::new(|_, w, _| {
+            let start = w.global::<StartAgent>();
+            if start.get_past_sessions().row_count() != 1
+                || start.get_suggestions().row_count() != 2
+            {
+                return false;
+            }
+            start.invoke_past_chosen(0);
+            check(start.get_can_start(), "Resume has a selected session");
+            headless::press_with(&[Key::Control], "a");
+            headless::type_text("/current");
+            check(
+                start.get_workspace() == "/current"
+                    && start.get_suggestions().row_count() == 0
+                    && start.get_favorites().row_count() == FAVORITES.len()
+                    && start.get_past_sessions().row_count() == 0
+                    && !start.get_can_start(),
+                "the edit retires old children and history before debounce, retaining favorites",
+            );
+            true
+        }),
+    ));
+    stages.push((
+        "same short names, new workspace",
+        Box::new(|_, w, _| {
+            let start = w.global::<StartAgent>();
+            let Some(child) = start.get_suggestions().row_data(1) else {
+                return false;
+            };
+            let Some(past) = start.get_past_sessions().row_data(0) else {
+                return false;
+            };
+            check(
+                child.path == "/current/two" && past.cwd == "/current" && !start.get_can_start(),
+                "reused names and session IDs require a new selection",
+            );
+            start.invoke_past_chosen(0);
+            check(
+                start.get_can_start(),
+                "select a session for the edited workspace",
+            );
+            true
+        }),
+    ));
     stages.push(choose("start-favorite:4"));
+    stages.push((
+        "favorite owns its history",
+        Box::new(|_, w, _| {
+            let start = w.global::<StartAgent>();
+            let Some(past) = start.get_past_sessions().row_data(0) else {
+                return false;
+            };
+            check(
+                past.cwd == FAVORITES[4]
+                    && !start.get_can_start()
+                    && start.get_past_current() == -1,
+                "choosing a favorite retires the edited workspace's session",
+            );
+            start.invoke_mode_chosen("fresh".into());
+            true
+        }),
+    ));
     stages.push(chosen(out, "folder-03-selected", FAVORITES[4].to_owned()));
     stages.push(choose("start-suggestion:1"));
     let cwd = format!("{}/two", FAVORITES[4]);
