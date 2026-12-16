@@ -40,6 +40,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use presenter::{choices, path_label};
 
 use crate::commands::{close_overlay, open_overlay};
+use crate::model_sync::sync_strings;
 use crate::{App, AppWindow, ContactCard, DirRow, LaunchHub, ProviderChip, pump_now};
 
 // i18n-screen: new session
@@ -480,11 +481,11 @@ pub(super) fn show(app: &App, window: &AppWindow) {
     globals.set_provider_index(vm.provider_index);
     globals.set_model_summary(vm.model_summary.into());
     globals.set_editing_model(vm.editing_model);
-    globals.set_model_ids(strings(vm.model_ids));
-    globals.set_model_labels(strings(vm.model_labels));
+    sync_strings(&globals.get_model_ids(), vm.model_ids, |v| globals.set_model_ids(v));
+    sync_strings(&globals.get_model_labels(), vm.model_labels, |v| globals.set_model_labels(v));
     globals.set_model_index(vm.model_index);
-    globals.set_effort_ids(strings(vm.effort_ids));
-    globals.set_effort_labels(strings(vm.effort_labels));
+    sync_strings(&globals.get_effort_ids(), vm.effort_ids, |v| globals.set_effort_ids(v));
+    sync_strings(&globals.get_effort_labels(), vm.effort_labels, |v| globals.set_effort_labels(v));
     globals.set_effort_index(vm.effort_index);
     globals.set_directory(vm.directory.into());
     globals.set_choosing_directory(vm.choosing_directory);

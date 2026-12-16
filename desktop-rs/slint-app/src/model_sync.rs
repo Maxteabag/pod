@@ -10,7 +10,7 @@ use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::hash::Hash;
 
-use slint::{Model, ModelRc, VecModel};
+use slint::{Model, ModelRc, SharedString, VecModel};
 
 /// Synchronizes a `VecModel<T>` in place with `next`, updating only indices
 /// where `old != new` and pushing or removing only the tail length delta.
@@ -62,6 +62,20 @@ pub(crate) fn sync_vec_model_with<T: PartialEq + Clone + 'static>(
     }
 
     changed
+}
+
+/// Keep an open menu's delegates through a catalog refresh. In particular,
+/// a press on an unchanged option still needs to receive its release.
+pub(crate) fn sync_strings(
+    current: &ModelRc<SharedString>,
+    values: impl IntoIterator<Item = impl AsRef<str>>,
+    attach: impl FnOnce(ModelRc<SharedString>),
+) {
+    let next = values
+        .into_iter()
+        .map(|s| SharedString::from(s.as_ref()))
+        .collect();
+    sync_model_rc(current, next, attach);
 }
 
 /// Synchronizes a Slint property backed by `ModelRc<T>` in place when it
@@ -323,6 +337,22 @@ mod tests {
         assert_eq!(prop.iter().collect::<Vec<_>>(), vec![1, 4, 3, 5]);
         let cur = prop.clone();
         assert!(!sync_model_rc(&cur, vec![1, 4, 3, 5], |m| prop = m));
+    }
+
+    #[test]
+    fn catalog_columns_keep_their_list_when_only_the_key_changes() {
+        let mut ids = ModelRc::<SharedString>::default();
+        let mut labels = ModelRc::<SharedString>::default();
+        sync_strings(&ids.clone(), ["", "old"], |m| ids = m);
+        sync_strings(&labels.clone(), ["Default", "Research"], |m| labels = m);
+        let old_ids = ids.clone();
+        let old_labels = labels.clone();
+        sync_strings(&old_ids, ["", "new"], |m| ids = m);
+        sync_strings(&old_labels, ["Default", "Research"], |m| labels = m);
+        assert_eq!(ids, old_ids);
+        assert_eq!(labels, old_labels);
+        assert_eq!(ids.row_data(1).as_deref(), Some("new"));
+        assert_eq!(labels.row_data(1).as_deref(), Some("Research"));
     }
 
     #[test]

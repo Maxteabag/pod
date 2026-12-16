@@ -18,6 +18,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 #[allow(unused_imports)]
 pub use clarp_presenter::profile::{SECTIONS, Shown, Stop, file_path, moved, section, stops};
 
+use crate::model_sync::sync_strings;
 use crate::{
     App, AppWindow, NamedItem, NotifyChoice, PlanItem, ProfileArtifact, ProfileBridge, ProfileInfo,
     PromptItem, TransitChoice, commands, pump_now,
@@ -547,31 +548,12 @@ pub(super) fn fill(app: &App, window: &AppWindow, session: &str) {
         presenter::project_profile(&*engine, session, details)
     };
 
-    let ids = |values: &[String]| {
-        values.iter().map(|id| SharedString::from(id.as_str())).collect::<Vec<_>>()
-    };
-    crate::model_sync::sync_model_rc(&bridge.get_model_ids(), ids(&projected.model_ids), |m| {
-        bridge.set_model_ids(m)
-    });
-    crate::model_sync::sync_model_rc(&bridge.get_effort_ids(), ids(&projected.effort_ids), |m| {
-        bridge.set_effort_ids(m)
-    });
     let current_model = projected.model_ids.get(projected.info.model_index as usize);
     bridge.set_choice_model(current_model.map_or("", String::as_str).into());
-    let model_labels: Vec<SharedString> = projected
-        .model_labels
-        .into_iter()
-        .map(SharedString::from)
-        .collect();
-    let effort_labels: Vec<SharedString> = projected
-        .effort_labels
-        .into_iter()
-        .map(SharedString::from)
-        .collect();
-    crate::model_sync::sync_model_rc(&bridge.get_models(), model_labels, |m| bridge.set_models(m));
-    crate::model_sync::sync_model_rc(&bridge.get_efforts(), effort_labels, |m| {
-        bridge.set_efforts(m)
-    });
+    sync_strings(&bridge.get_model_ids(), &projected.model_ids, |m| bridge.set_model_ids(m));
+    sync_strings(&bridge.get_effort_ids(), &projected.effort_ids, |m| bridge.set_effort_ids(m));
+    sync_strings(&bridge.get_models(), projected.model_labels, |m| bridge.set_models(m));
+    sync_strings(&bridge.get_efforts(), projected.effort_labels, |m| bridge.set_efforts(m));
     STATE.with(|s| {
         let mut state = s.borrow_mut();
         state.model_ids = projected.model_ids;

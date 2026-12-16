@@ -114,9 +114,11 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
             let start = w.global::<StartAgent>();
             shot(&after, "choices-replaced");
             check(
-                start.get_model_labels().row_data(2).as_deref() == Some("Research")
+                dropdown_open(w)
+                    && start.get_model_labels().row_data(2).as_deref() == Some("Research")
+                    && start.get_model_ids().row_data(2).as_deref() == Some("research-new")
                     && start.get_model_index() == 0,
-                "same slot and label after refresh",
+                "the open popup got a new ID in the same slot with the same label",
             );
             if dropdown_open(w) {
                 headless::press(Key::Return);
@@ -127,8 +129,19 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push(settled("verify the original choice", |w| {
         let selected = w.global::<StartAgent>().get_model_index();
         check(
-            selected == 0 && posts("/agents").is_empty(),
+            selected == 0 && dropdown_open(w) && posts("/agents").is_empty(),
             &format!("Return cannot commit an unseen replacement ID, index {selected}"),
+        );
+        if dropdown_open(w) {
+            headless::press(" ");
+        }
+    }));
+    stages.push(settled("Space also rejects the replacement", |w| {
+        check(
+            dropdown_open(w)
+                && w.global::<StartAgent>().get_model_index() == 0
+                && posts("/agents").is_empty(),
+            "Space requires a new preview too",
         );
         if dropdown_open(w) {
             headless::press(Key::Escape);

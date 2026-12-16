@@ -48,6 +48,22 @@ export component SelectBox inherits Rectangle {
     accessible-value: root.current-value;
     accessible-enabled: root.enabled;
     accessible-action-default => { root.open-choices(); }
+    pure function choice-at(index: int) -> ChoicePreview {
+        if (index < 0 || index >= root.model.length || root.option-ids.length != root.model.length) {
+            return { index: -1, label: "", id: "", source-id: "", parent-id: "" };
+        }
+        return {
+            index: index, label: root.model[index], id: root.option-ids[index],
+            source-id: root.source-id, parent-id: root.parent-id,
+        };
+    }
+    pure function is-current(choice: ChoicePreview) -> bool {
+        return choice.index >= 0 && choice.index < root.model.length
+            && root.option-ids.length == root.model.length
+            && root.source-id == choice.source-id && root.parent-id == choice.parent-id
+            && root.option-ids[choice.index] == choice.id
+            && root.model[choice.index] == choice.label;
+    }
     function open-choices() {
         if (root.enabled && root.model.length > 0) {
             if (root.focus-on-open) { focus-scope.focus(); }
@@ -132,17 +148,17 @@ export component SelectBox inherits Rectangle {
             // Escape never has to undo a provider or account change.
             menu-keys := FocusScope {
                 init => { self.focus(); }
-                function choose(index: int) {
-                    if (root.enabled && index >= 0 && index < root.model.length) {
-                        root.current-index = index;
-                        root.selected(root.model[index]);
+                function choose(choice: ChoicePreview) {
+                    if (root.enabled && root.is-current(choice)) {
+                        root.current-index = choice.index;
+                        root.selected(choice.label);
                         popup.close();
                     }
                 }
                 capture-key-pressed(event) => {
                     if (event.text == Key.Escape) { popup.close(); return accept; }
                     if (event.text == Key.Return || event.text == " ") {
-                        if (!event.repeat && choices.in-view) { self.choose(choices.selection); }
+                        if (!event.repeat && choices.in-view) { self.choose(choices.preview); }
                         return accept;
                     }
                     let last = root.model.length - 1;
@@ -170,21 +186,14 @@ export component SelectBox inherits Rectangle {
                 horizontal-scrollbar-policy: always-off;
                 content-width: self.visible-width;
                 content-height: list-col.preferred-height;
-                property <ChoicePreview> preview: { index: -1, label: "", id: "", source-id: "", parent-id: "" };
-                property <int> selection: self.preview.index >= 0 && self.preview.index < root.model.length
-                    && root.option-ids.length == root.model.length
-                    && root.source-id == self.preview.source-id && root.parent-id == self.preview.parent-id
-                    && root.option-ids[self.preview.index] == self.preview.id
-                    && root.model[self.preview.index] == self.preview.label ? self.preview.index : -1;
+                property <ChoicePreview> preview: root.choice-at(-1);
+                property <int> selection: root.is-current(self.preview) ? self.preview.index : -1;
                 property <length> row-top: self.content-y + self.selection * Grid.u16;
                 property <bool> in-view: self.selection >= 0 && self.row-top >= 0px && self.row-top + Grid.u15 <= self.visible-height;
                 function move-to(index: int) {
                     if (root.model.length == 0 || root.option-ids.length != root.model.length) { return; }
                     let target = Math.clamp(index, 0, root.model.length - 1);
-                    self.preview = {
-                        index: target, label: root.model[target], id: root.option-ids[target],
-                        source-id: root.source-id, parent-id: root.parent-id,
-                    };
+                    self.preview = root.choice-at(target);
                     self.reveal-choice();
                 }
                 function reveal-choice() {
@@ -213,7 +222,7 @@ export component SelectBox inherits Rectangle {
                         border-width: idx == choices.selection && idx != root.current-index ? Grid.pixel : 0px;
                         border-color: Palette.accent;
                         accessible-item-selected: idx == root.current-index;
-                        accessible-action-default => { menu-keys.choose(idx); }
+                        accessible-action-default => { menu-keys.choose(root.choice-at(idx)); }
                         HorizontalLayout {
                             padding-left: Space.room;
                             padding-right: Space.room;
@@ -237,7 +246,16 @@ export component SelectBox inherits Rectangle {
                         }
                         item-touch := TouchArea {
                             mouse-cursor: pointer;
-                            clicked => { menu-keys.choose(idx); }
+                            // The model can update an existing delegate between down and up.
+                            property <ChoicePreview> pressed-choice: root.choice-at(-1);
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                    self.pressed-choice = root.choice-at(idx);
+                                }
+                            }
+                            clicked => {
+                                if (self.pressed-choice.index == idx) { menu-keys.choose(self.pressed-choice); }
+                            }
                         }
                     }
                 }
