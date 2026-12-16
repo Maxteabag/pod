@@ -1,5 +1,7 @@
 //! Two real setting values share every character up to the final qualifier.
 //! Exercise adjustment in place against the isolated switcher fixture.
+mod query;
+
 use super::*;
 use beauty_compiler::geometry::Box2;
 use clarp_core::transcription::{ENGINE_GEMINI_SMART, ENGINE_GEMINI_VERBATIM, SETTINGS_PATH};
@@ -110,7 +112,7 @@ fn name_and_value(w: &crate::AppWindow, name: &str, value: &str) {
     );
 }
 
-pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
+pub(super) fn stages(stages: &mut Vec<Stage>, out: &str, fit: bool) {
     stages.push((
         "open the palette with both choices available",
         Box::new(|app, _, _| {
@@ -134,6 +136,9 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             true
         }),
     ));
+    if fit {
+        query::stages(stages, out);
+    }
     for (frame, value, requested, writes_expected) in [
         ("value-01", PLAIN, ENGINE_GEMINI_VERBATIM, 0),
         ("value-02", SMART, ENGINE_GEMINI_SMART, 1),

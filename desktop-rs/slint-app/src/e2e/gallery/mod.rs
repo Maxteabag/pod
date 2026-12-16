@@ -6,6 +6,7 @@ pub(super) mod edges;
 pub(super) mod errorbar;
 mod exports;
 mod feeds;
+mod field_ink;
 mod findbar;
 pub(super) mod labels;
 mod launch;
@@ -98,7 +99,9 @@ pub(super) fn start(name: &str, out: String) {
         "gallery-scroll-jobs" => scrollbars::stages(&mut stages, &out, Scene::Jobs),
         "gallery-scroll-keys" => scrollbars::stages(&mut stages, &out, Scene::Keys),
         "gallery-sheets" => sheets::stages(&mut stages, &out),
-        "gallery-values" => values::stages(&mut stages, &out),
+        "gallery-values" | "gallery-values-fit" => {
+            values::stages(&mut stages, &out, name == "gallery-values-fit")
+        }
         "gallery-options" => options::stages(&mut stages, &out),
         "gallery-connection" => connection::stages(&mut stages, &out),
         "gallery-connection-scope" => connection::scope::stages(&mut stages, &out),

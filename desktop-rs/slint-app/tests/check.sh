@@ -274,6 +274,12 @@ if [ "$name" = gallery-dashboard ]; then
     export CLARP_CHECK_SCALE=${CLARP_CHECK_SCALE:-180}
     export CLARP_HEADLESS_SIZE=${CLARP_HEADLESS_SIZE:-850x800@1.25}
 fi
+if [ "$name" = gallery-values-fit ]; then
+    # The two engine names share a long prefix. The narrower case only
+    # exercises wrapping at the larger type size.
+    export CLARP_CHECK_THEME=hacker CLARP_CHECK_SCALE=180 CLARP_HEADLESS_SIZE=480x480 CLARP_LANGUAGE=en
+    fixture=tests/switcher_host.py
+fi
 [[ "$name" == gallery-values || "$name" == gallery-sheets ]] && fixture=tests/switcher_host.py
 [ "$name" = decision-snooze ] && fixture=tests/decision_host.py
 [ "$name" = agent-dialogs ] && fixture=tests/queue_host.py
