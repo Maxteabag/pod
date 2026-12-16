@@ -141,6 +141,33 @@ pub(super) fn focus(w: &AppWindow, label: &str) {
     );
 }
 
+// A fixed window height alone cannot establish the conflict across font sizes.
+// Use the start of the list, so a scrolled row cannot inflate the required span.
+fn shallow_search(w: &AppWindow) {
+    let search = region(w, |item| {
+        item.accessible_string_property(Property::Label).as_deref() == Some("Search contacts")
+    });
+    let sizes =
+        search
+            .zip(contact_bounds(w, 3))
+            .and_then(|((field, field_clips), (row, clips))| {
+                let [list, body, ..] = clips.as_slice() else {
+                    return None;
+                };
+                let gap = list.1 - field.1 - field.3;
+                (field_clips.contains(body) && gap >= 0. && row.3 > 0.)
+                    .then_some((body.3, field.3, gap, row.3))
+            });
+    check(
+        w.global::<LaunchHub>().get_current() == 3
+            && sizes.is_some_and(|(body, field, gap, row)| {
+                field > 0. && body >= field && body + 1. < field + gap + row
+            }),
+        &format!("only Search fits above the selected contact (body, field, gap, row) {sizes:?}"),
+    );
+    focus(w, "Search contacts");
+}
+
 fn actions(w: &AppWindow) -> Option<Rect> {
     let label = w.global::<LaunchHub>().get_confirm_label();
     let actions = labelled("Cancel").zip(labelled(&label));
@@ -340,24 +367,29 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
             focus(w, "Search contacts");
             contact(w, 3);
             w.window()
-                .set_size(slint::LogicalSize::new(viewport_of(w).2, 280.));
+                .set_size(slint::LogicalSize::new(viewport_of(w).2, 260.));
         },
     ));
     // Below one field plus one row the typing target takes precedence.
     stages.push(settled("keep the search caret visible", |w| {
-        focus(w, "Search contacts");
+        shallow_search(w);
         headless::press_with(&[Key::Shift], Key::Backtab);
     }));
     stages.push(settled("focus Effort above the list", |w| {
         focus(w, "Effort");
         headless::press(Key::Tab);
     }));
-    stages.push(settled("cancel in the smallest sheet", |w| {
-        focus(w, "Search contacts");
-        if let Some(b) = actions(w) {
-            headless::click(b.0 + b.2 / 2., b.1 + b.3 / 2.);
-        }
-    }));
+    stages.push(capture(
+        out,
+        "search-priority",
+        |_| true,
+        |w| {
+            shallow_search(w);
+            if let Some(b) = actions(w) {
+                headless::click(b.0 + b.2 / 2., b.1 + b.3 / 2.);
+            }
+        },
+    ));
     stages.push(settled("confirm pointer dismissal", |w| {
         check(
             w.get_overlay().is_empty(),
