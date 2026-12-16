@@ -1,4 +1,5 @@
 //! Standard New Chat through advanced launch, named start and Rachel's profile.
+pub(super) mod choices;
 pub(super) mod compact;
 pub(super) mod folders;
 
