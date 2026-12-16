@@ -1,6 +1,6 @@
 //! Long action paths and shortcut descriptions share a search with their row
 //! names. The spoken label alone can survive even when only “…” is painted.
-use super::{AppWindow, Duration, Key, Model, Stage, check, headless, shot};
+use super::{AppWindow, Duration, Key, Model, Stage, check, current, headless, shot};
 use crate::e2e::{
     app_now,
     chrome_layout_checks::{ancestors, descendant},
@@ -14,6 +14,19 @@ use crate::e2e::{
 use beauty_compiler::geometry::{Box2, desktop::setting_result};
 use i_slint_core::{item_tree::ItemRc, items::Flickable, window::WindowInner};
 use slint::ComponentHandle;
+
+fn area(item: &ItemRc) -> Box2 {
+    let (x, y, width, height) = rect(item);
+    Box2(x, y, width, height)
+}
+
+// Include the bounds of the repeating delegate, not just the entire list.
+fn owner(label: &ItemRc) -> Option<ItemRc> {
+    ancestors(label.clone())
+        .take_while(|node| node.downcast::<Flickable>().is_none())
+        .filter(ItemRc::is_root)
+        .last()
+}
 
 fn inspect(w: &AppWindow, labels: &[&str], inline: bool) {
     let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
@@ -38,7 +51,11 @@ fn inspect(w: &AppWindow, labels: &[&str], inline: bool) {
             &format!("{label} title and target {tab:?} stay in {page:?}"),
         );
     }
-    let painted = |label: &str| label_bounds(&list, label).map(|(x, y, w, h)| Box2(x, y, w, h));
+    let expected = w.window().size().to_logical(scale).width - 260. - 48.;
+    check(
+        (width - expected).abs() < 1.,
+        &format!("results have {width}px beside the full sidebar, expected {expected}"),
+    );
     let mut last = None;
     for &label in labels {
         let Some(row) = w.get_setting_rows().iter().find(|r| r.label == label) else {
@@ -48,20 +65,34 @@ fn inspect(w: &AppWindow, labels: &[&str], inline: bool) {
         // The hidden Software Update card also contains the label, in
         // another font. Measure only the text node actually on screen.
         let item = label_item(&list, label);
-        let title = item.as_ref().map(rect).map(|(x, y, w, h)| Box2(x, y, w, h));
+        let title = item.as_ref().map(area);
         let natural = item.as_ref().and_then(|node| text_size(node, label));
-        // Pick the scope from this title's own layout. Both hits say Client.
-        let scope = item.and_then(|text| {
-            ancestors(text)
-                .take_while(|node| node.downcast::<Flickable>().is_none())
-                .find_map(|node| label_bounds(&node, &row.scope_label))
-                .map(|(x, y, w, h)| Box2(x, y, w, h))
-        });
+        let Some(cell) = item.as_ref().and_then(owner) else {
+            check(
+                false,
+                &format!("{label} has a visible name inside its own row"),
+            );
+            continue;
+        };
+        let frame = area(&cell);
+        let painted = |s: &str| label_bounds(&cell, s).map(|(x, y, w, h)| Box2(x, y, w, h));
+        let scope = painted(&row.scope_label);
         let detail = painted(&row.detail);
+        let list_width = ancestors(cell.clone()).find_map(|n| {
+            n.downcast::<Flickable>()
+                .map(|f| f.as_pin_ref().content_width().get())
+        });
+        check(
+            list_width.is_some_and(|v| v <= width + 1.0),
+            &format!("no lateral scrolling for {label}: {list_width:?} in {width}"),
+        );
         let fits = match (title, natural, scope, detail) {
             (Some(a), Some(size), Some(b), Some(c)) => {
-                setting_result(bounds, a, size, b, c, inline, scale)
-                    && last.is_none_or(|end: f32| end + 2. <= a.1.min(b.1))
+                bounds.shows(Some(frame), scale)
+                    && setting_result(frame, a, size, b, c, inline, scale)
+                    && (inline || c.1 >= a.bottom())
+                    && last.is_none_or(|end: f32| end <= frame.1 + 0.51 / scale)
+                    && (row.kind != "action" || frame.shows(painted("›"), scale))
             }
             _ => false,
         };
@@ -71,7 +102,7 @@ fn inspect(w: &AppWindow, labels: &[&str], inline: bool) {
                 "{label} shows its complete name {natural:?} in {title:?}, scope {scope:?} and value {detail:?} in {bounds:?}, inline required {inline}"
             ),
         );
-        last = title.zip(detail).map(|(a, b)| a.bottom().max(b.bottom()));
+        last = Some(frame.bottom());
     }
 }
 
@@ -135,5 +166,63 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
             }),
         ));
     }
+    let before = out.clone();
+    stages.push((
+        "select the second action in a short viewport",
+        Box::new(|_, w, _| {
+            w.window().set_size(slint::LogicalSize::new(1280., 272.));
+            query(w, "settings");
+            headless::press(Key::DownArrow);
+            true
+        }),
+    ));
+    stages.push((
+        "move to Export",
+        Box::new(|_, _, _| {
+            headless::press(Key::DownArrow);
+            true
+        }),
+    ));
+    stages.push((
+        "resize after keyboard reveal has settled",
+        Box::new(move |_, w, elapsed| {
+            if elapsed < Duration::from_millis(550) {
+                return false;
+            }
+            focused_export(w);
+            shot(&before, "settings-selected-wide");
+            w.window().set_size(slint::LogicalSize::new(760., 272.));
+            true
+        }),
+    ));
+    stages.push((
+        "keep the selected value visible",
+        Box::new(move |_, w, elapsed| {
+            if elapsed < Duration::from_millis(550) {
+                return false;
+            }
+            focused_export(w);
+            shot(&out, "settings-selected-narrow");
+            true
+        }),
+    ));
     stages
+}
+
+fn focused_export(w: &AppWindow) {
+    let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let pair = descendant(&tree, "setting-label:pref-export").and_then(|item| {
+        let cell = owner(&item)?;
+        let list = ancestors(cell.clone()).find(|p| p.downcast::<Flickable>().is_some())?;
+        Some((area(&cell), area(&list)))
+    });
+    check(
+        w.get_settings_focused()
+            && current(w) == "pref-export"
+            && pair.is_some_and(|(cell, list)| list.shows(Some(cell), w.window().scale_factor())),
+        &format!(
+            "focused export remains inside the visible list {pair:?}, current {:?}",
+            current(w)
+        ),
+    );
 }

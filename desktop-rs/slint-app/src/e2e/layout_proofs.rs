@@ -172,6 +172,7 @@ pub(super) fn scope(w: &AppWindow, expected: &str) {
     let keyboard = w.global::<Look>().get_keyboard_focus();
     if keyboard && expected == "client" {
         attribution(&tree, scale);
+        keyboard_row(w, &tree);
     }
     check(
         w.get_settings_scope() == expected && desktop::scope_tabs(track, [client, host], scale),
@@ -196,6 +197,46 @@ pub(super) fn scope(w: &AppWindow, expected: &str) {
         palette.get_accent(),
         palette.get_sunken(),
         &[],
+    );
+}
+
+fn keyboard_row(w: &AppWindow, tree: &ItemRc) {
+    use i_slint_backend_testing::{AccessibleRole, ElementQuery};
+    use slint::Model;
+    let Some(row) = w
+        .get_setting_rows()
+        .iter()
+        .find(|row| row.id == "timestamps")
+    else {
+        return check(false, "the keyboard settings include timestamps");
+    };
+    let Some(list) = descendant(tree, "settings-list") else {
+        return check(false, "settings have a list");
+    };
+    let view = bounds(&list);
+    let area =
+        |s: &str| gallery::errorbar::label_bounds(&list, s).map(|(x, y, a, b)| Box2(x, y, a, b));
+    let title = area(&row.label);
+    let key = area(&row.key);
+    let switch = ElementQuery::from_root(w)
+        .match_predicate(move |item| {
+            item.accessible_role() == Some(AccessibleRole::Switch)
+                && item.accessible_label().as_deref() == Some(row.label.as_str())
+        })
+        .find_first()
+        .map(|item| {
+            let (x, y, width, height) = super::rect(&item);
+            Box2(x, y, width, height)
+        });
+    let scale = w.window().scale_factor();
+    check(
+        [title, key, switch]
+            .into_iter()
+            .all(|b| view.shows(b, scale))
+            && title.zip(key).is_some_and(|(a, b)| a.separates(b, 1.5)),
+        &format!(
+            "keyboard title {title:?}, preference key {key:?} and switch {switch:?} fit inside {view:?}"
+        ),
     );
 }
 
