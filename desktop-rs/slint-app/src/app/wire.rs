@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use clarp_engine::Change;
-use slint::{ComponentHandle, SharedString};
+use slint::{ComponentHandle, Model, SharedString};
 
 use crate::view::open_link;
 use crate::{
@@ -400,6 +400,9 @@ fn wire_scroll_and_focus(window: &AppWindow) {
         }
     });
     book.on_row_at(|pane, y| crate::app().map_or(0, |app| app.row_at(&pane, y)));
+    book.on_has_prompt(|rows, from| {
+        (from as usize..rows.row_count()).any(|index| rows.row_data(index).is_some_and(|row| row.author == "user"))
+    });
     window.global::<Motion>().on_held_changed(motion::on_held_changed);
     book.on_frame(
         |pane,

@@ -66,6 +66,8 @@ host_args=()
 # and English AM/PM marker regardless of the machine's local clock.
 [ "$name" = workspace-chrome ] && export TZ=UTC CLARP_LANGUAGE=en
 [[ "$name" == zen-reading || "$name" == tooltip-shortcuts ]] && export CLARP_HEADLESS_SIZE=1280x800 CLARP_LANGUAGE=en
+# The scroll-send fixture brings a whole old reply just inside the viewport.
+[ "$name" = scroll-send ] && export CLARP_HEADLESS_SIZE="${CLARP_HEADLESS_SIZE:-1280x820}"
 # Exercise fractional device-pixel rounding and the picker's viewport cap.
 [ "$name" = chrome ] && export CLARP_HEADLESS_SIZE="${CLARP_HEADLESS_SIZE:-1280x600@1.25}"
 [ "$name" = frame-budget ] && { host_args=(--roster 180); export CLARP_HEADLESS_SIZE=1600x1000@1.5; }
