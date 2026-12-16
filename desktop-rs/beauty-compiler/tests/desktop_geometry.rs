@@ -318,12 +318,21 @@ mod source {
         let save = r#"@image-url("../icons/artifacts.svg")"#;
         assert!(icon.contains(wrench) && icon.contains(save));
 
+        let fallback = format!(r#"root.kind == "msg-save-artifact" ? {save} : {wrench}"#);
+        let explicit = format!(r#"root.kind == "work" ? {wrench} : {save}"#);
+        assert!(icon.contains(&fallback));
+        inspect(&REPLY.replacen(&fallback, &explicit, 1)).unwrap();
         // Leave the button, tooltip, accessibility label and hit area intact.
         let extra = format!("Image {{ source: {wrench}; }}");
         let mut accepted = Vec::new();
         for (name, replacement) in [
             ("missing", String::new()),
+            ("all roles show Work", extra.clone()),
             ("duplicate", format!("{icon} {extra}")),
+            (
+                "duplicate alias",
+                format!("{icon} {}", extra.replace("image-url", "image_url")),
+            ),
             (
                 "nested duplicate",
                 format!("{icon} Rectangle {{ {extra} }}"),
@@ -343,7 +352,7 @@ mod source {
             assert_ne!(changed, REPLY, "missing mutation: {name}");
             match inspect(&changed) {
                 Ok(()) => accepted.push(name),
-                Err(reason) => assert!(reason.contains("reply actions"), "{name}: {reason}"),
+                Err(reason) => assert!(reason.contains("one wrench"), "{name}: {reason}"),
             }
         }
         assert!(accepted.is_empty(), "audit accepted {accepted:?}");
