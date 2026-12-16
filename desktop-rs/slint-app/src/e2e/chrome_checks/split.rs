@@ -375,26 +375,15 @@ pub(super) fn use_copy(frame: &'static str, out: String) -> Stage {
     )
 }
 
-// Run both clock families in every workspace walk. Exercise the requested
-// theme whenever it has the right stream, otherwise borrow a known preset.
-pub(super) fn clock_theme(fallback: &'static str) -> (Stage, Stage) {
+// Take one snapshot before the first Keyboard clock. In particular, an
+// absent theme setting must still inherit the Standard preset on return.
+pub(super) fn clock_stages() -> [Stage; 4] {
     use clarp_core::{prefs, reading_theme};
-    let saved = Rc::new(Cell::new(None));
+    let saved = Rc::new(std::cell::OnceCell::new());
     let snapshot = saved.clone();
-    let enter: Stage = (
-        "select the compact clock theme",
-        Box::new(move |app, _, _| {
-            let current = app.engine.borrow().reading_theme();
-            let expected = if reading_theme::grammar(&current).stream
-                == reading_theme::grammar(fallback).stream
-            {
-                current.as_str()
-            } else {
-                fallback
-            };
-            let mut engine = app.engine.borrow_mut();
-            // Preserve inheritance as well as overrides, including the size
-            // stored under a different theme in the font overrides map.
+    let prepare: Stage = (
+        "use the full AM/PM clock",
+        Box::new(move |app, window, _| {
             let settings = [
                 "readingtheme",
                 "fontsize",
@@ -405,37 +394,68 @@ pub(super) fn clock_theme(fallback: &'static str) -> (Stage, Stage) {
             ]
             .map(|name| {
                 let key = prefs::find(name).expect("clock preference").key;
-                (key, engine.settings().get(key).cloned())
+                (key, app.engine.borrow().settings().get(key).cloned())
             });
-            engine.set_reading_theme(expected);
-            drop(engine);
-            crate::pump();
-            gallery::verify_theme("clock fixture", expected);
-            snapshot.set(Some((current, settings)));
+            snapshot
+                .set(settings)
+                .expect("clock preferences captured once");
+            let handle = app_now();
+            crate::look::set_pref(&handle, window, "timestamps", "on");
+            crate::look::set_pref(&handle, window, "timeformat", "12h");
             true
         }),
     );
-    let leave: Stage = (
-        "restore the workspace after the compact clocks",
-        Box::new(move |app, _, _| {
-            let (original, settings) = saved.take().expect("clock fixture entered");
-            let mut engine = app.engine.borrow_mut();
-            for (key, value) in settings {
-                if engine.settings().get(key) != value.as_ref() {
-                    match value {
-                        Some(v) => engine.settings_mut().set(key, v),
-                        None => engine.settings_mut().remove(key),
+
+    // Start each pair from the original settings. Borrow a known preset
+    // only if the selected theme cannot demonstrate the requested layout.
+    let select = |fallback: Option<&'static str>| -> Stage {
+        let inputs = saved.clone();
+        let name = if fallback.is_some() {
+            "clock fixture"
+        } else {
+            "restored workspace"
+        };
+        (
+            name,
+            Box::new(move |app, _, _| {
+                let settings = inputs.get().expect("clock preferences");
+                let mut engine = app.engine.borrow_mut();
+                for (key, value) in settings {
+                    if engine.settings().get(key) != value.as_ref() {
+                        match value {
+                            Some(v) => engine.settings_mut().set(key, v.clone()),
+                            None => engine.settings_mut().remove(key),
+                        }
                     }
                 }
-            }
-            engine.reload_preferences();
-            drop(engine);
-            crate::pump();
-            gallery::verify_theme("restored workspace", &original);
-            true
-        }),
-    );
-    (enter, leave)
+                check(
+                    settings
+                        .iter()
+                        .all(|(key, value)| engine.settings().get(key) == value.as_ref()),
+                    "restored the clock, font, spacing, width and theme overrides",
+                );
+                let mut expected = engine.reading_theme();
+                if let Some(theme) = fallback
+                    && reading_theme::grammar(&expected).stream
+                        != reading_theme::grammar(theme).stream
+                {
+                    engine.set_reading_theme(theme);
+                    expected = theme.to_owned();
+                }
+                engine.reload_preferences();
+                drop(engine);
+                crate::pump();
+                gallery::verify_theme(name, &expected);
+                true
+            }),
+        )
+    };
+    [
+        prepare,
+        select(Some("hacker")),
+        select(Some("lemon-pop")),
+        select(None),
+    ]
 }
 
 // At low paragraph spacing, the end of one line can be above the

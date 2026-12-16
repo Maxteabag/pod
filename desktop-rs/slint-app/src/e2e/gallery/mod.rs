@@ -26,10 +26,12 @@ fn preset() -> String {
 }
 
 pub(super) fn verify_theme(name: &str, expected: &str) {
-    let selected = app_now().engine.borrow().reading_theme();
+    let app = app_now();
+    let engine = app.engine.borrow();
+    let selected = engine.reading_theme();
     let w = crate::window().expect("gallery window");
     let live = w.global::<crate::Palette>();
-    let spec = clarp_core::reading_theme::effective(expected);
+    let spec = clarp_core::prefs::themed(engine.settings(), expected);
     check(
         expected == selected
             && Some(live.get_accent()) == spec["accent"].as_str().and_then(crate::view::color)
