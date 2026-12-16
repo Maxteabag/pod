@@ -37,6 +37,14 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
     if let Some(ran) = crate::launch_view::run(app, window, action).or_else(|| crate::agent_dialogs_view::run(app, window, action)) {
         return ran;
     }
+    // A plain jump has no Find field to handle Escape. Let the same key
+    // keep its usual navigation action, including returning to the chat.
+    if action == "escape" && matches!(context(app, window), "pane" | "composer" | "sidebar" | "search")
+        && window.global::<crate::ChatMenu>().get_open().is_empty()
+        && !crate::mention_view::is_open(app)
+    {
+        crate::search_view::dismiss_jump(app, &app.active_id());
+    }
     let selected = app.engine.borrow().selected_session().to_owned();
     let mut layout_changed = false;
     match action {

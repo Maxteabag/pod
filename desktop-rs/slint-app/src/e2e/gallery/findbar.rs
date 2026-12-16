@@ -41,7 +41,7 @@ fn bubble_insets(w: &crate::AppWindow, id: &str) {
 
 // Check both directions. Log entries and very narrow cards have no
 // room for a ring inside the row, so the mark lives in the gutter.
-pub(super) fn mark(window: &crate::AppWindow, matched: Option<Rect>, outgoing: bool) {
+pub(super) fn mark(window: &crate::AppWindow, matched: Option<Rect>, outgoing: bool, shown: bool) {
     let Some((x, y, width, h)) = matched else {
         check(false, "marked row visible");
         return;
@@ -65,6 +65,13 @@ pub(super) fn mark(window: &crate::AppWindow, matched: Option<Rect>, outgoing: b
     let rail_center = if width < 150. { 3.5 } else { 9. };
     let outside = count(edge + rail_center * sign);
     let inside = count(edge - sign);
+    if !shown {
+        check(
+            outside < 8 && inside < 8,
+            &format!("no residual mark outgoing={outgoing} outside={outside} inside={inside}"),
+        );
+        return;
+    }
     if design.get_bubbles() {
         bubble_insets(window, if outgoing { "row:r1" } else { "row:r2" });
     }
@@ -198,7 +205,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                         .is_some_and(|(hit, control)| hit.1 >= control.1 + control.3 - 0.5),
                     &format!("highlight {matched:?} clears the find bar {bar:?}"),
                 );
-                mark(window, matched, false);
+                mark(window, matched, false, true);
                 edges::header(window);
                 shot(&out, name);
                 check(native_ui_checks::click("find-older"), "click older");
@@ -219,7 +226,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     app.marked_row() == "r1",
                     "Older moved the highlight to the prompt",
                 );
-                mark(window, bounds("row:r1"), true);
+                mark(window, bounds("row:r1"), true, true);
                 check(native_ui_checks::click("find-close"), "click close");
                 true
             }),

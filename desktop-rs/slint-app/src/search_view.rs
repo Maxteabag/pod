@@ -413,6 +413,13 @@ pub(crate) fn cancel_reveal(pane: Option<&str>) {
     }
 }
 
+/// Dismiss both a visible result and any reveal still waiting for history
+/// in this pane. A late page may populate the chat without moving it.
+pub(crate) fn dismiss_jump(app: &App, pane: &str) {
+    cancel_reveal(Some(pane));
+    app.clear_marked(pane, None);
+}
+
 /// How the latest jump is going.
 pub fn jump_state() -> JumpState {
     JUMP_STATE.with(|s| s.borrow().clone())
