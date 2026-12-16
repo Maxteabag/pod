@@ -381,6 +381,21 @@ pub(super) fn running_header(w: &AppWindow, row: &crate::MessageRow, selected: b
     let label = format!("{} {}", row.live.title, row.live.meta);
     let mut panel = None;
     if let Some(parent) = descendant(&root(w), &format!("row:{}", row.id)) {
+        if selected && super::app_now().engine.borrow().panes().pane_count() > 1 {
+            check(
+                row.live.meta.starts_with("1:00:"),
+                "the focused split displays a clock over an hour",
+            );
+        }
+        if selected {
+            let key = gallery::errorbar::label_bounds(&parent, "O");
+            let clock = gallery::errorbar::label_bounds(&parent, &row.live.meta);
+            check(
+                key.zip(clock)
+                    .is_some_and(|(k, c)| k.0 >= c.0 + c.2 + 1. || k.1 >= c.1 + c.3 + 1.),
+                &format!("shortcut {key:?} clears the clock {clock:?}"),
+            );
+        }
         live_clock(&parent, &row.live.meta);
         visit(&parent, &mut |item| {
             if item.accessible_string_property(Property::Label).as_deref() == Some(label.as_str()) {
