@@ -175,9 +175,9 @@ pub(super) fn run(out: String) {
                     item(window, "module-estimate:capture")
                         .and_then(|item| item.accessible_label())
                         .is_some_and(|label| {
-                            label.contains("1120 tokens/call") && label.contains("13440 tokens")
+                            label == "Estimated · 1120 tokens/call · 13440 tokens/active agent/day"
                         }),
-                    "per-call and daily token estimates are rendered",
+                    "the accessible estimate preserves the per-call and daily token amounts",
                 );
                 check(
                     detail.janitors.row_data(0).is_some_and(|row| {

@@ -33,14 +33,15 @@ fn summary(module: &ModuleManifest, org: Option<&str>) -> ModuleSummary {
     }
 }
 
-// Keep the latest count, its unit and the time window together. A line
-// break before the final metric is easier to read than an isolated "h".
+// Keep the final count and its unit together. Slashes allow a line
+// break even between words without spaces, as in "agent/day".
 // Translations without a group separator retain their own break points.
-fn usage_line(value: String) -> slint::SharedString {
+fn usage_line(value: &str) -> slint::SharedString {
     let Some((earlier, recent)) = value.rsplit_once(" · ") else {
         return value.into();
     };
-    format!("{earlier} ·\u{a0}{}", recent.replace(' ', "\u{a0}")).into()
+    let group = recent.replace(' ', "\u{a0}").replace('/', "/\u{2060}");
+    format!("{earlier} ·\u{a0}{group}").into()
 }
 
 fn janitor_row(janitor: &Janitor) -> ModuleJanitor {
@@ -69,19 +70,20 @@ fn janitor_row(janitor: &Janitor) -> ModuleJanitor {
     let average = budget
         .observed_avg_tokens
         .map_or_else(|| tr!("unknown"), |avg| format!("{avg:.1}"));
+    let estimate = tr!(
+        "Estimated · {} tokens/call · {} tokens/active agent/day",
+        budget.estimated_tokens_per_call,
+        budget.estimated_tokens_per_active_agent_day
+    );
     ModuleJanitor {
         id: janitor.id.as_str().into(),
         title: janitor.name.as_str().into(),
         description: janitor.description.as_str().into(),
         hook: trigger.into(),
         routing: present::routing(janitor).into(),
-        estimate: tr!(
-            "Estimated · {} tokens/call · {} tokens/active agent/day",
-            budget.estimated_tokens_per_call,
-            budget.estimated_tokens_per_active_agent_day
-        )
-        .into(),
-        observed: usage_line(tr!(
+        estimate: usage_line(&estimate),
+        estimate_label: estimate.into(),
+        observed: usage_line(&tr!(
             "Observed · {} avg tokens · {} runs · {} zero-token skips · {} tokens in 24 h",
             average,
             budget.observed_runs,
@@ -409,4 +411,27 @@ fn save(app: &App, window: &AppWindow, id: &str, draft: &ModuleJanitorDraft) {
     }
     drop(engine);
     show(app, window);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::usage_line;
+
+    #[test]
+    fn groups_only_the_last_metric_including_breaks_after_slashes() {
+        assert_eq!(
+            usage_line("Estimated · 2 tokens/call · 20 tokens/active agent/day").as_str(),
+            "Estimated · 2 tokens/call ·\u{a0}20\u{a0}tokens/\u{2060}active\u{a0}agent/\u{2060}day"
+        );
+        assert_eq!(
+            usage_line("Observed · 3 runs · 19 tokens in 24 h").as_str(),
+            "Observed · 3 runs ·\u{a0}19\u{a0}tokens\u{a0}in\u{a0}24\u{a0}h"
+        );
+    }
+
+    #[test]
+    fn leaves_translations_without_group_separators_unchanged() {
+        let text = "20 jetons par agent/jour";
+        assert_eq!(usage_line(text).as_str(), text);
+    }
 }
