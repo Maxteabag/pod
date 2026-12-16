@@ -392,7 +392,10 @@ less than 420 logical pixels for Settings, the sidebar temporarily gives
 the page its space. The check resizes to 580 and 520 pixels, verifies both
 janitor titles and the Host, Refresh and Install controls, and checks that
 the sidebar returns at its original width. It also measures the editor
-caption gap and the clearance needed by an expanded scrollbar.
+caption gap and the clearance needed by an expanded scrollbar. In Settings,
+Ctrl+B confirms the sidebar choice for Chats and keeps keyboard focus in
+the form. The `settings` check types into the search field after toggling
+the sidebar off and back on.
 
 Inspect the PNGs alongside `manifest.json`. The manifest records the
 binary hash, each captured image hash and failures. A missing capture,
