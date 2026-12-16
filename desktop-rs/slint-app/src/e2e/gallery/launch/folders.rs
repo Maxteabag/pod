@@ -1,5 +1,7 @@
 //! A short Start form can fit a folder row or the workspace field but not
 //! both. Use the real folder requests, hit targets, clips and Start payload.
+mod ordering;
+
 use super::*;
 use crate::AppWindow;
 use chrome_layout_checks::{ancestors, descendant};
@@ -289,10 +291,10 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
             );
             shot(&header, "folder-02-tooltip");
             headless::pointer_exit();
-            w.window().set_size(slint::LogicalSize::new(720., 260.));
             true
         }),
     ));
+    ordering::stages(stages, out);
     stages.push(choose("start-favorite:1"));
     stages.push(edge(out, "favorite", Some(Key::Home)));
     stages.push(edge(out, "Home", Some(Key::End)));
@@ -387,8 +389,29 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 control("/__control/catalog", &catalog).is_ok(),
                 "switch available backend",
             );
+            ordering::hold("/agent-model-options", "", true);
             app.engine.borrow_mut().reconnect();
             crate::pump();
+            true
+        }),
+    ));
+    stages.push((
+        "a slow catalog cannot block the folder lookup",
+        Box::new(|app, w, t| {
+            let start = w.global::<StartAgent>();
+            if t < Duration::from_millis(450)
+                || start.get_suggestions().row_count() != 2
+                || start.get_favorites().row_count() != FAVORITES.len()
+            {
+                return false;
+            }
+            check(
+                app.engine.borrow().model_catalog_pending()
+                    && start.get_past_sessions().row_count() == 0
+                    && !start.get_can_start(),
+                "folders work while Resume waits for current capabilities",
+            );
+            ordering::hold("/agent-model-options", "", false);
             true
         }),
     ));
@@ -470,10 +493,13 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
     ));
     stages.push((
         "open another form on the same Host",
-        Box::new(|_, w, _| {
+        Box::new(|app, w, _| {
             if !w.get_overlay().is_empty() {
                 return false;
             }
+            ordering::hold("/agent-model-options", "", true);
+            app.engine.borrow_mut().reconnect();
+            crate::pump();
             launch_view::open_start_agent(&app_now(), w, "", "Nora");
             true
         }),
@@ -500,6 +526,11 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
             if start.get_suggestions().row_count() != 2 {
                 return false;
             }
+            check(
+                app.engine.borrow().model_catalog_pending() && start.get_can_start(),
+                "Fresh stays available with a known backend while its catalog refreshes",
+            );
+            ordering::hold("/agent-model-options", "", false);
             reads = Some(requests("GET", "/dirs").len());
             start.set_workspace("/private-to-first-host".into());
             start.invoke_workspace_edited(start.get_workspace());
