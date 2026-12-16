@@ -556,9 +556,20 @@ fn portrait_defaults_and_fractional_edges_follow_the_decoder() {
 #[test]
 fn activity_fallback_appears_once_without_suppressing_idle_warnings() {
     let row = include_str!("../../slint-app/ui/sidebar/row.slint");
+    let start = row
+        .find("if !root.status-preview && root.captions-below: Text")
+        .unwrap();
+    let below = &row[start..=start + row[start..].find('}').unwrap()];
     for (from, to) in [
-        ("if !root.status-preview && !root.captions-below: Text", "Text"),
-        ("if !root.status-preview && root.captions-below: Text", "Text"),
+        (below, ""),
+        (
+            "if !root.status-preview && !root.captions-below: Text",
+            "Text",
+        ),
+        (
+            "if !root.status-preview && root.captions-below: Text",
+            "Text",
+        ),
         ("root.captions-below ? word-wrap : no-wrap", "no-wrap"),
         ("root.chat.activity == root.chat.preview", "true"),
         ("root.chat.muted || root.chat.queued > 0", "root.chat.muted"),
@@ -571,15 +582,34 @@ fn activity_fallback_appears_once_without_suppressing_idle_warnings() {
 #[test]
 fn a_muted_queue_can_use_both_columns_below_the_portrait() {
     let row = include_str!("../../slint-app/ui/sidebar/row.slint");
+    let start = row.find("if root.chat.queued > 0: RevealText").unwrap();
+    let label = &row[start..=start + row[start..].find('}').unwrap()];
     for (from, to) in [
-        ("root.column-room < root.queue-width", "root.width < root.queue-width"),
+        (
+            "root.column-room < root.queue-width",
+            "root.width < root.queue-width",
+        ),
         ("ChromeText.detail + Space.small : 0px", "0px : 0px"),
         ("-root.avatar-size - root.column-gap", "0px"),
         ("width: parent.width - self.x;", "width: parent.width;"),
-        ("wrap: word-wrap;\n                            text: queue-size.text;", "text: queue-size.text;"),
+        (
+            "root.top-height - 2 * root.row-pad + AvatarArt.ring-outset",
+            "0px",
+        ),
+        (
+            "if root.chat.queued > 0: RevealText",
+            "if root.chat.queued > 1: RevealText",
+        ),
+        (label, ""),
     ] {
         rejects_change("give a crowded queue", row, from, to);
     }
+    rejects_change(
+        "give a crowded queue",
+        row,
+        label,
+        &label.replace("word-wrap", "no-wrap"),
+    );
 }
 
 #[test]
