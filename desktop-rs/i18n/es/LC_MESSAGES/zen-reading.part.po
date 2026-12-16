@@ -1,0 +1,7 @@
+#. Command palette, keyboard settings and keyboard help
+msgid "Zen reading mode"
+msgstr "Modo de lectura zen"
+
+#. Command palette, description of Zen reading mode
+msgid "Show only the active chat transcript. Toggle again or press Esc to restore the layout."
+msgstr "Muestra solo la conversación activa. Vuelve a activar el comando o pulsa Esc para restaurar la disposición."

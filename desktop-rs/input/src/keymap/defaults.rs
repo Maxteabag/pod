@@ -209,6 +209,8 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("ui-reset", &["Ctrl+Alt+0"], tr!("Reset scale"), false, Always, false),
         ],
         "workspace" => vec![
+            // i18n: customizable shortcut to show only the active chat transcript
+            b("toggle-zen-reading", &["Ctrl+Shift+F11"], tr!("Zen reading mode"), false, Always, false),
             // Ctrl+E / Ctrl+H reach the explorer and the chat from anywhere,
             // typing included (no Escape first).
             // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It puts the keyboard on the explorer (the list of chats)

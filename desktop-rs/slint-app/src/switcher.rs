@@ -137,6 +137,7 @@ pub fn commands(toggles: Toggles) -> Vec<Item> {
         ("split-down", "Ctrl+Alt+S"),
         ("close-pane", "Ctrl+Alt+X"),
         ("zoom", "Ctrl+Alt+Z"),
+        ("toggle-zen-reading", ""),
         ("balance", "Ctrl+Alt+="),
         ("chat-zoom-in", "Ctrl+="),
         ("chat-zoom-out", "Ctrl+-"),
@@ -574,6 +575,14 @@ mod tests {
             .collect();
         let top = rank(rows, "jobs").into_iter().next().expect("a hit");
         assert_eq!((top.target.as_str(), top.label.as_str(), top.key.as_str()), ("agent-processes", "Background processes", "Ctrl+Shift+P"));
+    }
+
+    #[test]
+    fn zen_reading_is_searchable_by_name_and_purpose() {
+        for query in ["zen", "reading", "focus", "distraction free"] {
+            let rows = rank(commands(Toggles::default()), query);
+            assert!(rows.iter().any(|row| row.target == "toggle-zen-reading" && row.label == "Zen reading mode"), "{query}");
+        }
     }
 
     #[test]

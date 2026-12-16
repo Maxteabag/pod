@@ -32,12 +32,14 @@ pub fn toggle_explanations(app: &App) {
 }
 
 pub fn open_switcher(app: &App, window: &AppWindow) {
+    let reading_focus = super::ReadingFocus::current(app, window);
     {
         let mut state = app.switcher.borrow_mut();
         state.open = true;
         state.query.clear();
         state.selected.clear();
         state.restore_composer = app.active_report().composer_focused;
+        state.reading_focus = reading_focus;
         state.contacts_only = false;
         state.recent_only = false;
         state.picker.clear();
@@ -185,10 +187,15 @@ pub fn refresh_switcher(app: &App, window: &AppWindow) {
     window.set_switcher_note(note.into());
     // The commands' keys as the user bound them.
     let overrides = overrides(app);
+    let reading_context = app.switcher.borrow().reading_focus.context();
+    let zen_available = super::zen_available(app, window);
     let items: Vec<switcher::Item> = items
         .into_iter()
+        .filter(|item| item.target != "toggle-zen-reading" || zen_available)
         .map(|mut item| {
-            if item.kind == switcher::Kind::Command && overrides.contains_key(&item.target) {
+            if item.target == "toggle-zen-reading" {
+                item.key = keymap::shown(reading_context, &item.target, &overrides).unwrap_or_default();
+            } else if item.kind == switcher::Kind::Command && overrides.contains_key(&item.target) {
                 item.key = ["pane", "main"].iter().find_map(|s| keymap::shown(s, &item.target, &overrides)).unwrap_or_default();
             }
             // A setting shows the keys of the actions that change it.
@@ -310,7 +317,10 @@ pub fn switcher_adjusted(app: &Rc<App>, window: &AppWindow, index: i32, delta: i
 /// Enter on a row (QuickSwitcher.qml `choose`).
 pub fn switcher_chosen(app: &Rc<App>, window: &AppWindow, index: i32) {
     let Some(item) = usize::try_from(index).ok().and_then(|i| app.switcher.borrow().items.get(i).cloned()) else { return };
-    let mut restore = app.switcher.borrow().restore_composer;
+    let (mut restore, reading_focus) = {
+        let state = app.switcher.borrow();
+        (state.restore_composer, state.reading_focus)
+    };
     // Closed without moving the keyboard: the choice decides where it goes.
     app.switcher.borrow_mut().open = false;
     window.set_switcher_open(false);
@@ -354,6 +364,12 @@ pub fn switcher_chosen(app: &Rc<App>, window: &AppWindow, index: i32) {
             window.set_switcher_open(true);
             crate::search_view::load_more(app);
             refresh_switcher(app, window);
+            return;
+        }
+        switcher::Kind::Command if item.target == "toggle-zen-reading" => {
+            if !super::toggle_zen_reading(app, window, reading_focus) {
+                close_switcher(app, window, None);
+            }
             return;
         }
         // Picking over Settings returns the keyboard to the same row.

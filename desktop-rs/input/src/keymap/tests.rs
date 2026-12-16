@@ -524,3 +524,20 @@ fn escape_never_stops_an_agent_in_any_state() {
         assert_eq!(action_for(state, "Ctrl+.", &none, all()), Some("stop-agent"), "{state}: explicit Ctrl+. still stops an agent");
     }
 }
+
+#[test]
+fn zen_reading_has_one_conflict_free_customizable_chord_in_chats() {
+    let action = "toggle-zen-reading";
+    let chord = "Ctrl+Shift+F11";
+    let none = Overrides::new();
+    let defaults: Vec<_> = STATES.iter().flat_map(|state| super::defaults::state(state))
+        .filter(|binding| binding.keys.iter().any(|key| key == chord)).collect();
+    assert_eq!(defaults.len(), 1);
+    assert_eq!(defaults[0].action, action);
+    for state in ["pane", "sidebar", "search", "composer"] {
+        assert_eq!(action_for(state, chord, &none, all()), Some(action), "{state}");
+    }
+    let mine = add(&none, action, "workspace", "Ctrl+Shift+F12").unwrap();
+    assert_eq!(action_for("composer", "Ctrl+Shift+F12", &mine, all()), Some(action));
+    assert_eq!(action_for("modal", chord, &none, all()), None);
+}

@@ -46,7 +46,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             crate::settings_view::change(app, window, "chatheader", 1);
         }
         "shortcut-bar" => {
-            let next = if window.get_shortcuts_visible() { "off" } else { "on" };
+            let next = if window.global::<crate::Look>().get_keyboard_hints() { "off" } else { "on" };
             crate::look::set_pref(app, window, "shortcutbar", next);
         }
         "toggle-interaction-mode" => {
@@ -60,6 +60,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             crate::look::set_pref(app, window, "interactionmode", "standard");
         }
         "switcher" => open_switcher(app, window),
+        "toggle-zen-reading" => return super::toggle_zen_reading(app, window, super::ReadingFocus::current(app, window)),
         "link-hints" => {
             crate::link_hints::start(app, window);
         }
@@ -186,6 +187,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         "escape" if matches!(app.overlay.borrow().as_str(), crate::look::EDITOR | crate::look::CONFIRM) => crate::look::cancel_editor(app, window),
         "escape" if !app.overlay.borrow().is_empty() => close_overlay(app, window),
         "escape" if crate::artifact_panel::is_open(window) => crate::artifact_panel::close(app, window),
+        "escape" if window.get_zen_active() => return super::toggle_zen_reading(app, window, super::ReadingFocus::Transcript),
         "connection" => {
             crate::sync_saved_hosts(&app.engine.borrow(), window);
             open_overlay(app, window, "connection");
@@ -344,7 +346,9 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             window.invoke_show_pairs(false);
             window.invoke_show_archive(false);
             window.invoke_choose_scope(action.trim_start_matches("list-").into());
-            window.set_sidebar_visible(true);
+            if !window.get_zen_active() {
+                window.set_sidebar_visible(true);
+            }
         }
         // Snooze: the explorer's row under the keyboard, else the open chat.
         "snooze-chat" | "snooze-chat-hour" | "snooze-chat-today" | "snooze-chat-morning" | "wake-chat" | "snooze-toggle" => {
@@ -364,11 +368,11 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         }
         "list-rooms" | "list-archive" => {
             if action == "list-rooms" { window.invoke_show_pairs(true) } else { window.invoke_show_archive(true) }
-            window.set_sidebar_visible(true);
             focus_sidebar(app, window);
         }
         // Settings may be using the sidebar's space. Confirm the choice
         // for Chats without sending focus away from a field being edited.
+        "sidebar" if window.get_zen_active() => return true,
         "sidebar" if window.get_surface() == "settings" => {
             let hiding = window.get_sidebar_visible();
             let search = window.get_search_focused();
@@ -631,6 +635,9 @@ pub fn new_workspace(app: &Rc<App>, window: &AppWindow, name: &str) {
 }
 
 pub(super) fn focus_sidebar(app: &App, window: &AppWindow) {
+    if window.get_zen_active() {
+        return;
+    }
     window.set_sidebar_visible(true);
     let selected = app.engine.borrow().selected_session().to_owned();
     window.set_sidebar_cursor(selected.into());

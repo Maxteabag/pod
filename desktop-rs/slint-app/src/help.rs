@@ -271,6 +271,10 @@ pub fn help(state: &str, on_card: bool, vim: bool, overrides: &Overrides) -> Hel
             b.action("switcher", &tr!("Commands"));
         }
     }
+    if matches!(state, "pane" | "composer" | "sidebar" | "search") {
+        // i18n: Keys help (?), shortcut to show only the active chat transcript
+        b.action("toggle-zen-reading", &tr!("Zen reading mode"));
+    }
     // The user's own bindings that reach here.
     let mut yours = Vec::new();
     for (action, label) in keymap::actions() {
@@ -316,7 +320,7 @@ mod tests {
             for (state, card) in [("pane", false), ("pane", true), ("sidebar", false)] {
                 let help = help(state, card, vim, &none);
                 let count = items(&help).len();
-                assert!((8..=16).contains(&count), "{state} card {card} vim {vim}: {count} keys {:?}", items(&help));
+                assert!((8..=17).contains(&count), "{state} card {card} vim {vim}: {count} keys {:?}", items(&help));
                 assert!(help.groups.len() >= 2, "grouped");
             }
         }
@@ -334,6 +338,8 @@ mod tests {
         assert!(!items(&classic).iter().any(|(k, l)| k.contains("Esc") && l.to_ascii_lowercase().contains("stop")), "{:?}", items(&classic));
         // Where an agent's jobs are, from the chat and the explorer.
         assert!(has(&chat, "Space j", "Jobs and helpers"), "{:?}", items(&chat));
+        assert!(has(&classic, "Ctrl+Shift+F11", "Zen reading mode"));
+        assert!(has(&chat, "Ctrl+Shift+F11", "Zen reading mode"));
         assert!(has(&classic, "Ctrl+Shift+P", "Jobs and helpers"), "{:?}", items(&classic));
         assert!(has(&help("sidebar", false, false, &none), "Shift+P / Ctrl+Shift+P", "Jobs and helpers"));
         assert!(has(&explorer, "P / Ctrl+Shift+P", "Jobs and helpers"), "{:?}", items(&explorer));

@@ -80,6 +80,7 @@ export component Workspace inherits Rectangle {
     in property <string> save-warning-dismiss-key;
     in property <string> save-warning-keep-key;
     in property <bool> bar-visible;
+    in property <bool> zen-reading;
     callback activate(string);
     callback send(string, string, bool) -> string;
     callback stop(string);
@@ -106,16 +107,17 @@ export component Workspace inherits Rectangle {
     property <length> gap: Math.clamp(Look.pane-gap, 0px, Space.panel);
     // Keep a single Standard-mode pane flush at y=0 so its header hairline
     // aligns pixel-for-pixel with the sidebar and artifact panel headers.
-    property <length> active-gap: (root.splits.length > 0 || Look.keyboard-focus) ? root.gap : 0px;
+    property <length> active-gap: !root.zen-reading && (root.splits.length > 0 || Look.keyboard-focus) ? root.gap : 0px;
     // In Standard mode, hide the top workspace tab strip while there is only
     // a single workspace; show it automatically once a second workspace exists,
     // or always in Keyboard focus mode.
-    property <bool> tabs-shown: root.bar-visible && (Look.keyboard-focus || root.workspaces.length > 1);
+    property <bool> tabs-shown: !root.zen-reading && root.bar-visible && (Look.keyboard-focus || root.workspaces.length > 1);
     property <length> bar-height: root.tabs-shown ? Design.target + Design.gap : 0px;
     property <length> tab-room: Math.max(0px, root.width - Design.gap
         - (root.workspaces.length < 8 ? Design.target + Design.gap / 2 : 0px)
         - Math.max(0, root.workspaces.length - 1) * Design.gap / 2);
-    property <length> top: root.bar-height + (root.save-warning != "" ? Grid.u20 : 0px);
+    property <length> top: root.bar-height + (root.warning-shown ? Grid.u20 : 0px);
+    property <bool> warning-shown: !root.zen-reading && root.save-warning != "";
     // The transient notice floats over one complete row. Never push the
     // transcript down when an error arrives or expose part of a portrait.
     out property <length> banner-height: root.tabs-shown ? root.bar-height
@@ -134,6 +136,10 @@ export component Workspace inherits Rectangle {
         spacing: Design.gap / 2;
         alignment: start;
         for tab in root.workspaces: Chip {
+            accessible-role: button;
+            accessible-id: tab.active ? "active-workspace-tab" : "workspace-tab:" + tab.id;
+            accessible-label: tab.name;
+            accessible-action-default => { root.switch-workspace(tab.id); }
             width: Math.min(tab-label.preferred-width + Grid.u10, root.tab-room / Math.max(1, root.workspaces.length));
             chosen: tab.active;
             hovered: tab-touch.has-hover;
@@ -165,7 +171,7 @@ export component Workspace inherits Rectangle {
             plus-touch := TouchArea { mouse-cursor: pointer; clicked => { root.create-workspace(); } }
         }
     }
-    if root.save-warning != "": HorizontalLayout {
+    if root.warning-shown: HorizontalLayout {
         y: root.bar-height;
         height: Grid.u20;
         padding-left: Space.normal;
@@ -220,12 +226,14 @@ export component Workspace inherits Rectangle {
             : top + (Look.chat-header ? Look.header-height : 0px) + Space.tight;
     }
     for pane in root.panes: Pane {
-        visible: pane.shown;
-        multi-pane: root.splits.length > 0;
-        x: root.pane-x(pane);
-        y: root.pane-y(pane);
-        width: root.pane-width(pane);
-        height: Math.max(Grid.pixel, Math.round(pane.height * root.area-height / Grid.pixel) * Grid.pixel - root.active-gap);
+        // Enlarge the existing active pane without modifying the saved split tree.
+        visible: pane.shown && (!root.zen-reading || pane.active);
+        multi-pane: !root.zen-reading && root.splits.length > 0;
+        zen-reading: root.zen-reading;
+        x: root.zen-reading ? 0px : root.pane-x(pane);
+        y: root.zen-reading ? 0px : root.pane-y(pane);
+        width: root.zen-reading ? root.width : root.pane-width(pane);
+        height: root.zen-reading ? root.height : Math.max(Grid.pixel, Math.round(pane.height * root.area-height / Grid.pixel) * Grid.pixel - root.active-gap);
         pane: pane;
         pane-press: root.pane-press;
         chats-active: root.chats-active;
@@ -247,7 +255,7 @@ export component Workspace inherits Rectangle {
         cancel-transcription => { root.cancel-transcription(pane.id); }
         reported(follows, at-end, offset, transcript, composer, top) => { root.reported(pane.id, follows, at-end, offset, transcript, composer, top); }
     }
-    for split in root.splits: Handle {
+    for split in (root.zen-reading ? [] : root.splits): Handle {
         split: split;
         area-width: root.width;
         area-height: root.area-height;

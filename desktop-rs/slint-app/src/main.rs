@@ -181,6 +181,7 @@ pub struct App {
     /// Active desktop feature registrations and slot snapshot (`composition.rs`).
     pub features: RefCell<clarp_core::features::DesktopFeatureRegistry>,
     pub switcher: RefCell<SwitcherState>,
+    pub(crate) zen_origin: RefCell<Option<commands::ReadingOrigin>>,
     /// The dialog over the window ("" for none).
     pub overlay: RefCell<String>,
     pub(crate) auto_connection_page: std::cell::Cell<bool>,
@@ -223,6 +224,7 @@ pub struct SwitcherState {
     pub selected: String,
     /// The composer had the keyboard when the switcher opened.
     pub restore_composer: bool,
+    pub(crate) reading_focus: commands::ReadingFocus,
     // ---- launch dialogs: "Start an idle contact" lists only idle contacts.
     pub contacts_only: bool,
     /// Ctrl+R: recent agents only, the last opened first.
