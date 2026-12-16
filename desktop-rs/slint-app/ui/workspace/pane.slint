@@ -83,7 +83,7 @@ export component Pane inherits Rectangle {
         : root.pane.is-artifact ? Palette.sunken : transparent;
     // When the two outlines share the outer inset, a fractional clip
     // can shave a pixel off just one edge of the inner outline.
-    property <length> active-stroke: root.chat-outset > 0px
+    property <length> active-stroke: !root.pane.is-artifact && root.chat-outset > 0px
         ? Math.round(Grid.optical1_5 / Grid.device) * Grid.device : Grid.optical1_5;
     border-width: root.multi-pane && (Look.keyboard-focus || !Design.borderless)
         ? (root.pane.active ? root.active-stroke : Grid.pixel) : 0px;
