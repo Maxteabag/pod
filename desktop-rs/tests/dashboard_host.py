@@ -13,11 +13,12 @@ def metrics(first):
 
 
 def dashboard():
+    # The last choices must wrap in the narrow gallery and still activate.
     tabs = ["Activity", "Latency percentiles", "Archive statistics", "Cloud services",
-            "Requests by district", "Audit history", "Deployment overview"]
+            "Requests by district", "Audit history", "Deployment overview for all service regions"]
     actions = ["Inspect", "Check replica", "Scan primary node",
                "Generate the summary for all service nodes",
-               "Read history", "Inspect failures", "Probe last node"]
+               "Read history", "Inspect failures", "Probe the last node in the deployment group"]
     statuses = ["Accepting jobs", "Metrics ready", "Full queue", "7 available",
                 "No recent outages", "Production connected", "Export complete"]
     return {
