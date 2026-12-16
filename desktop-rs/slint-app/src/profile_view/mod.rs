@@ -547,6 +547,17 @@ pub(super) fn fill(app: &App, window: &AppWindow, session: &str) {
         presenter::project_profile(&*engine, session, details)
     };
 
+    let ids = |values: &[String]| {
+        values.iter().map(|id| SharedString::from(id.as_str())).collect::<Vec<_>>()
+    };
+    crate::model_sync::sync_model_rc(&bridge.get_model_ids(), ids(&projected.model_ids), |m| {
+        bridge.set_model_ids(m)
+    });
+    crate::model_sync::sync_model_rc(&bridge.get_effort_ids(), ids(&projected.effort_ids), |m| {
+        bridge.set_effort_ids(m)
+    });
+    let current_model = projected.model_ids.get(projected.info.model_index as usize);
+    bridge.set_choice_model(current_model.map_or("", String::as_str).into());
     let model_labels: Vec<SharedString> = projected
         .model_labels
         .into_iter()

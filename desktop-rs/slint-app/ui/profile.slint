@@ -372,6 +372,8 @@ export component AgentProfile inherits Modal {
                                 horizontal-stretch: 1;
                                 enabled: ProfileBridge.models.length > 0;
                                 model: ProfileBridge.models;
+                                option-ids: ProfileBridge.model-ids;
+                                source-id: root.info.backend;
                                 current-index: root.info.model-index;
                                 // i18n: agent profile, accessibility label of the drop-down of AI models (noun)
                                 accessible-label: root.info.tiered ? @tr("Tier") : @tr("Model");
@@ -391,6 +393,9 @@ export component AgentProfile inherits Modal {
                                 horizontal-stretch: 1;
                                 enabled: ProfileBridge.efforts.length > 0;
                                 model: ProfileBridge.efforts;
+                                option-ids: ProfileBridge.effort-ids;
+                                source-id: root.info.backend;
+                                parent-id: ProfileBridge.choice-model;
                                 current-index: root.info.effort-index;
                                 // i18n: agent profile, accessibility label of the drop-down of reasoning effort levels (noun)
                                 accessible-label: @tr("Effort");

@@ -461,6 +461,8 @@ pub(super) fn show(app: &App, window: &AppWindow) {
     let vm = hub(|s| {
         globals.set_tiered(reconcile_tier(&engine, &mut s.backend, &mut s.model, &mut s.effort));
         let vm = presenter::project_hub(&*engine, s, timer_running);
+        globals.set_choice_provider(s.backend.as_str().into());
+        globals.set_choice_model(s.model.as_str().into());
         s.selected_key = vm.selected_key.clone();
         vm
     });
@@ -478,8 +480,10 @@ pub(super) fn show(app: &App, window: &AppWindow) {
     globals.set_provider_index(vm.provider_index);
     globals.set_model_summary(vm.model_summary.into());
     globals.set_editing_model(vm.editing_model);
+    globals.set_model_ids(strings(vm.model_ids));
     globals.set_model_labels(strings(vm.model_labels));
     globals.set_model_index(vm.model_index);
+    globals.set_effort_ids(strings(vm.effort_ids));
     globals.set_effort_labels(strings(vm.effort_labels));
     globals.set_effort_index(vm.effort_index);
     globals.set_directory(vm.directory.into());

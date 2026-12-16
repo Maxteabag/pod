@@ -235,7 +235,9 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
         });
         vm.backend_index = -1;
         vm.model_index = -1;
+        vm.model_ids.clear();
         vm.model_labels.clear();
+        vm.effort_ids.clear();
         vm.effort_labels.clear();
         vm.mcp_servers.clear();
         vm.can_resume = false;
@@ -259,10 +261,15 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
         |a, b| a.path == b.path,
         |rows| globals.set_favorites(rows),
     );
+    globals.set_choice_provider(vm.resolved_backend.as_str().into());
+    globals.set_choice_model(start_state(|s| s.model.as_str().into()));
+    globals.set_backend_ids(strings(vm.backend_ids));
     globals.set_backend_labels(strings(vm.backend_labels));
     globals.set_backend_index(vm.backend_index);
+    globals.set_model_ids(strings(vm.model_ids));
     globals.set_model_labels(strings(vm.model_labels));
     globals.set_model_index(vm.model_index);
+    globals.set_effort_ids(strings(vm.effort_ids));
     globals.set_effort_labels(strings(vm.effort_labels));
     globals.set_effort_index(vm.effort_index);
     // Keep keyboard focus on the same checkbox when its check changes.

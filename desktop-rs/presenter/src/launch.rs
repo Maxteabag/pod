@@ -70,8 +70,10 @@ pub struct HubViewModel {
     pub provider_index: i32,
     pub model_summary: String,
     pub editing_model: bool,
+    pub model_ids: Vec<String>,
     pub model_labels: Vec<String>,
     pub model_index: i32,
+    pub effort_ids: Vec<String>,
     pub effort_labels: Vec<String>,
     pub effort_index: i32,
     pub directory: String,
@@ -120,10 +122,13 @@ pub struct StartViewModel {
     pub relaunch: bool,
     pub suggestions: Vec<DirRowVm>,
     pub favorites: Vec<DirRowVm>,
+    pub backend_ids: Vec<String>,
     pub backend_labels: Vec<String>,
     pub backend_index: i32,
+    pub model_ids: Vec<String>,
     pub model_labels: Vec<String>,
     pub model_index: i32,
+    pub effort_ids: Vec<String>,
     pub effort_labels: Vec<String>,
     pub effort_index: i32,
     pub mcp_servers: Vec<McpChoiceVm>,
@@ -382,22 +387,25 @@ pub fn project_hub(
     } else {
         format_model_summary(&models, &efforts, &state.model, &state.effort)
     };
-    let with_default = |list: &[(String, String)]| -> Vec<String> {
+    // Project keys and labels from the same sequence. Personal Default has
+    // an empty ID and a real slot. Managed tiers start at the first tier.
+    let with_default = |list: Vec<(String, String)>| -> (Vec<String>, Vec<String>) {
         // i18n: New Session dialog, model and effort choice: the backend's own default (noun-like choice)
-        (!tiered).then(|| tr!("model" => "Default")).into_iter()
-            .chain(list.iter().map(|(_, l)| l.clone()))
-            .collect()
+        (!tiered).then(|| (String::new(), tr!("model" => "Default"))).into_iter()
+            .chain(list)
+            .unzip()
     };
-    let model_labels = with_default(&models);
     let model_index = models
         .iter()
         .position(|(id, _)| *id == state.model)
         .map_or(if tiered { -1 } else { 0 }, |i| i as i32 + i32::from(!tiered));
-    let effort_labels = with_default(&efforts);
     let effort_index = efforts
         .iter()
         .position(|(id, _)| *id == state.effort)
         .map_or(if tiered { -1 } else { 0 }, |i| i as i32 + i32::from(!tiered));
+
+    let (model_ids, model_labels) = with_default(models);
+    let (effort_ids, effort_labels) = with_default(efforts);
 
     let folders = directory_choices(port, &state.directory_query, directory_timer_running);
     let loading = directory_timer_running || port.launch_directories_loading();
@@ -463,8 +471,10 @@ pub fn project_hub(
         provider_index: provider_idx,
         model_summary,
         editing_model: state.editing_model,
+        model_ids,
         model_labels,
         model_index,
+        effort_ids,
         effort_labels,
         effort_index,
         directory: state.directory.clone(),
@@ -568,16 +578,25 @@ pub fn project_start(port: &dyn LaunchDataPort, state: &StartState) -> StartView
         })
         .collect();
 
+    let backend_index = backends
+        .iter()
+        .position(|(id, _)| *id == resolved_backend)
+        .map_or(-1, |i| i as i32);
+    let model_index = index(&models, &state.model);
+    let effort_index = index(&efforts, &state.effort);
+    let (backend_ids, backend_labels) = backends.into_iter().unzip();
+    let (model_ids, model_labels) = models.into_iter().unzip();
+    let (effort_ids, effort_labels) = efforts.into_iter().unzip();
     StartViewModel {
-        backend_index: backends
-            .iter()
-            .position(|(id, _)| *id == resolved_backend)
-            .map_or(-1, |i| i as i32),
-        backend_labels: backends.into_iter().map(|(_, l)| l).collect(),
-        model_index: index(&models, &state.model),
-        model_labels: models.into_iter().map(|(_, l)| l).collect(),
-        effort_index: index(&efforts, &state.effort),
-        effort_labels: efforts.into_iter().map(|(_, l)| l).collect(),
+        backend_index,
+        backend_ids,
+        backend_labels,
+        model_index,
+        model_ids,
+        model_labels,
+        effort_index,
+        effort_ids,
+        effort_labels,
         can_resume: port.backend_supports_resume(&resolved_backend),
         can_fork: port.backend_supports_fork(&resolved_backend),
         resolved_backend,

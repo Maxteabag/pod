@@ -222,6 +222,7 @@ export component StartAgentDialog inherits Modal {
                                 accessible-id: "start-backend";
                                 placeholder-text: StartAgent.backend-preview;
                                 model: StartAgent.backend-labels;
+                                option-ids: StartAgent.backend-ids;
                                 current-index <=> StartAgent.backend-index;
                                 // i18n: Start agent dialog, accessibility label of the drop-down that picks the backend (noun: the agent CLI that runs the agent)
                                 accessible-label: @tr("Backend");
@@ -236,6 +237,9 @@ export component StartAgentDialog inherits Modal {
                             SelectBox {
                                 focus-on-open: true;
                                 model: StartAgent.effort-labels;
+                                option-ids: StartAgent.effort-ids;
+                                source-id: StartAgent.choice-provider;
+                                parent-id: StartAgent.choice-model;
                                 current-index <=> StartAgent.effort-index;
                                 // i18n: Start agent dialog, accessibility label of the drop-down that picks the reasoning effort (noun)
                                 accessible-label: @tr("Effort");
@@ -251,6 +255,8 @@ export component StartAgentDialog inherits Modal {
                         placeholder-text: StartAgent.model-preview;
                         enabled: StartAgent.model-labels.length > 0;
                         model: StartAgent.model-labels;
+                        option-ids: StartAgent.model-ids;
+                        source-id: StartAgent.choice-provider;
                         current-index <=> StartAgent.model-index;
                         // i18n: Start agent dialog, accessibility label of the drop-down that picks the AI model (noun)
                         accessible-label: StartAgent.tiered ? @tr("Tier") : @tr("Model");
