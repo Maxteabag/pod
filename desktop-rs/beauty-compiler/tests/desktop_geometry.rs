@@ -49,6 +49,29 @@ fn settings_values_leave_the_name_visible_at_both_widths() {
 }
 
 #[test]
+fn settings_descriptions_and_chevrons_stay_in_their_own_result() {
+    let row = Box2(284., 148., 452., 87.);
+    let title = Box2(296., 156., 347., 18.);
+    let scope = Box2(657., 158., 38., 14.);
+    let note = Box2(296., 176., 405., 16.);
+    let value = Box2(296., 194., 405., 33.);
+    let arrow = Box2(708., 148., 16., 87.);
+    let fits = |note, value, arrow| {
+        setting_annotations(row, [title, scope, value], Some(note), Some(arrow), 1.25)
+    };
+    assert!(fits(note, value, arrow));
+    assert!(!fits(Box2(296., 170., 405., 16.), value, arrow));
+    assert!(!fits(Box2(296., 176., 405., 23.), value, arrow));
+    assert!(!fits(note, Box2(296., 194., 405., 44.), arrow));
+    assert!(!fits(note, value, Box2(699., 148., 16., 87.)));
+    assert!(!fits(note, value, Box2(708., 149., 16., 87.)));
+    let inline = Box2(700., 160., 16., 20.);
+    let edge = Box2(722., 148., 10., 87.);
+    assert!(fits(Box2(296., 176., 400., 16.), inline, edge));
+    assert!(!fits(note, inline, edge));
+}
+
+#[test]
 fn effort_labels_do_not_fit_in_a_single_shrinking_strip() {
     let widths = [43., 22., 49., 28., 35., 25., 32., 65.];
     let pack = |columns: usize| {

@@ -107,6 +107,41 @@ pub fn setting_result(
         && (inline || (!require_inline && below))
 }
 
+/// Descriptions may elide, but their line and the trailing action
+/// chevron must still fit inside the result that owns them.
+pub fn setting_annotations(
+    row: Box2,
+    [title, scope, value]: [Box2; 3],
+    description: Option<Box2>,
+    chevron: Option<Box2>,
+    scale: f32,
+) -> bool {
+    let eps = tolerance(scale);
+    let below = value.1 >= title.bottom();
+    let text = [Some(title), Some(scope), Some(value), description];
+    valid(row)
+        && text
+            .into_iter()
+            .flatten()
+            .all(|b| valid(b) && row.shows(Some(b), scale))
+        && description.is_none_or(|note| {
+            title.bottom().max(scope.bottom()) + 1. <= note.1 + eps
+                && if below {
+                    note.bottom() + 1. <= value.1 + eps
+                } else {
+                    note.right() + 1. <= value.0 + eps
+                }
+        })
+        && chevron.is_none_or(|arrow| {
+            valid(arrow)
+                && row.shows(Some(arrow), scale)
+                && text
+                    .into_iter()
+                    .flatten()
+                    .all(|b| b.right() + 2. <= arrow.0 + eps)
+        })
+}
+
 /// Use the full shaped string, even for text that Slint can elide.
 /// Neighbouring hit targets must have a real gap along at least one axis.
 pub fn effort_grid(choices: &[(Box2, (f32, f32))]) -> bool {
