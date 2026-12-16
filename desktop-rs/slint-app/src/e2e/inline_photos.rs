@@ -1,4 +1,6 @@
 //! --check inline-photos exercises mounted image models and real fake-Host GETs.
+pub(super) mod handshake;
+
 use std::time::Duration;
 
 use serde_json::json;
