@@ -384,11 +384,11 @@ Set `CLARP_CHECK_THEME` to exercise a specific preset in the same walk.
 The `modules-ui` check scrolls to a required module. It shapes the title,
 status, policy and cost independently of the accessible name. Compact cards
 stack all four labels when the badges would consume the name. Wide ones
-preserve the inset badge corners. For both estimated and observed usage,
-the check compares the rightmost ink on the last line with the shaped
-width of the count, unit and period. The daily estimate keeps its plain
-accessible label. The check also measures the editor caption gap and the
-clearance needed by an expanded scrollbar.
+preserve the inset badge corners. For the hook duration and both usage
+metrics, the check compares the rightmost ink on the last line with the
+shaped width of the final amount and its unit. The duration and estimate
+keep their plain accessible labels. The check also measures the editor
+caption gap and the clearance needed by an expanded scrollbar.
 
 Inspect the PNGs alongside `manifest.json`. The manifest records the
 binary hash, each captured image hash and failures. A missing capture,
