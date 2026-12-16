@@ -3,11 +3,11 @@ use std::rc::Rc;
 
 use clarp_presenter::launch::{self as presenter, StartState};
 use serde_json::Value;
-use slint::{ComponentHandle, Model};
+use slint::{ComponentHandle, Model, ModelRc};
 
 use crate::commands::open_overlay;
 use crate::{App, AppWindow, McpChoice, PastRow, StartAgent, pump_now};
-use super::{START, directories, model, overlay_is, strings};
+use super::{START, SUGGESTION_TIMER, directory_rows, model, overlay_is, strings};
 
 thread_local! {
     static START_STATE: RefCell<StartState> = RefCell::new(StartState::default());
@@ -20,6 +20,7 @@ pub(super) fn start_state<R>(act: impl FnOnce(&mut StartState) -> R) -> R {
 /// Opens the Start dialog for a new agent named `name`, or to relaunch
 /// `replace_session`.
 pub fn open_start_agent(app: &Rc<App>, window: &AppWindow, replace_session: &str, name: &str) {
+    SUGGESTION_TIMER.with(slint::Timer::stop);
     let (workspace, backend, model, effort, servers) = {
         let engine = app.engine.borrow();
         match engine
@@ -77,6 +78,26 @@ pub fn open_start_agent(app: &Rc<App>, window: &AppWindow, replace_session: &str
     globals.set_focus_request(start_state(|s| s.focus_request));
 }
 
+pub fn leave_start(app: &App) {
+    SUGGESTION_TIMER.with(slint::Timer::stop);
+    app.engine.borrow_mut().clear_start_choices();
+}
+
+// A harmless refresh between press and release must keep the pressed
+// delegate alive. A different path or server must never inherit the press.
+fn sync_choices<T: Clone + PartialEq + 'static>(
+    current: ModelRc<T>,
+    rows: Vec<T>,
+    same_choice: impl Fn(T, &T) -> bool,
+    attach: impl FnOnce(ModelRc<T>),
+) {
+    if current.row_count() == rows.len() && current.iter().zip(&rows).all(|(a, b)| same_choice(a, b)) {
+        crate::model_sync::sync_model_rc(&current, rows, attach);
+    } else {
+        attach(model(rows));
+    }
+}
+
 pub(super) fn show_start(app: &App, window: &AppWindow) {
     if !overlay_is(app, START) {
         return;
@@ -90,8 +111,14 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
         vm
     });
     globals.set_relaunch(vm.relaunch);
-    globals.set_suggestions(directories(vm.suggestions));
-    globals.set_favorites(directories(vm.favorites));
+    sync_choices(
+        globals.get_suggestions(), directory_rows(vm.suggestions),
+        |a, b| a.path == b.path, |rows| globals.set_suggestions(rows),
+    );
+    sync_choices(
+        globals.get_favorites(), directory_rows(vm.favorites),
+        |a, b| a.path == b.path, |rows| globals.set_favorites(rows),
+    );
     globals.set_backend_labels(strings(vm.backend_labels));
     globals.set_backend_index(vm.backend_index);
     globals.set_model_labels(strings(vm.model_labels));
@@ -107,14 +134,10 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
             name: m.name.into(),
         })
         .collect();
-    let current = globals.get_mcp_servers();
-    if current.row_count() == servers.len()
-        && current.iter().zip(&servers).all(|(a, b)| a.name == b.name)
-    {
-        crate::model_sync::sync_model_rc(&current, servers, |rows| globals.set_mcp_servers(rows));
-    } else {
-        globals.set_mcp_servers(model(servers));
-    }
+    sync_choices(
+        globals.get_mcp_servers(), servers,
+        |a, b| a.name == b.name, |rows| globals.set_mcp_servers(rows),
+    );
     globals.set_can_resume(vm.can_resume);
     globals.set_can_fork(vm.can_fork);
     globals.set_mode(vm.mode.into());
@@ -138,15 +161,19 @@ pub(super) fn load_past(app: &Rc<App>, window: &AppWindow) {
     if mode != "fresh" {
         let workspace = window.global::<StartAgent>().get_workspace().to_string();
         app.engine.borrow_mut().load_past_sessions(&workspace, &backend, false);
-        pump_now(app);
     }
 }
 
 pub(super) fn choose_workspace(app: &Rc<App>, window: &AppWindow, path: &str) {
-    window.global::<StartAgent>().set_workspace(path.into());
+    SUGGESTION_TIMER.with(slint::Timer::stop);
+    let start = window.global::<StartAgent>();
+    if start.get_workspace() != path {
+        start_state(|s| s.past_session_id.clear());
+        start.set_workspace(path.into());
+    }
     app.engine.borrow_mut().request_directory_suggestions(path);
-    pump_now(app);
     load_past(app, window);
+    pump_now(app);
     show_start(app, window);
 }
 
@@ -155,7 +182,11 @@ pub(super) fn set_mode(app: &Rc<App>, window: &AppWindow, mode: &str) {
         s.mode = mode.to_owned();
         s.past_session_id.clear();
     });
-    load_past(app, window);
+    // A pending edit already requests history for the final mode and path.
+    if !SUGGESTION_TIMER.with(slint::Timer::running) {
+        load_past(app, window);
+        pump_now(app);
+    }
     show_start(app, window);
 }
 

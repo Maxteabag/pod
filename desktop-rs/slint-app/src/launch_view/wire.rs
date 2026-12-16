@@ -202,14 +202,22 @@ pub fn wire(window: &AppWindow) {
 
     let start = window.global::<StartAgent>();
     start.on_workspace_edited(|_| {
-        with_window(|_, _| {
+        with_window(|app, window| {
+            // Debounce the request only. Old choices stop being clickable
+            // immediately, including when the user empties the field.
+            app.engine.borrow_mut().clear_workspace_results();
+            start_state(|s| s.past_session_id.clear());
+            show_start(app, window);
             SUGGESTION_TIMER.with(|timer| {
                 timer.start(slint::TimerMode::SingleShot, SUGGESTION_DELAY, || {
                     with_window(|app, window| {
+                        if !overlay_is(app, START) {
+                            return;
+                        }
                         let workspace = window.global::<StartAgent>().get_workspace().to_string();
                         app.engine.borrow_mut().request_directory_suggestions(&workspace);
-                        pump_now(app);
                         load_past(app, window);
+                        pump_now(app);
                         show_start(app, window);
                     });
                 });

@@ -203,6 +203,11 @@ fn project_start_gates_mcp_servers_to_claude_and_resolves_past_session_titles() 
     assert_eq!(vm.past_sessions[0].title, "Refactor auth");
     assert!(vm.past_ready);
 
+    port.past.clear();
+    let changed = project_start(&port, &state);
+    assert_eq!(changed.past_current, -1);
+    assert!(!changed.past_ready, "an old session id cannot authorize another folder");
+
     let codex_state = StartState { backend: "codex".into(), mode: "fresh".into(), ..Default::default() };
     assert!(project_start(&port, &codex_state).mcp_servers.is_empty());
 }

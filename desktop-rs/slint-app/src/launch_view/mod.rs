@@ -17,7 +17,7 @@ pub use instant::{
     open_instant, pick_instant_folder, set_instant_backend, set_instant_effort,
     set_instant_model,
 };
-pub use start::open_start_agent;
+pub use start::{leave_start, open_start_agent};
 
 use instant::{
     dispatch_pending_instant_prompt, instant, instant_cycle_backend, instant_submit, show_instant,
@@ -71,11 +71,11 @@ fn model<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(rows))
 }
 
-fn directories(rows: Vec<presenter::DirRowVm>) -> ModelRc<DirRow> {
-    model(rows.into_iter().map(|d| DirRow {
+fn directory_rows(rows: Vec<presenter::DirRowVm>) -> Vec<DirRow> {
+    rows.into_iter().map(|d| DirRow {
         path: d.path.into(),
         label: d.label.into(),
-    }).collect())
+    }).collect()
 }
 
 fn strings(rows: impl IntoIterator<Item = String>) -> ModelRc<SharedString> {
@@ -486,7 +486,7 @@ pub(super) fn show(app: &App, window: &AppWindow) {
     globals.set_choosing_directory(vm.choosing_directory);
     globals.set_directory_empty(vm.directory_empty.into());
     globals.set_directory_current(vm.directory_current);
-    globals.set_directory_rows(directories(vm.directory_rows));
+    globals.set_directory_rows(model(directory_rows(vm.directory_rows)));
     globals.set_show_all(vm.show_all);
     globals.set_new_contact(vm.new_contact);
     globals.set_current(vm.current);
