@@ -297,6 +297,9 @@ export component ToggleRow inherits HorizontalLayout {
     in property <string> label;
     in property <string> note;
     in property <bool> checked;
+    in property <bool> enabled: true;
+    in property <bool> keyboard-selected;
+    in property <string> control-id;
     callback toggled(bool);
     spacing: Space.room;
     min-height: Grid.u15;
@@ -309,11 +312,13 @@ export component ToggleRow inherits HorizontalLayout {
         border-radius: Design.card;
         background: root.checked ? Palette.accent : Palette.control;
         border-width: Grid.pixel;
-        border-color: root.checked ? Palette.accent : Palette.border;
+        border-color: root.keyboard-selected ? Palette.chrome-text : root.checked ? Palette.accent : Palette.border;
         accessible-role: switch;
+        accessible-id: root.control-id;
+        accessible-enabled: root.enabled;
         accessible-label: root.label;
         accessible-checked: root.checked;
-        accessible-action-default => { root.toggled(!root.checked); }
+        accessible-action-default => { if (root.enabled) { root.toggled(!root.checked); } }
         Rectangle {
             x: root.checked ? parent.width - self.width - Grid.optical3 : Grid.optical3;
             y: (parent.height - self.height) / 2;
@@ -324,6 +329,7 @@ export component ToggleRow inherits HorizontalLayout {
             animate x { duration: Design.feedback; easing: ease-out; }
         }
         TouchArea {
+            enabled: root.enabled;
             mouse-cursor: pointer;
             clicked => { root.toggled(!root.checked); }
         }

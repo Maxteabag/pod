@@ -9781,3 +9781,7 @@ msgstr "策略"
 #. Loaded Skills & Tools detail view metadata label for MCP transport and auth mode
 msgid "Connection"
 msgstr "连接"
+
+#: slint-app/ui/settings.slint
+msgid "Auto-update Host"
+msgstr "自动更新主机"

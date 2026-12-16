@@ -259,6 +259,7 @@ enum Message {
     OutageGraceDue(u64),
     /// `/server-info` is asked again after a failure on the way (its try).
     ServerInfoRetryDue(u64),
+    HostUpdatePollDue(std::time::Instant),
     /// A chat's `/log` is read again after a failure on the way (its token).
     LogRetryDue { session: String, token: u64 },
     /// A catch-up round's `/live` is read again (the round's generation).
@@ -422,6 +423,7 @@ pub struct Engine {
     decision_snooze_offered: bool,
     upload_image_offered: bool,
     server_info_loaded: bool,
+    server_info_release: String,
     host_update: HostUpdateState,
     host_modules: clarp_core::modules::HostModuleManifest,
     features: DesktopFeatureRegistry,
@@ -690,6 +692,7 @@ impl Engine {
             decision_snooze_offered: false,
             upload_image_offered: false,
             server_info_loaded: false,
+            server_info_release: String::new(),
             host_update: HostUpdateState::default(),
             host_modules: clarp_core::modules::HostModuleManifest::default(),
             features: DesktopFeatureRegistry::from_catalog(),

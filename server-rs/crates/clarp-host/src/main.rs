@@ -575,6 +575,7 @@ async fn serve(mut config: Config) -> Result<(), String> {
         }
     }
     clarp_host::org::activity::start(&app);
+    clarp_host::server_update::run(&app);
     server
         .await
         .map_err(|error| error.to_string())?
@@ -583,6 +584,16 @@ async fn serve(mut config: Config) -> Result<(), String> {
 
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1).peekable();
+    if args.peek().is_some_and(|verb| verb == "pre-upgrade-backup") {
+        args.next();
+        return match clarp_host::admin_ops::pre_upgrade_backup_cli(&args.collect::<Vec<_>>()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("clarp-host pre-upgrade-backup: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if args.peek().is_some_and(|verb| verb == "e2e") {
         args.next();
         return match clarp_host::privacy_e2e::command(&args.collect::<Vec<_>>()) {

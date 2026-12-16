@@ -138,7 +138,7 @@ pub mod roster_fields;
 pub mod router;
 pub mod schedules;
 pub mod screens;
-mod server_update;
+pub mod server_update;
 pub mod search;
 pub mod seats;
 mod send_settings;

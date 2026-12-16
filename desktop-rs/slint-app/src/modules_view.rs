@@ -228,12 +228,18 @@ pub fn refresh_changes(app: &App, window: &AppWindow, changes: &[clarp_engine::C
     if !visible(window) {
         return;
     }
-    let connecting = changes
+    if changes
         .iter()
-        .any(|change| matches!(change, Change::ServerInfo | Change::Connection));
-    if connecting {
+        .any(|change| matches!(change, Change::ServerInfo | Change::Connection | Change::Modules))
+    {
         let mut engine = app.engine.borrow_mut();
-        if engine.modules().catalogue.is_empty() && engine.modules().error.is_empty() {
+        let state = engine.modules();
+        if state.offered == Some(true)
+            && state.catalogue.is_empty()
+            && !state.catalogue_loaded
+            && state.error.is_empty()
+            && !state.busy()
+        {
             engine.load_module_catalogue();
         }
     }

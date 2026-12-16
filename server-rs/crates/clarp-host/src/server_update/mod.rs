@@ -10,6 +10,7 @@ use axum::{
     http::{Method, StatusCode},
     routing::get,
 };
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::{
@@ -18,6 +19,7 @@ use std::sync::{
 };
 
 const INSTALL: &str = "curl -fsSL https://raw.githubusercontent.com/Maxteabag/pod/main/server-rs/tools/install-from-release | bash";
+const AUTO_UPDATE: &str = "host.auto_update";
 const PATH: &str = "/server-update";
 pub(crate) const AUTH_REQUIRED: &str = "Authenticated Host bearer token required.";
 const OFFLINE: &str = "Could not check for Host updates. Check your connection and try again.";
@@ -29,11 +31,11 @@ pub struct Updates {
 }
 
 pub(super) fn routes() -> Router<App> {
-    Router::new().route(PATH, get(status).post(start))
+    Router::new().route(PATH, get(status).post(start).patch(set_auto_update))
 }
 
-pub(crate) fn is_start(method: &Method, path: &str) -> bool {
-    method == Method::POST && path == PATH
+pub(crate) fn is_write(method: &Method, path: &str) -> bool {
+    (method == Method::POST || method == Method::PATCH) && path == PATH
 }
 
 pub(crate) fn authenticated(app: &App, presented: Presented) -> bool {
@@ -42,6 +44,10 @@ pub(crate) fn authenticated(app: &App, presented: Presented) -> bool {
 
 fn prefix(sha: &str) -> &str {
     sha.get(..12).unwrap_or(sha)
+}
+
+fn auto_update(app: &App) -> bool {
+    app.fleet.directory().setting(AUTO_UPDATE) == Some("true")
 }
 
 async fn status(
@@ -59,7 +65,15 @@ async fn status(
     let sha = latest.as_deref().map(prefix).unwrap_or_default();
     let available = !sha.is_empty() && !prefix(version).eq_ignore_ascii_case(sha);
     let install = runner::installation(&app);
-    let attempt = install.as_ref().and_then(runner::Installation::message);
+    let updating = app.server_updates.starting.load(Ordering::Acquire)
+        || install
+            .as_ref()
+            .is_some_and(|install| install.running().is_some());
+    let attempt = if updating {
+        Some("Updating Host…".into())
+    } else {
+        install.as_ref().and_then(runner::Installation::message)
+    };
     let message = attempt.unwrap_or_else(|| {
         if version.is_empty() {
             "Use the Pod Host installer to update this development build.".into()
@@ -73,6 +87,8 @@ async fn status(
             "Your Host is up to date.".into()
         }
     });
+    body["auto_update"] = json!(auto_update(&app));
+    body["updating"] = json!(updating);
     body["image_version"] = json!("");
     body["checked"] = json!(latest.is_some());
     body["latest_version"] = json!(sha);
@@ -109,7 +125,12 @@ async fn start(
     Extension(principal): Extension<Principal>,
     Extension(presented): Extension<Presented>,
 ) -> Reply {
-    if !authenticated(&app, presented) {
+    authorize(&app, principal, presented)?;
+    launch(&app).await
+}
+
+fn authorize(app: &App, principal: Principal, presented: Presented) -> Result<(), ApiError> {
+    if !authenticated(app, presented) {
         return Err(ApiError::new(StatusCode::FORBIDDEN, AUTH_REQUIRED));
     }
     if matches!(
@@ -124,10 +145,60 @@ async fn start(
             clarp_kernel::devices::LIMITED_REFUSAL,
         ));
     }
-    launch(&app).await
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct AutoUpdatePatch {
+    auto_update: bool,
+}
+
+async fn set_auto_update(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    Extension(presented): Extension<Presented>,
+    body: axum::body::Bytes,
+) -> Reply {
+    authorize(&app, principal, presented)?;
+    let patch: AutoUpdatePatch = serde_json::from_slice(&body)
+        .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "Expected a boolean auto_update."))?;
+    app.fleet
+        .set(vec![(AUTO_UPDATE.into(), patch.auto_update.to_string())])
+        .await?;
+    Ok(Json(json!({"auto_update": patch.auto_update})))
+}
+
+/// Start only for a native installation. Wait for a quiet period after boot.
+pub fn run(app: &App) {
+    if runner::installation(app).is_none() {
+        return;
+    }
+    let app = app.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(120)).await;
+        loop {
+            auto_update_check(&app).await;
+            tokio::time::sleep(std::time::Duration::from_secs(15 * 60)).await;
+        }
+    });
+}
+
+async fn auto_update_check(app: &App) {
+    if !auto_update(app) {
+        return;
+    }
+    eprintln!("clarp-host: checking for automatic Host updates");
+    match launch_inner(app, true).await {
+        Ok(Json(reply)) => eprintln!("clarp-host: automatic Host update: {}", reply["message"]),
+        Err(_) => eprintln!("clarp-host: automatic Host update check or launch failed"),
+    }
 }
 
 pub(crate) async fn launch(app: &App) -> Reply {
+    launch_inner(app, false).await
+}
+
+async fn launch_inner(app: &App, automatic: bool) -> Reply {
     let Some(install) = runner::installation(app) else {
         let message = "In-app Host updates are not supported. Run the Pod Host installer on the Host machine.";
         return Err(ApiError::custom(
@@ -160,17 +231,25 @@ pub(crate) async fn launch(app: &App) -> Reply {
         })));
     }
     let target = sha.clone();
+    let app = app.clone();
     let launched = tokio::task::spawn_blocking(move || {
         let _guard = guard;
-        install.launch(&target)
+        // The preference can change while the release lookup is in flight.
+        if automatic && (!auto_update(&app) || install.already_attempted(&target)) {
+            return Ok(None);
+        }
+        install.launch(&target).map(Some)
     })
     .await;
     match launched {
-        Ok(Ok(true)) => accepted(
+        Ok(Ok(Some(true))) => accepted(
             &sha,
             "Host update started. Pod will reconnect automatically in a moment.",
         ),
-        Ok(Ok(false)) => accepted(&sha, BUSY),
+        Ok(Ok(Some(false))) => accepted(&sha, BUSY),
+        Ok(Ok(None)) => Ok(Json(json!({
+            "ok":true, "updating":false, "message":"Automatic update disabled or release already attempted."
+        }))),
         error => {
             eprintln!("clarp-host: update launch failed: {error:?}");
             Err(ApiError::new(

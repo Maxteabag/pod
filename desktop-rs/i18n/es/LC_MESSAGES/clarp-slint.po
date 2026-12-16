@@ -10005,3 +10005,7 @@ msgstr "Política"
 #. Loaded Skills & Tools detail view metadata label for MCP transport and auth mode
 msgid "Connection"
 msgstr "Conexión"
+
+#: slint-app/ui/settings.slint
+msgid "Auto-update Host"
+msgstr "Actualizar el Host automáticamente"

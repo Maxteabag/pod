@@ -267,8 +267,8 @@ fn vacuum_into(src: &Path, dst: &Path) -> Result<(), String> {
 }
 
 pub(crate) fn copy_file_private(src: &Path, dst: &Path) -> Result<(), String> {
-    let mut reader = std::fs::File::open(src)
-        .map_err(|why| format!("cannot open {}: {why}", src.display()))?;
+    let mut reader =
+        std::fs::File::open(src).map_err(|why| format!("cannot open {}: {why}", src.display()))?;
     let mut opts = OpenOptions::new();
     opts.write(true).create_new(true);
     #[cfg(unix)]
@@ -313,6 +313,84 @@ pub(crate) fn create_backup(
     create_backup_with_options(data_dir, dest, server_id, now_ms, true)
 }
 
+fn snapshot_database(data_dir: &Path, dest: &Path, rel: &Path) -> Result<BackupDbEntry, String> {
+    let relpath = rel.to_string_lossy().into_owned();
+    if !is_safe_relpath(&relpath) {
+        return Err(format!("refusing unsafe backup database path: {relpath}"));
+    }
+    if let Some(parent) = rel.parent() {
+        ensure_private_subdir(dest, parent)?;
+    }
+    let dst = dest.join(rel);
+    vacuum_into(&data_dir.join(rel), &dst)?;
+    let integrity = sqlite_integrity_check(&dst)?;
+    if integrity != "ok" {
+        return Err(format!(
+            "backed-up database {relpath} failed integrity_check: {integrity}"
+        ));
+    }
+    let (bytes, sha256) = sha256_file(&dst)?;
+    Ok(BackupDbEntry {
+        relpath,
+        bytes,
+        sha256,
+        integrity,
+    })
+}
+
+pub(super) fn pre_upgrade_backup(
+    data_dir: &Path,
+    dest: &Path,
+    now_ms: i64,
+    previous: &str,
+) -> Result<(), String> {
+    let dbs = collect_databases(data_dir);
+    if dbs.is_empty() {
+        return Err("no databases found".into());
+    }
+    std::fs::create_dir(dest).map_err(|why| format!("cannot create {}: {why}", dest.display()))?;
+    set_private_dir_mode(dest)?;
+    for rel in &dbs {
+        if let Some(parent) = rel.parent() {
+            ensure_private_subdir(dest, parent)?;
+        }
+    }
+    // Separate databases can be copied together. Publish the manifest only
+    // after every worker has verified and hashed its snapshots.
+    let workers = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(8);
+    let databases = std::thread::scope(|scope| {
+        let handles = dbs
+            .chunks(dbs.len().div_ceil(workers))
+            .map(|chunk| {
+                scope.spawn(move || {
+                    chunk
+                        .iter()
+                        .map(|rel| snapshot_database(data_dir, dest, rel))
+                        .collect::<Result<Vec<_>, _>>()
+                })
+            })
+            .collect::<Vec<_>>();
+        let mut databases = Vec::with_capacity(dbs.len());
+        for worker in handles {
+            databases.extend(worker.join().map_err(|_| "backup worker panicked")??);
+        }
+        Ok::<_, String>(databases)
+    })?;
+    let manifest = BackupManifest {
+        format: BACKUP_FORMAT,
+        created_at_ms: now_ms,
+        server_id: String::new(),
+        host_version: previous.to_owned(),
+        databases,
+        files: Vec::new(),
+        includes_files: false,
+    };
+    let bytes = serde_json::to_vec_pretty(&manifest).map_err(|why| why.to_string())?;
+    write_private_bytes(&dest.join(MANIFEST_FILE), &bytes)
+}
+
 pub(crate) fn create_backup_with_options(
     data_dir: &Path,
     dest: &Path,
@@ -335,34 +413,10 @@ pub(crate) fn create_backup_with_options(
         .map_err(|why| format!("cannot create {}: {why}", dest.display()))?;
     set_private_dir_mode(dest)?;
 
-    let dbs = collect_databases(data_dir);
-    let mut db_entries = Vec::with_capacity(dbs.len());
-    for rel in dbs {
-        let rel_str = rel.to_string_lossy().into_owned();
-        if !is_safe_relpath(&rel_str) {
-            return Err(format!("refusing unsafe backup database path: {rel_str}"));
-        }
-        if let Some(parent) = rel.parent() {
-            ensure_private_subdir(dest, parent)?;
-        }
-        let src = data_dir.join(&rel);
-        let dst = dest.join(&rel);
-        vacuum_into(&src, &dst)?;
-        let integrity = sqlite_integrity_check(&dst)?;
-        if integrity != "ok" {
-            return Err(format!(
-                "backed-up database {} failed integrity_check: {integrity}",
-                rel.display()
-            ));
-        }
-        let (bytes, sha256) = sha256_file(&dst)?;
-        db_entries.push(BackupDbEntry {
-            relpath: rel_str,
-            bytes,
-            sha256,
-            integrity,
-        });
-    }
+    let db_entries = collect_databases(data_dir)
+        .iter()
+        .map(|rel| snapshot_database(data_dir, dest, rel))
+        .collect::<Result<Vec<_>, _>>()?;
 
     let mut file_entries = Vec::new();
     if include_files {

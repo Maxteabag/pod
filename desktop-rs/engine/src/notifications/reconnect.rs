@@ -1,5 +1,5 @@
 //! The event stream can reconnect to an upgraded Host while the desktop
-//! stays open. Recheck read semantics before sending any new selections.
+//! stays open. Refresh capabilities and verify read semantics before sending selections.
 
 use super::{Change, Engine, Object, Value, json};
 use std::time::Duration;
@@ -47,7 +47,7 @@ impl Engine {
         self.schedule_live_probe(Probe::All);
     }
 
-    pub(crate) fn refresh_notification_features(&mut self) {
+    pub(crate) fn refresh_live_server_info(&mut self) {
         self.retry_notification_features(self.notifications.generation);
     }
 
@@ -85,6 +85,7 @@ impl Engine {
         }
         // A live stream can reconnect across an upgrade or downgrade.
         // This probe has already verified the identity of the chat Host.
+        self.live_host_server_info(info);
         self.note_upload_image_offer(info);
         if self.notifications.refresh == Some(Probe::Uploads) {
             // Leave cursor focus, reads and the existing settings request

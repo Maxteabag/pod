@@ -53,7 +53,7 @@ impl Engine {
                 if connected {
                     // Live at once, or after a catch-up round (`outage.rs`).
                     self.host_update_connected();
-                    self.refresh_notification_features();
+                    self.refresh_live_server_info();
                     self.outage_stream_connected();
                 } else if self.sse.running() {
                     // Dropped: the stream tries again by itself. The list,
@@ -102,7 +102,7 @@ impl Engine {
             }
             SseSignal::Event(event) => self.handle_event(&event),
             SseSignal::Resubscribed => {
-                self.refresh_notification_features();
+                self.refresh_live_server_info();
                 self.live_resubscribed();
             }
         }
@@ -235,7 +235,7 @@ impl Engine {
                 if !version.is_empty() && version != self.server_version {
                     self.server_version = version;
                     self.invalidate_notification_features();
-                    self.refresh_notification_features();
+                    self.refresh_live_server_info();
                     self.changes.push(Change::ServerInfo);
                     self.request_snapshot();
                 }

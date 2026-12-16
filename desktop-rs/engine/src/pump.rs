@@ -77,6 +77,7 @@ impl Engine {
                 Message::PeerCredential { base, token, generation } => self.peer_credential(&base, token, generation),
                 Message::PeersDue(generation) => self.peers_due(generation),
                 Message::OutageGraceDue(epoch) => self.outage_grace_due(epoch),
+                Message::HostUpdatePollDue(due) => self.host_update_poll_due(due),
                 Message::ServerInfoRetryDue(attempt) => self.server_info_retry_due(attempt),
                 Message::LogRetryDue { session, token } => self.log_retry_due(&session, token),
                 Message::LiveRetryDue { session, generation } => self.live_retry_due(&session, generation),

@@ -538,7 +538,9 @@ impl<'a> HostUpdateCard<'a> {
         } else {
             tr!("Current version · {}", state.current_version)
         };
-        let release = if state.update_available {
+        let release = if state.updating {
+            String::new()
+        } else if state.update_available {
             tr!("Update available · {}", state.latest_version)
         } else if state.latest_version.is_empty() {
             String::new()
@@ -551,9 +553,9 @@ impl<'a> HostUpdateCard<'a> {
             release,
             message: if state.error.is_empty() { &state.status_message } else { &state.error },
             command: if state.update_available && !show_update { &state.update_command } else { "" },
-            can_check: connected && !state.checking && !state.updating,
+            can_check: connected && !state.checking && !state.updating && !state.saving_auto_update,
             show_update,
-            can_update: connected && show_update && !state.checking && !state.updating,
+            can_update: connected && show_update && !state.checking && !state.updating && !state.saving_auto_update,
         }
     }
 }

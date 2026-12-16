@@ -88,31 +88,32 @@ impl Installation {
             && now().abs_diff(attempt["timestamp"].as_u64().unwrap_or_default()) < 60
     }
 
-    fn active(&self, attempt: &Value) -> bool {
-        Self::pending(attempt)
-            || self
-                .lock()
-                .is_ok_and(|f| matches!(f.try_lock(), Err(fs::TryLockError::WouldBlock)))
-    }
-
     pub(super) fn running(&self) -> Option<String> {
-        let attempt = self.attempt()?;
-        self.active(&attempt)
-            .then(|| attempt["target"].as_str().unwrap_or_default().to_owned())
+        let attempt = self.attempt();
+        let held = self
+            .lock()
+            .is_ok_and(|f| matches!(f.try_lock(), Err(fs::TryLockError::WouldBlock)));
+        (held || attempt.as_ref().is_some_and(Self::pending)).then(|| {
+            attempt
+                .as_ref()
+                .and_then(|value| value["target"].as_str())
+                .unwrap_or_default()
+                .to_owned()
+        })
     }
 
     pub(super) fn message(&self) -> Option<String> {
         let attempt = self.attempt()?;
         let target = attempt["target"].as_str()?;
-        if self.active(&attempt) {
-            Some(format!("Updating Host to {target}…"))
-        } else if attempt["result"] != "success" {
-            Some(format!(
-                "Host update to {target} failed or was interrupted. See logs/self-update.log and try again."
-            ))
-        } else {
-            None
-        }
+        (attempt["result"] != "success").then(|| format!(
+            "Host update to {target} failed or was interrupted. See logs/self-update.log and try again."
+        ))
+    }
+
+    // A bad release must not restart a rolled-back Host on every poll.
+    pub(super) fn already_attempted(&self, sha: &str) -> bool {
+        self.attempt()
+            .is_some_and(|attempt| attempt["commit"] == sha)
     }
 
     fn save(&self, attempt: &Value) -> io::Result<()> {
