@@ -214,9 +214,7 @@ pub fn wire(window: &AppWindow) {
                         if !overlay_is(app, START) {
                             return;
                         }
-                        let workspace = window.global::<StartAgent>().get_workspace().to_string();
-                        app.engine.borrow_mut().request_directory_suggestions(&workspace);
-                        load_past(app, window);
+                        load_workspace(app, window, false);
                         pump_now(app);
                         show_start(app, window);
                     });

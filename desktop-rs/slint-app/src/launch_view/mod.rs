@@ -17,13 +17,13 @@ pub use instant::{
     open_instant, pick_instant_folder, set_instant_backend, set_instant_effort,
     set_instant_model,
 };
-pub use start::{leave_start, open_start_agent};
+pub use start::{leave_start, open_start_agent, refresh_start_host};
 
 use instant::{
     dispatch_pending_instant_prompt, instant, instant_cycle_backend, instant_submit, show_instant,
 };
 use start::{
-    choose_workspace, load_past, set_mode, show_start, start_agent, start_state,
+    choose_workspace, load_workspace, set_mode, show_start, start_agent, start_state,
 };
 
 use std::cell::RefCell;

@@ -438,6 +438,11 @@ impl App {
             commands::show_hints(self, &window);
         }
         // ---- launch dialogs
+        if changes.iter().any(|c| matches!(c, Change::Endpoint | Change::ServerInfo))
+            && *self.overlay.borrow() == launch_view::START
+        {
+            launch_view::refresh_start_host(self, &window, changes.contains(&Change::Endpoint));
+        }
         if plan.launch_overlays
             && let Some(app) = crate::app()
         {

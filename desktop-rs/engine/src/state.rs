@@ -45,6 +45,11 @@ impl Engine {
     pub fn server_id(&self) -> &str {
         &self.server_id
     }
+    /// Distinguish a pending identity check from a Host that answered
+    /// without an ID. A peer's server-info event cannot complete this check.
+    pub fn confirmed_server_id(&self) -> Option<&str> {
+        self.server_info_loaded.then_some(self.server_id())
+    }
     /// The Host's parsed `/server-info` module manifest.
     pub fn host_modules(&self) -> &clarp_core::modules::HostModuleManifest {
         &self.host_modules

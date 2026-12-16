@@ -307,8 +307,8 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
         }),
     ));
     stages.push((
-        "edit the path with a past session selected",
-        Box::new(|_, w, _| {
+        "reconnect with a past session selected",
+        Box::new(|app, w, _| {
             let start = w.global::<StartAgent>();
             if start.get_past_sessions().row_count() != 1
                 || start.get_suggestions().row_count() != 2
@@ -317,6 +317,30 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
             }
             start.invoke_past_chosen(0);
             check(start.get_can_start(), "Resume has a selected session");
+            app.engine.borrow_mut().reconnect();
+            crate::pump();
+            true
+        }),
+    ));
+    stages.push((
+        "edit the path after a same-Host reconnect",
+        Box::new(|app, w, t| {
+            let start = w.global::<StartAgent>();
+            if t < Duration::from_millis(350)
+                || !app.engine.borrow().model_catalog_loaded()
+                || start.get_past_sessions().row_count() != 1
+                || start.get_suggestions().row_count() != 2
+                || start.get_favorites().row_count() != FAVORITES.len()
+            {
+                return false;
+            }
+            check(
+                start.get_can_start()
+                    && start.get_past_current() == 0
+                    && start.get_workspace() == FAVORITES[1]
+                    && requests("GET", "/favorite-paths").len() == 2,
+                "the same Host restores the choices and confirms the selected session",
+            );
             headless::press_with(&[Key::Control], "a");
             headless::type_text("/current");
             check(
@@ -393,6 +417,50 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 &format!("one Start request uses {cwd}"),
             );
             true
+        }),
+    ));
+    stages.push((
+        "open another form on the same Host",
+        Box::new(|_, w, _| {
+            if !w.get_overlay().is_empty() {
+                return false;
+            }
+            launch_view::open_start_agent(&app_now(), w, "", "Nora");
+            true
+        }),
+    ));
+    let mut reads = None;
+    stages.push((
+        "replace the Host during a workspace edit",
+        Box::new(move |app, w, t| {
+            if let Some(before) = reads {
+                if t < Duration::from_millis(600)
+                    || app.engine.borrow().server_id() != "replacement"
+                {
+                    return false;
+                }
+                check(
+                    w.get_overlay() != launch_view::START
+                        && requests("GET", "/dirs").len() == before
+                        && posts("/agents").len() == 1,
+                    "a replacement Host receives neither the previous path nor a launch",
+                );
+                return true;
+            }
+            let start = w.global::<StartAgent>();
+            if start.get_suggestions().row_count() != 2 {
+                return false;
+            }
+            reads = Some(requests("GET", "/dirs").len());
+            start.set_workspace("/private-to-first-host".into());
+            start.invoke_workspace_edited(start.get_workspace());
+            check(
+                control("/__control/server-id", &json!({"server_id":"replacement"})).is_ok(),
+                "replace the Host at the same address",
+            );
+            app.engine.borrow_mut().reconnect();
+            crate::pump();
+            false
         }),
     ));
 }
