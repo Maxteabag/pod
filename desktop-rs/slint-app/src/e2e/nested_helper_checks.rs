@@ -9,6 +9,8 @@
 //! Mike's fields are never touched after the fixture is set. Needs the fake
 //! Host, so it proves the desktop's side only.
 
+mod narrow;
+
 use std::time::Duration;
 
 use serde_json::json;
@@ -61,6 +63,8 @@ fn unfold(window: &crate::AppWindow, session: &str) {
 
 pub fn nested_helper_check(out: String) {
     let queued = out.clone();
+    let crowded = out.clone();
+    let mut ready_frame = None;
     let mut shown = None;
     let (o1, o2, o3, o4, o5) = (out.clone(), out.clone(), out.clone(), out.clone(), out);
     let stages: Vec<Stage> = vec![
@@ -164,10 +168,37 @@ pub fn nested_helper_check(out: String) {
             super::navigation_checks::check_busy_preview(window, "nina", "Running the tests");
             super::navigation_checks::check_busy_preview(window, "nina", "1 queued · paused");
             shot(&queued, "nested-03b-queued");
+            let muted = control("/__control/agent", &json!({"session": "nina", "set": {"muted": true}}));
+            check(muted.is_ok(), "mute the queued helper");
+            let app = super::app_now();
+            if let Ok(theme) = std::env::var("CLARP_CHECK_THEME") {
+                app.engine.borrow_mut().set_reading_theme(&theme);
+            }
+            crate::look::set_pref(&app, window, "explorerwidth", "180");
+            true
+        })),
+        ("muted helper at minimum width", Box::new(move |_, window, elapsed| {
+            let Some(nina) = chat(window, "nina") else { return false };
+            if !nina.muted || !nina.queue_paused || nina.queued != 1
+                || elapsed < Duration::from_millis(500)
+                || !explorer_row("Nina").is_some_and(|r| r.2 <= 180.) {
+                return false;
+            }
+            let drawn = headless::frames_drawn();
+            if drawn == *ready_frame.get_or_insert(drawn) { return false; }
+            check(nina.depth == 2 && nina.selected && nina.busy
+                  && nina.activity == nina.preview && nina.activity == "Running the tests",
+                  "the muted grandchild is busy with a paused queue and a status preview");
+            if let Ok(theme) = std::env::var("CLARP_CHECK_THEME") {
+                super::gallery::verify_theme("narrow helper", &theme);
+            }
+            narrow::inspect(window);
+            shot(&crowded, "nested-03c-muted");
+            crate::look::reset_pref(&super::app_now(), window, "explorerwidth");
             let model = control("/__control/turn-queue", &json!({"session": "nina", "items": [], "announce": false}));
             check(model.is_ok(), "empty the fake queue");
             let clear = control("/__control/agent", &json!({"session": "nina", "set": {
-                "queued_turn_count": 0, "queue_paused": false}}));
+                "queued_turn_count": 0, "queue_paused": false, "muted": false}}));
             check(clear.is_ok(), "clear the fixture queue before search");
             window.invoke_focus_search();
             true
