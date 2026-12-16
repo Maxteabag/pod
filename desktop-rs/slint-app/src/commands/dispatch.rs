@@ -37,14 +37,6 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
     if let Some(ran) = crate::launch_view::run(app, window, action).or_else(|| crate::agent_dialogs_view::run(app, window, action)) {
         return ran;
     }
-    // A plain jump has no Find field to handle Escape. Let the same key
-    // keep its usual navigation action, including returning to the chat.
-    if action == "escape" && matches!(context(app, window), "pane" | "composer" | "sidebar" | "search")
-        && window.global::<crate::ChatMenu>().get_open().is_empty()
-        && !crate::mention_view::is_open(app)
-    {
-        crate::search_view::dismiss_jump(app, &app.active_id());
-    }
     let selected = app.engine.borrow().selected_session().to_owned();
     let mut layout_changed = false;
     match action {
@@ -195,7 +187,10 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         "escape" if matches!(app.overlay.borrow().as_str(), crate::look::EDITOR | crate::look::CONFIRM) => crate::look::cancel_editor(app, window),
         "escape" if !app.overlay.borrow().is_empty() => close_overlay(app, window),
         "escape" if crate::artifact_panel::is_open(window) => crate::artifact_panel::close(app, window),
-        "escape" if window.get_zen_active() => return super::toggle_zen_reading(app, window, super::ReadingFocus::Transcript),
+        "escape" if window.get_zen_active() => {
+            crate::search_view::dismiss_jump(app, &app.active_id());
+            return super::toggle_zen_reading(app, window, super::ReadingFocus::Transcript);
+        }
         "connection" => {
             crate::sync_saved_hosts(&app.engine.borrow(), window);
             open_overlay(app, window, "connection");
@@ -231,9 +226,9 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             app.focus_composer();
         }
         "escape" => {
-            // Escape never stops a running agent (explicit Ctrl+. / Ctrl+C /
-            // Space x / Stop button stop an agent). It only leaves search or
-            // returns focus to the conversation transcript.
+            // Only a plain chat Escape reaches here. Dismiss its jump without
+            // stealing Escape from a menu, error banner or other foreground UI.
+            crate::search_view::dismiss_jump(app, &app.active_id());
             if context(app, window) == "search" {
                 focus_sidebar(app, window);
             } else {
