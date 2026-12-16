@@ -1,4 +1,6 @@
 //! --check settings uses the fresh Standard profile and the unmanaged fake Host.
+mod results;
+
 use std::time::Duration;
 
 use clarp_core::presentation::{ALWAYS_VISIBLE, GROUPED};
@@ -148,7 +150,8 @@ pub(in crate::e2e) fn settings_check(out: String) {
     let narrow = out.clone();
     let hidden = out.clone();
     let shown = out.clone();
-    let stages: Vec<Stage> = vec![
+    let results_out = out.clone();
+    let mut stages: Vec<Stage> = vec![
         ("ready", Box::new(|app, _, _| {
             if !app.engine.borrow().conversation("rachel").is_some_and(|c| !c.rows().is_empty())
                 || !report().composer_focused {
@@ -541,6 +544,7 @@ pub(in crate::e2e) fn settings_check(out: String) {
             true
         })),
     ];
+    stages.extend(results::stages(results_out));
     run_stages(stages);
 }
 
