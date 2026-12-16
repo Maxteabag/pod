@@ -202,11 +202,23 @@ fn media_confirmation_leaves_a_valid_visible_read_on_its_cursor_path() {
     d.until("cursor signal", |e| {
         e.roster().find("rachel").is_some_and(|r| r.unread)
     });
+    host.control(
+        "/__control/chat-read-receipt",
+        json!({
+            "chat_cursor":{"latest":1,"read_through":1},
+            "order_epoch":"live-image","read_through_ms":2000,"read_through_seq":1
+        }),
+    );
     d.engine.read_visible_chat("rachel");
     d.engine.read_visible_chat("rachel");
-    d.until("visible cursor read while media is pending", |_| {
-        !host.requests("POST", "/chat-read").is_empty()
-    });
+    d.until(
+        "the visible read clears unread while the media probe is held",
+        |e| {
+            e.roster().find("rachel").is_some_and(|r| !r.unread)
+                && !host.requests("POST", "/chat-read").is_empty()
+        },
+    );
+    assert_eq!(d.engine.upload_image_offer("rachel"), None);
     no_preview(&mut d, &host);
     host.control("/__control/chat-read-feature", json!({"enabled":true}));
     d.until("confirmed no uploads", |e| {

@@ -232,3 +232,50 @@ impl Engine {
         self.answer_local_notification(decision, revision, response_type, option)
     }
 }
+
+// Force both arrival orders without relying on the scheduling of a socket
+// write relative to the UI pump. The HTTP test covers independent requests.
+#[test]
+fn superseded_upload_offer_cannot_grant_or_revoke_a_live_route() {
+    let mut engine = Engine::new(
+        crate::Config {
+            base_url: "http://127.0.0.1:1".into(),
+            token: String::new(),
+            settings: clarp_core::settings::Settings::in_memory(),
+            workspace_store: None,
+            keyring: false,
+            transcript_cache: None,
+            form_events: None,
+        },
+        || {},
+    )
+    .unwrap();
+    engine.server_id = "one".into();
+    engine.server_info_loaded = true;
+    engine.connected = true;
+    let offer = |on: bool| {
+        let features = if on { vec!["upload_image"] } else { vec![] };
+        serde_json::json!({"server_id":"one", "capabilities":{"features":features}})
+            .as_object()
+            .unwrap()
+            .clone()
+    };
+    for enabled in [false, true] {
+        engine.schedule_live_probe(Probe::Uploads);
+        let old = engine.notifications.generation.to_string();
+        engine.notifications.probing = true;
+        engine.invalidate_notification_features();
+        let current = engine.notifications.generation.to_string();
+        engine.notifications.probing = true;
+        engine.failed_notification_features(&old);
+        assert!(engine.notifications.probing);
+        assert_eq!(engine.notifications.attempts, 0);
+        engine.accept_notification_features(&old, &offer(!enabled));
+        assert_eq!(engine.upload_image_offer("rachel"), None);
+        assert!(engine.notifications.probing);
+        engine.accept_notification_features(&current, &offer(enabled));
+        assert_eq!(engine.upload_image_offer("rachel"), Some(enabled));
+        engine.accept_notification_features(&old, &offer(!enabled));
+        assert_eq!(engine.upload_image_offer("rachel"), Some(enabled));
+    }
+}
