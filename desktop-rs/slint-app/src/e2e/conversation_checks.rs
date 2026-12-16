@@ -28,6 +28,7 @@ mod fleet;
 pub use fleet::fleet_check;
 mod siblings;
 pub use siblings::sibling_check;
+mod rollover;
 mod viewport;
 
 const SESSION: &str = "rachel";
@@ -153,6 +154,7 @@ fn menu_open(window: &crate::AppWindow) {
 pub fn conversation_view_check(out: String) {
     let (writing, focused, solo, hovered) = (out.clone(), out.clone(), out.clone(), out.clone());
     let visits = viewport::Visits::default();
+    let mut clock = rollover::Rollover::default();
     let (click, keyboard, fold_single, fold_pair) = (visits.clone(), visits.clone(), visits.clone(), visits.clone());
     let (out1, out2, out3, out4, out5, out6, out7) = (out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone());
     let (out8, out9, out10) = (out.clone(), out.clone(), out.clone());
@@ -309,8 +311,7 @@ pub fn conversation_view_check(out: String) {
                 return false;
             }
             let at = now_ms();
-            // In a split the longer H:MM:SS clock competes with the focused O key.
-            let start = at - if app.engine.borrow().panes().pane_count() > 1 { 3_616_000 } else { 16_000 };
+            let start = rollover::Rollover::started_at(app, at);
             let event = json!({"ops": [
                 {"op": "turn", "turn": {"turn_id": "t-2", "status": "running", "started_at_ms": start}},
                 {"op": "status", "activity": {"state": "responding", "turn_started_ms": start}},
@@ -326,9 +327,9 @@ pub fn conversation_view_check(out: String) {
             app_now().focus_transcript();
             true
         })),
-        ("single-line writing", Box::new(move |_, window, elapsed| {
+        ("single-line writing", Box::new(move |app, window, elapsed| {
             let Some(boxed) = row(BOX) else { return false };
-            if boxed.live.title != "Writing…" || !super::report().transcript_focused || elapsed < Duration::from_millis(450) {
+            if boxed.live.title != "Writing…" || !super::report().transcript_focused || elapsed < Duration::from_millis(450) || !clock.ready(app) {
                 return false;
             }
             check(boxed.live.secondary.is_empty() && boxed.live.expandable && !boxed.live.expanded
@@ -338,12 +339,8 @@ pub fn conversation_view_check(out: String) {
             crate::headless::press("k");
             true
         })),
-        ("focus the writing row", Box::new(move |app, window, elapsed| {
-            let Some(boxed) = row(BOX) else { return false };
-            if elapsed < Duration::from_millis(450) { return false; }
-            check(crate::artifacts_view::selected(app).as_deref() == Some(BOX), "K selects the writing row");
-            layout_proofs::running_header(window, &boxed, true);
-            shot(&focused, "conversation-03-focus");
+        rollover::focused(focused),
+        ("update the running turn", Box::new(|app, _, _| {
             // K deliberately visits a card. Resume the live edge for the next turn update.
             crate::artifacts_view::leave(app);
             app.to_latest();
