@@ -191,6 +191,7 @@ pub(super) fn run(out: String) {
                     size.width == 1280 && size.height == 800,
                     "the capture is 1280×800",
                 );
+                super::layout_proofs::update_tint(window);
                 shot(&out, "host-update-obsidian-frost");
                 app.engine.borrow_mut().set_reading_theme("studio-light");
                 crate::pump();
@@ -219,7 +220,7 @@ pub(super) fn run(out: String) {
         ),
         (
             "save automatic updates and find the card through search",
-            Box::new(move |app, _, elapsed| {
+            Box::new(move |app, window, elapsed| {
                 if elapsed < Duration::from_millis(350)
                     || app.engine.borrow().host_update().auto_update != Some(true)
                 {
@@ -232,6 +233,7 @@ pub(super) fn run(out: String) {
                         && patches[0]["authorization"] == "Bearer probe-token",
                     "Auto-update Host sends one authenticated PATCH",
                 );
+                super::layout_proofs::update_tint(window);
                 shot(&light, "settings-software-update");
                 headless::press("/");
                 headless::type_text("software update");
