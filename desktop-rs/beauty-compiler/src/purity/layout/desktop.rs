@@ -157,10 +157,37 @@ fn work_band(band: &Node) -> bool {
         })
 }
 
-// The shared image chooses its normal glyph by action. A confirmation
-// replaces it temporarily for Copy or Save. Resolve the normal choice
-// without relying on the order of the branches or the other icon names.
-fn reply_icon(image: &Node, role: &str) -> Option<Node> {
+// Only a single, literal action kind can select a branch. The expression
+// comes from Slint's parser without whitespace or comments.
+fn action_kind(test: &str) -> Option<&str> {
+    let (left, right) = test.trim_matches(['(', ')']).split_once("==")?;
+    let literal = match (left, right) {
+        ("root.kind", other) | (other, "root.kind") => other,
+        _ => return None,
+    };
+    let name = literal.strip_prefix('"')?.strip_suffix('"')?;
+    (!name.contains('"')).then_some(name)
+}
+
+// The shared image chooses its normal glyph by action. Confirmations can
+// temporarily replace Copy and Save, but must never replace Work.
+fn confirmation_excludes_work(action: &Node) -> bool {
+    binding(action, "confirmed").is_some_and(|guard| {
+        guard.split("||").all(|clause| {
+            let Some((test, state)) = clause.trim_matches(['(', ')']).split_once("&&") else {
+                return false;
+            };
+            matches!(
+                (action_kind(test), state),
+                (Some("msg-copy"), "root.copied") | (Some("msg-save-artifact"), "root.saved")
+            )
+        })
+    })
+}
+
+// Follow the normal state through the shared image's conditional source.
+// Other actions can use their own icons or helpers, in any order.
+fn selects_work(image: &Node, role: &str) -> Option<bool> {
     let source = image.children().find(|n| {
         n.kind() == K::Binding && n.child_text(K::Identifier).as_deref() == Some("source")
     })?;
@@ -170,17 +197,23 @@ fn reply_icon(image: &Node, role: &str) -> Option<Node> {
     while let Some(choice) = value.child_node(K::ConditionalExpression) {
         let mut parts = choice.children().filter(|n| n.kind() == K::Expression);
         let test = expression(&parts.next()?);
-        let yes = test != "root.confirmed"
-            && test.strip_prefix("root.kind==\"")?.strip_suffix('"')? == role;
+        let yes = test.trim_matches(['(', ')']) != "root.confirmed" && action_kind(&test)? == role;
         value = parts.nth(usize::from(!yes))?;
     }
-    value.child_node(K::AtImageUrl)
+    Some(value.child_node(K::AtImageUrl).is_some_and(|url| {
+        url.child_text(K::StringLiteral).is_some_and(|s| {
+            std::path::Path::new(s.trim_matches('"')) == std::path::Path::new("../icons/work.svg")
+        })
+    }))
 }
 
 fn owns_work_glyph(action: &Node) -> bool {
+    // Count the asset in the whole component, including nested images
+    // and alternate spellings such as icons/./work.svg.
     let mut uses = action.descendants().filter(|n| {
         n.kind() == K::AtImageUrl
-            && n.child_text(K::StringLiteral).as_deref() == Some(r#""../icons/work.svg""#)
+            && n.child_text(K::StringLiteral)
+                .is_some_and(|s| std::path::Path::new(s.trim_matches('"')).ends_with("work.svg"))
     });
     let Some(wrench) = uses.next() else {
         return false;
@@ -197,12 +230,10 @@ fn owns_work_glyph(action: &Node) -> bool {
             .filter(|p| p.kind() == K::SubElement)
             .and_then(|p| p.parent())
             .is_some_and(|p| p.node == action.node)
+        && confirmation_excludes_work(action)
         && ["work", "msg-copy", "msg-panel", "msg-save-artifact"]
             .iter()
-            .all(|role| {
-                reply_icon(&image, role)
-                    .is_some_and(|icon| (icon.node == wrench.node) == (*role == "work"))
-            })
+            .all(|role| selects_work(&image, role) == Some(*role == "work"))
 }
 
 fn reply_pill(pill: &Node) -> bool {
