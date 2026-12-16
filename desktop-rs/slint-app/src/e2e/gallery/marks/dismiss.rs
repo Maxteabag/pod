@@ -42,7 +42,7 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     bounds == placed.get(),
                     "the mark preserves line breaks and placement",
                 );
-                findbar::mark(w, bounds, id == "r1");
+                findbar::mark(w, bounds, id == "r1", true);
                 shot(&shots, &format!("mark-{name}"));
                 headless::press(Key::Escape);
                 check(
@@ -55,14 +55,16 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
         let shots = out.to_owned();
         stages.push((
             "the dismissed message stays put",
-            Box::new(move |app, _, t| {
+            Box::new(move |app, w, t| {
                 if t < Duration::from_millis(300) {
                     return false;
                 }
+                let bounds = element(&format!("row:{id}")).as_ref().map(rect);
+                findbar::mark(w, bounds, id == "r1", false);
                 check(
                     report().transcript_focused
                         && app.marked_row().is_empty()
-                        && element(&format!("row:{id}")).as_ref().map(rect) == before.get(),
+                        && bounds == before.get(),
                     &format!("{name} remains clear with unchanged bounds and transcript focus"),
                 );
                 shot(&shots, &format!("escape-{name}"));

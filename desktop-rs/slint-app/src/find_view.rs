@@ -250,8 +250,7 @@ fn ask(app: &Rc<App>, window: &AppWindow, words: &str) {
         return;
     };
     let pane = FIND.with(|f| f.borrow().as_ref().map(|f| f.pane.clone())).unwrap_or_default();
-    crate::search_view::cancel_reveal(Some(&pane));
-    app.clear_marked(&pane, None);
+    crate::search_view::dismiss_jump(app, &pane);
     app.engine.borrow_mut().find_in_chat(&session, words);
     pump_now(app);
     rows_again(app, &session);
@@ -407,8 +406,7 @@ fn close_quietly(app: &App, keep: Option<&str>) {
     MATCHED.with(|m| m.borrow_mut().clear());
     let Some(find) = FIND.with(|f| f.borrow_mut().take()) else { return };
     if keep != Some(find.pane.as_str()) {
-        crate::search_view::cancel_reveal(Some(&find.pane));
-        app.clear_marked(&find.pane, None);
+        crate::search_view::dismiss_jump(app, &find.pane);
     }
     app.engine.borrow_mut().find_in_chat(&find.session, "");
     rows_again(app, &find.session);
