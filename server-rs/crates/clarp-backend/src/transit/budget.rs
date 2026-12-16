@@ -15,15 +15,25 @@ const SIGNS_PER_TOKEN: usize = 3;
 /// How many tokens a model takes in: what its tool's catalogue says of it
 /// (`context_tokens`), else what its tool's models take, as the tools say. A tool given more
 /// than its model can hold would fail its next turn, or shorten what it was given at once.
+/// Claude Code's `best` is `opus` by another name, and `opusplan` runs on `opus` and
+/// `sonnet` in turn, so it holds what the smaller of them holds.
 pub fn context_tokens(backend: &str, model: &str) -> usize {
     let declared = crate::catalogue::declared(backend);
-    let listed = declared["models"].as_array().and_then(|models| {
-        models
-            .iter()
-            .find(|row| row["id"] == model)
-            .and_then(|row| row["context_tokens"].as_u64())
-    });
-    if let Some(tokens) = listed.and_then(|tokens| usize::try_from(tokens).ok()) {
+    let listed = |id: &str| {
+        declared["models"].as_array().and_then(|models| {
+            models
+                .iter()
+                .find(|row| row["id"] == id)
+                .and_then(|row| row["context_tokens"].as_u64())
+                .and_then(|tokens| usize::try_from(tokens).ok())
+        })
+    };
+    let tokens = match (backend, model) {
+        ("claude", "best") => listed("opus"),
+        ("claude", "opusplan") => listed("opus").zip(listed("sonnet")).map(|(a, b)| a.min(b)),
+        _ => listed(model),
+    };
+    if let Some(tokens) = tokens {
         return tokens;
     }
     match backend {
