@@ -144,7 +144,7 @@ fn dashboard(w: &AppWindow) {
         }));
 }
 
-fn focused(w: &AppWindow, expected: &str) {
+fn focused(w: &AppWindow, expected: &str, last: bool) {
     let current = WindowInner::from_pub(w.window())
         .focus_item
         .borrow()
@@ -156,22 +156,43 @@ fn focused(w: &AppWindow, expected: &str) {
         return check(false, &format!("no native focus on {expected}"));
     };
     let b = bounds(&item);
-    let view = viewport(&item);
-    // Shape the label in its actual slot, including wrapped lines on a
-    // button wider than the lane. Accessible names do not reflect elision.
-    let label = errorbar::label_bounds(&item, expected);
+    let scale = w.window().scale_factor();
+    // A control can fit its strip but be clipped by the dashboard page.
+    let views: Vec<_> = ancestors(item.clone())
+        .filter(|p| p.downcast::<Flickable>().is_some())
+        .map(|p| bounds(&p))
+        .collect();
+    // Both controls activated by Return must use multiple shaped lines in
+    // the 850px large-type fixture, even if a taller sibling sets the row height.
+    let label = errorbar::label_item(&item, expected);
+    let slot = label.as_ref().map(bounds);
     let natural = options::text_size(&item, expected);
+    let drawn = label
+        .as_ref()
+        .and_then(row_overlap_checks::unclipped_lines)
+        .map(|(top, bottom)| bottom - top);
+    let must_wrap = last
+        && headless::size_from_env().0 == 850
+        && std::env::var("CLARP_CHECK_SCALE").as_deref() == Ok("180");
     check(
         item.is_visible()
             && id_of(&item).is_some_and(|s| s == format!("native-control:{expected}"))
-            && label.zip(natural).is_some_and(|(r, (width, line))| {
-                let wrapped = width > r.2 + 1.;
-                r.0 >= b.0 + 5.
-                    && r.0 + r.2 <= b.right() - 5.
-                    && (!wrapped || r.3 >= 2. * line - 1.)
-            })
-            && view.is_some_and(|v| v.shows_choice(b, 0., w.window().scale_factor())),
-        &format!("focused {expected} {b:?} fits {view:?}, label {label:?}, unwrapped {natural:?}"),
+            && views.len() >= 2
+            && views.iter().all(|view| view.shows_choice(b, 0., scale))
+            && slot
+                .zip(natural)
+                .zip(drawn)
+                .is_some_and(|((r, (width, line)), height)| {
+                    let fits = if width > r.2 + 1. {
+                        height > line * 1.5
+                    } else {
+                        !must_wrap
+                    };
+                    fits && r.0 >= b.0 + 5. && r.right() <= b.right() - 5.
+                }),
+        &format!(
+            "focused {expected} {b:?} fits {views:?}, slot {slot:?}, unwrapped {natural:?}, drawn {drawn:?}"
+        ),
     );
 }
 
@@ -319,7 +340,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     check(false, "missing test choice");
                     return true;
                 };
-                focused(w, name.as_str());
+                focused(w, name.as_str(), cursor == 6);
                 if cursor == capture_at {
                     shot(&dest, save);
                 }
