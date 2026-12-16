@@ -115,6 +115,9 @@ export global ProfileBridge {
     in property <[ProfileArtifact]> artifacts;
     in property <[string]> model-ids;
     in property <[string]> effort-ids;
+    // The display deliberately hides managed providers. A preview still
+    // belongs to the provider that supplied it.
+    in property <string> choice-provider;
     in property <string> choice-model;
     in property <[string]> models;
     in property <[string]> efforts;

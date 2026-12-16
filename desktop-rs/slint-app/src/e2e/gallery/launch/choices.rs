@@ -40,92 +40,22 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
             true
         }),
     ));
-    stages.push((
-        "refresh the same Host",
-        Box::new(|app, _, _| {
-            if !app.engine.borrow().model_catalog_loaded() || !offered(app, "research-old") {
-                return false;
-            }
-            catalog("research-new");
-            hold(true);
-            app.engine.borrow_mut().reconnect();
-            crate::pump();
-            true
-        }),
-    ));
-    stages.push((
-        "start with cached models",
-        Box::new(|app, w, _| {
-            if !app.engine.borrow().fresh_catalog_available()
-                || !app.engine.borrow().model_catalog_pending()
-            {
-                return false;
-            }
-            check(
-                offered(app, "research-old"),
-                "cached catalog still offers the original ID",
-            );
-            launch_view::open_start_agent(&app_now(), w, "", "Lin");
-            true
-        }),
-    ));
-    stages.push(settled("open cached model choices", |w| {
-        let start = w.global::<StartAgent>();
-        check(
-            start.get_model_labels().row_data(2).as_deref() == Some("Research")
-                && start.get_model_index() == 0,
-            "Research is last and Default is selected",
-        );
-        check(click("start-model"), "click Model");
-    }));
-    stages.push(settled("preview the cached ID", |w| {
-        check(dropdown_open(w), "cached models open");
-        headless::press(Key::End);
-    }));
-    let before = out.to_owned();
-    stages.push((
-        "release the new catalog",
-        Box::new(move |_, w, t| {
-            if t < Duration::from_millis(350) {
-                return false;
-            }
-            shot(&before, "choices-before");
-            check(
-                dropdown_open(w) && w.global::<StartAgent>().get_model_index() == 0,
-                "preview is uncommitted",
-            );
-            hold(false);
-            true
-        }),
-    ));
-    stages.push((
-        "wait for a reused label",
-        Box::new(|app, _, _| {
-            app.engine.borrow().model_catalog_loaded() && offered(app, "research-new")
-        }),
-    ));
-    let after = out.to_owned();
-    stages.push((
-        "reject the replacement",
-        Box::new(move |_, w, t| {
-            if t < Duration::from_millis(350) {
-                return false;
-            }
+    preview(stages, out, "research-old");
+    stages.push(settled(
+        "the same preview survives an unchanged catalog",
+        |w| {
             let start = w.global::<StartAgent>();
-            shot(&after, "choices-replaced");
             check(
-                dropdown_open(w)
-                    && start.get_model_labels().row_data(2).as_deref() == Some("Research")
-                    && start.get_model_ids().row_data(2).as_deref() == Some("research-new")
-                    && start.get_model_index() == 0,
-                "the open popup got a new ID in the same slot with the same label",
+                !dropdown_open(w)
+                    && start.get_model_index() == 2
+                    && start.get_model_ids().row_data(2).as_deref() == Some("research-old")
+                    && posts("/agents").is_empty(),
+                "End then Return selects the previewed model once the unchanged catalog arrives",
             );
-            if dropdown_open(w) {
-                headless::press(Key::Return);
-            }
-            true
-        }),
+            start.invoke_cancel();
+        },
     ));
+    preview(stages, out, "research-new");
     stages.push(settled("verify the original choice", |w| {
         let selected = w.global::<StartAgent>().get_model_index();
         check(
@@ -176,6 +106,100 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 sent.len() == 1 && body["backend"] == "claude" && model.is_empty(),
                 &format!("explicit Start retains the default model, sent {model:?}"),
             );
+            true
+        }),
+    ));
+}
+
+// Use the same navigation for an unchanged reply and a renamed ID. A
+// dead End key or a popup closed by every refresh must fail the control.
+fn preview(stages: &mut Vec<Stage>, out: &str, next: &'static str) {
+    stages.push((
+        "refresh the same Host",
+        Box::new(move |app, _, _| {
+            if !app.engine.borrow().model_catalog_loaded() || !offered(app, "research-old") {
+                return false;
+            }
+            catalog(next);
+            hold(true);
+            app.engine.borrow_mut().reconnect();
+            crate::pump();
+            true
+        }),
+    ));
+    stages.push((
+        "start with cached models",
+        Box::new(|app, w, _| {
+            if !app.engine.borrow().fresh_catalog_available()
+                || !app.engine.borrow().model_catalog_pending()
+            {
+                return false;
+            }
+            check(
+                offered(app, "research-old"),
+                "cached catalog still offers the original ID",
+            );
+            launch_view::open_start_agent(&app_now(), w, "", "Lin");
+            true
+        }),
+    ));
+    stages.push(settled("open cached model choices", |w| {
+        let start = w.global::<StartAgent>();
+        check(
+            start.get_model_labels().row_data(2).as_deref() == Some("Research")
+                && start.get_model_ids().row_data(2).as_deref() == Some("research-old")
+                && start.get_model_index() == 0,
+            "Research is last and Default is selected",
+        );
+        check(click("start-model"), "click Model");
+    }));
+    stages.push(settled("preview the cached ID", |w| {
+        check(dropdown_open(w), "cached models open");
+        headless::press(Key::End);
+    }));
+    let before = out.to_owned();
+    stages.push((
+        "release the new catalog",
+        Box::new(move |_, w, t| {
+            if t < Duration::from_millis(350) {
+                return false;
+            }
+            if next == "research-new" {
+                shot(&before, "choices-before");
+            }
+            check(
+                dropdown_open(w) && w.global::<StartAgent>().get_model_index() == 0,
+                "preview is uncommitted",
+            );
+            hold(false);
+            true
+        }),
+    ));
+    stages.push((
+        "wait for a reused label",
+        Box::new(move |app, _, _| app.engine.borrow().model_catalog_loaded() && offered(app, next)),
+    ));
+    let after = out.to_owned();
+    stages.push((
+        "confirm the preview after the catalog response",
+        Box::new(move |_, w, t| {
+            if t < Duration::from_millis(350) {
+                return false;
+            }
+            let start = w.global::<StartAgent>();
+            if next == "research-new" {
+                shot(&after, "choices-replaced");
+            }
+            check(
+                dropdown_open(w)
+                    && start.get_model_labels().row_data(2).as_deref() == Some("Research")
+                    && start.get_model_ids().row_data(2).as_deref() == Some(next)
+                    && start.get_model_index() == 0,
+                &format!("the popup is open with {next} in the same slot and with the same label"),
+            );
+            if dropdown_open(w) {
+                headless::press(Key::Return);
+            }
             true
         }),
     ));

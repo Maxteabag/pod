@@ -78,22 +78,26 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
         // Catalog labels need not be unique. A plain string preference
         // can keep using its displayed value as the key.
         let source = binding(element, "model");
-        let ids = match source.as_deref() {
-            Some("LaunchHub.model-labels") => Some("LaunchHub.model-ids"),
-            Some("LaunchHub.effort-labels") => Some("LaunchHub.effort-ids"),
-            Some("StartAgent.backend-labels") => Some("StartAgent.backend-ids"),
-            Some("StartAgent.model-labels") => Some("StartAgent.model-ids"),
-            Some("StartAgent.effort-labels") => Some("StartAgent.effort-ids"),
-            Some("ProfileBridge.models") => Some("ProfileBridge.model-ids"),
-            Some("ProfileBridge.efforts") => Some("ProfileBridge.effort-ids"),
+        let catalog = match source.as_deref() {
+            Some("LaunchHub.model-labels") => Some(("LaunchHub", "model")),
+            Some("LaunchHub.effort-labels") => Some(("LaunchHub", "effort")),
+            Some("StartAgent.backend-labels") => Some(("StartAgent", "backend")),
+            Some("StartAgent.model-labels") => Some(("StartAgent", "model")),
+            Some("StartAgent.effort-labels") => Some(("StartAgent", "effort")),
+            Some("ProfileBridge.models") => Some(("ProfileBridge", "model")),
+            Some("ProfileBridge.efforts") => Some(("ProfileBridge", "effort")),
             _ => None,
         };
-        if let Some(ids) = ids
-            && (!matches(element, &[("option-ids", ids)])
-                || (!ids.ends_with(".backend-ids") && binding(element, "source-id").is_none())
-                || (ids.ends_with(".effort-ids") && binding(element, "parent-id").is_none()))
-        {
-            report("bind catalog choices to their IDs and owner");
+        if let Some((bridge, kind)) = catalog {
+            let uses = |prop: &str, field: &str| {
+                binding(element, prop).is_some_and(|v| v == format!("{bridge}.{field}"))
+            };
+            if !uses("option-ids", &format!("{kind}-ids"))
+                || (kind != "backend" && !uses("source-id", "choice-provider"))
+                || (kind == "effort" && !uses("parent-id", "choice-model"))
+            {
+                report("bind catalog choices to their IDs and owner");
+            }
         }
     }
     if component == "SelectBox" && elements(element).next().is_none() {
@@ -105,7 +109,7 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
             "root.parent-id==choice.parent-id",
             "root.enabled&&root.is-current(choice)",
             "self.choose(choices.preview)",
-            "self.pressed-choice=root.choice-at(idx)",
+            "if(event.kind==PointerEventKind.down&&event.button==PointerEventButton.left){self.pressed-choice=root.choice-at(idx)}",
             "menu-keys.choose(self.pressed-choice)",
         ]
         .iter()

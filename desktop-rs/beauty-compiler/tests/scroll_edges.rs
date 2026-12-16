@@ -341,6 +341,12 @@ fn a_reused_label_cannot_replace_an_open_catalog_choice() {
     ] {
         rejects(controls, guard, "true", "verify preview identity");
     }
+    rejects(
+        controls,
+        "PointerEventKind.down",
+        "PointerEventKind.up",
+        "verify preview identity",
+    );
     for input in ["choices.preview", "self.pressed-choice"] {
         rejects(
             controls,
@@ -365,7 +371,14 @@ fn a_reused_label_cannot_replace_an_open_catalog_choice() {
             rejects(source, &ids, "", "bind catalog choices");
         }
         let parent = format!("parent-id: {bridge}.choice-model;");
-        rejects(source, &parent, "", "bind catalog choices");
+        let provider = format!("source-id: {bridge}.choice-provider;");
+        rejects(source, &parent, r#"parent-id: "";"#, "bind catalog choices");
+        rejects(
+            source,
+            &provider,
+            r#"source-id: "";"#,
+            "bind catalog choices",
+        );
     }
     rejects(
         include_str!("../../slint-app/ui/launch/start_dialog.slint"),
