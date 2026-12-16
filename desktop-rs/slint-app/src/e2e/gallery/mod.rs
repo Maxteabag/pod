@@ -108,6 +108,7 @@ pub(super) fn start(name: &str, out: String) {
         "gallery-feeds" => feeds::stages(&mut stages, &out),
         "gallery-overlays" => overlays::stages(&mut stages, &out),
         "gallery-errorbar" => errorbar::stages(&mut stages, &out),
+        "gallery-copy-pair" => chrome_checks::copy_pair(&mut stages, &out),
         "gallery-findbar" => findbar::stages(&mut stages, &out),
         "gallery-marks" => marks::stages(&mut stages, &out),
         "gallery-mark-focus" => marks::navigation::focus(&mut stages),

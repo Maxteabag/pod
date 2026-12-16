@@ -38,6 +38,7 @@ fn warning_ink(meter: beauty_compiler::geometry::Box2, window: &crate::AppWindow
 
 mod split;
 mod compact_menu;
+pub(super) use split::copy_pair;
 use split::minimum_split;
 
 pub(super) fn workspace_chrome(out: String) {

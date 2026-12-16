@@ -329,11 +329,11 @@ mod source {
         }
         reject(
             REPLY,
-            "if root.terminal-prompt: Image {",
+            "if root.terminal-prompt && !root.leading-copy: Image {",
             r#"Rectangle {
                 Image { source: @image-url("../icons/work.svg"); }
             }
-            if root.terminal-prompt: Image {"#,
+            if root.terminal-prompt && !root.leading-copy: Image {"#,
             "outside the floating pill",
         );
         reject(
