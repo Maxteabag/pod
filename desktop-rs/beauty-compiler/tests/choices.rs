@@ -543,6 +543,7 @@ fn outgoing_copy_cannot_share_the_scrollbar_hit_target() {
             "root.track-space > root.lane",
         ),
         ("root.track-space + root.band-edge", "root.band-edge"),
+        ("root.gutter < root.track-space + Space.tight", "false"),
     ] {
         assert!(row.contains(from), "missing fixture: {from}");
         assert!(

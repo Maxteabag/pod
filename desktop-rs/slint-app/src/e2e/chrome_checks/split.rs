@@ -124,24 +124,28 @@ pub(super) fn compact_prompt(window: &crate::AppWindow, chat: Box2, clock: Clock
         .accessible_string_property(AccessibleStringProperty::Label)
         .unwrap_or_default();
     let natural = gallery::options::text_size(&label, &value);
-    if let Some(reply) = ElementQuery::from_root(window)
-        .match_predicate(move |e| {
-            let (x, y, w, h) = rect(e);
-            e.accessible_id().as_deref() == Some("status:r2")
-                && chat.shows(Some(Box2(x, y, w, h)), scale)
-        })
-        .find_first()
-    {
-        let (x, y, width, height) = rect(&reply);
-        let text = reply.accessible_label().unwrap_or_default();
+    // The reply can have a different inset from the prompt. Measure its
+    // own text item in this chat, even when both panes show Rachel.
+    let mut reply = None;
+    row_overlap_checks::visit(&tree, &mut |item| {
+        if item.is_visible()
+            && row_overlap_checks::id_of(item).as_deref() == Some("status:r2")
+            && chat.shows(Some(bounds(item)), scale)
+        {
+            reply = Some(item.clone());
+        }
+        reply.is_some()
+    });
+    if let Some(label) = reply {
+        let r = bounds(&label);
+        let text = label
+            .accessible_string_property(AccessibleStringProperty::Label)
+            .unwrap_or_default();
+        let needs = gallery::options::text_size(&label, &text);
         check(
             text == value
-                && natural
-                    .is_some_and(|(w, h)| w <= width + 0.51 / scale && h <= height + 0.51 / scale),
-            &format!(
-                "full reply clock {text:?} in {:?}",
-                Box2(x, y, width, height)
-            ),
+                && needs.is_some_and(|(w, h)| w <= r.2 + 0.51 / scale && h <= r.3 + 0.51 / scale),
+            &format!("full reply clock {text:?} needs {needs:?} in {r:?}"),
         );
     } else {
         check(false, "reply time fully in view on the compact side");
@@ -567,7 +571,7 @@ pub(super) fn with_track(width: f32, frame: &'static str, out: String) -> Stage 
                     &format!("{frame} the resting reply name has room {title:?}"),
                 );
             }
-            let clock = if w.global::<crate::Design>().get_log() {
+            let clock = if w.global::<crate::Design>().get_log() || view().pair {
                 Clock::Twelve
             } else {
                 Clock::TwentyFour
@@ -576,11 +580,13 @@ pub(super) fn with_track(width: f32, frame: &'static str, out: String) -> Stage 
             let active = layout_proofs::icon_mask(w, button, ink_color, false);
             let ink = active.len();
             if w.global::<crate::Design>().get_log() {
-                let added = active.iter().filter(|point| !idle.contains(point)).count();
+                let hovered = layout_proofs::icon_mask(w, button, ink_color, true);
+                let added = hovered.iter().filter(|point| !idle.contains(point)).count();
+                let removed = idle.iter().filter(|point| !hovered.contains(point)).count();
                 check(
-                    idle.len() >= 3 && added >= 5,
+                    idle.len() >= 3 && added >= 5 && removed >= 2,
                     &format!(
-                        "{frame} hovering replaces the prompt chevron ({} pixels) with the Copy icon ({added} new pixels)",
+                        "{frame} hovering replaces the prompt chevron ({} pixels) with the Copy icon ({added} new pixels), {removed} old pixels gone",
                         idle.len()
                     ),
                 );
@@ -614,7 +620,7 @@ pub(in crate::e2e) fn copy_pair(stages: &mut Vec<Stage>, out: &str) {
         Box::new(|app, w, _| {
             let handle = app_now();
             crate::look::set_pref(&handle, w, "timestamps", "on");
-            crate::look::set_pref(&handle, w, "timeformat", "24h");
+            crate::look::set_pref(&handle, w, "timeformat", "12h");
             let turns = serde_json::json!({"session": PAIR, "turns": [
                 {"id": "r1", "role": "user", "text": "Hello"},
                 {"id": "r2", "role": "assistant", "text": "Hi, how can I help?"}
@@ -662,4 +668,76 @@ pub(in crate::e2e) fn copy_pair(stages: &mut Vec<Stage>, out: &str) {
     ));
     stages.push(with_track(88., "copy-pair-88", out.to_owned()));
     stages.push(with_track(97., "copy-pair-97", out.to_owned()));
+    stages.push(pair_with_work(out.to_owned()));
+}
+
+// As in message-actions, attach Work to the real row after loading. Both
+// actions must be in the reading area even without an exterior gutter.
+fn pair_with_work(out: String) -> Stage {
+    let mut attached = false;
+    let mut pointed = None;
+    (
+        "a narrow Pair turn with Work and Copy",
+        Box::new(move |app, w, elapsed| {
+            if !attached {
+                let rows = app.active_messages().expect("pair messages");
+                let (index, mut prompt) = rows
+                    .iter()
+                    .enumerate()
+                    .find(|(_, r)| r.id == "r1")
+                    .expect("pair prompt");
+                prompt.work_key = "live:work:t-1".into();
+                rows.set_row_data(index, prompt);
+                attached = true;
+                return false;
+            }
+            let area = |id: &str| {
+                let (x, y, width, height) = rect(&element(id));
+                Box2(x, y, width, height)
+            };
+            let copy = area("msg-copy:r1");
+            let work = area("work:r1");
+            let chat = area(&format!("chat:{}", app.active_id()));
+            let cx = copy.0 + copy.2 / 2.;
+            let cy = copy.1 + copy.3 / 2.;
+            let Some(n) = pointed else {
+                if element("msg-copy:r1").accessible_label().as_deref() != Some("Copy message")
+                    || elapsed < Duration::from_millis(450)
+                {
+                    return false;
+                }
+                headless::pointer_move(cx, cy);
+                pointed = Some(headless::frames_drawn());
+                return false;
+            };
+            if headless::frames_drawn() <= n {
+                return false;
+            }
+            check(
+                (work.0 - copy.0).abs() <= 0.5
+                    && work.bottom() + 1. <= copy.1
+                    && work.separates(area("author:r1"), 1.)
+                    && copy.separates(area("author:r1"), 1.),
+                &format!("Pair actions stack clear of speaker: {work:?}, {copy:?}"),
+            );
+            layout_proofs::chat_clearance(w, work, "Pair Work");
+            layout_proofs::chat_clearance(w, copy, "Pair Copy");
+            compact_prompt(w, chat, Clock::Twelve);
+            let palette = w.global::<crate::Palette>();
+            check(
+                layout_proofs::icon_ink(w, work, palette.get_faint()) >= 3
+                    && layout_proofs::icon_ink(w, copy, palette.get_accent()) >= 5,
+                "the narrow Pair shows the wrench and hovered Copy together",
+            );
+            shot(&out, "pair-actions");
+            crate::platform::clipboard::copy("prior").unwrap();
+            headless::click(cx, cy);
+            check(
+                crate::platform::clipboard::text().as_deref() == Some("Hello"),
+                "Copy under Work copies the prompt",
+            );
+            headless::pointer_exit();
+            true
+        }),
+    )
 }

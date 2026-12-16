@@ -282,20 +282,17 @@ pub(super) fn icon_mask(
     // At 1× the terminal chevron has a single nearly opaque pixel.
     // Include half-covered strokes against the adjacent flat surface
     // when comparing that shape. Active icons still require solid ink.
-    let limit = if thin_strokes {
-        frame
-            .get_pixel_checked(px(area.0), px(area.1))
-            .and_then(|p| p.0.into_iter().zip(ink).map(|(a, b)| a.abs_diff(b)).max())
-            .unwrap_or_default() / 2
-    } else {
-        36
-    };
+    let paper = frame.get_pixel_checked(px(area.0), px(area.1)).map(|p| p.0);
     (px(area.1)..px(area.bottom()))
         .flat_map(|y| (px(area.0)..px(area.right())).map(move |x| (x, y)))
         .filter(|&(x, y)| {
-            frame
-                .get_pixel_checked(x, y)
-                .is_some_and(|p| p.0.into_iter().zip(ink).all(|(a, b)| a.abs_diff(b) <= limit))
+            frame.get_pixel_checked(x, y).is_some_and(|p| {
+                if thin_strokes {
+                    paper.is_some_and(|bg| beauty_compiler::geometry::status_ink(p.0, bg, ink))
+                } else {
+                    p.0.into_iter().zip(ink).all(|(a, b)| a.abs_diff(b) <= 36)
+                }
+            })
         })
         .collect()
 }
