@@ -7,6 +7,24 @@ fn surface(bounds: Box2, radius: f32) -> Surface {
 }
 
 #[test]
+fn a_nearby_frame_is_not_the_selected_tab_rim() {
+    let paper = [255, 254, 247];
+    let accent = [101, 38, 173];
+    let frame = [146, 118, 172];
+    let selected = |pixel| stroke_pixel(pixel, accent, paper, Some(frame));
+    // Both observed outer corners used to count as the first selected pixel.
+    for edge in [frame, [152, 125, 173], [154, 127, 174]] {
+        assert!(stroke_pixel(edge, accent, paper, None));
+        assert!(!selected(edge));
+    }
+    for rim in [accent, [177, 145, 209], [124, 69, 183]] {
+        assert!(selected(rim));
+    }
+    assert!(!selected(paper));
+    assert!(!selected([230, 219, 234]));
+}
+
+#[test]
 fn settings_values_leave_the_name_visible_at_both_widths() {
     let view = Box2(284., 144., 452., 500.);
     let title = Box2(296., 150., 150., 20.);

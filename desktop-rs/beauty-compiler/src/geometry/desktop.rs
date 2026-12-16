@@ -24,6 +24,36 @@ fn tolerance(scale: f32) -> f32 {
     }
 }
 
+/// Classify a rim pixel against the surface underneath. A nearby outer
+/// stroke can be within the same brightness threshold. In that case compare
+/// the two possible antialiased colour ramps, including intermediate shades.
+pub fn stroke_pixel(pixel: [u8; 3], ink: [u8; 3], paper: [u8; 3], outer: Option<[u8; 3]>) -> bool {
+    let difference = |p: [u8; 3]| {
+        p.into_iter()
+            .zip(ink)
+            .map(|(a, b)| f32::from(a.abs_diff(b)))
+            .fold(0., f32::max)
+    };
+    if difference(pixel) > (difference(paper) * 0.55).max(4.) {
+        return false;
+    }
+    let Some(outer) = outer else {
+        return true;
+    };
+    let delta =
+        |p: [u8; 3]| -> [f32; 3] { std::array::from_fn(|i| f32::from(p[i]) - f32::from(paper[i])) };
+    let dot = |a: [f32; 3], b: [f32; 3]| a.into_iter().zip(b).map(|(a, b)| a * b).sum::<f32>();
+    let sample = delta(pixel);
+    let error = |color| {
+        let ramp = delta(color);
+        let alpha = (dot(sample, ramp) / dot(ramp, ramp).max(1.)).clamp(0., 1.);
+        let residual = std::array::from_fn(|i| sample[i] - alpha * ramp[i]);
+        dot(residual, residual)
+    };
+    // A tie within one byte of rounding per channel is inconclusive.
+    error(ink) <= error(outer) + 3.
+}
+
 impl Surface {
     pub fn arc(self) -> f32 {
         if !valid(self.bounds) || !self.radius.is_finite() || self.radius < 0. {
