@@ -394,6 +394,9 @@ fn watch_window() {
                     pane_press(position, *button == slint::winit_030::winit::event::MouseButton::Left);
                 } else if *button == slint::winit_030::winit::event::MouseButton::Left {
                     crate::find_view::released();
+                } else {
+                    // A middle-button paste can move focus into the composer.
+                    crate::find_view::selection_changed();
                 }
                 note_input();
                 // On Linux X11/XWayland, clicking back onto Slint after clicking
