@@ -35,9 +35,10 @@ pub const DEBOUNCE: Duration = Duration::from_millis(250);
 struct Find {
     pane: String,
     session: String,
-    /// The words asked (trimmed) and as matched.
+    /// The trimmed query driving the result count.
     asked: String,
-    terms: Vec<String>,
+    /// Keep the previous matching rows laid out while a press dismisses Find.
+    layout_terms: Vec<String>,
     /// The match shown (a message id).
     current: Option<String>,
     /// Typed words: the newest match is shown once they are answered.
@@ -46,6 +47,39 @@ struct Find {
     quiet: bool,
     /// The pane showed the chat (it may still be opening).
     seen: bool,
+}
+
+impl Find {
+    /// Whether the transcript needs to be redrawn. A delayed query can change
+    /// the count during a drag, even to zero. Resume with its latest words.
+    fn set_quiet(&mut self, quiet: bool) -> bool {
+        if self.quiet == quiet {
+            return false;
+        }
+        let had_layout = !self.layout_terms.is_empty();
+        self.quiet = quiet;
+        if quiet {
+            self.newest = false;
+        } else {
+            self.layout_terms = clarp_core::chat_find::terms(&self.asked);
+        }
+        had_layout || !self.layout_terms.is_empty()
+    }
+
+    fn replace_query(&mut self, words: &str) -> bool {
+        if self.asked == words {
+            return false;
+        }
+        self.asked = words.to_owned();
+        // Coalescing the old match here would replace the text input that
+        // owns the pointer. Only visible Find navigation needs new marks.
+        if !self.quiet {
+            self.layout_terms = clarp_core::chat_find::terms(words);
+        }
+        self.current = None;
+        self.newest = !words.is_empty() && !self.quiet;
+        true
+    }
 }
 
 thread_local! {
@@ -91,8 +125,8 @@ pub fn highlight(pane: &str, session: &str) -> Option<crate::view::Highlight> {
     // closes. Replacing the blocks on press can move a button under the pointer.
     let (terms, visible) = FIND.with_borrow(|slot| {
         slot.as_ref()
-            .filter(|f| f.pane == pane && f.session == session && !f.terms.is_empty())
-            .map(|f| (f.terms.clone(), !f.quiet))
+            .filter(|f| f.pane == pane && f.session == session && !f.layout_terms.is_empty())
+            .map(|f| (f.layout_terms.clone(), !f.quiet))
     })?;
     let color = COLOR.with(|c| c.borrow().clone());
     let open = if color.is_empty() { "<u>".to_owned() } else { format!("<font color=\"{color}\"><u>") };
@@ -159,10 +193,10 @@ pub fn open_at(app: &Rc<App>, window: &AppWindow, query: &str, session: &str, id
     FOCUSED.with(|f| f.set(false));
     set_color(window);
     let asked = query.trim().to_owned();
-    let terms = clarp_core::chat_find::terms(&asked);
+    let layout_terms = clarp_core::chat_find::terms(&asked);
     let seen = app.active_session() == session;
     FIND.with(|f| {
-        *f.borrow_mut() = Some(Find { pane: pane.clone(), session: session.to_owned(), asked: asked.clone(), terms, current: Some(id.to_owned()), newest: false, quiet: false, seen });
+        *f.borrow_mut() = Some(Find { pane: pane.clone(), session: session.to_owned(), asked: asked.clone(), layout_terms, current: Some(id.to_owned()), newest: false, quiet: false, seen });
     });
     let bridge = window.global::<FindBridge>();
     bridge.set_text(asked.clone().into());
@@ -186,16 +220,7 @@ fn rows_again(app: &App, session: &str) {
 fn quiet(app: &App, value: bool) {
     let session = FIND.with_borrow_mut(|slot| {
         let find = slot.as_mut()?;
-        if find.quiet == value {
-            return None;
-        }
-        find.quiet = value;
-        if value {
-            find.newest = false;
-        } else if find.terms.is_empty() {
-            find.terms = clarp_core::chat_find::terms(&find.asked);
-        }
-        (!find.terms.is_empty()).then(|| find.session.clone())
+        find.set_quiet(value).then(|| find.session.clone())
     });
     if let Some(session) = session {
         rows_again(app, &session);
@@ -233,23 +258,10 @@ fn ask_pending(app: &Rc<App>, window: &AppWindow) -> bool {
 }
 
 fn ask(app: &Rc<App>, window: &AppWindow, words: &str) {
-    let Some(session) = FIND.with(|f| {
-        let mut find = f.borrow_mut();
-        let find = find.as_mut()?;
-        if find.asked == words {
-            return None;
-        }
-        find.asked = words.to_owned();
-        // A new debounced query can arrive after dismissal. It has no
-        // painted matches to preserve until the reader returns to Find.
-        find.terms = if find.quiet { Vec::new() } else { clarp_core::chat_find::terms(words) };
-        find.current = None;
-        find.newest = !words.is_empty() && !find.quiet;
-        Some(find.session.clone())
-    }) else {
-        return;
-    };
-    let pane = FIND.with(|f| f.borrow().as_ref().map(|f| f.pane.clone())).unwrap_or_default();
+    let Some((pane, session)) = FIND.with_borrow_mut(|slot| {
+        let find = slot.as_mut()?;
+        find.replace_query(words).then(|| (find.pane.clone(), find.session.clone()))
+    }) else { return };
     crate::search_view::dismiss_jump(app, &pane);
     app.engine.borrow_mut().find_in_chat(&session, words);
     pump_now(app);
@@ -533,6 +545,35 @@ mod tests {
 
     fn results(ids: &[&str], total: usize) -> clarp_engine::search::ChatFindResults {
         clarp_engine::search::ChatFindResults { ids: ids.iter().map(|s| (*s).to_owned()).collect(), total, answered: true, ..Default::default() }
+    }
+
+    #[test]
+    fn a_late_query_keeps_the_pressed_layout_until_find_resumes() {
+        for replacement in ["packing", "", "..."] {
+            let mut find = Find::default();
+            assert!(find.replace_query("pack"));
+            assert!(find.newest);
+            find.current = Some("map".into());
+            assert!(find.set_quiet(true));
+            assert!(find.replace_query(replacement));
+            assert_eq!(find.asked, replacement);
+            assert!(find.current.is_none() && !find.newest);
+            assert_eq!(find.layout_terms, ["pack"]);
+            assert!(!find.set_quiet(true));
+            assert!(find.set_quiet(false));
+            assert_eq!(find.layout_terms, clarp_core::chat_find::terms(replacement));
+            assert!(!find.set_quiet(false));
+        }
+    }
+
+    #[test]
+    fn leaving_before_the_first_request_does_not_create_a_new_layout() {
+        let mut find = Find::default();
+        assert!(!find.set_quiet(true));
+        assert!(find.replace_query("route"));
+        assert!(find.layout_terms.is_empty() && !find.newest);
+        assert!(find.set_quiet(false));
+        assert_eq!(find.layout_terms, ["route"]);
     }
 
     #[test]
