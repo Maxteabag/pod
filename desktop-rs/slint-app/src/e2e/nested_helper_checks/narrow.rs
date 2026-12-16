@@ -103,13 +103,23 @@ fn inspect(window: &crate::AppWindow, distinct: bool) {
         fit
     };
     let activity = fitted(TASK);
-    let queue = fitted("1 queued · paused");
+    let queued = "1 queued · paused";
+    let queue = fitted(queued);
     let (Some(activity), Some(queue)) = (activity, queue) else {
         return;
     };
     check(
         queue.1 + queue.3 < activity.1 && activity.0 + activity.2 <= area.0 + area.2 - 2.,
         "queue and activity have separate lines and clear the row edge",
+    );
+    // A wider font can need a few pixels of the helper indent. Require
+    // one line when that still leaves both row insets and the mute icon.
+    let inset = area.0 + area.2 - (activity.0 + activity.2);
+    let available = area.2 - 2. * inset - (queue.0 - activity.0);
+    let natural = gallery::options::text_size(&row, queued);
+    check(
+        natural.is_some_and(|(w, h)| w > available || (queue.2 + 0.5 >= w && queue.3 <= h + 1.)),
+        &format!("queue uses the available {available}px before wrapping {natural:?} in {queue:?}"),
     );
     let first_line = if distinct {
         let Some(preview) = fitted(MESSAGE) else {
@@ -128,7 +138,8 @@ fn inspect(window: &crate::AppWindow, distinct: bool) {
     check(
         avatar.is_some_and(|r| {
             within(&r, &area)
-                && (activity.0 - r.0).abs() <= 1.
+                && activity.0 <= r.0 + 1.
+                && activity.0 >= area.0 + inset - 1.
                 && first_line.1 - (r.1 + r.3) >= outset + 2.
         }),
         &format!("captions start below the portrait {avatar:?} and its Story clearance {outset}"),

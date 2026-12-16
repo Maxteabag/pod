@@ -590,7 +590,8 @@ fn a_muted_queue_can_use_both_columns_below_the_portrait() {
             "root.width < root.queue-width",
         ),
         ("ChromeText.detail + Space.small : 0px", "0px : 0px"),
-        ("-root.avatar-size - root.column-gap", "0px"),
+        ("self.portrait-column + root.indent", "self.portrait-column"),
+        ("root.queue-width - root.column-room", "root.queue-width"),
         ("width: parent.width - self.x;", "width: parent.width;"),
         (
             "root.top-height - 2 * root.row-pad + AvatarArt.ring-outset",

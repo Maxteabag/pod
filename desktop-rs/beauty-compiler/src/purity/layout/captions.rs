@@ -58,9 +58,10 @@ pub(super) fn check(row: &Node, report: &mut impl FnMut(&str)) {
             && matches(
                 &n,
                 &[
+                    ("portrait-column", "root.avatar-size+root.column-gap"),
                     (
                         "x",
-                        "root.captions-below?-root.avatar-size-root.column-gap:0px",
+                        "root.captions-below?-Math.clamp(root.queue-width-root.column-room,self.portrait-column,self.portrait-column+root.indent):0px",
                     ),
                     ("width", "parent.width-self.x"),
                 ],
