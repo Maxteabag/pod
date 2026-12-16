@@ -16,17 +16,51 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
         report("use a localized connection label instead of the live code");
     }
 
-    if component == "Settings"
-        && named(node, "host-tab")
-        && !matches(
+    if component == "Settings" && named(node, "host-tab") {
+        if !matches(
             node,
             &[(
                 "accessible-description",
                 "ConnectionLabels.describe(root.host-state)",
             )],
+        ) {
+            report("describe the Host state separately from update availability");
+        }
+        if !node.descendants().any(|part| {
+            part.kind() == K::Element
+                && kind(&part) == "Rectangle"
+                && matches(
+                    &part,
+                    &[
+                        ("width", "Grid.u3"),
+                        ("height", "Grid.u3"),
+                        (
+                            "background",
+                            r#"root.host-state=="live"?Palette.success:Palette.warning"#,
+                        ),
+                    ],
+                )
+        }) {
+            report("give the Settings Host dot the current connection color");
+        }
+    }
+    if component == "ConnectionPage"
+        && ty == "TextButton"
+        && ["cancel-btn", "forget-btn", "submit-btn"]
+            .iter()
+            .any(|name| named(node, name))
+        && !matches(node, &[("width-limit", "parent.width")])
+    {
+        report("bound each connection action to its own row");
+    }
+    if component == "ConnectionPage"
+        && named(node, "actions")
+        && !matches(
+            node,
+            &[("split-key", "forget-btn.visible&&self.last-two>self.width")],
         )
     {
-        report("describe the Host state separately from update availability");
+        report("only reserve the key row when Forget is visible");
     }
     // The logical parent of a child of Modal is the whole overlay. Use
     // the actual clipped card for any explicitly sized scroll viewport.
