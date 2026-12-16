@@ -24,6 +24,37 @@ pub(super) fn search_fits(w: &crate::AppWindow, search: Rect) {
     );
 }
 
+fn checkmark(w: &crate::AppWindow) {
+    use i_slint_core::items::{ClippedImage, ImageItem};
+    let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let selected = w
+        .global::<crate::ChatMenu>()
+        .get_activity_choices()
+        .iter()
+        .find(|option| option.current);
+    let mark = selected.and_then(|option| {
+        let id = format!("chat-menu-activity:{}", option.value);
+        let row = chrome_layout_checks::descendant(&tree, &id)?;
+        let (_, y, _, height) = row_overlap_checks::rect(&row);
+        let mut offset = None;
+        row_overlap_checks::visit(&row, &mut |item| {
+            if item.is_visible()
+                && (item.downcast::<ImageItem>().is_some()
+                    || item.downcast::<ClippedImage>().is_some())
+            {
+                let (_, top, _, h) = row_overlap_checks::rect(item);
+                offset = Some((top + h / 2. - y - height / 2.).abs());
+            }
+            offset.is_some()
+        });
+        offset
+    });
+    check(
+        mark.is_some_and(|dy| dy * w.window().scale_factor() <= 1.),
+        &format!("activity checkmark is centered in the chosen row: {mark:?}"),
+    );
+}
+
 pub(super) fn walk(out: String) -> Stage {
     let mut step = 0;
     let mut since = Duration::ZERO;
@@ -73,6 +104,7 @@ pub(super) fn walk(out: String) -> Stage {
                             && within(&back, &canvas),
                         &format!("the original pane owns a readable submenu at {back:?}"),
                     );
+                    checkmark(w);
                     shot(&out, "compact-chat-activity");
                     hit(back);
                 }
