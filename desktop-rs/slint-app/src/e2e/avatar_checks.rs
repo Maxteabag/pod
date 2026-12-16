@@ -9,6 +9,7 @@
 //! be measured; Mike gets a real one).
 
 mod group;
+mod zen;
 
 use std::time::Duration;
 
@@ -378,6 +379,16 @@ fn story_stages(out: &str, stages: &mut Vec<Stage>) {
     })));
     for theme in ["zen-dark", "zen-light"] {
         stages.push(story_case(out.to_owned(), theme, Avatar::Round, true, "compact", -4., false));
+        for dpi in [0.5, 1.15] {
+            stages.push(zen::fractional(out.to_owned(), theme, dpi));
+        }
+        stages.push(("restore the Story scale", Box::new(|_, window, _| {
+            if scale(window) != 1. {
+                crate::platform::desktop::set_ui_scale(1.);
+                return false;
+            }
+            row_portrait(window, "rachel") == LARGE_COMPACT as u32
+        })));
     }
     selection_cursor(out, stages);
     // A helper disclosure shares the live row with the Story. A correct
