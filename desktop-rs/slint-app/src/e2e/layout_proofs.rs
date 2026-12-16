@@ -217,8 +217,17 @@ fn keyboard_row(w: &AppWindow, tree: &ItemRc) {
         return check(false, "settings have a list");
     };
     let view = bounds(&list);
+    let Some(cell) = descendant(&list, "setting-label:timestamps").and_then(|label| {
+        ancestors(label)
+            .take_while(|node| node.downcast::<i_slint_core::items::Flickable>().is_none())
+            .filter(ItemRc::is_root)
+            .last()
+    }) else {
+        return check(false, "timestamps have a visible row");
+    };
+    let frame = bounds(&cell);
     let area =
-        |s: &str| gallery::errorbar::label_bounds(&list, s).map(|(x, y, a, b)| Box2(x, y, a, b));
+        |s: &str| gallery::errorbar::label_bounds(&cell, s).map(|(x, y, a, b)| Box2(x, y, a, b));
     let title = area(&row.label);
     let key = area(&row.key);
     let switch = ElementQuery::from_root(w)
@@ -233,10 +242,13 @@ fn keyboard_row(w: &AppWindow, tree: &ItemRc) {
         });
     let scale = w.window().scale_factor();
     check(
-        [title, key, switch]
-            .into_iter()
-            .all(|b| view.shows(b, scale))
-            && title.zip(key).is_some_and(|(a, b)| a.separates(b, 1.5)),
+        view.shows(Some(frame), scale)
+            && [title, key, switch]
+                .into_iter()
+                .all(|b| frame.shows(b, scale))
+            && title.zip(key).zip(switch).is_some_and(|((a, b), c)| {
+                a.separates(b, 1.5) && a.separates(c, 1.5) && b.separates(c, 1.5)
+            }),
         &format!(
             "keyboard title {title:?}, preference key {key:?} and switch {switch:?} fit inside {view:?}"
         ),
