@@ -95,20 +95,21 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
         _ => None,
     };
     if let Some((id, state)) = expected {
-        if !parts().any(|n| {
-            kind(&n) == "ConnectionStatus"
-                && matches(&n, &[("accessible-id", id), ("state", state)])
-        }) {
+        let Some(status) = parts().find(|n| {
+            kind(n) == "ConnectionStatus" && matches(n, &[("accessible-id", id), ("state", state)])
+        }) else {
             report("show the shared connection status for this Host");
-        }
-        if component == "ShortcutBar"
-            && !parts().any(|n| {
-                kind(&n) == "ConnectionStatus"
-                    && matches(&n, &[("allow-wrap", "true")])
-                    && binding(&n, "room").is_some()
-            })
-        {
-            report("wrap the shortcut status within the available width");
+            return;
+        };
+        if component == "ShortcutBar" {
+            if !matches(&status, &[("allow-wrap", "true"), ("room", "root.lane")]) {
+                report("wrap the shortcut status within the available width");
+            }
+            if !binding(node, "hint-room").is_some_and(|s| s.contains("first-hint.preferred-width"))
+                || !binding(node, "stacked").is_some_and(|s| s.contains("self.hint-room"))
+            {
+                report("measure the first shortcut before placing the connection status");
+            }
         }
         return;
     }

@@ -15,15 +15,29 @@ export struct HelpGroup {
     items: [Hint],
 }
 
+component ShortcutHint inherits HorizontalLayout {
+    in property <Hint> shortcut;
+    spacing: Space.small;
+    // i18n: shortcut bar, action label before its key chord; keep {}, localize the colon spacing
+    Text { text: @tr("shortcut label" => "{}:", root.shortcut.label); color: Palette.muted; font-size: ChromeText.note; vertical-alignment: center; }
+    Text { text: root.shortcut.keys; color: Palette.accent; font-size: ChromeText.note; font-weight: 700; vertical-alignment: center; }
+}
+
 // ShortcutBar.qml: where the keyboard is, and what it can do there.
 export component ShortcutBar inherits Rectangle {
     in property <[Hint]> hints;
     in property <string> connection;
     property <length> lane: Math.max(0px, self.width - 2 * Space.normal);
-    // Keep a scrollable run of hints even when the connection label needs
-    // the full width. The workspace follows this bar's actual height.
+    // Never leave a partial first chord beside the Host signal. Later hints
+    // and custom chords wider than the whole window remain scrollable.
+    first-hint := ShortcutHint {
+        visible: false;
+        shortcut: root.hints.length > 0 ? root.hints[0] : { label: "", keys: "" };
+    }
+    property <length> hint-room: Math.min(hint-row.preferred-width,
+        Math.max(Grid.u60, first-hint.preferred-width + Grid.pixel));
     property <bool> stacked: status.visible && root.hints.length > 0
-        && status.width + Space.large + Math.min(Grid.u60, hint-row.preferred-width) > self.lane;
+        && status.width + Space.large + self.hint-room > self.lane;
     height: !self.visible ? 0px : self.stacked ? Grid.u15 + status.height + Space.tight
         : Math.max(Grid.u15, status.height);
     background: Palette.sunken;
@@ -39,12 +53,7 @@ export component ShortcutBar inherits Rectangle {
             width: self.preferred-width;
             height: hint-strip.height;
             spacing: Space.normal;
-            for hint in root.hints: HorizontalLayout {
-                spacing: Space.small;
-                // i18n: shortcut bar, action label before its key chord; keep {}, localize the colon spacing
-                Text { text: @tr("shortcut label" => "{}:", hint.label); color: Palette.muted; font-size: ChromeText.note; vertical-alignment: center; }
-                Text { text: hint.keys; color: Palette.accent; font-size: ChromeText.note; font-weight: 700; vertical-alignment: center; }
-            }
+            for hint in root.hints: ShortcutHint { shortcut: hint; }
         }
     }
     status := ConnectionStatus {

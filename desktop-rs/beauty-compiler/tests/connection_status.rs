@@ -185,11 +185,30 @@ fn narrow_body_actions_and_the_shortcut_status_allow_full_translations() {
                 .contains("each connection action")
         );
     }
-    let clipped = bar.replace("allow-wrap: true;", "allow-wrap: false;");
-    assert_ne!(clipped, bar);
-    assert!(
-        inspect(&clipped)
-            .unwrap_err()
-            .contains("wrap the shortcut status")
-    );
+    for (from, to, message) in [
+        (
+            "allow-wrap: true;",
+            "allow-wrap: false;",
+            "wrap the shortcut status",
+        ),
+        (
+            "room: root.lane;",
+            "room: Grid.unbounded;",
+            "wrap the shortcut status",
+        ),
+        (
+            "first-hint.preferred-width",
+            "Grid.u60",
+            "measure the first shortcut",
+        ),
+        (
+            "Space.large + self.hint-room",
+            "Space.large + Grid.u60",
+            "measure the first shortcut",
+        ),
+    ] {
+        let clipped = bar.replace(from, to);
+        assert_ne!(clipped, bar, "missing mutation site {from}");
+        assert!(inspect(&clipped).unwrap_err().contains(message));
+    }
 }
