@@ -421,12 +421,18 @@ Search for `home` with the chat list open. A long export path or keyboard
 reference moves below the name and scope badge when it cannot fit beside
 them. The row grows with the wrapped value. The `settings` check compares
 each visible name with its unwrapped width and verifies the position of
-the badge, the complete value and the next row at 760 and 1280 logical
-pixels. It repeats the compact check at 150% text size and requires the
-short Ctrl+B value to remain inline. A separate resize sequence keeps
-the selected Export row and its path in view as the window narrows or
-loses height. Use `CLARP_CHECK_THEME` to select a preset for the scope and
-search checks.
+the scope, description, value and action chevron inside their own row
+at 760 and 1280 logical pixels. It repeats the compact check at 150% text
+size and requires the short Ctrl+B value to remain inline.
+
+The Settings list tints the current action while it has keyboard focus.
+Resizing keeps that action visible. A deliberate scroll preserves the
+reader’s position until keyboard navigation resumes. The check samples
+the painted selection, shrinks the viewport past the entire Import row
+and verifies the offsets after paging and wheeling. It observes the
+Export action from both Enter and a click on the path without writing a
+file. Use `CLARP_CHECK_THEME` to select a preset for the scope and search
+checks.
 
 Inspect the PNGs alongside `manifest.json`. The manifest records the
 binary hash, each captured image hash and failures. A missing capture,

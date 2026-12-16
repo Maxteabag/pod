@@ -77,19 +77,23 @@ pub(super) fn selected(w: &AppWindow, id: &str, width: f32, height: f32) {
     );
 }
 
-fn scrolled_away(w: &AppWindow, id: &str) {
+fn scroll_range(tree: &ItemRc) -> Option<(f32, f32)> {
+    let list = descendant(tree, "settings-list")?;
+    let mut result = None;
+    visit(&list, &mut |node| {
+        if let Some(view) = node.downcast::<Flickable>() {
+            let view = view.as_pin_ref();
+            let limit = (view.content_height().get() - area(node).3).max(0.);
+            result = Some((-view.content_y().get(), limit));
+        }
+        result.is_some()
+    });
+    result
+}
+
+fn scrolled_away(w: &AppWindow, id: &str, previous: Option<f32>) -> Option<f32> {
     let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
-    let mut offset = None;
-    if let Some(list) = descendant(&tree, "settings-list") {
-        visit(&list, &mut |node| {
-            if offset.is_none() {
-                offset = node
-                    .downcast::<Flickable>()
-                    .map(|f| f.as_pin_ref().content_y().get());
-            }
-            offset.is_some()
-        });
-    }
+    let offset = scroll_range(&tree);
     let item = descendant(&tree, &format!("setting-label:{id}")).and_then(|title| {
         let frame = owner(&title)?;
         let list = ancestors(frame.clone()).find(|n| n.downcast::<Flickable>().is_some())?;
@@ -98,10 +102,15 @@ fn scrolled_away(w: &AppWindow, id: &str) {
     check(
         w.get_settings_focused()
             && current(w) == id
-            && offset.is_some_and(|dy| dy < -1.)
+            && offset.is_some_and(|(dy, limit)| {
+                dy > 1. && previous.is_none_or(|old| (dy - old.min(limit)).abs() <= 1.)
+            })
             && item.is_none_or(|(frame, list)| frame.bottom() <= list.1 + 1.),
-        &format!("manual scrolling leaves {id} above the list, offset {offset:?}, bounds {item:?}"),
+        &format!(
+            "manual scrolling leaves {id} above the list, offset {offset:?}, previous {previous:?}, bounds {item:?}"
+        ),
     );
+    offset.map(|(dy, _)| dy)
 }
 
 pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
@@ -109,6 +118,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     let mut step = 0;
     let mut last = Duration::ZERO;
     let mut before = None;
+    let mut scroll = None;
     stages.push((
         "reveal a result that left the viewport",
         Box::new(move |_, w, t| {
@@ -128,6 +138,12 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                         result(w, EXPORT).is_some_and(|(r, _, _)| !tinted(w, r)),
                         "the previous result loses the selection",
                     );
+                    let tree = ItemRc::new_root(WindowInner::from_pub(window).component());
+                    check(
+                        scroll_range(&tree).is_some_and(|(_, limit)| limit <= 1.),
+                        "PageDown has nowhere to move in a fully visible list",
+                    );
+                    headless::press(Key::PageDown);
                     shot(&dir, "settings-import-tall");
                     window.set_size(LogicalSize::new(760., 272.));
                 }
@@ -144,11 +160,11 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     headless::press(Key::PageDown);
                 }
                 3 => {
-                    scrolled_away(w, IMPORT);
+                    scroll = scrolled_away(w, IMPORT, None);
                     window.set_size(LogicalSize::new(760., 298.));
                 }
                 4 => {
-                    scrolled_away(w, IMPORT);
+                    let _ = scrolled_away(w, IMPORT, scroll);
                     headless::press_with(&[Key::Shift], Key::Tab);
                 }
                 5 => {
@@ -159,11 +175,11 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     headless::wheel(list.0 + list.2 / 2., list.1 + list.3 / 2., -480.);
                 }
                 6 => {
-                    scrolled_away(w, EXPORT);
+                    scroll = scrolled_away(w, EXPORT, None);
                     window.set_size(LogicalSize::new(780., 298.));
                 }
                 7 => {
-                    scrolled_away(w, EXPORT);
+                    let _ = scrolled_away(w, EXPORT, scroll);
                     headless::press(Key::DownArrow);
                 }
                 8 => {
