@@ -41,6 +41,26 @@ fn the_catalog_loads_once_live_and_lists_backends_models_and_efforts() {
 }
 
 #[test]
+fn a_failed_cold_catalog_keeps_personal_defaults_and_retries_on_reopen() {
+    let host = Host::start("cold-catalog");
+    host.control("/__control/fail", json!({"path": "/agent-model-options", "status": 503}));
+    host.control("/__control/catalog", json!({"providers": {"codex": {"label": "Codex", "supports_resume": true}}}));
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    d.until("initial catalog refusal", |e| !e.model_catalog_pending());
+    assert!(!d.engine.model_catalog_loaded());
+    assert!(d.engine.fresh_catalog_available());
+    assert_eq!(d.engine.backend_options().len(), 2);
+    assert!(!d.engine.backend_supports_resume("codex"));
+    d.engine.retry_failed_launch_catalog();
+    d.engine.retry_failed_launch_catalog();
+    d.until("the catalog recovered", |e| e.model_catalog_loaded());
+    assert_eq!(d.engine.backend_options(), [json!({"id": "codex", "label": "Codex"})]);
+    assert!(d.engine.backend_supports_resume("codex"));
+    assert_eq!(host.requests("GET", "/agent-model-options").len(), 2);
+}
+
+#[test]
 fn an_idle_contact_quick_starts_with_the_launch_values() {
     let host = Host::start("quick-start");
     let mut d = Driver::new(&host.base);

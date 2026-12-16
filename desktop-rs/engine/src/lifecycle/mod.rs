@@ -165,14 +165,28 @@ impl Engine {
         self.launch.catalog_result == Some(true)
     }
 
-    /// A personal Host can still start a fresh agent during a catalog
-    /// refresh, but only using options last supplied by that same Host.
+    /// Keep personal Fresh starts available during a refresh of this
+    /// Host's catalog. On a cold failure core offers its offline defaults.
+    /// Managed choices and past sessions always need a current catalog.
     pub fn fresh_catalog_available(&self) -> bool {
-        self.model_catalog_loaded()
-            || (self.server_info_loaded
-                && !self.is_managed_host()
-                && !self.server_id.is_empty()
-                && self.launch.catalog_owner.as_ref().is_some_and(|(url, id)| *url == self.base_url && *id == self.server_id))
+        if self.model_catalog_loaded() {
+            return true;
+        }
+        if !self.server_info_loaded || self.is_managed_host() {
+            return false;
+        }
+        match &self.launch.catalog_owner {
+            Some((url, id)) => !id.is_empty() && *url == self.base_url && *id == self.server_id,
+            None => self.launch.catalog_result == Some(false),
+        }
+    }
+
+    /// Reopening Start or Relaunch retries a failed lookup once. Repaints
+    /// and an already outstanding request never initiate a retry.
+    pub fn retry_failed_launch_catalog(&mut self) {
+        if self.server_info_loaded && self.launch.catalog_result == Some(false) {
+            self.load_model_catalog();
+        }
     }
 
     pub fn model_catalog_pending(&self) -> bool {
