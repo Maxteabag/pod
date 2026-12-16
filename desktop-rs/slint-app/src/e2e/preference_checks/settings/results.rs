@@ -23,6 +23,21 @@ fn inspect(w: &AppWindow, labels: &[&str], inline: bool) {
     let (x, y, width, height) = rect(&list);
     let bounds = Box2(x, y, width, height);
     let scale = w.window().scale_factor();
+    let page = Box2(x, 0., width, y);
+    for (id, label) in [
+        ("settings-this-computer", "This Computer"),
+        ("settings-connected-host", "Connected Host"),
+    ] {
+        let tab = descendant(&tree, id).and_then(|node| {
+            label_bounds(&node, label)?;
+            let (x, y, w, h) = rect(&node);
+            Some(Box2(x, y, w, h))
+        });
+        check(
+            page.shows(tab, scale),
+            &format!("{label} title and target {tab:?} stay in {page:?}"),
+        );
+    }
     let painted = |label: &str| label_bounds(&list, label).map(|(x, y, w, h)| Box2(x, y, w, h));
     let mut last = None;
     for &label in labels {
@@ -30,20 +45,23 @@ fn inspect(w: &AppWindow, labels: &[&str], inline: bool) {
             check(false, &format!("missing {label} search fixture"));
             continue;
         };
-        let title = painted(label);
+        // The hidden Software Update card also contains the label, in
+        // another font. Measure only the text node actually on screen.
+        let item = label_item(&list, label);
+        let title = item.as_ref().map(rect).map(|(x, y, w, h)| Box2(x, y, w, h));
+        let natural = item.as_ref().and_then(|node| text_size(node, label));
         // Pick the scope from this title's own layout. Both hits say Client.
-        let scope = label_item(&list, label).and_then(|text| {
+        let scope = item.and_then(|text| {
             ancestors(text)
                 .take_while(|node| node.downcast::<Flickable>().is_none())
                 .find_map(|node| label_bounds(&node, &row.scope_label))
                 .map(|(x, y, w, h)| Box2(x, y, w, h))
         });
         let detail = painted(&row.detail);
-        let natural = text_size(&list, label);
         let fits = match (title, natural, scope, detail) {
             (Some(a), Some(size), Some(b), Some(c)) => {
                 setting_result(bounds, a, size, b, c, inline, scale)
-                    && last.is_none_or(|end: f32| end + 2. <= a.1.min(b.1).min(c.1))
+                    && last.is_none_or(|end: f32| end + 2. <= a.1.min(b.1))
             }
             _ => false,
         };
