@@ -403,6 +403,30 @@ mod source {
     }
 
     #[test]
+    fn confirmation_order_does_not_change_the_work_icon() {
+        let reordered = REPLY
+            .replacen(
+                r#"root.kind == "msg-copy" && root.copied"#,
+                r#"root.copied && root.kind == "msg-copy""#,
+                1,
+            )
+            .replacen(
+                r#"root.kind == "msg-save-artifact" && root.saved"#,
+                r#"root.saved && "msg-save-artifact" == root.kind"#,
+                1,
+            );
+        assert!(reordered.contains(r#"root.copied && root.kind == "msg-copy""#));
+        assert!(reordered.contains(r#"root.saved && "msg-save-artifact" == root.kind"#));
+        inspect(&reordered).unwrap();
+        let routed_to_work = reordered.replacen(
+            r#"root.copied && root.kind == "msg-copy""#,
+            r#"root.copied && root.kind == "work""#,
+            1,
+        );
+        assert!(inspect(&routed_to_work).unwrap_err().contains("one wrench"));
+    }
+
+    #[test]
     fn action_ownership_includes_show_work_and_excludes_the_user_gutter() {
         let twice = REPLY.matches(r#"@image-url("../icons/work.svg")"#).count();
         assert_eq!(twice, 2);
