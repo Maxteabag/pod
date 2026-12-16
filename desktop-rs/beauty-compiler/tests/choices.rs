@@ -656,6 +656,35 @@ fn a_compact_clock_needs_room_below_the_actual_copy_target() {
 }
 
 #[test]
+fn inactive_janitor_fields_must_leave_the_layout() {
+    let panel = include_str!("../../slint-app/ui/modules_panel.slint");
+    inspect(panel).unwrap();
+    for (branch, hidden) in [
+        (
+            "if !root.editor.uses-model: HorizontalLayout {",
+            "HorizontalLayout { visible: !root.editor.uses-model;",
+        ),
+        (
+            "if root.editor.uses-model: VerticalLayout {",
+            "VerticalLayout { visible: root.editor.uses-model;",
+        ),
+        (
+            "if root.editor.managed: VerticalLayout {",
+            "VerticalLayout { visible: root.editor.managed;",
+        ),
+    ] {
+        let broken = panel.replacen(branch, hidden, 1);
+        assert_ne!(broken, panel, "{branch}");
+        assert!(
+            inspect(&broken)
+                .unwrap_err()
+                .contains("inactive janitor fields"),
+            "{branch}"
+        );
+    }
+}
+
+#[test]
 fn policy_and_cost_yield_before_module_names_break() {
     let panel = include_str!("../../slint-app/ui/modules_panel.slint");
     inspect(panel).unwrap();

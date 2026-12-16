@@ -84,6 +84,34 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
     {
         report("move the module badges below the title before it collapses");
     }
+    // Invisible Slint children can still reserve entire layout cells.
+    // Keep the inactive form out of both the row and the scroll extent.
+    if component == "JanitorEditor" {
+        let inside = |condition: &str| {
+            elements(node).any(|parent| super::visible_when(&parent).as_deref() == Some(condition))
+        };
+        let correct_branch = match ty {
+            "Field" => match get("input-id").as_deref() {
+                Some(r#""module-editor-interval""# | r#""module-editor-idle""#) => {
+                    inside("!root.editor.uses-model")
+                }
+                Some(r#""module-editor-debounce""# | r#""module-editor-model""#) => {
+                    inside("root.editor.uses-model")
+                }
+                _ => true,
+            },
+            "Editor" => inside("root.editor.uses-model"),
+            "SelectBox" if get("model").as_deref() == Some("root.editor.tiers") => {
+                inside("root.editor.uses-model") && inside("root.editor.managed")
+            }
+            _ => true,
+        };
+        if !correct_branch {
+            report(
+                "remove inactive janitor fields from the layout to prevent empty rows or columns",
+            );
+        }
+    }
     if component == "JanitorEditor"
         && matches!(ty, "Field" | "SelectBox")
         && elements(node).next().is_some_and(|p| {
