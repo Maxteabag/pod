@@ -594,6 +594,7 @@ export component AppWindow inherits Window {
                             scope: root.settings-scope;
                             host-label: root.settings-host-label;
                             host-state: root.connection;
+                            host-url: ConnectionBridge.base-url;
                             host-update-available: root.host-update-available;
                             category: root.settings-category;
                             searched(text) => { root.settings-searched(text); }
