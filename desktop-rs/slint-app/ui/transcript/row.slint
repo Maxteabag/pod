@@ -325,14 +325,20 @@ export component TranscriptRow inherits TranscriptLane {
     property <length> side-pad: root.byline-copy ? Space.normal : root.narrow-prompt || !root.padded ? 0px
         : Math.min(root.message-x * ChatText.scale, root.compact-copy ? Math.max(Space.normal, root.envelope / 8) : root.envelope / 8,
             root.list-width < Grid.u75 && !Design.bubbles ? Space.tight : root.envelope);
-    property <length> left-pad: root.leading-copy ? root.action-size
+    // With two stacked controls, reserve their width only for the
+    // sender. The writing starts below both controls and uses the full row.
+    property <bool> stacked-byline: root.byline-copy && root.stack-user-actions;
+    property <length> stack-height: 2 * root.action-size + Space.pin;
+    property <length> left-pad: root.stacked-byline ? root.side-pad : root.leading-copy ? root.action-size
         : root.side-pad + root.margin + (root.user-work-inside ? root.action-slot : 0px)
             + (root.message.live.work-child ? root.tree-indent : 0px)
             + (root.terminal-prompt ? root.prompt-width : 0px);
     property <length> right-pad: root.leading-copy ? Math.min(root.side-pad, Space.normal) : root.side-pad + root.icon-room;
     // An open work group pins its controls to the reply. On a short line
     // start the text below them without moving a row on hover.
-    property <length> top-pad: root.copy-above ? Math.max(root.inset, root.action-size + Space.small)
+    property <length> top-pad: root.stacked-byline
+        ? Math.max(root.inset + root.byline-height, root.stack-height) + Space.tight * ChatText.scale
+        : root.copy-above ? Math.max(root.inset, root.action-size + Space.small)
         : (root.work-action && root.message.work-open && !root.action-gutter
         && root.envelope < root.action-width + 6 * ChatText.body
         ? root.action-top + root.action-height + Space.small : root.inset) + (root.byline && !root.side-byline
@@ -458,7 +464,7 @@ export component TranscriptRow inherits TranscriptLane {
         max-width: root.envelope;
         preferred-width: message-content.preferred-width;
         preferred-height: message-content.preferred-height;
-        min-height: Math.max(root.stack-user-actions ? 2 * root.action-size + Space.pin
+        min-height: Math.max(root.stack-user-actions ? root.stack-height
                 : ((root.outgoing && root.has-icons) || root.user-work) ? root.action-size : 0px,
             root.side-byline || root.log-clock ? root.byline-height + 2 * root.inset : 0px,
             // A work toggle can stay visible on short flush rows, too.
@@ -532,10 +538,10 @@ export component TranscriptRow inherits TranscriptLane {
             accessible-role: none;
         }
         if root.byline: MessageByline {
-            x: root.leading-copy ? root.left-pad + Space.pin : root.side-pad;
+            x: root.stacked-byline ? root.action-size + Space.pin : root.side-pad;
             y: root.inset;
             width: root.side-byline ? root.margin - Space.medium * ChatText.scale
-                : Math.max(0px, parent.width - root.left-pad - root.right-pad - (root.leading-copy ? Space.pin : 0px));
+                : Math.max(0px, parent.width - (root.stacked-byline ? self.x : root.left-pad) - root.right-pad);
             height: root.byline-height;
             row-id: root.measuring ? "" : root.message.id;
             outgoing: root.outgoing;

@@ -87,6 +87,22 @@ pub(super) fn compact_prompt(window: &crate::AppWindow, chat: Box2, clock: Clock
         greeting.is_some()
     });
     let (prose, required) = greeting.unzip();
+    if view().pair
+        && let Some(work) = find("work:r1")
+    {
+        check(
+            copy.is_some_and(|button| work.separates(button, 1.))
+                && prose.is_some_and(|t| {
+                    t.1 >= work.bottom() + 1.
+                        && copy.is_some_and(|button| {
+                            t.1 >= button.bottom() + 1. && t.2 > row.2 - button.2
+                        })
+                }),
+            &format!(
+                "Pair prose {prose:?} uses full padded width below the Work and Copy column in {row:?}"
+            ),
+        );
+    }
     if view().pair {
         check(
             find("author:r1")
@@ -668,17 +684,32 @@ pub(in crate::e2e) fn copy_pair(stages: &mut Vec<Stage>, out: &str) {
     ));
     stages.push(with_track(88., "copy-pair-88", out.to_owned()));
     stages.push(with_track(97., "copy-pair-97", out.to_owned()));
-    stages.push(pair_with_work(out.to_owned()));
+    stages.push(pair_with_work(97., "pair-actions", out.to_owned()));
+    stages.push(pair_with_work(88., "pair-actions-88", out.to_owned()));
 }
 
 // As in message-actions, attach Work to the real row after loading. Both
 // actions must be in the reading area even without an exterior gutter.
-fn pair_with_work(out: String) -> Stage {
+fn pair_with_work(width: f32, frame: &'static str, out: String) -> Stage {
+    let mut resized = None;
     let mut attached = false;
     let mut pointed = None;
     (
         "a narrow Pair turn with Work and Copy",
         Box::new(move |app, w, elapsed| {
+            let chat_id = format!("chat:{}", app.active_id());
+            let (_, _, current, _) = rect(&element(&chat_id));
+            let Some(start) = resized else {
+                headless::pointer_exit();
+                if (width - current).abs() > 0.5 {
+                    resize_split(w, current, width);
+                }
+                resized = Some(elapsed);
+                return false;
+            };
+            if (width - current).abs() > 0.51 || elapsed - start < Duration::from_millis(400) {
+                return false;
+            }
             if !attached {
                 let rows = app.active_messages().expect("pair messages");
                 let (index, mut prompt) = rows
@@ -697,7 +728,7 @@ fn pair_with_work(out: String) -> Stage {
             };
             let copy = area("msg-copy:r1");
             let work = area("work:r1");
-            let chat = area(&format!("chat:{}", app.active_id()));
+            let chat = area(&chat_id);
             let cx = copy.0 + copy.2 / 2.;
             let cy = copy.1 + copy.3 / 2.;
             let Some(n) = pointed else {
@@ -729,7 +760,7 @@ fn pair_with_work(out: String) -> Stage {
                     && layout_proofs::icon_ink(w, copy, palette.get_accent()) >= 5,
                 "the narrow Pair shows the wrench and hovered Copy together",
             );
-            shot(&out, "pair-actions");
+            shot(&out, frame);
             crate::platform::clipboard::copy("prior").unwrap();
             headless::click(cx, cy);
             check(
