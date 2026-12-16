@@ -364,7 +364,6 @@ pub(super) fn actions(w: &AppWindow, id: &str, label: &str, long_reply: bool) {
     );
 }
 
-/// Measure the `LiveItem` itself, without the transcript gap or any work band.
 fn live_clock(row: &ItemRc, meta: &str) {
     if meta.is_empty() {
         return;
@@ -376,6 +375,7 @@ fn live_clock(row: &ItemRc, meta: &str) {
     );
 }
 
+/// Measure the `LiveItem` itself, without the transcript gap or any work band.
 pub(super) fn running_header(w: &AppWindow, row: &crate::MessageRow, selected: bool) {
     use i_slint_core::accessibility::AccessibleStringProperty as Property;
     let label = format!("{} {}", row.live.title, row.live.meta);
@@ -421,12 +421,19 @@ pub(super) fn running_header(w: &AppWindow, row: &crate::MessageRow, selected: b
     let mut expected = 32.;
     if rect.2 < 200. * zoom && !row.live.meta.is_empty() {
         expected += 21.;
-        // The fixture uses IBM Plex Mono, with a 0.6em advance.
+        // The room reserved for hours must be independent of the actual tick.
         let tiny = rect.2 < 96. * zoom;
-        let pads = if tiny { (rect.2 - 42.).clamp(8., 12.) } else { 18. * zoom };
-        let em = if tiny { (12. * zoom).min(12.) } else { 12. * zoom };
-        let clock = row.live.meta.chars().count() as f32 * 0.6 * em;
-        if row.live.expandable && rect.2 - pads - clock < 34. {
+        let pads = if tiny {
+            (rect.2 - 42.).clamp(8., 12.)
+        } else {
+            18. * zoom
+        };
+        let em = if tiny {
+            (12. * zoom).min(12.)
+        } else {
+            12. * zoom
+        };
+        if row.live.expandable && rect.2 - pads < 5. * em + 34. {
             expected += 21.;
         }
     }

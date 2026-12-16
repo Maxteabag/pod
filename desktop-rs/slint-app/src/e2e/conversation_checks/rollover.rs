@@ -9,7 +9,7 @@ use std::time::Duration;
 pub(super) enum Rollover {
     #[default]
     Start,
-    Away(Sample),
+    Away(Sample, bool),
     Returning(Sample, u64),
 }
 
@@ -87,14 +87,21 @@ impl Rollover {
                     &format!("rollover uses the intended split {chat:?}"),
                 );
                 app.scroll_by(-sample.prefix);
-                *self = Self::Away(sample);
+                *self = Self::Away(sample, false);
             }
-            Self::Away(old) => {
+            Self::Away(old, hidden) => {
                 if !meta.starts_with("1:00:") {
+                    if sample.drawn.is_none() && !hidden {
+                        check(
+                            sample.matches(old),
+                            &format!("clock already offscreen before the hour {meta}, {sample:?}"),
+                        );
+                        *self = Self::Away(old, true);
+                    }
                     return false;
                 }
                 check(
-                    sample.drawn.is_none() && sample.matches(old),
+                    hidden && sample.drawn.is_none() && sample.matches(old),
                     &format!("offscreen rollover {meta} preserves the measured prefix {sample:?}"),
                 );
                 app.to_latest();
@@ -104,7 +111,13 @@ impl Rollover {
                 let Some(h) = sample.drawn else {
                     return false;
                 };
-                if draw <= n || !app.active_report().reading_the_end() {
+                // Keyboard navigation uses the card's report. A delegate
+                // recreated on return can paint before it reports its box.
+                if draw <= n
+                    || !app.active_report().reading_the_end()
+                    || crate::artifacts_view::card_rect(app, BOX)
+                        .is_none_or(|(_, _, _, height)| (height - h).abs() > 0.5)
+                {
                     return false;
                 }
                 check(
@@ -133,7 +146,7 @@ pub(super) fn focused(out: String) -> Stage {
                     return false;
                 }
                 check(
-                    true,
+                    super::has("live:it-1"),
                     "the pointer opened the writing row through its O hint",
                 );
                 headless::pointer_exit();
