@@ -146,6 +146,8 @@ pub(in crate::e2e) fn settings_check(out: String) {
     let jumps = out.clone();
     let initial_tabs = out.clone();
     let narrow = out.clone();
+    let hidden = out.clone();
+    let shown = out.clone();
     let stages: Vec<Stage> = vec![
         ("ready", Box::new(|app, _, _| {
             if !app.engine.borrow().conversation("rachel").is_some_and(|c| !c.rows().is_empty())
@@ -471,8 +473,48 @@ pub(in crate::e2e) fn settings_check(out: String) {
         ("open the final category", Box::new(|_, w, _| {
             check(w.get_settings_category() == "client" && w.get_setting_rows().row_count() > 0,
                 "the scrolled category accepts a pointer click and opens Client & File");
+            use slint::ComponentHandle;
+            check(control("sidebar-row:rachel").is_some(), "the wide page includes the chat list");
+            w.window().set_size(slint::LogicalSize::new(520., 640.));
+            w.invoke_focus_settings_search();
+            true
+        })),
+        ("toggle the chat sidebar in narrow Settings", Box::new(|_, w, elapsed| {
+            if elapsed < Duration::from_millis(380) { return false; }
+            check(w.get_settings_search_focused() && w.get_sidebar_visible()
+                && control("sidebar-row:rachel").is_none(),
+                "narrow Settings borrows the sidebar space and keeps its preference");
+            headless::press_with(&[Key::Control], "b");
+            true
+        })),
+        ("sidebar off confirmation", Box::new(move |_, w, elapsed| {
+            if elapsed < Duration::from_millis(380) { return false; }
+            sidebar_confirmation(w, false);
+            shot(&hidden, "settings-05-sidebar-off");
+            headless::press_with(&[Key::Control], "b");
+            true
+        })),
+        ("sidebar on confirmation", Box::new(move |_, w, elapsed| {
+            if elapsed < Duration::from_millis(380) { return false; }
+            sidebar_confirmation(w, true);
+            shot(&shown, "settings-06-sidebar-on");
+            headless::press("x");
+            true
+        })),
+        ("typing stays in Settings", Box::new(|_, w, _| {
+            check(w.get_settings_query() == "x" && w.get_surface() == "settings",
+                "typing after Ctrl+B reaches the visible Settings field");
             true
         })),
     ];
     run_stages(stages);
+}
+
+fn sidebar_confirmation(w: &AppWindow, visible: bool) {
+    use slint::ComponentHandle;
+    let note = w.global::<crate::ArtifactPanelBridge>().get_save_toast();
+    let expected = if visible { "Chats · Sidebar · On" } else { "Chats · Sidebar · Off" };
+    check(w.get_sidebar_visible() == visible && note == expected && w.get_settings_search_focused()
+        && control("sidebar-row:rachel").is_none(),
+        &format!("Ctrl+B confirms {expected:?} without taking Settings focus, got {note:?}"));
 }
