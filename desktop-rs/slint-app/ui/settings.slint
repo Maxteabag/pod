@@ -165,8 +165,7 @@ component SoftwareUpdateCard inherits Rectangle {
     }
 }
 
-// Arrow keys and Tab move between actionable settings. Enter activates
-// the current row. Search filters the model in Rust.
+// Search filters the model in Rust. Tab and arrows move between actions.
 export component Settings inherits Rectangle {
     in property <[SettingRow]> rows;
     in-out property <int> current;
@@ -194,6 +193,7 @@ export component Settings inherits Rectangle {
     background: Palette.window;
 
     property <int> update-action;
+    changed query => { root.manual-scroll = false; }
     changed current => { root.update-action = 0; root.manual-scroll = false; }
 
     function update-current() -> bool {
@@ -203,11 +203,8 @@ export component Settings inherits Rectangle {
     function actionable(index: int) -> bool {
         return index >= 0 && index < root.rows.length && root.rows[index].kind != "section" && root.rows[index].kind != "info";
     }
-    // The next row that does something, from `index` in `step`s.
     pure callback next(int, int) -> int;
-    // A long key jump can target a row that ListView has not made yet.
-    // First seek by the list's estimated row height. Once it creates the
-    // delegate, use its actual label area, even for expanded release notes.
+    // Estimate offscreen positions until the delegate reports its actual header.
     property <int> requested: -1;
     property <int> placed: -1;
     property <length> row-top;
@@ -271,7 +268,6 @@ export component Settings inherits Rectangle {
         width: parent.width;
         height: parent.height;
         changed has-focus => {
-            root.manual-scroll = false;
             if (self.has-focus) { root.reflow(); } else { root.requested = -1; }
         }
         key-pressed(event) => {
@@ -280,7 +276,8 @@ export component Settings inherits Rectangle {
                 root.navigate(root.next(root.current, 1));
                 return accept;
             }
-            if (event.text == Key.UpArrow || event.text == Key.Backtab) {
+            if (event.text == Key.UpArrow || event.text == Key.Backtab
+                || (event.text == Key.Tab && event.modifiers.shift)) {
                 root.navigate(root.next(root.current, -1));
                 return accept;
             }
