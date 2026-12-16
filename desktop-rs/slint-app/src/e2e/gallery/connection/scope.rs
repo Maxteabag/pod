@@ -90,6 +90,40 @@ fn tabs(w: &AppWindow, state: &str, words: &str, badge: bool) {
                 "Host {state} dot inside the tab at {x},{y} is {pixel:?}, expected {expected:?}"
             ),
         );
+        // At 720px the English caption and at least part of the
+        // machine name fit together even in the large terminal face.
+        // Look past the separator, checking several rows so an ellipsis
+        // alone cannot substitute for the name.
+        if (screen.2 - 720.).abs() <= 0.5 && translated(full) == full {
+            let name = format!("· {}", w.get_settings_host_label());
+            let unit = w.global::<crate::Look>().get_unit();
+            let px = |v: f32| (v * scale).round() as u32;
+            let first = px(caption.0 + caption.2 + 6. + 14. * unit);
+            let last = px(frame.0 + frame.2 - 6.);
+            let accent = rgb(palette.get_accent());
+            let ink = image
+                .get_pixel_checked(px(caption.0 + caption.2 + 2.), px(y))
+                .is_some_and(|paper| {
+                    (px(frame.1 + 2.)..px(frame.1 + frame.3 - 2.))
+                        .filter(|&row| {
+                            (first..last).any(|col| {
+                                image
+                                    .get_pixel_checked(col, row)
+                                    .is_some_and(|p| status_ink(p.0, paper.0, accent))
+                            })
+                        })
+                        .nth(4)
+                        .is_some()
+                });
+            check(
+                !w.get_settings_host_label().is_empty()
+                    && options::text_size(&item, &name).is_some()
+                    && ink,
+                &format!(
+                    "the optional machine name {name:?} paints after the full Host caption at {first}..{last}"
+                ),
+            );
+        }
     }
 }
 
