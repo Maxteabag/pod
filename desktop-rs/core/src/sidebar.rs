@@ -65,6 +65,12 @@ pub fn helper_finished(state: &str, working: bool) -> bool {
     !working && finished_helper_state(state)
 }
 
+/// Hides the unread marker in this list while leaving the roster's read state intact.
+pub fn suppress_unread(row: &mut AgentRow) {
+    row.unread = false;
+    row.unread_count = 0;
+}
+
 /// The chat list while the pointer is over it: `fresh`, the rows as they
 /// now stand, in the order `shown` already has them, so no row the reader
 /// sees moves up or down. A row no longer in `fresh` is gone. A new row

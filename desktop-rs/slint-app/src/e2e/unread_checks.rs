@@ -74,7 +74,7 @@ fn check_local_filter(app: &crate::App, window: &crate::AppWindow, visible: bool
     );
     check(
         description_for(window, "Mike").is_some_and(|s| s.is_empty() != visible),
-        "the screen reader and the dot agree",
+        "the screen reader and the unread marker agree",
     );
     check(
         crate::switcher::agents(&engine, "Mike")
@@ -628,7 +628,7 @@ pub(super) fn unread_check(out: String) {
                 return false;
             }
             check(
-                visible_marks(window, Mark::Dot).is_empty(),
+                visible_marks(window, Mark::ChatCount).is_empty(),
                 "a remote read removes the compact dot and spoken mark together",
             );
             let Some(item) = ElementQuery::from_root(window)

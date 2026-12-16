@@ -305,8 +305,8 @@ pub fn sync(app: &crate::App, window: &crate::AppWindow) {
         let panes = app.pane_state.borrow();
         glow = panes.iter().any(|pane| pane.is_shown() && pane.has_shimmer);
     }
-    if !spin && window.get_sidebar_visible() {
-        spin = app.has_running_process_chat.get();
+    if window.get_sidebar_visible() {
+        glow |= app.has_busy_chat.get();
     }
     let demand = Demand { spin, glow };
     let prev = DEMAND.with(|d| d.replace(demand));

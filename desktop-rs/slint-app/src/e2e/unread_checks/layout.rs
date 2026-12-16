@@ -59,20 +59,19 @@ fn check_controls(window: &crate::AppWindow, tag: &str, labels: [&str; 7]) {
 }
 
 pub(super) enum Mark {
-    Dot,
+    ChatCount,
     Name,
     RoomHeading,
     RoomNumber,
     RoomTotal,
 }
 
-// Mike is the only unread row in this stage. Locate the decorative
-// circle by type, keeping the spoken description on the row itself.
+// Mike is the only unread row in this stage.
 pub(super) fn visible_marks(window: &crate::AppWindow, mark: Mark) -> Vec<Rect> {
     ElementQuery::from_root(window)
         .match_predicate(move |e| {
             let matches = match mark {
-                Mark::Dot => e.type_name().is_some_and(|s| s == "UnreadDot"),
+                Mark::ChatCount => e.accessible_id().is_some_and(|s| s == "sidebar-unread-count:mike"),
                 Mark::Name => e.accessible_id().is_some_and(|s| s == "sidebar-name:mike"),
                 Mark::RoomHeading => e.type_name().is_some_and(|s| s == "RoomHeading"),
                 Mark::RoomNumber => e.type_name().is_some_and(|s| s == "RoomUnreadValue"),
@@ -178,7 +177,7 @@ pub(super) fn largest(out: &str, compact: bool) -> Stage {
                 })
                 .find_first()
                 .map(|e| rect(&e));
-            let dots = visible_marks(window, Mark::Dot);
+            let badges = visible_marks(window, Mark::ChatCount);
             let labels = visible_marks(window, Mark::Name);
             if compact {
                 let width = window.get_explorer_compact_width();
@@ -193,12 +192,12 @@ pub(super) fn largest(out: &str, compact: bool) -> Stage {
                 );
             }
             check(
-                matches!((row, &dots[..], &labels[..]), (Some(row), [dot], [label])
-                    if within(dot, &row) && within(label, &row) && dot.2 >= 4.0 && dot.3 >= 4.0
-                    && label.0 + label.2 <= dot.0 + 1.0
-                    && (label.1 + label.3 / 2.0 - dot.1 - dot.3 / 2.0).abs() <= 1.0),
+                matches!((row, &badges[..], &labels[..]), (Some(row), [badge], [label])
+                    if within(badge, &row) && within(label, &row) && badge.2 >= 18.0 && badge.3 >= 18.0
+                    && label.0 + label.2 <= badge.0 + 1.0
+                    && (label.1 + label.3 / 2.0 - badge.1 - badge.3 / 2.0).abs() <= 1.0),
                 &format!(
-                    "{name} has one visible dot and a name inside the row {row:?}, dots {dots:?}, names {labels:?}"
+                    "{name} has one visible badge and a name inside the row {row:?}, badges {badges:?}, names {labels:?}"
                 ),
             );
             let rooms = ElementQuery::from_root(window)
@@ -206,7 +205,8 @@ pub(super) fn largest(out: &str, compact: bool) -> Stage {
                 .find_first()
                 .map(|e| rect(&e));
             let headings = visible_marks(window, Mark::RoomHeading);
-            let numbers = visible_marks(window, Mark::RoomNumber);
+            let numbers: Vec<_> = visible_marks(window, Mark::RoomNumber).into_iter()
+                .filter(|number| rooms.is_some_and(|room| within(number, &room))).collect();
             check(
                 matches!((rooms, &headings[..], &numbers[..]), (Some(row), [heading], [number])
                     if within(heading, &row) && within(number, &row) && heading.2 >= 120.0
@@ -216,15 +216,13 @@ pub(super) fn largest(out: &str, compact: bool) -> Stage {
                 ),
             );
             shot(&folder, &format!("{name}-counts"));
-            if let [dot] = dots.as_slice() {
-                let image = image::open(format!("{folder}/{name}-counts.png"))
-                    .unwrap()
-                    .to_rgb8();
+            if let [badge] = badges.as_slice() {
+                let image = headless::frame_rgb();
                 let color = window.global::<crate::Palette>().get_accent();
                 let dpi = window.window().scale_factor();
                 let px = |n: f32| (n * dpi).round() as u32;
-                let ink = (px(dot.1)..px(dot.1 + dot.3))
-                    .flat_map(|y| (px(dot.0)..px(dot.0 + dot.2)).map(move |x| (x, y)))
+                let ink = (px(badge.1)..px(badge.1 + badge.3))
+                    .flat_map(|y| (px(badge.0)..px(badge.0 + badge.2)).map(move |x| (x, y)))
                     .filter(|&(x, y)| {
                         image.get_pixel_checked(x, y).is_some_and(|p| {
                             p[0].abs_diff(color.red()) <= 8
@@ -234,8 +232,8 @@ pub(super) fn largest(out: &str, compact: bool) -> Stage {
                     })
                     .count();
                 check(
-                    ink as f32 >= dot.2 * dot.3 * dpi * dpi * 0.4,
-                    &format!("{name}: the unread dot paints {ink} accent pixels beside the name"),
+                    ink as f32 >= badge.2 * badge.3 * dpi * dpi * 0.4,
+                    &format!("{name}: the unread badge paints {ink} accent pixels beside the name"),
                 );
             }
             let totals = visible_marks(window, Mark::RoomTotal);

@@ -5,7 +5,7 @@ use clarp_engine::{Change, Engine};
 use clarp_presenter::refresh::{
     compute_ancestor_chains, compute_compact_width, project_saved_hosts,
 };
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, VecModel};
 
 use crate::{
     App, AppWindow, ChatLook, ChatRow, ConnectionBridge, Motion, Palette, SavedHostRow,
@@ -59,80 +59,6 @@ pub(super) fn resolve_compact_width(
         return None;
     }
     ((current - next).abs() >= 0.5).then_some(next)
-}
-
-pub(super) fn name_letters(name: &str) -> ModelRc<SharedString> {
-    if name.is_empty() {
-        return ModelRc::default();
-    }
-    let mut buf = [0u8; 4];
-    let letters: Vec<SharedString> = name
-        .chars()
-        .map(|c| SharedString::from(&*c.encode_utf8(&mut buf)))
-        .collect();
-    ModelRc::new(VecModel::from(letters))
-}
-
-/// Puts `rows` in `model`, changing only the rows that differ: replacing
-/// the whole list makes the view build every row again. Non-busy rows never
-/// allocate a `VecModel` for `letters` (staying `ModelRc::default()` and
-/// clearing cleanly on `busy -> idle`), while busy rows reuse their existing
-/// shimmer `letters` handle across refreshes and list reorders.
-pub(super) fn sync_rows(model: &VecModel<ChatRow>, rows: Vec<ChatRow>) {
-    let old_len = model.row_count();
-    let new_len = rows.len();
-    let any_busy = rows.iter().any(|row| row.busy);
-    let mut reusable_letters: std::collections::HashMap<
-        (SharedString, SharedString),
-        ModelRc<SharedString>,
-    > = std::collections::HashMap::new();
-    if any_busy {
-        for index in 0..old_len {
-            if let Some(old) = model.row_data(index)
-                && old.letters.row_count() > 0
-            {
-                reusable_letters.insert((old.session, old.name), old.letters);
-            }
-        }
-    }
-    let shared = old_len.min(new_len);
-    let mut iter = rows.into_iter();
-    for (index, mut row) in iter.by_ref().take(shared).enumerate() {
-        if let Some(old) = model.row_data(index) {
-            if row.busy {
-                if old.session == row.session && old.name == row.name && old.letters.row_count() > 0
-                {
-                    row.letters = old.letters.clone();
-                } else if let Some(existing) =
-                    reusable_letters.get(&(row.session.clone(), row.name.clone()))
-                {
-                    row.letters = existing.clone();
-                } else {
-                    row.letters = name_letters(row.name.as_str());
-                }
-            } else {
-                row.letters = ModelRc::default();
-            }
-            if old != row {
-                model.set_row_data(index, row);
-            }
-        }
-    }
-    for _ in shared..old_len {
-        model.remove(model.row_count() - 1);
-    }
-    for mut row in iter {
-        if row.busy {
-            if let Some(existing) = reusable_letters.get(&(row.session.clone(), row.name.clone())) {
-                row.letters = existing.clone();
-            } else {
-                row.letters = name_letters(row.name.as_str());
-            }
-        } else {
-            row.letters = ModelRc::default();
-        }
-        model.push(row);
-    }
 }
 
 impl App {
@@ -197,13 +123,7 @@ impl App {
         let snoozes = triage::active_snoozes(engine, &rows);
         // The local filter changes only this list and its accessibility
         // descriptions. Acknowledging a reply still requires displaying it.
-        if !snoozes.is_empty() {
-            for row in &mut rows {
-                if row.unread && snoozes.contains_key(&row.session) {
-                    row.unread = false;
-                }
-            }
-        }
+        clarp_presenter::triage::suppress_snoozed_unread(&mut rows, &snoozes);
         let include = |row: &clarp_core::roster::AgentRow| {
             if watching { brief.watch.contains_key(row.session.as_str()) }
             else { triage::in_scope(&scope, row, &pending, snoozes.contains_key(&row.session)) }

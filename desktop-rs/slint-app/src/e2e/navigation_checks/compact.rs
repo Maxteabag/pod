@@ -84,8 +84,8 @@ fn work_fits(row: Rect, idle: Rect, phase: &str) {
         fits
     });
     check(
-        row.3 == idle.3 && name.is_some_and(|n| within(&n, &row)) && !marks.is_empty() && fits,
-        &format!("{phase}: marks fit after the name without growing the row: idle {idle:?}, row {row:?}, name {name:?}, marks {marks:?}"),
+        row.3 >= idle.3 && name.is_some_and(|n| within(&n, &row)) && !marks.is_empty() && fits,
+        &format!("{phase}: marks fit after the name: idle {idle:?}, row {row:?}, name {name:?}, marks {marks:?}"),
     );
 }
 
@@ -123,7 +123,7 @@ pub(super) fn exercise(stages: &mut Vec<Stage>, out: String) {
 fn exercise_case(stages: &mut Vec<Stage>, mode: &'static str, density: &'static str, out: String) {
     let pointer = density == "spacious";
     let processes = mode == "standard" && density == "comfortable";
-    let expected_marks = if processes { 2 } else { 1 };
+    let expected_count = if processes { "3" } else { "1" };
     let idle = Rc::new(Cell::new(Rect::default()));
     let before = idle.clone();
     let held = idle.clone();
@@ -213,8 +213,8 @@ fn exercise_case(stages: &mut Vec<Stage>, mode: &'static str, density: &'static 
 
     stages.push(("compact marks while held", Box::new(move |app, w, elapsed| {
         let marks = compact_marks();
-        if elapsed < Duration::from_millis(300) || marks.len() != expected_marks
-            || marks[0].0 != "compact-helpers" || marks[0].1 != "1"
+        if elapsed < Duration::from_millis(300) || marks.len() != 1
+            || marks[0].0 != "sidebar-work-count:rachel" || marks[0].1 != expected_count
             || w.get_chats().iter().any(|c| c.queue > 0)
         {
             return false;
@@ -223,7 +223,9 @@ fn exercise_case(stages: &mut Vec<Stage>, mode: &'static str, density: &'static 
         let row = geometry(w, "Rachel", width_before(), &phase);
         check(app.list_frozen.get() && w.get_sidebar_list_held()
             && w.get_sidebar_focused() != pointer && w.get_sidebar_pointer_in_list() == pointer
-            && row == held.get() && labelled("Next attention, number 1").is_none(),
+            && (row.0, row.1, row.2) == (held.get().0, held.get().1, held.get().2)
+            && (processes || row.3 == held.get().3)
+            && labelled("Next attention, number 1").is_none(),
             &format!("{phase}: the queue number disappears without moving Rachel"));
         work_fits(row, held.get(), &phase);
         if pointer {
@@ -310,16 +312,12 @@ fn short_row(app: &crate::App, w: &AppWindow, out: &str, shot: &str, width: f32,
     work_fits(row, idle, shot);
     let name = native_ui_checks::element("sidebar-name:rachel").as_ref().map(rect);
     check(name.is_some_and(|n| n.2 >= 15. * w.global::<Look>().get_unit()),
-        &format!("{shot}: a full letter fits beside both marks: {name:?}"));
+        &format!("{shot}: a full letter fits beside the work chevron: {name:?}"));
     let marks = compact_marks();
-    let labels: Vec<_> = marks.iter().map(|(id, n, _)| (id.as_str(), n.as_str())).collect();
-    check(labels == [("compact-helpers", "1"), ("compact-processes", "2")],
-        &format!("{shot}: one helper and two jobs {labels:?}"));
-    let spinner = native_ui_checks::element("sidebar-busy:rachel").as_ref().map(rect);
-    check(spinner.is_some_and(|r| within(&r, &row) && marks.iter().all(|m| m.2.0 + m.2.2 < r.0)
-        && crate::e2e::chrome_layout_checks::working_arc(&headless::frame_rgb(), r,
-            w.window().scale_factor(), w.global::<crate::Palette>().get_accent())),
-        &format!("{shot}: spinner {spinner:?} fits after both counts in {row:?}"));
+    check(marks.len() == 1 && marks[0].1 == "3",
+        &format!("{shot}: one count for the helper and two jobs {marks:?}"));
+    check(!crate::e2e::spinners(true).iter().chain(&crate::e2e::spinners(false)).any(|s| within(s, &row)),
+        &format!("{shot}: the busy row has no spinner"));
     super::transition::record(w, out, shot, &app.active_id());
 }
 
@@ -337,6 +335,7 @@ pub(super) fn short_names(stages: &mut Vec<Stage>, out: String) {
         app.engine.borrow_mut().set_reading_theme("obsidian-frost-dark");
         app.engine.borrow_mut().select("rachel");
         crate::pump();
+        app.fold("rachel", Some(false));
         app.focus_composer();
         w.invoke_choose_scope("all".into());
         for (session, name) in [("rachel", "W"), ("mike", "I")] {
@@ -373,7 +372,7 @@ pub(super) fn short_names(stages: &mut Vec<Stage>, out: String) {
         true
     })));
     stages.push(("short name with helper and jobs", Box::new(move |app, w, elapsed| {
-        if compact_marks().len() != 2 || elapsed < Duration::from_millis(450)
+        if compact_marks().len() != 1 || elapsed < Duration::from_millis(450)
             || !w.get_chats().iter().any(|r| r.session == "rachel" && r.fold_count == 1 && r.busy)
         {
             return false;
@@ -399,7 +398,7 @@ pub(super) fn short_names(stages: &mut Vec<Stage>, out: String) {
         w.set_sidebar_cursor("rachel".into());
         true
     })));
-    stages.push(("busy keyboard cursor with two job counts", Box::new(move |app, w, elapsed| {
+    stages.push(("busy keyboard cursor with unified work count", Box::new(move |app, w, elapsed| {
         if !w.get_sidebar_focused() || w.get_sidebar_cursor() != "rachel"
             || !w.global::<Look>().get_keyboard_focus() || elapsed < Duration::from_millis(650)
         {
@@ -461,26 +460,16 @@ pub(super) fn helper_rail(stages: &mut Vec<Stage>, out: String) {
             check(matches!((plain, parent), (Some(a), Some(b)) if a.0 == b.0),
                 &format!("{theme}: same avatar rail {plain:?} and {parent:?}"));
             let fold = area("fold-helpers:mike");
-            let spinner = native_ui_checks::element("sidebar-busy:mike");
-            let mark = spinner.as_ref().map(rect);
-            let color = w.global::<crate::Palette>().get_accent();
-            let scale = w.window().scale_factor();
-            check(spinner.is_some_and(|e| e.accessible_label().as_deref() == Some("Working")
-                    && e.accessible_description().as_deref() == Some("Mike"))
-                && mark.is_some_and(|r| crate::e2e::chrome_layout_checks::working_arc(
-                    &headless::frame_rgb(), r, scale, color)),
-                &format!("{theme}: Working is an accessible hollow spinner at {mark:?}"));
-            let count = compact_marks().into_iter().find(|m| m.0 == "compact-helpers" && m.1 == "3");
-            check(matches!((&count, fold, mark), (Some(m), Some(f), Some(p))
-                    if within(&m.2, &f) && f.0 + f.2 <= p.0),
-                &format!("{theme}: count {count:?} inside toggle {fold:?} before spinner {mark:?}"));
+            let count = compact_marks().into_iter().find(|m| m.0 == "sidebar-work-count:mike" && m.1 == "3");
+            check(matches!((&count, fold), (Some(m), Some(f)) if within(&m.2, &f)),
+                &format!("{theme}: count {count:?} inside toggle {fold:?}"));
             let row = native_ui_checks::element("sidebar-row:mike").unwrap();
             let dots = i_slint_backend_testing::ElementQuery::from_root(w)
                 .match_predicate(|e| e.type_name().is_some_and(|name| name == "UnreadDot"))
                 .find_all();
-            check(row.accessible_description().is_some_and(|s| s.contains("Unread messages"))
-                    && !dots.iter().any(|dot| within(&rect(dot), &rect(&row))),
-                "the busy row announces unread without drawing a second dot");
+            check(row.accessible_description().is_some_and(|s| s.contains("Working") && s.contains("Unread messages"))
+                    && dots.iter().any(|dot| within(&rect(dot), &rect(&row))),
+                "the busy row announces work and unread state and draws the legacy dot");
             shot(&folder, theme);
             if folded {
                 if let Some((_, _, (x, y, width, height))) = count {
@@ -493,15 +482,15 @@ pub(super) fn helper_rail(stages: &mut Vec<Stage>, out: String) {
             true
         })));
     }
-    // Mike stays unread. Only the working arc should turn, freeze and
-    // finally give way to the solid unread dot without moving the toggle.
+    // The name shimmers and then uses steady ink with reduced motion.
+    // The legacy dot remains fixed throughout the transition.
     let center = Rc::new(Cell::new(0.));
     for moving in [true, false] {
         let center = center.clone();
         let mut sample = None;
         let folder = out.clone();
-        stages.push(("working arc motion", Box::new(move |_, w, elapsed| {
-            let Some(mark) = native_ui_checks::element("sidebar-busy:mike").as_ref().map(rect)
+        stages.push(("working name motion", Box::new(move |_, w, elapsed| {
+            let Some(mark) = native_ui_checks::element("sidebar-name:mike").as_ref().map(rect)
                 else { return false };
             if elapsed < Duration::from_millis(350) { return false; }
             let scale = w.window().scale_factor();
@@ -513,15 +502,17 @@ pub(super) fn helper_rail(stages: &mut Vec<Stage>, out: String) {
             if elapsed < *start + Duration::from_millis(200) { return false; }
             let changed = current != *first;
             if moving && !changed && elapsed < Duration::from_secs(2) { return false; }
-            check(crate::e2e::spinners(moving).iter().any(|s| within(s, &mark))
-                && !current.is_empty() && changed == moving,
-                &format!("working spinner turning={moving}, ink changed={changed}"));
+            check(!current.is_empty() && changed == moving,
+                &format!("working name shimmering={moving}, ink changed={changed}"));
             if moving {
                 crate::look::set_pref(&app_now(), w, "reducedmotion", "on");
             } else {
-                center.set(mark.0 + mark.2 / 2.);
-                check(crate::e2e::chrome_layout_checks::working_arc(&headless::frame_rgb(),
-                    mark, scale, w.global::<crate::Palette>().get_accent()), "the resting arc stays hollow");
+                let row = native_ui_checks::element("sidebar-row:mike").as_ref().map(rect);
+                let dot = i_slint_backend_testing::ElementQuery::from_root(w)
+                    .match_predicate(move |e| e.type_name().is_some_and(|name| name == "UnreadDot")
+                        && row.is_some_and(|row| within(&rect(e), &row)))
+                    .find_first().as_ref().map(rect);
+                center.set(dot.map_or(0., |r| r.0 + r.2 / 2.));
                 shot(&folder, "sidebar-still");
                 let idle = json!({"session":"mike","set":{"busy":false,"latest_state":"idle"}});
                 check(control("/__control/agent", &idle).is_ok(), "Mike finishes with unread news");

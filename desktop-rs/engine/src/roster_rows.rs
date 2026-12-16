@@ -314,6 +314,9 @@ impl Engine {
             // The chat list's row only (viewport.rs): never history, and a
             // snapshot on its way keeps what is newer by revision and time.
             self.preview_event(event);
+            if let Some(fields) = event.get("fields").and_then(Value::as_object) {
+                self.merge_roster_cursor(event, event, fields);
+            }
             return;
         }
         if self.viewport_snapshot_covers(event) {
@@ -341,12 +344,12 @@ impl Engine {
                     self.request_snapshot();
                     return;
                 }
-                self.patch_one(&session, fields);
+                self.patch_one(&session, fields, event, event);
                 if let Some((maker, fields)) = parent
                     && let Some(owner) = event.get("parent").and_then(Value::as_object)
                     && self.accepts_row_event(&maker, owner)
                 {
-                    self.patch_one(&maker, fields);
+                    self.patch_one(&maker, fields, event, owner);
                 }
             }
         }
@@ -395,7 +398,7 @@ impl Engine {
     }
 
     /// Patches one row: in the list of agents, else among those put away.
-    fn patch_one(&mut self, session: &str, fields: Object) {
+    fn patch_one(&mut self, session: &str, fields: Object, event: &Object, owner: &Object) {
         let held = self.roster.find(session).or_else(|| self.archived.find(session));
         let state_at = held.map(|a| a.latest_state_timestamp);
         let mut change = self.mutate_roster(|r| r.patch_row(session, &fields));
@@ -407,6 +410,7 @@ impl Engine {
         }
         match change {
             RowChange::Applied => {
+                self.merge_roster_cursor(event, owner, &fields);
                 let transit = fields.contains_key("transit");
                 if let Some(read) = self.roster_rows.in_flight.get_mut(session)
                     && !read.superseded && !read.again

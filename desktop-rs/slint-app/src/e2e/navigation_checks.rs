@@ -518,21 +518,27 @@ pub(super) fn sidebar_check(out: String) {
     ];
     compact::exercise(&mut stages, out3);
     let rest: Vec<Stage> = vec![
-        ("compact processes", Box::new(|_, window, _| {
+        ("compact work disclosure", Box::new(|_, window, _| {
             let marks = compact_marks();
-            let kinds: Vec<_> = marks.iter().map(|m| (m.0.as_str(), m.1.as_str())).collect();
-            if kinds != [("compact-helpers", "1"), ("compact-processes", "2")] {
+            if marks.len() != 1 || marks[0].1 != "3" {
                 return false;
             }
-            check(true, "Rachel's compact row marks one running helper and two processes separately");
-            let turning = spinners(true);
-            check(turning.iter().any(|s| within(s, &marks[1].2)), &format!("the processes mark is a turning spinner, not an hourglass: {turning:?} in {:?}", marks[1].2));
-            check(!turning.iter().chain(spinners(false).iter()).any(|s| within(s, &marks[0].2)), "the helper count has no spinner");
-            let processes = marks[1].2;
-            click_at(window, processes.0 + processes.2 / 2.0, processes.1 + processes.3 / 2.0);
+            let row = explorer_row("Rachel").unwrap_or_default();
+            check(!spinners(true).iter().chain(&spinners(false)).any(|s| within(s, &row)),
+                "one count covers the helper and both processes, without a spinner");
+            if !window.get_chats().iter().any(|r| r.session == "rachel" && !r.folded) {
+                check(native_ui_checks::click("fold-helpers:rachel"), "open the work disclosure");
+            }
+            true
+        })),
+        ("compact nested processes", Box::new(|_, window, _| {
+            if native_ui_checks::element("sidebar-background-jobs:rachel").is_none() {
+                return false;
+            }
+            check(native_ui_checks::click("sidebar-background-jobs:rachel"), "open the nested work list");
             let titles: Vec<String> = window.global::<crate::ProcessesBridge>().get_jobs().iter().map(|j| j.title.to_string()).collect();
             check(window.get_overlay() == "processes" && titles.iter().any(|t| t == "Watch the build"),
-                &format!("clicking a compact mark opens the process popover, as the full row's does: {titles:?}"));
+                &format!("nested background jobs open the work popover: {titles:?}"));
             headless::press(Key::Escape);
             true
         })),
@@ -551,7 +557,7 @@ pub(super) fn sidebar_check(out: String) {
         transition::capture(&out5, "paper", "sidebar-02b-compact-work-light"),
         transition::capture(&out5, "night", "sidebar-02c-compact-work-dark"),
         ("work finishes", Box::new(|_, _, _| {
-            check(compact_marks().len() == 2, "the marks stay in the light and the dark theme");
+            check(compact_marks().len() == 1, "the unified count stays in the light and the dark theme");
             let done = serde_json::json!({"session": "mike", "set": {"helper_state": "done"}});
             let sent = control("/__control/agent", &done).and_then(|()| control("/__control/jobs", &serde_json::json!({"jobs": [],
                 "event": {"type": "background-job-updated", "job": {"job_id": "w1", "agent_id": "a1", "status": "completed"}}})));

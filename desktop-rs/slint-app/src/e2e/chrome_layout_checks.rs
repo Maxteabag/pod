@@ -174,14 +174,6 @@ fn sidebar_box(w: &AppWindow) -> Option<Rect> {
     Some((p.x, p.y, g.size.width, g.size.height))
 }
 
-pub(super) fn working_arc(image: &RgbImage, r: Rect, s: f32, color: slint::Color) -> bool {
-    let accent = [color.red(), color.green(), color.blue()];
-    let ink = beauty_compiler::geometry::Box2(r.0, r.1, r.2, r.3)
-        .spinner_ink(s, accent, |x, y| image.get_pixel_checked(x, y).map(|p| p.0));
-    eprintln!("working arc at {r:?} scale {s} {ink:?}");
-    ink.is_some_and(|i| i.is_arc())
-}
-
 fn sidebar(w: &AppWindow) {
     let panel = sidebar_box(w).expect("sidebar clip");
     let expected = if w.get_explorer_compact() {
@@ -263,19 +255,17 @@ fn sidebar(w: &AppWindow) {
             painted.iter().all(|&ok| ok),
             &format!("C/E {name} accent on four Story sides {painted:?} at {row:?}"),
         );
-        // Check the working name and spinner independently of nearby
-        // selection markers, badges and the Story ring.
         let label = bounds(w, &format!("sidebar-name:{session}"));
-        let mark = bounds(w, &format!("sidebar-busy:{session}"));
-        let letters = text_rows(&image, label, s, color, 12).count();
+        let chrome = w.global::<Palette>().get_chrome_text();
+        let neutral = text_rows(&image, label, s, chrome, 12).count();
+        let accented = text_rows(&image, label, s, color, 12).count();
         check(
             inside(label, row)
-                && inside(mark, row)
                 && label.0 >= x + size + 6.
-                && mark.0 >= label.0 + label.2
-                && letters >= 3
-                && working_arc(&image, mark, s, color),
-            &format!("E {name} accent name {letters} at {label:?}, hollow spinner at {mark:?}"),
+                && neutral >= 3
+                && (chrome == color || accented == 0)
+                && element(w, &format!("sidebar-busy:{session}")).is_none(),
+            &format!("E {name} neutral name at {label:?}, neutral rows {neutral}, accent rows {accented}"),
         );
     }
 }

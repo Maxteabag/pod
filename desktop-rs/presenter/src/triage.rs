@@ -67,6 +67,18 @@ pub fn holds(snooze: &Snooze, message: &str, now: i64) -> bool {
     }
 }
 
+/// Applies the local snooze to the sidebar's copy of each row.
+pub fn suppress_snoozed_unread(rows: &mut [AgentRow], snoozes: &HashMap<String, String>) {
+    if snoozes.is_empty() {
+        return;
+    }
+    for row in rows {
+        if row.unread && snoozes.contains_key(&row.session) {
+            clarp_core::sidebar::suppress_unread(row);
+        }
+    }
+}
+
 /// Where `row` stands; `pending` holds the chats with a decision for you.
 pub fn kind(row: &AgentRow, pending: &HashSet<String>, snoozed: bool) -> Kind {
     if row.busy {

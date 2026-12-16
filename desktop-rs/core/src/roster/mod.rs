@@ -167,6 +167,7 @@ impl Roster {
             schedules: Vec::new(),
             mcp_servers: Vec::new(),
             unread: agent.unread,
+            unread_count: agent.unread_count,
             parent_agent_id: agent.parent_agent_id.clone(),
             agent_role: agent.role.clone(),
             helper_chat: agent.helper_chat,
@@ -283,7 +284,11 @@ impl Roster {
         }
         self.transport_available = true;
         if let Some(row) = self.index_of_session(&agent.session) {
-            agent.unread = agent.agent_id == self.agents[row].agent_id && self.agents[row].unread && !agent.quiet;
+            let old = &self.agents[row];
+            agent.unread = agent.agent_id == old.agent_id && old.unread && !agent.quiet;
+            if agent.unread {
+                agent.unread_count = old.unread_count;
+            }
             self.branch_index.take();
             self.agents[row] = agent;
             self.notify_row(row, &ALL_ROLES);
@@ -569,11 +574,25 @@ impl Roster {
     }
 
     pub fn clear_unread(&mut self, session: &str) {
+        self.set_counted_unread(session, 0);
+    }
+
+    /// Updates the flag and its reconciled count together. A change in
+    /// count also invalidates the row when it was already unread.
+    pub fn set_counted_unread(&mut self, session: &str, count: i32) {
         let Some(row) = self.index_of_session(session) else { return };
-        if !self.agents[row].unread {
+        let agent = &mut self.agents[row];
+        let count = if agent.quiet || agent.muted || agent.role == "helper" {
+            0
+        } else {
+            count.max(0)
+        };
+        let unread = count > 0;
+        if agent.unread == unread && agent.unread_count == count {
             return;
         }
-        self.agents[row].unread = false;
+        agent.unread = unread;
+        agent.unread_count = count;
         self.notify_row(row, &[Role::Unread]);
     }
 

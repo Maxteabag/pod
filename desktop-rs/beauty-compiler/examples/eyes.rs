@@ -196,24 +196,13 @@ fn capture(dir: &Path, scene: &str) -> Result<Value, Box<dyn std::error::Error>>
         if let Some((title, end)) = identity {
             crop("pane", header_crop(title, end, f.header));
         }
-        // Check visible pixels in the two separate parts of a working row.
-        // Merely having the right accent token in the document cannot pass.
-        let accent =
-            beauty_compiler::color::parse_rgb(spec["definition"]["accent"].as_str().unwrap())
-                .unwrap();
-        let arc = f.item("sidebar-busy:rachel").and_then(|b| {
-            b.spinner_ink(scale, accent, |x, y| {
-                image.get_pixel_checked(x, y).map(|p| p.0)
-            })
+        let (name, accent) = f.item("sidebar-name:rachel").map_or((0, 0), |b| {
+            (ink(b, "chromeText", 45), ink(b, "accent", 18))
         });
-        let signal = arc.map_or(0, |ink| ink.lit);
-        let name = f
-            .item("sidebar-name:rachel")
-            .map_or(0, |b| ink(b, "accent", 25));
-        details["signal"] = json!(signal);
         details["name"] = json!(name);
-        if arc.is_none_or(|ink| !ink.is_arc()) || name < 12 {
-            faults.push(format!("working row has {arc:?} and {name} name pixels"));
+        details["nameAccent"] = json!(accent);
+        if f.item("sidebar-busy:rachel").is_some() || name < 12 || accent > name / 3 {
+            faults.push(format!("working name has {name} chrome and {accent} accent pixels"));
         }
         if let Some(panel) = f.item("composer-surface:") {
             crop("dock", panel.pad(10.));

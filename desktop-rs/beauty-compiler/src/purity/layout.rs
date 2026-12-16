@@ -653,20 +653,6 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
             report("C: show the busy status once at full width, clear of queue and mute labels");
         }
     }
-    if component == "Row"
-        && get("color").is_some_and(|s| {
-            let activity = get("text").as_deref() == Some("root.chat.activity")
-                && s == "root.chat.busy?Palette.muted:Palette.warning";
-            (get("text").as_deref() == Some("root.chat.name")
-                && s != "root.chat.busy&&!root.cursor?Palette.accent:Palette.chrome-text")
-                || (s.contains("root.chat.busy?")
-                    && !s.contains("root.chat.busy?Palette.accent:")
-                    && !activity)
-                || (s.contains("self.glow") && !s.starts_with("Palette.accent.mix("))
-        })
-    {
-        report("E: busy names and their shimmer use the primary accent");
-    }
     if get("ring-color").is_some_and(|s| {
         (s.contains("story-unseen") || s.contains(".unseen"))
             && !matches!(

@@ -53,7 +53,7 @@ case $name in artifacts|artifact-keys) export CLARP_TEST_SILENT_CLIP_MS=4000 ;; 
 scratch=$(mktemp -d /var/tmp/clarp-slint-check.XXXXXX)
 trap 'kill "$host" ${third_party:-} 2>/dev/null; wait "$host" ${third_party:-} 2>/dev/null; rm -rf "$scratch"' EXIT
 host_args=()
-[[ "$name" == unread || "$name" == unread-peers ]] && host_args=(--chat-read-cursor)
+[[ "$name" == unread || "$name" == unread-peers || "$name" == sidebar-calm ]] && host_args=(--chat-read-cursor)
 [ "$name" = startup ] && host_args=(--roster 100)
 # frame-budget: a real fleet on a laptop's panel (2400x1500 px).
 # explorer: a fleet longer than the explorer shows.

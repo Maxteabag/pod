@@ -11,41 +11,88 @@ fn children(node: &Node) -> impl Iterator<Item = Node> + '_ {
 }
 
 fn signals(row: &Node, report: &mut impl FnMut(&str)) {
-    let slot = row
+    let parts: Vec<_> = row
         .descendants()
-        .find(|e| e.kind() == K::Element && named(e, "status-slot"));
-    let Some(slot) = slot else {
-        report("C: keep unread status and the working spinner in one title slot");
-        return;
-    };
-    let dot = children(&slot).find(|e| kind(e) == "UnreadDot");
-    let spinner = children(&slot).find(|e| kind(e) == "ProcessSpinner");
-    if visible_when(&slot).as_deref() != Some("root.chat.unread||root.chat.busy")
-        || !matches(&slot, &[("width", "Grid.u8"), ("height", "self.width")])
-        || !elements(&slot)
-            .next()
-            .is_some_and(|line| named(&line, "title-line"))
-        || children(&slot).count() != 2
-        || dot.as_ref().and_then(visible_when).as_deref()
-            != Some("root.chat.unread&&!root.chat.busy")
-        || spinner.as_ref().and_then(visible_when).as_deref() != Some("root.chat.busy")
-    {
-        report("C: keep unread status in the working indicator slot only when idle");
-    }
-    if !spinner.is_some_and(|e| {
-        matches(
-            &e,
-            &[
-                ("tone", "Palette.accent"),
-                ("size", "parent.width"),
-                ("running", "root.on-screen&&!root.quiet"),
-                ("accessible-id", r#""sidebar-busy:"+root.chat.session"#),
-                ("accessible-role", "image"),
-                ("accessible-label", r#"@tr("Working")"#),
-            ],
+        .filter(|n| n.kind() == K::Element)
+        .collect();
+    if parts.iter().any(|n| {
+        matches!(
+            kind(n).as_str(),
+            "CompactWork" | "ProcessIndicator" | "ProcessSpinner"
         )
     }) {
-        report("E: show the working spinner in the primary accent and respect reduced motion");
+        report("C: keep spinners out of the chat row");
+    }
+    let name = parts.iter().find(|n| named(n, "name-frame"));
+    let neutral_name = name.is_some_and(|name| {
+        matches(
+            name,
+            &[
+                ("min-width", "0px"),
+                ("horizontal-stretch", "1"),
+                ("clip", "true"),
+            ],
+        ) && name
+            .descendants()
+            .filter(|n| n.kind() == K::Element)
+            .all(|n| binding(&n, "color").is_none_or(|ink| !ink.contains("Palette.accent")))
+            && children(name).any(|n| {
+                named(&n, "name")
+                    && binding(&n, "color").as_deref()
+                        == Some("root.shimmering?transparent:Palette.chrome-text")
+            })
+            && children(name).any(|n| {
+                named(&n, "shimmer")
+                    && binding(&n, "x").as_deref() == Some("0px")
+                    && visible_when(&n).as_deref() == Some("root.shimmering")
+                    && binding(&n, "low")
+                        .is_some_and(|ink| ink.contains("Palette.shimmer-muted-low"))
+                    && binding(&n, "phase").is_some_and(|phase| phase.contains("Motion.glow"))
+            })
+    });
+    if !neutral_name
+        || binding(row, "shimmering").as_deref()
+            != Some("root.chat.busy&&root.on-screen&&ChatLook.window-shown&&!root.quiet")
+    {
+        report("E: shimmer the chat name with neutral ink and respect reduced motion");
+    }
+    let toggle = parts.iter().find(|n| named(n, "work-toggle"));
+    if binding(row, "work-count").as_deref()
+        != Some("root.chat.running-helpers+root.chat.running-processes")
+        || !toggle.is_some_and(|n| {
+            kind(n) == "Button"
+                && visible_when(n).as_deref() == Some("root.chat.fold-count>0||root.work-count>0")
+                && binding(n, "ink").is_some_and(|ink| {
+                    ink.contains("Palette.muted") && !ink.contains("Palette.accent")
+                })
+        })
+    {
+        report("C: combine the active work counts in a muted chevron");
+    }
+    let slot = parts.iter().find(|n| named(n, "status-slot"));
+    if !slot.is_some_and(|slot| {
+        visible_when(slot).as_deref() == Some("root.chat.unread")
+            && elements(slot)
+                .next()
+                .is_some_and(|line| named(&line, "title-line"))
+            && children(slot).any(|n| {
+                kind(&n) == "UnreadDot"
+                    && visible_when(&n).as_deref() == Some("root.chat.unread-count==0")
+            })
+            && children(slot).any(|n| {
+                kind(&n) == "Badge"
+                    && visible_when(&n).as_deref() == Some("root.chat.unread-count>0")
+                    && matches(
+                        &n,
+                        &[
+                            ("tone", "Palette.accent"),
+                            ("solid", "true"),
+                            ("accessible-value", "unread-number.text"),
+                        ],
+                    )
+            })
+    }) {
+        report("C: keep unread status visible during work, with a count badge or a legacy dot");
     }
 }
 
@@ -191,12 +238,12 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
             {
                 report("C: keep fork lineage in the row description, out of the preview");
             }
-            if matches!(ty, "UnreadDot" | "ProcessSpinner")
+            if ty == "UnreadDot"
                 && elements(node)
                     .next()
                     .is_none_or(|slot| !named(&slot, "status-slot"))
             {
-                report("C: keep unread status and work in one slot");
+                report("C: keep unread status in the trailing slot");
             }
         }
         "ComposerModelMenuBody"
