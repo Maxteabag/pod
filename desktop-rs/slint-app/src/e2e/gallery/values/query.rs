@@ -38,6 +38,21 @@ fn measure(w: &crate::AppWindow, text: &str, at: usize) -> Option<(f32, f32, boo
         )
     };
     let caret = cursor(at);
+    let narrow = w
+        .window()
+        .size()
+        .to_logical(w.window().scale_factor())
+        .width
+        == 320.;
+    let pan = view.0 - pos.0;
+    check(
+        if narrow && at != 0 {
+            pan > 1.
+        } else {
+            pan.abs() < 0.51
+        },
+        &format!("query text shifted by {pan} at byte {at} inside {view:?}"),
+    );
     let selection = input.selection_anchor_and_cursor();
     check(
         selection == (at, at)
@@ -90,7 +105,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 size.width == 480.
                     && size.height == 480.
                     && preset() == "hacker"
-                    && std::env::var("CLARP_CHECK_SCALE").as_deref() == Ok("180"),
+                    && (w.global::<crate::Look>().get_unit() - 1.8).abs() < 0.001,
                 "Hacker starts at 480 by 480 with 180% interface text",
             );
             w.window().set_size(slint::LogicalSize::new(320., 560.));
