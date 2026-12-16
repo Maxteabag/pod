@@ -232,12 +232,16 @@ impl Engine {
                 self.launch.launch_directories_loading = false;
                 self.changes.push(Change::Launch);
             }
-        } else if tag == "directory-suggestions" {
-            self.launch.directory_suggestions = array("matches");
-            self.changes.push(Change::Launch);
-        } else if tag == "favorite-paths" {
-            self.launch.favorite_paths = array("paths");
-            self.changes.push(Change::Launch);
+        } else if let Some(generation) = tag.strip_prefix("directory-suggestions:") {
+            if generation.parse::<u64>().ok() == Some(self.launch.suggestion_generation) {
+                self.launch.directory_suggestions = array("matches");
+                self.changes.push(Change::Launch);
+            }
+        } else if let Some(generation) = tag.strip_prefix("favorite-paths:") {
+            if generation.parse::<u64>().ok() == Some(self.launch.favorite_generation) {
+                self.launch.favorite_paths = array("paths");
+                self.changes.push(Change::Launch);
+            }
         } else if let Some(session) = tag.strip_prefix("assignment-options:") {
             if session == self.launch.assignment_session {
                 self.launch.assignment_contacts = array("contacts");
@@ -286,10 +290,16 @@ impl Engine {
             }
             self.launch.launch_directories_loading = false;
             self.changes.push(Change::Launch);
-        } else if tag == "directory-suggestions" {
+        } else if let Some(generation) = tag.strip_prefix("directory-suggestions:") {
+            if generation.parse::<u64>().ok() != Some(self.launch.suggestion_generation) {
+                return true;
+            }
             self.launch.directory_suggestions.clear();
             self.changes.push(Change::Launch);
-        } else if tag == "favorite-paths" {
+        } else if let Some(generation) = tag.strip_prefix("favorite-paths:") {
+            if generation.parse::<u64>().ok() != Some(self.launch.favorite_generation) {
+                return true;
+            }
             self.launch.favorite_paths.clear();
             self.changes.push(Change::Launch);
         }

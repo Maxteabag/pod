@@ -490,6 +490,9 @@ pub(super) fn apply_setting(app: &Rc<App>, window: &AppWindow, action: &str) {
 pub fn open_overlay(app: &App, window: &AppWindow, name: &str) {
     app.auto_connection_page.set(false);
     let previous = std::mem::replace(&mut *app.overlay.borrow_mut(), name.to_owned());
+    if previous == crate::launch_view::START && name != previous {
+        crate::launch_view::leave_start(app);
+    }
     if previous == crate::publications_view::OVERLAY && name != previous {
         crate::playback::release_idle();
     }
@@ -513,6 +516,9 @@ pub fn close_overlay(app: &App, window: &AppWindow) {
         crate::artifacts_view::cancel_pending_open(app);
     }
     window.set_overlay("".into());
+    if closed == crate::launch_view::START {
+        crate::launch_view::leave_start(app);
+    }
     if closed == crate::publications_view::OVERLAY {
         crate::playback::release_idle();
     }

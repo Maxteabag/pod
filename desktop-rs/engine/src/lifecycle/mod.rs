@@ -96,7 +96,9 @@ pub(crate) struct Launch {
     launch_directories_loading: bool,
     launch_directory_generation: u64,
     directory_suggestions: Vec<Value>,
+    suggestion_generation: u64,
     favorite_paths: Vec<Value>,
+    favorite_generation: u64,
     assignment_session: String,
     assignment_contacts: Vec<Value>,
     terminal: TerminalLauncher,
@@ -126,7 +128,9 @@ impl Launch {
             launch_directories_loading: false,
             launch_directory_generation: 0,
             directory_suggestions: Vec::new(),
+            suggestion_generation: 0,
             favorite_paths: Vec::new(),
+            favorite_generation: 0,
             assignment_session: String::new(),
             assignment_contacts: Vec::new(),
             terminal: default_terminal_launcher(),
@@ -179,6 +183,7 @@ impl Engine {
     }
 
     pub(crate) fn reset_launch_capabilities(&mut self) {
+        self.clear_start_choices();
         self.launch.acp_offered = false;
         self.reset_model_catalog_result();
     }
@@ -343,21 +348,49 @@ impl Engine {
         self.api.get(&format!("launch-directories:{}", self.launch.launch_directory_generation), "/launch-directories", &[("q", query)]);
     }
 
-    /// Folders under a typed path; an empty path clears them.
-    pub fn request_directory_suggestions(&mut self, prefix: &str) {
-        let path = prefix.trim();
-        if path.is_empty() {
-            if !self.launch.directory_suggestions.is_empty() {
-                self.launch.directory_suggestions.clear();
-                self.changes.push(Change::Launch);
-            }
-            return;
+    /// Invalidate replies as soon as Workspace changes, even while the
+    /// next lookup is waiting for the user to finish typing.
+    pub fn clear_workspace_results(&mut self) {
+        self.clear_directory_suggestions();
+        self.launch.past_sessions_generation += 1;
+        if self.launch.past_sessions_loading || !self.launch.past_sessions.is_empty() {
+            self.launch.past_sessions_loading = false;
+            self.launch.past_sessions.clear();
+            self.changes.push(Change::Launch);
         }
-        self.api.get("directory-suggestions", "/dirs", &[("path", path)]);
+    }
+
+    /// Favorites belong to the dialog and Host, not to a typed prefix.
+    pub fn clear_start_choices(&mut self) {
+        self.clear_workspace_results();
+        self.launch.favorite_generation += 1;
+        if !self.launch.favorite_paths.is_empty() {
+            self.launch.favorite_paths.clear();
+            self.changes.push(Change::Launch);
+        }
+    }
+
+    fn clear_directory_suggestions(&mut self) {
+        self.launch.suggestion_generation += 1;
+        if !self.launch.directory_suggestions.is_empty() {
+            self.launch.directory_suggestions.clear();
+            self.changes.push(Change::Launch);
+        }
+    }
+
+    /// Folders under a typed path. Two prefixes can yield identical
+    /// labels for different paths, so retire both old rows and replies.
+    pub fn request_directory_suggestions(&mut self, prefix: &str) {
+        self.clear_directory_suggestions();
+        let path = prefix.trim();
+        if !path.is_empty() {
+            self.api.get(&format!("directory-suggestions:{}", self.launch.suggestion_generation), "/dirs", &[("path", path)]);
+        }
     }
 
     pub fn load_favorite_paths(&mut self) {
-        self.api.get("favorite-paths", "/favorite-paths", &[("limit", "5")]);
+        self.launch.favorite_generation += 1;
+        self.api.get(&format!("favorite-paths:{}", self.launch.favorite_generation), "/favorite-paths", &[("limit", "5")]);
     }
 
     // ---- contacts --------------------------------------------------------------

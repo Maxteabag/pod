@@ -589,7 +589,7 @@ pub fn project_start(port: &dyn LaunchDataPort, state: &StartState) -> StartView
         past_current,
         past_sessions,
         past_loading: port.past_sessions_loading(),
-        past_ready: state.mode == "fresh" || !state.past_session_id.is_empty(),
+        past_ready: state.mode == "fresh" || past_current >= 0,
         error: port.error().to_owned(),
     }
 }
