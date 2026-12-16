@@ -554,15 +554,31 @@ fn portrait_defaults_and_fractional_edges_follow_the_decoder() {
 }
 
 #[test]
-fn activity_fallback_occupies_one_line_without_suppressing_idle_warnings() {
+fn activity_fallback_appears_once_without_suppressing_idle_warnings() {
     let row = include_str!("../../slint-app/ui/sidebar/row.slint");
     for (from, to) in [
-        ("if !root.status-preview: Text", "Text"),
+        ("if !root.status-preview && !root.captions-below: Text", "Text"),
+        ("if !root.status-preview && root.captions-below: Text", "Text"),
+        ("root.captions-below ? word-wrap : no-wrap", "no-wrap"),
         ("root.chat.activity == root.chat.preview", "true"),
         ("root.chat.muted || root.chat.queued > 0", "root.chat.muted"),
         ("root.chat.busy && root.chat.activity", "root.chat.activity"),
     ] {
         rejects_change("show the busy status once at full width", row, from, to);
+    }
+}
+
+#[test]
+fn a_muted_queue_can_use_both_columns_below_the_portrait() {
+    let row = include_str!("../../slint-app/ui/sidebar/row.slint");
+    for (from, to) in [
+        ("root.column-room < root.queue-width", "root.width < root.queue-width"),
+        ("ChromeText.detail + Space.small : 0px", "0px : 0px"),
+        ("-root.avatar-size - root.column-gap", "0px"),
+        ("width: parent.width - self.x;", "width: parent.width;"),
+        ("wrap: word-wrap;\n                            text: queue-size.text;", "text: queue-size.text;"),
+    ] {
+        rejects_change("give a crowded queue", row, from, to);
     }
 }
 

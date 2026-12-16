@@ -181,7 +181,7 @@ pub fn nested_helper_check(out: String) {
             let Some(nina) = chat(window, "nina") else { return false };
             if !nina.muted || !nina.queue_paused || nina.queued != 1
                 || elapsed < Duration::from_millis(500)
-                || !explorer_row("Nina").is_some_and(|r| r.2 <= 180.) {
+                || explorer_row("Nina").is_none_or(|r| r.2 > 180.) {
                 return false;
             }
             let drawn = headless::frames_drawn();

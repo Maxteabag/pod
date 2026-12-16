@@ -368,6 +368,22 @@ export component Row inherits Rectangle {
         - root.column-gap - (root.chat.archived ? Grid.u15 + root.column-gap : 0px));
     property <length> indent: Math.min(root.chat.depth * Space.inset, Math.max(0px, root.text-space - Grid.u32));
     property <length> column-room: root.text-space - root.indent;
+    // The queue and its mute icon must fit together. Keep a short stretch
+    // of a real message preview too. Measure the translated count in its font.
+    queue-size := Text {
+        visible: false;
+        font-size: ChromeText.note;
+        text: root.chat.queued <= 0 ? "" : root.chat.queue-paused
+            // i18n: chat list, small warning on a chat row: how many messages wait in its queue, and the queue is paused; {n} is the number of messages
+            ? @tr("{n} queued · paused" | "{n} queued · paused" % root.chat.queued)
+            // i18n: chat list, small warning on a chat row: how many messages wait in its queue to be sent; {n} is the number of messages
+            : @tr("{n} queued" | "{n} queued" % root.chat.queued);
+    }
+    property <length> queue-width: queue-size.preferred-width
+        + (root.chat.muted ? ChromeText.detail + Space.small : 0px);
+    property <bool> captions-below: !root.compact && root.chat.queued > 0
+        && root.column-room < root.queue-width + (root.status-preview ? 0px : Grid.u24 + Space.small);
+
     // Give the running time its own line when it would crowd out the
     // name and trailing controls. Decide from stable geometry so timer ticks never
     // move the name between lines.
@@ -467,6 +483,9 @@ export component Row inherits Rectangle {
             spacing: Design.gap / 2;
             title-line := HorizontalLayout {
                 min-width: 0px;
+                // When captions span both columns the name sits next to
+                // the portrait. Reserve the Story outline even while idle.
+                min-height: root.captions-below ? root.top-height - 2 * root.row-pad + AvatarArt.ring-outset : 0px;
                 spacing: root.tight-row ? Space.pin : Space.small;
                 if root.chat.needs-decision: Image {
                     width: Grid.u8;
@@ -702,57 +721,78 @@ export component Row inherits Rectangle {
                 accessible-label: self.text;
                 accessible-id: root.watch-id;
             }
-            if !root.compact && (!root.status-preview || root.chat.muted || root.chat.queued > 0): HorizontalLayout {
+            if !root.compact: Rectangle {
                 min-width: 0px;
-                spacing: Space.small;
-                if !root.status-preview: Text {
-                    text: root.chat.preview;
-                    color: Palette.muted;
-                    font-size: ChromeText.detail;
-                    overflow: elide;
-                    min-width: 0px;
-                    horizontal-stretch: 1;
+                height: captions.preferred-height;
+                // Borrow the portrait column only below its bottom edge.
+                // The avatar rail, row click and keyboard targets stay put.
+                captions := VerticalLayout {
+                    x: root.captions-below ? -root.avatar-size - root.column-gap : 0px;
+                    width: parent.width - self.x;
+                    height: parent.height;
+                    spacing: Design.gap / 2;
+                    if !root.status-preview && root.captions-below: Text {
+                        text: root.chat.preview;
+                        color: Palette.muted;
+                        font-size: ChromeText.detail;
+                        overflow: elide;
+                        min-width: 0px;
+                    }
+                    if !root.status-preview || root.chat.muted || root.chat.queued > 0: HorizontalLayout {
+                        min-width: 0px;
+                        spacing: Space.small;
+                        if !root.status-preview && !root.captions-below: Text {
+                            text: root.chat.preview;
+                            color: Palette.muted;
+                            font-size: ChromeText.detail;
+                            overflow: elide;
+                            min-width: 0px;
+                            horizontal-stretch: 1;
+                        }
+                        if root.chat.muted: Image {
+                            source: @image-url("../icons/rail-muted.svg");
+                            width: ChromeText.detail;
+                            height: ChromeText.detail;
+                            y: (parent.height - self.height) / 2;
+                            colorize: Palette.faint;
+                            accessible-role: none;
+                        }
+                        if root.chat.queued > 0: RevealText {
+                            min-width: 0px;
+                            horizontal-stretch: 0;
+                            wrap: word-wrap;
+                            text: queue-size.text;
+                            color: Palette.warning;
+                            font-size: ChromeText.note;
+                        }
+                    }
+                    if root.chat.moved != "": Text {
+                        min-width: 0px;
+                        text: root.chat.moved;
+                        color: Palette.faint;
+                        font-size: ChromeText.note;
+                        overflow: elide;
+                        accessible-role: text;
+                        accessible-id: "row-moved";
+                        accessible-label: root.chat.moved;
+                    }
+                    if root.chat.activity != "": Text {
+                        min-width: 0px;
+                        text: root.chat.activity;
+                        color: root.chat.busy ? Palette.muted : Palette.warning;
+                        font-size: root.status-preview ? ChromeText.detail : ChromeText.note;
+                        wrap: root.captions-below ? word-wrap : no-wrap;
+                        max-height: 3 * Grid.pixel * Math.ceil((self.font-metrics.ascent - self.font-metrics.descent) / Grid.pixel);
+                        overflow: elide;
+                    }
+                    if root.separate-stamp: Text {
+                        min-width: 0px;
+                        text: root.chat.stamp;
+                        color: Palette.muted;
+                        font-size: ChromeText.note;
+                        overflow: elide;
+                    }
                 }
-                if root.chat.muted: Image {
-                    source: @image-url("../icons/rail-muted.svg");
-                    width: ChromeText.detail;
-                    height: ChromeText.detail;
-                    colorize: Palette.faint;
-                    accessible-role: none;
-                }
-                if root.chat.queued > 0: RevealText {
-                    text: root.chat.queue-paused
-                        // i18n: chat list, small warning on a chat row: how many messages wait in its queue, and the queue is paused; {n} is the number of messages
-                        ? @tr("{n} queued · paused" | "{n} queued · paused" % root.chat.queued)
-                        // i18n: chat list, small warning on a chat row: how many messages wait in its queue to be sent; {n} is the number of messages
-                        : @tr("{n} queued" | "{n} queued" % root.chat.queued);
-                    color: Palette.warning;
-                    font-size: ChromeText.note;
-                }
-            }
-            if !root.compact && root.chat.moved != "": Text {
-                min-width: 0px;
-                text: root.chat.moved;
-                color: Palette.faint;
-                font-size: ChromeText.note;
-                overflow: elide;
-                accessible-role: text;
-                accessible-id: "row-moved";
-                accessible-label: root.chat.moved;
-            }
-            if !root.compact && root.chat.activity != "": Text {
-                min-width: 0px;
-                text: root.chat.activity;
-                color: root.chat.busy ? Palette.muted : Palette.warning;
-                font-size: root.status-preview ? ChromeText.detail : ChromeText.note;
-                overflow: elide;
-            }
-            if root.separate-stamp: Text {
-                min-width: 0px;
-                text: root.chat.stamp;
-                color: Palette.muted;
-                font-size: ChromeText.note;
-                overflow: elide;
             }
             if root.show-job-link: Button {
                 min-width: 0px;

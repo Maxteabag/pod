@@ -39,6 +39,16 @@ pub(super) fn inspect(window: &crate::AppWindow) {
         queue.1 + queue.3 < activity.1 && activity.0 + activity.2 <= area.0 + area.2 - 2.,
         "queue and activity have separate lines and clear the row edge",
     );
+    let avatar = descendant(&row, "sidebar-avatar:nina").as_ref().map(rect);
+    let outset = window.global::<crate::AvatarArt>().get_ring_outset();
+    check(
+        avatar.is_some_and(|r| {
+            within(&r, &area)
+                && (activity.0 - r.0).abs() <= 1.
+                && queue.1 - (r.1 + r.3) >= outset + 2.
+        }),
+        &format!("captions start below the portrait {avatar:?} and its Story clearance {outset}"),
+    );
     let mut mute = None;
     visit(&row, &mut |item| {
         if !item.is_visible() {
