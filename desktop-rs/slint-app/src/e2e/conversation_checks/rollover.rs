@@ -189,3 +189,32 @@ pub(super) fn focused(out: String) -> Stage {
         }),
     )
 }
+
+/// K can issue several incremental seeks, including one after its card
+/// first becomes visible. Deliver the fake Host's next update only once
+/// the requested return to the end has actually painted.
+pub(super) fn back_to_live() -> Stage {
+    let mut requested = None;
+    (
+        "finish card navigation before changing the live row",
+        Box::new(move |app, _, _| {
+            if crate::artifacts_view::seeking() {
+                return false;
+            }
+            let Some(frame) = requested else {
+                crate::artifacts_view::leave(app);
+                app.to_latest();
+                requested = Some(headless::frames_drawn());
+                return false;
+            };
+            if headless::frames_drawn() <= frame || !app.active_report().reading_the_end() {
+                return false;
+            }
+            check(
+                super::frame(&format!("row:{BOX}")).is_some(),
+                "the writing row is drawn at the live edge after K",
+            );
+            true
+        }),
+    )
+}
