@@ -195,17 +195,27 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
             true
         }),
     ));
-    stages.push((
-        "keep the selected value visible",
-        Box::new(move |_, w, elapsed| {
-            if elapsed < Duration::from_millis(550) {
-                return false;
-            }
-            focused_export(w);
-            shot(&out, "settings-selected-narrow");
-            true
-        }),
-    ));
+    for (capture, next_height) in [
+        ("settings-selected-narrow", Some(900.)),
+        ("settings-selected-tall", Some(272.)),
+        ("settings-selected-short", None),
+    ] {
+        let dir = out.clone();
+        stages.push((
+            capture,
+            Box::new(move |_, w, elapsed| {
+                if elapsed < Duration::from_millis(550) {
+                    return false;
+                }
+                focused_export(w);
+                shot(&dir, capture);
+                if let Some(height) = next_height {
+                    w.window().set_size(slint::LogicalSize::new(760., height));
+                }
+                true
+            }),
+        ));
+    }
     stages
 }
 
@@ -214,6 +224,8 @@ fn focused_export(w: &AppWindow) {
     let pair = descendant(&tree, "setting-label:pref-export").and_then(|item| {
         let cell = owner(&item)?;
         let list = ancestors(cell.clone()).find(|p| p.downcast::<Flickable>().is_some())?;
+        let result = super::row(w, "pref-export")?;
+        label_bounds(&cell, &result.detail)?;
         Some((area(&cell), area(&list)))
     });
     check(
