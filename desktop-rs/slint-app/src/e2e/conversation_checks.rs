@@ -342,10 +342,9 @@ pub fn conversation_view_check(out: String) {
             true
         })),
         rollover::focused(focused),
+        rollover::back_to_live(),
         ("update the running turn", Box::new(|app, _, _| {
-            // K deliberately visits a card. Resume the live edge for the next turn update.
-            crate::artifacts_view::leave(app);
-            app.to_latest();
+            check(app.active_report().reading_the_end(), "still following before the live update");
             let at = now_ms();
             let event = json!({"ops": [
                 {"op": "status", "activity": {"state": "tool", "headline": "", "turn_started_ms": at - 17_000, "tool": {"name": "Bash", "label": "cargo build", "started_at_ms": at - 2_000}}},
@@ -355,12 +354,13 @@ pub fn conversation_view_check(out: String) {
             check(control("/__control/live-event", &json!({"session": SESSION, "event": event})).is_ok(), "a fork's turn runs a tool while the agent's own turn works for another agent");
             true
         })),
-        ("running live", Box::new(move |_app, window, elapsed| {
+        ("running live", Box::new(move |app, window, elapsed| {
             let Some(boxed) = row(BOX) else { return false };
             if boxed.live.title != "Running cargo build…" || elapsed < Duration::from_millis(400) {
                 return false;
             }
             check(boxed.live.secondary == "Temporary fork · Main with another agent · Reading files", &format!("the agent's own turn is a quiet line in the box: {:?}", boxed.live.secondary));
+            check(app.active_report().reading_the_end(), "the extra live status line keeps the reader at the end");
             check(boxed.live.expandable && !boxed.live.expanded, "the box opens in place");
             let ids = ids();
             check(!ids.iter().any(|i| matches!(i.as_str(), "live:it-1" | "live:it-failed" | "live:it-0")), &format!("the turn's tools and its words in between are not drawn: {ids:?}"));
