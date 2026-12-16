@@ -41,7 +41,7 @@ fn bubble_insets(w: &crate::AppWindow, id: &str) {
 
 // Check both directions. Log entries and very narrow cards have no
 // room for a ring inside the row, so the mark lives in the gutter.
-fn mark(window: &crate::AppWindow, matched: Option<Rect>, outgoing: bool) {
+pub(super) fn mark(window: &crate::AppWindow, matched: Option<Rect>, outgoing: bool) {
     let Some((x, y, width, h)) = matched else {
         check(false, "marked row visible");
         return;

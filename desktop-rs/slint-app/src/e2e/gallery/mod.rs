@@ -112,6 +112,7 @@ pub(super) fn start(name: &str, out: String) {
         "gallery-copy-pair" => chrome_checks::copy_pair(&mut stages, &out),
         "gallery-findbar" => findbar::stages(&mut stages, &out),
         "gallery-marks" => marks::stages(&mut stages, &out),
+        "gallery-mark-dismiss" => marks::dismiss::stages(&mut stages, &out),
         "gallery-mark-focus" => marks::navigation::focus(&mut stages),
         "gallery-mark-input" => marks::input::stages(&mut stages, &out),
         "gallery-menus" => menus::stages(&mut stages, &out),
