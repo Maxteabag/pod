@@ -782,7 +782,7 @@ export component Row inherits Rectangle {
                         color: root.chat.busy ? Palette.muted : Palette.warning;
                         font-size: root.status-preview ? ChromeText.detail : ChromeText.note;
                         wrap: root.captions-below ? word-wrap : no-wrap;
-                        max-height: 3 * Grid.pixel * Math.ceil((self.font-metrics.ascent - self.font-metrics.descent) / Grid.pixel);
+                        max-height: 3 * Math.ceil((self.font-metrics.ascent - self.font-metrics.descent) / Grid.pixel) * Grid.pixel;
                         overflow: elide;
                     }
                     if root.separate-stamp: Text {
