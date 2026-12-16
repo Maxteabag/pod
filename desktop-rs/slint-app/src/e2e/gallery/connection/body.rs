@@ -30,6 +30,7 @@ fn edit(w: &AppWindow, content: &str, action: &str) {
     let ready = enabled();
     let bridge = w.global::<ConnectionBridge>();
     bridge.set_dialog_state("pairing".into());
+    headless::type_text("7");
     let busy = enabled();
     bridge.set_dialog_state("live".into());
     let restored = enabled();
@@ -149,7 +150,12 @@ fn reveal(out: &str, scene: &'static str) -> Stage {
             let button_budget: f32 = occupied[1..].iter().map(|r| r.2 + 8.).sum();
             if button_budget + 120. <= card.2 - 48. {
                 check(
-                    occupied[1..].iter().all(|b| b.0 >= label.0 + label.2 + 7.5),
+                    occupied[1..].iter().all(|b| {
+                        b.0 >= label.0 + label.2 + 7.5
+                            && label.1 < b.1 + b.3
+                            && b.1 < label.1 + label.3
+                            && (b.1 + b.3 / 2. - button.1 - button.3 / 2.).abs() <= 0.51
+                    }),
                     &format!("{scene} stays inline when all actions fit in {card:?}"),
                 );
             }

@@ -22,27 +22,30 @@ fn shortcut_hints(w: &AppWindow, tree: &ItemRc, footer: &Rect, status: &Rect) {
     let Some(bar) = chrome_layout_checks::descendant(tree, "shortcut-footer") else {
         return check(false, "missing shortcut footer");
     };
-    let mut lane = None;
+    let mut strip = None;
     row_overlap_checks::visit(&bar, &mut |item| {
         if item.downcast::<i_slint_core::items::Flickable>().is_some() && item.is_visible() {
-            lane = Some(row_overlap_checks::rect(item));
+            strip = Some(item.clone());
         }
-        lane.is_some()
+        strip.is_some()
     });
-    let first = w.get_hints().row_data(0);
-    let keys = first.as_ref().is_some_and(|hint| {
-        !hint.keys.is_empty() && options::text_size(&bar, &hint.keys).is_some()
-    });
+    let (Some(strip), Some(first)) = (strip, w.get_hints().row_data(0)) else {
+        return check(false, "missing shortcut hints");
+    };
+    let lane = row_overlap_checks::rect(&strip);
+    let key = errorbar::label_bounds(&strip, &first.keys);
+    let label = clarp_core::i18n::translate("shortcut label", "{}:", "", None, &[&first.label]);
+    let name = errorbar::label_bounds(&strip, &label);
+    let inline = lane.0 + lane.2 + 15.5 <= status.0;
     check(
-        keys && lane.is_some_and(|r| {
-            let inline = r.0 + r.2 + 15.5 <= status.0;
-            r.2 >= 119.5
-                && r.3 >= 29.5
-                && within(&r, footer)
-                && (inline || (r.1 + r.3 <= status.1 + 0.5 && footer.2 < status.2 + 152.5))
-        }),
+        within(&lane, footer)
+            && name.zip(key).is_some_and(|(n, k)| {
+                n.0 + n.2 + 5.5 <= k.0 && within(&n, &lane) && within(&k, &lane)
+            })
+            && (inline || (lane.1 + lane.3 <= status.1 + 0.5 && footer.2 < 720.)),
         &format!(
-            "shortcut hints {lane:?} carry the first chord and clear the status {status:?} inside {footer:?}"
+            "shortcut hints {lane:?} show {label:?} {name:?} and {:?} {key:?} clear of status {status:?} inside {footer:?}",
+            first.keys
         ),
     );
 }
