@@ -9,7 +9,7 @@
 //! Artifacts).
 
 use clarp_engine::Engine;
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::{App, AppWindow, ChatChoice, ChatMenu};
 use clarp_core::tr;
@@ -126,11 +126,17 @@ pub fn close(window: &AppWindow) {
     window.set_history_pane(Default::default());
 }
 
-/// Keep only the visible owner of a pending history choice. A different
-/// chat using the same pane must never inherit its Return key.
-pub(super) fn sync_history(app: &App, window: &AppWindow) {
+/// A menu on a pane left behind in a different workspace must not capture
+/// the next press. History additionally belongs to the original session.
+pub(super) fn sync_owner(app: &App, window: &AppWindow) {
     let menu = window.global::<ChatMenu>();
     if menu.get_submenu() != "history" {
+        let owner = menu.get_open();
+        if !owner.is_empty() && !window.get_panes().iter().any(|p| {
+            p.shown && p.id == owner && !p.is_artifact && !p.session.is_empty()
+        }) {
+            close(window);
+        }
         return;
     }
     if let Some(active) = app.active_view()
@@ -258,7 +264,7 @@ pub fn wire(window: &AppWindow) {
             menu.set_submenu("history".into());
             menu.set_open(pane);
             crate::pump_now(&app);
-            sync_history(&app, &window);
+            sync_owner(&app, &window);
         }
     });
     menu.on_switch_history(|pane, choice| {

@@ -109,6 +109,7 @@ export component ChatMenuItem inherits Rectangle {
             source: @image-url("../icons/check.svg");
             width: ChromeText.label;
             height: ChromeText.label;
+            y: (parent.height - self.height) / 2;
             colorize: Palette.accent;
             opacity: root.checked ? 1 : 0;
             accessible-role: none;
