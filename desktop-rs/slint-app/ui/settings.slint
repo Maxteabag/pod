@@ -193,7 +193,6 @@ export component Settings inherits Rectangle {
     background: Palette.window;
 
     property <int> update-action;
-    changed query => { root.manual-scroll = false; }
     changed current => { root.update-action = 0; root.manual-scroll = false; }
 
     function update-current() -> bool {
@@ -223,6 +222,7 @@ export component Settings inherits Rectangle {
     // A resize can evict the current delegate entirely. Request its
     // placement from the list, leaving an explicit scroll alone.
     property <bool> manual-scroll;
+    property <{ w: length, h: length, y: length }> settled;
     function request-row(index: int) {
         root.attempts = 0;
         root.placed = -1;
@@ -233,7 +233,12 @@ export component Settings inherits Rectangle {
             root.request-row(root.current);
         }
     }
-    function user-scrolled() { root.manual-scroll = true; root.requested = -1; }
+    function user-scrolled() {
+        if (Math.abs(list.content-y - root.settled.y) > Grid.optical0_5) {
+            root.manual-scroll = true;
+            root.requested = -1;
+        }
+    }
     function navigate(index: int) {
         if (index < 0 || index >= root.rows.length) { return; }
         root.moved(index);
@@ -258,6 +263,7 @@ export component Settings inherits Rectangle {
                 } else if (start + height > list.visible-height + Grid.optical0_5) {
                     list.content-y = list.visible-height - height - root.row-top;
                 } else {
+                    root.settled = { w: list.visible-width, h: list.visible-height, y: list.content-y };
                     root.requested = -1;
                 }
             }
@@ -282,9 +288,12 @@ export component Settings inherits Rectangle {
                 return accept;
             }
             if (event.text == Key.PageDown || event.text == Key.PageUp) {
-                root.user-scrolled();
                 let distance = list.visible-height * (event.text == Key.PageDown ? -0.9 : 0.9);
-                list.content-y = Math.min(0, Math.max(list.visible-height - list.content-height, list.content-y + distance));
+                let offset = Math.min(0px, Math.max(list.visible-height - list.content-height, list.content-y + distance));
+                if (offset != list.content-y) {
+                    list.content-y = offset;
+                    root.user-scrolled();
+                }
                 return accept;
             }
             if (event.text == Key.Home) { root.navigate(root.next(-1, 1)); return accept; }
@@ -639,6 +648,12 @@ export component Settings inherits Rectangle {
                     changed visible-width => { root.reflow(); }
                     changed visible-height => { root.reflow(); }
                     scrolled => { root.user-scrolled(); }
+                    // Scrollbar arrows and wheel input over the track can
+                    // move the content without emitting scrolled.
+                    changed content-y => {
+                        if (root.requested < 0 && keys.has-focus && self.visible-width == root.settled.w
+                            && self.visible-height == root.settled.h) { root.user-scrolled(); }
+                    }
                 for row[index] in root.rows: setting := Rectangle {
                     property <bool> is-update: row.kind == "host-software-update";
                     // Reserve the full title, scope and shortcut before placing a value beside them.
@@ -1018,6 +1033,7 @@ export component Settings inherits Rectangle {
     }
     // Rust emptied the search (Escape, opening the page): the field follows.
     changed query => {
+        root.manual-scroll = false;
         if (search.text != root.query) { search.text = root.query; }
     }
 }
