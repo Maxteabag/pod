@@ -44,7 +44,7 @@ fn tabs(w: &AppWindow, state: &str, words: &str, badge: bool) {
             );
         };
         check(
-            (screen.2 < 1000. || long.is_some())
+            (screen.2 < 719. || long.is_some())
                 && caption.0 - frame.0 >= 3.5
                 && frame.0 + frame.2 - caption.0 - caption.2 >= 3.5,
             &format!("scope caption {caption:?} clears both edges of {frame:?}"),
@@ -100,15 +100,44 @@ fn detail(w: &AppWindow, words: &str) {
     let inline = format!("{words}  ·  {url}");
     let split = format!("{words}\n{url}");
     // An inline separator may not wrap to an otherwise empty line.
-    let shown = errorbar::label_bounds(&list, &inline)
-        .filter(|b| options::text_size(&list, &inline).is_some_and(|size| size.0 <= b.2 + 1.))
-        .or_else(|| errorbar::label_bounds(&list, &split));
+    let single = errorbar::label_bounds(&list, &inline)
+        .filter(|b| options::text_size(&list, &inline).is_some_and(|size| size.0 <= b.2 + 1.));
+    let shown = single.or_else(|| errorbar::label_bounds(&list, &split));
     let title = area("setting-label:connection");
+    // Inspect the leading letters of the state. The URL on the next
+    // line and the chevron on the right cannot supply these pixels.
+    let ink = shown.is_some_and(|(x, y, width, height)| {
+        let frame = headless::frame_rgb();
+        let scale = w.window().scale_factor();
+        let px = |at: f32| (at * scale).round() as u32;
+        let bottom = if single.is_some() {
+            y + height
+        } else {
+            y + (height / 2.).min(30.)
+        };
+        let Some(paper) = frame.get_pixel_checked(px(x - 2.), px(y)) else {
+            return false;
+        };
+        let text = rgb(w.global::<Palette>().get_chrome_text());
+        (px(y)..px(bottom))
+            .filter(|&line| {
+                (px(x)..px(x + width.min(30.))).any(|col| {
+                    frame
+                        .get_pixel_checked(col, line)
+                        .is_some_and(|p| status_ink(p.0, paper.0, text))
+                })
+            })
+            .nth(2)
+            .is_some()
+    });
     check(
         !url.is_empty()
-            && shown.is_some()
+            && ink
             && title.is_some_and(|r| within(&r, &row_overlap_checks::rect(&list))),
-        &format!("visible Host action starts with {words} and includes its address at {shown:?}"),
+        &format!(
+            "visible Host action starts with {words} and includes its address at {shown:?}, inline {}, ink {ink}",
+            single.is_some()
+        ),
     );
 }
 
@@ -175,6 +204,14 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
         "open Host from its tab",
         Box::new(|_, w, _| {
             check(click(HOST), "Host tab accepts a pointer");
+            w.window().set_size(slint::LogicalSize::new(720., 800.));
+            true
+        }),
+    ));
+    stages.push(capture(out, "scope-name", "host", "live", false));
+    stages.push((
+        "shrink the Settings page",
+        Box::new(|_, w, _| {
             w.window().set_size(slint::LogicalSize::new(290., 800.));
             true
         }),
@@ -213,8 +250,45 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
         false,
     ));
     stages.push((
+        "select local while reconnecting",
+        Box::new(|_, _, _| click(LOCAL)),
+    ));
+    stages.push(capture(
+        out,
+        "scope-local-warning",
+        "client",
+        "reconnecting",
+        true,
+    ));
+    stages.push((
+        "select Host while reconnecting",
+        Box::new(|_, _, _| click(HOST)),
+    ));
+    stages.push(capture(out, "scope-both", "host", "reconnecting", true));
+    stages.push((
+        "open the connection action during the outage",
+        Box::new(|_, _, _| click("setting-label:connection")),
+    ));
+    stages.push((
+        "connection opens during the outage",
+        Box::new(|_, w, t| {
+            if t < Duration::from_millis(350) || w.get_overlay() != "connection" {
+                return false;
+            }
+            let value = element("connection-status").and_then(|item| item.accessible_label());
+            check(
+                value.as_deref() == Some(translated("Reconnecting…").as_str()),
+                &format!("Connection dialog reflects the outage {value:?}"),
+            );
+            click("connection-cancel")
+        }),
+    ));
+    stages.push((
         "retry against the unavailable Host",
         Box::new(|app, w, _| {
+            if !w.get_overlay().is_empty() {
+                return false;
+            }
             w.window().set_size(slint::LogicalSize::new(480., 800.));
             app.engine.borrow_mut().reconnect();
             crate::pump();
