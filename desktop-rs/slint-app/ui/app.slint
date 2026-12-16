@@ -23,14 +23,14 @@ export { ConnectionLabels }
 import { DialogsBridge } from "features/dialogs_bridge.slint";
 export {
     RailItem, NavBridge, UpdatesBridge, PreviewBridge,
-    ProcessesBridge, KeymapBridge, ReportBridge, ConnectionBridge, DialogsBridge,
+    Keys, ProcessesBridge, KeymapBridge, ReportBridge, ConnectionBridge, DialogsBridge,
 }
 import { Hint, HelpGroup, ShortcutBar, ErrorBanner } from "chrome_overlays.slint";
 export { Hint, HelpGroup }
 import { AppOverlays } from "app_overlays.slint";
-import { TooltipState, TooltipOverlay } from "tooltip.slint";
-import { Attachment, MentionRow, MentionBridge, ComposerKeys, WaitingTurn, SendChoice, SendOption } from "composer.slint";
-export { MentionRow, MentionBridge, ComposerKeys, WaitingTurn, SendChoice, SendOption }
+import { Keys, TooltipState, TooltipOverlay } from "tooltip.slint";
+import { Attachment, MentionRow, MentionBridge, WaitingTurn, SendChoice, SendOption } from "composer.slint";
+export { MentionRow, MentionBridge, WaitingTurn, SendChoice, SendOption }
 import { MessageRow, ErrorCard, ErrorAction, ReceiptRow, MessageBlock, CodeMark, MessageImage, TableRow, ToolRow, MeasureRow, ScrollBook, BlockBridge, TableFit } from "transcript.slint";
 export { BlockBridge, TableFit }
 import { Workspace, PaneView, SplitView, WorkspaceTab, DraftMirror, ChatMenu, ChatChoice, BranchLink } from "workspace.slint";
@@ -191,6 +191,11 @@ export component AppWindow inherits Window {
     in property <string> sidebar-cursor;
     out property <bool> search-focused: sidebar.search-has-focus;
     property <bool> workspace-menu-allowed: sidebar.visible && !root.nav-rail-visible && !root.switcher-open && root.overlay == "";
+    public function toggle-workspace-menu() -> bool {
+        if (!self.workspace-menu-allowed) { return false; }
+        sidebar.workspace-menu-open = !sidebar.workspace-menu-open;
+        return true;
+    }
     changed workspace-menu-allowed => {
         if (!root.workspace-menu-allowed) { sidebar.workspace-menu-open = false; }
     }

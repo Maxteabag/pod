@@ -80,16 +80,10 @@ pub fn is_modifier(text: &str) -> bool {
         .any(|m| slint::SharedString::from(*m) == text)
 }
 
-/// Cmd chords a Mac keeps for itself or the text field: copy, paste, cut,
-/// select all, undo/redo, delete to line start, quit, hide, minimise. The
-/// Control key still runs the bindings on these (Control+C stops an agent).
-const MAC_SYSTEM_CHORDS: &[&str] =
-    &["Ctrl+A", "Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+Z", "Ctrl+Shift+Z", "Ctrl+Y", "Ctrl+Backspace", "Ctrl+Q", "Ctrl+H", "Ctrl+M"];
-
 /// On macOS, a Cmd chord that is the system's or the text field's: no
 /// binding takes it. Never elsewhere.
 pub fn left_to_the_system(chord: &str, held: Modifiers) -> bool {
-    cfg!(target_os = "macos") && held.control && MAC_SYSTEM_CHORDS.contains(&chord)
+    cfg!(target_os = "macos") && held.control && crate::keymap::mac_system_chord(chord)
 }
 
 /// `CLARP_KEY_TRACE=1`: every key, modifier report and decision to stderr.

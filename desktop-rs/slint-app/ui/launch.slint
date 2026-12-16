@@ -295,8 +295,9 @@ export component NewSessionHub inherits Modal {
                 IconButton {
                     y: (parent.height - self.height) / 2;
                     icon: @image-url("icons/rail-close.svg");
-                    // i18n: New Session dialog, accessibility label and tooltip of the close button (verb: cancel); Esc is the key name and stays untranslated
-                    label: @tr("Cancel · Esc");
+                    // i18n: New Session dialog, accessibility label and tooltip of the close button (verb: cancel)
+                    label: @tr("Cancel");
+                    shortcut-action: "escape";
                     clicked => { LaunchHub.cancel(); }
                 }
             }

@@ -2,7 +2,7 @@ import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
 import { Palette, ChatLook, Look } from "../theme.slint";
-import { TipButton, ComposerKeys } from "../composer.slint";
+import { TipButton } from "../composer.slint";
 import { TypingIndicator } from "../cells.slint";
 import { ProfileBridge } from "../profile.slint";
 import { KeyHint } from "../kit/chips.slint";
@@ -34,12 +34,8 @@ export component PaneJumpButton inherits Rectangle {
             ? @tr("Jump to latest, new messages below")
             // i18n: chat, accessibility label of the round button that scrolls to the newest message (an action)
             : @tr("Jump to latest");
-        // i18n: chat, start of the jump-to-latest button's tooltip when new messages arrived below the view
-        tip: (root.news ? @tr("New below") + " · " : "") + (ComposerKeys.latest == ""
-            // i18n: chat, tooltip of the round button that scrolls to the newest message (short: the latest message)
-            ? @tr("Latest")
-            // i18n: chat, tooltip of the round button that scrolls to the newest message; {} is its key binding, e.g. Ctrl+End
-            : @tr("Latest · {}", ComposerKeys.latest));
+        tip: self.label;
+        shortcut-action: "jump-latest";
         accessible-id: "jump-latest:" + root.pane-id;
         clicked => { root.jump(); }
     }

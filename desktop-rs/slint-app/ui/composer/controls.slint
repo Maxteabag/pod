@@ -2,7 +2,7 @@ import { Grid } from "@beauty/tokens.slint";
 import { Design, ChatLook } from "../design.slint";
 import { Palette } from "../theme.slint";
 import { Button } from "../primitives.slint";
-import { TooltipArea } from "../tooltip.slint";
+import { Keys, TooltipArea } from "../tooltip.slint";
 
 // The hit area and the accessibility box never move. The face travels into
 // its own base, taking the glyph with it and staying inside the target.
@@ -58,6 +58,8 @@ export component ComposerTool inherits ComposerKey {
     in property <color> tint;
     in property <string> label;
     in property <string> tip;
+    in property <string> shortcut-action;
+    in property <string> shortcut-context: Keys.context;
     in property <length> anchor-top: self.absolute-position.y;
     in property <bool> tip-start;
     callback clicked();
@@ -77,6 +79,8 @@ export component ComposerTool inherits ComposerKey {
     }
     key-touch := TooltipArea {
         anchor-top: root.anchor-top;
+        shortcut-action: root.shortcut-action;
+        shortcut-context: root.shortcut-context;
         tip: root.tip;
         tip-align: root.tip-start ? "start" : "end";
         mouse-cursor: pointer;

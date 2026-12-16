@@ -1,3 +1,4 @@
+import { Keys } from "../tooltip.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
@@ -65,8 +66,8 @@ export component ComposerNotices inherits VerticalLayout {
             accessible-label: root.live-transcript;
         }
         if root.live-transcript != "": Text {
-            // i18n: composer, short send shortcut hint at the right of the live transcript preview; Ctrl+Shift+Space is a key name and stays untranslated
-            text: @tr("Ctrl+Shift+Space sends");
+            // i18n: composer, short send shortcut hint beside the live dictation; {} is the current voice shortcut
+            text: Keys.label("talk") == "" ? "" : @tr("{} sends", Keys.label("talk"));
             color: Palette.muted;
             font-size: ChromeText.note;
             horizontal-stretch: 0;

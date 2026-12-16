@@ -206,6 +206,7 @@ export component SkillsInspector inherits Modal {
                 icon: @image-url("icons/close.svg");
                 // i18n: Loaded Skills & Tools inspector, close button (verb)
                 tip: @tr("Close");
+                shortcut-action: "escape";
                 clicked => { SkillsInspectorBridge.close(); }
             }
         }

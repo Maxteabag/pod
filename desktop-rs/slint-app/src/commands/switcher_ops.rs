@@ -579,16 +579,14 @@ pub fn keymap_import(app: &App, window: &AppWindow, text: &str) {
 /// The keys spelled outside the shortcut bar (the banners'), as the user
 /// bound them.
 pub fn refresh_keys(app: &App, window: &AppWindow) {
+    let keys = window.global::<crate::Keys>();
+    keys.set_revision(keys.get_revision().wrapping_add(1));
     let overrides = overrides(app);
     let shown = |actions: &[&str]| actions.iter().find_map(|a| keymap::shown("pane", a, &overrides)).unwrap_or_default();
     window.set_error_dismiss_key(shown(&["dismiss-error", "escape"]).into());
     window.set_save_warning_dismiss_key(shown(&["dismiss-layout-warning", "escape"]).into());
     window.set_save_warning_keep_key(shown(&["keep-layout"]).into());
-    // The composer's Stop and jump-to-latest buttons name their keys.
-    let keys = window.global::<crate::ComposerKeys>();
-    keys.set_stop(shown(&["stop-agent"]).into());
-    keys.set_latest(shown(&["jump-latest"]).into());
-    keys.set_send_now(shown(&["send-queued"]).into());
+
 }
 
 pub fn keymap_export(app: &App, window: &AppWindow) {

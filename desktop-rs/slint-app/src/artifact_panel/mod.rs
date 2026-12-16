@@ -678,7 +678,26 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
         }
         return false;
     }
-    if chord == "Ctrl+F" && reader::show(&bridge) { return true; }
+    let action = crate::keymap::local_action("artifact-viewer", chord);
+    if action == Some("viewer-find") && reader::show(&bridge) {
+        return true;
+    }
+    if action == Some("viewer-fullscreen") {
+        let fullscreen = !bridge.get_fullscreen();
+        bridge.set_fullscreen(fullscreen);
+        bridge.invoke_fullscreen_changed(fullscreen);
+        return true;
+    }
+    if action == Some("viewer-wrap") && bridge.get_showing_source() {
+        bridge.set_wrap(!bridge.get_wrap());
+        return true;
+    }
+    if action == Some("viewer-copy") && !bridge.get_export_text().is_empty()
+        && matches!(bridge.get_mode().as_str(), "code" | "table" | "report")
+    {
+        window.global::<crate::BlockBridge>().invoke_copy(bridge.get_export_text());
+        return true;
+    }
     let mode = bridge.get_mode();
     if mode == "native_ui" && crate::native_ui::canvas_key(window, chord) {
         return true;
@@ -720,8 +739,8 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
         }
         return false;
     }
-    match chord {
-        "Left" => {
+    match action.unwrap_or(chord) {
+        "viewer-previous" => {
             if mode == "image" && bridge.get_images().row_count() > 1 {
                 bridge.invoke_image_moved(-1);
                 return true;
@@ -731,7 +750,7 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
                 return true;
             }
         }
-        "Right" => {
+        "viewer-next" => {
             if mode == "image" && bridge.get_images().row_count() > 1 {
                 bridge.invoke_image_moved(1);
                 return true;
@@ -741,7 +760,7 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
                 return true;
             }
         }
-        "Backspace" if total > 0 => {
+        "viewer-list" if total > 0 => {
             let session = LIST_SESSION.with_borrow(Clone::clone);
             show_list(app, window, &session);
             return true;
@@ -756,7 +775,7 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
                 return true;
             }
         }
-        "Escape" => {
+        "escape" => {
             close(app, window);
             return true;
         }

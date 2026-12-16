@@ -2,7 +2,7 @@ import { ControlLabel } from "../theme.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Palette, Look, ChatLook } from "../theme.slint";
-import { TooltipArea } from "../tooltip.slint";
+import { Keys, TooltipArea } from "../tooltip.slint";
 
 // Pure-props button primitives. Only theme tokens are read here; no bridge globals.
 
@@ -10,6 +10,8 @@ import { TooltipArea } from "../tooltip.slint";
 export component IconButton inherits Rectangle {
     in property <image> icon;
     in property <string> tip;
+    in property <string> shortcut-action;
+    in property <string> shortcut-context: Keys.context;
     in property <string> label;
     in property <bool> enabled: true;
     in property <bool> danger;
@@ -44,6 +46,8 @@ export component IconButton inherits Rectangle {
 
     touch := TooltipArea {
         enabled: root.enabled;
+        shortcut-action: root.shortcut-action;
+        shortcut-context: root.shortcut-context;
         tip: root.tooltip-text;
         tip-align: root.align-tip-end ? "end" : "center";
         tip-below: true;

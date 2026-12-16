@@ -253,8 +253,9 @@ export component Updates inherits Rectangle {
                     y: (parent.height - self.height) / 2;
                     size: Grid.u15;
                     icon: @image-url("icons/refresh.svg");
-                    // i18n: Updates page, refresh button (verb phrase); Ctrl+R is its shortcut, key names left as is
-                    label: @tr("Refresh updates (Ctrl+R)");
+                    // i18n: Updates page, refresh button (verb phrase)
+                    label: @tr("Refresh updates");
+                    shortcut-action: "refresh";
                     clicked => { root.refresh(); }
                 }
                 IconButton {
@@ -263,6 +264,7 @@ export component Updates inherits Rectangle {
                     icon: @image-url("icons/close.svg");
                     // i18n: Updates page, close button that returns to chats
                     label: @tr("Back to chats");
+                    shortcut-action: "chats";
                     clicked => { root.close(); }
                 }
             }

@@ -423,6 +423,7 @@ export component QueueDialog inherits Modal {
                 icon: @image-url("icons/rail-close.svg");
                 // i18n: Queued messages dialog, icon button that closes the dialog (verb)
                 label: @tr("Close");
+                shortcut-action: "escape";
                 clicked => { AgentDialogs.cancel(); }
             }
         }

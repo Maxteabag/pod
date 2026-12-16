@@ -1,3 +1,4 @@
+import { TooltipArea } from "tooltip.slint";
 import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
 import { Grid } from "@beauty/tokens.slint";
@@ -9,6 +10,7 @@ import { Palette, Look, ChatLook } from "theme.slint";
 export component Field inherits Rectangle {
     in-out property <string> text <=> inner.text;
     in property <string> placeholder-text;
+    in property <string> shortcut-action;
     in property <string> input-id;
     in property <InputType> input-type <=> inner.input-type;
     in property <bool> enabled <=> inner.enabled;
@@ -38,8 +40,11 @@ export component Field inherits Rectangle {
     preferred-width: Grid.u100;
     horizontal-stretch: 1;
     vertical-stretch: 0;
-    TouchArea {
+    TooltipArea {
         enabled: root.enabled;
+        tip: root.shortcut-action != "" ? root.placeholder-text : "";
+        shortcut-action: root.shortcut-action;
+        tip-below: true;
         mouse-cursor: MouseCursor.text;
         clicked => { inner.focus(); }
     }

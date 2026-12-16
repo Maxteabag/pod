@@ -2,7 +2,7 @@ import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
 import { Palette, Look, ChatLook } from "../theme.slint";
-import { TooltipArea } from "../tooltip.slint";
+import { Keys, TooltipArea } from "../tooltip.slint";
 
 export struct Attachment {
     id: string,
@@ -40,6 +40,8 @@ export global MentionBridge {
     in property <int> model-index: -1;
     in property <[string]> effort-labels;
     in property <int> effort-index: -1;
+    in property <int> model-request;
+    in property <int> context-request;
     callback open-model-popover(string);
     callback pick-backend(string, int);
     callback pick-model(string, int);
@@ -73,14 +75,6 @@ export struct WaitingTurn {
     take-over: bool,
 }
 
-// The keys the composer's buttons name in their tips, as the user bound
-// them (commands.rs refresh_keys).
-export global ComposerKeys {
-    in property <string> stop: "Ctrl+.";
-    in property <string> latest: "Ctrl+End";
-    in property <string> send-now: "Ctrl+Shift+Enter";
-}
-
 // Send choices during a turn (#920, on a Host with Send while working): the
 // two choices other than the Host's setting, for one message. Rust fills
 // the choices for the open chat's Host; the menu sets `once`, which the
@@ -103,6 +97,8 @@ export component TipButton inherits Rectangle {
     in property <color> tint: Palette.muted;
     // Shown above the button while it is hovered ("Stop · Ctrl+.").
     in property <string> tip;
+    in property <string> shortcut-action;
+    in property <string> shortcut-context: Keys.context;
     in property <length> anchor-top: self.absolute-position.y;
     // Place the tooltip below the button (for top-bar header buttons).
     in property <bool> tip-below: false;
@@ -153,6 +149,8 @@ export component TipButton inherits Rectangle {
     touch := TooltipArea {
         anchor-top: root.anchor-top;
         enabled: root.enabled;
+        shortcut-action: root.shortcut-action;
+        shortcut-context: root.shortcut-context;
         tip: root.tip;
         tip-align: root.tip-start ? "start" : "end";
         tip-below: root.tip-below;

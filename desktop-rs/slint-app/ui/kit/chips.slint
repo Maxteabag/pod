@@ -170,3 +170,30 @@ export component KeyHint inherits Rectangle {
         clicked => { root.clicked(); }
     }
 }
+
+// A passive shortcut badge for the window tooltip.
+export component ShortcutKeycap inherits Rectangle {
+    in property <string> key;
+    preferred-width: glyphs.preferred-width + 2 * Space.tight;
+    height: glyphs.preferred-height + 2 * Space.pin;
+    border-radius: Design.chip;
+    border-width: Grid.pixel;
+    border-color: Palette.border;
+    background: Palette.control;
+    accessible-role: text;
+    accessible-id: "tooltip-shortcut";
+    accessible-label: root.key;
+    glyphs := Text {
+        accessible-role: none;
+        x: Space.tight;
+        width: Math.max(0px, parent.width - 2 * self.x);
+        height: parent.height;
+        text: root.key;
+        color: Palette.chrome-text;
+        font-family: Palette.code-family;
+        font-size: ChromeText.note;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}

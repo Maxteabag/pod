@@ -116,6 +116,11 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         }
         // Ctrl+F in a chat: the find bar (message search where none is open).
         "find-in-chat" => {
+            let menu = window.global::<crate::ChatMenu>();
+            if !menu.get_open().is_empty() {
+                menu.invoke_search_in_chat();
+                return true;
+            }
             if window.get_surface() != "chats" || !crate::find_view::open(app, window) {
                 return run(app, window, "search-messages");
             }
@@ -157,6 +162,14 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         "agent-processes" => crate::processes_view::toggle(app, window),
         "orchestrator" => crate::orchestrator_view::open(app, window),
         "loaded-skills" => crate::skills_inspector_view::open(app, window, None),
+        "chat-menu" => {
+            let menu = window.global::<crate::ChatMenu>();
+            if menu.get_open().is_empty() {
+                menu.invoke_opened(app.active_id());
+            } else {
+                crate::chat_menu::close(window);
+            }
+        }
         "agent-profile" => crate::profile_view::open(app, window, &selected),
         // The profile's and overview's Relaunch: the Start dialog, replacing
         // the agent (Main.qml opens it the same way).
@@ -305,6 +318,16 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             }
         }
         "agent-search" => window.invoke_focus_search(),
+        "workspace-menu" => return window.invoke_toggle_workspace_menu(),
+        "attach" => window.invoke_attach(app.active_id()),
+        "model-picker" | "composer-menu" => {
+            let bridge = window.global::<crate::MentionBridge>();
+            if action == "model-picker" {
+                bridge.set_model_request(bridge.get_model_request().wrapping_add(1));
+            } else {
+                bridge.set_context_request(bridge.get_context_request().wrapping_add(1));
+            }
+        }
         // Sub-agents under the cursor's chat; folding from a sub-agent
         // moves the cursor up to its chat and folds that.
         "fold" | "unfold" => {
@@ -505,6 +528,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         "artifacts" | "artifacts-library" => {
             crate::artifacts_library_view::open(app, window);
         }
+        "chat-artifacts" => crate::artifact_panel::open_list(app, window, &selected),
         "toggle-artifacts" => {
             crate::artifact_panel::toggle(app, window);
         }

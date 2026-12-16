@@ -15,6 +15,7 @@ import { TooltipArea } from "../tooltip.slint";
 component HeaderAction inherits Rectangle {
     in property <image> icon;
     in property <string> caption;
+    in property <string> shortcut-action;
     in property <int> count: -1;
     in property <length> limit;
     in property <bool> compact;
@@ -77,7 +78,8 @@ component HeaderAction inherits Rectangle {
     }
     touch := TooltipArea {
         tip: root.label-span == 0px || (root.count > 0 && root.count-span == 0px)
-            ? root.accessible-label + (root.count > 0 ? " · " + root.count : "") : "";
+            ? root.accessible-label + (root.count > 0 ? " · " + root.count : "") : root.accessible-label;
+        shortcut-action: root.shortcut-action;
         tip-below: true;
         mouse-cursor: pointer;
         clicked => { root.activated(); }
@@ -181,6 +183,7 @@ export component PaneHeader inherits Rectangle {
       action-size: Grid.u16;
       pane-id: root.pane.id;
       model-label: root.has-readout ? root.model-label : "";
+      model-shortcut-action: root.pane.active ? "model-picker" : "";
       // i18n: chat header, accessibility label of the model and effort selector
       model-description: root.pane.tiered ? self.model-label : @tr("Model: {}", self.model-label);
       open-picker => { root.open-picker(self.x + self.width); }
@@ -217,7 +220,8 @@ export component PaneHeader inherits Rectangle {
       accessible-description: root.full-name;
       accessible-action-default => { ProfileBridge.open-for-pane(root.pane.id); }
       name-touch := TooltipArea {
-        tip: root.profile-tip;
+        tip: root.profile-tip == "" ? @tr("Agent profile") : root.profile-tip;
+        shortcut-action: root.pane.active ? "agent-profile" : "";
         tip-align: "start";
         tip-below: true;
         mouse-cursor: pointer;
@@ -327,6 +331,7 @@ export component PaneHeader inherits Rectangle {
       // i18n: chat header, compact label for the Loaded Skills & Tools button (noun)
       caption: @tr("Skills");
       count: root.pane.skills-count;
+      shortcut-action: root.pane.active ? "loaded-skills" : "";
       accessible-id: "pane-skills:" + root.pane.id;
       // i18n: chat header, button that opens the Loaded Skills & Tools inspector
       accessible-label: @tr("Loaded skills & tools");
@@ -342,6 +347,7 @@ export component PaneHeader inherits Rectangle {
       // i18n: chat header, label of the Artifacts side-panel button
       caption: @tr("Artifacts");
       count: root.pane.artifact-count;
+      shortcut-action: root.pane.active ? "chat-artifacts" : "";
       accessible-id: "pane-artifacts:" + root.pane.id;
       // i18n: chat header, button that opens the chat's artifacts in the right-hand side panel
       accessible-label: @tr("Artifacts");
@@ -359,6 +365,7 @@ export component PaneHeader inherits Rectangle {
       label: @tr("Chat menu");
       // i18n: Conversation pane header, tooltip for opening the chat actions menu
       tip: ChatMenu.open == root.pane.id ? "" : @tr("Chat menu");
+      shortcut-action: root.pane.active ? "chat-menu" : "";
       tint: ChatMenu.open == root.pane.id ? Palette.accent : Palette.muted;
       accessible-id: "chat-menu:" + root.pane.id;
       clicked => { ChatMenu.opened(root.pane.id); }

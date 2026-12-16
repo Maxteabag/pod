@@ -4,7 +4,7 @@ import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
 import { Palette, Look } from "../theme.slint";
 import { RailItem, RailIcon } from "../navrail.slint";
-import { TooltipArea } from "../tooltip.slint";
+import { Keys, TooltipArea } from "../tooltip.slint";
 
 // i18n-screen: sidebar
 
@@ -12,6 +12,8 @@ import { TooltipArea } from "../tooltip.slint";
 component FooterIconButton inherits Rectangle {
     in property <string> icon-key;
     in property <string> tip;
+    in property <string> shortcut-action;
+    in property <string> shortcut-context: Keys.context;
     in property <bool> active;
     in property <int> badge: 0;
     in property <bool> dot: false;
@@ -81,6 +83,8 @@ component FooterIconButton inherits Rectangle {
     }
 
     touch := TooltipArea {
+        shortcut-action: root.shortcut-action;
+        shortcut-context: root.shortcut-context;
         tip: root.suppress-tip ? "" : root.tip;
         tip-align: root.tip-align;
         mouse-cursor: pointer;
@@ -119,6 +123,7 @@ export component SidebarFooterStrip inherits VerticalLayout {
         if root.footer-nav-items.length >= 2: FooterIconButton {
             icon-key: root.footer-nav-items[0].icon-key;
             tip: root.footer-nav-items[0].tip;
+            shortcut-action: root.footer-nav-items[0].action;
             tip-align: "start";
             active: root.surface == root.footer-nav-items[0].action;
             badge: root.footer-nav-items[0].badge-kind == "attention" ? root.attention : 0;
@@ -136,6 +141,7 @@ export component SidebarFooterStrip inherits VerticalLayout {
             property <RailItem> trailing: root.footer-nav-items[root.footer-nav-items.length - 1];
             icon-key: trailing.icon-key;
             tip: trailing.tip;
+            shortcut-action: trailing.action;
             tip-align: root.footer-nav-items.length >= 2 ? "center" : "start";
             active: root.surface == trailing.action;
             badge: trailing.badge-kind == "attention" ? root.attention : 0;
@@ -149,6 +155,7 @@ export component SidebarFooterStrip inherits VerticalLayout {
             icon-key: "more";
             // i18n: sidebar footer, tooltip and accessibility label for the Workspace / More popover button
             tip: @tr("Workspace");
+            shortcut-action: "workspace-menu";
             tip-align: "end";
             active: root.menu-open || root.workspace-surface-active;
             dot: root.intentions-attention > 0;
@@ -293,7 +300,9 @@ export component WorkspacePopover inherits Rectangle {
                         }
                     }
 
-                    row-touch := TouchArea {
+                    row-touch := TooltipArea {
+                        tip: item.tip;
+                        shortcut-action: item.action;
                         mouse-cursor: pointer;
                         clicked => {
                             root.dismiss();

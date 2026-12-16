@@ -1,3 +1,4 @@
+import { TooltipArea } from "../tooltip.slint";
 import { FlowAction } from "../kit/flow_action.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
@@ -114,6 +115,8 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
             x: 0px;
             y: 0px;
             accessible-id: "artifact-panel-fullscreen";
+            shortcut-action: "viewer-fullscreen";
+            shortcut-context: "artifact-viewer";
             size: Grid.optical15;
             icon: ArtifactPanelBridge.fullscreen ? @image-url("../icons/fullscreen-exit.svg") : @image-url("../icons/fullscreen.svg");
             label: ArtifactPanelBridge.fullscreen
@@ -131,6 +134,8 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
             x: root.stack ? 0px : expand.width + Space.pin;
             y: root.stack ? expand.height + Space.tight : 0px;
             accessible-id: "block-view-close";
+            shortcut-action: "escape";
+            shortcut-context: "artifact-viewer";
             size: Grid.optical15;
             icon: @image-url("../icons/close.svg");
             // i18n: artifact side panel, close panel
@@ -160,6 +165,8 @@ component CanvasUtilities inherits HorizontalLayout {
     // Wrap toggle (in Code or Source view)
     if root.show-source-view: BlockIcon {
         accessible-id: "block-view-wrap";
+        shortcut-action: "viewer-wrap";
+        shortcut-context: "artifact-viewer";
         size: Grid.optical15;
         icon: @image-url("../icons/wrap.svg");
         // i18n: artifact side panel, toggle line wrapping
@@ -171,6 +178,8 @@ component CanvasUtilities inherits HorizontalLayout {
     }
     if ArtifactPanelBridge.reader-kind != "": BlockIcon {
         accessible-id: "artifact-reader-open";
+        shortcut-action: "viewer-find";
+        shortcut-context: "artifact-viewer";
         size: Grid.optical15;
         icon: @image-url("../icons/rail-search.svg");
         label: ArtifactPanelBridge.reader-plain ? ArtifactPanelBridge.reader-plain-label
@@ -185,6 +194,8 @@ component CanvasUtilities inherits HorizontalLayout {
     // Direct access to the original report source, code or table.
     if ArtifactPanelBridge.export-text != "" && (ArtifactPanelBridge.mode == "code" || ArtifactPanelBridge.mode == "table" || ArtifactPanelBridge.mode == "report"): CopyIcon {
         key: "block-view-copy";
+        shortcut-action: "viewer-copy";
+        shortcut-context: "artifact-viewer";
         size: Grid.optical15;
         text: ArtifactPanelBridge.export-text;
         label: ArtifactPanelBridge.mode == "code"
@@ -257,7 +268,13 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                     // i18n: artifact side panel, short back-to-list label
                     Text { text: @tr("All"); color: Palette.chrome-text; font-size: ChromeText.note; font-weight: 500; vertical-alignment: center; }
                 }
-                back-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.show-list(); } }
+                back-touch := TooltipArea {
+                    tip: @tr("All artifacts");
+                    shortcut-context: "artifact-viewer";
+                    shortcut-action: "viewer-list";
+                    mouse-cursor: pointer;
+                    clicked => { ArtifactPanelBridge.show-list(); }
+                }
             }
             Text {
                 horizontal-stretch: 1;
@@ -746,7 +763,13 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                             // i18n: artifact side panel, previous artifact
                             accessible-label: @tr("Previous artifact");
                             Text { text: "‹"; color: Palette.chrome-text; font-size: ChromeText.control; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
-                            prev-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.step-item(-1); } }
+                            prev-touch := TooltipArea {
+                                tip: @tr("Previous artifact");
+                                shortcut-context: "artifact-viewer";
+                                shortcut-action: ArtifactPanelBridge.mode == "image" && ArtifactPanelBridge.images.length > 1 ? "" : "viewer-previous";
+                                mouse-cursor: pointer;
+                                clicked => { ArtifactPanelBridge.step-item(-1); }
+                            }
                         }
                         page-count := Text {
                             // i18n: artifact side panel, pager label showing active artifact index and total count
@@ -766,7 +789,13 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                             // i18n: artifact side panel, next artifact
                             accessible-label: @tr("Next artifact");
                             Text { text: "›"; color: Palette.chrome-text; font-size: ChromeText.control; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
-                            next-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.step-item(1); } }
+                            next-touch := TooltipArea {
+                                tip: @tr("Next artifact");
+                                shortcut-context: "artifact-viewer";
+                                shortcut-action: ArtifactPanelBridge.mode == "image" && ArtifactPanelBridge.images.length > 1 ? "" : "viewer-next";
+                                mouse-cursor: pointer;
+                                clicked => { ArtifactPanelBridge.step-item(1); }
+                            }
                         }
                     }
                 }

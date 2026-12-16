@@ -2,7 +2,7 @@ import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, Look } from "theme.slint";
-import { TooltipArea } from "tooltip.slint";
+import { Keys, TooltipArea } from "tooltip.slint";
 
 export struct RailItem {
     id: string,
@@ -40,6 +40,8 @@ component RailButton inherits Rectangle {
     in property <bool> alert-badge;
     property <length> count-span: root.badge > 99 ? Grid.u12 : root.badge > 9 ? Grid.u10 : Grid.u8;
     in property <string> tip;
+    in property <string> shortcut-action;
+    in property <string> shortcut-context: Keys.context;
     callback clicked();
     width: Grid.u24;
     height: Grid.u20;
@@ -66,6 +68,8 @@ component RailButton inherits Rectangle {
     touch := TooltipArea {
         // Speech and the hover label retain the full value, including
         // totals too long for the small mark beside the icon.
+        shortcut-action: root.shortcut-action;
+        shortcut-context: root.shortcut-context;
         tip: root.badge > 99 ? root.tip + " · " + root.badge : root.tip;
         tip-beside: true;
         mouse-cursor: pointer;
@@ -193,6 +197,7 @@ export component NavRail inherits Rectangle {
             icon-key: "sidebar";
             accessible-id: "rail-sidebar-toggle";
             tip: @tr("Toggle sidebar");
+            shortcut-action: "sidebar";
             show-indicator: false;
             clicked => { root.item-clicked("command", "sidebar"); }
         }
@@ -202,6 +207,7 @@ export component NavRail inherits Rectangle {
             y: root.primary-top + index * root.pitch;
             height: root.target;
             icon-key: item.icon-key;
+            shortcut-action: item.action;
             tip: item.tip;
             show-indicator: false;
             accessible-id: item.accessible-id;
@@ -233,6 +239,7 @@ export component NavRail inherits Rectangle {
             y: track.content-height - (root.footer-items.length + 1 - index) * root.pitch;
             height: root.target;
             icon-key: item.icon-key;
+            shortcut-action: item.action;
             muted: root.muted;
             accessible-id: item.action == "settings" ? "rail-settings" : item.accessible-id;
             property <bool> update-badge: item.action == "settings" && root.host-update-available;
@@ -275,6 +282,7 @@ export component NavRail inherits Rectangle {
             host-touch := TooltipArea {
                 // i18n: Navigation bar, label for choosing or managing the Host connection
                 tip: @tr("Host connection");
+                shortcut-action: "connection";
                 tip-beside: true;
                 mouse-cursor: pointer;
                 clicked => { root.open-connection(); }

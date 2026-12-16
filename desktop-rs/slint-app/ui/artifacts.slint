@@ -134,6 +134,7 @@ export component ArtifactCard inherits Rectangle {
                 accessible-description: root.artifact.title;
                 // i18n: chat audio and video card button
                 tip: @tr("Open in floating player");
+                shortcut-action: root.artifact.selected ? "artifact-expand" : "";
                 clicked => { ArtifactBridge.media-action(root.pane-id, root.artifact.id, root.artifact.player-key, "expand"); }
             }
             // The measured title gets the same width as the visible title.

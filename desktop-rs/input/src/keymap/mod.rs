@@ -26,7 +26,7 @@ pub use defaults::{Binding, CONTEXTS, Facts, Guard, STATES, context_name};
 #[allow(unused_imports)]
 pub use editing::{
     Clash, KeyInput, NamedKey, Refusal, add, clashes, customised, display, export, from_settings,
-    import, normalize_chord, parse_key, remove, reset, take_over, to_settings,
+    import, mac_system_chord, normalize_chord, parse_key, remove, reset, take_over, to_settings,
 };
 
 use defaults::{TYPING, parent, state};
@@ -214,6 +214,12 @@ fn default_resolved(state_name: &str) -> Option<&'static [DefaultEntry]> {
     table.get(state_name).map(Vec::as_slice)
 }
 
+/// Actions reserved to a local control's key handler.
+pub fn local_action(state_name: &str, chord: &str) -> Option<&'static str> {
+    default_resolved(state_name)?.iter().find(|entry| entry.native && entry.keys.iter().any(|key| key == chord))
+        .map(|entry| entry.action)
+}
+
 #[inline]
 fn is_double_of(key: &str, chord: &str) -> bool {
     key.len() == chord.len() * 2 + 1
@@ -287,6 +293,16 @@ pub fn keys_in(state_name: &str, action: &str, overrides: &Overrides) -> Vec<Str
 /// for people.
 pub fn shown(state_name: &str, action: &str, overrides: &Overrides) -> Option<String> {
     resolve_with(state_name, overrides, None, true).into_iter().find(|b| b.action == action).and_then(|b| b.keys.first().map(|k| display(k)))
+}
+
+/// First effective shortcut, including bindings handled by a focused control.
+pub fn shortcut_label(state_name: &str, action: &str, overrides: &Overrides) -> Option<String> {
+    let bindings = resolve_with(state_name, overrides, None, true);
+    let entry = bindings.iter().find(|binding| binding.action == action)?;
+    entry.keys.iter().find(|key| {
+        bindings.iter().find(|binding| binding.keys.contains(key))
+            .is_some_and(|binding| binding.action == action)
+    }).map(|key| display(key))
 }
 
 /// `shown`, or `default` for an action the user never changed: what the

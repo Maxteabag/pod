@@ -3,6 +3,7 @@ import { Backdrop, Design } from "design.slint";
 import { Chip, Button, ChromeLabel } from "primitives.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
 import { DraftMirror, ChatChoice, BranchLink, ChatMenu, PaneView, SplitView, WorkspaceTab } from "workspace/models.slint";
+import { TooltipArea } from "tooltip.slint";
 import { Pane } from "workspace/pane.slint";
 
 export { DraftMirror, ChatChoice, BranchLink, ChatMenu, PaneView, SplitView, WorkspaceTab, Pane }
@@ -165,7 +166,13 @@ export component Workspace inherits Rectangle {
                 height: Grid.u7;
                 colorize: Palette.muted;
             }
-            plus-touch := TouchArea { mouse-cursor: pointer; clicked => { root.create-workspace(); } }
+            plus-touch := TooltipArea {
+                tip: @tr("New workspace");
+                tip-below: true;
+                shortcut-action: "new-workspace";
+                mouse-cursor: pointer;
+                clicked => { root.create-workspace(); }
+            }
         }
     }
     if root.warning-shown: HorizontalLayout {

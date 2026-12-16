@@ -645,7 +645,7 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
     let count = PANEL.with(|p| p.borrow().shown.len()) as i32;
     let at = bridge.get_selected();
     let has_more = app.engine.borrow().publications_state(&session()).has_more;
-    match chord {
+    match crate::keymap::local_action("publications", chord).unwrap_or(chord) {
         "Down" | "J" => {
             if at + 1 >= count && has_more {
                 load_older(app);
@@ -669,7 +669,7 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
         }
         "Return" | "O" | "Space" => activate(app, window, at),
         "Delete" => delete_row(app, window, at),
-        "R" | "F5" => {
+        "refresh" => {
             close_player(window);
             let session = session();
             app.engine.borrow_mut().load_publications(&session);
@@ -679,7 +679,7 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
             let next = presenter::cycle_kind_index(chosen, chord == "Tab");
             choose_kind(app, window, next);
         }
-        "Escape" | "Q" | "Backspace" => {
+        "escape" => {
             let had_armed = PANEL.with(|p| p.borrow_mut().armed_delete.take().is_some());
             if had_armed {
                 fill(app, window);

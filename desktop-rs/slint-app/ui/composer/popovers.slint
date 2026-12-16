@@ -1,3 +1,5 @@
+import { Keys } from "../tooltip.slint";
+import { ShortcutKeycap } from "../kit/chips.slint";
 import { PickerGrid } from "picker_grid.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
@@ -43,6 +45,10 @@ export component ComposerPlusMenuBody inherits Rectangle {
                 Image { source: @image-url("../icons/attach.svg"); width: Grid.u7; height: Grid.u7; colorize: Palette.muted; }
                 // i18n: composer "+" menu item: upload or attach a file
                 Text { text: @tr("Upload / Attach file"); color: Palette.text; font-size: ChromeText.hint; vertical-alignment: center; horizontal-stretch: 1; }
+                ShortcutKeycap {
+                    key: Keys.resolve("composer", "attach", Keys.revision);
+                    accessible-id: "attach-file-shortcut";
+                }
             }
             pm-file := TouchArea { mouse-cursor: pointer; clicked => { root.attach-file(); } }
         }

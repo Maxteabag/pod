@@ -331,6 +331,7 @@ export component Settings inherits Rectangle {
                         icon: @image-url("icons/close.svg");
                         // i18n: Settings page, close button that returns to chats
                         tip: @tr("Back to chats");
+                    shortcut-action: "chats";
                         clicked => { root.close(); }
                     }
                 }

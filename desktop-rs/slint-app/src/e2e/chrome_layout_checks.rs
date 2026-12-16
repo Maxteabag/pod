@@ -301,7 +301,7 @@ fn inspect_tooltip(w: &AppWindow, name: &str, anchor: Rect, rail: bool) {
         &format!("F {name} painted tooltip text {text}, fill {fill}"),
     );
     let size = w.window().size().to_logical(w.window().scale_factor());
-    let aligned = if name == "New chat (Ctrl+N)" {
+    let aligned = if name == "New chat" {
         r.1 >= anchor.1 + anchor.3
     } else if rail {
         r.0 >= anchor.0 + anchor.2 && (center(r) - center(anchor)).abs() <= 1.
@@ -448,8 +448,7 @@ fn scene(out: &str, theme: &'static str, compact: bool, stages: &mut Vec<Stage>)
                 }
                 let file = format!("{theme}{suffix}-{kind}");
                 shot(&out, &file);
-                let tip = if kind == "new-chat" { "New chat (Ctrl+N)" } else { name };
-                inspect_tooltip(w, tip, anchor, rail);
+                inspect_tooltip(w, name, anchor, rail);
                 headless::pointer_exit();
                 true
             }),
@@ -695,5 +694,106 @@ pub(super) fn start(out: String) {
             }),
         ));
     }
+    run_stages(stages);
+}
+
+fn check_shortcut(w: &AppWindow, label: &str, chord: &str) {
+    let Some(tip) = element(w, "tooltip-overlay") else {
+        return check(false, &format!("missing tooltip for {label}"));
+    };
+    let Some(badge) = element(w, "tooltip-shortcut") else {
+        return check(false, &format!("missing shortcut badge for {label}"));
+    };
+    let key = crate::keymap::display(chord);
+    check(tip.accessible_label().as_deref() == Some(label), &format!("tooltip says {label}"));
+    check(
+        badge.accessible_label().as_deref() == Some(key.as_str()),
+        &format!("{label} shows the {key} shortcut"),
+    );
+    let outer = rect(&tip);
+    let inner = rect(&badge);
+    check(
+        inside(outer, screen(w)) && inside(inner, outer),
+        &format!("{label} tooltip {outer:?} and keycap {inner:?} are inside the window"),
+    );
+    let inset = (inner.0 + 2., inner.1 + 2., inner.2 - 4., inner.3 - 4.);
+    let frame = headless::frame_rgb();
+    let scale = w.window().scale_factor();
+    let palette = w.global::<Palette>();
+    let ink = text_rows(&frame, inset, scale, palette.get_chrome_text(), 16).count();
+    let fill = samples(&frame, inset, scale, palette.get_control());
+    check(ink >= 3 && fill >= 8, &format!("{label} keycap paints its glyphs and fill ({ink}, {fill})"));
+    let caption = (outer.0, outer.1, inner.0 - outer.0, outer.3);
+    check(
+        text_rows(&frame, caption, scale, palette.get_text(), 16).count() >= 3,
+        &format!("{label} tooltip paints its caption beside the badge"),
+    );
+}
+
+pub(super) fn tooltip_shortcuts(out: String) {
+    let mut stages: Vec<Stage> = vec![(
+        "show tooltip controls",
+        Box::new(|app, w, _| {
+            if app.engine.borrow().connection_state() != "live" || app.engine.borrow().roster().find("rachel").is_none() {
+                return false;
+            }
+            w.invoke_chat_chosen("rachel".into());
+            let app = app_now();
+            crate::look::set_pref(&app, w, "navrail", "on");
+            crate::look::set_pref(&app, w, "reducedmotion", "on");
+            crate::look::set_pref(&app, w, "minimalui", "off");
+            app.focus_composer();
+            true
+        }),
+    )];
+    for (id, label, chord, capture) in [
+        ("rail-sidebar-toggle", "Toggle sidebar", "Ctrl+B", None),
+        ("sidebar-new-chat", "New chat", "Ctrl+N", Some("sidebar-new-chat")),
+        ("chat-menu:", "Chat menu", "Ctrl+Shift+I", Some("chat-menu")),
+        ("composer-voice", "Record a voice message", "Ctrl+Shift+Space", Some("composer-voice")),
+    ] {
+        let out = out.clone();
+        let mut hovered = None;
+        stages.push((
+            "hover real Desktop control",
+            Box::new(move |app, w, elapsed| {
+                let target = if id.ends_with(':') { format!("{id}{}", app.active_id()) } else { id.to_owned() };
+                let Some(since) = hovered else {
+                    if let Some(e) = element(w, &target) {
+                        let r = rect(&e);
+                        headless::pointer_move(r.0 + r.2 / 2., center(r));
+                        hovered = Some(elapsed);
+                    }
+                    return false;
+                };
+                if elapsed - since < Duration::from_millis(300) {
+                    return false;
+                }
+                check_shortcut(w, label, chord);
+                if let Some(capture) = capture {
+                    shot(&out, capture);
+                }
+                if id == "composer-voice" {
+                    let next = crate::keymap::add(&crate::commands::overrides(app), "talk", "workspace", "Ctrl+Alt+Shift+V")
+                        .expect("unused chord in the workspace");
+                    crate::commands::keymap_import(app, w, &crate::keymap::export(&next));
+                } else {
+                    headless::pointer_exit();
+                }
+                true
+            }),
+        ));
+    }
+    stages.push((
+        "rebind under stationary pointer",
+        Box::new(|_, w, elapsed| {
+            if elapsed < Duration::from_millis(300) {
+                return false;
+            }
+            check_shortcut(w, "Record a voice message", "Ctrl+Alt+Shift+V");
+            headless::pointer_exit();
+            true
+        }),
+    ));
     run_stages(stages);
 }

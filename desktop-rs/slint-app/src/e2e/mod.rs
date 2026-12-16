@@ -714,6 +714,7 @@ pub fn start_check(name: &str, out: String) {
         "composer-buttons" => buttons_checks::buttons_check(out),
         name if name.starts_with("gallery-") => gallery::start(name, out),
         "chrome" => chrome_layout_checks::start(out),
+        "tooltip-shortcuts" => chrome_layout_checks::tooltip_shortcuts(out),
         "composer-placeholders" => chrome_layout_checks::placeholders::run(out),
         "composer-carets" => live_checks::composer_carets(out),
         "refocus" => refocus_checks::refocus_check(out),
