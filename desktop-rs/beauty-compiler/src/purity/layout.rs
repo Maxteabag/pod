@@ -614,22 +614,42 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
     {
         report("C: draw the switcher status dot independently of the font");
     }
-    if component == "Row"
+    if component == "Row" && ty == "Text"
         && matches!(get("text").as_deref(), Some("root.chat.activity" | "root.chat.preview"))
         && let Some(row) = elements(element).find(|p| binding(p, "portrait-inset").is_some())
     {
         let guard = visible_when(element);
+        let in_stack = parent.as_ref().is_some_and(|p| named(p, "captions"));
         let full_width = if get("text").as_deref() == Some("root.chat.activity") {
-            guard.as_deref() == Some(r#"!root.compact&&root.chat.activity!="""#)
+            in_stack && guard.as_deref() == Some(r#"root.chat.activity!="""#)
+                && get("wrap").as_deref() == Some("root.captions-below?word-wrap:no-wrap")
+        } else if in_stack {
+            guard.as_deref() == Some("!root.status-preview&&root.captions-below")
         } else {
-            guard.as_deref() == Some("!root.status-preview")
-                && elements(element).next().and_then(|p| visible_when(&p)).as_deref()
-                    == Some("!root.compact&&(!root.status-preview||root.chat.muted||root.chat.queued>0)")
+            guard.as_deref() == Some("!root.status-preview&&!root.captions-below")
+                && parent.as_ref().and_then(visible_when).as_deref()
+                    == Some("!root.status-preview||root.chat.muted||root.chat.queued>0")
         };
         if !full_width || binding(&row, "status-preview").as_deref()
             != Some(r#"root.chat.busy&&root.chat.activity!=""&&root.chat.activity==root.chat.preview"#)
         {
             report("C: show the busy status once at full width, clear of queue and mute labels");
+        }
+    }
+    if component == "Row" && ty == "RevealText" && visible_when(element).as_deref() == Some("root.chat.queued>0") {
+        let row = elements(element).find(|p| binding(p, "portrait-inset").is_some());
+        let stack = elements(element).find(|p| named(p, "captions"));
+        if !matches(element, &[("text", "queue-size.text"), ("min-width", "0px"), ("wrap", "word-wrap")])
+            || !row.is_some_and(|r| matches(&r, &[
+                ("queue-width", "queue-size.preferred-width+(root.chat.muted?ChromeText.detail+Space.small:0px)"),
+                ("captions-below", "!root.compact&&root.chat.queued>0&&root.column-room<root.queue-width+(root.status-preview?0px:Grid.u24+Space.small)"),
+            ]))
+            || !stack.is_some_and(|s| matches(&s, &[
+                ("x", "root.captions-below?-root.avatar-size-root.column-gap:0px"),
+                ("width", "parent.width-self.x"),
+            ]) && elements(&s).next().and_then(|p| visible_when(&p)).as_deref() == Some("!root.compact"))
+        {
+            report("C: give a crowded queue the portrait column and wrap its full label");
         }
     }
     if get("ring-color").is_some_and(|s| {
