@@ -8,6 +8,8 @@ import { ScrollView } from "std-widgets.slint";
 // A theme-native dropdown selector replacing Fluent's white ComboBox chrome.
 export component SelectBox inherits Rectangle {
     in property <[string]> model;
+    // Display-only text for an unselected value. Never add it to the popup.
+    in property <string> placeholder-text;
     in-out property <int> current-index: 0;
     in property <bool> enabled: true;
     // Launch hands keys back to the selector. Other dialogs, including
@@ -15,7 +17,7 @@ export component SelectBox inherits Rectangle {
     in property <bool> focus-on-open;
     out property <bool> has-focus: focus-scope.has-focus;
     out property <bool> value-clipped: display.preferred-width > display.width;
-    out property <string> current-value: root.current-index >= 0 && root.current-index < root.model.length ? root.model[root.current-index] : "";
+    out property <string> current-value: root.current-index >= 0 && root.current-index < root.model.length ? root.model[root.current-index] : root.placeholder-text;
     callback selected(string);
     height: Grid.u16;
     min-width: Grid.u60;
@@ -73,7 +75,7 @@ export component SelectBox inherits Rectangle {
         spacing: Space.normal;
         display := Text {
             text: root.current-value;
-            color: root.enabled ? Palette.text : Palette.faint;
+            color: root.enabled ? Palette.text : root.placeholder-text != "" ? Palette.muted : Palette.faint;
             font-size: ChromeText.hint;
             vertical-alignment: center;
             overflow: elide;

@@ -645,5 +645,5 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
             true
         }),
     ));
-    ordering::relaunch(stages);
+    ordering::relaunch(stages, out);
 }
