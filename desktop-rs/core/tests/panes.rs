@@ -498,18 +498,23 @@ fn a_hidden_reader_never_replaces_a_chat_layout_on_restart() {
 fn a_temporary_reader_can_swap_slots_only_if_the_saved_tree_still_fits() {
     let mut panes = PaneTree::new();
     panes.set_active_session("start");
-    for i in 0..8 {
+    let left = panes.active_pane_id().to_owned();
+    panes.split_active("vertical", "right-top");
+    panes.split_active("horizontal", "right-bottom");
+    panes.focus_pane(&left);
+    for i in 0..7 {
         panes.split_active("vertical", &format!("chat-{i}"));
     }
     let owner = panes.active_pane_id().to_owned();
     let reader = panes.open_artifact_pane(&owner);
-    assert!(panes.move_active("left"), "the sibling swap keeps the same saved depth");
     let after = panes.root_node();
-    assert!(!panes.move_active("left"), "a second swap would leave two chats at depth nine");
+    assert!(!panes.move_active("right"), "collapsing the right branch cannot lift chats in the left branch");
     assert_eq!(panes.root_node(), after);
     assert_eq!(panes.active_pane_id(), reader);
     panes.split_active("horizontal", "overflow");
     assert_eq!(panes.root_node(), after);
+    assert!(panes.move_active("left"), "the sibling swap keeps the same saved depth");
+    assert!(panes.move_active("left"), "collapsing the parent lifts both of its deepest chats");
 }
 
 #[test]
