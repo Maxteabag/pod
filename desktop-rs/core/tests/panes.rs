@@ -377,6 +377,25 @@ fn artifact_pane_opens_to_right_of_opener_moves_and_closes_cleanly() {
 }
 
 #[test]
+fn closing_a_zoomed_artifact_returns_to_its_own_chat() {
+    for direction in ["vertical", "horizontal"] {
+        let mut panes = PaneTree::new();
+        panes.set_active_session("first");
+        panes.split_active(direction, "second");
+        let owner = panes.active_pane_id().to_owned();
+        let layout = panes.pane_layout();
+        let reader = panes.open_artifact_pane(&owner);
+        panes.toggle_zoom();
+        assert_eq!(panes.zoomed_pane_id(), reader);
+        assert!(panes.close_artifact_panes());
+        assert_eq!(panes.pane_layout(), layout);
+        assert_eq!(panes.zoomed_pane_id(), "");
+        assert_eq!(panes.active_pane_id(), owner);
+        assert_eq!(panes.active_session(), "second");
+    }
+}
+
+#[test]
 fn move_active_and_toggle_split_flip_between_horizontal_and_vertical() {
     let mut panes = PaneTree::new();
     panes.set_active_session("top");
