@@ -10,7 +10,7 @@
 //! - Switching to the Source tab or opening an overlay immediately hides the
 //!   WebView so native child surfaces never z-order over Slint overlays.
 //! - Closing the panel, switching to a non-HTML artifact, or disabling
-//!   `inpanelwebview` (e.g. switching to Keyboard focus mode under `auto`)
+//!   `inpanelwebview`
 //!   drops the live page completely. Memory pressure releases the blank too.
 //! - On headless/software backends or Wayland (where `wry::build_as_child` has
 //!   no embeddable parent window handle), this module never panics and returns

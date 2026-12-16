@@ -689,8 +689,7 @@ fn bar(window: &crate::AppWindow) -> Vec<String> {
 }
 
 /// `--check profile-keys --out DIR`: the agent profile from the keyboard.
-/// Ctrl+I opens it from the composer and from the chat (vim mode's Normal
-/// mode), Ctrl+K lists it with its key; inside, digits jump to sections,
+/// Ctrl+I opens it from the composer and from the chat, Ctrl+K lists it with its key; inside, digits jump to sections,
 /// Right changes a choice, Tab goes to the next card and Enter acts on the
 /// row (Files opens the folder; 1 and 2 open the one Publications overlay,
 /// everything or its images, and Escape comes back), nothing typed reaches
@@ -840,7 +839,7 @@ pub(super) fn profile_keys_check(out: String) {
             if window.get_overlay() != "profile" || elapsed < Duration::from_millis(200) {
                 return false;
             }
-            check(true, "Ctrl+I in the chat opens the profile (vim mode on)");
+            check(true, "Ctrl+I in the chat opens the profile");
             headless::press(Key::Escape);
             true
         })),

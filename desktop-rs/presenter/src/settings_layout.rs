@@ -161,7 +161,6 @@ pub enum SettingPlacement {
 /// Classifies a setting row by its catalogue ID and section.
 pub fn placement_for(id: &str, section: &str) -> SettingPlacement {
     // Removed from the Settings page UI:
-    // - `vim` (DESK-068): 1:1 duplicate of `interaction-mode`
     // - `explorer` (DESK-025): ephemeral sidebar toggle (use Ctrl+B)
     // - `reset-font` (DESK-035): available inside the Font picker modal
     // - `command-palette` (DESK-077): action shortcut, not a setting
@@ -169,7 +168,7 @@ pub fn placement_for(id: &str, section: &str) -> SettingPlacement {
     // - `send-animation` (DESK-012): governed by Reduce motion
     if matches!(
         id,
-        "vim" | "explorer" | "reset-font" | "command-palette" | "workspace-bar" | "send-animation"
+        "explorer" | "reset-font" | "command-palette" | "workspace-bar" | "send-animation"
     ) {
         return SettingPlacement::Omitted;
     }
@@ -224,8 +223,6 @@ pub fn placement_for(id: &str, section: &str) -> SettingPlacement {
             | "bubblewidth"
             | "messagespacing"
             | "panegap"
-            | "borderwidth"
-            | "focusborderwidth"
             | "radius"
             | "scrollbarwidth"
             | "scrollbar"

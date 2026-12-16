@@ -27,19 +27,19 @@ fn tagline(theme: &Object) -> String {
 }
 
 // Keep the richer description searchable even when a shorter tagline is shown.
-pub(super) fn choices(app: &App) -> Vec<Choice> {
-    choices_for_mode(clarp_core::prefs::keyboard_focus(app.engine.borrow().settings()))
+pub(super) fn choices(_: &App) -> Vec<Choice> {
+    theme_choices()
 }
 
-fn choices_for_mode(keyboard_focus: bool) -> Vec<Choice> {
-    let default = reading_theme::default_theme_id_for_mode(keyboard_focus);
+fn theme_choices() -> Vec<Choice> {
+    let default = reading_theme::default_theme_id();
     reading_theme::available()
         .map(|t| {
             let mut option = choice(&t);
             if option.value == default {
                 // The picker uses the preview's tagline in place of the description.
                 option.label.push_str(" · ");
-                // i18n: Theme picker, beside the theme restored by Delete in the current mode
+                // i18n: Theme picker, beside the theme restored by Delete by Delete
                 option.label.push_str(&clarp_core::tr!("The default"));
             }
             option
@@ -111,17 +111,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn picker_marks_the_theme_that_delete_restores_in_this_mode() {
+    fn picker_marks_the_theme_that_delete_restores() {
         // i18n: Theme picker, marks the choice restored by Delete
         let marker = clarp_core::tr!("The default");
-        for (keyboard, expected) in [(false, "obsidian-frost-dark"), (true, "terminal")] {
-            let marked: Vec<_> = choices_for_mode(keyboard)
-                .into_iter()
-                .filter(|choice| choice.label.ends_with(marker.as_str()))
-                .map(|choice| choice.value)
-                .collect();
-            assert_eq!(marked, [expected]);
-        }
+        let marked: Vec<_> = theme_choices()
+            .into_iter()
+            .filter(|choice| choice.label.ends_with(marker.as_str()))
+            .map(|choice| choice.value)
+            .collect();
+        assert_eq!(marked, [reading_theme::default_theme_id()]);
     }
 
     #[test]
@@ -152,7 +150,7 @@ mod tests {
 
     #[test]
     fn picker_preserves_catalogue_order_and_sample_identity() {
-        let options: Vec<_> = choices_for_mode(false)
+        let options: Vec<_> = theme_choices()
             .into_iter()
             .map(|c| (c.value, c.label, c.description, false))
             .collect();

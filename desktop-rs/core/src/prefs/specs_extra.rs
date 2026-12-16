@@ -1,8 +1,8 @@
 #[allow(unused_imports)]
 use super::{
     ATTENTION_NUMBERS_KEY, BEHAVIOUR, CHAT, COLOR_OVERRIDES_KEY, COLOURS, FONT_OVERRIDES_KEY,
-    IN_PANEL_WEBVIEW_KEY, INTERACTION_MODE_KEY, Kind, LAYOUT, MODULE_PRESET_KEY, NOTIFICATIONS,
-    Scope, Spec, THEME_KEY, TYPOGRAPHY, VIM_KEY, en,
+    IN_PANEL_WEBVIEW_KEY, Kind, LAYOUT, MODULE_PRESET_KEY, NOTIFICATIONS,
+    Scope, Spec, THEME_KEY, TYPOGRAPHY, en,
 };
 #[allow(unused_imports)]
 use super::specs::*;
@@ -243,18 +243,6 @@ pub(super) const SPECS_B: &[Spec] = &[
         scope: G,
     },
     Spec {
-        name: "interactionmode",
-        key: INTERACTION_MODE_KEY,
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Switch between standard desktop controls and Keyboard Focus Mode with Vim navigation (Esc/Insert) and compact keyboard UI
-        label: en::tr!("Keyboard Focus Mode (Vim)"),
-        // i18n: Settings page and Ctrl+K, the line under the preference “Keyboard Focus Mode (Vim)” saying what it does.
-        description: en::tr!("Switch between standard desktop controls and Keyboard Focus Mode with Vim navigation (Esc/Insert) and compact keyboard UI"),
-        aliases: &["interaction mode", "ux mode", "keyboard focus", "standard mode", "conventional", "modal mode", "vim", "vim mode"],
-        section: BEHAVIOUR,
-        kind: Kind::Choice { default: "standard", options: INTERACTION_MODES, indexed: false },
-        scope: G,
-    },
-    Spec {
         name: "modulespreset",
         key: MODULE_PRESET_KEY,
         // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Choose which app sections stay active (Simple: Chats only; Standard: Chats and Updates; Everything: all tabs)
@@ -288,18 +276,6 @@ pub(super) const SPECS_B: &[Spec] = &[
         aliases: &["attention queue numbers", "queuenumbers", "ctrl+j", "ctrlj", "queue numbers", "queue order", "attention order", "sidebar numbers"],
         section: LAYOUT,
         kind: Kind::Choice { default: "auto", options: ATTENTION_NUMBERS_MODES, indexed: false },
-        scope: G,
-    },
-    Spec {
-        name: "vim",
-        key: VIM_KEY,
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Use the window without Ctrl: Esc for Normal mode, then j/k, gg, /, : and Space for every action
-        label: en::tr!("Vim mode"),
-        // i18n: Settings page and Ctrl+K, the line under the preference “Vim mode” saying what it does.
-        description: en::tr!("Use the window without Ctrl: Esc for Normal mode, then j/k, gg, /, : and Space for every action"),
-        aliases: &["vi", "vim keys", "modal keys", "normal mode", "no ctrl", "leader key", "hjkl"],
-        section: BEHAVIOUR,
-        kind: toggle(false),
         scope: G,
     },
     Spec {

@@ -1,7 +1,7 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
-import { Palette, Look } from "../theme.slint";
+import { Palette } from "../theme.slint";
 import { Attachment, MentionRow, WaitingTurn } from "../composer.slint";
 import { MessageRow, MeasureRow } from "../transcript.slint";
 import { HostDownPanel } from "../host_down.slint";
@@ -92,8 +92,8 @@ export component ChatMenuItem inherits Rectangle {
     in property <bool> checked;
     accessible-checked: root.checked;
     callback clicked();
-    height: Look.keyboard-focus ? Grid.u13 : Grid.u15;
-    border-radius: Look.keyboard-focus ? 0px : Design.chip;
+    height: Grid.u15;
+    border-radius: Design.chip;
     background: touch.has-hover ? Palette.hover : transparent;
     accessible-role: button;
     accessible-id: root.id;
@@ -283,7 +283,7 @@ export struct PaneView {
     // message, a reply still being written): the jump button says so.
     news: bool,
     // What the amount counts: px (""), "pages" of the view, or the "row"
-    // to bring to the top (vim mode's jumps).
+    // to bring to the top.
     scroll-kind: string,
     // Number of artifacts in this chat (shown as a badge on the header's Artifacts button).
     artifact-count: int,
@@ -311,4 +311,3 @@ export struct WorkspaceTab {
     name: string,
     active: bool,
 }
-

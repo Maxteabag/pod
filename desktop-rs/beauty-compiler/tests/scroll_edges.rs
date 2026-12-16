@@ -139,7 +139,7 @@ fn the_control_next_to_a_track_cannot_take_its_pointer_events() {
     let pane = include_str!("../../slint-app/ui/workspace/pane.slint");
     rejects(
         pane,
-        "root.pane-side + transcript.scrollbar-space + Space.small",
+        "transcript.scrollbar-space + Space.small",
         "Grid.u7",
         "Jump to latest",
     );

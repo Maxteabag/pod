@@ -156,7 +156,7 @@ fn settings_numeric_stepping_and_detail_formatters() {
 }
 
 #[test]
-fn settings_clutter_cut_removes_duplicate_vim_and_collapses_theme_colors_and_advanced() {
+fn settings_clutter_cut_collapses_theme_colors_and_advanced() {
     use clarp_presenter::settings_layout::{
         DISCLOSURE_APPEARANCE_LAYOUT, DISCLOSURE_AUDIO_ADVANCED, DISCLOSURE_CHATS_ADVANCED,
         DISCLOSURE_CLIENT_ADVANCED, DISCLOSURE_HOST_ADVANCED, DISCLOSURE_KEYBOARD_ADVANCED,
@@ -165,14 +165,6 @@ fn settings_clutter_cut_removes_duplicate_vim_and_collapses_theme_colors_and_adv
     };
 
     clarp_core::i18n::set_current("en");
-
-    // DESK-068: duplicate Vim mode is omitted; single Keyboard Focus Mode (Vim) stays primary.
-    assert_eq!(placement_for("vim", "BEHAVIOUR"), SettingPlacement::Omitted);
-    assert_eq!(placement_for("interaction-mode", "KEYBOARD"), SettingPlacement::Primary);
-    let mode_choices = clarp_presenter::settings::interaction_mode_choices();
-    assert_eq!(mode_choices.len(), 2);
-    assert!(mode_choices[1].label.contains("Vim"));
-    assert!(mode_choices[1].description.contains("Vim"));
 
     // DESK-025 / DESK-029 / DESK-035 / DESK-077 / DESK-012 omitted from Settings UI.
     for omitted in ["explorer", "reset-font", "command-palette", "workspace-bar", "send-animation"] {
@@ -287,7 +279,6 @@ fn settings_client_vs_host_scope_classification_and_categories() {
         ("desktop-notifications", "NOTIFICATIONS"),
         ("notification-sound", "NOTIFICATIONS"),
         ("pause-mobile-push", "NOTIFICATIONS"),
-        ("interaction-mode", "KEYBOARD"),
         ("double-press", "KEYBOARD"),
         ("key-bindings", "KEYBOARD"),
         ("shared-filesystem", "ALL SETTINGS"),

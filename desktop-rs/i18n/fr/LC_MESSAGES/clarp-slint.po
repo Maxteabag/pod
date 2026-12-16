@@ -291,7 +291,6 @@ msgstr "Taille des images des agents"
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens the open agent's profile: its artifacts and images, files, terminal, voice, plan, prompt history, model and backend.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the open agent's profile: its artifacts and images, files, terminal, voice, plan, prompt history, model and backend.
 #. Key-binding editor and Keys help, the name of a key context (where a key works): an agent's profile
-#. Vim mode, the which-key panel: what the keys "<Space> p" do in the chat and the explorer
 msgid "Agent profile"
 msgstr "Profil de l’agent"
 
@@ -752,7 +751,6 @@ msgstr ""
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Makes every pane the same size.
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It makes every pane the same size.
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It makes every pane the same size.
-#. Vim mode, the which-key panel: what the keys "<Space> w =" do in the chat and the explorer
 msgid "Balance panes"
 msgstr "Équilibrer les volets"
 
@@ -771,10 +769,6 @@ msgstr "Épaisseur des bordures"
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of outlines around panes and controls
 msgid "Borders"
 msgstr "Bordures"
-
-#. Vim mode, the which-key panel: what the keys "G" do in the chat and the explorer: jumps to the top or bottom
-msgid "Bottom"
-msgstr "Bas"
 
 #. Settings > Tool detail, an option: how much detail tool explanations have
 msgid "Brief"
@@ -799,10 +793,6 @@ msgid_plural "Busy · {n} messages ahead of you"
 msgstr[0] "Occupé · {n} message avant le vôtre"
 msgstr[1] "Occupé · {n} messages avant le vôtre"
 
-#. shortcut bar, the keyboard mode badge in capitals while the keyboard is on the chat
-msgid "CHAT"
-msgstr "CHAT"
-
 #. agent profile, section title in capitals (noun phrase): actions on this chat (relaunch, release)
 msgid "CHAT ACTIONS"
 msgstr "ACTIONS DE LA DISCUSSION"
@@ -818,10 +808,6 @@ msgstr "MODIFICATION DE CODE"
 #. Settings page, section heading in capitals: colour settings (noun)
 msgid "COLOURS"
 msgstr "COULEURS"
-
-#. vim mode, badge in the status bar while typing a : command (capitals)
-msgid "COMMAND"
-msgstr "COMMAND"
 
 #. New Session dialog, section caption above the contact cards (noun: the agent contact to start), written in capitals where the script has them
 msgid "CONTACT"
@@ -893,15 +879,9 @@ msgstr "Impossible d’enregistrer l’état audio partagé"
 msgid "Cannot read shared audio state"
 msgstr "Impossible de lire l’état audio partagé"
 
-#. vim mode, message line after :set failed; {} is what was typed
-msgid "Cannot set {}"
-msgstr "Impossible de définir {}"
-
 #. shortcut bar in the composer, the keys that move the keyboard onto the chat's cards (noun: the artifact cards)
-#. Keys help (?), in the chat (vim mode): what a key does (noun), beside the key "J / K"
 #. Keys help (?), in the chat: what a key does (noun), beside the keys of `artifact-previous`
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the chat's cards (the lowest one on screen)
-#. Vim mode, the which-key panel: what the keys "K" do in the chat (noun): goes to or opens it
 msgid "Cards"
 msgstr "Cartes"
 
@@ -917,7 +897,6 @@ msgstr "Changer de backend"
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Starts a new chat in another folder.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It starts a new chat in another folder.
 #. Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It starts a new chat in another folder.
-#. Vim mode, the which-key panel: what the keys "<Space> d" do in the chat and the explorer
 msgid "Change directory"
 msgstr "Changer de répertoire"
 
@@ -940,7 +919,6 @@ msgid "Change…"
 msgstr "Modifier…"
 
 #. chat pane, name of the keyboard region on the chat's frame, after its key (noun: the chat transcript)
-#. Keys help (?), in the explorer (vim mode): what a key does (noun), beside the key "h"
 #. Keys help (?), in the explorer: what a key does (noun), beside the keys of `focus-pane`
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It puts the keyboard on the chat
 #. Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It puts the keyboard on the chat
@@ -948,7 +926,6 @@ msgstr "Modifier…"
 #. Keys (key context “Composer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It puts the keyboard on the chat
 #. Key-binding editor and Keys help, the name of a key context (where a key works): the chat pane
 #. shortcut bar label: opens the job's chat (noun)
-#. Vim mode, the which-key panel: what the keys "<Space> c" do in the chat and the explorer (noun): goes to or opens it
 msgid "Chat"
 msgstr "Discussion"
 
@@ -1073,7 +1050,6 @@ msgstr "L’image du presse-papiers est vide ou trop grande"
 #. publications panel, media player, key hint beside Esc (verb): close the player
 #. report viewer, key hint beside Esc (verb): close the report
 #. voice picker dialog, tooltip of the close button (verb)
-#. Vim mode, the which-key panel: what the keys "z c" do in the chat and the explorer (verb): folds it (tool activity) again
 msgid "Close"
 msgstr "Fermer"
 
@@ -1085,13 +1061,11 @@ msgstr "Fermer (Esc)"
 #. Keys help (?), in the chat: what a key does, beside the keys of `close-pane`
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It closes the active pane.
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It closes the active pane.
-#. Vim mode, the which-key panel: what the keys "<Space> w q" do in the chat and the explorer
 msgid "Close pane"
 msgstr "Fermer le volet"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Closes this workspace tab; its chats stay in the explorer.
 #. Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It closes this workspace tab; its chats stay in the explorer.
-#. Vim mode, the which-key panel: what the keys "<Space> w c" do in the chat and the explorer
 msgid "Close tab"
 msgstr "Fermer l’onglet"
 
@@ -1262,13 +1236,6 @@ msgstr "Par défaut confortable"
 msgid "Command (for stdio)"
 msgstr "Commande (pour stdio)"
 
-#. Keys help (?), in the chat (vim mode): what a key does (noun), beside the key ":"
-#. Keys help (?), in the explorer (vim mode): what a key does (noun), beside the key ":"
-#. Vim mode, the which-key panel: what the keys ":" do in the chat and the explorer
-#. Vim mode, the which-key panel: what the keys "<Space> :" do in the chat and the explorer
-msgid "Command line"
-msgstr "Ligne de commande"
-
 #. Settings > Keyboard, information row label (noun): the key that opens the command palette (Ctrl+K); the value is the key
 msgid "Command palette"
 msgstr "Palette de commandes"
@@ -1284,7 +1251,6 @@ msgstr ""
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the command palette
 #. Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the command palette
 #. Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the command palette
-#. Vim mode, the which-key panel: what the keys "<Space> <Space>" do in the chat and the explorer (noun): goes to or opens it
 msgid "Commands"
 msgstr "Commandes"
 
@@ -1443,10 +1409,6 @@ msgstr "Vue Conversation ou Session"
 msgid "Copied"
 msgstr "Copié"
 
-#. vim mode, message line after copying; {} is the start of what was copied
-msgid "Copied: {}"
-msgstr "Copié : {}"
-
 #. artifact side panel, copy artifact content
 #. export menu item: copy raw content
 #. Connection page button to copy the one-line install command (verb)
@@ -1474,11 +1436,6 @@ msgstr "Copier le tableau"
 #. Settings > Opening links, an option (an action, verb phrase): what clicking a link does
 msgid "Copy the address"
 msgstr "Copier l’adresse"
-
-#. Keys help (?), in the chat (vim mode): what a key does, beside the key "y"
-#. Vim mode, the which-key panel: what the keys "y" do in the chat
-msgid "Copy the message"
-msgstr "Copier le message"
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Roundness of pane outlines, bubbles and cards; 0 is square
 msgid "Corner radius"
@@ -1882,7 +1839,6 @@ msgstr "En sommeil"
 msgid "Double-press window"
 msgstr "Délai du double appui"
 
-#. Vim mode, the which-key panel: what the keys "j" do in the chat: scrolls the chat a line down or up
 msgid "Down"
 msgstr "Bas"
 
@@ -1924,10 +1880,6 @@ msgstr "Crépuscule"
 #. Settings page, section heading in capitals: features still being tried (noun)
 msgid "EXPERIMENTS"
 msgstr "EXPÉRIMENTATIONS"
-
-#. shortcut bar, the keyboard mode badge in capitals while the keyboard is on the explorer (the list of chats)
-msgid "EXPLORER"
-msgstr "EXPLORER"
 
 #. New Session dialog, button beside the model summary (verb: open the model and effort editor)
 msgid "Edit"
@@ -1989,12 +1941,6 @@ msgstr "Activer les notifications push"
 #. Organization Skills form toggle chip for whether the skill is enabled
 msgid "Enabled"
 msgstr "Activé"
-
-#. Settings > Keyboard Focus Mode (Vim), description of Keyboard focus mode
-msgid ""
-"Enables Vim modal navigation (Esc / Insert), leader keys, compact keyboard UI, and inline shortcut hints."
-msgstr ""
-"Active la navigation modale Vim (Esc / Insert), les touches leader, une interface clavier compacte et les indications de raccourcis."
 
 #. process output hint: End jumps to the newest lines
 msgid "End latest"
@@ -2062,11 +2008,6 @@ msgstr "Journal des événements : {0} en attente de synchronisation ({1})"
 msgid "Event log: {}"
 msgstr "Journal des événements : {}"
 
-#. Keys help (?), in the chat (vim mode): what a key does, beside the key "Space"
-#. Keys help (?), in the explorer (vim mode): what a key does, beside the key "Space"
-msgid "Every action (leader)"
-msgstr "Toutes les actions (leader)"
-
 #. New Session dialog, contact list: every contact already has a chat; Show all is a toggle in the dialog
 msgid "Every contact is in a chat · Show all to open one"
 msgstr ""
@@ -2091,7 +2032,6 @@ msgstr "Langage courant, sans code ni chemins."
 msgid "Everything"
 msgstr "Tout"
 
-#. Keys help (?), footer in vim mode: where to find the rest; {0} the key of the key-binding editor, {1} the key of the command palette; "Space k", "Space Space", ? and Esc are keys
 msgid ""
 "Everything else: Space k or {0} (key bindings)  ·  Space Space or {1} (commands)  ·  ? or Esc closes"
 msgstr ""
@@ -2138,15 +2078,12 @@ msgstr "A exploré {}"
 
 #. sidebar, title on the frame around the chat list (noun: the panel that lists the agents' chats); the key shown beside it stays as is
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The list of agents and chats beside the conversation.
-#. Keys help (?), in the chat (vim mode): what a key does (noun), beside the key "h"
 #. Keys help (?), in the chat: what a key does (noun), beside the keys of `focus-sidebar`
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It puts the keyboard on the explorer (the list of chats)
 #. Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It puts the keyboard on the explorer (the list of chats)
 #. Keys (key context “Composer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It puts the keyboard on the explorer (the list of chats)
 #. Keys (key context “Explorer search”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It leaves where the keyboard is, back to the place this label names
 #. Key-binding editor and Keys help, the name of a key context (where a key works): the explorer, the list of chats
-#. Vim mode, the which-key panel: what the keys "h" do in the chat (noun): goes to or opens it
-#. Vim mode, the which-key panel: what the keys "<Space> e" do in the chat and the explorer (noun): goes to or opens it
 msgid "Explorer"
 msgstr "Explorateur"
 
@@ -2189,10 +2126,6 @@ msgstr "Très élevé"
 #. artifact card kind label, small capitals: a file (noun)
 msgid "FILE"
 msgstr "FICHIER"
-
-#. shortcut bar, the keyboard mode badge in capitals while the font picker is open
-msgid "FONT"
-msgstr "FONT"
 
 #. artifact card kind label, small capitals: a form to fill in (noun)
 msgid "FORM"
@@ -2265,10 +2198,6 @@ msgstr ""
 msgid "Finish active tasks before switching versions."
 msgstr "Terminez les tâches en cours avant de changer de version."
 
-#. Keys help (?), in the explorer (vim mode): what a key does, beside the key "gg / G"
-msgid "First / last"
-msgstr "Premier / dernier"
-
 #. Settings > Kept processes > Limits, the line under the option "Fixed"
 msgid "Fixed process and memory cap"
 msgstr "Plafond fixe de processus et de mémoire"
@@ -2281,7 +2210,6 @@ msgstr "Épaisseur de la bordure active"
 msgid "Focused pane outline"
 msgstr "Contour du volet actif"
 
-#. Vim mode, the which-key panel: the group of keys after z, which open and fold tool activity (verb)
 msgid "Fold"
 msgstr "Replier"
 
@@ -2369,7 +2297,6 @@ msgstr "Plein écran"
 msgid "Fullscreen (F)"
 msgstr "Plein écran (F)"
 
-#. Vim mode, the which-key panel: the group of keys after g (verb, as in "go to")
 msgid "Go"
 msgstr "Aller"
 
@@ -2454,18 +2381,6 @@ msgstr "ÉTAT DU HOST"
 msgid "Hacker"
 msgstr "Hacker"
 
-#. Keys help (?), in the chat (vim mode): what a key does, beside the key "d / u"
-msgid "Half a page"
-msgstr "Une demi-page"
-
-#. Vim mode, the which-key panel: what the keys "d" do in the chat
-msgid "Half page down"
-msgstr "Demi-page vers le bas"
-
-#. Vim mode, the which-key panel: what the keys "u" do in the chat
-msgid "Half page up"
-msgstr "Demi-page vers le haut"
-
 #. Ctrl+K command palette, the line under the command “Send waiting message now” saying what it does
 msgid ""
 "Hands the open chat's first waiting message to the agent now: read into its running turn where the Host offers that (Steer now), else sent ahead of the queue."
@@ -2483,10 +2398,6 @@ msgstr "Vérification périodique"
 #. agent profile, heartbeat card: a heartbeat run without words of its own (noun)
 msgid "Heartbeat check"
 msgstr "Vérification périodique"
-
-#. Settings > Numbered jump badges (Ctrl+J), description of Auto
-msgid "Hidden in Standard mode, shown in Keyboard Focus Mode."
-msgstr "Masqué en mode standard, affiché en mode focus clavier."
 
 #. agent profile, "Messages between agents" drop-down, option (verb): hide the messages agents send each other in this chat
 #. chat, tool call line, link (verb): hides the call's details again
@@ -2705,11 +2616,6 @@ msgstr "IMAGE"
 msgid "IMG"
 msgstr "IMG"
 
-#. shortcut bar, the keyboard mode badge in capitals while typing in the composer (as vim's insert mode)
-#. vim mode, badge in the status bar: vim's Insert mode (capitals as vim shows it; may stay as is)
-msgid "INSERT"
-msgstr "INSERT"
-
 #. artifact card kind label, small capitals: anything else (noun)
 msgid "ITEM"
 msgstr "ÉLÉMENT"
@@ -2772,16 +2678,10 @@ msgid "In progress"
 msgstr "En cours"
 
 #. chat pane, name of the keyboard region on the composer's frame, after its key i (noun-like: the typing area, as in a text editor's insert mode)
-#. Vim mode, the which-key panel: what the keys "i" do in the chat and the explorer: goes to the composer to type (as vim's insert)
-#. Vim mode, the which-key panel: what the keys "a" do in the chat and the explorer: goes to the composer to type (as vim's insert)
-#. Vim mode, the which-key panel: what the keys "o" do in the chat and the explorer: goes to the composer to type (as vim's insert)
 msgid "Insert"
 msgstr "Saisie"
 
-#. Keys help (?), on a card in the chat: what a key does, beside the key I (i in vim mode)
-#. Keys help (?), in the chat (vim mode): what a key does, beside the key "i"
 #. Keys help (?), in the chat: what a key does, beside the keys of `focus-composer`
-#. Keys help (?), in the explorer (vim mode): what a key does, beside the key "i"
 #. Keys help (?), in the explorer: what a key does, beside the keys of `focus-composer`
 msgid "Insert (type)"
 msgstr "Saisir du texte"
@@ -2888,11 +2788,8 @@ msgstr "Sortie de la tâche"
 msgid "Jobs"
 msgstr "Tâches"
 
-#. Keys help (?), in the chat (vim mode): what a key does, beside the key "Space j"
 #. Keys help (?), in the chat: what a key does, beside the keys of `agent-processes`
-#. Keys help (?), in the explorer (vim mode): what a key does, beside the keys of `agent-processes`
 #. Keys help (?), in the explorer: what a key does, beside the keys of `agent-processes`
-#. Vim mode, the which-key panel: what the keys "<Space> j" do in the chat and the explorer
 msgid "Jobs and helpers"
 msgstr "Tâches et assistants"
 
@@ -2926,10 +2823,6 @@ msgstr "PROCESSUS PERSISTANTS"
 #. Settings page, section heading in capitals: keyboard settings and key bindings (noun)
 msgid "KEYBOARD"
 msgstr "CLAVIER"
-
-#. shortcut bar, the keyboard mode badge in capitals while the key-binding editor is open
-msgid "KEYS"
-msgstr "KEYS"
 
 #. decision card, key hint label: Esc leaves the typed answer kept as a draft (imperative)
 msgid "Keep draft"
@@ -2987,26 +2880,11 @@ msgstr "Processus maintenus et limites…"
 #. Key bindings editor, title (noun, plural: which keys do what)
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the editor for every keyboard shortcut.
 #. Settings > Keyboard, information row label (noun): the key that opens the key-binding editor; the value is the key
-#. Vim mode, the which-key panel: what the keys "<Space> k" do in the chat and the explorer
 msgid "Key bindings"
 msgstr "Raccourcis clavier"
 
 msgid "Keyboard"
 msgstr "Clavier"
-
-#. Settings page and Ctrl+K, a setting's name, the row label (a choice). What it does: Switch between Standard desktop controls and Keyboard Focus Mode with Vim navigation (Esc/Insert) and compact keyboard UI.
-#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Switch between standard desktop controls and Keyboard Focus Mode with Vim navigation (Esc/Insert) and compact keyboard UI
-msgid "Keyboard Focus Mode (Vim)"
-msgstr "Mode focus clavier (Vim)"
-
-#. Settings > Keyboard Focus Mode (Vim), option name
-#. Settings > Keyboard Focus Mode (Vim), an option: modal keyboard-driven UI with Vim Esc/Insert navigation
-msgid "Keyboard focus (Vim)"
-msgstr "Focus clavier (Vim)"
-
-#. navigation rail, tooltip of the interaction mode toggle while Keyboard focus mode is active
-msgid "Keyboard focus mode"
-msgstr "Mode focus clavier"
 
 #. Key bindings editor, accessibility label of the text box holding the key profile as JSON (JSON left as is)
 msgid "Keymap JSON"
@@ -3087,10 +2965,6 @@ msgstr "Répertoire de lancement"
 msgid "Layout bars & sidebar options…"
 msgstr "Barres d'interface et options de barre latérale…"
 
-#. Vim mode, the which-key panel: the group of keys after Space, the leader key (noun, as vim's "leader")
-msgid "Leader"
-msgstr "Leader"
-
 #. Organization Managed Hosts tab form subtitle explaining assignment precedence
 msgid ""
 "Leave User ID and Group slug blank to set the organization default managed host."
@@ -3107,7 +2981,6 @@ msgstr "Quitter les cartes"
 
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane on the left
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane on the left
-#. Vim mode, the which-key panel: what the keys "<Space> w h" do in the chat and the explorer
 msgid "Left pane"
 msgstr "Volet de gauche"
 
@@ -3179,7 +3052,6 @@ msgid ""
 msgstr ""
 "Literata sur papier sépia chaud, comme dans la liseuse CloudEpub. Clair et peu éblouissant."
 
-#. Keys help (?), in the explorer (vim mode): what a key does (noun), beside the key "p"
 #. Keys help (?), in the explorer: what a key does (noun), beside the keys of `toggle-preview`
 msgid "Live preview"
 msgstr "Aperçu en direct"
@@ -3279,7 +3151,6 @@ msgstr "Faible"
 
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane below
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane below
-#. Vim mode, the which-key panel: what the keys "<Space> w j" do in the chat and the explorer
 msgid "Lower pane"
 msgstr "Volet du bas"
 
@@ -3489,10 +3360,6 @@ msgstr "Modèle personnalisé"
 msgid "Monospace only"
 msgstr "Chasse fixe uniquement"
 
-#. Vim mode, the which-key panel: a key that starts more keys whose group has no name
-msgid "More"
-msgstr "Plus"
-
 #. artifact side panel header, open overflow menu with zoom, export, and tools
 msgid "More actions"
 msgstr "Plus d’actions"
@@ -3526,7 +3393,6 @@ msgstr "Déplacé vers {}"
 msgid "Moving to {}…"
 msgstr "Déplacement vers {}…"
 
-#. Vim mode, the which-key panel: what the keys "<Space> m" do in the chat and the explorer (verb): turns spoken replies off or on
 msgid "Mute"
 msgstr "Couper le son"
 
@@ -3545,10 +3411,6 @@ msgstr "Couper les réponses vocales"
 #. Updates page, section heading over the items waiting for the user (written in capitals where the script has them)
 msgid "NEEDS ATTENTION"
 msgstr "ATTENTION REQUISE"
-
-#. vim mode, badge in the status bar: vim's Normal mode (capitals as vim shows it; may stay as is)
-msgid "NORMAL"
-msgstr "NORMAL"
 
 #. Settings page, section heading in capitals: notification settings (noun)
 msgid "NOTIFICATIONS"
@@ -3606,7 +3468,6 @@ msgstr "Nouvelle session"
 #. Keys help (?), in the explorer: what a key does, beside the keys of `new`
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the hub to start a new agent.
 #. Keys (key context “Explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the hub to start a new agent.
-#. Vim mode, the which-key panel: what the keys "<Space> n" do in the chat and the explorer
 msgid "New agent"
 msgstr "Nouvel agent"
 
@@ -3660,8 +3521,6 @@ msgstr "Nouvelle session · {} · ~"
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens a new workspace tab with its own pane layout.
 #. Keys help (?), in the chat: what a key does, beside the keys of `new-workspace`
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens a new workspace tab with its own pane layout.
-#. Vim mode, the which-key panel: what the keys "<Space> t" do in the chat and the explorer
-#. Vim mode, the which-key panel: what the keys "<Space> w n" do in the chat and the explorer
 msgid "New tab"
 msgstr "Nouvel onglet"
 
@@ -3676,17 +3535,8 @@ msgstr "Nouvel espace de travail"
 #. Keys (key context “Explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the cursor to the next chat in the explorer
 #. Keys (key context “Backend picker”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves to the next backend in the picker
 #. Keys (key context “Agent profile”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves to the next row of the agent profile
-#. Vim mode, the which-key panel: what the keys "j" do in the explorer: moves to the next or previous chat in the list
 msgid "Next"
 msgstr "Suivant"
-
-#. Keys help (?), in the explorer (vim mode): what a key does, beside the key "j / k"
-msgid "Next / previous chat"
-msgstr "Discussion suivante / précédente"
-
-#. Keys help (?), in the chat (vim mode): what a key does, beside the key "gt / gT"
-msgid "Next / previous tab"
-msgstr "Onglet suivant / précédent"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens the next agent in the list.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the next agent in the list.
@@ -3700,7 +3550,6 @@ msgstr "Prochain agent qui vous attend"
 #. Keys help (?), in the chat: what a key does, beside the keys of `next-attention`
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the next agent that is waiting for you.
 #. Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the next agent that is waiting for you.
-#. Vim mode, the which-key panel: what the keys "<Space> a" do in the chat and the explorer
 msgid "Next attention"
 msgstr "Agent à traiter"
 
@@ -3712,7 +3561,6 @@ msgstr "Prochaine à traiter, numéro {}"
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the next card in the chat
 #. Keys (key context “Agent profile”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves to the next card of the agent profile
 #. agent profile, shortcut bar label: goes to the next card (imperative-like, "next card")
-#. Vim mode, the which-key panel: what the keys "J" do in the chat
 msgid "Next card"
 msgstr "Carte suivante"
 
@@ -3720,21 +3568,14 @@ msgstr "Carte suivante"
 msgid "Next chat"
 msgstr "Discussion suivante"
 
-#. Vim mode, the which-key panel: what the keys "n" do in the chat
 msgid "Next match"
 msgstr "Résultat suivant"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Switches to the next workspace tab.
 #. Keys help (?), in the chat: what a key does, beside the keys of `next-workspace`
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It switches to the next workspace tab.
-#. Vim mode, the which-key panel: what the keys "g t" do in the chat and the explorer
-#. Vim mode, the which-key panel: what the keys "<Space> w ]" do in the chat and the explorer
 msgid "Next tab"
 msgstr "Onglet suivant"
-
-#. Vim mode, the which-key panel: what the keys "]" do in the chat
-msgid "Next turn"
-msgstr "Tour suivant"
 
 #. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
 msgid "Night"
@@ -3760,10 +3601,6 @@ msgstr "Aucune conversation entre agents"
 msgid "No agent selected"
 msgstr "Aucun agent sélectionné"
 
-#. vim mode, message line: no agent has the typed name; {} is that name
-msgid "No agent {}"
-msgstr "Aucun agent {}"
-
 #. Artifacts Library, empty state title when the active filter or search matches nothing
 msgid "No artifacts match this filter"
 msgstr "Aucun artefact ne correspond à ce filtre"
@@ -3787,10 +3624,6 @@ msgstr "Aucune tâche en arrière-plan."
 #. error: this computer has no clipboard to copy to or paste from
 msgid "No clipboard is available"
 msgstr "Aucun presse-papiers disponible"
-
-#. Vim mode, the command line was empty
-msgid "No command"
-msgstr "Aucune commande"
 
 #. New Session dialog, contact list: nothing matches what was typed
 msgid "No contact matches"
@@ -3828,10 +3661,6 @@ msgstr "Aucun lanceur de terminal par défaut trouvé"
 msgid "No documents from this agent"
 msgstr "Aucun document de cet agent"
 
-#. vim mode, message line: ] or [ found no further turn of the chat
-msgid "No earlier turn"
-msgstr "Aucun tour précédent"
-
 #. Settings > Voice fallback, the first option: no second voice when the main one fails
 msgid "No fallback"
 msgstr "Aucune voix de secours"
@@ -3847,10 +3676,6 @@ msgstr "Aucune image de cet agent"
 #. font picker, empty state when no installed font matches the search
 msgid "No installed font matches"
 msgstr "Aucune police installée ne correspond"
-
-#. vim mode, message line: ] or [ found no further turn of the chat
-msgid "No later turn"
-msgstr "Aucun tour suivant"
 
 #. shortcut bar while link numbers show, when there is no link on screen to number
 msgid "No links on screen"
@@ -3909,10 +3734,6 @@ msgstr "Aucun prompt pour l’instant"
 msgid "No queued messages"
 msgstr "Aucun message en file d’attente"
 
-#. vim mode, message line: n pressed before any search (/ is the key)
-msgid "No search yet: / searches the chat"
-msgstr "Aucune recherche : / recherche dans la discussion"
-
 #. agent terminal window, error: {} is the technical reason
 msgid "No secure connection is possible: {}."
 msgstr "Aucune connexion sécurisée possible : {}."
@@ -3928,14 +3749,6 @@ msgstr "Aucun signe de vie"
 #. chat header, the agent has shown no activity for this long; {} is a number of minutes
 msgid "No sign of life for {} min"
 msgstr "Aucun signe de vie depuis {} min"
-
-#. vim mode, message line after :colorscheme; {} is the theme name typed (Tab is the key)
-msgid "No theme {} (Tab lists them)"
-msgstr "Aucun thème {} (Tab les liste)"
-
-#. vim mode, message line: the fold key found no tool calls
-msgid "No tool activity to fold"
-msgstr "Aucune activité d’outil à replier"
 
 #. Updates page, empty state when nothing needs the user and nothing new was published
 msgid "No updates"
@@ -3961,11 +3774,6 @@ msgstr "Aucune discussion reportée"
 msgid "None working"
 msgstr "Aucun agent au travail"
 
-#. Vim mode, the command line error for an unknown command; {} is the word typed
-msgid "Not a command: {}"
-msgstr "Commande inconnue : {}"
-
-#. Vim mode, :font error; {} is what was typed; ":font", "reset", "+", "-", "=" are typed as they are
 msgid ""
 "Not a font command: {} (:font picks one; reset, +, -, = or a zoom such as 120)"
 msgstr ""
@@ -3996,10 +3804,6 @@ msgstr "Non connecté à son Host"
 #. chat, status under the user's own message: the Host did not get it
 msgid "Not delivered"
 msgstr "Non remis"
-
-#. vim mode, message line: the search found nothing; {} is the searched text
-msgid "Not found: {}"
-msgstr "Introuvable : {}"
 
 #. agent profile, Backend picker: why a backend is dimmed
 msgid "Not installed on this Host"
@@ -4071,17 +3875,9 @@ msgstr "Rien en cours"
 msgid "Nothing running."
 msgstr "Rien en cours."
 
-#. vim mode, message line after y with nothing selected
-msgid "Nothing to copy"
-msgstr "Rien à copier"
-
 #. backend picker, empty state when there is no other backend or model the agent can move to
 msgid "Nothing to move to"
 msgstr "Aucune destination possible"
-
-#. vim mode, message line: v pressed with nothing to select
-msgid "Nothing to select"
-msgstr "Rien à sélectionner"
 
 #. report viewer, empty state when the report has no content
 msgid "Nothing to show"
@@ -4153,22 +3949,14 @@ msgstr "Une réponse obligatoire manquante."
 
 #. All agents overview, agent card, button (verb): open the agent's chat
 #. publications panel, key hint beside Enter (verb): open the selected publication
-#. Vim mode, the which-key panel: what the keys "z o" do in the chat and the explorer (verb): opens the fold (tool activity) under the keyboard
-#. Vim mode, the which-key panel: what the keys "l" do in the explorer (verb): opens the chat under the cursor, or unfolds it
 msgid "Open"
 msgstr "Ouvrir"
 
-#. Keys help (?), in the explorer (vim mode): what a key does, beside the key "l"
-msgid "Open (or unfold)"
-msgstr "Ouvrir (ou déplier)"
-
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Numbers the links on screen; type a number to open one.
 #. Keys help (?), on a card in the chat: what a key does, beside the keys of `link-hints`
-#. Keys help (?), in the chat (vim mode): what a key does, beside the key "f"
 #. Keys help (?), in the chat: what a key does, beside the keys of `link-hints`
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It numbers the links on screen; type a number to open one.
 #. Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It numbers the links on screen; type a number to open one.
-#. Vim mode, the which-key panel: what the keys "<Space> l" do in the chat and the explorer
 msgid "Open a link"
 msgstr "Ouvrir un lien"
 
@@ -4179,10 +3967,6 @@ msgstr "Ouvrir l’agent dans un terminal"
 #. Settings > Keyboard, information row label (an action); the value is the key that opens the agent's CLI in a terminal
 msgid "Open agent terminal"
 msgstr "Ouvrir le terminal de l’agent"
-
-#. Keys help (?), in the explorer (vim mode): what a key does, beside the key "Enter"
-msgid "Open and type"
-msgstr "Ouvrir et écrire"
 
 #. code change card, button: open the change (imperative)
 msgid "Open change"
@@ -4504,7 +4288,6 @@ msgstr ""
 "Remplacer individuellement les couleurs de texte, surfaces, bordures et accents du thème actuel."
 
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows every agent and what it is doing.
-#. Vim mode, the which-key panel: what the keys "<Space> o" do in the chat and the explorer (noun): goes to or opens it
 msgid "Overview"
 msgstr "Agents"
 
@@ -4705,12 +4488,6 @@ msgid "Preview HTML reports and forms in the side panel instead of your browser.
 msgstr ""
 "Prévisualiser les rapports HTML et formulaires dans le panneau latéral plutôt que dans le navigateur."
 
-#. Settings > Open reports inside Pod, description of Auto
-msgid ""
-"Preview in the side panel in Standard mode; open in browser in Keyboard Focus Mode."
-msgstr ""
-"Prévisualiser dans le panneau latéral en mode standard ; ouvrir dans le navigateur en mode focus clavier."
-
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Show a chat as the explorer's cursor moves onto it, before Enter
 msgid "Preview on move"
 msgstr "Aperçu au déplacement"
@@ -4734,17 +4511,12 @@ msgstr "Aperçu : activé"
 #. Keys (key context “Explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the cursor to the chat above in the explorer
 #. Keys (key context “Backend picker”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves to the backend above in the picker
 #. Keys (key context “Agent profile”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves to the row above in the agent profile
-#. Vim mode, the which-key panel: what the keys "k" do in the explorer: moves to the next or previous chat in the list
 msgid "Previous"
 msgstr "Précédent"
 
 #. artifacts gallery picture viewer, shortcut bar label: arrows show the previous or next picture
 msgid "Previous / next"
 msgstr "Précédente / suivante"
-
-#. Keys help (?), in the chat (vim mode): what a key does, beside the key "[ / ]"
-msgid "Previous / next turn"
-msgstr "Tour précédent / suivant"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens the agent above in the list.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the agent above in the list.
@@ -4760,20 +4532,13 @@ msgstr "Carte précédente"
 msgid "Previous chat"
 msgstr "Discussion précédente"
 
-#. Vim mode, the which-key panel: what the keys "N" do in the chat
 msgid "Previous match"
 msgstr "Résultat précédent"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Switches to the workspace tab before this one.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It switches to the workspace tab before this one.
-#. Vim mode, the which-key panel: what the keys "g T" do in the chat and the explorer
-#. Vim mode, the which-key panel: what the keys "<Space> w [" do in the chat and the explorer
 msgid "Previous tab"
 msgstr "Onglet précédent"
-
-#. Vim mode, the which-key panel: what the keys "[" do in the chat
-msgid "Previous turn"
-msgstr "Tour précédent"
 
 msgid "Private"
 msgstr "Privé"
@@ -4945,7 +4710,6 @@ msgstr "Lit à voix haute les réponses des agents."
 msgid "Ready"
 msgstr "Prêt"
 
-#. Vim mode, the which-key panel: what the keys "<Space> r" do in the chat and the explorer (noun): goes to or opens it
 msgid "Recent"
 msgstr "Récents"
 
@@ -5103,7 +4867,6 @@ msgstr "Retirer {}"
 #. Rename contact dialog, title at the top: the dialog renames the agent contact that runs this chat
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Changes the open contact's name.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It changes the open contact's name.
-#. Vim mode, the which-key panel: what the keys "<Space> R" do in the chat and the explorer
 msgid "Rename contact"
 msgstr "Renommer le contact"
 
@@ -5236,7 +4999,6 @@ msgstr "Révision"
 
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane on the right
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane on the right
-#. Vim mode, the which-key panel: what the keys "<Space> w l" do in the chat and the explorer
 msgid "Right pane"
 msgstr "Volet de droite"
 
@@ -5270,10 +5032,6 @@ msgstr "Exécution de {}"
 #. agent profile, section title in capitals (noun phrase): tasks set to run for this agent at set times, each with a switch
 msgid "SCHEDULED TASKS"
 msgstr "TÂCHES PLANIFIÉES"
-
-#. vim mode, badge in the status bar while typing a search after / (capitals)
-msgid "SEARCH"
-msgstr "SEARCH"
 
 #. Settings page, title at the top (noun), written in capitals where the script has them
 msgid "SETTINGS"
@@ -5354,10 +5112,6 @@ msgstr "Tâche planifiée"
 msgid "Scroll"
 msgstr "Défiler"
 
-#. Keys help (?), in the chat (vim mode): what a key does, beside the key "j / k"; "5j" is typed as it is
-msgid "Scroll a line (5j: five)"
-msgstr "Défiler d’une ligne (5j : cinq)"
-
 #. Settings > Chats, description under Advanced chat settings disclosure
 msgid ""
 "Scroll behaviour, HTML report previews, link clicks, and experimental tool narration."
@@ -5391,10 +5145,6 @@ msgstr "Rechercher"
 #. chat list, placeholder of the search field that filters the chats; "/" is the keyboard key that focuses the field, keep it
 msgid "Search agents · /"
 msgstr "Rechercher des agents · /"
-
-#. Vim mode, the which-key panel: what the keys "<Space> /" do in the chat and the explorer
-msgid "Search all chats"
-msgstr "Rechercher dans toutes les discussions"
 
 #. Artifacts Library, search box accessibility label
 msgid "Search artifacts across all agents"
@@ -5437,11 +5187,6 @@ msgstr "Rechercher (/) : masquer, thème, voix…"
 #. Loaded Skills & Tools inspector, placeholder text in the search field
 msgid "Search skills, descriptions, or MCP tools…"
 msgstr "Rechercher des compétences, descriptions ou outils MCP…"
-
-#. Keys help (?), in the chat (vim mode): what a key does, beside the key "/  n  N"
-#. Vim mode, the which-key panel: what the keys "/" do in the chat
-msgid "Search the chat"
-msgstr "Rechercher dans la discussion"
 
 #. chat, tool row title: what the agent searched for (past tense)
 msgid "Searched {}"
@@ -5497,10 +5242,6 @@ msgstr "Sélectionner du texte"
 #. select-text page title; {} is the chat's name
 msgid "Select text · {}"
 msgstr "Sélectionner du texte · {}"
-
-#. Vim mode, the which-key panel: what the keys "v" do in the chat
-msgid "Select text, from the message on"
-msgstr "Sélectionner du texte à partir du message"
 
 #. Select text page, accessibility label of the text box the user selects from
 msgid "Selectable text"
@@ -5569,15 +5310,10 @@ msgstr "Serveur"
 msgid "Session"
 msgstr "Session"
 
-#. Vim mode, :set without a setting; the examples in brackets are commands typed as they are
-msgid "Set what? (:set novim, :set fontsize=16, :set theme=night)"
-msgstr "Définir quoi ? (:set novim, :set fontsize=16, :set theme=night)"
-
 #. Ctrl+K command palette, a command's name (a noun: the place in the app it goes to). What it does: Opens the settings page.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the settings page.
 #. Key-binding editor and Keys help, the name of a key context (where a key works): the settings page
 #. Settings > Keyboard, information row label (noun): the key that opens Settings; the value is the key
-#. Vim mode, the which-key panel: what the keys "<Space> s" do in the chat and the explorer (noun): goes to or opens it
 msgid "Settings"
 msgstr "Paramètres"
 
@@ -5623,7 +5359,6 @@ msgstr ""
 msgid "Short description of what this skill provides"
 msgstr "Courte description de ce que cette compétence apporte"
 
-#. Settings > Keyboard, switch for the shortcut bar and keyboard mode pane labels
 msgid "Show keyboard hints"
 msgstr "Afficher les raccourcis clavier"
 
@@ -5784,15 +5519,10 @@ msgstr "Afficher le travail"
 msgid "Show · {}"
 msgstr "Afficher · {}"
 
-#. Vim mode, the which-key panel: what the keys "<Space> b" do in the chat and the explorer
-msgid "Show/hide explorer"
-msgstr "Afficher/masquer l’explorateur"
-
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It the key hints along the bottom of the window.
 msgid "Show/hide keybindings"
 msgstr "Afficher/masquer les raccourcis"
 
-#. Vim mode, the which-key panel: what the keys "<Space> ?" do in the chat and the explorer
 msgid "Show/hide keys"
 msgstr "Afficher/masquer les touches"
 
@@ -6041,7 +5771,6 @@ msgstr "Reconnaissance vocale"
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens a second pane below.
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens a second pane below.
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens a second pane below.
-#. Vim mode, the which-key panel: what the keys "<Space> w s" do in the chat and the explorer
 msgid "Split down"
 msgstr "Diviser vers le bas"
 
@@ -6049,7 +5778,6 @@ msgstr "Diviser vers le bas"
 #. Keys help (?), in the chat: what a key does, beside the keys of `split-right`
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens a second pane to the right.
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens a second pane to the right.
-#. Vim mode, the which-key panel: what the keys "<Space> w v" do in the chat and the explorer
 msgid "Split right"
 msgstr "Diviser à droite"
 
@@ -6062,18 +5790,12 @@ msgstr "Diviser à droite / en bas"
 msgid "Spoken replies"
 msgstr "Réponses vocales"
 
-#. Settings > Keyboard Focus Mode (Vim), option name
-#. Settings > Keyboard Focus Mode (Vim), an option: conventional desktop UI with direct typing
 msgid "Standard"
 msgstr "Standard"
 
 #. Settings > Workspace mode, an option: Chats, Updates and Notifications
 msgid "Standard (Chats & Updates)"
 msgstr "Standard (Discussions et mises à jour)"
-
-#. navigation rail, tooltip of the interaction mode toggle while Standard mode is active
-msgid "Standard mode"
-msgstr "Mode standard"
 
 #. Start agent dialog, main button (verb: start the agent)
 #. All agents overview, ready contact, button (verb): start this contact as an agent
@@ -6099,7 +5821,6 @@ msgid "Start an idle contact"
 msgstr "Démarrer un contact inactif"
 
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It starts one of your idle contacts in a new session.
-#. Vim mode, the which-key panel: what the keys "<Space> N" do in the chat and the explorer
 msgid "Start contact"
 msgstr "Démarrer un contact"
 
@@ -6177,7 +5898,6 @@ msgid "Stop a clip"
 msgstr "Arrêter un extrait"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Interrupts what the open agent is doing.
-#. Vim mode, the which-key panel: what the keys "<Space> x" do in the chat and the explorer
 msgid "Stop agent"
 msgstr "Arrêter l’agent"
 
@@ -6303,18 +6023,6 @@ msgstr "Résume les messages plus anciens."
 msgid "Sunken surface"
 msgstr "Surface en creux"
 
-#. Settings page and Ctrl+K, the line under the setting “Keyboard Focus Mode (Vim)” saying what it does
-msgid ""
-"Switch between Standard desktop controls and Keyboard Focus Mode with Vim navigation (Esc / Insert) and compact keyboard UI."
-msgstr ""
-"Bascule entre les contrôles bureautiques standard et le Mode focus clavier avec navigation Vim (Esc / Insert) et interface clavier compacte."
-
-#. Settings page and Ctrl+K, the line under the preference “Keyboard Focus Mode (Vim)” saying what it does.
-msgid ""
-"Switch between standard desktop controls and Keyboard Focus Mode with Vim navigation (Esc/Insert) and compact keyboard UI"
-msgstr ""
-"Bascule entre les contrôles bureautiques standard et le Mode focus clavier avec navigation Vim (Esc/Insert) et interface clavier compacte"
-
 #. Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard between the explorer and the chat
 msgid "Switch focus"
 msgstr "Changer de focus"
@@ -6374,10 +6082,6 @@ msgstr "TYPOGRAPHIE"
 #. full-screen viewer, accessibility label of the whole view (nouns): "Code" for a code block, "Table" for a table
 msgid "Table"
 msgstr "Tableau"
-
-#. Vim mode, the which-key panel: the group of keys after Space w, for workspace tabs and panes
-msgid "Tabs and panes"
-msgstr "Onglets et volets"
 
 #. key-binding editor, shortcut bar when the key belongs to another action: Enter moves it to this action
 msgid "Take it over"
@@ -6588,9 +6292,9 @@ msgid "The icon strip on the far left: Chats, Updates and Settings."
 msgstr ""
 "La bande d’icônes tout à gauche : Discussions, Nouveautés et Paramètres."
 
-#. Settings > Keyboard, description of Show keyboard hints. Chat, Insert and Explorer are pane labels.
-msgid "Show the shortcut bar and, in keyboard mode, the Chat, Insert and Explorer labels."
-msgstr "Afficher la barre de raccourcis et, en mode clavier, les libellés Discussion, Saisie et Explorateur."
+#. Settings > Keyboard, description of Show keyboard hints.
+msgid "Show the shortcut bar."
+msgstr "Afficher la barre de raccourcis."
 
 #. Settings > Appearance, description line under the Language row; "System" is the picker's first option
 msgid "The language of the app. System follows this computer's languages."
@@ -6779,10 +6483,6 @@ msgstr "Horodatage activé/désactivé"
 msgid "Today"
 msgstr "Aujourd’hui"
 
-#. Vim mode, the which-key panel: what the keys "z a" do in the chat (verb): opens or folds the tool activity
-msgid "Toggle"
-msgstr "Afficher/replier"
-
 #. Connection page, placeholder of the field for the Host's access token (noun: a secret key)
 #. Connection page, accessibility label of the access token field (noun: a secret key)
 msgid "Token"
@@ -6796,7 +6496,6 @@ msgstr "Demain"
 #. agent profile, accessibility label of the "Tool activity" drop-down (noun)
 #. chat's ⋯ menu, item that opens the choice of how the agent's tool calls show in this chat (noun)
 #. Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: How tool calls appear in chat.
-#. Keys help (?), in the chat (vim mode): what a key does (noun), beside the key "zo / zc"
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: How tool calls show: one work row per turn, always visible, only old ones grouped, or the work row only while the turn runs
 msgid "Tool activity"
 msgstr "Activité des outils"
@@ -6822,11 +6521,6 @@ msgstr "Outils"
 msgid "Tools requiring approval (comma-separated)"
 msgstr "Outils nécessitant une approbation (séparés par des virgules)"
 
-#. Vim mode, the which-key panel: what the keys "g g" do in the chat and the explorer: jumps to the top or bottom
-msgid "Top"
-msgstr "Haut"
-
-#. Keys help (?), in the chat (vim mode): what a key does, beside the key "gg / G"
 #. Keys help (?), in the chat: what a key does, beside the key "Home / End"
 msgid "Top / latest"
 msgstr "Haut / plus récent"
@@ -6881,10 +6575,6 @@ msgstr "Désactiver"
 msgid "Turn on"
 msgstr "Activer"
 
-#. vim mode, shortcut bar label: [ and ] jump between the chat's turns (plural noun)
-msgid "Turns"
-msgstr "Tours"
-
 #. font picker, placeholder of the search field at the top
 msgid "Type to find a font"
 msgstr "Tapez pour trouver une police"
@@ -6913,10 +6603,6 @@ msgstr "Indisponible"
 #. Keys (key context “Link numbers”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It removes the last digit typed while link numbers show
 msgid "Undo digit"
 msgstr "Annuler le chiffre"
-
-#. Keys help (?), in the explorer (vim mode): what a key does, beside the key "zo / zc"
-msgid "Unfold / fold"
-msgstr "Déplier / replier"
 
 #. Settings > Voice provider, the row's value when the Host has not said which provider it uses
 #. Settings > Host status, a row's value when the Host has not said (e.g. its transcription model)
@@ -6956,7 +6642,6 @@ msgstr "Jusqu’à demain 08:00"
 msgid "Until {}"
 msgstr "Jusqu’à {}"
 
-#. Vim mode, the which-key panel: what the keys "k" do in the chat: scrolls the chat a line down or up
 msgid "Up"
 msgstr "Haut"
 
@@ -6996,7 +6681,6 @@ msgstr "A mis à jour le plan {}"
 #. Ctrl+K command palette, a command's name (a noun: the place in the app it goes to). What it does: Goes to the updates feed.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It goes to the updates feed.
 #. Key-binding editor and Keys help, the name of a key context (where a key works): the updates feed
-#. Vim mode, the which-key panel: what the keys "<Space> u" do in the chat and the explorer (noun): goes to or opens it
 msgid "Updates"
 msgstr "Nouveautés"
 
@@ -7015,7 +6699,6 @@ msgstr "Importation terminée sans chemin de fichier"
 
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane above
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane above
-#. Vim mode, the which-key panel: what the keys "<Space> w k" do in the chat and the explorer
 msgid "Upper pane"
 msgstr "Volet du haut"
 
@@ -7039,7 +6722,6 @@ msgstr "Limite d’utilisation atteinte"
 msgid "Use"
 msgstr "Utiliser"
 
-#. Settings page and Ctrl+K, the line under the preference “Vim mode” saying what it does.
 msgid ""
 "Use the window without Ctrl: Esc for Normal mode, then j/k, gg, /, : and Space for every action"
 msgstr ""
@@ -7116,10 +6798,6 @@ msgstr "Vidéo indisponible"
 #. artifacts gallery, filter chip: videos (plural noun)
 msgid "Videos"
 msgstr "Vidéos"
-
-#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Use the window without Ctrl: Esc for Normal mode, then j/k, gg, /, : and Space for every action
-msgid "Vim mode"
-msgstr "Mode Vim"
 
 #. Settings > Tool activity, the line under the option "Hide when done"
 msgid "Visible only while the turn runs."
@@ -7258,10 +6936,6 @@ msgid ""
 "Which speech-to-text engine transcribes dictation on the Host (shared across devices)."
 msgstr ""
 "Quel moteur de reconnaissance vocale transcrit la dictée sur l’Host (partagé entre appareils)."
-
-#. Vim mode, :theme without a name; Tab is the key that lists the themes
-msgid "Which theme? (Tab lists them)"
-msgstr "Quel thème ? (Tab les liste)"
 
 #. Settings page and Ctrl+K, the line under the setting “Voice engine” saying what it does
 msgid "Which voice service speaks replies aloud (shared across devices)."
@@ -7431,7 +7105,6 @@ msgstr "Zoom arrière"
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Fills the window with the active pane, or restores the split.
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It fills the window with the active pane, or restores the split.
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It fills the window with the active pane, or restores the split.
-#. Vim mode, the which-key panel: what the keys "<Space> w z" do in the chat and the explorer
 msgid "Zoom pane"
 msgstr "Agrandir le volet"
 
@@ -7892,7 +7565,6 @@ msgid "{0} not saved: {1}"
 msgstr "{0} non enregistré : {1}"
 
 #. key-binding editor, the position of the current action in the list; {0} its number, {1} how many actions are listed
-#. vim mode, message line after a search: which match of how many; {0} this match's number, {1} all matches
 msgid "{0} of {1}"
 msgstr "{0} sur {1}"
 
@@ -8330,10 +8002,6 @@ msgstr "{} n’est pas une adresse de Host (elle ne nomme aucune machine)"
 #. Settings > Import settings…, a problem with the imported file, listed on the settings page; {} is a key in the file (code) that is no setting
 msgid "{} is not a setting; skipped"
 msgstr "{} n’est pas un paramètre ; ignoré"
-
-#. vim mode, message line: an ex command cannot run in this place; {} is the command's name
-msgid "{} is not available here"
-msgstr "{} n’est pas disponible ici"
 
 #. font picker note: the saved font is missing on this computer; {} is the font's name
 msgid "{} is not installed; the theme's own font is used"
@@ -8985,9 +8653,7 @@ msgctxt "font"
 msgid "Size"
 msgstr "Taille"
 
-#. Keys help (?), in the chat (vim mode): a group heading: keys that do something (verb)
 #. Keys help (?), in the chat: a group heading: keys that do something (verb)
-#. Keys help (?), in the explorer (vim mode): a group heading: keys that do something (verb)
 #. Keys help (?), in the explorer: a group heading: keys that do something (verb)
 #. context: help group
 msgctxt "help group"
@@ -9001,9 +8667,7 @@ msgid "Card"
 msgstr "Carte"
 
 #. Keys help (?), on a card in the chat: a group heading: keys that move the keyboard somewhere else (verb, as in "go to")
-#. Keys help (?), in the chat (vim mode): a group heading: keys that move the keyboard somewhere else (verb, as in "go to")
 #. Keys help (?), in the chat: a group heading: keys that move the keyboard somewhere else (verb, as in "go to")
-#. Keys help (?), in the explorer (vim mode): a group heading: keys that move the keyboard somewhere else (verb, as in "go to")
 #. Keys help (?), in the explorer: a group heading: keys that move the keyboard somewhere else (verb, as in "go to")
 #. Keys help (?), elsewhere: a group heading: keys that move the keyboard somewhere else (verb, as in "go to")
 #. context: help group
@@ -9017,9 +8681,7 @@ msgctxt "help group"
 msgid "Here"
 msgstr "Ici"
 
-#. Keys help (?), in the chat (vim mode): a group heading: keys that move or scroll within the chat or the list (verb)
 #. Keys help (?), in the chat: a group heading: keys that move or scroll within the chat or the list (verb)
-#. Keys help (?), in the explorer (vim mode): a group heading: keys that move or scroll within the chat or the list (verb)
 #. Keys help (?), in the explorer: a group heading: keys that move or scroll within the chat or the list (verb)
 #. context: help group
 msgctxt "help group"
@@ -10093,7 +9755,6 @@ msgctxt "verb"
 msgid "Compact"
 msgstr "Compacter"
 
-#. vim mode, shortcut bar label: y copies (imperative verb)
 #. context: verb
 msgctxt "verb"
 msgid "Copy"
@@ -10111,7 +9772,6 @@ msgctxt "verb"
 msgid "Discard"
 msgstr "Abandonner"
 
-#. Keys help (?), in the explorer (vim mode): what a key does (verb), beside the key "/"
 #. Keys help (?), in the explorer: what a key does (verb), beside the keys of `agent-search`
 #. context: verb
 msgctxt "verb"
@@ -10257,7 +9917,6 @@ msgstr "Défiler"
 
 #. Keys (key context “Explorer”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It puts the keyboard in the explorer's search field
 #. Keys (key context “Settings”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It searches the settings
-#. vim mode, shortcut bar label: / searches the chat (imperative verb)
 #. context: verb
 msgctxt "verb"
 msgid "Search"
@@ -10321,30 +9980,6 @@ msgstr "Déplier"
 msgctxt "verb"
 msgid "Update"
 msgstr "Mettre à jour"
-
-#. vim mode, shortcut bar label: : opens the command line (noun)
-#. context: vim
-msgctxt "vim"
-msgid "Command"
-msgstr "Commande"
-
-#. vim mode, shortcut bar label: i enters vim's Insert mode (vim's mode name)
-#. context: vim
-msgctxt "vim"
-msgid "Insert"
-msgstr "Insert"
-
-#. vim mode, shortcut bar label: Space starts a leader-key sequence (vim's term "leader")
-#. context: vim
-msgctxt "vim"
-msgid "Leader"
-msgstr "Leader"
-
-#. vim mode, shortcut bar label: Esc returns to vim's Normal mode (vim's mode name)
-#. context: vim
-msgctxt "vim"
-msgid "Normal"
-msgstr "Normal"
 
 #. voice picker, a free voice (adjective)
 #. context: voice

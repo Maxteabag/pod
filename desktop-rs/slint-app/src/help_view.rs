@@ -25,7 +25,6 @@ pub fn open(app: &App, window: &AppWindow) {
     let help = crate::help::help(
         state,
         on_card,
-        commands::vim_on(app),
         &commands::overrides(app),
     );
     // Card inputs and artifact editors share the composer keymap. Only

@@ -62,18 +62,17 @@ export component PaneJumpButton inherits Rectangle {
 // Transcript footer strip: stall warning, live status line, or typing indicator.
 export component PaneStatusStrip inherits VerticalLayout {
     in property <PaneView> pane;
-    in property <bool> composer-folded;
     callback stop();
 
     if root.pane.stall != "": Rectangle {
-        background: Look.keyboard-focus ? Palette.window : transparent;
+        background: transparent;
         height: Grid.u13;
         accessible-role: text;
         accessible-id: "stall:" + root.pane.id;
         accessible-label: root.pane.stall;
         HorizontalLayout {
-            padding-left: Look.keyboard-focus ? Space.gutter : Math.max(Space.medium, (parent.width - (Look.measure > 0px ? Math.min(parent.width - Space.panel, Look.measure + Space.page) : Math.min(parent.width - Space.panel, Grid.u410))) / 2 + Space.small);
-            padding-right: Look.keyboard-focus ? Space.room : Math.max(Space.medium, (parent.width - (Look.measure > 0px ? Math.min(parent.width - Space.panel, Look.measure + Space.page) : Math.min(parent.width - Space.panel, Grid.u410))) / 2 + Space.small);
+            padding-left: Math.max(Space.medium, (parent.width - (Look.measure > 0px ? Math.min(parent.width - Space.panel, Look.measure + Space.page) : Math.min(parent.width - Space.panel, Grid.u410))) / 2 + Space.small);
+            padding-right: Math.max(Space.medium, (parent.width - (Look.measure > 0px ? Math.min(parent.width - Space.panel, Look.measure + Space.page) : Math.min(parent.width - Space.panel, Grid.u410))) / 2 + Space.small);
             spacing: Space.room;
             Text {
                 text: "! " + root.pane.stall;
@@ -94,16 +93,16 @@ export component PaneStatusStrip inherits VerticalLayout {
     }
     if root.pane.stall == "" && root.pane.live-status != "" && ChatLook.live-status-line: live-status-bar := Rectangle {
         property <bool> is-stopped: root.pane.live-state == "interrupted";
-        background: Look.keyboard-focus ? Palette.window : transparent;
+        background: transparent;
         height: Grid.u14;
         accessible-role: text;
         accessible-id: "live-status:" + root.pane.id;
         accessible-label: root.pane.live-status;
         HorizontalLayout {
-            padding-left: Look.keyboard-focus ? Space.gutter : Math.max(Space.medium, (parent.width - (Look.measure > 0px ? Math.min(parent.width - Space.panel, Look.measure + Space.page) : Math.min(parent.width - Space.panel, Grid.u410))) / 2 + Space.small);
-            padding-right: Look.keyboard-focus ? Space.room : Math.max(Space.medium, (parent.width - (Look.measure > 0px ? Math.min(parent.width - Space.panel, Look.measure + Space.page) : Math.min(parent.width - Space.panel, Grid.u410))) / 2 + Space.small);
+            padding-left: Math.max(Space.medium, (parent.width - (Look.measure > 0px ? Math.min(parent.width - Space.panel, Look.measure + Space.page) : Math.min(parent.width - Space.panel, Grid.u410))) / 2 + Space.small);
+            padding-right: Math.max(Space.medium, (parent.width - (Look.measure > 0px ? Math.min(parent.width - Space.panel, Look.measure + Space.page) : Math.min(parent.width - Space.panel, Grid.u410))) / 2 + Space.small);
             spacing: Space.room;
-            if !Look.keyboard-focus && live-status-bar.is-stopped: HorizontalLayout {
+            if live-status-bar.is-stopped: HorizontalLayout {
                 horizontal-stretch: 1;
                 alignment: start;
                 Rectangle {
@@ -136,7 +135,7 @@ export component PaneStatusStrip inherits VerticalLayout {
                     }
                 }
             }
-            if Look.keyboard-focus || !live-status-bar.is-stopped: Image {
+            if !live-status-bar.is-stopped: Image {
                 source: root.pane.live-state == "interrupted" ? @image-url("../icons/stop.svg")
                     : root.pane.live-state == "waiting" ? @image-url("../icons/diamond.svg")
                     : root.pane.live-state == "tool" ? @image-url("../icons/circle-filled.svg")
@@ -147,7 +146,7 @@ export component PaneStatusStrip inherits VerticalLayout {
                 colorize: root.pane.live-busy ? Palette.chrome-text : live-status-bar.is-stopped ? Palette.warning : Palette.muted;
                 accessible-role: none;
             }
-            if Look.keyboard-focus || !live-status-bar.is-stopped: Text {
+            if !live-status-bar.is-stopped: Text {
                 text: root.pane.live-status;
                 color: root.pane.live-busy ? Palette.chrome-text : live-status-bar.is-stopped ? Palette.warning : Palette.muted;
                 font-size: ChromeText.detail;
@@ -165,32 +164,13 @@ export component PaneStatusStrip inherits VerticalLayout {
         }
     }
     if root.pane.stall == "" && root.pane.working: Rectangle {
-        background: Look.keyboard-focus ? Palette.window : transparent;
+        background: transparent;
         HorizontalLayout {
-            padding-left: Look.keyboard-focus ? Space.gutter : Math.max(Space.medium, (parent.width - (Look.measure > 0px ? Math.min(parent.width - Space.panel, Look.measure + Space.page) : Math.min(parent.width - Space.panel, Grid.u410))) / 2 + Space.small);
+            padding-left: Math.max(Space.medium, (parent.width - (Look.measure > 0px ? Math.min(parent.width - Space.panel, Look.measure + Space.page) : Math.min(parent.width - Space.panel, Grid.u410))) / 2 + Space.small);
             padding-top: Space.normal;
             padding-bottom: Space.normal;
             alignment: start;
             TypingIndicator { reduced-motion: ProfileBridge.reduced-motion; }
-        }
-        if root.composer-folded && root.pane.busy && root.pane.session != "": TipButton {
-            x: parent.width - self.width - Grid.u4;
-            y: (parent.height - self.height) / 2;
-            width: self.captioned-width;
-            height: Grid.u12;
-            icon: @image-url("../icons/stop.svg");
-            // i18n: chat, caption on the stop button in the working row when the composer is folded away (verb: stop the running turn)
-            caption: @tr("Stop");
-            // i18n: chat, accessibility label of the stop button in the working row (verb: stop the running turn)
-            label: @tr("Stop");
-            tip: ComposerKeys.stop == ""
-                // i18n: chat, tooltip of the stop button in the working row (verb: stop the running turn)
-                ? @tr("Stop")
-                // i18n: chat, tooltip of the stop button in the working row (verb: stop the running turn); {} is its key binding, e.g. Ctrl+.
-                : @tr("Stop · {}", ComposerKeys.stop);
-            tint: Palette.danger;
-            accessible-id: "working-stop:" + root.pane.id;
-            clicked => { root.stop(); }
         }
     }
 }

@@ -264,12 +264,12 @@ pub const WORKSPACE_BAR: Entry = keyed(e(
 
 pub const SHORTCUT_BAR: Entry = keyed(e(
     "shortcut-bar",
-    // i18n: Settings > Keyboard, switch for the shortcut bar and keyboard mode pane labels
+    // i18n: Settings > Keyboard, switch for the shortcut bar
     en::tr!("Show keyboard hints"),
     "keyboard",
-    // i18n: Settings > Keyboard, description of Show keyboard hints. Chat, Insert and Explorer are pane labels.
-    en::tr!("Show the shortcut bar and, in keyboard mode, the Chat, Insert and Explorer labels."),
-    shown!["shortcut bar", "keyboard mode hints", "minimal keyboard mode", "keyboard hints", "keybindings", "key bindings", "hints", "status bar", "bottom bar", "shortcuts", "footer"],
+    // i18n: Settings > Keyboard, description of Show keyboard hints.
+    en::tr!("Show the shortcut bar."),
+    shown!["shortcut bar", "keyboard hints", "keybindings", "key bindings", "hints", "status bar", "bottom bar", "shortcuts", "footer"],
 ), &["shortcut-bar"]);
 
 pub const MINIMAL_UI: Entry = e(
@@ -446,16 +446,6 @@ pub const SHARED_FILESYSTEM: Entry = e(
     &["files", "local folders", "filesystem", "trusted host", "disk", "toggle"],
 );
 
-pub const INTERACTION_MODE: Entry = e(
-    "interaction-mode",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice). What it does: Switch between Standard desktop controls and Keyboard Focus Mode with Vim navigation (Esc/Insert) and compact keyboard UI.
-    en::tr!("Keyboard Focus Mode (Vim)"),
-    "keyboard",
-    // i18n: Settings page and Ctrl+K, the line under the setting “Keyboard Focus Mode (Vim)” saying what it does
-    en::tr!("Switch between Standard desktop controls and Keyboard Focus Mode with Vim navigation (Esc / Insert) and compact keyboard UI."),
-    &["interaction mode", "vim mode", "mode", "ux mode", "standard", "keyboard focus", "conventional", "vim", "modal", "hjkl"],
-);
-
 pub const IN_PANEL_WEBVIEW: Entry = e(
     "in-panel-webview",
     // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice). What it does: Preview HTML reports and forms in the side panel instead of your browser.
@@ -554,7 +544,6 @@ pub const ALL: &[Entry] = &[
     ORCHESTRATOR,
     LOADED_SKILLS,
     SHARED_FILESYSTEM,
-    INTERACTION_MODE,
     IN_PANEL_WEBVIEW,
     ATTENTION_NUMBERS,
     DOUBLE_PRESS,

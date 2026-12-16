@@ -191,7 +191,6 @@ pub(crate) fn run() {
         font_warm::start(window.window());
     }
     language::start(&settings);
-    let keyboard_focus = clarp_core::prefs::keyboard_focus(&settings);
     let theme = std::env::args()
         .skip_while(|a| a != "--theme")
         .nth(1)
@@ -200,7 +199,6 @@ pub(crate) fn run() {
         settings.get(clarp_core::reading_theme::FONT_OVERRIDES_KEY),
         &clarp_core::reading_theme::normalized_theme_id(&theme),
     );
-    window.global::<Look>().set_keyboard_focus(keyboard_focus);
     window
         .global::<Look>()
         .set_show_attention_numbers(clarp_core::prefs::show_attention_numbers(&settings));

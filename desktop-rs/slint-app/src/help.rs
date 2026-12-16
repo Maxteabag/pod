@@ -29,28 +29,15 @@ pub struct Help {
 /// How many of the user's own bindings the help lists.
 const YOURS: usize = 5;
 
-/// A key as the help spells it: in vim mode as Vim writes it (`f`, `J`).
-fn spell(key: &str, vim: bool) -> String {
-    if !vim {
-        return keymap::display(key);
-    }
-    let one = |k: &str| keymap::display(&crate::vim::vim_key(k));
-    match key.split_once(' ') {
-        Some((first, _)) => format!("{} ×2", one(first)),
-        None => one(key),
-    }
-}
-
 /// An action's keys in `state` (the user's first, two at most).
-fn keys(state: &str, action: &str, overrides: &Overrides, vim: bool) -> Option<String> {
+fn keys(state: &str, action: &str, overrides: &Overrides) -> Option<String> {
     let keys = keymap::keys_in(state, action, overrides);
-    (!keys.is_empty()).then(|| keys.iter().take(2).map(|k| spell(k, vim)).collect::<Vec<_>>().join(" / "))
+    (!keys.is_empty()).then(|| keys.iter().take(2).map(|k| keymap::display(k)).collect::<Vec<_>>().join(" / "))
 }
 
 struct Builder<'a> {
     state: &'a str,
     overrides: &'a Overrides,
-    vim: bool,
     groups: Vec<Group>,
 }
 
@@ -58,7 +45,7 @@ impl Builder<'_> {
     fn group(&mut self, title: String) {
         self.groups.push(Group { title, items: Vec::new() });
     }
-    /// A fixed key (vim mode's, a control's own).
+    /// A control's fixed key.
     fn fixed(&mut self, keys: &str, label: &str) {
         if let Some(group) = self.groups.last_mut() {
             group.items.push(Item { keys: keys.to_owned(), label: label.to_owned() });
@@ -66,7 +53,7 @@ impl Builder<'_> {
     }
     /// An action of the keyboard map, as bound; left out when it has no key.
     fn action(&mut self, action: &str, label: &str) {
-        if let Some(keys) = keys(self.state, action, self.overrides, self.vim) {
+        if let Some(keys) = keys(self.state, action, self.overrides) {
             self.fixed(&keys, label);
         }
     }
@@ -74,8 +61,8 @@ impl Builder<'_> {
 
 /// The help for the map's `state`; `on_card` when the keyboard is on an
 /// artifact card in the chat.
-pub fn help(state: &str, on_card: bool, vim: bool, overrides: &Overrides) -> Help {
-    let mut b = Builder { state, overrides, vim, groups: Vec::new() };
+pub fn help(state: &str, on_card: bool, overrides: &Overrides) -> Help {
+    let mut b = Builder { state, overrides, groups: Vec::new() };
     let title = match (state, on_card) {
         // i18n: Keys help (?), title while the keyboard is on an artifact card in the chat
         ("pane", true) => tr!("Keys on a card"),
@@ -86,8 +73,8 @@ pub fn help(state: &str, on_card: bool, vim: bool, overrides: &Overrides) -> Hel
         // i18n: Keys help (?), title elsewhere; {} is the key context's name (e.g. Settings, Updates)
         (other, _) => tr!("Keys in {}", keymap::context_name(other)),
     };
-    match (state, on_card, vim) {
-        ("pane", true, _) => {
+    match (state, on_card) {
+        ("pane", true) => {
             // i18n: Keys help (?), on a card in the chat: a group heading: keys for the artifact card the keyboard is on (noun)
             b.group(tr!("help group" => "Card"));
             // i18n: Keys help (?), on a card in the chat: what a key does, beside the keys of `artifact-next`
@@ -110,50 +97,12 @@ pub fn help(state: &str, on_card: bool, vim: bool, overrides: &Overrides) -> Hel
             b.fixed("Esc", &tr!("Leave the cards"));
             // i18n: Keys help (?), on a card in the chat: a group heading: keys that move the keyboard somewhere else (verb, as in "go to")
             b.group(tr!("help group" => "Go"));
-            // i18n: Keys help (?), on a card in the chat: what a key does, beside the key I (i in vim mode)
-            b.fixed(if vim { "i" } else { "I" }, &tr!("Insert (type)"));
+            // i18n: Keys help (?), on a card in the chat: what a key does, beside the key I
+            b.fixed("I", &tr!("Insert (type)"));
             // i18n: Keys help (?), on a card in the chat: what a key does, beside the keys of `link-hints`
             b.action("link-hints", &tr!("Open a link"));
         }
-        ("pane", false, true) => {
-            // i18n: Keys help (?), in the chat (vim mode): a group heading: keys that move or scroll within the chat or the list (verb)
-            b.group(tr!("help group" => "Move"));
-            // i18n: Keys help (?), in the chat (vim mode): what a key does, beside the key "j / k"; "5j" is typed as it is
-            b.fixed("j / k", &tr!("Scroll a line (5j: five)"));
-            // i18n: Keys help (?), in the chat (vim mode): what a key does, beside the key "d / u"
-            b.fixed("d / u", &tr!("Half a page"));
-            // i18n: Keys help (?), in the chat (vim mode): what a key does, beside the key "gg / G"
-            b.fixed("gg / G", &tr!("Top / latest"));
-            // i18n: Keys help (?), in the chat (vim mode): what a key does, beside the key "[ / ]"
-            b.fixed("[ / ]", &tr!("Previous / next turn"));
-            // i18n: Keys help (?), in the chat (vim mode): a group heading: keys that do something (verb)
-            b.group(tr!("help group" => "Act"));
-            // i18n: Keys help (?), in the chat (vim mode): what a key does, beside the key "/  n  N"
-            b.fixed("/  n  N", &tr!("Search the chat"));
-            // i18n: Keys help (?), in the chat (vim mode): what a key does, beside the key "y"
-            b.fixed("y", &tr!("Copy the message"));
-            // i18n: Keys help (?), in the chat (vim mode): what a key does, beside the key "f"
-            b.fixed("f", &tr!("Open a link"));
-            // i18n: Keys help (?), in the chat (vim mode): what a key does (noun), beside the key "zo / zc"
-            b.fixed("zo / zc", &tr!("Tool activity"));
-            // i18n: Keys help (?), in the chat (vim mode): what a key does (noun), beside the key "J / K"
-            b.fixed("J / K", &tr!("Cards"));
-            // i18n: Keys help (?), in the chat (vim mode): what a key does, beside the key "Space j"
-            b.fixed("Space j", &tr!("Jobs and helpers"));
-            // i18n: Keys help (?), in the chat (vim mode): a group heading: keys that move the keyboard somewhere else (verb, as in "go to")
-            b.group(tr!("help group" => "Go"));
-            // i18n: Keys help (?), in the chat (vim mode): what a key does, beside the key "i"
-            b.fixed("i", &tr!("Insert (type)"));
-            // i18n: Keys help (?), in the chat (vim mode): what a key does (noun), beside the key "h"
-            b.fixed("h", &tr!("Explorer"));
-            // i18n: Keys help (?), in the chat (vim mode): what a key does, beside the key "gt / gT"
-            b.fixed("gt / gT", &tr!("Next / previous tab"));
-            // i18n: Keys help (?), in the chat (vim mode): what a key does (noun), beside the key ":"
-            b.fixed(":", &tr!("Command line"));
-            // i18n: Keys help (?), in the chat (vim mode): what a key does, beside the key "Space"
-            b.fixed("Space", &tr!("Every action (leader)"));
-        }
-        ("pane", false, false) => {
+        ("pane", false) => {
             // i18n: Keys help (?), in the chat: a group heading: keys that move or scroll within the chat or the list (verb)
             b.group(tr!("help group" => "Move"));
             // i18n: Keys help (?), in the chat: what a key does (verb), beside the key "Up / Down"
@@ -191,39 +140,7 @@ pub fn help(state: &str, on_card: bool, vim: bool, overrides: &Overrides) -> Hel
             // i18n: Keys help (?), in the chat: what a key does, beside the keys of `next-workspace`
             b.action("next-workspace", &tr!("Next tab"));
         }
-        ("sidebar", _, true) => {
-            // i18n: Keys help (?), in the explorer (vim mode): a group heading: keys that move or scroll within the chat or the list (verb)
-            b.group(tr!("help group" => "Move"));
-            // i18n: Keys help (?), in the explorer (vim mode): what a key does, beside the key "j / k"
-            b.fixed("j / k", &tr!("Next / previous chat"));
-            // i18n: Keys help (?), in the explorer (vim mode): what a key does, beside the key "gg / G"
-            b.fixed("gg / G", &tr!("First / last"));
-            // i18n: Keys help (?), in the explorer (vim mode): a group heading: keys that do something (verb)
-            b.group(tr!("help group" => "Act"));
-            // i18n: Keys help (?), in the explorer (vim mode): what a key does, beside the key "l"
-            b.fixed("l", &tr!("Open (or unfold)"));
-            // i18n: Keys help (?), in the explorer (vim mode): what a key does, beside the key "Enter"
-            b.fixed("Enter", &tr!("Open and type"));
-            // i18n: Keys help (?), in the explorer (vim mode): what a key does (verb), beside the key "/"
-            b.fixed("/", &tr!("verb" => "Filter"));
-            // i18n: Keys help (?), in the explorer (vim mode): what a key does (noun), beside the key "p"
-            b.fixed("p", &tr!("Live preview"));
-            // i18n: Keys help (?), in the explorer (vim mode): what a key does, beside the key "zo / zc"
-            b.fixed("zo / zc", &tr!("Unfold / fold"));
-            // i18n: Keys help (?), in the explorer (vim mode): what a key does, beside the keys of `agent-processes`
-            b.action("agent-processes", &tr!("Jobs and helpers"));
-            // i18n: Keys help (?), in the explorer (vim mode): a group heading: keys that move the keyboard somewhere else (verb, as in "go to")
-            b.group(tr!("help group" => "Go"));
-            // i18n: Keys help (?), in the explorer (vim mode): what a key does (noun), beside the key "h"
-            b.fixed("h", &tr!("Chat"));
-            // i18n: Keys help (?), in the explorer (vim mode): what a key does, beside the key "i"
-            b.fixed("i", &tr!("Insert (type)"));
-            // i18n: Keys help (?), in the explorer (vim mode): what a key does (noun), beside the key ":"
-            b.fixed(":", &tr!("Command line"));
-            // i18n: Keys help (?), in the explorer (vim mode): what a key does, beside the key "Space"
-            b.fixed("Space", &tr!("Every action (leader)"));
-        }
-        ("sidebar", _, false) => {
+        ("sidebar", _) => {
             // i18n: Keys help (?), in the explorer: a group heading: keys that move or scroll within the chat or the list (verb)
             b.group(tr!("help group" => "Move"));
             // i18n: Keys help (?), in the explorer: what a key does, beside the keys of `agent-next`
@@ -257,7 +174,7 @@ pub fn help(state: &str, on_card: bool, vim: bool, overrides: &Overrides) -> Hel
             // i18n: Keys help (?), in the explorer: what a key does (noun), beside the keys of `switcher`
             b.action("switcher", &tr!("Commands"));
         }
-        (other, _, _) => {
+        (other, _) => {
             // i18n: Keys help (?), elsewhere: a group heading: keys that work in the place the keyboard is (adverb)
             b.group(tr!("help group" => "Here"));
             for binding in keymap::resolve(other, overrides, None).into_iter().filter(|x| x.hint && x.action != "help-keys").take(10) {
@@ -280,7 +197,7 @@ pub fn help(state: &str, on_card: bool, vim: bool, overrides: &Overrides) -> Hel
     for (action, label) in keymap::actions() {
         let mine = keymap::user_keys(state, action, overrides);
         if !mine.is_empty() && yours.len() < YOURS {
-            yours.push(Item { keys: mine.iter().take(2).map(|k| spell(k, vim)).collect::<Vec<_>>().join(" / "), label });
+            yours.push(Item { keys: mine.iter().take(2).map(|k| keymap::display(k)).collect::<Vec<_>>().join(" / "), label });
         }
     }
     if !yours.is_empty() {
@@ -288,15 +205,10 @@ pub fn help(state: &str, on_card: bool, vim: bool, overrides: &Overrides) -> Hel
         b.groups.push(Group { title: tr!("help group" => "Yours"), items: yours });
     }
     b.groups.retain(|g| !g.items.is_empty());
-    let editor = keys(state, "edit-keymap", overrides, false).unwrap_or_default();
+    let editor = keys(state, "edit-keymap", overrides).unwrap_or_default();
     let commands = keymap::keys_in(state, "switcher", overrides).into_iter().find(|k| k.starts_with("Ctrl+")).map(|k| keymap::display(&k)).unwrap_or_default();
-    let footer = if vim {
-        // i18n: Keys help (?), footer in vim mode: where to find the rest; {0} the key of the key-binding editor, {1} the key of the command palette; "Space k", "Space Space", ? and Esc are keys
-        tr!("Everything else: Space k or {0} (key bindings)  ·  Space Space or {1} (commands)  ·  ? or Esc closes", editor, commands)
-    } else {
-        // i18n: Keys help (?), footer: where to find the rest; {0} the key of the key-binding editor, {1} the key of the command palette; ? and Esc are keys
-        tr!("Everything else: {0} (key bindings)  ·  {1} (commands)  ·  ? or Esc closes", editor, commands)
-    };
+    // i18n: Keys help (?), footer: where to find the rest; {0} the key of the key-binding editor, {1} the key of the command palette; ? and Esc are keys
+    let footer = tr!("Everything else: {0} (key bindings)  ·  {1} (commands)  ·  ? or Esc closes", editor, commands);
     Help { title, groups: b.groups, footer }
 }
 
@@ -316,35 +228,29 @@ mod tests {
     #[test]
     fn the_chat_the_explorer_and_a_card_each_get_their_own_short_list() {
         let none = Overrides::new();
-        for vim in [true, false] {
-            for (state, card) in [("pane", false), ("pane", true), ("sidebar", false)] {
-                let help = help(state, card, vim, &none);
-                let count = items(&help).len();
-                assert!((8..=17).contains(&count), "{state} card {card} vim {vim}: {count} keys {:?}", items(&help));
-                assert!(help.groups.len() >= 2, "grouped");
-            }
+        for (state, card) in [("pane", false), ("pane", true), ("sidebar", false)] {
+            let help = help(state, card, &none);
+            let count = items(&help).len();
+            assert!((8..=17).contains(&count), "{state} card {card}: {count} keys {:?}", items(&help));
+            assert!(help.groups.len() >= 2, "grouped");
         }
-        let chat = help("pane", false, true, &none);
+        let chat = help("pane", false, &none);
         assert_eq!(chat.title, "Keys in the chat");
-        assert!(has(&chat, "y", "Copy the message") && has(&chat, "Space", "Every action (leader)"), "{:?}", items(&chat));
-        let explorer = help("sidebar", false, true, &none);
+        let explorer = help("sidebar", false, &none);
         assert_eq!(explorer.title, "Keys in the explorer");
-        assert!(has(&explorer, "l", "Open (or unfold)"));
-        let card = help("pane", true, false, &none);
+        let card = help("pane", true, &none);
         assert!(has(&card, "O", "Open") && has(&card, "Esc", "Leave the cards"), "{:?}", items(&card));
-        let classic = help("pane", false, false, &none);
+        let classic = help("pane", false, &none);
         assert!(has(&classic, "F / Ctrl+L", "Open a link") && has(&classic, "Ctrl+T", "New tab"), "{:?}", items(&classic));
         assert!(has(&classic, "Ctrl+. / Ctrl+C", "Stop the agent"), "{:?}", items(&classic));
         assert!(!items(&classic).iter().any(|(k, l)| k.contains("Esc") && l.to_ascii_lowercase().contains("stop")), "{:?}", items(&classic));
         // Where an agent's jobs are, from the chat and the explorer.
-        assert!(has(&chat, "Space j", "Jobs and helpers"), "{:?}", items(&chat));
         assert!(has(&classic, "Ctrl+Shift+F11", "Zen reading mode"));
         assert!(has(&chat, "Ctrl+Shift+F11", "Zen reading mode"));
         assert!(has(&classic, "Ctrl+Shift+P", "Jobs and helpers"), "{:?}", items(&classic));
-        assert!(has(&help("sidebar", false, false, &none), "Shift+P / Ctrl+Shift+P", "Jobs and helpers"));
-        assert!(has(&explorer, "P / Ctrl+Shift+P", "Jobs and helpers"), "{:?}", items(&explorer));
-        assert!(has(&help("updates", false, false, &none), "Ctrl+Shift+P", "Jobs"));
-        let settings = help("settings", false, false, &none);
+        assert!(has(&help("sidebar", false, &none), "Shift+P / Ctrl+Shift+P", "Jobs and helpers"));
+        assert!(has(&help("updates", false, &none), "Ctrl+Shift+P", "Jobs"));
+        let settings = help("settings", false, &none);
         assert_eq!(settings.title, "Keys in Settings");
         assert!(has(&settings, "Esc", "Back"), "{:?}", items(&settings));
     }
@@ -353,21 +259,19 @@ mod tests {
     fn the_user_s_own_keys_show_double_presses_included() {
         let taken = keymap::take_over(&Overrides::new(), "next-agent", "main", "Ctrl+J").unwrap();
         let mine = keymap::add(&taken, "next-agent", "main", "Right Right").unwrap();
-        let shown = help("pane", false, true, &mine);
+        let shown = help("pane", false, &mine);
         let yours = shown.groups.iter().find(|g| g.title == "Yours").expect("a group of the user's own");
         assert_eq!(yours.items, [Item { keys: keymap::display("Ctrl+J") + " / Right ×2", label: "Next agent".into() }]);
         // A rebound action shows the user's key first.
         let link = keymap::add(&Overrides::new(), "link-hints", "main", "Ctrl+Shift+L").unwrap();
-        assert!(has(&help("pane", false, false, &link), "Ctrl+Shift+L / F", "Open a link"));
+        assert!(has(&help("pane", false, &link), "Ctrl+Shift+L / F", "Open a link"));
     }
 
     #[test]
     fn the_footer_says_where_everything_is() {
         let none = Overrides::new();
         // Read as Ctrl (macOS shows Cmd).
-        let vim = help("pane", false, true, &none).footer.replace("Cmd+", "Ctrl+");
-        assert!(vim.contains("Space k") && vim.contains("Ctrl+K") && vim.contains("Ctrl+Alt+,"), "{vim}");
-        let classic = help("sidebar", false, false, &none).footer.replace("Cmd+", "Ctrl+");
+        let classic = help("sidebar", false, &none).footer.replace("Cmd+", "Ctrl+");
         assert!(classic.contains("Ctrl+K (commands)") && classic.contains("Esc closes"), "{classic}");
     }
 }

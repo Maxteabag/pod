@@ -502,9 +502,8 @@ mod tests {
     use clarp_core::prefs;
 
     #[test]
-    fn keyboard_picker_can_select_studio_dark_from_an_unset_theme() {
-        let mut settings = Settings::in_memory();
-        settings.set(prefs::INTERACTION_MODE_KEY, "keyboard");
+    fn theme_picker_can_select_studio_dark_from_an_unset_theme() {
+        let settings = Settings::in_memory();
         let mut engine = Engine::new(
             Config {
                 base_url: "http://127.0.0.1:9".into(),
@@ -519,7 +518,7 @@ mod tests {
         )
         .unwrap();
         assert!(engine.settings().get(prefs::THEME_KEY).is_none());
-        assert_eq!(engine.reading_theme(), "terminal");
+        assert_eq!(engine.reading_theme(), "obsidian-frost-dark");
         engine.set_reading_theme("studio-dark");
         assert_eq!(engine.reading_theme(), "studio-dark");
         assert_eq!(engine.settings().string(prefs::THEME_KEY, ""), "studio-dark");

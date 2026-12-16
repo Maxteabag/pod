@@ -121,9 +121,11 @@ fn outline(
     }
 }
 
-fn attribution(tree: &ItemRc, scale: f32) {
-    let Some(panel) = descendant(tree, "settings-attribution") else {
-        return check(false, "missing attribution on the Keyboard settings page");
+pub(super) fn attribution(w: &AppWindow) {
+    let tree = root(w);
+    let scale = w.window().scale_factor();
+    let Some(panel) = descendant(&tree, "settings-attribution") else {
+        return check(false, "missing attribution on the Client & File settings page");
     };
     let inside = bounds(&panel).pad(-4.);
     let mut labels = Vec::new();
@@ -170,15 +172,10 @@ pub(super) fn scope(w: &AppWindow, expected: &str) {
         return check(false, "the two painted tabs belong to the scope frame");
     };
     let scale = w.window().scale_factor();
-    let keyboard = w.global::<Look>().get_keyboard_focus();
-    if keyboard && expected == "client" {
-        attribution(&tree, scale);
-        keyboard_row(w, &tree);
-    }
     check(
         w.get_settings_scope() == expected && desktop::scope_tabs(track, [client, host], scale),
         &format!(
-            "concentric {expected} tabs at {scale}x keyboard={keyboard}: {track:?} {client:?} {host:?}"
+            "concentric {expected} tabs at {scale}x: {track:?} {client:?} {host:?}"
         ),
     );
     let palette = w.global::<Palette>();
@@ -200,58 +197,6 @@ pub(super) fn scope(w: &AppWindow, expected: &str) {
         palette.get_sunken(),
         Some(palette.get_border()),
         &[],
-    );
-}
-
-fn keyboard_row(w: &AppWindow, tree: &ItemRc) {
-    use i_slint_backend_testing::{AccessibleRole, ElementQuery};
-    use slint::Model;
-    let Some(row) = w
-        .get_setting_rows()
-        .iter()
-        .find(|row| row.id == "timestamps")
-    else {
-        return check(false, "the keyboard settings include timestamps");
-    };
-    let Some(list) = descendant(tree, "settings-list") else {
-        return check(false, "settings have a list");
-    };
-    let view = bounds(&list);
-    let Some(cell) = descendant(&list, "setting-label:timestamps").and_then(|label| {
-        ancestors(label)
-            .take_while(|node| node.downcast::<i_slint_core::items::Flickable>().is_none())
-            .filter(ItemRc::is_root)
-            .last()
-    }) else {
-        return check(false, "timestamps have a visible row");
-    };
-    let frame = bounds(&cell);
-    let area =
-        |s: &str| gallery::errorbar::label_bounds(&cell, s).map(|(x, y, a, b)| Box2(x, y, a, b));
-    let title = area(&row.label);
-    let key = area(&row.key);
-    let switch = ElementQuery::from_root(w)
-        .match_predicate(move |item| {
-            item.accessible_role() == Some(AccessibleRole::Switch)
-                && item.accessible_label().as_deref() == Some(row.label.as_str())
-        })
-        .find_first()
-        .map(|item| {
-            let (x, y, width, height) = super::rect(&item);
-            Box2(x, y, width, height)
-        });
-    let scale = w.window().scale_factor();
-    check(
-        view.shows(Some(frame), scale)
-            && [title, key, switch]
-                .into_iter()
-                .all(|b| frame.shows(b, scale))
-            && title.zip(key).zip(switch).is_some_and(|((a, b), c)| {
-                a.separates(b, 1.5) && a.separates(c, 1.5) && b.separates(c, 1.5)
-            }),
-        &format!(
-            "keyboard title {title:?}, preference key {key:?} and switch {switch:?} fit inside {view:?}"
-        ),
     );
 }
 
@@ -379,13 +324,12 @@ pub(super) fn running_header(w: &AppWindow, row: &crate::MessageRow, selected: b
     };
     let look = w.global::<Look>();
     let zoom = w.global::<Palette>().get_body_size() * look.get_zoom() / 15.;
-    let compact = look.get_keyboard_focus();
-    let mut expected = if compact { 24. } else { 32. };
+    let mut expected = 32.;
     if !row.live.secondary.is_empty() {
-        expected += if compact { 19. } else { 21. };
+        expected += 21.;
     }
     let borderless = w.global::<Design>().get_borderless();
-    let want_border = selected || (!borderless && !compact);
+    let want_border = selected || !borderless;
     check(
         (rect.3 - expected * zoom).abs() <= 1.,
         &format!("running header {label} at {zoom:.3}x fits {expected} units {rect:?}"),
@@ -467,72 +411,66 @@ pub(super) fn work(w: &AppWindow, ids: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
-/// Exercise both ways to switch scopes in each interaction mode without
+/// Exercise both ways to switch scopes without
 /// depending on what settings happen to be listed below the switch.
 pub(super) fn settings_scopes(out: String) {
-    use super::{Stage, app_now, run_stages, shot};
+    use super::{Stage, run_stages, shot};
     use slint::platform::Key;
     use std::time::Duration;
     let mut stages: Vec<Stage> = vec![];
     let settle = Duration::from_millis(500);
-    for (keyboard, mode) in [(false, "standard"), (true, "keyboard")] {
+    stages.push((
+        "prepare Settings",
+        Box::new(move |app, w, _| {
+            if w.get_surface() != "chats" || app.engine.borrow().connection_state() != "live" {
+                return false;
+            }
+            if let Ok(theme) = std::env::var("CLARP_CHECK_THEME") {
+                app.engine.borrow_mut().set_reading_theme(&theme);
+                crate::pump();
+            }
+            true
+        }),
+    ));
+    stages.push((
+        "open Settings",
+        Box::new(move |_, _, elapsed| {
+            if elapsed < settle {
+                return false;
+            }
+            headless::press_with(&[Key::Control], ",");
+            true
+        }),
+    ));
+    for (expected, click, key) in [
+        ("client", Some("settings-connected-host"), ""),
+        ("host", Some("settings-this-computer"), ""),
+        ("client", None, "2"),
+        ("host", None, "1"),
+        ("client", None, ""),
+    ] {
+        let folder = out.clone();
         stages.push((
-            "switch interaction mode",
-            Box::new(move |app, w, _| {
-                if w.get_surface() != "chats" || app.engine.borrow().connection_state() != "live" {
-                    return false;
-                }
-                crate::look::set_pref(&app_now(), w, "interactionmode", mode);
-                // The Standard default has no stored override. Apply the
-                // requested preset after switching Keyboard's default.
-                if let Ok(theme) = std::env::var("CLARP_CHECK_THEME") {
-                    app.engine.borrow_mut().set_reading_theme(&theme);
-                    crate::pump();
-                }
-                true
-            }),
-        ));
-        stages.push((
-            "open Settings",
+            "settings scope changes",
             Box::new(move |_, w, elapsed| {
-                if elapsed < settle || w.global::<Look>().get_keyboard_focus() != keyboard {
+                if elapsed < settle || !w.get_settings_focused() {
                     return false;
                 }
-                headless::press_with(&[Key::Control], ",");
+                scope(w, expected);
+                if let Some(id) = click {
+                    shot(&folder, &format!("scope-{expected}"));
+                    check(
+                        native_ui_checks::click(id),
+                        &format!("pointer selects {id}"),
+                    );
+                } else if !key.is_empty() {
+                    headless::press(key);
+                } else {
+                    headless::press(Key::Escape);
+                }
                 true
             }),
         ));
-        for (expected, click, key) in [
-            ("client", Some("settings-connected-host"), ""),
-            ("host", Some("settings-this-computer"), ""),
-            ("client", None, "2"),
-            ("host", None, "1"),
-            ("client", None, ""),
-        ] {
-            let folder = out.clone();
-            stages.push((
-                "settings scope changes",
-                Box::new(move |_, w, elapsed| {
-                    if elapsed < settle || !w.get_settings_focused() {
-                        return false;
-                    }
-                    check(w.global::<Look>().get_keyboard_focus() == keyboard, mode);
-                    scope(w, expected);
-                    if let Some(id) = click {
-                        shot(&folder, &format!("scope-{mode}-{expected}"));
-                        check(
-                            native_ui_checks::click(id),
-                            &format!("pointer selects {id}"),
-                        );
-                    } else if !key.is_empty() {
-                        headless::press(key);
-                    } else {
-                        headless::press(Key::Escape);
-                    }
-                    true
-                }),
-            ));
-        }
     }
     run_stages(stages);
 }

@@ -1,9 +1,9 @@
 import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
-import { Palette, Look } from "theme.slint";
+import { Palette } from "theme.slint";
 import { Slider, SpinBox } from "std-widgets.slint";
-import { Field, Editor } from "fields.slint";
+import { Field } from "fields.slint";
 import { Modal } from "dialogs.slint";
 import { SelectBox, ToggleRow, Busy } from "agent_controls.slint";
 import { IconButton, TextButton } from "kit/buttons.slint";
@@ -173,7 +173,7 @@ export component OrchestratorDialog inherits Modal {
             }
         }
         if OrchestratorBridge.last-decision != "": Rectangle {
-            border-radius: Look.keyboard-focus ? Design.fine : Design.control;
+            border-radius: Design.control;
             background: Palette.window;
             border-width: Grid.pixel;
             border-color: Palette.rule;

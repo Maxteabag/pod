@@ -1,12 +1,12 @@
 import { ConnectionLabels } from "kit/connection_status.slint";
-import { SettingsCategories, SettingsScopeBadge, SettingKey } from "settings_categories.slint";
+import { SettingsCategories, SettingsScopeBadge } from "settings_categories.slint";
 import { ModulesPanel } from "modules_panel.slint";
 import { OpacityTrack } from "opacity-track.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { AboutSlint, ListView } from "std-widgets.slint";
 import { ThemeSample, ThemeSwatch } from "theme-sample.slint";
-import { Palette, Focus, FocusRing, Look, ChromeText, ChatLook } from "theme.slint";
+import { Palette, Look, ChromeText } from "theme.slint";
 import { Field } from "fields.slint";
 import { IconButton, TextButton } from "kit/buttons.slint";
 
@@ -37,7 +37,7 @@ export struct SettingRow {
     on: bool,
     // One line: what it does.
     description: string,
-    // Its `:set` name and settings-file key.
+    // The key used for Host policy matching.
     key: string,
     // Not its default (Backspace puts the default back).
     changed: bool,
@@ -132,7 +132,6 @@ component SoftwareUpdateCard inherits Rectangle {
                 accessible-id: "host-update-check";
                 enabled: root.update.can-check;
                 clicked => { root.action("host-software-update"); }
-                FocusRing { shown: root.keyboard-current && !root.secondary; border-radius: Look.r-control; }
             }
             if root.update.show-update: TextButton {
                 text: root.update.updating ? @tr("Updating…") : @tr("Update Pod Host");
@@ -140,13 +139,11 @@ component SoftwareUpdateCard inherits Rectangle {
                 primary: true;
                 enabled: root.update.can-update;
                 clicked => { root.action("host-update-start"); }
-                FocusRing { shown: root.keyboard-current && root.secondary; border-radius: Look.r-control; }
             }
             if root.update.command != "": TextButton {
                 text: @tr("Copy command");
                 accessible-id: "host-update-copy";
                 clicked => { root.action("host-update-copy"); }
-                FocusRing { shown: root.keyboard-current && root.secondary; border-radius: Look.r-control; }
             }
         }
     }
@@ -183,7 +180,6 @@ export component Settings inherits Rectangle {
     out property <bool> search-focused: search.has-focus;
     // A row with a description: its label and key, and the description.
     property <length> row-height: Grid.u27;
-    property <bool> show-keys: Look.keyboard-focus && Look.keyboard-hints;
     background: Palette.window;
 
     property <bool> update-secondary;
@@ -321,30 +317,17 @@ export component Settings inherits Rectangle {
                     // i18n: Settings page, title at the top (noun)
                     Text {
                         // i18n: Settings, page title in uppercase and regular styles
-                        text: Look.keyboard-focus ? @tr("SETTINGS") : @tr("Settings");
+                        text: @tr("Settings");
                         color: Palette.text;
-                        font-size: Look.keyboard-focus ? ChromeText.control : ChromeText.body;
+                        font-size: ChromeText.body;
                         font-weight: 600;
-                        letter-spacing: Look.keyboard-focus ? Grid.optical1_2 : 0px;
+                        letter-spacing: 0px;
                         vertical-alignment: center;
                     }
-                    if root.show-keys: Text {
-                        accessible-id: "settings-key-legend";
-                        text: search.has-focus
-                            // i18n: Settings page, key help beside the title while the search field has focus; ↓, Enter and Esc are key names left as is; "results" means go to the results, "clear" empties the search (verb)
-                            ? @tr("Down / Enter results · Esc clear")
-                            // i18n: Settings page, key help beside the title; 1/2, the arrows, Enter, −+, ⌫, ⇧⌫, / and Esc are keys left as is; each word says what its key does (switch scope, move, change, adjust, reset, reset the section, search, go back)
-                            : @tr("1/2 scope · Up/Down move · Enter change · Left/Right / −+ adjust · Backspace reset · Shift+Backspace section · / search · Esc back");
-                        color: Palette.muted;
-                        font-size: ChromeText.note;
-                        vertical-alignment: center;
-                        overflow: elide;
-                        horizontal-stretch: 1;
-                    }
-                    if !root.show-keys: Rectangle { horizontal-stretch: 1; }
+                    Rectangle { horizontal-stretch: 1; }
                     IconButton {
                         y: (parent.height - self.height) / 2;
-                        size: Look.keyboard-focus ? Grid.u13 : Grid.u15;
+                        size: Grid.u15;
                         icon: @image-url("icons/close.svg");
                         // i18n: Settings page, close button that returns to chats
                         tip: @tr("Back to chats");
@@ -376,9 +359,9 @@ export component Settings inherits Rectangle {
                 scope-frame := Rectangle {
                     x: 0;
                     y: 0;
-                    height: Look.keyboard-focus ? Grid.u15 : Grid.u18;
+                    height: Grid.u18;
                     width: scope-track.preferred-width;
-                    border-radius: Math.min(self.height / 2, Look.keyboard-focus ? Design.chip : Design.control);
+                    border-radius: Math.min(self.height / 2, Design.control);
                     border-width: Grid.pixel;
                     border-color: Palette.border;
                     background: Palette.sunken;
@@ -407,14 +390,6 @@ export component Settings inherits Rectangle {
                             client-seg := HorizontalLayout {
                                 spacing: Space.small;
                                 alignment: center;
-                                if root.show-keys: Text {
-                                    text: "1";
-                                    color: client-tab.selected ? Palette.accent : Palette.faint;
-                                    font-size: ChromeText.caption;
-                                    font-family: Palette.code-family;
-                                    font-weight: 600;
-                                    vertical-alignment: center;
-                                }
                                 Text {
                                     // i18n: Settings page, scope tab label (noun phrase): settings saved locally on this desktop computer
                                     text: @tr("This Computer");
@@ -456,14 +431,6 @@ export component Settings inherits Rectangle {
                                 padding-right: Space.gutter;
                                 spacing: Space.small;
                                 alignment: center;
-                                if root.show-keys: Text {
-                                    text: "2";
-                                    color: host-tab.selected ? Palette.accent : Palette.faint;
-                                    font-size: ChromeText.caption;
-                                    font-family: Palette.code-family;
-                                    font-weight: 600;
-                                    vertical-alignment: center;
-                                }
                                 Rectangle {
                                     width: Grid.u3;
                                     height: Grid.u3;
@@ -536,17 +503,12 @@ export component Settings inherits Rectangle {
                 search-icon: true;
                 clearable: true;
                 font-size: ChromeText.label;
-                // i18n: Settings page, placeholder of the search field; / is the key that focuses it; "hide, theme, voice" are example words to search for, translate them as the setting names are translated
-                placeholder-text: root.show-keys
-                    // i18n: Settings, search hint with the keyboard shortcut and examples of settings
-                    ? @tr("Search settings (/): hide, theme, voice…")
-                    // i18n: Settings, shorter hint in the settings search field
-                    : @tr("Search settings") + "…";
+                placeholder-text: @tr("Search settings") + "…";
                 // i18n: Settings page, accessibility label of the search field (verb phrase: search the settings)
                 accessible-label: @tr("Search settings");
                 edited(text) => { root.searched(text); }
             }
-            if !Look.keyboard-focus && root.query == "" && root.scope != "host": SettingsCategories {
+            if root.query == "" && root.scope != "host": SettingsCategories {
                 tabs: [
                     // i18n: Settings page, category tab showing every setting in the active scope
                     { id: "all", label: @tr("All") },
@@ -558,7 +520,7 @@ export component Settings inherits Rectangle {
                     { id: "reading", label: @tr("Reading") },
                     // i18n: Settings page, category tab under This Computer for local audio and desktop notifications
                     { id: "audio", label: @tr("Audio & Alerts") },
-                    // i18n: Settings page, category tab under This Computer for keyboard focus mode and key bindings
+                    // i18n: Settings page, category tab under This Computer for keyboard shortcuts
                     { id: "keyboard", label: @tr("Keyboard") },
                     // i18n: Settings page, category tab under This Computer for client info, credentials, diagnostics, and settings file
                     { id: "client", label: @tr("Client & File") },
@@ -566,7 +528,7 @@ export component Settings inherits Rectangle {
                 active: root.category;
                 choose(id) => { root.category-chosen(id); }
             }
-            if (!Look.keyboard-focus || root.modules-open) && root.query == "" && root.scope == "host": SettingsCategories {
+            if root.query == "" && root.scope == "host": SettingsCategories {
                 tabs: [
                     // i18n: Settings page, category tab showing every setting in the active scope
                     { id: "all", label: @tr("All") },
@@ -610,21 +572,10 @@ export component Settings inherits Rectangle {
                     // Measuring a long value must not expand the ListView's horizontal scroll range.
                     measure := Text { x: 0px; y: 0px; min-width: 0px; visible: false;
                         text: setting.has-value ? row.detail : ""; font-size: ChromeText.hint; }
-                    property <bool> has-key: Look.keyboard-focus && row.key != "";
-                    property <bool> key-below: self.has-key && (self.width < Grid.u360 || key-line.preferred-width > self.width * 0.44);
-                    key-line := SettingKey {
-                        x: Space.medium;
-                        y: setting.main-height - Space.tight;
-                        width: Math.max(0px, setting.width - 2 * Space.medium);
-                        height: self.preferred-height;
-                        visible: setting.key-below;
-                        text: setting.has-key ? row.key : "";
-                        wrap: word-wrap;
-                    }
                     property <length> base-height: (row.kind == "section" ? Grid.u21 : row.kind != "changelog" && row.description != "" ? Grid.u29 : Grid.u20) + 2 * Look.density-pad;
                     property <length> main-height: self.is-update ? update-card.preferred-height + Space.small
-                        : self.has-value || self.key-below ? Math.max(self.base-height, caption.preferred-height + 2 * Space.normal) : self.base-height;
-                    property <length> header-height: self.main-height + (self.key-below ? key-line.height + Space.small : 0px);
+                        : self.has-value ? Math.max(self.base-height, caption.preferred-height + 2 * Space.normal) : self.base-height;
+                    property <length> header-height: self.main-height;
                     property <bool> reading-notes: row.kind == "changelog" && row.on;
                     height: self.header-height + (self.reading-notes ? notes.preferred-height + Space.medium : 0);
                     changed reading-notes => {
@@ -670,8 +621,7 @@ export component Settings inherits Rectangle {
                         }
                     }
                     border-radius: Look.r-control;
-                    background: index == root.current && keys.has-focus && Look.keyboard-focus ? Focus.cursor
-                        : touch.pressed && root.actionable(index) ? Palette.control
+                    background: touch.pressed && root.actionable(index) ? Palette.control
                         : touch.has-hover && root.actionable(index) ? Palette.hover : transparent;
                     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     touch := TouchArea {
@@ -709,12 +659,12 @@ export component Settings inherits Rectangle {
                         alignment: end;
                         Text {
                             text: row.label;
-                            color: Look.keyboard-focus ? Palette.accent : Palette.muted;
+                            color: Palette.muted;
                             font-size: ChromeText.note;
                             font-weight: 600;
                             letter-spacing: Grid.optical0_8;
                         }
-                        if !Look.keyboard-focus: Rectangle {
+                        Rectangle {
                             height: Grid.pixel;
                             background: Palette.rule;
                         }
@@ -742,7 +692,6 @@ export component Settings inherits Rectangle {
                                     label: row.scope-label;
                                     host: row.scope == "host";
                                 }
-                                if setting.has-key && !setting.key-below: SettingKey { text: row.key; }
                             }
                             if row.description != "" && row.kind != "changelog": HorizontalLayout {
                                 spacing: Space.small;
@@ -801,7 +750,7 @@ export component Settings inherits Rectangle {
                             height: Grid.u15;
                             width: row.sample.present ? Math.min(stepper-row.preferred-width, Math.max(Grid.u68, root.width * 0.36))
                                 : stepper-row.preferred-width;
-                            border-radius: Look.keyboard-focus ? Design.fine : Design.control;
+                            border-radius: Design.control;
                             background: Palette.control;
                             border-width: Grid.pixel;
                             border-color: Palette.border;
@@ -859,7 +808,7 @@ export component Settings inherits Rectangle {
                             y: (parent.height - self.height) / 2;
                             height: Grid.u14;
                             width: Math.max(Grid.u40, val-text.preferred-width + Grid.u10);
-                            border-radius: Look.keyboard-focus ? Design.fine : Design.control;
+                            border-radius: Design.control;
                             background: Palette.control;
                             border-width: Grid.pixel;
                             border-color: Palette.border;
@@ -940,11 +889,11 @@ export component Settings inherits Rectangle {
                 }
             }
             }
-            if root.scope != "host" && root.query == "" && (root.category == "client" || Look.keyboard-focus): Rectangle {
+            if root.scope != "host" && root.query == "" && (root.category == "client"): Rectangle {
                 // The toolkit widget includes two lines below the logo.
                 height: attribution.preferred-height;
                 accessible-id: "settings-attribution";
-                border-radius: Look.keyboard-focus ? Design.fine : Design.control;
+                border-radius: Design.control;
                 border-width: Grid.pixel;
                 border-color: Palette.border;
                 background: Palette.control;

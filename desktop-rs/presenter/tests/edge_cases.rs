@@ -27,7 +27,7 @@ use clarp_presenter::profile::{index_of, initial_of, name_of, step_choice_index,
 use clarp_presenter::refresh::{RefreshPlan, compute_compact_width};
 use clarp_presenter::settings::{
     DOUBLE_PRESS_MS, activity_options, attention_numbers_choices, double_press_choices,
-    in_panel_webview_choices, interaction_mode_choices, narrator_detail_choices, with_unit,
+    in_panel_webview_choices, narrator_detail_choices, with_unit,
 };
 use clarp_presenter::triage::{Snooze, holds, in_scope, snooze_entry};
 use serde_json::{Value, json};
@@ -249,7 +249,6 @@ fn settings_option_builders_and_unit_formatting() {
     clarp_core::i18n::set_current("en");
     assert_eq!(activity_options().len(), 4);
     assert_eq!(narrator_detail_choices().len(), 5);
-    assert_eq!(interaction_mode_choices().len(), 2);
     assert_eq!(in_panel_webview_choices().len(), 3);
     assert_eq!(attention_numbers_choices().len(), 3);
     assert_eq!(double_press_choices().len(), DOUBLE_PRESS_MS.len());

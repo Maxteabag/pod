@@ -39,7 +39,7 @@ fn every_setting_has_a_section_and_a_toggle_defaults_on_or_off() {
 }
 
 #[test]
-fn keyboard_hints_are_a_primary_toggle_next_to_keyboard_mode() {
+fn keyboard_hints_are_a_primary_toggle() {
     use clarp_presenter::settings_layout::{SettingPlacement, placement_for};
 
     let hints = setting("shortcut-bar").unwrap();
@@ -50,7 +50,7 @@ fn keyboard_hints_are_a_primary_toggle_next_to_keyboard_mode() {
     assert_eq!(hints.section, "KEYBOARD");
     assert_eq!(placement_for(hints.id(), hints.section), SettingPlacement::Primary);
     assert_eq!(hints.entry.label, core_prefs::find("shortcutbar").unwrap().label);
-    for query in ["keyboard hints", "minimal keyboard mode", "shortcut bar"] {
+    for query in ["keyboard hints", "shortcut bar"] {
         top3(query, hints.id());
     }
 }
@@ -59,7 +59,7 @@ fn keyboard_hints_are_a_primary_toggle_next_to_keyboard_mode() {
 fn inherited_rows_reset_by_removing_overrides_before_the_theme_changes() {
     for id in [
         "reading-theme", "nav-rail", "shortcut-bar", "font-size", "radius", "headingscale",
-        "scrollbarwidth", "messagespacing", "color.text", "interaction-mode", "timestamps", "timeformat",
+        "scrollbarwidth", "messagespacing", "color.text", "timestamps", "timeformat",
     ] {
         let row = setting(id).unwrap();
         assert!(row.reset_to.is_some(), "{id} needs a reset callback");
@@ -94,7 +94,7 @@ fn picker_marks_the_live_default_even_when_current_and_default_are_between_steps
     };
     marked(&settings, "messagespacing", "16");
     marked(&settings, "ui-scale", "1.15");
-    core_prefs::set_text(&mut settings, "interactionmode", "keyboard").unwrap();
+    core_prefs::set_text(&mut settings, "readingtheme", "terminal").unwrap();
     marked(&settings, "messagespacing", "6");
     core_prefs::set_text(&mut settings, "messagespacing", "14").unwrap();
     marked(&settings, "messagespacing", "6");
@@ -185,13 +185,10 @@ fn typos_are_forgiven_only_so_far() {
 }
 
 #[test]
-fn duplicate_vim_setting_is_removed_and_theme_colors_are_collapsed_by_default() {
+fn theme_colors_are_collapsed_by_default() {
     use clarp_presenter::settings_layout::{DISCLOSURE_THEME_COLORS, SettingPlacement, placement_for};
 
-    // DESK-068: no duplicate `vim` setting row in the Settings catalogue.
-    assert!(setting("vim").is_none(), "duplicate Vim mode row must not be registered");
-    assert!(setting("interaction-mode").is_some(), "single Keyboard Focus Mode (Vim) control stays");
-    top3("vim mode", "interaction-mode");
+    assert!(setting("vim").is_none(), "retired Vim mode row must not be registered");
 
     // DESK-055: all 20 color.* overrides remain registered for search/expansion and collapse behind theme-colors.
     let color_settings: Vec<&str> = settings()
@@ -231,7 +228,6 @@ fn registered_settings_split_cleanly_between_client_and_host_and_cross_scope_sea
         "desktop-notifications",
         "notification-sound",
         "pause-mobile-push",
-        "interaction-mode",
         "shared-filesystem",
         "credentialsbackend",
         "scroll-dashcam",

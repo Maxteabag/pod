@@ -5,18 +5,15 @@ import { LiquidBackdrop, LiquidPrism } from "../liquid_backdrop.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { MessageBubble } from "../primitives.slint";
-import { Palette, Focus, FocusRing, Frame, PaneFrame, ChatLook, Look, VimBridge, ChatText, SendFlight, ChromeText } from "../theme.slint";
-import { Composer, Attachment, MentionRow, MentionBridge, TipButton, ComposerKeys, QueueStrip, WaitingTurn } from "../composer.slint";
+import { Palette, ChatLook, Look, ChatText, SendFlight, ChromeText } from "../theme.slint";
+import { Composer, MentionBridge, QueueStrip } from "../composer.slint";
 import { LaunchHub } from "../launch.slint";
-import { Transcript, MessageRow, MeasureRow } from "../transcript.slint";
+import { Transcript } from "../transcript.slint";
 import { AgentDialogs } from "../agent_dialogs.slint";
-import { TypingIndicator } from "../cells.slint";
-import { ProfileBridge } from "../profile.slint";
-import { KeyHint } from "../kit/chips.slint";
 import { FindBridge, FindBar } from "../find_bar.slint";
-import { HostDownCard, HostDownPanel, HostDownBridge } from "../host_down.slint";
+import { HostDownCard, HostDownBridge } from "../host_down.slint";
 import { ArtifactPanelBridge, ArtifactSidePanel } from "../artifact_panel.slint";
-import { DraftMirror, ChatChoice, ChatMenu, ChatMenuItem, PaneView, SplitView, WorkspaceTab } from "models.slint";
+import { DraftMirror, ChatMenu, PaneView } from "models.slint";
 import { InstantCanvas } from "instant_canvas.slint";
 import { BranchStrip } from "branch_strip.slint";
 import { ComposerModelMenuBody } from "../composer/popovers.slint";
@@ -34,14 +31,6 @@ export component Pane inherits Rectangle {
     property <bool> instant-here: LaunchHub.instant-open && root.pane.active;
     in property <bool> zen-reading;
     property <bool> agent-header: !root.zen-reading && Look.chat-header && root.pane.session != "" && !root.pane.pair && !root.instant-here;
-    property <length> pane-top: root.zen-reading || !Look.keyboard-focus ? 0px : root.agent-header || !Look.chat-header ? Frame.top : Frame.title-height;
-    property <length> pane-side: Look.keyboard-focus ? Frame.side : 0px;
-    // Reserve the same rim in both focus states so switching focus never
-    // changes the line breaks. The pane already owns a 2px outer inset.
-    property <length> chat-rim: Math.min(root.pane-side,
-        Math.floor(Math.max(Look.border-width, Look.focus-border-width) / Grid.pixel) * Grid.pixel);
-    property <length> chat-outset: Math.max(0px, root.chat-rim - transcript.x);
-    property <length> pane-bottom: !root.zen-reading && Look.keyboard-focus ? Frame.bottom : 0px;
     property <length> branch-height: root.agent-header && (root.pane.branch-links.length > 0 || root.pane.branch-detached) ? Design.target : 0px;
     property <int> related: root.pane.branch-index < root.pane.branch-links.length ? root.pane.branch-index : 0;
     property <length> header-height: (root.agent-header ? Look.header-height : 0px) + root.down-height + root.branch-height;
@@ -78,19 +67,10 @@ export component Pane inherits Rectangle {
     callback reported(bool, bool, length, bool, bool, int);
     // Whether multiple panes are shown side-by-side so crisp pane borders show.
     in property <bool> multi-pane: false;
-    background: LiquidPrism.enabled && !root.pane.is-artifact ? Palette.window : Look.keyboard-focus
-        ? (root.pane.active ? Palette.control : Palette.raised)
-        : root.pane.is-artifact ? Palette.sunken : transparent;
-    // When the two outlines share the outer inset, a fractional clip
-    // can shave a pixel off just one edge of the inner outline.
-    property <length> active-stroke: !root.pane.is-artifact && root.chat-outset > 0px
-        ? Math.round(Grid.optical1_5 / Grid.device) * Grid.device : Grid.optical1_5;
-    border-width: root.multi-pane && (Look.keyboard-focus || !Design.borderless)
-        ? (root.pane.active ? root.active-stroke : Grid.pixel) : 0px;
-    border-color: root.pane.active
-        ? (Look.keyboard-focus ? Palette.focus : Palette.accent.with-alpha(0.70))
-        : Palette.border;
-    border-radius: Look.keyboard-focus ? Design.fine : (root.multi-pane ? Design.chip : 0px);
+    background: LiquidPrism.enabled && !root.pane.is-artifact ? Palette.window : root.pane.is-artifact ? Palette.sunken : transparent;
+    border-width: root.multi-pane && !Design.borderless ? (root.pane.active ? Grid.optical1_5 : Grid.pixel) : 0px;
+    border-color: root.pane.active ? (Palette.accent.with-alpha(0.70)) : Palette.border;
+    border-radius: (root.multi-pane ? Design.chip : 0px);
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     clip: true;
     function report() {
@@ -184,7 +164,7 @@ export component Pane inherits Rectangle {
 
     function open-picker(right: length) {
         root.activate();
-        root.picker-right = right + root.pane-side;
+        root.picker-right = right;
         MentionBridge.open-model-popover(root.pane.id);
         model-menu.show();
     }
@@ -194,11 +174,11 @@ export component Pane inherits Rectangle {
             MentionBridge.effort-labels.length > 4 || MentionBridge.backend-labels.length > 4
                 ? Grid.u180 : Grid.u150, root.width - Space.normal));
         x: Math.clamp(root.picker-right - self.width, Space.tight, root.width - self.width - Space.tight);
-        y: root.pane-top + Look.header-height;
+        y: Look.header-height;
         height: picker.menu-height;
         close-policy: close-on-click-outside;
         picker := ComposerModelMenuBody {
-            available: Math.max(0px, root.height - root.pane-top - Look.header-height - Space.medium);
+            available: Math.max(0px, root.height - Look.header-height - Space.medium);
             width: parent.width;
             pane-id: root.pane.id;
             close-requested => { model-menu.close(); composer.focus(); }
@@ -503,23 +483,10 @@ export component Pane inherits Rectangle {
         height: Math.min(parent.height * 0.49, Grid.u210);
         y: parent.height - self.height;
     }
-    // Folded, the composer is a line 16px high: a click that misses it by
-    // a little (in the chat frame's bottom margin, the pane's padding under
-    // it) still gives it the keyboard, rather than leaving Normal mode to
-    // take the letters typed next as its keys. Under everything else, so
-    // the chat, its rows and the working row's Stop keep their own clicks.
-    if composer-box.available && composer-box.folded && root.pane.session != "" && !root.pane.pair: TouchArea {
-        x: composer-box.absolute-position.x - root.absolute-position.x;
-        y: composer-box.absolute-position.y - root.absolute-position.y - Frame.bottom - Grid.u1;
-        width: composer-box.width;
-        height: root.height - self.y;
-        mouse-cursor: text;
-        clicked => { composer.focus(); }
-    }
     VerticalLayout {
         visible: !root.pane.is-artifact;
-        padding: !root.zen-reading && (Look.keyboard-focus || root.multi-pane) ? Space.pin : 0px;
-        // Chat and Insert share the pane's vertical space.
+        padding: !root.zen-reading && root.multi-pane ? Space.pin : 0px;
+        // The transcript and composer share the pane.
         Rectangle {
           vertical-stretch: 1;
           // The pane may shrink to the window: the chat wraps inside it
@@ -529,13 +496,10 @@ export component Pane inherits Rectangle {
             // The pane's chat, found by link hints and the checks.
             accessible-role: list;
             accessible-id: "chat:" + root.pane.id;
-            // The reading lane has its own gutters. Let the additional
-            // frame padding yield before the transcript falls below 88px.
-            x: Math.min(root.pane-side, Math.max(0px, root.chat-rim - Space.pin,
-                (parent.width - 2 * Grid.u22) / 2));
-            y: root.pane-top + root.header-height;
-            width: parent.width - 2 * self.x;
-            height: parent.height - root.pane-top - root.pane-bottom - root.header-height;
+            y: root.header-height;
+            x: 0px;
+            width: parent.width;
+            height: parent.height - root.header-height;
             find-inset: FindBridge.open && FindBridge.pane == root.pane.id ? search-slot.height + Grid.u6 : 0px;
             rows: root.pane.messages;
             branch-cut: root.pane.branch-links.length > 0 ? root.pane.branch-links[root.related].cut : "";
@@ -561,10 +525,9 @@ export component Pane inherits Rectangle {
           }
           // Friendly empty-chat / empty-pane welcome view.
           if !root.zen-reading && root.pane.messages.length == 0 && !root.pane.down-shown && !root.instant-here: EmptyChat {
-            x: root.pane-side;
-            y: root.pane-top + root.header-height;
-            width: parent.width - 2 * root.pane-side;
-            height: parent.height - root.pane-top - root.pane-bottom - root.header-height;
+            y: root.header-height;
+            width: parent.width;
+            height: parent.height - root.header-height;
             pane: root.pane;
             new-agent => { root.new-agent(); }
           }
@@ -577,10 +540,8 @@ export component Pane inherits Rectangle {
             pane-id: root.pane.id;
             open-picker(right) => { root.open-picker(right); }
             has-draft: composer.draft != "";
-            x: root.pane-side;
-            y: root.pane-top;
-            width: parent.width - 2 * root.pane-side;
-            height: parent.height - root.pane-top - root.pane-bottom;
+            width: parent.width;
+            height: parent.height;
             has-session: root.pane.session != "";
             open-persona-popup(left, bottom) => {
                 root.persona-left = left - root.absolute-position.x;
@@ -591,7 +552,7 @@ export component Pane inherits Rectangle {
           // The name opens the profile. Availability and actions share the same row.
           if root.agent-header: PaneHeader {
             x: transcript.x;
-            y: root.pane-top;
+            y: 0px;
             width: transcript.width;
             height: Look.header-height;
             background: root.background;
@@ -600,16 +561,15 @@ export component Pane inherits Rectangle {
             open-picker(right) => { root.open-picker(right); }
           }
           if root.branch-height > 0px: BranchStrip {
-            x: root.pane-side;
-            y: root.pane-top + Look.header-height;
-            width: parent.width - 2 * root.pane-side;
+            y: Look.header-height;
+            width: parent.width;
             height: root.branch-height;
             pane: root.pane;
           }
           // Keep the result readable even when the field takes several lines.
           search-slot := VerticalLayout {
-            x: -root.pane-side - Grid.u4;
-            y: root.pane-top + root.header-height + Grid.u3;
+            x: -Grid.u4;
+            y: root.header-height + Grid.u3;
             width: parent.width;
             height: self.preferred-height;
             if FindBridge.open && FindBridge.pane == root.pane.id: FindBar { }
@@ -618,58 +578,17 @@ export component Pane inherits Rectangle {
           // messages below it.
           down-card := HostDownCard {
             visible: root.down-height > 0;
-            x: root.pane-side + Grid.u3;
-            y: root.pane-top + root.header-height - root.down-height + Grid.u2;
-            width: parent.width - 2 * root.pane-side - Grid.u6;
+            x: Grid.u3;
+            y: root.header-height - root.down-height + Grid.u2;
+            width: parent.width - Grid.u6;
             panel: root.pane.down;
-          }
-          // In the composer letters type: Ctrl+H is the way back to the chat.
-          // The frame's title carries the keyboard region; an agent's name
-          // and line are in its header above, a pair room's or an empty
-          // pane's name on the right of the border.
-          if !root.zen-reading && Look.keyboard-focus: PaneFrame {
-            // Keep the stroke outside the transcript and its hover targets.
-            x: -root.chat-outset;
-            width: parent.width + 2 * root.chat-outset;
-            info-name: root.pane.session == ""
-                // i18n: chat pane, title on the frame of an empty pane that shows no chat yet
-                ? @tr("No agent selected")
-                : root.agent-header || !Look.chat-header ? "" : root.pane.name;
-            info: root.agent-header || !Look.chat-header ? "" : root.pane.workspace-label;
-            info-id: "pane-info:" + root.pane.id;
-            // In vim mode the title says the mode, as Vim's last line does.
-            key: root.pane.active && Focus.mode == "composer" ? (VimBridge.mode != "" ? "esc" : "ctrl+h") : "h";
-            // i18n: chat pane, name of the keyboard region on the chat's frame, after its key (noun: the chat transcript)
-            label: @tr("Chat");
-            right-room: root.pane.session != "" && !root.pane.pair ? Grid.u11 : 0px;
-            active: root.pane.active && Focus.mode == "pane"; surface: root.background; }
-          // The chat's "⋯" menu (#653), at the right end of the frame (Keyboard focus mode).
-          if !root.zen-reading && Look.chat-header && Look.keyboard-focus && Look.keyboard-hints && root.pane.session != "" && !root.pane.pair: Rectangle {
-            x: parent.width - Grid.u5 - self.width;
-            y: 0;
-            width: Grid.u12;
-            height: Grid.u12;
-            background: root.background;
-            accessible-role: button;
-            accessible-id: "chat-menu:" + root.pane.id;
-            // i18n: chat pane, accessibility label of the ⋯ button that opens the chat's menu (noun)
-            accessible-label: @tr("Chat menu");
-            accessible-action-default => { ChatMenu.opened(root.pane.id); }
-            Text {
-                text: "⋯";
-                color: menu-touch.has-hover || ChatMenu.open == root.pane.id ? Palette.accent : Palette.muted;
-                font-size: ChromeText.label;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-            menu-touch := TouchArea { mouse-cursor: pointer; clicked => { ChatMenu.opened(root.pane.id); } }
           }
           // Scrolled up from the end: a button back to the latest, as
           // Ctrl+End. It floats over the chat's corner and moves no row.
           if !root.zen-reading && root.pane.session != "" && !transcript.at-end && root.pane.messages.length > 0: PaneJumpButton {
-            x: Math.max(0px, parent.width - self.width - Math.max(Frame.side + Grid.u7,
-                root.pane-side + transcript.scrollbar-space + Space.small));
-            y: parent.height - Frame.bottom - self.height - Grid.u5;
+            x: Math.max(0px, parent.width - self.width - Math.max(Grid.u3 + Grid.u7,
+                 transcript.scrollbar-space + Space.small));
+            y: parent.height - Grid.u3 - self.height - Grid.u5;
             pane-id: root.pane.id;
             news: root.pane.news;
             jump => { transcript.scroll-to-latest(); }
@@ -677,7 +596,6 @@ export component Pane inherits Rectangle {
         }
         if !root.zen-reading: PaneStatusStrip {
             pane: root.pane;
-            composer-folded: composer-box.folded;
             stop => { root.stop(); }
         }
         // The messages waiting behind the turn: one line, "1 waiting · Steer now".
@@ -704,22 +622,18 @@ export component Pane inherits Rectangle {
           min-width: 0px;
           accessible-role: groupbox;
           accessible-id: "composer-box:" + root.pane.id;
-          // Fold to the Insert label or zero height without hints. Keep
-          // the editor mounted so i still takes focus in a folded pane.
-          property <bool> folded: Look.keyboard-focus && !composer.editor-focused && composer.draft == "" && root.pane.read-only-host == "";
           property <length> card-width: Look.reading-lane(transcript.width);
-          property <bool> composer-dock: self.available && !Look.keyboard-focus && Design.docked;
-          property <length> composer-top: Look.keyboard-focus ? Frame.top : self.composer-dock ? Space.tight : Space.normal;
-          property <length> composer-bottom: Look.keyboard-focus ? Frame.bottom : self.composer-dock ? Space.tight
+          property <bool> composer-dock: self.available && Design.docked;
+          property <length> composer-top: self.composer-dock ? Space.tight : Space.normal;
+          property <length> composer-bottom: self.composer-dock ? Space.tight
               : Design.sheet && Design.borderless ? Space.large : Space.medium;
-          property <length> natural: !self.available ? 0px : self.folded ? Frame.top
-              : composer.preferred-height + self.composer-top + self.composer-bottom;
+          property <length> natural: !self.available ? 0px : composer.preferred-height + self.composer-top + self.composer-bottom;
           // After a send it shrinks from its height then, with a spring.
           height: !self.available ? 0px : root.boxing ? root.box-from + (self.natural - root.box-from) * root.box-t : self.natural;
-          clip: root.boxing || self.folded;
+          clip: root.boxing;
           background: self.composer-dock ? Palette.raised.transparentize(1 - Design.surface-opacity) : transparent;
           if LiquidPrism.enabled && !root.welcome-prism && !root.pane.down-shown
-                && !composer-box.folded && !root.pane.is-artifact: LiquidBackdrop {
+                && !root.pane.is-artifact: LiquidBackdrop {
             dock: true;
             width: parent.width;
             height: parent.height;
@@ -739,9 +653,9 @@ export component Pane inherits Rectangle {
           composer := Composer {
             pane-width: parent.width;
             lifting-text: root.copying && !root.settled;
-            x: Look.keyboard-focus ? Frame.side : (parent.width - self.width) / 2;
+            x: (parent.width - self.width) / 2;
             y: composer-box.composer-top;
-            width: Look.keyboard-focus ? parent.width - 2 * Frame.side : Math.max(0px, composer-box.card-width);
+            width: Math.max(0px, composer-box.card-width);
             height: Math.max(0px, parent.height - composer-box.composer-top - composer-box.composer-bottom);
             init => { self.draft = root.pane.draft; root.draft-set-seen = root.pane.draft-set; }
             attachments: root.pane.attachments;
@@ -785,20 +699,6 @@ export component Pane inherits Rectangle {
             jump-to-latest => { transcript.scroll-to-latest(); }
             queue-requested => { AgentDialogs.queue-open(root.pane.session); }
           }
-          if Look.keyboard-focus && (Look.keyboard-hints || !composer-box.folded): PaneFrame {
-            key: "i";
-            // i18n: chat pane, name of the keyboard region on the composer's frame, after its key i (noun-like: the typing area, as in a text editor's insert mode)
-            label: @tr("Insert");
-            active: root.pane.active && Focus.mode == "composer";
-            surface: root.background;
-          }
-          // Folded, the editor is out of reach under the line: a click on
-          // the line gives it the keyboard in the same event, so what is
-          // typed straight after the click lands in the draft.
-          if composer-box.folded && root.pane.session != "": TouchArea {
-            mouse-cursor: text;
-            clicked => { composer.focus(); }
-          }
         }
     }
     }
@@ -841,7 +741,7 @@ export component Pane inherits Rectangle {
         visible: root.pane.shown && !ArtifactPanelBridge.fullscreen && ArtifactPanelBridge.open;
         pane-activated => { root.activate(); }
     }
-    if root.multi-pane && root.pane.active && root.agent-header && Design.borderless && !Look.keyboard-focus: Rectangle {
+    if root.multi-pane && root.pane.active && root.agent-header && Design.borderless: Rectangle {
         x: Grid.u24;
         y: Space.pin;
         width: Grid.u12;

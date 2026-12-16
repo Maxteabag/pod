@@ -272,8 +272,7 @@ def main():
             path = root/'settings.json'
             def change(value):
                 settings = {'appearance/readingTheme':args.theme, 'appearance/navRail':True,
-                            'appearance/uiScale':1, 'ui/interactionMode':'standard',
-                            'layout/explorerWidth':260, KEY:value}
+                            'appearance/uiScale':1, 'layout/explorerWidth':260, KEY:value}
                 tmp = path.with_suffix('.new')
                 tmp.write_text(json.dumps(settings))
                 tmp.replace(path)

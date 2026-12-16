@@ -17,7 +17,6 @@ struct FakeLaunchPort {
     launch_dirs: Vec<Value>,
     dirs_loading: bool,
     catalog_pending: bool,
-    keyboard_focus: bool,
     suggestions: Vec<String>,
     favorites: Vec<String>,
     mcp: Vec<Value>,
@@ -53,7 +52,6 @@ impl LaunchDataPort for FakeLaunchPort {
     fn launch_directories(&self) -> &[Value] { &self.launch_dirs }
     fn launch_directories_loading(&self) -> bool { self.dirs_loading }
     fn model_catalog_pending(&self) -> bool { self.catalog_pending }
-    fn keyboard_focus(&self) -> bool { self.keyboard_focus }
     fn directory_suggestions(&self) -> Vec<String> { self.suggestions.clone() }
     fn favorite_paths(&self) -> Vec<String> { self.favorites.clone() }
     fn available_mcp_servers(&self) -> &[Value] { &self.mcp }
@@ -125,9 +123,8 @@ fn hub_rows_sort_idle_contacts_and_append_active_chats_when_show_all() {
 }
 
 #[test]
-fn project_hub_sets_confirm_label_for_open_chat_vs_create_chat_and_keyboard_focus() {
-    let mut port = base_port();
-    port.keyboard_focus = true;
+fn project_hub_sets_confirm_label_for_open_chat_vs_create_chat() {
+    let port = base_port();
     let state = HubState {
         backend: "claude".into(),
         model: "opus".into(),
@@ -139,7 +136,7 @@ fn project_hub_sets_confirm_label_for_open_chat_vs_create_chat_and_keyboard_focu
     };
     let vm = project_hub(&port, &state, false);
     assert!(vm.can_confirm);
-    assert_eq!(vm.confirm_label, "Open chat · Enter");
+    assert_eq!(vm.confirm_label, "Open chat");
     assert_eq!(vm.model_summary, "Opus 4.6 · High");
     assert_eq!(vm.provider_index, 0);
 }

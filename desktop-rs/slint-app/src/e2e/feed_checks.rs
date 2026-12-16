@@ -89,7 +89,7 @@ pub(super) fn updates_check(out: String) {
             if window.get_surface() != "updates" || !loaded || elapsed < Duration::from_millis(300) {
                 return false;
             }
-            check(window.get_updates_focused() && window.get_keyboard_mode() == "UPDATES", &format!("Ctrl+2 opens the Updates with the keyboard in them ({}, {})", window.get_updates_focused(), window.get_keyboard_mode()));
+            check(window.get_updates_focused() && crate::e2e::key_scope(window) == "updates", &format!("Ctrl+2 opens the Updates with the keyboard in them ({}, {})", window.get_updates_focused(), crate::e2e::key_scope(window)));
             let jobs: Vec<crate::JobView> = updates.get_jobs().iter().collect();
             check(jobs.len() == 1 && jobs[0].active && (jobs[0].progress - 0.25).abs() < 0.01 && jobs[0].status == "RUNNING", "the job shows running with its progress");
             let artifacts: Vec<crate::ArtifactView> = updates.get_artifacts().iter().collect();

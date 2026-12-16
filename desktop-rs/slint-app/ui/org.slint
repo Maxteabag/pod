@@ -69,7 +69,7 @@ export component OrgView inherits Rectangle {
                         // i18n: Organization header, fallback title when the organization has no display name
                         text: OrgBridge.org-name != "" ? OrgBridge.org-name : @tr("Organization");
                         color: Palette.text;
-                        font-size: Look.keyboard-focus ? ChromeText.control : ChromeText.body;
+                        font-size: ChromeText.body;
                         font-weight: 600;
                         vertical-alignment: center;
                     }
@@ -93,14 +93,14 @@ export component OrgView inherits Rectangle {
                     spacing: Space.normal;
                     if OrgBridge.signed-in: TextButton {
                         y: (parent.height - self.height) / 2;
-                        height: Look.keyboard-focus ? Grid.u12 : Grid.u15;
+                        height: Grid.u15;
                         // i18n: Organization header, button ending this device's organization session
                         text: @tr("Sign out");
                         clicked => { OrgBridge.sign-out(); }
                     }
                     IconButton {
                         y: (parent.height - self.height) / 2;
-                        size: Look.keyboard-focus ? Grid.u13 : Grid.u15;
+                        size: Grid.u15;
                         icon: @image-url("icons/close.svg");
                         // i18n: Organization header, navigation button returning to conversations
                         tip: @tr("Back to chats");

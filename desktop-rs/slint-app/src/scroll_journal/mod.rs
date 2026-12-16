@@ -189,7 +189,7 @@ pub struct Flash {
 /// place 1, and a frame of the new chat anywhere else between them is the
 /// flash this looks for.
 fn asked(event: &str) -> bool {
-    ["reader", "key:", "vim:", "bar:", "seek", "reveal", "load-older"].iter().any(|p| event.starts_with(p))
+    ["reader", "key:", "bar:", "seek", "reveal", "load-older"].iter().any(|p| event.starts_with(p))
 }
 
 /// The flash that `frames`' newest frame ends, if any: the chat was drawn a

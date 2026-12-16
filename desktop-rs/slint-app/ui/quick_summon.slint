@@ -5,7 +5,7 @@ import { Space, Grid, Defaults } from "@beauty/tokens.slint";
 // centered spotlight prompt pill with instant auto-focus, target agent selector,
 // active-window context chip, one-click active-window screenshot capture, and
 // background-send confirmation toast.
-import { Palette, Look, ChatLook } from "theme.slint";
+import { Palette, Look } from "theme.slint";
 import { Field } from "fields.slint";
 
 export struct QuickSummonTarget {
@@ -89,12 +89,12 @@ export component QuickSummonOverlay inherits Rectangle {
         height: Math.min(content.preferred-height, root.height - Grid.u32);
         x: (root.width - self.width) / 2;
         y: Math.min(Grid.u60, Math.max(Grid.u12, root.height * 0.14));
-        border-radius: Look.keyboard-focus ? Design.chip : Design.card;
+        border-radius: Design.card;
         background: Palette.raised;
         border-width: Grid.pixel;
         border-color: Palette.border;
-        drop-shadow-blur: Look.keyboard-focus ? 0px : Grid.u16;
-        drop-shadow-offset-y: Look.keyboard-focus ? 0px : Grid.u6;
+        drop-shadow-blur: Grid.u16;
+        drop-shadow-offset-y: Grid.u6;
         drop-shadow-color: Palette.shadow.with-alpha(0.314);
         clip: true;
 
@@ -144,7 +144,7 @@ export component QuickSummonOverlay inherits Rectangle {
                     Rectangle {
                         height: Grid.u14;
                         width: Math.min(target-pill-row.preferred-width + Grid.u10, Math.max(Grid.u60, panel.width - Grid.u95));
-                        border-radius: Look.keyboard-focus ? Design.fine : Design.card;
+                        border-radius: Design.card;
                         background: target-touch.pressed ? Palette.control.darker(0.12) : QuickSummonBridge.picker-open ? Palette.accent.with-alpha(0.18) : target-touch.has-hover ? Palette.hover : Palette.control;
                         border-width: Grid.pixel;
                         border-color: QuickSummonBridge.picker-open ? Palette.accent : Palette.rule;
@@ -206,7 +206,7 @@ export component QuickSummonOverlay inherits Rectangle {
                     Rectangle {
                         height: Grid.u14;
                         width: open-main-row.preferred-width + Grid.u9;
-                        border-radius: Look.keyboard-focus ? Design.fine : Design.card;
+                        border-radius: Design.card;
                         background: open-main-touch.pressed ? Palette.control : QuickSummonBridge.open-in-main ? Palette.accent.with-alpha(0.18) : open-main-touch.has-hover ? Palette.hover : transparent;
                         border-width: Grid.pixel;
                         border-color: QuickSummonBridge.open-in-main ? Palette.accent : Palette.rule;
@@ -259,7 +259,7 @@ export component QuickSummonOverlay inherits Rectangle {
                     Rectangle {
                         width: Grid.u14;
                         height: Grid.u14;
-                        border-radius: Look.keyboard-focus ? Design.fine : Design.card;
+                        border-radius: Design.card;
                         background: close-touch.pressed ? Palette.control : close-touch.has-hover ? Palette.hover : transparent;
                         animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                         accessible-role: button;
@@ -378,7 +378,7 @@ export component QuickSummonOverlay inherits Rectangle {
                     send-btn := Rectangle {
                         width: Grid.u22;
                         height: Grid.u22;
-                        border-radius: Look.keyboard-focus ? Design.chip : Design.card;
+                        border-radius: Design.card;
                         property <bool> ready: QuickSummonBridge.can-send && (QuickSummonBridge.prompt != "" || QuickSummonBridge.has-screenshot);
                         background: self.ready ? (send-touch.pressed ? Palette.accent.darker(0.14) : send-touch.has-hover ? Palette.accent.brighter(8%) : Palette.accent) : Palette.control;
                         opacity: self.ready ? 1.0 : 0.55;
@@ -419,7 +419,7 @@ export component QuickSummonOverlay inherits Rectangle {
                         min-width: 0px;
                         horizontal-stretch: 1;
                         clip: true;
-                        border-radius: Look.keyboard-focus ? Design.fine : Design.card;
+                        border-radius: Design.card;
                         background: ctx-touch.pressed ? Palette.control : QuickSummonBridge.include-window-context ? Palette.accent.with-alpha(0.14) : ctx-touch.has-hover ? Palette.hover : Palette.sunken;
                         border-width: Grid.pixel;
                         border-color: QuickSummonBridge.include-window-context ? Palette.accent.with-alpha(0.55) : Palette.rule;
@@ -474,7 +474,7 @@ export component QuickSummonOverlay inherits Rectangle {
                     if !QuickSummonBridge.has-screenshot: Rectangle {
                         height: Grid.u14;
                         width: Math.min(shot-row.preferred-width + Space.normal, parent.width * 0.6);
-                        border-radius: Look.keyboard-focus ? Design.fine : Design.card;
+                        border-radius: Design.card;
                         background: shot-touch.pressed ? Palette.control.darker(0.12) : shot-touch.has-hover ? Palette.hover : Palette.control;
                         border-width: Grid.pixel;
                         border-color: Palette.rule;
@@ -528,7 +528,7 @@ export component QuickSummonOverlay inherits Rectangle {
                     if QuickSummonBridge.has-screenshot: Rectangle {
                         height: Grid.u14;
                         width: Math.min(attached-row.preferred-width + Space.normal, parent.width * 0.6);
-                        border-radius: Look.keyboard-focus ? Design.fine : Design.card;
+                        border-radius: Design.card;
                         background: Palette.success.with-alpha(0.14);
                         border-width: Grid.pixel;
                         border-color: Palette.success.with-alpha(0.65);
@@ -615,11 +615,11 @@ export component QuickSummonOverlay inherits Rectangle {
 export component QuickSummonToast inherits Rectangle {
     height: Grid.u16;
     width: toast-row.preferred-width + Grid.u12;
-    border-radius: Look.keyboard-focus ? Design.chip : Design.card;
+    border-radius: Design.card;
     background: Palette.raised;
     border-width: Grid.pixel;
     border-color: Palette.success;
-    drop-shadow-blur: Look.keyboard-focus ? 0px : Grid.u5;
+    drop-shadow-blur: Grid.u5;
     drop-shadow-color: Palette.shadow.with-alpha(0.267);
     accessible-role: text;
     accessible-id: "quick-summon-toast";

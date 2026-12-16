@@ -49,8 +49,7 @@ fn fixture(app: &App) -> bool {
         && photo.is_file()
 }
 
-// Restore absence as well as values. Standard mode also updates the legacy
-// Vim key. Loopback defaults to shared files, so force a real fixture upload.
+// Restore missing values and force a real upload to the loopback fixture.
 struct Run {
     size: PhysicalSize,
     keys: Vec<(String, Option<Value>)>,
@@ -64,8 +63,6 @@ impl Run {
         let keys = [
             prefs::THEME_KEY,
             prefs::FONT_OVERRIDES_KEY,
-            prefs::INTERACTION_MODE_KEY,
-            prefs::VIM_KEY,
             "typography/measure",
             "conversation/chatZoom",
             "explorer/compact",
@@ -110,7 +107,7 @@ pub(super) fn append(stages: &mut Vec<Stage>, out: String) {
             app.engine.borrow_mut().set_shared_filesystem(false);
             crate::pump();
             for (key, value) in
-                [("interactionmode", "standard"), ("fontsize", "9"), ("measure", "40"), ("chatzoom", "60")]
+                [("fontsize", "9"), ("measure", "40"), ("chatzoom", "60")]
             {
                 crate::look::set_pref(&app_now(), w, key, value);
             }
@@ -363,7 +360,6 @@ fn configured(app: &App, w: &AppWindow, width: f32, compact: bool) -> bool {
         && prefs::number_of(engine.settings(), "measure") == 40.
         && (look.get_measure() - 180.).abs() < 0.1
         && (look.get_zoom() - 0.6).abs() < 0.001
-        && !look.get_keyboard_focus()
         && w.get_sidebar_visible()
         && w.get_explorer_compact() == compact
         && (logical.width - width).abs() <= 1.

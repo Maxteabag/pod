@@ -18,7 +18,7 @@ behaviour) is one entry in `core/src/prefs.rs`: a short name, its key in the
 settings file, a label, a one-line description, aliases, a section, a kind
 and a default. Ctrl+K (`+`/`-` step the selected one), the Settings view
 (Left/Right or `-`/`+` step, Enter edits, Backspace resets, Shift+Backspace
-resets the section), `:set name=value`, export/import and the settings
+resets the section), export/import and the settings
 file's JSON schema and reference are all made from that list, so a new
 setting is added there once; `core/tests/prefs.rs` refuses one without a
 description or two aliases. The window reloads the settings file
@@ -44,7 +44,7 @@ Press **Ctrl+Shift+F11** (**Cmd+Shift+F11** on macOS), or run **Zen reading mode
 from the command palette, to fill the window with the active transcript.
 Use the same shortcut or **Esc** to restore the layout. If Find or a dialog
 is open, Esc closes it first. **Ctrl+F** still opens Find while reading.
-The shortcut works in Standard and Keyboard modes and can be changed in
+The shortcut can be changed in
 Settings under Keyboard shortcuts. Zen applies to the current window and
 keeps the selected layout and appearance preferences.
 
@@ -62,7 +62,7 @@ fork answers (`main_turn`, contract 153). A turn another agent started reads
 stalled turn (#249) reads "Seems stuck · no progress for N min" in the box,
 with Stop inside it, in place of the pane's own stalled line. A finished turn's
 reply offers Show work (its hover button, a right-click, W for the message the
-keyboard is on or the latest turn, or vim's `zo`/`zc`/`za`), which opens the
+keyboard is on or the latest turn), which opens the
 turn's left-out rows in place; W on the Running box opens its steps. The chat's
 ⋯ menu and its profile pick its view (kept on this device and written to the
 Host's agent setting; C in the chat shows the other one); Settings › Clean chat

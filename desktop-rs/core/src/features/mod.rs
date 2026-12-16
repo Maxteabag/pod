@@ -20,7 +20,7 @@ pub use registry::DesktopFeatureRegistry;
 pub enum NavPlacement {
     /// Main top rail group (Chats, Search, Artifacts, Updates, Intentions, Dashboards, Organization).
     Primary,
-    /// Bottom utility rail group (Voice mute, Interaction mode, Settings).
+    /// Bottom utility rail group (Voice mute and Settings).
     Footer,
 }
 
@@ -38,7 +38,7 @@ impl NavPlacement {
 pub enum NavRailAction {
     /// Selects a top-level surface (`"chats"`, `"updates"`, `"settings"`, ...).
     Surface(&'static str),
-    /// Dispatches a named command (`"search-messages"`, `"toggle-artifacts"`, `"mute"`, `"toggle-interaction-mode"`).
+    /// Dispatches a named command (`"search-messages"`, `"toggle-artifacts"`, `"mute"`).
     Command(&'static str),
 }
 
@@ -164,7 +164,7 @@ pub struct FeatureDescriptor {
     /// Primary navigation rail contribution, if any.
     pub nav_item: Option<NavRailItemSpec>,
     /// Additional navigation rail contributions (used by `Core` for Search,
-    /// Artifacts, and the interaction-mode toggle).
+    /// Artifacts).
     pub extra_nav_items: Vec<NavRailItemSpec>,
     /// Command actions owned by this feature.
     pub commands: Vec<CommandSpec>,

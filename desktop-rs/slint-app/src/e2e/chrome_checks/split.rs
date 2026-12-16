@@ -9,7 +9,6 @@ use i_slint_core::{
 };
 
 pub(super) enum Clock {
-    Keyboard,
     Twelve,
     TwentyFour,
 }
@@ -41,7 +40,6 @@ fn greeting_width(item: &ItemRc) -> Option<f32> {
 /// Both split panes contain the same message ID. Scope every measurement
 /// to the small one, including the Copy target revealed on hover.
 pub(super) fn compact_prompt(window: &crate::AppWindow, chat: Box2, clock: Clock) {
-    let keyboard = matches!(clock, Clock::Keyboard);
     let design = window.global::<crate::Design>();
     let scale = window.window().scale_factor();
     let bounds = |item: &ItemRc| {
@@ -99,7 +97,7 @@ pub(super) fn compact_prompt(window: &crate::AppWindow, chat: Box2, clock: Clock
     );
     let expected = match clock {
         Clock::TwentyFour => "10:00",
-        Clock::Keyboard | Clock::Twelve => "10:00 AM",
+        Clock::Twelve => "10:00 AM",
     };
     let Some(label) = chrome_layout_checks::descendant(&question, "status:r1") else {
         return check(false, "missing timestamp below the prompt");
@@ -121,8 +119,7 @@ pub(super) fn compact_prompt(window: &crate::AppWindow, chat: Box2, clock: Clock
                 .is_some_and(|(w, h)| w <= time.2 + 0.51 / scale && h <= time.3 + 0.51 / scale)
             && (!design.get_log() || row.shows(copy, scale))
             && copy.is_some_and(|button| time.separates(button, 0.))
-            && prose.is_some_and(|text| text.bottom() <= time.1 + 0.51 / scale)
-            && (!keyboard || !design.get_log() || row.3 <= 4. * body),
+            && prose.is_some_and(|text| text.bottom() <= time.1 + 0.51 / scale),
         &format!(
             "complete {value:?} clock needs {natural:?} in {time:?} below prompt {prose:?} clear of Copy {copy:?}"
         ),
@@ -172,109 +169,6 @@ fn resize_split(w: &crate::AppWindow, current: f32, wanted: f32) {
     let target = size.width - canvas + (wanted + inset) / share;
     w.window()
         .set_size(slint::LogicalSize::new(target.round(), size.height));
-}
-
-// The Keyboard frame takes extra space inside the pane. Resize using the
-// outer composer box so a change to the transcript inset can't move the test.
-pub(super) fn keyboard_split(width: f32, frame: &'static str, out: String) -> Stage {
-    let mut resized = None;
-    (
-        "read both turns inside the Keyboard frame",
-        Box::new(move |app, w, elapsed| {
-            let outer = rect(&element(&format!("composer-box:{}", app.active_id())));
-            let Some(start) = resized else {
-                resize_split(w, outer.2, width);
-                resized = Some(elapsed);
-                return false;
-            };
-            if elapsed - start < Duration::from_millis(450) {
-                return false;
-            }
-            let (x, y, span, height) = rect(&element(&format!("chat:{}", app.active_id())));
-            let chat = Box2(x, y, span, height);
-            check(
-                w.global::<crate::Look>().get_keyboard_focus()
-                    && (view().width - 0.15).abs() < 0.001
-                    && (outer.2 - width).abs() <= 0.51,
-                &format!("{frame} pane {outer:?} contains transcript {chat:?}"),
-            );
-            compact_prompt(w, chat, Clock::Keyboard);
-            reply_clock(w, chat);
-            frame_edges(w, chat, outer.0, outer.0 + outer.2);
-            let title = rect(&element(&format!("pane-name:{}", app.active_id())));
-            let warning = rect(&element(&format!("composer-meter:{}", app.active_id())));
-            check(
-                view().meter_warn
-                    && title.0 >= chat.0
-                    && title.2 >= 14.
-                    && title.0 + title.2 + 1.99 <= warning.0,
-                &format!("the agent initial {title:?} keeps a gap before the warning {warning:?}"),
-            );
-            shot(&out, frame);
-            true
-        }),
-    )
-}
-
-// The inset and the surrounding split can both draw focus. Measure the
-// painted edges halfway down the empty part of the two-message fixture.
-fn frame_edges(w: &crate::AppWindow, chat: Box2, left: f32, right: f32) {
-    let image = headless::frame_rgb();
-    let scale = w.window().scale_factor();
-    let px = |v: f32| (v * scale).round() as u32;
-    let y = px(chat.1 + chat.3 / 2.);
-    let focus = w.global::<crate::Palette>().get_focus();
-    let rgb = [focus.red(), focus.green(), focus.blue()];
-    let ink = |edge: f32| {
-        (px(edge - 2.)..px(edge + 2.))
-            .filter(|&x| {
-                image.get_pixel_checked(x, y).is_some_and(|pixel| {
-                    pixel
-                        .0
-                        .into_iter()
-                        .zip(rgb)
-                        .all(|(a, b)| a.abs_diff(b) <= 8)
-                })
-            })
-            .count()
-    };
-    let (a, b) = (ink(left), ink(right));
-    let tolerance = usize::from(scale.fract() != 0.);
-    check(
-        a.min(b) > 0 && a.abs_diff(b) <= tolerance,
-        &format!("matching Keyboard frame edges at {left} and {right}: {a} and {b} focus pixels"),
-    );
-}
-
-fn reply_clock(w: &crate::AppWindow, chat: Box2) {
-    let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
-    let scale = w.window().scale_factor();
-    let mut measured = None;
-    row_overlap_checks::visit(&tree, &mut |item| {
-        if measured.is_none()
-            && item.is_visible()
-            && row_overlap_checks::id_of(item).as_deref() == Some("status:r2")
-        {
-            let (x, y, width, h) = row_overlap_checks::rect(item);
-            let area = Box2(x, y, width, h);
-            if chat.shows(Some(area), scale) {
-                let text = item
-                    .accessible_string_property(AccessibleStringProperty::Label)
-                    .unwrap_or_default();
-                measured = Some((area, gallery::options::text_size(item, &text), text));
-            }
-        }
-        measured.is_some()
-    });
-    check(
-        measured.as_ref().is_some_and(|(area, natural, text)| {
-            text.replace(['\u{202f}', '\u{a0}'], " ") == "10:00 AM"
-                && natural.is_some_and(|(width, height)| {
-                    width <= area.2 + 0.51 / scale && height <= area.3 + 0.51 / scale
-                })
-        }),
-        &format!("complete reply clock in the narrow pane {measured:?}"),
-    );
 }
 
 // Exercise the warning at the threshold where the gap between targets
@@ -375,8 +269,7 @@ pub(super) fn use_copy(frame: &'static str, out: String) -> Stage {
     )
 }
 
-// Take one snapshot before the first Keyboard clock. In particular, an
-// absent theme setting must still inherit the Standard preset on return.
+// Restore the same preferences after exercising each clock layout.
 pub(super) fn clock_stages() -> [Stage; 4] {
     use clarp_core::{prefs, reading_theme};
     let saved = Rc::new(std::cell::OnceCell::new());

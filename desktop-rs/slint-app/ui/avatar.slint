@@ -197,7 +197,7 @@ export component StatusPill inherits Rectangle {
         }
         if !root.quiet: ControlLabel {
             slot-height: root.height;
-            text: Look.keyboard-focus ? root.label.to-uppercase() : root.label;
+            text: root.label;
             color: root.working ? Palette.chrome-text : root.tone;
             font-family: Palette.chrome-family;
             font-size: ChromeText.caption;

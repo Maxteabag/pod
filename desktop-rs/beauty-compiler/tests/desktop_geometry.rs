@@ -216,7 +216,7 @@ mod source {
         // and a 6px height deduction. Independent tab tokens survived.
         let old = r#"component Settings inherits Rectangle {
             Rectangle {
-                border-radius: Look.keyboard-focus ? Design.chip : Design.control;
+                border-radius: Design.control;
                 scope-track := HorizontalLayout {
                     padding: Space.tight;
                     client-tab := Rectangle { height: parent.height - Grid.u3; border-radius: Design.chip; }

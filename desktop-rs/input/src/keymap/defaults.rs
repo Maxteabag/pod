@@ -302,7 +302,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
         ],
         "pane" => vec![
             // The chat's artifact cards: K from the chat is the lowest card on screen.
-            // Capital J and K too: vim mode's j and k scroll.
+            // Shift+J and Shift+K also walk the cards.
             // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the chat's cards (the lowest one on screen)
             b("artifact-previous", &["K", "Shift+K"], tr!("Cards"), true, Artifacts, false),
             // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the next card in the chat

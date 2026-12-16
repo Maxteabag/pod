@@ -79,12 +79,10 @@ fn session(pass: &str) {
             reading::grammar(reading::default_theme_id())
         );
         assert_eq!(reading::effective(DARK)["id"], reading::default_theme_id());
-        settings.set(prefs::INTERACTION_MODE_KEY, "keyboard");
-        assert_eq!(prefs::theme_of(&settings), "terminal");
         assert!(
             prefs::problems(&settings)
                 .iter()
-                .any(|line| line.contains(LIGHT) && line.contains("Terminal"))
+                .any(|line| line.contains(LIGHT) && line.contains("Obsidian Frost"))
         );
         return;
     }

@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use slint::{ComponentHandle, Model};
 
-use super::{Stage, app_now, check, control, report, run_stages, shot, view};
+use super::{Stage, app_now, check, control, report, run_command, run_stages, shot, view};
 use crate::{AgentDialogs, LaunchHub, StartAgent, headless, launch_view};
 
 /// The fake Host's request log: every `method` request to `path`.
@@ -48,7 +48,7 @@ fn typing_ready() -> bool {
     false
 }
 
-/// `--check launch --out DIR`: Ctrl+N opens the hub; Ctrl+Right switches
+/// `--check launch --out DIR`: New session opens the hub; Ctrl+Right switches
 /// provider, the model editor sets model and effort and Escape closes it;
 /// typing searches the contacts and Enter quick-starts one; Ctrl+Alt+D
 /// chooses a Host folder; a new named contact is created there; an empty
@@ -65,10 +65,6 @@ pub(super) fn launch_check(out: String) {
     let personas = json!({"personas": [{"id": "p", "name": "Paula"}, {"id": "q", "name": "Quinn", "description": "Research"}, {"id": "r", "name": "Rosa"}]});
     let (o1, o2, o3, o4, o5, o6, o7, o8) = (out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone());
     let stages: Vec<Stage> = vec![
-        ("keyboard launch", Box::new(|_, window, _| {
-            crate::look::set_pref(&app_now(), window, "interactionmode", "keyboard");
-            true
-        })),
         ("ready", Box::new(move |app, _window, _| {
             let open = app.engine.borrow().conversation("rachel").is_some_and(|c| !c.rows().is_empty());
             if !open || !report().composer_focused {
@@ -81,7 +77,7 @@ pub(super) fn launch_check(out: String) {
             crate::pump();
             true
         })),
-        ("catalog", Box::new(|app, _window, _| {
+        ("catalog", Box::new(|app, window, _| {
             let ready = {
                 let engine = app.engine.borrow();
                 engine.connected() && engine.backend_options().len() == 2 && engine.matching_contacts("").len() == 3
@@ -90,7 +86,7 @@ pub(super) fn launch_check(out: String) {
                 return false;
             }
             if !typing_ready() { return false; }
-            headless::press_with(&[Key::Control], "n");
+            run_command(window, "quick-new-agent");
             true
         })),
         ("hub open", Box::new(move |_, window, elapsed| {
@@ -98,10 +94,10 @@ pub(super) fn launch_check(out: String) {
                 return false;
             }
             let hub = window.global::<LaunchHub>();
-            check(window.get_keyboard_mode() == "LAUNCH", &format!("Ctrl+N opens the hub in its own keyboard state: {}", window.get_keyboard_mode()));
+            check(crate::e2e::key_scope(window) == "launch", &format!("New session opens the hub in its own keyboard state: {}", crate::e2e::key_scope(window)));
             check(hub.get_providers().row_count() == 2 && hub.get_provider_index() == 0, "the provider marks show the catalog, Claude first");
             check(names(window) == ["Paula", "Quinn", "Rosa"], &format!("every idle contact is a card: {:?}", names(window)));
-            check(hub.get_current() == 0 && hub.get_confirm_label() == "Create chat · Enter", "the first card is selected, ready to start");
+            check(hub.get_current() == 0 && hub.get_confirm_label() == "Create chat", "the first card is selected, ready to start");
             check(hub.get_directory() == "/tmp", &format!("the directory is the Host's default: {}", hub.get_directory()));
             shot(&o1, "launch-01-hub");
             headless::press_with(&[Key::Control], Key::RightArrow);
@@ -163,7 +159,7 @@ pub(super) fn launch_check(out: String) {
                 &format!("Enter quick-starts the contact with the chosen provider, model and folder: {body}"),
             );
             check(window.get_surface() == "chats", "the new chat opens");
-            headless::press_with(&[Key::Control], "n");
+            run_command(window, "quick-new-agent");
             true
         })),
         ("reopened", Box::new(|_, window, elapsed| {
@@ -260,7 +256,7 @@ pub(super) fn launch_check(out: String) {
                 return false;
             }
             check(true, "the named contact is created instead");
-            headless::press_with(&[Key::Control], "n");
+            run_command(window, "quick-new-agent");
             true
         })),
         ("step back", Box::new(|_, window, elapsed| {
@@ -290,32 +286,42 @@ pub(super) fn launch_check(out: String) {
                 return false;
             }
             check(true, "Escape then closes the hub");
-            // The sidebar's "+" runs "new".
-            window.invoke_run_command("new".into());
+            headless::press_with(&[Key::Control], "n");
+            true
+        })),
+        ("new chat shortcut", Box::new(|_, _, _| {
+            if !launch_view::is_instant_open() {
+                return false;
+            }
+            headless::press(Key::Escape);
             true
         })),
         ("sidebar plus", Box::new(|_, window, _| {
-            if window.get_overlay() != "new-session" {
+            if launch_view::is_instant_open() {
                 return false;
             }
-            check(true, "the sidebar's + opens the hub");
-            // A click on the backdrop.
-            window.global::<LaunchHub>().invoke_cancel();
+            window.invoke_run_command("new".into());
             true
         })),
-        ("clicked outside", Box::new(|_, window, _| {
-            if !window.get_overlay().is_empty() {
+        ("new chat canvas", Box::new(|_, _, _| {
+            if !launch_view::is_instant_open() {
                 return false;
             }
-            check(true, "a click outside closes the hub");
+            headless::press(Key::Escape);
+            true
+        })),
+        ("new chat dismissed", Box::new(|_, _, _| {
+            if launch_view::is_instant_open() {
+                return false;
+            }
             check(control("/__control/outage", &json!({"seconds": 3})).is_ok(), "the Host goes away for a moment");
             true
         })),
-        ("offline", Box::new(|app, _window, _| {
+        ("offline", Box::new(|app, window, _| {
             if app.engine.borrow().connected() || !typing_ready() {
                 return false;
             }
-            headless::press_with(&[Key::Control], "n");
+            run_command(window, "quick-new-agent");
             true
         })),
         ("offline hub", Box::new(move |_, window, elapsed| {

@@ -58,9 +58,9 @@ fn composer_editor(editor: &Node) -> bool {
         && binding(editor, "width").as_deref()
             == Some("Math.max(0px,editor-well.width-2*editor-well.text-inset)")
         && binding(editor, "y").as_deref() == Some("0px")
-        && binding(editor, "center-single-line").as_deref() == Some("!Look.keyboard-focus")
+        && binding(editor, "center-single-line").as_deref() == Some("true")
         && binding(&well, "bare-line").as_deref()
-            == Some("!Look.keyboard-focus&&(!root.active||root.stack-actions)")
+            == Some("(!root.active||root.stack-actions)")
         && binding(&well, "text-inset").as_deref()
             == Some(
                 "self.bare-line?Math.max(Look.editor-air,Design.input-inset-Design.clearance-root.composer-side-air):Look.editor-air",
@@ -92,7 +92,7 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
     }
     if component == "Look"
         && get("editor-air")
-            .is_some_and(|p| p != "Design.tactile&&!self.keyboard-focus?Design.input-inset:0px")
+            .is_some_and(|p| p != "Design.tactile?Design.input-inset:0px")
     {
         report("H: the recessed editor needs the full input inset inside its own frame");
     }

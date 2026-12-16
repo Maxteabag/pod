@@ -124,7 +124,7 @@ fn composer_padding(pad: &str) -> bool {
         pad,
         "Design.clearance"
             | "Design.clearance+root.composer-side-air"
-            | "Design.clearance+(Design.sheet&&!Look.keyboard-focus?Space.tight:0px)"
+            | "Design.clearance+(Design.sheet?Space.tight:0px)"
     )
 }
 
@@ -132,9 +132,7 @@ fn sidebar_padding(row: &Node, pad: &str) -> bool {
     if pad == "root.action-inset" {
         return elements(row).last().is_some_and(|root| {
             binding(&root, "action-inset").as_deref()
-                == Some("Look.keyboard-focus?Grid.u2+root.frame-air:Space.normal")
-                && binding(&root, "frame-air").as_deref()
-                    == Some("Math.max(Look.border-width,Look.focus-border-width)+Space.small")
+                == Some("Space.normal")
         });
     }
     length(pad).is_some_and(|v| v >= 6.)
@@ -321,11 +319,8 @@ fn aligned_composer(composer: &Node) -> bool {
     let Some(width) = binding(composer, "width") else {
         return false;
     };
-    let standard = width
-        .strip_prefix("Look.keyboard-focus?parent.width-2*Frame.side:")
-        .unwrap_or(&width);
-    standard == "Look.reading-lane(transcript.width)"
-        || (standard == "Math.max(0px,composer-box.card-width)"
+    width == "Look.reading-lane(transcript.width)"
+        || (width == "Math.max(0px,composer-box.card-width)"
             && elements(composer).next().is_some_and(|frame| {
                 binding(&frame, "card-width").as_deref()
                     == Some("Look.reading-lane(transcript.width)")
@@ -465,13 +460,8 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
     }
     if component == "Look"
         && get("header-height").is_some_and(|h| {
-            let standard = h
-                .strip_prefix(
-                    "self.keyboard-focus?Math.max(Grid.u16,self.header-stack+2*Space.pin):",
-                )
-                .unwrap_or(&h);
             let floor = "self.header-target+2*Design.header-air";
-            standard != floor && !has_bound(standard, "Math.max(", floor)
+            h != floor && !has_bound(&h, "Math.max(", floor)
         })
     {
         report("A: header controls need Space.tight above and below, including divider clearance");
@@ -581,20 +571,9 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
             || fill.split_once("root.chosen?").is_some_and(|(before, _)| before.contains("Focus.cursor"))
             || get("spot").is_some()
             || get("spot-lane").is_some()
-            || get("keyboard-cursor").as_deref() != Some("Look.keyboard-focus&&root.current")
-            || get("cursor-width").as_deref() != Some("Look.keyboard-focus?Grid.optical3:0px")
         {
             report("C: use the selected chat's background in every sidebar style");
         }
-    }
-    if component == "ChatSelection" && ty == "Rectangle"
-        && get("background").is_some_and(|fill| fill.contains("Palette.accent") || fill.contains("Palette.focus"))
-        && (visible_when(element).as_deref() != Some("root.keyboard-cursor")
-            || get("background").as_deref() != Some("Palette.focus")
-            || get("width").as_deref() != Some("root.cursor-width")
-            || get("height").as_deref() != Some("parent.height-Space.medium"))
-    {
-        report("C: only the current keyboard cursor may draw a leading stroke");
     }
     if ty == "AgentAvatar"
         && get("accessible-id").is_some_and(|id| id.contains(r#""sidebar-avatar:"#))
@@ -605,10 +584,10 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
         if leading.as_deref() != Some("root.portrait-inset+root.indent")
             || reserve.as_deref()
                 != Some(
-                    "Math.max(root.side-pad,selection.x+selection.cursor-width+AvatarArt.ring-outset+Space.pin)",
+                    "Math.max(root.side-pad,selection.x+AvatarArt.ring-outset+Space.pin)",
                 )
         {
-            report("C: keep a clear strip between the keyboard cursor and the Story ring");
+            report("C: reserve space beside the Story ring");
         }
     }
     if get("accessible-id").is_some_and(|id| id.contains(r#""fold-helpers:"#))

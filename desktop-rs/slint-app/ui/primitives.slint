@@ -6,28 +6,24 @@ import { Palette, Look, ChatLook, Focus } from "theme.slint";
 // Visual containers leave hit testing, focus, shortcuts and accessible actions
 // with their callers. No extra layout between the container and its children.
 export component Surface inherits Rectangle {
-    in property <bool> canvas;
     // Floating menus need an opaque backing even in a glass theme.
     in property <bool> opaque;
-    // The keyboard frame paints its title on the same solid colour.
-    in property <bool> framed;
     // Keep the specular treatment outside text. The fill itself uses
     // exactly the verified raised layer and opacity, including in menus.
-    background: root.canvas ? Palette.window
-        : root.framed || root.opaque ? Palette.raised
+    background: root.opaque ? Palette.raised
         : Design.glass ? Palette.raised.transparentize(1 - Design.surface-opacity)
         : Design.recessed ? Palette.sunken
         : Design.lifted || Design.borderless ? Palette.raised : Palette.window;
 }
 
 export component Panel inherits Surface {
-    border-radius: Look.keyboard-focus ? Look.r-card : Design.radius;
+    border-radius: Design.radius;
     border-width: Design.stroke;
     border-color: Design.glass ? Palette.chrome-text.with-alpha(0.34)
         : Design.recessed ? Palette.rule : Palette.border;
-    drop-shadow-blur: Look.keyboard-focus || Design.borderless ? 0px : Design.blur;
-    drop-shadow-offset-y: Look.keyboard-focus || Design.borderless ? 0px : Design.elevation;
-    drop-shadow-color: Design.borderless || Design.elevation == 0px || Look.keyboard-focus ? transparent : Palette.light ? Palette.shadow.with-alpha(0.125) : Palette.shadow.with-alpha(0.282);
+    drop-shadow-blur: Design.borderless ? 0px : Design.blur;
+    drop-shadow-offset-y: Design.borderless ? 0px : Design.elevation;
+    drop-shadow-color: Design.borderless || Design.elevation == 0px ? transparent : Palette.light ? Palette.shadow.with-alpha(0.125) : Palette.shadow.with-alpha(0.282);
 }
 
 export component Row inherits Rectangle {
@@ -36,7 +32,7 @@ export component Row inherits Rectangle {
     in property <bool> chosen;
     in property <bool> current;
     in property <bool> quiet: ChatLook.reduced-motion;
-    border-radius: Look.keyboard-focus ? 0px : Design.inner;
+    border-radius: Design.inner;
     border-width: root.current || root.chosen ? Design.stroke : 0px;
     border-color: root.current ? Palette.accent.with-alpha(0.55) : Palette.border.with-alpha(0.65);
     background: root.down ? Palette.control.darker(0.08) : root.current ? Focus.cursor
@@ -47,7 +43,7 @@ export component Row inherits Rectangle {
 }
 
 export component Chip inherits Row {
-    border-radius: Look.keyboard-focus ? Look.r-chip : Design.inner;
+    border-radius: Design.inner;
     border-color: Palette.border;
 }
 
@@ -62,7 +58,7 @@ export component Button inherits Rectangle {
     in property <bool> selected;
     in property <bool> subtle;
     accessible-role: button;
-    border-radius: Look.keyboard-focus ? Look.r-control : Design.inner;
+    border-radius: Design.inner;
     border-width: root.subtle || root.primary ? 0px : Design.stroke;
     border-color: root.destructive ? Palette.danger.with-alpha(root.hovered ? 0.75 : 0.45)
         : root.selected ? Palette.accent
@@ -92,15 +88,13 @@ export component Composer inherits Panel {
     // The dock paints the full pane behind this lane. A ruled sheet writes
     // directly on the page. Only detached surfaces need an elevation shadow.
     property <bool> composer-ruled: Design.sheet && !Design.borderless;
-    property <bool> composer-raised: !Look.keyboard-focus && (Design.floating || (Design.sheet && Design.borderless));
-    property <bool> composer-glass: Design.floating && Design.glass && !Look.keyboard-focus;
-    canvas: Look.keyboard-focus;
-    background: Look.keyboard-focus ? Palette.window
-        : !root.composer-raised ? transparent
+    property <bool> composer-raised: (Design.floating || (Design.sheet && Design.borderless));
+    property <bool> composer-glass: Design.floating && Design.glass;
+    background: !root.composer-raised ? transparent
         : Design.sheet && Palette.light && Design.surface-opacity == 1 ? Palette.sunken
         : Palette.raised.transparentize(1 - Design.surface-opacity);
-    border-radius: Look.keyboard-focus ? Look.r-composer : root.composer-raised ? Design.composer-radius : 0px;
-    border-width: Design.floating && !Look.keyboard-focus && !Design.borderless ? Design.stroke : 0px;
+    border-radius: root.composer-raised ? Design.composer-radius : 0px;
+    border-width: Design.floating && !Design.borderless ? Design.stroke : 0px;
     border-color: root.editing ? Palette.accent.with-alpha(root.composer-glass ? 0.55 : 0.85)
         : root.composer-glass ? Palette.chrome-text.with-alpha(0.30) : Palette.border;
     drop-shadow-blur: !root.composer-raised ? 0px : Design.sheet ? Grid.u6 : Grid.u8;
@@ -122,7 +116,7 @@ export component Composer inherits Panel {
             Defaults.media-white.with-alpha(0.48) 83%,
             Defaults.media-white.with-alpha(0) 100%);
     }
-    if root.composer-ruled && !Look.keyboard-focus: Rectangle {
+    if root.composer-ruled: Rectangle {
         x: 0px;
         y: 0px;
         width: root.width;
@@ -140,7 +134,7 @@ export component MessageBubble inherits Rectangle {
     property <bool> message: root.outgoing || root.reply;
     property <bool> card: root.message && (Design.bubbles || Design.tactile);
     property <bool> prompt: root.outgoing && !root.card && !Design.log;
-    property <bool> elevated: root.card && Design.bubbles && !Look.keyboard-focus && Design.elevation > 0px;
+    property <bool> elevated: root.card && Design.bubbles && Design.elevation > 0px;
     // Only the verified surface gets the material opacity. Text and actions
     // stay opaque. The recessed readout uses a solid sunken backing.
     background: root.highlighted ? (root.edge-mark ? transparent : Palette.accent.with-alpha(0.14))
@@ -160,8 +154,7 @@ export component MessageBubble inherits Rectangle {
         : root.glass-rim ? Design.stroke * root.arrival : 0px;
     border-color: root.highlighted ? Palette.accent
         : Palette.chrome-text.with-alpha(Palette.light ? 0.18 : 0.25);
-    property <length> corner: !root.card ? (root.highlighted || root.prompt ? Design.inner : 0px)
-        : Look.keyboard-focus ? Look.radius / 3 : Design.tactile ? Design.inner : Design.radius;
+    property <length> corner: !root.card ? (root.highlighted || root.prompt ? Design.inner : 0px) : Design.tactile ? Design.inner : Design.radius;
     border-radius: root.corner * root.arrival + Design.radius * (1 - root.arrival);
     // Diffuse the card silhouette only. The moving transcript needs no
     // backdrop filter or offscreen pass over its glyphs.

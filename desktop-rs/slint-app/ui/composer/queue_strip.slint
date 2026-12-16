@@ -72,7 +72,7 @@ export component QueueStrip inherits Rectangle {
     callback act(string, string);
     callback manage();
     min-width: 0;
-    background: Look.keyboard-focus ? Palette.window : transparent;
+    background: transparent;
     property <length> lane-width: Look.measure > 0px ? Math.min(root.width - Grid.u12, Look.measure + Grid.u16) : Math.min(root.width - Grid.u12, Grid.u410);
     property <length> lane-pad: Math.max(Grid.u6, (root.width - root.lane-width) / 2 + Grid.u3);
     accessible-role: list;
@@ -80,8 +80,8 @@ export component QueueStrip inherits Rectangle {
     // i18n: chat, accessibility label of the strip above the composer listing the user's messages that wait behind the running turn; {n} is how many
     accessible-label: @tr("{n} message waiting" | "{n} messages waiting" % root.count);
     VerticalLayout {
-        padding-left: Look.keyboard-focus ? Space.gutter : root.lane-pad;
-        padding-right: Look.keyboard-focus ? Space.room : root.lane-pad;
+        padding-left: root.lane-pad;
+        padding-right: root.lane-pad;
         padding-top: Space.tight;
         padding-bottom: Space.tight;
         spacing: Space.pin;

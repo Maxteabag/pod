@@ -298,56 +298,51 @@ fn story_case(out: String, theme: &'static str, shape: Avatar, compact: bool, de
 // The pinned chat and the keyboard cursor can be different rows.
 // Standard mode must not retain a leading mark even with list focus.
 fn selection_cursor(out: &str, stages: &mut Vec<Stage>) {
-    for mode in ["keyboard", "standard"] {
-        let folder = out.to_owned();
-        stages.push(("start on selected chat", Box::new(move |_, window, _| {
-            crate::look::set_pref(&super::app_now(), window, "interactionmode", mode);
-            window.invoke_focus_sidebar();
-            window.set_sidebar_cursor("rachel".into());
-            true
-        })));
-        stages.push(("cursor on the selected chat", Box::new(move |_, window, elapsed| {
-            if elapsed < Duration::from_millis(500) || !window.get_sidebar_focused()
-                || window.get_sidebar_cursor() != "rachel" { return false; }
-            let Some((x, y, width, height)) = super::explorer_row("Rachel") else { return false; };
-            let frame = crate::headless::frame_rgb();
-            let cy = (y + height / 2.).round() as u32;
-            let fill = window.global::<crate::Palette>().get_control();
-            let under = frame.get_pixel((x + width - 28.).round() as u32, cy);
-            check(under[0].abs_diff(fill.red()) <= 5 && under[1].abs_diff(fill.green()) <= 5
-                && under[2].abs_diff(fill.blue()) <= 5, &format!("{mode}: moving the cursor onto the open chat keeps its selected fill"));
-            let focus = window.global::<crate::Palette>().get_focus();
-            let lead = frame.get_pixel(x.round() as u32 + 1, cy);
-            let marked = lead[0].abs_diff(focus.red()) <= 5 && lead[1].abs_diff(focus.green()) <= 5
-                && lead[2].abs_diff(focus.blue()) <= 5;
-            check(marked == (mode == "keyboard"), &format!("{mode}: cursor on the open chat is keyboard-only"));
-            window.set_sidebar_cursor("mike".into());
-            true
-        })));
-        stages.push(("selection and cursor paint", Box::new(move |_, window, elapsed| {
-            if elapsed < Duration::from_millis(600) || !window.get_sidebar_focused()
-                || window.get_sidebar_cursor() != "mike" { return false; }
-            let Some((x, y, _, h)) = super::explorer_row("Mike") else { return false; };
-            let Some((left, top, _, height)) = super::explorer_row("Rachel") else { return false; };
-            let keyboard = mode == "keyboard";
-            let palette = window.global::<crate::Palette>();
-            let frame = crate::headless::frame_rgb();
-            let painted = |x: f32, y: f32, color: slint::Color| {
-                frame.get_pixel_checked(x.round() as u32, y.round() as u32).is_some_and(|p|
-                    p[0].abs_diff(color.red()) <= 5 && p[1].abs_diff(color.green()) <= 5
-                        && p[2].abs_diff(color.blue()) <= 5)
-            };
-            let stroke = [-8., 0., 8.].map(|dy| painted(x + 1., y + h / 2. + dy, palette.get_focus()));
-            let no_accent = (0..3).all(|dx| !painted(x + dx as f32, y + h / 2., palette.get_accent()));
-            check(window.global::<crate::Look>().get_keyboard_focus() == keyboard
-                && stroke == [keyboard; 3] && (keyboard || no_accent), &format!("{mode}: separate keyboard cursor on Mike {stroke:?}"));
-            let selected = window.get_chats().iter().any(|r| r.session == "rachel" && r.selected);
-            check(selected && painted(left + 1., top + height / 2., palette.get_control()),
-                &format!("{mode}: Rachel remains selected by fill alone"));
-            shot(&folder, &format!("selection-{mode}"));
-            true
-        })));
-    }
+    let folder = out.to_owned();
+    stages.push(("start on selected chat", Box::new(move |_, window, _| {
+        window.invoke_focus_sidebar();
+        window.set_sidebar_cursor("rachel".into());
+        true
+    })));
+    stages.push(("cursor on the selected chat", Box::new(move |_, window, elapsed| {
+        if elapsed < Duration::from_millis(500) || !window.get_sidebar_focused()
+            || window.get_sidebar_cursor() != "rachel" { return false; }
+        let Some((x, y, width, height)) = super::explorer_row("Rachel") else { return false; };
+        let frame = crate::headless::frame_rgb();
+        let cy = (y + height / 2.).round() as u32;
+        let fill = window.global::<crate::Palette>().get_control();
+        let under = frame.get_pixel((x + width - 28.).round() as u32, cy);
+        check(under[0].abs_diff(fill.red()) <= 5 && under[1].abs_diff(fill.green()) <= 5
+            && under[2].abs_diff(fill.blue()) <= 5, "moving the cursor onto the open chat keeps its selected fill");
+        let focus = window.global::<crate::Palette>().get_focus();
+        let lead = frame.get_pixel(x.round() as u32 + 1, cy);
+        let marked = lead[0].abs_diff(focus.red()) <= 5 && lead[1].abs_diff(focus.green()) <= 5
+            && lead[2].abs_diff(focus.blue()) <= 5;
+        check(!marked, "the selected chat uses fill alone");
+        window.set_sidebar_cursor("mike".into());
+        true
+    })));
+    stages.push(("selection and cursor paint", Box::new(move |_, window, elapsed| {
+        if elapsed < Duration::from_millis(600) || !window.get_sidebar_focused()
+            || window.get_sidebar_cursor() != "mike" { return false; }
+        let Some((x, y, _, h)) = super::explorer_row("Mike") else { return false; };
+        let Some((left, top, _, height)) = super::explorer_row("Rachel") else { return false; };
+        let palette = window.global::<crate::Palette>();
+        let frame = crate::headless::frame_rgb();
+        let painted = |x: f32, y: f32, color: slint::Color| {
+            frame.get_pixel_checked(x.round() as u32, y.round() as u32).is_some_and(|p|
+                p[0].abs_diff(color.red()) <= 5 && p[1].abs_diff(color.green()) <= 5
+                    && p[2].abs_diff(color.blue()) <= 5)
+        };
+        let stroke = [-8., 0., 8.].map(|dy| painted(x + 1., y + h / 2. + dy, palette.get_focus()));
+        let no_accent = (0..3).all(|dx| !painted(x + dx as f32, y + h / 2., palette.get_accent()));
+        check(stroke == [false; 3] && no_accent, &format!("separate keyboard cursor on Mike {stroke:?}"));
+        let selected = window.get_chats().iter().any(|r| r.session == "rachel" && r.selected);
+        check(selected && painted(left + 1., top + height / 2., palette.get_control()),
+            "Rachel remains selected by fill alone");
+        shot(&folder, "selection");
+        true
+    })));
 }
 
 fn story_stages(out: &str, stages: &mut Vec<Stage>) {

@@ -5,7 +5,7 @@ use crate::settings::Settings;
 use crate::tr;
 
 use super::{
-    INTERACTION_MODE_KEY, Kind, SECTIONS, Scope, Spec, VIM_KEY, find, section, theme_of, translated,
+    Kind, SECTIONS, Scope, Spec, find, section, theme_of, translated,
 };
 
 /// The theme's options as (id, label), for the reading theme's choice.
@@ -62,16 +62,6 @@ pub fn default_value(spec: &Spec, theme: &str) -> Value {
 /// The stored value as it is in the file (before validation), if any.
 pub fn stored(settings: &Settings, spec: &Spec, theme: &str) -> Option<Value> {
     match spec.scope {
-        Scope::Global if spec.name == "interactionmode" => settings.get(spec.key).cloned().or_else(|| {
-            settings.get(VIM_KEY).and_then(Value::as_bool).map(|on| Value::from(if on { "keyboard" } else { "standard" }))
-        }),
-        Scope::Global if spec.name == "vim" => settings.get(spec.key).cloned().or_else(|| {
-            settings.get(INTERACTION_MODE_KEY).and_then(Value::as_str).and_then(|mode| match mode.to_ascii_lowercase().as_str() {
-                "keyboard" => Some(Value::Bool(true)),
-                "standard" => Some(Value::Bool(false)),
-                _ => None,
-            })
-        }),
         Scope::Global => settings.get(spec.key).cloned(),
         Scope::Theme { field } => settings.get(spec.key)?.get(theme)?.get(field).cloned(),
     }
@@ -200,21 +190,9 @@ pub(super) fn encode(spec: &Spec, value: &Value) -> Value {
     }
 }
 
-fn default_for(settings: &Settings, spec: &Spec, theme: &str) -> Value {
-    if spec.scope == Scope::Global {
-        match spec.name {
-            "readingtheme" => return Value::from(reading_theme::default_theme_id_for_mode(keyboard_focus(settings))),
-            "navrail" | "shortcutbar" => return Value::Bool(keyboard_focus(settings)),
-            "tooldetail" => return Value::from(if keyboard_focus(settings) { "raw" } else { "brief" }),
-            _ => {}
-        }
-    }
-    default_value(spec, theme)
-}
-
 /// The setting's current value: the stored one when valid, else the default.
 pub fn current(settings: &Settings, spec: &Spec, theme: &str) -> Value {
-    stored(settings, spec, theme).and_then(|raw| decode(spec, &raw).ok()).unwrap_or_else(|| default_for(settings, spec, theme))
+    stored(settings, spec, theme).and_then(|raw| decode(spec, &raw).ok()).unwrap_or_else(|| default_value(spec, theme))
 }
 
 pub fn number_of(settings: &Settings, name: &str) -> f64 {
@@ -233,55 +211,32 @@ pub fn text_of(settings: &Settings, name: &str) -> String {
     find(name).map(|spec| current(settings, spec, &theme_of(settings))).and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
 }
 
-/// Whether Keyboard focus mode (modal Esc/Insert navigation and inline key
-/// hints) is active. Stays synchronized with `keymap/vim`.
-pub fn keyboard_focus(settings: &Settings) -> bool {
-    let mode = settings.get(INTERACTION_MODE_KEY).and_then(Value::as_str).map(str::to_ascii_lowercase);
-    match mode.as_deref() {
-        Some("keyboard") => true,
-        Some("standard") => false,
-        _ => settings.get(VIM_KEY).and_then(Value::as_bool).unwrap_or(false),
-    }
-}
-
-/// Whether the left Activity bar (NavRail) is shown: hidden by default in
-/// Standard mode for a single ~260px collapsible sidebar, shown by default in
-/// Keyboard focus mode, unless explicitly overridden.
+/// Whether the optional Activity bar is shown.
 pub fn nav_rail_visible(settings: &Settings) -> bool {
-    settings.get("appearance/navRail").and_then(Value::as_bool).unwrap_or_else(|| keyboard_focus(settings))
+    flag(settings, "navrail")
 }
 
 /// The effective tool narration detail level (0 = raw, 1 = brief, ...):
-/// calm summarized ("brief", 1) by default in Standard mode, raw (0) in
-/// Keyboard focus mode, unless explicitly overridden.
+/// brief (1) by default.
 pub fn tool_detail_level(settings: &Settings) -> i32 {
-    let default = if keyboard_focus(settings) { 0 } else { 1 };
-    settings.get("experiments/toolDetailLevel").and_then(Value::as_i64).unwrap_or(default).clamp(0, 4) as i32
+    settings.get("experiments/toolDetailLevel").and_then(Value::as_i64).unwrap_or(1).clamp(0, 4) as i32
 }
 
 /// Whether the lazy embedded WebView inside the Artifacts side panel is
-/// effectively enabled for the current settings and interaction mode.
+/// effectively enabled for the current settings.
 pub fn in_panel_webview_enabled(settings: &Settings) -> bool {
-    match choice_of(settings, "inpanelwebview").as_str() {
-        "on" => true,
-        "off" => false,
-        _ => !keyboard_focus(settings),
-    }
+    choice_of(settings, "inpanelwebview") != "off"
 }
 
 /// Whether the Ctrl+J attention queue order numbers (1, 2, 3…) show in the
-/// sidebar for the current settings and interaction mode.
+/// sidebar for the current settings.
 pub fn show_attention_numbers(settings: &Settings) -> bool {
-    match choice_of(settings, "attentionnumbers").as_str() {
-        "on" => true,
-        "off" => false,
-        _ => keyboard_focus(settings),
-    }
+    choice_of(settings, "attentionnumbers") == "on"
 }
 
 /// Whether the setting is at its default (nothing stored, or the default).
 pub fn is_default(settings: &Settings, spec: &Spec, theme: &str) -> bool {
-    current(settings, spec, theme) == default_for(settings, spec, theme)
+    current(settings, spec, theme) == default_value(spec, theme)
 }
 
 /// A number without a pointless ".0".
@@ -379,7 +334,7 @@ impl crate::settings::PreferenceEdit {
         let default = match (&studio, spec.kind) {
             (Some(theme), Kind::Color { role }) => validate(spec, &theme.spec[role])?,
             (Some(theme), Kind::Number { .. }) => validate(spec, &theme.spec["fontPixelSize"])?,
-            _ => default_for(settings, spec, self.theme()),
+            _ => default_value(spec, self.theme()),
         };
         let raw = (value != default).then(|| encode(spec, &value));
         self.write(settings, raw, studio)
@@ -401,23 +356,10 @@ pub fn set(settings: &mut Settings, spec: &Spec, theme: &str, value: Value) -> R
     let raw = encode(spec, &value);
     match spec.scope {
         Scope::Global => {
-            if value == default_for(settings, spec, theme) {
+            if value == default_value(spec, theme) {
                 settings.remove(spec.key);
             } else {
                 settings.set(spec.key, raw);
-            }
-            if spec.name == "interactionmode" {
-                if value.as_str() == Some("keyboard") {
-                    settings.set(VIM_KEY, Value::Bool(true));
-                } else {
-                    settings.remove(VIM_KEY);
-                }
-            } else if spec.name == "vim" {
-                if value.as_bool() == Some(true) {
-                    settings.set(INTERACTION_MODE_KEY, Value::from("keyboard"));
-                } else {
-                    settings.remove(INTERACTION_MODE_KEY);
-                }
             }
         }
         Scope::Theme { field } => {
@@ -448,11 +390,6 @@ pub fn reset(settings: &mut Settings, spec: &Spec, theme: &str) {
         Scope::Global => {
             if settings.get(spec.key).is_some() {
                 settings.remove(spec.key);
-            }
-            if spec.name == "interactionmode" && settings.get(VIM_KEY).is_some() {
-                settings.remove(VIM_KEY);
-            } else if spec.name == "vim" && settings.get(INTERACTION_MODE_KEY).is_some() {
-                settings.remove(INTERACTION_MODE_KEY);
             }
         }
         Scope::Theme { field } => {
@@ -540,8 +477,7 @@ pub fn set_text(settings: &mut Settings, name: &str, text: &str) -> Result<&'sta
     Ok(spec)
 }
 
-/// `name=value`, `name+=n`, `name-=n`, `name!`, `noname`, `name` (as vim's
-/// `:set` reads them) into the setting and its text.
+/// `name=value`, `name+=n`, `name-=n`, `name!`, `noname`, `name` into the setting and its text.
 pub fn split_assignment(line: &str) -> (String, String) {
     let line = line.trim();
     for op in ["+=", "-="] {

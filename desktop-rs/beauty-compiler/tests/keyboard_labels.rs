@@ -5,7 +5,7 @@
 use std::{fs, path::Path};
 
 #[test]
-fn keyboard_mode_descriptions_fit_the_rendered_row() {
+fn shortcut_bar_descriptions_fit_the_rendered_row() {
     let mut crowded = vec![];
     for locale in ["nb", "es", "fr"] {
         let catalog = Path::new("../i18n")
@@ -16,7 +16,7 @@ fn keyboard_mode_descriptions_fit_the_rendered_row() {
         for block in strings.split("\n\n").filter(|s| {
             s.lines().any(|l| {
                 l == r#"msgid "Show keyboard hints""#
-                    || l.starts_with(r#"msgid "Show the shortcut bar and, in keyboard mode,"#)
+                    || l == r#"msgid "Show the shortcut bar.""#
             })
         }) {
             let line = block

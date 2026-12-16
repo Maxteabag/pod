@@ -48,7 +48,7 @@ pub(super) fn switcher_check(out: String) {
             if !window.get_switcher_open() || elapsed < Duration::from_millis(200) {
                 return false;
             }
-            check(window.get_keyboard_mode() == "MODAL", "Ctrl+K opens the switcher over everything");
+            check(crate::e2e::key_scope(window) == "modal", "Ctrl+K opens the switcher over everything");
             palette_only(window);
             check(first(window).starts_with("command:"), &format!("with no query, commands come first: {}", first(window)));
             headless::press(Key::DownArrow);
@@ -573,7 +573,7 @@ pub(super) fn keymap_check(out: String) {
             true
         })),
         ("chat", Box::new(|_, window, _| {
-            if window.get_keyboard_mode() != "CHAT" {
+            if crate::e2e::key_scope(window) != "pane" {
                 return false;
             }
             headless::press(Key::RightArrow);
@@ -583,7 +583,7 @@ pub(super) fn keymap_check(out: String) {
             if elapsed < Duration::from_millis(500) {
                 return false;
             }
-            check(window.get_keyboard_mode() == "CHAT" && selected() != *first4.borrow(), "a single Right in the chat jumps nowhere");
+            check(crate::e2e::key_scope(window) == "pane" && selected() != *first4.borrow(), "a single Right in the chat jumps nowhere");
             headless::press(Key::RightArrow);
             headless::press(Key::RightArrow);
             true
@@ -592,7 +592,7 @@ pub(super) fn keymap_check(out: String) {
             if selected() != *first5.borrow() {
                 return false;
             }
-            check(window.get_keyboard_mode() == "CHAT", "Right Right in the chat goes to the next agent, the keyboard still in the chat");
+            check(crate::e2e::key_scope(window) == "pane", "Right Right in the chat goes to the next agent, the keyboard still in the chat");
             headless::press_with(&[Key::Control], "k");
             true
         })),
@@ -665,7 +665,7 @@ fn keymap_restart_check() {
             true
         })),
         ("chat", Box::new(|_, window, _| {
-            if window.get_keyboard_mode() != "CHAT" {
+            if crate::e2e::key_scope(window) != "pane" {
                 return false;
             }
             headless::press(Key::RightArrow);

@@ -3,7 +3,7 @@ import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Field } from "fields.slint";
 import { TextButton } from "kit/buttons.slint";
-import { Palette, Look } from "theme.slint";
+import { Palette } from "theme.slint";
 import { Modal } from "dialogs.slint";
 
 // One of the theme's colours, offered by the colour picker.
@@ -138,7 +138,7 @@ export component PrefEditorDialog inherits Modal {
             // i18n: settings value editor, button (verb): close the editor without changing the setting
             TextButton { text: @tr("Cancel"); clicked => { PrefEditor.cancel(); } }
             // i18n: settings value editor, main button (verb): keep the typed value; "Enter" is the key that does the same, a key name left as is
-            TextButton { text: Look.keyboard-focus && Look.keyboard-hints ? @tr("Keep · Enter") : @tr("Keep"); primary: true; enabled: PrefEditor.error == ""; clicked => { PrefEditor.accept(); } }
+            TextButton { text: @tr("Keep"); primary: true; enabled: PrefEditor.error == ""; clicked => { PrefEditor.accept(); } }
         }
     }
 }
@@ -158,10 +158,6 @@ export component PrefConfirmDialog inherits Modal {
                 PrefEditor.confirmed();
                 return accept;
             }
-            if (PrefEditor.confirm-danger && (event.text == "y" || event.text == "Y") && Look.keyboard-focus) {
-                PrefEditor.confirmed();
-                return accept;
-            }
             reject
         }
         VerticalLayout {
@@ -176,16 +172,13 @@ export component PrefConfirmDialog inherits Modal {
                 // i18n: settings confirmation dialog (before an action that cannot be undone), button: answer no; "Esc" is the key that does the same, a key name left as is
                 TextButton {
                     // i18n: Preferences confirmation dialog, button cancelling the change, optionally followed by the Escape key
-                    text: Look.keyboard-focus && Look.keyboard-hints ? @tr("Cancel · Esc") : @tr("Cancel");
+                    text: @tr("Cancel");
                     primary: PrefEditor.confirm-danger;
                     clicked => { PrefEditor.cancel(); }
                 }
                 // i18n: settings confirmation dialog (before an action that cannot be undone), action button
                 TextButton {
-                    text: PrefEditor.confirm-verb != ""
-                        ? (Look.keyboard-focus && Look.keyboard-hints && !PrefEditor.confirm-danger ? PrefEditor.confirm-verb + " · Enter" : PrefEditor.confirm-verb)
-                        // i18n: Preferences confirmation dialog, button accepting the change, optionally followed by the Enter key
-                        : (Look.keyboard-focus && Look.keyboard-hints ? @tr("Yes · Enter") : @tr("Confirm"));
+                    text: PrefEditor.confirm-verb != "" ? (PrefEditor.confirm-verb) : (@tr("Confirm"));
                     primary: !PrefEditor.confirm-danger;
                     danger: PrefEditor.confirm-danger;
                     clicked => { PrefEditor.confirmed(); }

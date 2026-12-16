@@ -1,7 +1,6 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
-import { Design } from "../design.slint";
-import { Palette, Look, Focus, FocusRing } from "../theme.slint";
+import { Palette, Look } from "../theme.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Modal } from "../dialogs.slint";
 import { Busy } from "../agent_controls.slint";
@@ -34,7 +33,6 @@ export component Confirm inherits Modal {
         }
     }
     // Enter answers yes from the keyboard (profile_view::key).
-    FocusRing { shown: Focus.mode == "profile"; }
 }
 
 
@@ -107,7 +105,7 @@ export component TransitPicker inherits Modal {
                 padding-right: Space.normal;
                 spacing: Space.pin;
                 for choice[index] in ProfileBridge.transit-choices: Rectangle {
-                    border-radius: Look.keyboard-focus ? Design.fine : Look.inner-radius(Look.r-panel, root.card-width, Space.inset);
+                    border-radius: Look.inner-radius(Look.r-panel, root.card-width, Space.inset);
                     background: (touch.has-hover && choice.enabled) || index == ProfileBridge.transit-cursor ? Palette.hover : transparent;
                     accessible-role: button;
                     accessible-label: choice.detail != "" ? choice.label + ", " + choice.detail : choice.label;
@@ -140,4 +138,3 @@ export component TransitPicker inherits Modal {
         }
     }
 }
-

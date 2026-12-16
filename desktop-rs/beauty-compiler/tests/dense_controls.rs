@@ -51,14 +51,6 @@ fn defective_layouts_fail_even_if_documented_in_comments() {
             "function reveal-picker-item() { if (root.picker-cursor >= root.picker-first-effort) { list.content-y = bottom; } }",
             "picker reveal",
         ),
-        (
-            r#"if Look.keyboard-focus: KeyTag { text: "ctrl+d"; }"#,
-            "inline hints",
-        ),
-        (
-            r#"Text { text: Look.keyboard-focus ? "Keep · Enter" : "Keep"; }"#,
-            "inline hints",
-        ),
         ("MediaPlayer { floating: true; }", "player opacity"),
         (
             "PreviewPanel { opacity: root.window-opacity; }",
@@ -133,15 +125,6 @@ fn defective_layouts_fail_even_if_documented_in_comments() {
             "model picker",
         ),
         (
-            r#"if Look.keyboard-focus && !Look.keyboard-hints: Text {
-                accessible-id: "composer-meter:" + root.id;
-                y: 0px; height: header-name.height; vertical-alignment: center;
-                x: header-name.x + header-name.width + Space.normal;
-                width: Math.max(0px, header-artifacts.x - self.x - Space.normal);
-            }"#,
-            "meter baseline",
-        ),
-        (
             "Rectangle { Text { accessible-id: \"composer-meter:\" + root.id; } }",
             "meter baseline",
         ),
@@ -176,29 +159,6 @@ fn defective_layouts_fail_even_if_documented_in_comments() {
             inspect(&fixture).is_err_and(|e| e.contains(fault)),
             "{source}"
         );
-    }
-}
-
-#[test]
-fn the_hidden_hints_meter_can_follow_the_header_title() {
-    let ui = r#"component PaneHeader inherits Rectangle {
-        if Look.keyboard-focus && !Look.keyboard-hints && root.pane.meter != "": Text {
-            accessible-id: "composer-meter:" + root.pane.id;
-            x: header-name.x + header-name.width + Space.normal;
-            y: header-name.y;
-            height: header-name.height;
-            width: Math.max(0px, header-artifacts.x - self.x - Space.normal);
-            vertical-alignment: center;
-        }
-    }"#;
-    inspect(ui).unwrap();
-    for wrong in [
-        ui.replace("header-name.y", "0px"),
-        ui.replace("header-name.height", "Grid.u8"),
-        ui.replace("- Space.normal", "+ Space.normal"),
-        ui.replace("!Look.keyboard-hints", "Look.keyboard-hints"),
-    ] {
-        assert!(inspect(&wrong).is_err_and(|e| e.contains("meter baseline")));
     }
 }
 
@@ -241,39 +201,35 @@ fn inline_header_checks_the_live_meter_and_its_visibility_guard() {
 }
 
 #[test]
-fn inline_header_does_not_exempt_the_compact_warning_or_composer() {
-    let header = include_str!("../../slint-app/ui/workspace/pane_header.slint");
+fn composer_meter_stays_centered() {
     let readout = include_str!("../../slint-app/ui/composer/readout.slint");
-    for (ui, anchor) in [
-        (header, "if root.tiny && root.pane.meter"),
-        (readout, "meter-box := Rectangle"),
+    let (ui, anchor) = (readout, "meter-box := Rectangle");
+
+    inspect(ui).unwrap();
+    let (prefix, section) = ui.split_once(anchor).unwrap();
+    for (from, to) in [
+        (
+            "(parent.height - self.height) / 2",
+            "0px /* (parent.height - self.height) / 2 */",
+        ),
+        ("vertical-alignment: center", "vertical-alignment: bottom"),
     ] {
-        inspect(ui).unwrap();
-        let (prefix, section) = ui.split_once(anchor).unwrap();
-        for (from, to) in [
-            (
-                "(parent.height - self.height) / 2",
-                "0px /* (parent.height - self.height) / 2 */",
-            ),
-            ("vertical-alignment: center", "vertical-alignment: bottom"),
-        ] {
-            assert!(section.contains(from));
-            let broken = [prefix, anchor, &section.replacen(from, to, 1)].concat();
-            assert!(
-                inspect(&broken).is_err_and(|e| e.contains("meter baseline")),
-                "{anchor} accepted {to}"
-            );
-        }
+        assert!(section.contains(from));
+        let broken = [prefix, anchor, &section.replacen(from, to, 1)].concat();
+        assert!(
+            inspect(&broken).is_err_and(|e| e.contains("meter baseline")),
+            "{anchor} accepted {to}"
+        );
     }
 }
 
 #[test]
-fn inline_header_warning_is_independent_of_interaction_mode_and_hints() {
+fn inline_header_warning_is_independent_of_shortcut_hints() {
     let ui = include_str!("../../slint-app/ui/workspace/pane_header.slint");
     let (before, meter) = ui.split_once("header-meter := Text {").unwrap();
     inspect(ui).unwrap();
-    for gate in ["Look.keyboard-focus", "Look.keyboard-hints", "!Look.keyboard-hints"] {
-        let changed = meter.replacen("visible: !root.tiny", &format!("visible: {gate} && !root.tiny"), 1);
+    for gate in ["Look.keyboard-hints", "!Look.keyboard-hints"] {
+        let changed = meter.replacen("visible: root.pane.meter-warn", &format!("visible: {gate} && !root.tiny"), 1);
         let sample = [before, "header-meter := Text {", &changed].concat();
         assert!(inspect(&sample).is_err_and(|e| e.contains("meter baseline")));
     }

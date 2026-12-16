@@ -392,7 +392,7 @@ pub(super) fn sidebar_check(out: String) {
             if names(window) != ["Mike"] {
                 return false;
             }
-            check(window.get_keyboard_mode() == "SEARCH", "typing in the search filters the chats to Mike");
+            check(crate::e2e::key_scope(window) == "search", "typing in the search filters the chats to Mike");
             for _ in 0..3 {
                 headless::press(Key::Backspace);
             }

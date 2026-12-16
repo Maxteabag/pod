@@ -1,12 +1,10 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { MessageBubble, Badge, Chip, Panel } from "../primitives.slint";
-import { Palette, Focus, ChatLook, Look, VimBridge, ChatText, SendFlight, RevealText, Motion } from "../theme.slint";
+import { Palette, ChatLook, Look, ChatText, RevealText } from "../theme.slint";
 import { DisplayCellCard } from "../cells.slint";
 import { ArtifactCard, ArtifactBridge } from "../artifacts.slint";
-import { KeyHint } from "../kit/chips.slint";
-import { AgentAvatar } from "../avatar.slint";
-import { MessageRow, MessageBlock, ToolRow, LiveRow, ReceiptRow, PromptRow, ErrorCard, CitationChip } from "models.slint";
+import { MessageRow } from "models.slint";
 import { Block, BlockBridge } from "blocks.slint";
 import { MessageByline, MessageTime } from "byline.slint";
 import { BackendIcons, WorkGuide, ToolCard, DecisionReceipt, PlanPreflightControls, LiveItem, PromptLine, TurnErrorCard } from "cards.slint";
@@ -93,7 +91,6 @@ export component TranscriptRow inherits TranscriptLane {
         running: root.saved-artifact;
         triggered => { root.saved-artifact = false; }
     }
-    property <bool> vim-selected: !root.measuring && VimBridge.mode != "" && VimBridge.cursor != "" && VimBridge.cursor == root.message.id;
     // Where its bubble is drawn, in the window (queried only while flying).
     out property <length> bubble-x: root.flying ? bubble.absolute-position.x : 0px;
     out property <length> bubble-y: root.flying ? bubble.absolute-position.y : 0px;
@@ -126,9 +123,7 @@ export component TranscriptRow inherits TranscriptLane {
     property <bool> has-icons: root.message.author != "activity" && root.message.author != "system"
         && root.message.author != "live" && root.message.author != "error"
         && root.message.receipt.key == "" && root.message.blocks.length > 0;
-    property <bool> editorial-system: !Look.keyboard-focus && !Design.borderless && !Design.log
-        && root.message.author == "system" && root.message.blocks.length == 1 && root.message.blocks[0].kind == "prose"
-        && root.message.artifacts.length == 0 && root.message.receipt.key == "" && root.message.prompt.key == "";
+    property <bool> editorial-system: !Design.borderless && !Design.log && root.message.author == "system" && root.message.blocks.length == 1 && root.message.blocks[0].kind == "prose" && root.message.artifacts.length == 0 && root.message.receipt.key == "" && root.message.prompt.key == "";
     // Only outgoing bubbles hug the text on the right. Their copy button
     // fits in the outer margin or the remaining lane. Other streams keep
     // the same two edges for both authors and place Copy inside the lane.
@@ -346,15 +341,6 @@ export component TranscriptRow inherits TranscriptLane {
             row-id: root.measuring ? "" : root.message.id;
             horizontal-alignment: right;
         }
-        // Vim mode's cursor: the row its jumps, search, y and zo act on.
-        if root.vim-selected: Rectangle {
-            x: -Grid.u5;
-            y: Grid.u1;
-            width: Grid.optical3;
-            height: parent.height - Grid.u2;
-            border-radius: Design.fine;
-            background: Focus.mode == "pane" ? Palette.accent : Palette.faint;
-        }
         // A user message keeps its work action in the left gutter.
         if root.message.author == "user" && root.message.work-key != "": Rectangle {
             x: -root.action-slot;
@@ -501,13 +487,13 @@ export component TranscriptRow inherits TranscriptLane {
                 down: act-touch.pressed;
                 hovered: act-touch.has-hover;
                 chosen: root.message.expanded;
-                border-width: Look.keyboard-focus ? 0px : Design.stroke;
+                border-width: Design.stroke;
                 border-color: root.message.expanded ? Palette.accent.with-alpha(0.32) : act-touch.has-hover ? Palette.border : Palette.rule;
                 HorizontalLayout {
-                    padding-left: (!Look.keyboard-focus ? Space.room : 0px) * ChatText.scale;
-                    padding-right: (!Look.keyboard-focus ? Space.room : 0px) * ChatText.scale;
+                    padding-left: (Space.room) * ChatText.scale;
+                    padding-right: (Space.room) * ChatText.scale;
                     spacing: Space.normal * ChatText.scale;
-                    if !Look.keyboard-focus: Image {
+                    Image {
                         source: BackendIcons.icon(root.backend);
                         width: Grid.u6 * ChatText.scale;
                         height: Grid.u6 * ChatText.scale;
@@ -633,7 +619,7 @@ export component TranscriptRow inherits TranscriptLane {
         // is shown. It never participates in the measured text layout.
         if root.outgoing && root.has-icons && !root.measuring: user-copy := Rectangle {
             property <bool> pointer-active: bubble.hovered || user-copy-touch.has-hover;
-            property <bool> active: self.pointer-active || root.copied || root.vim-selected;
+            property <bool> active: self.pointer-active || root.copied;
             // Overlay controls on very wide bubbles instead of shrinking the text.
             property <bool> outside: root.align-end && root.lane - parent.width + root.gutter >= root.action-slot;
             x: self.outside ? -root.action-slot : root.side-byline ? root.left-pad - Space.medium * ChatText.scale - self.width
@@ -680,7 +666,7 @@ export component TranscriptRow inherits TranscriptLane {
             property <bool> copy-hover;
             property <bool> work-hover;
             property <bool> pointer-active: bubble.hovered || self.copy-hover || self.panel-hover || self.save-hover || self.work-hover;
-            property <bool> active: self.pointer-active || root.message.work-open || root.copied || root.saved-artifact || root.vim-selected;
+            property <bool> active: self.pointer-active || root.message.work-open || root.copied || root.saved-artifact;
             x: parent.width - self.width - (root.readout > 0px ? root.side-pad + root.readout : root.action-edge);
             y: root.action-top;
             width: float-row.preferred-width;

@@ -1,6 +1,5 @@
 import { Grid } from "@beauty/tokens.slint";
 import { Design } from "design.slint";
-import { Surface } from "primitives.slint";
 import { Palette, ChatLook, Look, SendFlight, Motion } from "theme.slint";
 import { ListView } from "std-widgets.slint";
 import { ArtifactBridge } from "artifacts.slint";
@@ -92,7 +91,6 @@ export component Transcript inherits FocusScope {
     property <bool> holding;
     property <string> held-first;
     property <int> held-count;
-    if Look.keyboard-focus: Surface { canvas: true; }
     // The cards' clock: the chat ticks with them, so a card whose row the
     // list dropped lapses even when no other card is drawn.
     Timer {
@@ -757,14 +755,13 @@ export component Transcript inherits FocusScope {
             root.move-to(Math.clamp(list.content-y - page, root.reveal-min, 0px), "reveal");
         }
     }
-    // Vim mode's half pages.
+    // Scroll by a fraction of the viewport.
     public function scroll-pages(pages: float) {
         ArtifactBridge.reader-moved();
         root.goal-ticks = 0;
-        root.scroll-by(list.visible-height * pages, "vim:pages");
+        root.scroll-by(list.visible-height * pages, "seek:pages");
     }
-    // Brings row `index` to the top of the view (vim mode's gg, turns and
-    // search). The list places rows it has not drawn by its estimate, so
+    // Brings row `index` to the top of the view. The list places rows it has not drawn by its estimate, so
     // the row is placed again over the next frames as the estimate settles.
     public function go-to-row(index: int) {
         ArtifactBridge.reader-moved();
@@ -805,13 +802,13 @@ export component Transcript inherits FocusScope {
             let delta = root.before[root.goal-row] * Grid.pixel - root.above;
             if (Math.abs(delta / Grid.pixel) >= 0.5) {
                 if (Math.abs(delta) <= list.visible-height) {
-                    root.move-to(Math.max(lowest, Math.min(0px, list.content-y - delta)), "vim:row");
+                    root.move-to(Math.max(lowest, Math.min(0px, list.content-y - delta)), "seek:row");
                 } else {
-                    root.move-to(Math.max(lowest, Math.min(0px, -root.goal-row * list.content-height / Math.max(1, root.rows.length))), "vim:row");
+                    root.move-to(Math.max(lowest, Math.min(0px, -root.goal-row * list.content-height / Math.max(1, root.rows.length))), "seek:row");
                 }
             }
         } else {
-            root.move-to(Math.max(lowest, Math.min(0px, -root.goal-row * list.content-height / Math.max(1, root.rows.length))), "vim:row");
+            root.move-to(Math.max(lowest, Math.min(0px, -root.goal-row * list.content-height / Math.max(1, root.rows.length))), "seek:row");
         }
         if (root.kept-id == "") { root.follow = root.at-end; }
     }

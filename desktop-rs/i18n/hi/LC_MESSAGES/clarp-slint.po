@@ -290,7 +290,6 @@ msgstr "एजेंट की तस्वीर का साइज़"
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens the open agent's profile: its artifacts and images, files, terminal, voice, plan, prompt history, model and backend.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the open agent's profile: its artifacts and images, files, terminal, voice, plan, prompt history, model and backend.
 #. Key-binding editor and Keys help, the name of a key context (where a key works): an agent's profile
-#. Vim mode, the which-key panel: what the keys "<Space> p" do in the chat and the explorer
 msgid "Agent profile"
 msgstr "एजेंट प्रोफ़ाइल"
 
@@ -748,7 +747,6 @@ msgstr ""
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Makes every pane the same size.
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It makes every pane the same size.
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It makes every pane the same size.
-#. Vim mode, the which-key panel: what the keys "<Space> w =" do in the chat and the explorer
 msgid "Balance panes"
 msgstr "पेन बराबर करें"
 
@@ -767,10 +765,6 @@ msgstr "बॉर्डर की मोटाई"
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of outlines around panes and controls
 msgid "Borders"
 msgstr "बॉर्डर"
-
-#. Vim mode, the which-key panel: what the keys "G" do in the chat and the explorer: jumps to the top or bottom
-msgid "Bottom"
-msgstr "सबसे नीचे"
 
 #. Settings > Tool detail, an option: how much detail tool explanations have
 msgid "Brief"
@@ -794,10 +788,6 @@ msgid_plural "Busy · {n} messages ahead of you"
 msgstr[0] "व्यस्त · आपसे पहले {n} मैसेज"
 msgstr[1] "व्यस्त · आपसे पहले {n} मैसेज"
 
-#. shortcut bar, the keyboard mode badge in capitals while the keyboard is on the chat
-msgid "CHAT"
-msgstr "CHAT"
-
 #. agent profile, section title in capitals (noun phrase): actions on this chat (relaunch, release)
 msgid "CHAT ACTIONS"
 msgstr "चैट की कार्रवाइयां"
@@ -813,10 +803,6 @@ msgstr "कोड बदलाव"
 #. Settings page, section heading in capitals: colour settings (noun)
 msgid "COLOURS"
 msgstr "रंग"
-
-#. vim mode, badge in the status bar while typing a : command (capitals)
-msgid "COMMAND"
-msgstr "COMMAND"
 
 #. New Session dialog, section caption above the contact cards (noun: the agent contact to start), written in capitals where the script has them
 msgid "CONTACT"
@@ -888,15 +874,9 @@ msgstr "शेयर की गई ऑडियो स्थिति सेव 
 msgid "Cannot read shared audio state"
 msgstr "शेयर की गई ऑडियो स्थिति पढ़ी नहीं जा सकती"
 
-#. vim mode, message line after :set failed; {} is what was typed
-msgid "Cannot set {}"
-msgstr "{} सेट नहीं किया जा सकता"
-
 #. shortcut bar in the composer, the keys that move the keyboard onto the chat's cards (noun: the artifact cards)
-#. Keys help (?), in the chat (vim mode): what a key does (noun), beside the key "J / K"
 #. Keys help (?), in the chat: what a key does (noun), beside the keys of `artifact-previous`
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the chat's cards (the lowest one on screen)
-#. Vim mode, the which-key panel: what the keys "K" do in the chat (noun): goes to or opens it
 msgid "Cards"
 msgstr "कार्ड"
 
@@ -912,7 +892,6 @@ msgstr "बैकएंड बदलें"
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Starts a new chat in another folder.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It starts a new chat in another folder.
 #. Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It starts a new chat in another folder.
-#. Vim mode, the which-key panel: what the keys "<Space> d" do in the chat and the explorer
 msgid "Change directory"
 msgstr "डायरेक्टरी बदलें"
 
@@ -935,7 +914,6 @@ msgid "Change…"
 msgstr "बदलें…"
 
 #. chat pane, name of the keyboard region on the chat's frame, after its key (noun: the chat transcript)
-#. Keys help (?), in the explorer (vim mode): what a key does (noun), beside the key "h"
 #. Keys help (?), in the explorer: what a key does (noun), beside the keys of `focus-pane`
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It puts the keyboard on the chat
 #. Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It puts the keyboard on the chat
@@ -943,7 +921,6 @@ msgstr "बदलें…"
 #. Keys (key context “Composer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It puts the keyboard on the chat
 #. Key-binding editor and Keys help, the name of a key context (where a key works): the chat pane
 #. shortcut bar label: opens the job's chat (noun)
-#. Vim mode, the which-key panel: what the keys "<Space> c" do in the chat and the explorer (noun): goes to or opens it
 msgid "Chat"
 msgstr "चैट"
 
@@ -1066,7 +1043,6 @@ msgstr "क्लिपबोर्ड की इमेज खाली है �
 #. publications panel, media player, key hint beside Esc (verb): close the player
 #. report viewer, key hint beside Esc (verb): close the report
 #. voice picker dialog, tooltip of the close button (verb)
-#. Vim mode, the which-key panel: what the keys "z c" do in the chat and the explorer (verb): folds it (tool activity) again
 msgid "Close"
 msgstr "बंद करें"
 
@@ -1078,13 +1054,11 @@ msgstr "बंद करें (Esc)"
 #. Keys help (?), in the chat: what a key does, beside the keys of `close-pane`
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It closes the active pane.
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It closes the active pane.
-#. Vim mode, the which-key panel: what the keys "<Space> w q" do in the chat and the explorer
 msgid "Close pane"
 msgstr "पेन बंद करें"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Closes this workspace tab; its chats stay in the explorer.
 #. Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It closes this workspace tab; its chats stay in the explorer.
-#. Vim mode, the which-key panel: what the keys "<Space> w c" do in the chat and the explorer
 msgid "Close tab"
 msgstr "टैब बंद करें"
 
@@ -1251,13 +1225,6 @@ msgstr "आरामदायक डिफ़ॉल्ट"
 msgid "Command (for stdio)"
 msgstr "कमांड (stdio के लिए)"
 
-#. Keys help (?), in the chat (vim mode): what a key does (noun), beside the key ":"
-#. Keys help (?), in the explorer (vim mode): what a key does (noun), beside the key ":"
-#. Vim mode, the which-key panel: what the keys ":" do in the chat and the explorer
-#. Vim mode, the which-key panel: what the keys "<Space> :" do in the chat and the explorer
-msgid "Command line"
-msgstr "कमांड लाइन"
-
 #. Settings > Keyboard, information row label (noun): the key that opens the command palette (Ctrl+K); the value is the key
 msgid "Command palette"
 msgstr "कमांड पैलेट"
@@ -1272,7 +1239,6 @@ msgstr "क्रेडेंशियल स्टोर कस्टम कम
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the command palette
 #. Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the command palette
 #. Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the command palette
-#. Vim mode, the which-key panel: what the keys "<Space> <Space>" do in the chat and the explorer (noun): goes to or opens it
 msgid "Commands"
 msgstr "कमांड"
 
@@ -1431,10 +1397,6 @@ msgstr "बातचीत या सेशन व्यू"
 msgid "Copied"
 msgstr "कॉपी हो गया"
 
-#. vim mode, message line after copying; {} is the start of what was copied
-msgid "Copied: {}"
-msgstr "कॉपी हो गया: {}"
-
 #. artifact side panel, copy artifact content
 #. export menu item: copy raw content
 #. Connection page button to copy the one-line install command (verb)
@@ -1462,11 +1424,6 @@ msgstr "टेबल कॉपी करें"
 #. Settings > Opening links, an option (an action, verb phrase): what clicking a link does
 msgid "Copy the address"
 msgstr "पता कॉपी करें"
-
-#. Keys help (?), in the chat (vim mode): what a key does, beside the key "y"
-#. Vim mode, the which-key panel: what the keys "y" do in the chat
-msgid "Copy the message"
-msgstr "मैसेज कॉपी करें"
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Roundness of pane outlines, bubbles and cards; 0 is square
 msgid "Corner radius"
@@ -1868,7 +1825,6 @@ msgstr "सोया हुआ"
 msgid "Double-press window"
 msgstr "डबल-प्रेस का समय"
 
-#. Vim mode, the which-key panel: what the keys "j" do in the chat: scrolls the chat a line down or up
 msgid "Down"
 msgstr "नीचे"
 
@@ -1909,10 +1865,6 @@ msgstr "सांझ"
 #. Settings page, section heading in capitals: features still being tried (noun)
 msgid "EXPERIMENTS"
 msgstr "प्रयोग"
-
-#. shortcut bar, the keyboard mode badge in capitals while the keyboard is on the explorer (the list of chats)
-msgid "EXPLORER"
-msgstr "EXPLORER"
 
 #. New Session dialog, button beside the model summary (verb: open the model and effort editor)
 msgid "Edit"
@@ -1973,12 +1925,6 @@ msgstr "पुश सूचनाएं चालू करें"
 #. Organization Skills form toggle chip for whether the skill is enabled
 msgid "Enabled"
 msgstr "सक्षम"
-
-#. Settings > Keyboard Focus Mode (Vim), description of Keyboard focus mode
-msgid ""
-"Enables Vim modal navigation (Esc / Insert), leader keys, compact keyboard UI, and inline shortcut hints."
-msgstr ""
-"Vim मोडल नेविगेशन (Esc / Insert), लीडर कुंजियां, कॉम्पैक्ट कीबोर्ड UI और इनलाइन शॉर्टकट संकेत सक्षम करता है।"
 
 #. process output hint: End jumps to the newest lines
 msgid "End latest"
@@ -2046,11 +1992,6 @@ msgstr "इवेंट लॉग: {0} सिंक होने बाकी ({
 msgid "Event log: {}"
 msgstr "इवेंट लॉग: {}"
 
-#. Keys help (?), in the chat (vim mode): what a key does, beside the key "Space"
-#. Keys help (?), in the explorer (vim mode): what a key does, beside the key "Space"
-msgid "Every action (leader)"
-msgstr "हर कार्रवाई (लीडर)"
-
 #. New Session dialog, contact list: every contact already has a chat; Show all is a toggle in the dialog
 msgid "Every contact is in a chat · Show all to open one"
 msgstr "हर संपर्क की चैट खुली है · कोई खोलने के लिए 'सभी दिखाएं' चुनें"
@@ -2074,7 +2015,6 @@ msgstr "रोज़ की भाषा, कोई कोड या पाथ �
 msgid "Everything"
 msgstr "सब कुछ"
 
-#. Keys help (?), footer in vim mode: where to find the rest; {0} the key of the key-binding editor, {1} the key of the command palette; "Space k", "Space Space", ? and Esc are keys
 msgid ""
 "Everything else: Space k or {0} (key bindings)  ·  Space Space or {1} (commands)  ·  ? or Esc closes"
 msgstr ""
@@ -2120,15 +2060,12 @@ msgstr "खोजबीन की: {}"
 
 #. sidebar, title on the frame around the chat list (noun: the panel that lists the agents' chats); the key shown beside it stays as is
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The list of agents and chats beside the conversation.
-#. Keys help (?), in the chat (vim mode): what a key does (noun), beside the key "h"
 #. Keys help (?), in the chat: what a key does (noun), beside the keys of `focus-sidebar`
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It puts the keyboard on the explorer (the list of chats)
 #. Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It puts the keyboard on the explorer (the list of chats)
 #. Keys (key context “Composer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It puts the keyboard on the explorer (the list of chats)
 #. Keys (key context “Explorer search”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It leaves where the keyboard is, back to the place this label names
 #. Key-binding editor and Keys help, the name of a key context (where a key works): the explorer, the list of chats
-#. Vim mode, the which-key panel: what the keys "h" do in the chat (noun): goes to or opens it
-#. Vim mode, the which-key panel: what the keys "<Space> e" do in the chat and the explorer (noun): goes to or opens it
 msgid "Explorer"
 msgstr "एक्सप्लोरर"
 
@@ -2171,10 +2108,6 @@ msgstr "बहुत ज़्यादा"
 #. artifact card kind label, small capitals: a file (noun)
 msgid "FILE"
 msgstr "फ़ाइल"
-
-#. shortcut bar, the keyboard mode badge in capitals while the font picker is open
-msgid "FONT"
-msgstr "FONT"
 
 #. artifact card kind label, small capitals: a form to fill in (noun)
 msgid "FORM"
@@ -2247,10 +2180,6 @@ msgstr ""
 msgid "Finish active tasks before switching versions."
 msgstr "वर्शन बदलने से पहले चल रहे काम पूरे करें।"
 
-#. Keys help (?), in the explorer (vim mode): what a key does, beside the key "gg / G"
-msgid "First / last"
-msgstr "पहली / आखिरी"
-
 #. Settings > Kept processes > Limits, the line under the option "Fixed"
 msgid "Fixed process and memory cap"
 msgstr "प्रोसेस और मेमोरी की तय सीमा"
@@ -2263,7 +2192,6 @@ msgstr "फ़ोकस वाले बॉर्डर की मोटाई"
 msgid "Focused pane outline"
 msgstr "फ़ोकस वाले पेन की आउटलाइन"
 
-#. Vim mode, the which-key panel: the group of keys after z, which open and fold tool activity (verb)
 msgid "Fold"
 msgstr "समेटें"
 
@@ -2351,7 +2279,6 @@ msgstr "फ़ुलस्क्रीन"
 msgid "Fullscreen (F)"
 msgstr "फ़ुलस्क्रीन (F)"
 
-#. Vim mode, the which-key panel: the group of keys after g (verb, as in "go to")
 msgid "Go"
 msgstr "जाएं"
 
@@ -2436,18 +2363,6 @@ msgstr "HOST की स्थिति"
 msgid "Hacker"
 msgstr "हैकर"
 
-#. Keys help (?), in the chat (vim mode): what a key does, beside the key "d / u"
-msgid "Half a page"
-msgstr "आधा पेज"
-
-#. Vim mode, the which-key panel: what the keys "d" do in the chat
-msgid "Half page down"
-msgstr "आधा पेज नीचे"
-
-#. Vim mode, the which-key panel: what the keys "u" do in the chat
-msgid "Half page up"
-msgstr "आधा पेज ऊपर"
-
 #. Ctrl+K command palette, the line under the command “Send waiting message now” saying what it does
 msgid ""
 "Hands the open chat's first waiting message to the agent now: read into its running turn where the Host offers that (Steer now), else sent ahead of the queue."
@@ -2465,10 +2380,6 @@ msgstr "हार्टबीट"
 #. agent profile, heartbeat card: a heartbeat run without words of its own (noun)
 msgid "Heartbeat check"
 msgstr "हार्टबीट जांच"
-
-#. Settings > Numbered jump badges (Ctrl+J), description of Auto
-msgid "Hidden in Standard mode, shown in Keyboard Focus Mode."
-msgstr "स्टैंडर्ड मोड में छिपा हुआ, कीबोर्ड फ़ोकस मोड में दिखाया गया।"
 
 #. agent profile, "Messages between agents" drop-down, option (verb): hide the messages agents send each other in this chat
 #. chat, tool call line, link (verb): hides the call's details again
@@ -2676,11 +2587,6 @@ msgstr "छवि"
 msgid "IMG"
 msgstr "इमेज"
 
-#. shortcut bar, the keyboard mode badge in capitals while typing in the composer (as vim's insert mode)
-#. vim mode, badge in the status bar: vim's Insert mode (capitals as vim shows it; may stay as is)
-msgid "INSERT"
-msgstr "INSERT"
-
 #. artifact card kind label, small capitals: anything else (noun)
 msgid "ITEM"
 msgstr "आइटम"
@@ -2743,16 +2649,10 @@ msgid "In progress"
 msgstr "जारी है"
 
 #. chat pane, name of the keyboard region on the composer's frame, after its key i (noun-like: the typing area, as in a text editor's insert mode)
-#. Vim mode, the which-key panel: what the keys "i" do in the chat and the explorer: goes to the composer to type (as vim's insert)
-#. Vim mode, the which-key panel: what the keys "a" do in the chat and the explorer: goes to the composer to type (as vim's insert)
-#. Vim mode, the which-key panel: what the keys "o" do in the chat and the explorer: goes to the composer to type (as vim's insert)
 msgid "Insert"
 msgstr "Insert"
 
-#. Keys help (?), on a card in the chat: what a key does, beside the key I (i in vim mode)
-#. Keys help (?), in the chat (vim mode): what a key does, beside the key "i"
 #. Keys help (?), in the chat: what a key does, beside the keys of `focus-composer`
-#. Keys help (?), in the explorer (vim mode): what a key does, beside the key "i"
 #. Keys help (?), in the explorer: what a key does, beside the keys of `focus-composer`
 msgid "Insert (type)"
 msgstr "Insert (टाइप करें)"
@@ -2856,11 +2756,8 @@ msgstr "जॉब का आउटपुट"
 msgid "Jobs"
 msgstr "जॉब"
 
-#. Keys help (?), in the chat (vim mode): what a key does, beside the key "Space j"
 #. Keys help (?), in the chat: what a key does, beside the keys of `agent-processes`
-#. Keys help (?), in the explorer (vim mode): what a key does, beside the keys of `agent-processes`
 #. Keys help (?), in the explorer: what a key does, beside the keys of `agent-processes`
-#. Vim mode, the which-key panel: what the keys "<Space> j" do in the chat and the explorer
 msgid "Jobs and helpers"
 msgstr "जॉब और सहायक"
 
@@ -2893,10 +2790,6 @@ msgstr "चालू रखी गई प्रोसेस"
 #. Settings page, section heading in capitals: keyboard settings and key bindings (noun)
 msgid "KEYBOARD"
 msgstr "कीबोर्ड"
-
-#. shortcut bar, the keyboard mode badge in capitals while the key-binding editor is open
-msgid "KEYS"
-msgstr "KEYS"
 
 #. decision card, key hint label: Esc leaves the typed answer kept as a draft (imperative)
 msgid "Keep draft"
@@ -2952,26 +2845,11 @@ msgstr "चालू रखी गई प्रक्रियाएँ और �
 #. Key bindings editor, title (noun, plural: which keys do what)
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the editor for every keyboard shortcut.
 #. Settings > Keyboard, information row label (noun): the key that opens the key-binding editor; the value is the key
-#. Vim mode, the which-key panel: what the keys "<Space> k" do in the chat and the explorer
 msgid "Key bindings"
 msgstr "कीबोर्ड शॉर्टकट"
 
 msgid "Keyboard"
 msgstr "कीबोर्ड"
-
-#. Settings page and Ctrl+K, a setting's name, the row label (a choice). What it does: Switch between Standard desktop controls and Keyboard Focus Mode with Vim navigation (Esc/Insert) and compact keyboard UI.
-#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Switch between standard desktop controls and Keyboard Focus Mode with Vim navigation (Esc/Insert) and compact keyboard UI
-msgid "Keyboard Focus Mode (Vim)"
-msgstr "कीबोर्ड फ़ोकस मोड (Vim)"
-
-#. Settings > Keyboard Focus Mode (Vim), option name
-#. Settings > Keyboard Focus Mode (Vim), an option: modal keyboard-driven UI with Vim Esc/Insert navigation
-msgid "Keyboard focus (Vim)"
-msgstr "कीबोर्ड फ़ोकस (Vim)"
-
-#. navigation rail, tooltip of the interaction mode toggle while Keyboard focus mode is active
-msgid "Keyboard focus mode"
-msgstr "कीबोर्ड फ़ोकस मोड"
 
 #. Key bindings editor, accessibility label of the text box holding the key profile as JSON (JSON left as is)
 msgid "Keymap JSON"
@@ -3052,10 +2930,6 @@ msgstr "शुरुआती डायरेक्टरी"
 msgid "Layout bars & sidebar options…"
 msgstr "लेआउट बार और साइडबार विकल्प…"
 
-#. Vim mode, the which-key panel: the group of keys after Space, the leader key (noun, as vim's "leader")
-msgid "Leader"
-msgstr "Leader"
-
 #. Organization Managed Hosts tab form subtitle explaining assignment precedence
 msgid ""
 "Leave User ID and Group slug blank to set the organization default managed host."
@@ -3072,7 +2946,6 @@ msgstr "कार्ड से बाहर निकलें"
 
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane on the left
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane on the left
-#. Vim mode, the which-key panel: what the keys "<Space> w h" do in the chat and the explorer
 msgid "Left pane"
 msgstr "बायां पेन"
 
@@ -3142,7 +3015,6 @@ msgid ""
 "Literata on warm sepia paper, as in the CloudEpub reader. Light and low-glare."
 msgstr "गर्म सेपिया कागज़ पर Literata, CloudEpub रीडर की तरह। हल्की और कम चमक वाली।"
 
-#. Keys help (?), in the explorer (vim mode): what a key does (noun), beside the key "p"
 #. Keys help (?), in the explorer: what a key does (noun), beside the keys of `toggle-preview`
 msgid "Live preview"
 msgstr "लाइव प्रीव्यू"
@@ -3241,7 +3113,6 @@ msgstr "कम"
 
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane below
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane below
-#. Vim mode, the which-key panel: what the keys "<Space> w j" do in the chat and the explorer
 msgid "Lower pane"
 msgstr "नीचे वाला पेन"
 
@@ -3452,10 +3323,6 @@ msgstr "मॉडल ओवरराइड"
 msgid "Monospace only"
 msgstr "सिर्फ़ मोनोस्पेस"
 
-#. Vim mode, the which-key panel: a key that starts more keys whose group has no name
-msgid "More"
-msgstr "और"
-
 #. artifact side panel header, open overflow menu with zoom, export, and tools
 msgid "More actions"
 msgstr "अधिक क्रियाएँ"
@@ -3489,7 +3356,6 @@ msgstr "{} पर चला गया"
 msgid "Moving to {}…"
 msgstr "{} पर ले जाया जा रहा है…"
 
-#. Vim mode, the which-key panel: what the keys "<Space> m" do in the chat and the explorer (verb): turns spoken replies off or on
 msgid "Mute"
 msgstr "म्यूट करें"
 
@@ -3508,10 +3374,6 @@ msgstr "आवाज़ में जवाब म्यूट करें"
 #. Updates page, section heading over the items waiting for the user (written in capitals where the script has them)
 msgid "NEEDS ATTENTION"
 msgstr "ध्यान चाहिए"
-
-#. vim mode, badge in the status bar: vim's Normal mode (capitals as vim shows it; may stay as is)
-msgid "NORMAL"
-msgstr "NORMAL"
 
 #. Settings page, section heading in capitals: notification settings (noun)
 msgid "NOTIFICATIONS"
@@ -3569,7 +3431,6 @@ msgstr "नया सेशन"
 #. Keys help (?), in the explorer: what a key does, beside the keys of `new`
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the hub to start a new agent.
 #. Keys (key context “Explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the hub to start a new agent.
-#. Vim mode, the which-key panel: what the keys "<Space> n" do in the chat and the explorer
 msgid "New agent"
 msgstr "नया एजेंट"
 
@@ -3623,8 +3484,6 @@ msgstr "नया सेशन · {} · ~"
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens a new workspace tab with its own pane layout.
 #. Keys help (?), in the chat: what a key does, beside the keys of `new-workspace`
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens a new workspace tab with its own pane layout.
-#. Vim mode, the which-key panel: what the keys "<Space> t" do in the chat and the explorer
-#. Vim mode, the which-key panel: what the keys "<Space> w n" do in the chat and the explorer
 msgid "New tab"
 msgstr "नया टैब"
 
@@ -3639,17 +3498,8 @@ msgstr "नया वर्कस्पेस"
 #. Keys (key context “Explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the cursor to the next chat in the explorer
 #. Keys (key context “Backend picker”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves to the next backend in the picker
 #. Keys (key context “Agent profile”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves to the next row of the agent profile
-#. Vim mode, the which-key panel: what the keys "j" do in the explorer: moves to the next or previous chat in the list
 msgid "Next"
 msgstr "अगला"
-
-#. Keys help (?), in the explorer (vim mode): what a key does, beside the key "j / k"
-msgid "Next / previous chat"
-msgstr "अगली / पिछली चैट"
-
-#. Keys help (?), in the chat (vim mode): what a key does, beside the key "gt / gT"
-msgid "Next / previous tab"
-msgstr "अगला / पिछला टैब"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens the next agent in the list.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the next agent in the list.
@@ -3663,7 +3513,6 @@ msgstr "अगला एजेंट जिसे आपका जवाब च�
 #. Keys help (?), in the chat: what a key does, beside the keys of `next-attention`
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the next agent that is waiting for you.
 #. Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the next agent that is waiting for you.
-#. Vim mode, the which-key panel: what the keys "<Space> a" do in the chat and the explorer
 msgid "Next attention"
 msgstr "अगला अनुरोध"
 
@@ -3675,7 +3524,6 @@ msgstr "ध्यान देने की कतार में नंबर 
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the next card in the chat
 #. Keys (key context “Agent profile”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves to the next card of the agent profile
 #. agent profile, shortcut bar label: goes to the next card (imperative-like, "next card")
-#. Vim mode, the which-key panel: what the keys "J" do in the chat
 msgid "Next card"
 msgstr "अगला कार्ड"
 
@@ -3683,21 +3531,14 @@ msgstr "अगला कार्ड"
 msgid "Next chat"
 msgstr "अगली चैट"
 
-#. Vim mode, the which-key panel: what the keys "n" do in the chat
 msgid "Next match"
 msgstr "अगला नतीजा"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Switches to the next workspace tab.
 #. Keys help (?), in the chat: what a key does, beside the keys of `next-workspace`
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It switches to the next workspace tab.
-#. Vim mode, the which-key panel: what the keys "g t" do in the chat and the explorer
-#. Vim mode, the which-key panel: what the keys "<Space> w ]" do in the chat and the explorer
 msgid "Next tab"
 msgstr "अगला टैब"
-
-#. Vim mode, the which-key panel: what the keys "]" do in the chat
-msgid "Next turn"
-msgstr "अगला टर्न"
 
 #. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
 msgid "Night"
@@ -3723,10 +3564,6 @@ msgstr "एजेंटों की कोई बातचीत नहीं"
 msgid "No agent selected"
 msgstr "कोई एजेंट नहीं चुना गया"
 
-#. vim mode, message line: no agent has the typed name; {} is that name
-msgid "No agent {}"
-msgstr "{} नाम का कोई एजेंट नहीं"
-
 #. Artifacts Library, empty state title when the active filter or search matches nothing
 msgid "No artifacts match this filter"
 msgstr "इस फ़िल्टर से कोई आर्टिफैक्ट मेल नहीं खाता"
@@ -3750,10 +3587,6 @@ msgstr "कोई बैकग्राउंड जॉब नहीं।"
 #. error: this computer has no clipboard to copy to or paste from
 msgid "No clipboard is available"
 msgstr "कोई क्लिपबोर्ड उपलब्ध नहीं है"
-
-#. Vim mode, the command line was empty
-msgid "No command"
-msgstr "कोई कमांड नहीं"
 
 #. New Session dialog, contact list: nothing matches what was typed
 msgid "No contact matches"
@@ -3791,10 +3624,6 @@ msgstr "कोई डिफ़ॉल्ट टर्मिनल लॉन्च
 msgid "No documents from this agent"
 msgstr "इस एजेंट का कोई दस्तावेज़ नहीं"
 
-#. vim mode, message line: ] or [ found no further turn of the chat
-msgid "No earlier turn"
-msgstr "इससे पहले कोई टर्न नहीं"
-
 #. Settings > Voice fallback, the first option: no second voice when the main one fails
 msgid "No fallback"
 msgstr "कोई फ़ॉलबैक नहीं"
@@ -3810,10 +3639,6 @@ msgstr "इस एजेंट की कोई इमेज नहीं"
 #. font picker, empty state when no installed font matches the search
 msgid "No installed font matches"
 msgstr "कोई इंस्टॉल किया गया फ़ॉन्ट नहीं मिला"
-
-#. vim mode, message line: ] or [ found no further turn of the chat
-msgid "No later turn"
-msgstr "इसके बाद कोई टर्न नहीं"
 
 #. shortcut bar while link numbers show, when there is no link on screen to number
 msgid "No links on screen"
@@ -3872,10 +3697,6 @@ msgstr "अभी तक कोई प्रॉम्प्ट नहीं"
 msgid "No queued messages"
 msgstr "कतार में कोई मैसेज नहीं है"
 
-#. vim mode, message line: n pressed before any search (/ is the key)
-msgid "No search yet: / searches the chat"
-msgstr "अभी तक कोई खोज नहीं: / से चैट में खोजें"
-
 #. agent terminal window, error: {} is the technical reason
 msgid "No secure connection is possible: {}."
 msgstr "सुरक्षित कनेक्शन नहीं बन सकता: {}।"
@@ -3891,14 +3712,6 @@ msgstr "कोई हलचल नहीं"
 #. chat header, the agent has shown no activity for this long; {} is a number of minutes
 msgid "No sign of life for {} min"
 msgstr "{} मिनट से कोई हलचल नहीं"
-
-#. vim mode, message line after :colorscheme; {} is the theme name typed (Tab is the key)
-msgid "No theme {} (Tab lists them)"
-msgstr "{} नाम की कोई थीम नहीं (Tab से सूची देखें)"
-
-#. vim mode, message line: the fold key found no tool calls
-msgid "No tool activity to fold"
-msgstr "समेटने के लिए कोई टूल गतिविधि नहीं"
 
 #. Updates page, empty state when nothing needs the user and nothing new was published
 msgid "No updates"
@@ -3924,11 +3737,6 @@ msgstr "कोई स्नूज़ नहीं की गई"
 msgid "None working"
 msgstr "कोई काम नहीं कर रहा"
 
-#. Vim mode, the command line error for an unknown command; {} is the word typed
-msgid "Not a command: {}"
-msgstr "यह कमांड नहीं है: {}"
-
-#. Vim mode, :font error; {} is what was typed; ":font", "reset", "+", "-", "=" are typed as they are
 msgid ""
 "Not a font command: {} (:font picks one; reset, +, -, = or a zoom such as 120)"
 msgstr ""
@@ -3959,10 +3767,6 @@ msgstr "अपने Host से कनेक्ट नहीं है"
 #. chat, status under the user's own message: the Host did not get it
 msgid "Not delivered"
 msgstr "डिलीवर नहीं हुआ"
-
-#. vim mode, message line: the search found nothing; {} is the searched text
-msgid "Not found: {}"
-msgstr "नहीं मिला: {}"
 
 #. agent profile, Backend picker: why a backend is dimmed
 msgid "Not installed on this Host"
@@ -4034,17 +3838,9 @@ msgstr "कुछ नहीं चल रहा"
 msgid "Nothing running."
 msgstr "कुछ नहीं चल रहा।"
 
-#. vim mode, message line after y with nothing selected
-msgid "Nothing to copy"
-msgstr "कॉपी करने के लिए कुछ नहीं"
-
 #. backend picker, empty state when there is no other backend or model the agent can move to
 msgid "Nothing to move to"
 msgstr "ले जाने के लिए कुछ नहीं है"
-
-#. vim mode, message line: v pressed with nothing to select
-msgid "Nothing to select"
-msgstr "चुनने के लिए कुछ नहीं"
 
 #. report viewer, empty state when the report has no content
 msgid "Nothing to show"
@@ -4117,22 +3913,14 @@ msgstr "एक ज़रूरी जवाब बाकी है।"
 
 #. All agents overview, agent card, button (verb): open the agent's chat
 #. publications panel, key hint beside Enter (verb): open the selected publication
-#. Vim mode, the which-key panel: what the keys "z o" do in the chat and the explorer (verb): opens the fold (tool activity) under the keyboard
-#. Vim mode, the which-key panel: what the keys "l" do in the explorer (verb): opens the chat under the cursor, or unfolds it
 msgid "Open"
 msgstr "खोलें"
 
-#. Keys help (?), in the explorer (vim mode): what a key does, beside the key "l"
-msgid "Open (or unfold)"
-msgstr "खोलें (या फैलाएं)"
-
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Numbers the links on screen; type a number to open one.
 #. Keys help (?), on a card in the chat: what a key does, beside the keys of `link-hints`
-#. Keys help (?), in the chat (vim mode): what a key does, beside the key "f"
 #. Keys help (?), in the chat: what a key does, beside the keys of `link-hints`
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It numbers the links on screen; type a number to open one.
 #. Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It numbers the links on screen; type a number to open one.
-#. Vim mode, the which-key panel: what the keys "<Space> l" do in the chat and the explorer
 msgid "Open a link"
 msgstr "कोई लिंक खोलें"
 
@@ -4143,10 +3931,6 @@ msgstr "एजेंट को टर्मिनल में खोलें"
 #. Settings > Keyboard, information row label (an action); the value is the key that opens the agent's CLI in a terminal
 msgid "Open agent terminal"
 msgstr "एजेंट टर्मिनल खोलें"
-
-#. Keys help (?), in the explorer (vim mode): what a key does, beside the key "Enter"
-msgid "Open and type"
-msgstr "खोलें और टाइप करें"
 
 #. code change card, button: open the change (imperative)
 msgid "Open change"
@@ -4460,7 +4244,6 @@ msgid ""
 msgstr "वर्तमान थीम के लिए अलग-अलग टेक्स्ट, सतह, बॉर्डर और एक्सेंट रंग बदलें।"
 
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows every agent and what it is doing.
-#. Vim mode, the which-key panel: what the keys "<Space> o" do in the chat and the explorer (noun): goes to or opens it
 msgid "Overview"
 msgstr "ओवरव्यू"
 
@@ -4660,12 +4443,6 @@ msgstr ""
 msgid "Preview HTML reports and forms in the side panel instead of your browser."
 msgstr "ब्राउज़र के बजाय साइड पैनल में HTML रिपोर्ट और फ़ॉर्म का पूर्वावलोकन करें।"
 
-#. Settings > Open reports inside Pod, description of Auto
-msgid ""
-"Preview in the side panel in Standard mode; open in browser in Keyboard Focus Mode."
-msgstr ""
-"स्टैंडर्ड मोड में साइड पैनल में पूर्वावलोकन; कीबोर्ड फ़ोकस मोड में ब्राउज़र में खोलें।"
-
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Show a chat as the explorer's cursor moves onto it, before Enter
 msgid "Preview on move"
 msgstr "आगे बढ़ते ही प्रीव्यू"
@@ -4689,17 +4466,12 @@ msgstr "प्रीव्यू: चालू"
 #. Keys (key context “Explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the cursor to the chat above in the explorer
 #. Keys (key context “Backend picker”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves to the backend above in the picker
 #. Keys (key context “Agent profile”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves to the row above in the agent profile
-#. Vim mode, the which-key panel: what the keys "k" do in the explorer: moves to the next or previous chat in the list
 msgid "Previous"
 msgstr "पिछला"
 
 #. artifacts gallery picture viewer, shortcut bar label: arrows show the previous or next picture
 msgid "Previous / next"
 msgstr "पिछला / अगला"
-
-#. Keys help (?), in the chat (vim mode): what a key does, beside the key "[ / ]"
-msgid "Previous / next turn"
-msgstr "पिछला / अगला टर्न"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens the agent above in the list.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the agent above in the list.
@@ -4715,20 +4487,13 @@ msgstr "पिछला कार्ड"
 msgid "Previous chat"
 msgstr "पिछली चैट"
 
-#. Vim mode, the which-key panel: what the keys "N" do in the chat
 msgid "Previous match"
 msgstr "पिछला नतीजा"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Switches to the workspace tab before this one.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It switches to the workspace tab before this one.
-#. Vim mode, the which-key panel: what the keys "g T" do in the chat and the explorer
-#. Vim mode, the which-key panel: what the keys "<Space> w [" do in the chat and the explorer
 msgid "Previous tab"
 msgstr "पिछला टैब"
-
-#. Vim mode, the which-key panel: what the keys "[" do in the chat
-msgid "Previous turn"
-msgstr "पिछला टर्न"
 
 msgid "Private"
 msgstr "निजी"
@@ -4899,7 +4664,6 @@ msgstr "एजेंटों के जवाब बोलकर सुना�
 msgid "Ready"
 msgstr "तैयार"
 
-#. Vim mode, the which-key panel: what the keys "<Space> r" do in the chat and the explorer (noun): goes to or opens it
 msgid "Recent"
 msgstr "हाल के"
 
@@ -5057,7 +4821,6 @@ msgstr "{} हटाएं"
 #. Rename contact dialog, title at the top: the dialog renames the agent contact that runs this chat
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Changes the open contact's name.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It changes the open contact's name.
-#. Vim mode, the which-key panel: what the keys "<Space> R" do in the chat and the explorer
 msgid "Rename contact"
 msgstr "संपर्क का नाम बदलें"
 
@@ -5190,7 +4953,6 @@ msgstr "रिविज़न"
 
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane on the right
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane on the right
-#. Vim mode, the which-key panel: what the keys "<Space> w l" do in the chat and the explorer
 msgid "Right pane"
 msgstr "दायां पेन"
 
@@ -5223,10 +4985,6 @@ msgstr "{} चला रहा है"
 #. agent profile, section title in capitals (noun phrase): tasks set to run for this agent at set times, each with a switch
 msgid "SCHEDULED TASKS"
 msgstr "शेड्यूल किए गए काम"
-
-#. vim mode, badge in the status bar while typing a search after / (capitals)
-msgid "SEARCH"
-msgstr "SEARCH"
 
 #. Settings page, title at the top (noun), written in capitals where the script has them
 msgid "SETTINGS"
@@ -5306,10 +5064,6 @@ msgstr "शेड्यूल किया गया काम"
 msgid "Scroll"
 msgstr "स्क्रॉल करें"
 
-#. Keys help (?), in the chat (vim mode): what a key does, beside the key "j / k"; "5j" is typed as it is
-msgid "Scroll a line (5j: five)"
-msgstr "एक लाइन स्क्रॉल करें (5j: पांच)"
-
 #. Settings > Chats, description under Advanced chat settings disclosure
 msgid ""
 "Scroll behaviour, HTML report previews, link clicks, and experimental tool narration."
@@ -5343,10 +5097,6 @@ msgstr "खोजें"
 #. chat list, placeholder of the search field that filters the chats; "/" is the keyboard key that focuses the field, keep it
 msgid "Search agents · /"
 msgstr "एजेंट खोजें · /"
-
-#. Vim mode, the which-key panel: what the keys "<Space> /" do in the chat and the explorer
-msgid "Search all chats"
-msgstr "सभी चैट में खोजें"
 
 #. Artifacts Library, search box accessibility label
 msgid "Search artifacts across all agents"
@@ -5389,11 +5139,6 @@ msgstr "सेटिंग्स खोजें (/): छिपाएं, थी
 #. Loaded Skills & Tools inspector, placeholder text in the search field
 msgid "Search skills, descriptions, or MCP tools…"
 msgstr "कौशल, विवरण या MCP टूल खोजें…"
-
-#. Keys help (?), in the chat (vim mode): what a key does, beside the key "/  n  N"
-#. Vim mode, the which-key panel: what the keys "/" do in the chat
-msgid "Search the chat"
-msgstr "चैट में खोजें"
 
 #. chat, tool row title: what the agent searched for (past tense)
 msgid "Searched {}"
@@ -5449,10 +5194,6 @@ msgstr "टेक्स्ट चुनें"
 #. select-text page title; {} is the chat's name
 msgid "Select text · {}"
 msgstr "टेक्स्ट चुनें · {}"
-
-#. Vim mode, the which-key panel: what the keys "v" do in the chat
-msgid "Select text, from the message on"
-msgstr "टेक्स्ट चुनें, इस मैसेज से आगे"
 
 #. Select text page, accessibility label of the text box the user selects from
 msgid "Selectable text"
@@ -5521,15 +5262,10 @@ msgstr "सर्वर"
 msgid "Session"
 msgstr "सेशन"
 
-#. Vim mode, :set without a setting; the examples in brackets are commands typed as they are
-msgid "Set what? (:set novim, :set fontsize=16, :set theme=night)"
-msgstr "क्या सेट करना है? (:set novim, :set fontsize=16, :set theme=night)"
-
 #. Ctrl+K command palette, a command's name (a noun: the place in the app it goes to). What it does: Opens the settings page.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the settings page.
 #. Key-binding editor and Keys help, the name of a key context (where a key works): the settings page
 #. Settings > Keyboard, information row label (noun): the key that opens Settings; the value is the key
-#. Vim mode, the which-key panel: what the keys "<Space> s" do in the chat and the explorer (noun): goes to or opens it
 msgid "Settings"
 msgstr "सेटिंग्स"
 
@@ -5575,7 +5311,6 @@ msgstr ""
 msgid "Short description of what this skill provides"
 msgstr "यह कौशल क्या प्रदान करता है इसका संक्षिप्त विवरण"
 
-#. Settings > Keyboard, switch for the shortcut bar and keyboard mode pane labels
 msgid "Show keyboard hints"
 msgstr "कीबोर्ड संकेत दिखाएँ"
 
@@ -5728,15 +5463,10 @@ msgstr "काम दिखाएं"
 msgid "Show · {}"
 msgstr "दिखाएं · {}"
 
-#. Vim mode, the which-key panel: what the keys "<Space> b" do in the chat and the explorer
-msgid "Show/hide explorer"
-msgstr "एक्सप्लोरर दिखाएं/छिपाएं"
-
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It the key hints along the bottom of the window.
 msgid "Show/hide keybindings"
 msgstr "शॉर्टकट बार दिखाएं/छिपाएं"
 
-#. Vim mode, the which-key panel: what the keys "<Space> ?" do in the chat and the explorer
 msgid "Show/hide keys"
 msgstr "कीज़ दिखाएं/छिपाएं"
 
@@ -5978,7 +5708,6 @@ msgstr "स्पीच टू टेक्स्ट"
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens a second pane below.
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens a second pane below.
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens a second pane below.
-#. Vim mode, the which-key panel: what the keys "<Space> w s" do in the chat and the explorer
 msgid "Split down"
 msgstr "नीचे की ओर बांटें"
 
@@ -5986,7 +5715,6 @@ msgstr "नीचे की ओर बांटें"
 #. Keys help (?), in the chat: what a key does, beside the keys of `split-right`
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens a second pane to the right.
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens a second pane to the right.
-#. Vim mode, the which-key panel: what the keys "<Space> w v" do in the chat and the explorer
 msgid "Split right"
 msgstr "दाईं ओर बांटें"
 
@@ -5999,18 +5727,12 @@ msgstr "दाईं / नीचे की ओर बांटें"
 msgid "Spoken replies"
 msgstr "बोलकर जवाब"
 
-#. Settings > Keyboard Focus Mode (Vim), option name
-#. Settings > Keyboard Focus Mode (Vim), an option: conventional desktop UI with direct typing
 msgid "Standard"
 msgstr "स्टैंडर्ड"
 
 #. Settings > Workspace mode, an option: Chats, Updates and Notifications
 msgid "Standard (Chats & Updates)"
 msgstr "स्टैंडर्ड (चैट और अपडेट)"
-
-#. navigation rail, tooltip of the interaction mode toggle while Standard mode is active
-msgid "Standard mode"
-msgstr "स्टैंडर्ड मोड"
 
 #. Start agent dialog, main button (verb: start the agent)
 #. All agents overview, ready contact, button (verb): start this contact as an agent
@@ -6035,7 +5757,6 @@ msgid "Start an idle contact"
 msgstr "कोई निष्क्रिय संपर्क शुरू करें"
 
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It starts one of your idle contacts in a new session.
-#. Vim mode, the which-key panel: what the keys "<Space> N" do in the chat and the explorer
 msgid "Start contact"
 msgstr "संपर्क शुरू करें"
 
@@ -6110,7 +5831,6 @@ msgid "Stop a clip"
 msgstr "क्लिप रोकें"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Interrupts what the open agent is doing.
-#. Vim mode, the which-key panel: what the keys "<Space> x" do in the chat and the explorer
 msgid "Stop agent"
 msgstr "एजेंट रोकें"
 
@@ -6235,18 +5955,6 @@ msgstr "पुराने मैसेज का सारांश बना�
 msgid "Sunken surface"
 msgstr "धंसी हुई सतह"
 
-#. Settings page and Ctrl+K, the line under the setting “Keyboard Focus Mode (Vim)” saying what it does
-msgid ""
-"Switch between Standard desktop controls and Keyboard Focus Mode with Vim navigation (Esc / Insert) and compact keyboard UI."
-msgstr ""
-"स्टैंडर्ड डेस्कटॉप नियंत्रण और Vim नेविगेशन (Esc / Insert) व कॉम्पैक्ट कीबोर्ड UI वाले कीबोर्ड फ़ोकस मोड के बीच स्विच करें।"
-
-#. Settings page and Ctrl+K, the line under the preference “Keyboard Focus Mode (Vim)” saying what it does.
-msgid ""
-"Switch between standard desktop controls and Keyboard Focus Mode with Vim navigation (Esc/Insert) and compact keyboard UI"
-msgstr ""
-"स्टैंडर्ड डेस्कटॉप नियंत्रण और Vim नेविगेशन (Esc/Insert) व कॉम्पैक्ट कीबोर्ड UI वाले कीबोर्ड फ़ोकस मोड के बीच स्विच करें"
-
 #. Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard between the explorer and the chat
 msgid "Switch focus"
 msgstr "फ़ोकस बदलें"
@@ -6306,10 +6014,6 @@ msgstr "टाइपोग्राफ़ी"
 #. full-screen viewer, accessibility label of the whole view (nouns): "Code" for a code block, "Table" for a table
 msgid "Table"
 msgstr "टेबल"
-
-#. Vim mode, the which-key panel: the group of keys after Space w, for workspace tabs and panes
-msgid "Tabs and panes"
-msgstr "टैब और पेन"
 
 #. key-binding editor, shortcut bar when the key belongs to another action: Enter moves it to this action
 msgid "Take it over"
@@ -6510,9 +6214,9 @@ msgstr "सबसे बाईं ओर आइकन की पट्टी (�
 msgid "The icon strip on the far left: Chats, Updates and Settings."
 msgstr "सबसे बाईं ओर आइकन की पट्टी: चैट, अपडेट और सेटिंग्स।"
 
-#. Settings > Keyboard, description of Show keyboard hints. Chat, Insert and Explorer are pane labels.
-msgid "Show the shortcut bar and, in keyboard mode, the Chat, Insert and Explorer labels."
-msgstr "शॉर्टकट बार दिखाएँ और कीबोर्ड मोड में चैट, Insert और एक्सप्लोरर के लेबल भी दिखाएँ।"
+#. Settings > Keyboard, description of Show keyboard hints.
+msgid "Show the shortcut bar."
+msgstr "शॉर्टकट बार दिखाएँ।"
 
 #. Settings > Appearance, description line under the Language row; "System" is the picker's first option
 msgid "The language of the app. System follows this computer's languages."
@@ -6699,10 +6403,6 @@ msgstr "टाइमस्टैम्प चालू/बंद"
 msgid "Today"
 msgstr "आज"
 
-#. Vim mode, the which-key panel: what the keys "z a" do in the chat (verb): opens or folds the tool activity
-msgid "Toggle"
-msgstr "खोलें/समेटें"
-
 #. Connection page, placeholder of the field for the Host's access token (noun: a secret key)
 #. Connection page, accessibility label of the access token field (noun: a secret key)
 msgid "Token"
@@ -6716,7 +6416,6 @@ msgstr "कल"
 #. agent profile, accessibility label of the "Tool activity" drop-down (noun)
 #. chat's ⋯ menu, item that opens the choice of how the agent's tool calls show in this chat (noun)
 #. Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: How tool calls appear in chat.
-#. Keys help (?), in the chat (vim mode): what a key does (noun), beside the key "zo / zc"
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: How tool calls show: one work row per turn, always visible, only old ones grouped, or the work row only while the turn runs
 msgid "Tool activity"
 msgstr "टूल गतिविधि"
@@ -6742,11 +6441,6 @@ msgstr "टूल"
 msgid "Tools requiring approval (comma-separated)"
 msgstr "स्वीकृति की आवश्यकता वाले टूल (अल्पविराम से अलग)"
 
-#. Vim mode, the which-key panel: what the keys "g g" do in the chat and the explorer: jumps to the top or bottom
-msgid "Top"
-msgstr "सबसे ऊपर"
-
-#. Keys help (?), in the chat (vim mode): what a key does, beside the key "gg / G"
 #. Keys help (?), in the chat: what a key does, beside the key "Home / End"
 msgid "Top / latest"
 msgstr "सबसे ऊपर / नवीनतम"
@@ -6800,10 +6494,6 @@ msgstr "बंद करें"
 msgid "Turn on"
 msgstr "चालू करें"
 
-#. vim mode, shortcut bar label: [ and ] jump between the chat's turns (plural noun)
-msgid "Turns"
-msgstr "टर्न"
-
 #. font picker, placeholder of the search field at the top
 msgid "Type to find a font"
 msgstr "फ़ॉन्ट खोजने के लिए टाइप करें"
@@ -6832,10 +6522,6 @@ msgstr "उपलब्ध नहीं है"
 #. Keys (key context “Link numbers”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It removes the last digit typed while link numbers show
 msgid "Undo digit"
 msgstr "आखिरी अंक हटाएं"
-
-#. Keys help (?), in the explorer (vim mode): what a key does, beside the key "zo / zc"
-msgid "Unfold / fold"
-msgstr "फैलाएं / समेटें"
 
 #. Settings > Voice provider, the row's value when the Host has not said which provider it uses
 #. Settings > Host status, a row's value when the Host has not said (e.g. its transcription model)
@@ -6875,7 +6561,6 @@ msgstr "कल 08:00 बजे तक"
 msgid "Until {}"
 msgstr "{} तक"
 
-#. Vim mode, the which-key panel: what the keys "k" do in the chat: scrolls the chat a line down or up
 msgid "Up"
 msgstr "ऊपर"
 
@@ -6915,7 +6600,6 @@ msgstr "प्लान अपडेट किया {}"
 #. Ctrl+K command palette, a command's name (a noun: the place in the app it goes to). What it does: Goes to the updates feed.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It goes to the updates feed.
 #. Key-binding editor and Keys help, the name of a key context (where a key works): the updates feed
-#. Vim mode, the which-key panel: what the keys "<Space> u" do in the chat and the explorer (noun): goes to or opens it
 msgid "Updates"
 msgstr "अपडेट"
 
@@ -6933,7 +6617,6 @@ msgstr "अपलोड पूरा हुआ, लेकिन फ़ाइल 
 
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane above
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane above
-#. Vim mode, the which-key panel: what the keys "<Space> w k" do in the chat and the explorer
 msgid "Upper pane"
 msgstr "ऊपर वाला पेन"
 
@@ -6957,7 +6640,6 @@ msgstr "इस्तेमाल की सीमा पूरी हो गई"
 msgid "Use"
 msgstr "इस्तेमाल करें"
 
-#. Settings page and Ctrl+K, the line under the preference “Vim mode” saying what it does.
 msgid ""
 "Use the window without Ctrl: Esc for Normal mode, then j/k, gg, /, : and Space for every action"
 msgstr ""
@@ -7034,10 +6716,6 @@ msgstr "वीडियो उपलब्ध नहीं है"
 #. artifacts gallery, filter chip: videos (plural noun)
 msgid "Videos"
 msgstr "वीडियो"
-
-#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Use the window without Ctrl: Esc for Normal mode, then j/k, gg, /, : and Space for every action
-msgid "Vim mode"
-msgstr "Vim मोड"
 
 #. Settings > Tool activity, the line under the option "Hide when done"
 msgid "Visible only while the turn runs."
@@ -7176,10 +6854,6 @@ msgid ""
 "Which speech-to-text engine transcribes dictation on the Host (shared across devices)."
 msgstr ""
 "Host पर डिक्टेशन को कौन-सा स्पीच-टू-टेक्स्ट इंजन ट्रांसक्राइब करता है (सभी डिवाइस पर सिंक)।"
-
-#. Vim mode, :theme without a name; Tab is the key that lists the themes
-msgid "Which theme? (Tab lists them)"
-msgstr "कौन-सी थीम? (Tab से सूची देखें)"
 
 #. Settings page and Ctrl+K, the line under the setting “Voice engine” saying what it does
 msgid "Which voice service speaks replies aloud (shared across devices)."
@@ -7345,7 +7019,6 @@ msgstr "ज़ूम आउट करें"
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Fills the window with the active pane, or restores the split.
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It fills the window with the active pane, or restores the split.
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It fills the window with the active pane, or restores the split.
-#. Vim mode, the which-key panel: what the keys "<Space> w z" do in the chat and the explorer
 msgid "Zoom pane"
 msgstr "पेन ज़ूम करें"
 
@@ -7806,7 +7479,6 @@ msgid "{0} not saved: {1}"
 msgstr "{0} सेव नहीं हुआ: {1}"
 
 #. key-binding editor, the position of the current action in the list; {0} its number, {1} how many actions are listed
-#. vim mode, message line after a search: which match of how many; {0} this match's number, {1} all matches
 msgid "{0} of {1}"
 msgstr "{1} में से {0}"
 
@@ -8244,10 +7916,6 @@ msgstr "{} Host का पता नहीं है (इसमें किस�
 #. Settings > Import settings…, a problem with the imported file, listed on the settings page; {} is a key in the file (code) that is no setting
 msgid "{} is not a setting; skipped"
 msgstr "{} कोई सेटिंग नहीं है; छोड़ दिया गया"
-
-#. vim mode, message line: an ex command cannot run in this place; {} is the command's name
-msgid "{} is not available here"
-msgstr "{} यहां उपलब्ध नहीं है"
 
 #. font picker note: the saved font is missing on this computer; {} is the font's name
 msgid "{} is not installed; the theme's own font is used"
@@ -8898,9 +8566,7 @@ msgctxt "font"
 msgid "Size"
 msgstr "साइज़"
 
-#. Keys help (?), in the chat (vim mode): a group heading: keys that do something (verb)
 #. Keys help (?), in the chat: a group heading: keys that do something (verb)
-#. Keys help (?), in the explorer (vim mode): a group heading: keys that do something (verb)
 #. Keys help (?), in the explorer: a group heading: keys that do something (verb)
 #. context: help group
 msgctxt "help group"
@@ -8914,9 +8580,7 @@ msgid "Card"
 msgstr "कार्ड"
 
 #. Keys help (?), on a card in the chat: a group heading: keys that move the keyboard somewhere else (verb, as in "go to")
-#. Keys help (?), in the chat (vim mode): a group heading: keys that move the keyboard somewhere else (verb, as in "go to")
 #. Keys help (?), in the chat: a group heading: keys that move the keyboard somewhere else (verb, as in "go to")
-#. Keys help (?), in the explorer (vim mode): a group heading: keys that move the keyboard somewhere else (verb, as in "go to")
 #. Keys help (?), in the explorer: a group heading: keys that move the keyboard somewhere else (verb, as in "go to")
 #. Keys help (?), elsewhere: a group heading: keys that move the keyboard somewhere else (verb, as in "go to")
 #. context: help group
@@ -8930,9 +8594,7 @@ msgctxt "help group"
 msgid "Here"
 msgstr "यहां"
 
-#. Keys help (?), in the chat (vim mode): a group heading: keys that move or scroll within the chat or the list (verb)
 #. Keys help (?), in the chat: a group heading: keys that move or scroll within the chat or the list (verb)
-#. Keys help (?), in the explorer (vim mode): a group heading: keys that move or scroll within the chat or the list (verb)
 #. Keys help (?), in the explorer: a group heading: keys that move or scroll within the chat or the list (verb)
 #. context: help group
 msgctxt "help group"
@@ -10001,7 +9663,6 @@ msgctxt "verb"
 msgid "Compact"
 msgstr "कॉम्पैक्ट करें"
 
-#. vim mode, shortcut bar label: y copies (imperative verb)
 #. context: verb
 msgctxt "verb"
 msgid "Copy"
@@ -10019,7 +9680,6 @@ msgctxt "verb"
 msgid "Discard"
 msgstr "खारिज करें"
 
-#. Keys help (?), in the explorer (vim mode): what a key does (verb), beside the key "/"
 #. Keys help (?), in the explorer: what a key does (verb), beside the keys of `agent-search`
 #. context: verb
 msgctxt "verb"
@@ -10165,7 +9825,6 @@ msgstr "स्क्रॉल करें"
 
 #. Keys (key context “Explorer”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It puts the keyboard in the explorer's search field
 #. Keys (key context “Settings”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It searches the settings
-#. vim mode, shortcut bar label: / searches the chat (imperative verb)
 #. context: verb
 msgctxt "verb"
 msgid "Search"
@@ -10229,30 +9888,6 @@ msgstr "फैलाएं"
 msgctxt "verb"
 msgid "Update"
 msgstr "अपडेट करें"
-
-#. vim mode, shortcut bar label: : opens the command line (noun)
-#. context: vim
-msgctxt "vim"
-msgid "Command"
-msgstr "कमांड"
-
-#. vim mode, shortcut bar label: i enters vim's Insert mode (vim's mode name)
-#. context: vim
-msgctxt "vim"
-msgid "Insert"
-msgstr "Insert"
-
-#. vim mode, shortcut bar label: Space starts a leader-key sequence (vim's term "leader")
-#. context: vim
-msgctxt "vim"
-msgid "Leader"
-msgstr "Leader"
-
-#. vim mode, shortcut bar label: Esc returns to vim's Normal mode (vim's mode name)
-#. context: vim
-msgctxt "vim"
-msgid "Normal"
-msgstr "Normal"
 
 #. voice picker, a free voice (adjective)
 #. context: voice

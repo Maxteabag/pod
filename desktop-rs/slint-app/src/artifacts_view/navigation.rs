@@ -239,8 +239,7 @@ pub fn toggle_live(app: &App, key: &str) {
 }
 
 /// W in the chat (Conversation view, #702): opens or folds the work of the
-/// message the keyboard is on (the vim cursor's row, else the card or row
-/// J/K is on), else of the latest turn: a finished turn's Show work, or
+/// message the keyboard is on (the card or row J/K is on), else of the latest turn: a finished turn's Show work, or
 /// the running turn's Running box. False when the chat has neither.
 pub fn show_work(app: &App) -> bool {
     let Some(messages) = app.active_messages() else { return false };
@@ -259,9 +258,7 @@ pub fn show_work(app: &App) -> bool {
             }
         })
         .collect();
-    let vim = crate::vim_view::cursor();
-    let card = selected(app).unwrap_or_default();
-    let at = [vim, card].into_iter().filter(|c| !c.is_empty()).find_map(|c| {
+    let at = selected(app).and_then(|c| {
         let c = c.as_str();
         rows.iter().position(|r| r.id == c || r.live.key == c || r.receipt.key == c || r.prompt.key == c || r.artifacts.iter().any(|a| a.id == c))
     });

@@ -308,10 +308,10 @@ if [ "$name" = voice ] || [ "$name" = banner ]; then
     settings="$scratch/settings.json"
     printf '%s\n' '{"audio/muted":false}' > "$settings"
 fi
-# The update check exercises the Activity bar with the Standard layout.
+# The update check exercises the optional Activity bar.
 if [ "$name" = host-software-update ]; then
     settings="$scratch/settings.json"
-    printf '%s\n' '{"appearance/navRail":true,"ui/interactionMode":"standard"}' > "$settings"
+    printf '%s\n' '{"appearance/navRail":true}' > "$settings"
 fi
 # customize edits its settings file by hand, as a person would.
 [ "$name" = customize ] && settings="$scratch/settings.json"

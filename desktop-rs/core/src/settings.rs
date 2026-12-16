@@ -387,7 +387,7 @@ impl Settings {
         let mut next = Self::read(path)?;
         let foreign = [
             reading_theme::CUSTOM_KEY, prefs::THEME_KEY, prefs::COLOR_OVERRIDES_KEY,
-            prefs::FONT_OVERRIDES_KEY, prefs::INTERACTION_MODE_KEY, prefs::VIM_KEY,
+            prefs::FONT_OVERRIDES_KEY,
         ].into_iter().filter(|key| self.get(key) != next.get(*key)).collect::<Vec<_>>();
         let studio = stage(&mut next)?;
         write_settings(path, &next).map_err(failure)?;

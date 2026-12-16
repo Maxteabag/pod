@@ -151,6 +151,7 @@ pub(in crate::e2e) fn settings_check(out: String) {
     let hidden = out.clone();
     let shown = out.clone();
     let results_out = out.clone();
+    let keyboard_out = out.clone();
     let mut stages: Vec<Stage> = vec![
         ("ready", Box::new(|app, _, _| {
             if !app.engine.borrow().conversation("rachel").is_some_and(|c| !c.rows().is_empty())
@@ -166,7 +167,7 @@ pub(in crate::e2e) fn settings_check(out: String) {
             if w.get_surface() != "settings" || !w.get_settings_focused() || app.engine.borrow().host_status_loading() {
                 return false;
             }
-            check(w.get_keyboard_mode() == "SETTINGS", "Ctrl+, opens Settings with list focus");
+            check(crate::e2e::key_scope(w) == "settings", "Ctrl+, opens Settings with list focus");
             check_scope(w, "client");
             check_descriptions(w.get_setting_rows().iter());
             // Also cover the complete searchable catalogue, including unopened groups.
@@ -185,6 +186,8 @@ pub(in crate::e2e) fn settings_check(out: String) {
                 "Scale, window opacity and Show keyboard hints are primary Client settings");
             check_group(w, LAYOUT, &["nav-rail"], false);
             check_group(w, KEYBOARD, &["live-preview", "double-press"], false);
+            check(row(w, "interaction-mode").is_none() && row(w, "vim").is_none(),
+                "Keyboard settings contain no interaction mode control");
             check(row(w, "explorer").is_none(), "The temporary sidebar switch stays out of Settings");
             crate::e2e::layout_proofs::scope(w, "client");
             shot(&client, "settings-01");
@@ -265,10 +268,11 @@ pub(in crate::e2e) fn settings_check(out: String) {
             }
             true
         })),
-        ("keyboard category", Box::new(|_, w, _| {
+        ("keyboard category", Box::new(move |_, w, _| {
             check(w.get_settings_category() == "keyboard" && row(w, "shortcut-bar").is_some()
                 && row(w, "windowopacity").is_none(), "Keyboard filters out Appearance");
             check_group(w, KEYBOARD, &["live-preview", "double-press"], false);
+            shot(&keyboard_out, "settings-keyboard");
             // The list ends in Advanced keyboard after the key reference.
             headless::press(Key::End);
             check(current(w) == KEYBOARD, &format!("End selects Advanced keyboard, got {}", current(w)));
@@ -306,7 +310,7 @@ pub(in crate::e2e) fn settings_check(out: String) {
             if !w.get_settings_search_focused() {
                 return false;
             }
-            check(w.get_keyboard_mode() == "SETTINGS-SEARCH", "/ focuses search");
+            check(crate::e2e::key_scope(w) == "settings-search", "/ focuses search");
             headless::type_text("hide");
             true
         })),
@@ -476,6 +480,7 @@ pub(in crate::e2e) fn settings_check(out: String) {
         ("open the final category", Box::new(|_, w, _| {
             check(w.get_settings_category() == "client" && w.get_setting_rows().row_count() > 0,
                 "the scrolled category accepts a pointer click and opens Client & File");
+            crate::e2e::layout_proofs::attribution(w);
             check(control("sidebar-row:rachel").is_some(), "the wide page includes the chat list");
             w.invoke_focus_search();
             true

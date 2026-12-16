@@ -7,7 +7,7 @@ import { ConnectionStatus } from "kit/connection_status.slint";
 import { ScrollView, ListView, TextEdit } from "std-widgets.slint";
 import { Field, Editor } from "fields.slint";
 import { TextButton } from "kit/buttons.slint";
-import { Palette, Focus, FocusRing, Look, ChromeText } from "theme.slint";
+import { Palette, Look, ChromeText } from "theme.slint";
 import { HostDownBridge } from "host_down.slint";
 
 // A dialog over the window: a dimmed backdrop that closes it when clicked,
@@ -33,15 +33,14 @@ export component Modal inherits Rectangle {
         background: Palette.raised;
         border-width: Grid.pixel;
         border-color: Palette.border;
-        drop-shadow-blur: Look.keyboard-focus ? 0px : Grid.u16;
-        drop-shadow-offset-y: Look.keyboard-focus ? 0px : Grid.u5;
+        drop-shadow-blur: Grid.u16;
+        drop-shadow-offset-y: Grid.u5;
         drop-shadow-color: Palette.shadow.with-alpha(0.220);
         animate opacity { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         clip: true;
         // Clicks on the card stay on it.
         TouchArea { }
         @children
-        FocusRing { border-radius: parent.border-radius; shown: Focus.mode == "modal" || Focus.mode == "launch" || Focus.mode == "keymap"; }
     }
 }
 
@@ -674,7 +673,7 @@ export component SelectTextPage inherits Modal {
             copy-button := Rectangle {
                 width: Grid.u15;
                 height: Grid.u15;
-                border-radius: Look.keyboard-focus ? Design.chip : Design.control;
+                border-radius: Design.control;
                 background: copy-touch.has-hover ? Palette.hover : transparent;
                 accessible-role: button;
                 // i18n: Select text page (a message as plain text to select from), accessibility label of the copy button (verb phrase: copy the whole text)
@@ -685,7 +684,7 @@ export component SelectTextPage inherits Modal {
             close-button := Rectangle {
                 width: Grid.u15;
                 height: Grid.u15;
-                border-radius: Look.keyboard-focus ? Design.chip : Design.control;
+                border-radius: Design.control;
                 background: close-touch.has-hover ? Palette.hover : transparent;
                 accessible-role: button;
                 // i18n: Select text page, accessibility label of the close button (verb)

@@ -215,7 +215,6 @@ pub(crate) fn run(out: String) {
             let app = app_now();
             for (pref, value) in [
                 ("navrail", "off"),
-                ("interactionmode", "standard"),
                 ("reducedmotion", "on"),
             ] {
                 crate::look::set_pref(&app, w, pref, value);

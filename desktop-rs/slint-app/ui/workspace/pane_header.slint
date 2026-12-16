@@ -1,6 +1,6 @@
 import { Space, Grid, Defaults } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
-import { Palette, Look, ChromeText, ControlLabel, ChatLook } from "../theme.slint";
+import { Palette, Look, ChromeText, ControlLabel } from "../theme.slint";
 import { MentionBridge, TipButton } from "../composer.slint";
 import { ComposerReadout } from "../composer/readout.slint";
 import { ProfileBridge } from "../profile.slint";
@@ -91,20 +91,15 @@ export component PaneHeader inherits Rectangle {
     in property <string> model-label;
     callback open-picker(length);
     property <bool> compact-artifacts: self.width < Grid.u215;
-    property <bool> show-skills-pill: !Look.keyboard-focus && self.width >= Grid.u190;
-    property <bool> menu-in-header: !Look.keyboard-focus || !Look.keyboard-hints;
+    property <bool> show-skills-pill: self.width >= Grid.u190;
     // A minimum split can be about 100px across. Keep a single row
     // with separate profile, Artifacts and menu targets. Reserve 48px
     // for the agent initial, compact warning and the gaps between targets.
-    property <bool> tiny: Look.keyboard-focus && !Look.keyboard-hints && self.width < Grid.u90;
-    property <length> small-button: Math.min(Math.max(0px, (self.width - Space.tight) / 3),
-        Math.clamp((self.width - Grid.u24) / 2, Grid.u12, Grid.u14));
-    property <length> small-left: Math.max(0px, self.width - 2 * self.small-button - Space.tight);
     // Reserve the floating surface first, then place both targets
     // inside its two strokes. In minimum splits shrink the margin
     // before reducing any of the three 24px action slots.
-    property <bool> narrow: !Look.keyboard-focus && self.width < Grid.u90;
-    property <bool> frosted: Design.glass && !Look.keyboard-focus;
+    property <bool> narrow: self.width < Grid.u90;
+    property <bool> frosted: Design.glass;
     property <length> glass-margin: !self.frosted ? 0px
         : self.narrow ? Math.clamp((self.width - Grid.u48) / 2, 0px, Space.tight) : Space.normal;
     // At 88px keep three 24px slots, 8/4px insets and two 2px gaps.
@@ -114,13 +109,12 @@ export component PaneHeader inherits Rectangle {
         : self.tight-glass ? Space.tight : self.frosted ? Space.small : self.key-gap);
     property <length> profile-start: self.frosted ? self.glass-margin
         + (self.tight-glass ? Space.normal : self.narrow ? Space.room : Space.medium)
-        : self.tiny ? Space.pin : self.edge-pad;
+        : self.edge-pad;
     property <length> key-width: self.narrow ? Math.clamp(
         (self.width - self.profile-start - self.edge-pad - 2 * self.key-gap) / 3, 0px, Grid.u16) : Grid.u16;
-    property <length> menu-width: root.menu-in-header ? Grid.u17 + root.edge-pad : Grid.u4;
-    property <bool> compact-name: self.tiny || (self.narrow && self.identity-room < Grid.u16);
-    property <length> actions-end: self.narrow ? self.width - self.key-width - self.edge-pad - self.key-gap
-        : self.width - self.menu-width - (Look.keyboard-focus ? 0px : Space.tight);
+    property <length> menu-width: Grid.u17 + root.edge-pad;
+    property <bool> compact-name: (self.narrow && self.identity-room < Grid.u16);
+    property <length> actions-end: self.narrow ? self.width - self.key-width - self.edge-pad - self.key-gap : self.width - self.menu-width - (Space.tight);
     // Divide the space after reserving the identity, then fit whole captions.
     property <length> identity-min: Math.max(Grid.u40, 8 * Look.header-note-size);
     property <length> actions-room: self.actions-end - header-name.x - Space.normal - self.identity-min;
@@ -132,8 +126,7 @@ export component PaneHeader inherits Rectangle {
     property <length> readout-room: Math.max(0px, root.readout-end - header-name.x
         - Math.max(Grid.u75, self.identity-min) - Space.large
         - (header-policy.visible ? hdr-pol-row.preferred-width + Space.normal : 0px));
-    property <bool> has-readout: root.model-label != ""
-        && root.readout-room >= (Look.keyboard-focus ? Grid.u125 : Grid.u36);
+    property <bool> has-readout: root.model-label != "" && root.readout-room >= (Grid.u36);
     property <length> actions-start: root.has-readout ? readout.x : root.readout-end;
     property <length> text-room: Math.max(0px, self.actions-start - (root.narrow ? root.key-gap : Space.normal) - header-name.x);
     property <length> accessory: header-policy.width + header-meter.width
@@ -171,7 +164,7 @@ export component PaneHeader inherits Rectangle {
             Defaults.media-white.with-alpha(0.08) 100%);
       }
     }
-    if Design.tactile && !Look.keyboard-focus: Rectangle {
+    if Design.tactile: Rectangle {
       background: Palette.raised;
       Rectangle {
         y: 0px;
@@ -185,7 +178,7 @@ export component PaneHeader inherits Rectangle {
       width: self.compact-width + (Design.tactile ? 2 * Space.medium : 0px);
       x: root.readout-end - self.width - Space.tight;
       y: (parent.height - self.height) / 2;
-      action-size: Look.keyboard-focus ? Grid.u12 : Grid.u16;
+      action-size: Grid.u16;
       pane-id: root.pane.id;
       model-label: root.has-readout ? root.model-label : "";
       // i18n: chat header, accessibility label of the model and effort selector
@@ -201,36 +194,12 @@ export component PaneHeader inherits Rectangle {
       background: name-touch.pressed ? Palette.control : name-touch.has-hover ? Palette.hover : transparent;
       animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
-    if root.tiny && root.pane.meter-warn && root.pane.meter != "": Rectangle {
-      width: Math.min(Grid.u7, Math.max(0px, root.small-left - Space.pin));
-      height: Grid.u8;
-      x: root.small-left - Space.pin - self.width;
-      y: (parent.height - self.height) / 2;
-      background: Palette.warning;
-      border-radius: Math.min(Design.chip, self.height / 2);
-      Text {
-        width: parent.width;
-        height: parent.height;
-        text: "!";
-        color: Palette.window;
-        font-size: Grid.optical11;
-        font-weight: 700;
-        vertical-alignment: center;
-        horizontal-alignment: center;
-        overflow: elide;
-        accessible-role: text;
-        accessible-id: "composer-meter:" + root.pane.id;
-        accessible-label: root.pane.meter;
-      }
-    }
     header-name := Text {
       x: root.profile-start;
       y: (parent.height - self.height) / 2;
       height: Math.min(parent.height, Math.max(Look.header-target, Look.header-title-height, self.preferred-height));
       // Leave room for the warning in the smallest split and for status on wider panes.
-      width: root.tiny ? Math.max(0px, root.small-left - self.x - Space.pin
-          - (root.pane.meter-warn && root.pane.meter != "" ? Grid.u7 + Space.pin : 0px))
-          : Math.max(0px, Math.min(root.compact-name ? root.key-width : self.preferred-width,
+      width: Math.max(0px, Math.min(root.compact-name ? root.key-width : self.preferred-width,
               root.identity-room - (root.show-info
               ? Math.min(root.identity-room * 0.45, 7 * Look.header-note-size, status-label.preferred-width + root.info-gap) : 0px)));
       text: root.compact-name ? root.pane.initial : root.full-name;
@@ -301,7 +270,7 @@ export component PaneHeader inherits Rectangle {
       background: Palette.warning;
     }
     header-meter := Text {
-      visible: !root.tiny && root.pane.meter-warn && root.pane.meter != "";
+      visible: root.pane.meter-warn && root.pane.meter != "";
       x: header-status.x + header-status.width + root.identity-gap;
       y: (parent.height - self.height) / 2;
       width: self.visible ? Math.min(root.narrow ? Grid.u6 : Grid.u7, root.text-room / 2) : 0px;
@@ -321,7 +290,7 @@ export component PaneHeader inherits Rectangle {
     // Quiet Org Policy indicator chip in the chat header (only when a
     // restrictive org policy such as confidential_local is active).
     header-policy := Rectangle {
-      visible: !Look.keyboard-focus && MentionBridge.policy-label != "" && root.width >= Grid.u280;
+      visible: MentionBridge.policy-label != "" && root.width >= Grid.u280;
       x: header-meter.x + (header-meter.visible ? header-meter.width + Space.normal : 0px);
       y: (parent.height - self.height) / 2;
       width: self.visible ? Math.min(hdr-pol-row.preferred-width, root.text-room * 0.4) : 0px;
@@ -364,9 +333,9 @@ export component PaneHeader inherits Rectangle {
       activated => { SkillsInspectorBridge.open-for-session(root.pane.session); }
     }
     header-artifacts := HeaderAction {
-      x: root.tiny ? root.small-left : root.actions-end - self.width;
+      x: root.actions-end - self.width;
       y: (parent.height - self.height) / 2;
-      limit: root.tiny ? root.small-button : root.narrow ? root.key-width : root.pill-limit;
+      limit: root.narrow ? root.key-width : root.pill-limit;
       compact: root.compact-artifacts;
       selected: ArtifactPanelBridge.open && root.pane.active;
       icon: @image-url("../icons/artifacts.svg");
@@ -378,10 +347,10 @@ export component PaneHeader inherits Rectangle {
       accessible-label: @tr("Artifacts");
       activated => { ArtifactPanelBridge.open-chat-artifacts(root.pane.session); }
     }
-    if root.menu-in-header: TipButton {
-      width: root.tiny ? root.small-button : root.key-width;
+    TipButton {
+      width: root.key-width;
       icon-size: Math.min(Grid.u9, self.width);
-      x: parent.width - self.width - (root.tiny ? Space.pin : root.edge-pad);
+      x: parent.width - self.width - root.edge-pad;
       y: (parent.height - self.height) / 2;
       corner-radius: Look.r-control;
       tip-below: true;
@@ -394,7 +363,7 @@ export component PaneHeader inherits Rectangle {
       accessible-id: "chat-menu:" + root.pane.id;
       clicked => { ChatMenu.opened(root.pane.id); }
     }
-    if !Look.keyboard-focus && !Design.glass && !Design.borderless: Rectangle {
+    if !Design.glass && !Design.borderless: Rectangle {
       y: parent.height - Grid.pixel;
       width: parent.width;
       height: Grid.pixel;

@@ -452,34 +452,15 @@ pub fn event_setting_id(id: &str) -> &'static str {
     }
 }
 
-pub fn interaction_mode_choices() -> Vec<Choice> {
-    vec![
-        Choice::new(
-            "standard",
-            // i18n: Settings > Keyboard Focus Mode (Vim), option name
-            tr!("Standard"),
-        )
-        // i18n: Settings > Keyboard Focus Mode (Vim), description of Standard mode
-        .about(tr!("Conventional desktop UI with direct typing, clean hover controls, and proportional typography.")),
-        Choice::new(
-            "keyboard",
-            // i18n: Settings > Keyboard Focus Mode (Vim), option name
-            tr!("Keyboard focus (Vim)"),
-        )
-        // i18n: Settings > Keyboard Focus Mode (Vim), description of Keyboard focus mode
-        .about(tr!("Enables Vim modal navigation (Esc / Insert), leader keys, compact keyboard UI, and inline shortcut hints.")),
-    ]
-}
-
 pub fn in_panel_webview_choices() -> Vec<Choice> {
     vec![
         Choice::new(
             "auto",
             // i18n: Settings > Open reports inside Pod, option name
-            tr!("Auto (Standard mode)"),
+            tr!("Auto"),
         )
         // i18n: Settings > Open reports inside Pod, description of Auto
-        .about(tr!("Preview in the side panel in Standard mode; open in browser in Keyboard Focus Mode.")),
+        .about(tr!("Preview HTML reports and forms inside the side panel by default.")),
         Choice::new(
             "on",
             // i18n: Settings > Open reports inside Pod, option name
@@ -502,10 +483,10 @@ pub fn attention_numbers_choices() -> Vec<Choice> {
         Choice::new(
             "auto",
             // i18n: Settings > Numbered jump badges (Ctrl+J), option name
-            tr!("Auto (Keyboard focus)"),
+            tr!("Auto"),
         )
         // i18n: Settings > Numbered jump badges (Ctrl+J), description of Auto
-        .about(tr!("Hidden in Standard mode, shown in Keyboard Focus Mode.")),
+        .about(tr!("Hide numbered jump badges by default.")),
         Choice::new(
             "on",
             // i18n: Settings > Numbered jump badges (Ctrl+J), option name

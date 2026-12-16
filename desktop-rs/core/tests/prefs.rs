@@ -101,7 +101,7 @@ fn message_spacing_uses_the_active_grid_default_and_keeps_explicit_pixels() {
     let mut settings = Settings::in_memory();
     let spec = prefs::find("messagespacing").unwrap();
     assert_eq!(prefs::number_of(&settings, spec.name), 16.0);
-    prefs::set_text(&mut settings, "interactionmode", "keyboard").unwrap();
+    prefs::set_text(&mut settings, "readingtheme", "terminal").unwrap();
     assert_eq!(prefs::theme_of(&settings), "terminal");
     assert_eq!(prefs::number_of(&settings, spec.name), 6.0);
     assert_eq!(prefs::shown(&settings, spec), prefs::display_local(spec, &json!(6.0)));
@@ -191,57 +191,51 @@ fn resetting_inherited_grammar_values_never_pins_the_registry_defaults() {
 #[test]
 fn appearance_reset_preserves_the_chosen_family_and_the_fallback_themes_size() {
     let mut settings = Settings::in_memory();
-    prefs::set_text(&mut settings, "interactionmode", "keyboard").unwrap();
     let theme = prefs::find("readingtheme").unwrap();
     let size = prefs::find("fontsize").unwrap();
     let revision = settings.revision();
-    prefs::reset(&mut settings, theme, "terminal");
+    prefs::reset(&mut settings, theme, "obsidian-frost-dark");
     assert_eq!(settings.revision(), revision);
-    assert_eq!(prefs::theme_of(&settings), "terminal");
+    assert_eq!(prefs::theme_of(&settings), "obsidian-frost-dark");
 
     prefs::set_text(&mut settings, theme.name, "swiss-editorial").unwrap();
     settings.set(size.key, json!({
         "swiss-editorial": {"family": "Iosevka", "size": 19.0},
-        "terminal": {"size": 17.0}
+        "obsidian-frost-dark": {"size": 17.0}
     }));
     prefs::reset(&mut settings, size, "swiss-editorial");
     assert_eq!(prefs::number_of(&settings, size.name), 16.0);
     prefs::reset(&mut settings, theme, "swiss-editorial");
-    assert_eq!(prefs::theme_of(&settings), "terminal");
+    assert_eq!(prefs::theme_of(&settings), "obsidian-frost-dark");
     assert!(settings.get(theme.key).is_none());
     assert_eq!(prefs::number_of(&settings, size.name), 17.0);
     assert_eq!(settings.get(size.key), Some(&json!({
         "swiss-editorial": {"family": "Iosevka"},
-        "terminal": {"size": 17.0}
+        "obsidian-frost-dark": {"size": 17.0}
     })));
 }
 
 #[test]
-fn resetting_mode_defaults_removes_even_a_key_that_matches_the_active_mode() {
+fn resetting_defaults_removes_even_a_key_that_matches_the_default() {
     let mut settings = Settings::in_memory();
-    for (mode, theme, bars, detail, level) in [
-        ("keyboard", "terminal", true, "raw", 0),
-        ("standard", "obsidian-frost-dark", false, "brief", 1),
+    let (theme, bars, detail, level) = ("obsidian-frost-dark", false, "brief", 1);
+    for (name, raw, value) in [
+        ("readingtheme", json!(theme), json!(theme)),
+        ("navrail", json!(bars), json!(bars)),
+        ("shortcutbar", json!(bars), json!(bars)),
+        ("tooldetail", json!(level), json!(detail)),
     ] {
-        prefs::set_text(&mut settings, "interactionmode", mode).unwrap();
-        for (name, raw, value) in [
-            ("readingtheme", json!(theme), json!(theme)),
-            ("navrail", json!(bars), json!(bars)),
-            ("shortcutbar", json!(bars), json!(bars)),
-            ("tooldetail", json!(level), json!(detail)),
-        ] {
-            let spec = prefs::find(name).unwrap();
-            settings.set(spec.key, raw);
-            assert!(prefs::is_default(&settings, spec, theme), "{name} in {mode}");
-            prefs::reset(&mut settings, spec, theme);
-            assert!(settings.get(spec.key).is_none());
-            assert_eq!(prefs::current(&settings, spec, theme), value, "{name} in {mode}");
-        }
-        prefs::set_text(&mut settings, "shortcutbar", if bars { "off" } else { "on" }).unwrap();
-        assert_ne!(prefs::flag(&settings, "shortcutbar"), bars);
-        prefs::set_text(&mut settings, "shortcutbar", if bars { "on" } else { "off" }).unwrap();
-        assert!(settings.get("appearance/shortcutsVisible").is_none());
+        let spec = prefs::find(name).unwrap();
+        settings.set(spec.key, raw);
+        assert!(prefs::is_default(&settings, spec, theme), "{name}");
+        prefs::reset(&mut settings, spec, theme);
+        assert!(settings.get(spec.key).is_none());
+        assert_eq!(prefs::current(&settings, spec, theme), value, "{name}");
     }
+    prefs::set_text(&mut settings, "shortcutbar", if bars { "off" } else { "on" }).unwrap();
+    assert_ne!(prefs::flag(&settings, "shortcutbar"), bars);
+    prefs::set_text(&mut settings, "shortcutbar", if bars { "on" } else { "off" }).unwrap();
+    assert!(settings.get("appearance/shortcutsVisible").is_none());
 }
 
 #[test]
@@ -508,59 +502,46 @@ fn credential_backend_settings_accept_choices_and_optional_commands() {
 }
 
 #[test]
-fn interaction_mode_defaults_to_standard_and_syncs_with_vim() {
-    let mut settings = Settings::in_memory();
-    assert_eq!(prefs::choice_of(&settings, "interactionmode"), "standard");
-    assert!(!prefs::flag(&settings, "vim"));
-    assert!(!prefs::keyboard_focus(&settings));
+fn retired_mode_keys_are_ignored_on_reopen_and_other_settings_survive() {
+    let path = scratch("legacy-mode");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, json!({
+        "appearance/interactionMode": "keyboard",
+        "ui/interactionMode": "keyboard",
+        "keymap/vim": true,
+        "appearance/shortcutsVisible": true,
+        "experiments/toolDetailLevel": 3
+    }).to_string()).unwrap();
+    let mut settings = Settings::at(&path);
+    assert_eq!(prefs::theme_of(&settings), "obsidian-frost-dark");
+    assert!(!prefs::nav_rail_visible(&settings));
+    assert!(prefs::flag(&settings, "shortcutbar"));
+    assert_eq!(prefs::tool_detail_level(&settings), 3);
+    assert!(prefs::in_panel_webview_enabled(&settings));
+    assert!(!prefs::show_attention_numbers(&settings));
+    assert!(prefs::find("interactionmode").is_none());
+    assert!(prefs::find("vim").is_none());
 
-    // Enabling keyboard focus via interactionmode turns on keymap/vim.
-    prefs::set_text(&mut settings, "interactionmode", "keyboard").unwrap();
-    assert_eq!(prefs::choice_of(&settings, "interactionmode"), "keyboard");
-    assert!(prefs::flag(&settings, "vim"));
-    assert!(prefs::keyboard_focus(&settings));
-    assert_eq!(settings.get(prefs::INTERACTION_MODE_KEY), Some(&json!("keyboard")));
-    assert_eq!(settings.get(prefs::VIM_KEY), Some(&json!(true)));
-
-    // Turning off via :set novim returns to standard and clears both keys.
-    let (name, value) = prefs::split_assignment("novim");
-    prefs::set_text(&mut settings, &name, &value).unwrap();
-    assert_eq!(prefs::choice_of(&settings, "interactionmode"), "standard");
-    assert!(!prefs::flag(&settings, "vim"));
-    assert!(!prefs::keyboard_focus(&settings));
-    assert!(settings.get(prefs::INTERACTION_MODE_KEY).is_none());
-    assert!(settings.get(prefs::VIM_KEY).is_none());
-
-    // Turning on via :set vim switches interactionmode to keyboard.
-    let (name, value) = prefs::split_assignment("vim");
-    prefs::set_text(&mut settings, &name, &value).unwrap();
-    assert_eq!(prefs::choice_of(&settings, "interactionmode"), "keyboard");
-    assert!(prefs::keyboard_focus(&settings));
-
-    // Legacy file with only keymap/vim = true reads as keyboard focus.
-    let mut legacy = Settings::in_memory();
-    legacy.set(prefs::VIM_KEY, true);
-    assert_eq!(prefs::choice_of(&legacy, "interactionmode"), "keyboard");
-    assert!(prefs::keyboard_focus(&legacy));
+    prefs::set_text(&mut settings, "readingtheme", "terminal").unwrap();
+    let reopened = Settings::at(&path);
+    assert_eq!(prefs::theme_of(&reopened), "terminal");
+    assert!(prefs::flag(&reopened, "shortcutbar"));
+    assert_eq!(prefs::tool_detail_level(&reopened), 3);
+    std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
 }
 
 #[test]
-fn in_panel_webview_defaults_to_auto_and_follows_interaction_mode() {
+fn in_panel_webview_defaults_to_auto() {
     let mut settings = Settings::in_memory();
     assert_eq!(prefs::choice_of(&settings, "inpanelwebview"), "auto");
     assert!(prefs::in_panel_webview_enabled(&settings));
 
-    // Auto disables embedded WebView in Keyboard focus mode.
-    prefs::set_text(&mut settings, "interactionmode", "keyboard").unwrap();
-    assert!(!prefs::in_panel_webview_enabled(&settings));
-
-    // On enables embedded WebView even in Keyboard focus mode.
+    // On enables embedded WebView even.
     prefs::set_text(&mut settings, "inpanelwebview", "on").unwrap();
     assert_eq!(settings.get(prefs::IN_PANEL_WEBVIEW_KEY), Some(&json!("on")));
     assert!(prefs::in_panel_webview_enabled(&settings));
 
-    // Off disables embedded WebView even in Standard mode.
-    prefs::set_text(&mut settings, "interactionmode", "standard").unwrap();
+    // Off disables embedded WebView even.
     prefs::set_text(&mut settings, "inpanelwebview", "off").unwrap();
     assert!(!prefs::in_panel_webview_enabled(&settings));
 
@@ -575,22 +556,17 @@ fn in_panel_webview_defaults_to_auto_and_follows_interaction_mode() {
 }
 
 #[test]
-fn attention_numbers_defaults_to_auto_and_can_be_overridden_in_both_modes() {
+fn attention_numbers_defaults_to_auto_and_can_be_overridden() {
     let mut settings = Settings::in_memory();
     assert_eq!(prefs::choice_of(&settings, "attentionnumbers"), "auto");
-    // Auto hides Ctrl+J order numbers in Standard mode.
+    // Auto hides Ctrl+J order numbers.
     assert!(!prefs::show_attention_numbers(&settings));
 
-    // Auto shows them in Keyboard focus mode.
-    prefs::set_text(&mut settings, "interactionmode", "keyboard").unwrap();
-    assert!(prefs::show_attention_numbers(&settings));
-
-    // Off hides them even in Keyboard focus mode.
+    // Off hides them even.
     prefs::set_text(&mut settings, "attentionnumbers", "off").unwrap();
     assert!(!prefs::show_attention_numbers(&settings));
 
-    // On shows them even in Standard mode.
-    prefs::set_text(&mut settings, "interactionmode", "standard").unwrap();
+    // On shows them even.
     prefs::set_text(&mut settings, "attentionnumbers", "on").unwrap();
     assert!(prefs::show_attention_numbers(&settings));
 
@@ -629,7 +605,7 @@ fn scroll_on_send_defaults_to_false_and_round_trips() {
 }
 
 #[test]
-fn calm_standard_defaults_apply_in_standard_mode_and_keep_keyboard_focus_mono() {
+fn calm_standard_defaults() {
     let mut settings = Settings::in_memory();
     assert_eq!(prefs::theme_of(&settings), "obsidian-frost-dark");
     assert!(!prefs::nav_rail_visible(&settings));
@@ -637,17 +613,9 @@ fn calm_standard_defaults_apply_in_standard_mode_and_keep_keyboard_focus_mono() 
     assert_eq!(prefs::choice_of(&settings, "tooldetail"), "brief");
     assert_eq!(prefs::tool_detail_level(&settings), 1);
 
-    // Switching to Keyboard focus mode keeps its monospace terminal defaults cleanly.
-    prefs::set_text(&mut settings, "interactionmode", "keyboard").unwrap();
-    assert_eq!(prefs::theme_of(&settings), "terminal");
-    assert!(prefs::nav_rail_visible(&settings));
-    assert_eq!(prefs::choice_of(&settings, "tooldetail"), "raw");
-    assert_eq!(prefs::tool_detail_level(&settings), 0);
-
-    // Explicit user overrides are always respected in both modes.
+    // Explicit user overrides are always respected.
     prefs::set_text(&mut settings, "navrail", "off").unwrap();
     assert!(!prefs::nav_rail_visible(&settings));
-    prefs::set_text(&mut settings, "interactionmode", "standard").unwrap();
     prefs::set_text(&mut settings, "navrail", "on").unwrap();
     assert!(prefs::nav_rail_visible(&settings));
     prefs::set_text(&mut settings, "readingtheme", "terminal").unwrap();
@@ -700,32 +668,19 @@ fn resetting_chat_clocks_restores_stream_defaults_across_restarts() {
 }
 
 #[test]
-fn keyboard_hints_use_the_released_key_and_inherit_the_mode_until_overridden() {
+fn keyboard_hints_are_opt_in_and_round_trip() {
     let path = scratch("keyboard-hints");
     let spec = prefs::find("shortcutbar").unwrap();
     assert_eq!(spec.key, "appearance/shortcutsVisible");
     let mut settings = Settings::at(&path);
-    for mode in ["standard", "keyboard"] {
-        prefs::set_text(&mut settings, "interactionmode", mode).unwrap();
-        assert_eq!(prefs::flag(&settings, spec.name), mode == "keyboard");
-    }
-    for enabled in [false, true] {
-        // Store the opposite of the current mode's default.
-        prefs::set_text(&mut settings, "interactionmode", if enabled { "standard" } else { "keyboard" }).unwrap();
-        prefs::set_text(&mut settings, spec.name, if enabled { "on" } else { "off" }).unwrap();
-        let mut again = Settings::at(&path);
-        assert_eq!(again.get(spec.key), Some(&json!(enabled)));
-        for mode in ["standard", "keyboard"] {
-            prefs::set_text(&mut again, "interactionmode", mode).unwrap();
-            assert_eq!(prefs::flag(&again, spec.name), enabled);
-        }
-        settings = again;
-    }
-    let theme = prefs::theme_of(&settings);
-    prefs::reset(&mut settings, spec, &theme);
-    assert!(settings.get(spec.key).is_none());
-    assert!(prefs::flag(&settings, spec.name));
-    prefs::set_text(&mut settings, "interactionmode", "standard").unwrap();
+    assert!(!prefs::flag(&settings, spec.name));
+    prefs::set_text(&mut settings, spec.name, "on").unwrap();
+    let mut again = Settings::at(&path);
+    assert_eq!(again.get(spec.key), Some(&json!(true)));
+    assert!(prefs::flag(&again, spec.name));
+    let theme = prefs::theme_of(&again);
+    prefs::reset(&mut again, spec, &theme);
+    assert!(again.get(spec.key).is_none());
     assert!(!prefs::flag(&Settings::at(&path), spec.name));
     std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
 }

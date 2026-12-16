@@ -12,7 +12,7 @@ fn midpoint(b: Rect) -> f32 {
 
 pub(in crate::e2e) fn header(window: &AppWindow) {
     let look = window.global::<Look>();
-    if !window.global::<Design>().get_glass() || look.get_keyboard_focus() {
+    if !window.global::<Design>().get_glass() {
         return;
     }
     let tree = ItemRc::new_root(WindowInner::from_pub(window.window()).component());

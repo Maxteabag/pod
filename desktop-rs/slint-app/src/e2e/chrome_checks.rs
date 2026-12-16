@@ -22,19 +22,6 @@ fn counts(header: i32) {
     );
 }
 
-fn meter_box(app: &crate::App, window: &crate::AppWindow) -> beauty_compiler::geometry::Box2 {
-    let region = |name: &str| {
-        let (x, y, w, h) = rect(&element(&format!("{name}:{}", app.active_id())));
-        beauty_compiler::geometry::Box2(x, y, w, h)
-    };
-    let meter = region("composer-meter");
-    let title = region("pane-name");
-    let actions = region("pane-artifacts");
-    check(meter.beside_title(title, actions, window.window().scale_factor()),
-        &format!("context {meter:?} sits between the name {title:?} and Artifacts {actions:?}"));
-    meter
-}
-
 fn warning_ink(meter: beauty_compiler::geometry::Box2, window: &crate::AppWindow) {
     let image = headless::frame_rgb();
     let color = window.global::<crate::Palette>().get_warning();
@@ -51,14 +38,9 @@ fn warning_ink(meter: beauty_compiler::geometry::Box2, window: &crate::AppWindow
 
 mod split;
 mod compact_menu;
-use split::{compact_prompt, minimum_split};
+use split::minimum_split;
 
 pub(super) fn workspace_chrome(out: String) {
-    let before = Rc::new(Cell::new(None));
-    let measured = before.clone();
-    let frame = out.clone();
-    let narrow = out.clone();
-    let split = out.clone();
     let standard = out.clone();
     let [prepare_clocks, log, bubbles, restore_clocks] = split::clock_stages();
     run_stages(vec![
@@ -70,7 +52,7 @@ pub(super) fn workspace_chrome(out: String) {
                 app.engine.borrow_mut().set_reading_theme(&theme);
                 crate::pump();
             }
-            run_command(window, "mode-keyboard");
+            crate::look::set_pref(&app_now(), window, "navrail", "on");
             control("/__control/agent", &serde_json::json!({
                 "session":"rachel", "set":{"context_tokens":198_000, "context_window":1_000_000}
             })).unwrap();
@@ -106,53 +88,15 @@ pub(super) fn workspace_chrome(out: String) {
             window.invoke_chat_chosen("rachel".into());
             true
         })),
-        ("keyboard mode", Box::new(|_, window, _| {
+        ("shortcut bar", Box::new(|_, window, _| {
             if view().session != "rachel" || !report().composer_focused { return false; }
             counts(2);
-            check(window.get_shortcuts_visible(), "keyboard mode shows hints by default");
-            headless::press(Key::Escape);
-            true
-        })),
-        ("hints on", Box::new(move |app, window, _| {
-            if !report().transcript_focused || view().meter.is_empty() { return false; }
-            let chat = rect(&element(&format!("chat:{}", app.active_id())));
-            let folded = element(&format!("composer-box:{}", app.active_id())).size().height;
-            let explorer = element("sidebar-new-chat").absolute_position().y;
-            check(folded > 0., "the folded Insert hint occupies a row");
-            measured.set(Some((chat, folded, explorer)));
-            shot(&frame, "keyboard-hints-on");
-            window.invoke_setting_changed("shortcut-bar".into(), 0);
-            true
-        })),
-        ("hints off", Box::new(move |app, window, _| {
-            let (old, folded, explorer) = before.get().unwrap();
-            let chat = rect(&element(&format!("chat:{}", app.active_id())));
-            let height = element(&format!("composer-box:{}", app.active_id())).size().height;
-            let top = element("sidebar-new-chat").absolute_position().y;
-            check(!window.get_shortcuts_visible() && height == 0., &format!("no footer or folded Insert row ({height}px)"));
-            check(chat.1 < old.1 && top < explorer && chat.3 - old.3 > 2. * folded,
-                &format!("Chat and Explorer move up and the transcript reclaims both labels and the footer: {old:?} → {chat:?}"));
-            check(spoken_drawn(&format!("chat-menu:{}", app.active_id())), "the chat menu stays available");
-            check(!spoken_drawn(&format!("composer-meter:{}", app.active_id())),
-                "healthy context usage stays out of the Keyboard header");
-            shot(&out, "keyboard-hints-off");
-            headless::press_with(&[Key::Shift], ":");
-            true
-        })),
-        ("command input", Box::new(|_, window, _| {
-            check(!window.get_shortcuts_visible() && spoken_drawn("vim-line"), "Vim commands remain visible without hints");
-            headless::press(Key::Escape);
-            headless::press("i");
-            true
-        })),
-        ("insert without hints", Box::new(|_, window, _| {
-            if !report().composer_focused { return false; }
-            check(window.get_vim_mode() == "INSERT" && !window.get_shortcuts_visible(), "i still focuses the collapsed editor");
+            check(!window.get_shortcuts_visible(), "the shortcut bar is hidden by default");
             headless::press_with(&[Key::Control, Key::Shift], "K");
             true
         })),
-        ("hints restored", Box::new(|_, window, _| {
-            check(window.get_shortcuts_visible(), "Ctrl+Shift+K restores keyboard hints");
+        ("hints shown", Box::new(|_, window, _| {
+            check(window.get_shortcuts_visible(), "Ctrl+Shift+K shows keyboard hints");
             headless::press_with(&[Key::Control, Key::Shift], "H");
             true
         })),
@@ -205,16 +149,10 @@ pub(super) fn workspace_chrome(out: String) {
             window.window().set_size(slint::LogicalSize::new(720., 640.));
             true
         })),
-        ("context warning with long name", Box::new(move |app, window, elapsed| {
+        ("open a split with a context warning", Box::new(|_, window, elapsed| {
             if view().name.len() < 100 || !view().meter_warn || elapsed < Duration::from_millis(800) {
                 return false;
             }
-            check(!window.get_shortcuts_visible(), "the meter is in the header");
-            shot(&narrow, "keyboard-narrow-meter");
-            let bounds = meter_box(app, window);
-            warning_ink(bounds, window);
-            // Reproduce a 15% split in an 800px workspace. The old width
-            // reserve ran out before the icon and the chat menu fitted.
             window.window().set_size(slint::LogicalSize::new(1120., 720.));
             headless::press_with(&[Key::Control, Key::Alt], "v");
             true
@@ -226,74 +164,15 @@ pub(super) fn workspace_chrome(out: String) {
             window.invoke_resize_split(divider.id, 0.15);
             true
         })),
-        ("warning in a fifteen percent split", Box::new(move |_, window, elapsed| {
-            let Some(pane) = window.get_panes().iter().find(|p| p.shown && p.x == 0. && p.session == "rachel")
-                else { return false };
-            if (pane.width - 0.15).abs() > 0.001 || !pane.meter_warn || elapsed < Duration::from_millis(600) {
+        ("focus the narrow left pane", Box::new(|_, window, _| {
+            if view().x > 0. {
+                headless::press_with(&[Key::Control, Key::Alt], Key::LeftArrow);
                 return false;
             }
-            shot(&split, "keyboard-split-meter");
-            let area = |role: &str| {
-                let (x,y,w,h) = rect(&element(&format!("{role}:{}", pane.id)));
-                beauty_compiler::geometry::Box2(x, y, w, h)
-            };
-            let chat = area("chat");
-            compact_prompt(window, chat, split::Clock::Keyboard);
-            let meter = area("composer-meter");
-            let identity = area("pane-name");
-            let library = area("pane-artifacts");
-            let menu = area("chat-menu");
-            check(chat.2 <= 120. && chat.split_header(meter, library, menu),
-                &format!("narrow chat {chat:?} fits warning {meter:?}, library {library:?}, menu {menu:?}"));
-            warning_ink(meter, window);
-            check(identity.2 >= 14. && identity.right() <= meter.0,
-                &format!("the compact agent initial {identity:?} clears the warning {meter:?}"));
-            check(!pane.active, "the small pane is inactive before the click");
-            headless::click(menu.0 + menu.2 / 2., menu.1 + menu.3 / 2.);
-            true
-        })),
-        ("inactive menu click", Box::new(|app, window, elapsed| {
-            if elapsed < Duration::from_millis(300) { return false; }
-            let open = window.global::<crate::ChatMenu>().get_open();
-            check(open == app.active_id() && view().session == "rachel" && view().x == 0.,
-                &format!("one click activates the left pane and opens its own menu: {open:?}"));
-            headless::press(Key::Escape);
-            true
-        })),
-        ("open profile from the keyboard split", Box::new(|app, _, elapsed| {
-            if elapsed < Duration::from_millis(250) { return false; }
-            let name = rect(&element(&format!("pane-name:{}", app.active_id())));
-            headless::click(name.0 + name.2 / 2., name.1 + name.3 / 2.);
-            true
-        })),
-        ("keyboard split profile", Box::new(|_, window, elapsed| {
-            if elapsed < Duration::from_millis(300) { return false; }
-            check(window.get_overlay() == "profile" && window.global::<crate::ProfileBridge>().get_info().session == "rachel",
-                "the initial opens Rachel’s profile in Keyboard focus mode");
-            headless::press(Key::Escape);
-            true
-        })),
-        split::keyboard_split(88., "keyboard-frame-88", standard.clone()),
-        split::use_copy("keyboard-copy", standard.clone()),
-        compact_menu::walk(standard.clone()),
-        split::keyboard_split(92., "keyboard-frame-92", standard.clone()),
-        ("return to Standard with the split still at its minimum", Box::new(|_, window, _| {
-            run_command(window, "mode-standard");
-            true
-        })),
-        ("settle Standard mode", Box::new(|_, window, elapsed| {
-            if elapsed < Duration::from_millis(500) || window.global::<crate::Look>().get_keyboard_focus() {
-                return false;
-            }
-            if let Ok(theme) = std::env::var("CLARP_CHECK_THEME") {
-                gallery::verify_theme("compact workspace", &theme);
-            }
-            // A profile with no explicit theme can inherit a different
-            // timestamp default when returning from Keyboard mode.
-            crate::look::set_pref(&app_now(), window, "timestamps", "on");
-            true
+            (view().width - 0.15).abs() < 0.001 && window.get_splits().row_count() == 1
         })),
         minimum_split(88., "standard-split-88", standard.clone()),
+        compact_menu::walk(standard.clone()),
         minimum_split(92., "standard-split-92", standard.clone()),
         split::use_copy("compact-copy", standard.clone()),
         log,
@@ -308,7 +187,7 @@ pub(super) fn workspace_chrome(out: String) {
             true
         })),
         ("Standard split header", Box::new(move |app, window, elapsed| {
-            if elapsed < Duration::from_millis(500) || window.global::<crate::Look>().get_keyboard_focus() {
+            if elapsed < Duration::from_millis(500) {
                 return false;
             }
             let area = |role: &str| rect(&element(&format!("{role}:{}", app.active_id())));

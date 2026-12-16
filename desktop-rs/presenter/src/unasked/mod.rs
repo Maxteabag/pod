@@ -109,7 +109,7 @@ pub struct Step {
 /// settling, a seek, a search hit or link revealed, an older page, the
 /// jump to the latest.
 pub fn asked(event: &str) -> bool {
-    ["reader", "key:", "vim:", "bar:", "seek", "reveal", "load-older", "jump-latest"].iter().any(|p| event.starts_with(p))
+    ["reader", "key:", "bar:", "seek", "reveal", "load-older", "jump-latest"].iter().any(|p| event.starts_with(p))
 }
 
 /// The user's own input that may resize a chat: the window's size

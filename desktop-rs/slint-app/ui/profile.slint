@@ -1,13 +1,13 @@
 import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
-import { Palette, Look, Focus, FocusRing, ChatLook } from "theme.slint";
+import { Palette, Look, Focus } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Modal } from "dialogs.slint";
 import { AgentAvatar, StatusPill, AvatarArt } from "avatar.slint";
 import { SelectBox, InfoRow, ToggleRow, Busy } from "agent_controls.slint";
 import { IconButton, IconTextButton, TextButton } from "kit/buttons.slint";
-import { Card, SectionTitle } from "kit/cards.slint";
+import { Card } from "kit/cards.slint";
 import { PublicationsBridge } from "publications.slint";
 
 import { ProfileInfo, TransitChoice, PlanItem, PromptItem, NotifyChoice, NamedItem, ProfileArtifact, ProfileBridge } from "profile/models.slint";
@@ -21,9 +21,9 @@ export { ProfileInfo, TransitChoice, PlanItem, PromptItem, NotifyChoice, NamedIt
 component Spot inherits Rectangle {
     in property <string> spot;
     property <bool> on: Focus.mode == "profile" && ProfileBridge.cursor == root.spot;
-    border-radius: Look.keyboard-focus ? Design.fine : Design.chip;
-    background: root.on && Look.keyboard-focus ? Palette.hover : transparent;
-    border-width: root.on && Look.keyboard-focus ? Grid.pixel : 0px;
+    border-radius: Design.chip;
+    background: transparent;
+    border-width: 0px;
     border-color: Palette.focus;
     animate background { duration: Design.feedback; easing: ease-out; }
     changed on => {
@@ -35,27 +35,6 @@ component Spot inherits Rectangle {
     }
     HorizontalLayout {
         @children
-    }
-}
-
-// The digit that jumps to a section, beside its title while the profile
-// has the keyboard (Keyboard focus mode only).
-component KeyBadge inherits Rectangle {
-    in property <string> text;
-    visible: Look.keyboard-focus && Focus.mode == "profile";
-    width: self.visible ? label.preferred-width + Grid.u4 : 0px;
-    height: ChromeText.label;
-    border-radius: Design.fine;
-    border-width: Grid.pixel;
-    border-color: Palette.border;
-    accessible-role: none;
-    label := Text {
-        text: root.text;
-        color: Palette.muted;
-        font-family: Palette.code-family;
-        font-size: ChromeText.micro;
-        horizontal-alignment: center;
-        vertical-alignment: center;
     }
 }
 
@@ -183,7 +162,6 @@ export component AgentProfile inherits Modal {
                                 text: @tr("Open files");
                                 clicked => { ProfileBridge.open-files(); }
                             }
-                            KeyBadge { text: "3"; y: (parent.height - self.height) / 2; }
                         }
                         Spot {
                             spot: "terminal";
@@ -193,7 +171,6 @@ export component AgentProfile inherits Modal {
                                 text: @tr("Open terminal");
                                 clicked => { ProfileBridge.open-terminal(); }
                             }
-                            KeyBadge { text: "4"; y: (parent.height - self.height) / 2; }
                         }
                         Spot {
                             spot: "voice";
@@ -203,7 +180,6 @@ export component AgentProfile inherits Modal {
                                 text: @tr("Voice");
                                 clicked => { ProfileBridge.voice(); }
                             }
-                            KeyBadge { text: "5"; y: (parent.height - self.height) / 2; }
                         }
                     }
                     if root.info.saved-chats-shown: Spot {
@@ -273,8 +249,6 @@ export component AgentProfile inherits Modal {
                 if root.info.backend-shown: Card {
                     // i18n: agent profile, section title in capitals (noun): the AI command-line tool the agent runs on (Claude, Codex, ...); the value below names it
                     title: @tr("BACKEND");
-                    key: "9";
-                    show-key: Look.keyboard-focus && Focus.mode == "profile";
                     Spot {
                         spot: "backend";
                         HorizontalLayout {
@@ -311,8 +285,6 @@ export component AgentProfile inherits Modal {
                 if root.info.plan-shown: Card {
                     // i18n: agent profile, section title in capitals (noun phrase): the task plan the agent is working through now
                     title: @tr("CURRENT PLAN");
-                    key: "6";
-                    show-key: Look.keyboard-focus && Focus.mode == "profile";
                     Spot {
                         spot: "plan";
                         HorizontalLayout {
@@ -346,12 +318,10 @@ export component AgentProfile inherits Modal {
                 if root.info.prompts-shown: Card {
                     // i18n: agent profile, section title in capitals (noun phrase): the messages the user sent this agent earlier
                     title: @tr("PROMPT HISTORY");
-                    key: "7";
-                    show-key: Look.keyboard-focus && Focus.mode == "profile";
                     for prompt[index] in ProfileBridge.prompts: Spot {
                         spot: "prompt:" + index;
                         Rectangle {
-                            border-radius: Look.keyboard-focus ? Design.fine : Design.control;
+                            border-radius: Design.control;
                             background: Palette.raised;
                             border-width: Grid.pixel;
                             border-color: Palette.rule;
@@ -391,8 +361,6 @@ export component AgentProfile inherits Modal {
                 Card {
                     // i18n: agent profile, section title in capitals: the AI model the agent uses and how much reasoning effort it spends
                     title: root.info.tiered ? @tr("Tier") : @tr("MODEL & EFFORT");
-                    key: "8";
-                    show-key: Look.keyboard-focus && Focus.mode == "profile";
                     Spot {
                         spot: "model";
                         HorizontalLayout {
@@ -557,13 +525,11 @@ export component AgentProfile inherits Modal {
                             spot: "publications";
                             // i18n: agent profile, Artifacts section, button that opens everything this agent has published
                             TextButton { text: @tr("All artifacts"); clicked => { PublicationsBridge.open(ProfileBridge.info.session); PublicationsBridge.choose-filter(0); } }
-                            KeyBadge { text: "1"; y: (parent.height - self.height) / 2; }
                         }
                         Spot {
                             spot: "images";
                             // i18n: agent profile, Artifacts section, button that opens only the images this agent has published (noun)
                             TextButton { text: @tr("Images"); clicked => { PublicationsBridge.open(ProfileBridge.info.session); PublicationsBridge.choose-filter(1); } }
-                            KeyBadge { text: "2"; y: (parent.height - self.height) / 2; }
                         }
                     }
                 }
@@ -624,7 +590,6 @@ export component AgentProfile inherits Modal {
         }
     }
     // The window's keys reach the profile's rows: the ring says so.
-    FocusRing { shown: Focus.mode == "profile"; }
 }
 
 // i18n-screen: agent profile

@@ -280,7 +280,7 @@ fn tabs_have_ctrl_keys_and_the_hub_keeps_ctrl_t() {
     // In the New Session hub Ctrl+T is still Show all.
     assert_eq!(keys_in("launch", "launch-show-all", &none), ["Ctrl+T"]);
     assert_eq!(action_for("launch", "Ctrl+T", &none, all()), None, "the hub handles it");
-    // Capital J and K walk the cards too (vim mode's way onto them).
+    // Capital J and K walk the cards too.
     assert_eq!(action_for("pane", "Shift+K", &none, all()), Some("artifact-previous"));
     assert_eq!(action_for("pane", "Shift+J", &none, all()), Some("artifact-next"));
     assert!(clashes(&none).is_empty(), "the defaults agree: {:?}", clashes(&none));
@@ -298,16 +298,6 @@ fn question_mark_is_help_outside_text_fields() {
     assert!(user_keys("pane", "switcher", &custom_profile()).is_empty(), "defaults are not the user's");
 }
 
-#[test]
-fn the_user_s_own_keys_are_known_so_they_win_over_vim() {
-    let mine = add(&Overrides::new(), "mute", "main", "M").unwrap();
-    assert!(user_bound("pane", "M", &mine));
-    assert!(user_bound("sidebar", "M", &mine));
-    assert!(!user_bound("composer", "M", &mine), "a typing key bound further out never reaches the composer");
-    assert!(!user_bound("pane", "J", &mine), "a default is not the user's");
-    let removed = remove(&Overrides::new(), "next-attention", "navigation", "N");
-    assert!(!user_bound("pane", "N", &removed), "taking a key away binds nothing");
-}
 
 #[test]
 fn key_events_are_spelled_like_the_map() {

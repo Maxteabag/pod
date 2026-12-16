@@ -107,9 +107,8 @@ fn row(app: &App, setting: &crate::catalogue::Setting, scope: SettingScope) -> S
     }
 }
 
-/// A preference's row also shows its `:set` name and file key, whether it
-/// differs from its default, a colour's swatch and the readability rule a
-/// chosen colour breaks.
+/// A preference row shows whether it differs from the default, with a
+/// swatch and a readability warning for colors.
 fn with_pref(app: &App, row: SettingRow, spec: &clarp_core::prefs::Spec) -> SettingRow {
     use clarp_core::prefs::{self, Kind, Scope};
     let engine = app.engine.borrow();
@@ -381,7 +380,7 @@ fn rows_for_scope(
     let settings = crate::catalogue::settings();
     let mut rows = Vec::new();
     if scope == SettingScope::Host && matches!(category, "" | "all")
-        && (expand_all || clarp_core::prefs::keyboard_focus(app.engine.borrow().settings()))
+        && expand_all
     {
         rows.push(SettingRow {
             kind: "action".into(),

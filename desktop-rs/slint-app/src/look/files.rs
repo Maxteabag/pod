@@ -321,7 +321,6 @@ pub const CATALOGUED: &[(&str, &str)] = &[
     ("notifyreplies", "desktop-notifications"),
     ("notifysound", "notification-sound"),
     ("doublepress", "double-press"),
-    ("interactionmode", "interaction-mode"),
     ("inpanelwebview", "in-panel-webview"),
     ("attentionnumbers", "attention-numbers"),
     ("fontsize", "font-size"),

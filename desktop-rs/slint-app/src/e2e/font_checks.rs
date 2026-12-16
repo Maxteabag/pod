@@ -129,7 +129,7 @@ fn command(words: &'static str, label: &'static str) -> Stage {
         if !typed || w.get_switcher_query() != words || first.as_deref() != Some(label) {
             if elapsed > Duration::from_secs(8) {
                 check(false, &format!("{label} open={} query={:?} first={first:?} mode={} overlay={}",
-                    w.get_switcher_open(), w.get_switcher_query(), w.get_keyboard_mode(), w.get_overlay()));
+                    w.get_switcher_open(), w.get_switcher_query(), crate::e2e::key_scope(w), w.get_overlay()));
                 return true;
             }
             return false;
@@ -211,7 +211,7 @@ pub fn fonts_check(out: String) {
             if window.get_overlay() != "fonts" || elapsed < Duration::from_millis(300) {
                 return false;
             }
-            check(window.get_keyboard_mode() == "FONT", &format!("Ctrl+K Choose font… opens the picker with the keyboard in it: {}", window.get_keyboard_mode()));
+            check(crate::e2e::key_scope(window) == "fonts", &format!("Ctrl+K Choose font… opens the picker with the keyboard in it: {}", crate::e2e::key_scope(window)));
             let hints = bar(window);
             for hint in ["↑↓ Move", "Enter Choose", "Ctrl+M Monospace only", "Ctrl+↑↓ Size", "Ctrl+R Theme default", "Esc Cancel"] {
                 check(hints.iter().any(|h| h == hint), &format!("the bar shows {hint}: {hints:?}"));

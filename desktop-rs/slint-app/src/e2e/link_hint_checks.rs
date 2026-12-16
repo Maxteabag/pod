@@ -273,7 +273,7 @@ pub fn link_hints_check(out: String) {
                 check(placed, "each badge is drawn over its link's message");
                 let hints = bar();
                 check(hints.contains(&("1-6".into(), "Open".into())) && hints.contains(&("Esc".into(), "Cancel".into())), &format!("the shortcut bar shows the hint keys: {hints:?}"));
-                check(window.get_keyboard_mode() == "HINTS", &format!("the bar's mode says HINTS: {}", window.get_keyboard_mode()));
+                check(crate::e2e::key_scope(window) == "hints", &format!("the bar's mode says HINTS: {}", crate::e2e::key_scope(window)));
                 reader_held(&state.borrow(), "showing hints");
                 // A screen of prose is probed in well under a second (a
                 // debug build; release is several times faster).

@@ -72,7 +72,7 @@ fn full_preset_activates_all_nav_items_commands_and_settings_sections() {
         .collect();
     assert_eq!(
         footer_ids,
-        vec!["nav.voice", "nav.interaction-mode", "nav.settings"]
+        vec!["nav.voice", "nav.settings"]
     );
 
     let sidebar_footer: Vec<(&str, &str)> = registry
@@ -163,7 +163,7 @@ fn standard_preset_activates_baseline_features_only() {
         .into_iter()
         .map(|item| item.id)
         .collect();
-    assert_eq!(footer_ids, vec!["nav.interaction-mode", "nav.settings"]);
+    assert_eq!(footer_ids, vec!["nav.settings"]);
 
     let sidebar_ids: Vec<&str> = registry
         .active_sidebar_footer_items()
@@ -222,7 +222,7 @@ fn minimal_preset_keeps_only_core_and_cannot_disable_core_modules() {
         .into_iter()
         .map(|item| item.id)
         .collect();
-    assert_eq!(footer_ids, vec!["nav.interaction-mode", "nav.settings"]);
+    assert_eq!(footer_ids, vec!["nav.settings"]);
 
     let sidebar_ids: Vec<&str> = registry
         .active_sidebar_footer_items()
@@ -621,8 +621,7 @@ fn boundary_presenter_has_zero_slint_or_gui_dependencies() {
 }
 
 /// Boundary gate: `clarp-input` (`desktop-rs/input`) MUST remain a pure-Rust,
-/// zero-Slint, zero-GUI, zero-Tokio, zero-Engine crate so modal Vim state and
-/// keymap resolution compile and test headlessly in milliseconds.
+/// zero-Slint, zero-GUI, zero-Tokio, zero-Engine crate so keymap tests run headlessly.
 #[test]
 fn boundary_input_has_zero_slint_or_gui_or_engine_dependencies() {
     let desktop_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

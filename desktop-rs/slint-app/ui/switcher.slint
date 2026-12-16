@@ -1,9 +1,9 @@
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ListView } from "std-widgets.slint";
-import { Field, Editor } from "fields.slint";
+import { Field } from "fields.slint";
 import { ThemeSample, ThemeSwatch } from "theme-sample.slint";
-import { Palette, Focus, FocusRing, Look, ChromeText, ChatLook } from "theme.slint";
+import { Palette, Look, ChromeText } from "theme.slint";
 
 export struct SwitcherRow {
     kind: string,
@@ -211,12 +211,12 @@ export component Switcher inherits Rectangle {
             (root.height - self.height) / 2));
         y: root.visible ? self.open-y : self.open-y - Grid.u4;
         animate y { duration: Design.feedback; easing: ease-out; }
-        border-radius: Look.keyboard-focus ? Design.fine : Design.card;
+        border-radius: Design.card;
         background: Palette.raised;
         border-width: Grid.pixel;
         border-color: Palette.border;
-        drop-shadow-blur: Look.keyboard-focus ? 0px : Grid.u16;
-        drop-shadow-offset-y: Look.keyboard-focus ? 0px : Grid.u5;
+        drop-shadow-blur: Grid.u16;
+        drop-shadow-offset-y: Grid.u5;
         drop-shadow-color: Palette.shadow.with-alpha(0.251);
         clip: true;
         TouchArea { }
@@ -271,7 +271,7 @@ export component Switcher inherits Rectangle {
                         property <string> messages-more: @tr("search.tab.messages_more" => "Messages {0}+", count);
                         property <string> label: index == 0 ? (self.more ? self.all-more : self.all) : index == 1 ? self.chats : (self.more ? self.messages-more : self.messages);
                         width: tab-text.preferred-width + Grid.u10;
-                        border-radius: Look.keyboard-focus ? Design.fine : Design.control;
+                        border-radius: Design.control;
                         background: index == root.tab ? Palette.control : tab-touch.has-hover ? Palette.hover : transparent;
                         animate background { duration: Design.feedback; easing: ease-out; }
                         accessible-role: AccessibleRole.tab;
@@ -315,7 +315,7 @@ export component Switcher inherits Rectangle {
                         property <bool> positive: row.value == "On" || row.value == "Current"
                             || row.value == root.on-text || row.value == root.current-text;
                         height: root.row-height;
-                        border-radius: Look.keyboard-focus ? Design.fine : Design.control;
+                        border-radius: Design.control;
                         background: index == root.current ? Palette.control : touch.has-hover ? Palette.hover : transparent;
                         animate background { duration: Design.feedback; easing: ease-out; }
                         // Crisp left accent indicator on the selected palette row.
@@ -459,14 +459,14 @@ export component Switcher inherits Rectangle {
                                 accessible-role: text;
                                 accessible-id: "switcher-key:" + index;
                                 accessible-label: row.key;
-                                border-radius: Look.keyboard-focus ? Design.fine : Design.chip;
+                                border-radius: Design.chip;
                                 background: Palette.window;
                                 border-width: Grid.pixel;
                                 border-color: Palette.rule;
                                 key-cap := Text {
                                     accessible-role: none;
                                     text: row.key;
-                                    color: Look.keyboard-focus ? Palette.accent : Palette.muted;
+                                    color: Palette.muted;
                                     font-family: Palette.code-family;
                                     font-size: ChromeText.caption;
                                     horizontal-alignment: center;
@@ -501,7 +501,6 @@ export component Switcher inherits Rectangle {
                 }
             }
         }
-        FocusRing { border-radius: parent.border-radius; shown: Focus.mode == "modal"; }
     }
     // Switching lists can keep the same index while changing row height.
     changed current => { root.reveal-current(); }

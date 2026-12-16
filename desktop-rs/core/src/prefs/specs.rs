@@ -88,26 +88,20 @@ pub(super) const SCROLLBARS: &[(&str, &str)] = &[
     ("never", en::tr!("Never")),
 ];
 pub(super) const IN_PANEL_WEBVIEW_MODES: &[(&str, &str)] = &[
-    // i18n: Settings > In-panel HTML preview, an option: enabled in Standard mode, disabled in Keyboard focus mode
-    ("auto", en::tr!("Auto (Standard mode)")),
+    // i18n: Settings > In-panel HTML preview, an option: preview enabled by default
+    ("auto", en::tr!("Auto")),
     // i18n: Settings > In-panel HTML preview, an option: always enabled
     ("on", en::tr!("On")),
     // i18n: Settings > In-panel HTML preview, an option: always disabled (open in browser)
     ("off", en::tr!("Off")),
 ];
 pub(super) const ATTENTION_NUMBERS_MODES: &[(&str, &str)] = &[
-    // i18n: Settings > Attention queue numbers, an option: shown in Keyboard focus mode, hidden in Standard mode
-    ("auto", en::tr!("Auto (Keyboard focus)")),
-    // i18n: Settings > Attention queue numbers, an option: always shown in both modes
+    // i18n: Settings > Attention queue numbers, an option: badges hidden by default
+    ("auto", en::tr!("Auto")),
+    // i18n: Settings > Attention queue numbers, an option: always shown
     ("on", en::tr!("On")),
-    // i18n: Settings > Attention queue numbers, an option: always hidden in both modes
+    // i18n: Settings > Attention queue numbers, an option: always hidden
     ("off", en::tr!("Off")),
-];
-pub(super) const INTERACTION_MODES: &[(&str, &str)] = &[
-    // i18n: Settings > Keyboard Focus Mode (Vim), an option: conventional desktop UI with direct typing
-    ("standard", en::tr!("Standard")),
-    // i18n: Settings > Keyboard Focus Mode (Vim), an option: modal keyboard-driven UI with Vim Esc/Insert navigation
-    ("keyboard", en::tr!("Keyboard focus (Vim)")),
 ];
 pub(super) const MODULE_PRESETS: &[(&str, &str)] = &[
     // i18n: Settings > Workspace mode, an option: Chats, Updates and Notifications
@@ -338,30 +332,6 @@ const SPECS_A: &[Spec] = &[
         scope: G,
     },
     Spec {
-        name: "borderwidth",
-        key: "layout/borderWidth",
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Thickness of the outline around panes that do not have the keyboard
-        label: en::tr!("Border thickness"),
-        // i18n: Settings page and Ctrl+K, the line under the preference “Border thickness” saying what it does.
-        description: en::tr!("Thickness of the outline around panes that do not have the keyboard"),
-        aliases: &["border", "outline", "frame width", "stroke", "line thickness", "unfocused border"],
-        section: LAYOUT,
-        kind: number(1.5, 0.0, 6.0, 0.5, "px"),
-        scope: G,
-    },
-    Spec {
-        name: "focusborderwidth",
-        key: "layout/focusBorderWidth",
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Thickness of the outline around the pane that has the keyboard
-        label: en::tr!("Focused border thickness"),
-        // i18n: Settings page and Ctrl+K, the line under the preference “Focused border thickness” saying what it does.
-        description: en::tr!("Thickness of the outline around the pane that has the keyboard"),
-        aliases: &["focus ring", "active border", "focused outline", "focus width", "keyboard outline"],
-        section: LAYOUT,
-        kind: number(2.5, 0.5, 8.0, 0.5, "px"),
-        scope: G,
-    },
-    Spec {
         name: "radius",
         key: "layout/radius",
         // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Roundness of pane outlines, bubbles and cards; 0 is square
@@ -424,13 +394,13 @@ const SPECS_A: &[Spec] = &[
     Spec {
         name: "shortcutbar",
         key: "appearance/shortcutsVisible",
-        // i18n: Settings > Keyboard, switch for the shortcut bar and keyboard mode pane labels
+        // i18n: Settings > Keyboard, switch for the shortcut bar
         label: en::tr!("Show keyboard hints"),
-        // i18n: Settings > Keyboard, description of Show keyboard hints. Chat, Insert and Explorer are pane labels.
-        description: en::tr!("Show the shortcut bar and, in keyboard mode, the Chat, Insert and Explorer labels."),
-        aliases: &["shortcut bar", "keyboard mode hints", "minimal keyboard mode", "keyboard hints", "key hints", "keybindings bar", "status line", "status bar", "footer", "hints", "hide", "show"],
+        // i18n: Settings > Keyboard, description of Show keyboard hints.
+        description: en::tr!("Show the shortcut bar."),
+        aliases: &["shortcut bar", "keyboard hints", "key hints", "keybindings bar", "status line", "status bar", "footer", "hints", "hide", "show"],
         section: LAYOUT,
-        kind: toggle(true),
+        kind: toggle(false),
         scope: G,
     },
     Spec {

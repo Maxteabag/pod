@@ -25,11 +25,11 @@ export component ComposerNotices inherits VerticalLayout {
     callback cancel-transcription();
     callback queue-requested();
 
-    spacing: Look.keyboard-focus ? Space.small : Space.small;
+    spacing: Space.small;
 
     if root.starting != "": HorizontalLayout {
-        padding-left: Look.keyboard-focus ? Space.tight : Space.room;
-        padding-right: Look.keyboard-focus ? Space.tight : Space.room;
+        padding-left: Space.room;
+        padding-right: Space.room;
         Text {
             // i18n: composer, notice above the editor while an agent starts; {} is the agent's name
             text: @tr("Starting {}…", root.starting);
@@ -38,8 +38,8 @@ export component ComposerNotices inherits VerticalLayout {
         }
     }
     if root.recording: HorizontalLayout {
-        padding-left: Look.keyboard-focus ? Space.tight : Space.room;
-        padding-right: Look.keyboard-focus ? Space.tight : Space.room;
+        padding-left: Space.room;
+        padding-right: Space.room;
         spacing: Space.normal;
         Image { source: @image-url("../icons/circle-filled.svg"); width: ChromeText.detail; height: ChromeText.detail; colorize: Palette.danger; accessible-role: none; }
         Text {
@@ -74,8 +74,8 @@ export component ComposerNotices inherits VerticalLayout {
         }
     }
     if root.transcribing > 0: HorizontalLayout {
-        padding-left: Look.keyboard-focus ? Space.tight : Space.room;
-        padding-right: Look.keyboard-focus ? Space.tight : Space.room;
+        padding-left: Space.room;
+        padding-right: Space.room;
         spacing: Space.normal;
         Text {
             text: root.transcribing == 1
@@ -112,8 +112,8 @@ export component ComposerNotices inherits VerticalLayout {
         }
     }
     if root.quota-notice != "": HorizontalLayout {
-        padding-left: Look.keyboard-focus ? Space.tight : Space.room;
-        padding-right: Look.keyboard-focus ? Space.tight : Space.room;
+        padding-left: Space.room;
+        padding-right: Space.room;
         Text {
             text: "! " + root.quota-notice;
             color: Palette.warning;
@@ -123,8 +123,8 @@ export component ComposerNotices inherits VerticalLayout {
         }
     }
     if root.read-only-note != "": HorizontalLayout {
-        padding-left: Look.keyboard-focus ? Space.tight : Space.room;
-        padding-right: Look.keyboard-focus ? Space.tight : Space.room;
+        padding-left: Space.room;
+        padding-right: Space.room;
         Text {
             text: root.read-only-note;
             color: Palette.muted;
@@ -137,21 +137,21 @@ export component ComposerNotices inherits VerticalLayout {
     }
     // What Stop did: calm whisper pill above the composer (no harsh Unicode square).
     if root.stop-notice != "": HorizontalLayout {
-        padding-left: Look.keyboard-focus ? Space.tight : Space.small;
-        padding-right: Look.keyboard-focus ? Space.tight : Space.small;
+        padding-left: Space.small;
+        padding-right: Space.small;
         alignment: start;
         Rectangle {
-            height: Look.keyboard-focus ? Grid.u11 : Grid.u13;
+            height: Grid.u13;
             width: Math.min(stop-notice-row.preferred-width, Math.max(Grid.u40, root.max-pill-width - Grid.u6));
-            border-radius: Look.keyboard-focus ? Design.fine : Design.card;
-            background: Look.keyboard-focus ? transparent : Palette.warning.with-alpha(0.08);
-            border-width: Look.keyboard-focus ? 0px : Grid.pixel;
+            border-radius: Design.card;
+            background: Palette.warning.with-alpha(0.08);
+            border-width: Grid.pixel;
             border-color: Palette.warning.with-alpha(0.24);
             accessible-role: text;
             accessible-label: root.stop-notice;
             stop-notice-row := HorizontalLayout {
-                padding-left: Look.keyboard-focus ? 0px : Space.room;
-                padding-right: Look.keyboard-focus ? 0px : Space.medium;
+                padding-left: Space.room;
+                padding-right: Space.medium;
                 spacing: Space.normal;
                 Rectangle {
                     width: Grid.u3;
@@ -175,8 +175,8 @@ export component ComposerNotices inherits VerticalLayout {
     // queued_shown) and fades in. A paused queue's messages wait until
     // sent: its dialog sends one now (the queue stays paused until empty).
     if root.queued > 0 && !root.strip-shown: HorizontalLayout {
-        padding-left: Look.keyboard-focus ? Space.tight : Space.room;
-        padding-right: Look.keyboard-focus ? Space.tight : Space.room;
+        padding-left: Space.room;
+        padding-right: Space.room;
         RevealText {
             // i18n: composer, line above the editor: how many messages wait to be sent after the running turn; {n} is the count; tapping opens the queue
             text: @tr("{n} queued" | "{n} queued" % root.queued)
@@ -192,7 +192,7 @@ export component ComposerNotices inherits VerticalLayout {
     }
     // Active mode toggle chips (Plan / Canvas / Deep Research) and quiet
     // Organization Policy badge (only shown when active).
-    if !Look.keyboard-focus && (root.any-mode-active || MentionBridge.policy-label != ""): HorizontalLayout {
+    if (root.any-mode-active || MentionBridge.policy-label != ""): HorizontalLayout {
         padding-left: Space.small;
         padding-right: Space.small;
         spacing: Space.small;
@@ -296,7 +296,7 @@ export component ComposerNotices inherits VerticalLayout {
     }
     // Where Enter sends: another agent's chat, named in the draft.
     if root.route != "": HorizontalLayout {
-        padding-left: Look.keyboard-focus ? Space.tight : Space.small;
+        padding-left: Space.small;
         alignment: start;
         Rectangle {
             height: Grid.u11;

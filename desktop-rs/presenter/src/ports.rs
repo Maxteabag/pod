@@ -179,7 +179,6 @@ pub trait LaunchDataPort {
     fn launch_directories(&self) -> &[Value];
     fn launch_directories_loading(&self) -> bool;
     fn model_catalog_pending(&self) -> bool;
-    fn keyboard_focus(&self) -> bool;
     fn directory_suggestions(&self) -> Vec<String>;
     fn favorite_paths(&self) -> Vec<String>;
     fn available_mcp_servers(&self) -> &[Value];

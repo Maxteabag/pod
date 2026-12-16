@@ -439,19 +439,12 @@ pub fn project_hub(
     let confirm_label = if starting(port, state) {
         // i18n: New Session dialog, confirm button while the agent starts
         tr!("Starting…")
+    } else if !state.new_contact && in_chat {
+        // i18n: New Session dialog, confirm button: open the contact's existing chat (imperative)
+        tr!("Open chat")
     } else {
-        let base = if !state.new_contact && in_chat {
-            // i18n: New Session dialog, confirm button: open the contact's existing chat (imperative)
-            tr!("Open chat")
-        } else {
-            // i18n: New Session dialog, confirm button: start a new chat (imperative)
-            tr!("Create chat")
-        };
-        if port.keyboard_focus() {
-            format!("{base} · Enter")
-        } else {
-            base
-        }
+        // i18n: New Session dialog, confirm button: start a new chat (imperative)
+        tr!("Create chat")
     };
     let mut state_for_confirm = state.clone();
     state_for_confirm.selected_key = selected_key.clone();
