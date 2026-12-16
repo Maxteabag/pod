@@ -367,6 +367,15 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             window.set_sidebar_visible(true);
             focus_sidebar(app, window);
         }
+        // Settings may be using the sidebar's space. Confirm the choice
+        // for Chats without sending focus away from a field being edited.
+        "sidebar" if window.get_surface() == "settings" => {
+            window.set_sidebar_visible(!window.get_sidebar_visible());
+            if let Some(sidebar) = crate::catalogue::setting("explorer") {
+                let note = format!("{} · {} · {}", tr!("Chats"), sidebar.label(app), sidebar.value(app));
+                crate::artifact_panel::show_save_toast(window, &note);
+            }
+        }
         "sidebar" => {
             // Shown, the explorer takes the keyboard (on the open chat);
             // hidden, the keyboard goes back to the chat.
