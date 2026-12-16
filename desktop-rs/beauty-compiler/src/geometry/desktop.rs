@@ -403,14 +403,28 @@ pub fn live_subtitle(
     let px = |v: f32| (v * scale).round() as i32;
     let (left, right) = (px(line.0), px(line.right()));
     let paper_y = px((line.bottom() + panel.bottom()) / 2.);
-    let columns = (left..right).filter(|&x| {
+    // A single rule can light every column. Letters also vary in height
+    // or position from one occupied column to the next.
+    let mut columns = 0;
+    let mut changes = 0;
+    let mut previous = None;
+    let mut tallest = 0;
+    for x in left..right {
         let Some(paper) = pixel(x, paper_y) else {
             return false;
         };
-        (px(line.1)..px(line.bottom()))
-            .any(|y| pixel(x, y).is_some_and(|p| super::status_ink(p, paper, ink)))
-    });
-    // Require distributed ink, independent of the thickness of each stroke.
-    let needed = ((right - left) / 10).clamp(4, 32) as usize;
-    columns.take(needed).count() == needed
+        let mut hits = (px(line.1)..px(line.bottom()))
+            .filter(|&y| pixel(x, y).is_some_and(|p| super::status_ink(p, paper, ink)));
+        if let Some(top) = hits.next() {
+            let bottom = hits.next_back().unwrap_or(top);
+            let span = (top, bottom);
+            if previous.is_some_and(|last| last != span) {
+                changes += 1;
+            }
+            previous = Some(span);
+            tallest = tallest.max(bottom - top + 1);
+            columns += 1;
+        }
+    }
+    columns >= ((right - left) / 10).clamp(4, 32) && tallest >= 3 && changes >= 2
 }

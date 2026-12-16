@@ -436,7 +436,11 @@ fn live_clock(row: &ItemRc, meta: &str) {
 /// Measure the `LiveItem` itself, without the transcript gap or any work band.
 pub(super) fn running_header(w: &AppWindow, row: &crate::MessageRow, selected: bool) {
     use i_slint_core::accessibility::AccessibleStringProperty as Property;
-    let label = format!("{} {}", row.live.title, row.live.meta);
+    let label = if row.live.meta.is_empty() {
+        row.live.title.to_string()
+    } else {
+        format!("{} {}", row.live.title, row.live.meta)
+    };
     let mut panel = None;
     if let Some(parent) = descendant(&root(w), &format!("row:{}", row.id)) {
         if selected && super::app_now().engine.borrow().panes().pane_count() > 1 {

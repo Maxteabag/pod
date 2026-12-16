@@ -400,7 +400,7 @@ pub fn conversation_view_check(out: String) {
             check(control("/__control/live-event", &json!({"session": SESSION, "event": event})).is_ok(), "the running turn is one between agents");
             true
         })),
-        ("between agents", Box::new(move |_app, _window, elapsed| {
+        ("between agents", Box::new(move |_app, window, elapsed| {
             let Some(boxed) = row(BOX) else { return false };
             if boxed.live.title != "Working with Bella" || elapsed < Duration::from_millis(300) {
                 return false;
@@ -408,6 +408,7 @@ pub fn conversation_view_check(out: String) {
             check(boxed.live.secondary == "Running a command", &format!("its second line is the kind of step, never its text: {:?}", boxed.live.secondary));
             check(!boxed.live.expandable, "and it does not open: the turn is between agents");
             check(boxed.live.stop.is_empty(), "a working turn holds no Stop");
+            layout_proofs::running_header(window, &boxed, false);
             shot(&out8, "conversation-08-working-with");
             // The Host marks the turn stalled, Stop offered.
             check(control("/__control/agent", &json!({"session": SESSION, "set": {"stalled_since": now_ms() - STALLED_FOR_MS, "stalled_action": "stop", "queued_turn_count": 1}})).is_ok(), "the turn stalls");
