@@ -60,8 +60,7 @@ pub(super) fn workspace_chrome(out: String) {
     let narrow = out.clone();
     let split = out.clone();
     let standard = out.clone();
-    let (log, after_log) = split::clock_theme("hacker");
-    let (bubbles, after_bubbles) = split::clock_theme("lemon-pop");
+    let [prepare_clocks, log, bubbles, restore_clocks] = split::clock_stages();
     run_stages(vec![
         ("load artifacts", Box::new(|app, window, _| {
             if !report().composer_focused || view().session != "rachel" || app.engine.borrow().updates_loading() {
@@ -220,12 +219,7 @@ pub(super) fn workspace_chrome(out: String) {
             headless::press_with(&[Key::Control, Key::Alt], "v");
             true
         })),
-        ("use the full AM/PM clock", Box::new(|_, window, _| {
-            let handle = app_now();
-            crate::look::set_pref(&handle, window, "timestamps", "on");
-            crate::look::set_pref(&handle, window, "timeformat", "12h");
-            true
-        })),
+        prepare_clocks,
         ("drag split to its minimum", Box::new(|_, window, _| {
             let Some(divider) = window.get_splits().row_data(0) else { return false };
             check(divider.vertical, "the split is vertical");
@@ -305,16 +299,11 @@ pub(super) fn workspace_chrome(out: String) {
         log,
         split::tight_lines(14, 2, standard.clone()),
         split::tight_lines(15, 0, standard.clone()),
-        after_log,
         bubbles,
         split::share(55, standard.clone()),
         split::share(30, standard.clone()),
-        after_bubbles,
+        restore_clocks,
         ("restore the compact workspace", Box::new(|_, window, _| {
-            let handle = app_now();
-            for name in ["timestamps", "timeformat"] {
-                crate::look::reset_pref(&handle, window, name);
-            }
             window.window().set_size(slint::LogicalSize::new(1120., 720.));
             true
         })),
