@@ -190,10 +190,41 @@ pub(super) fn keyboard_split(width: f32, frame: &'static str, out: String) -> St
             );
             compact_prompt(w, chat, Clock::Keyboard);
             reply_clock(w, chat);
+            frame_edges(w, chat, outer.0, outer.0 + outer.2);
             shot(&out, frame);
             true
         }),
     )
+}
+
+// The inset and the surrounding split can both draw focus. Measure the
+// painted edges halfway down the empty part of the two-message fixture.
+fn frame_edges(w: &crate::AppWindow, chat: Box2, left: f32, right: f32) {
+    let image = headless::frame_rgb();
+    let scale = w.window().scale_factor();
+    let px = |v: f32| (v * scale).round() as u32;
+    let y = px(chat.1 + chat.3 / 2.);
+    let focus = w.global::<crate::Palette>().get_focus();
+    let rgb = [focus.red(), focus.green(), focus.blue()];
+    let ink = |edge: f32| {
+        (px(edge - 2.)..px(edge + 2.))
+            .filter(|&x| {
+                image.get_pixel_checked(x, y).is_some_and(|pixel| {
+                    pixel
+                        .0
+                        .into_iter()
+                        .zip(rgb)
+                        .all(|(a, b)| a.abs_diff(b) <= 8)
+                })
+            })
+            .count()
+    };
+    let (a, b) = (ink(left), ink(right));
+    let tolerance = usize::from(scale.fract() != 0.);
+    check(
+        a.min(b) > 0 && a.abs_diff(b) <= tolerance,
+        &format!("matching Keyboard frame edges at {left} and {right}: {a} and {b} focus pixels"),
+    );
 }
 
 fn reply_clock(w: &crate::AppWindow, chat: Box2) {
