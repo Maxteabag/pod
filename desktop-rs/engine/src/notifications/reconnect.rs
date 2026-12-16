@@ -6,9 +6,28 @@ use std::time::Duration;
 
 pub(super) const TAG: &str = "notification-features:";
 
+/// A full check supersedes a pending first-stream upload check. They
+/// share one generation, request and retry schedule per Host.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Probe {
+    Uploads,
+    All,
+}
+
 impl Engine {
     pub(crate) fn notification_features_stale(&self) -> bool {
+        self.notifications.refresh == Some(Probe::All)
+    }
+
+    pub(crate) fn live_features_pending(&self) -> bool {
         self.notifications.refresh.is_some()
+    }
+
+    pub(super) fn schedule_live_probe(&mut self, probe: Probe) {
+        self.notifications.generation = self.notifications.generation.wrapping_add(1);
+        self.notifications.refresh = Some(probe);
+        self.notifications.probing = false;
+        self.notifications.attempts = 0;
     }
 
     pub(crate) fn invalidate_notification_features(&mut self) {
@@ -24,21 +43,17 @@ impl Engine {
         {
             self.notifications.cursors.pending_selection = Some(visit);
         }
-        self.notifications.generation = self.notifications.generation.wrapping_add(1);
         self.notifications.routes.cancel_lookups();
-        self.notifications.refresh = Some(self.notifications.generation);
-        self.notifications.probing = false;
-        self.notifications.attempts = 0;
+        self.schedule_live_probe(Probe::All);
     }
 
     pub(crate) fn refresh_notification_features(&mut self) {
-        if let Some(generation) = self.notifications.refresh {
-            self.retry_notification_features(generation);
-        }
+        self.retry_notification_features(self.notifications.generation);
     }
 
     pub(crate) fn retry_notification_features(&mut self, generation: u64) {
-        if self.notifications.refresh == Some(generation)
+        if self.live_features_pending()
+            && self.notifications.generation == generation
             && self.server_info_loaded
             && self.connected()
             && !self.notifications.probing
@@ -55,7 +70,8 @@ impl Engine {
         }
         self.notifications.probing = false;
         if json::string(info, "server_id") != self.server_id {
-            // A pending explicit click belongs to the Host it came from.
+            // Even a media-only probe can discover a replacement Host.
+            self.invalidate_notification_features();
             self.notifications.cursors.pending_selection = None;
             self.set_error(&clarp_core::tr!(
                 "This address belongs to a different Host."
@@ -65,6 +81,14 @@ impl Engine {
         // A live stream can reconnect across an upgrade or downgrade.
         // This probe has already verified the identity of the chat Host.
         self.note_upload_image_offer(info);
+        if self.notifications.refresh == Some(Probe::Uploads) {
+            // Leave cursor focus, reads and the existing settings request
+            // alone. Revisit cached upload rows on this Host only.
+            self.notifications.refresh = None;
+            self.notifications.attempts = 0;
+            self.changes.push(Change::Roster);
+            return;
+        }
         let previous = self.has_chat_cursors();
         self.notifications_server_info(info);
         if previous != self.has_chat_cursors() {
@@ -79,9 +103,9 @@ impl Engine {
     }
 
     fn current_probe(&self, tag: &str) -> bool {
-        self.notifications
-            .refresh
-            .is_some_and(|n| tag.parse::<u64>() == Ok(n))
+        self.live_features_pending()
+            && self.notifications.probing
+            && tag.parse::<u64>() == Ok(self.notifications.generation)
             && self.server_info_loaded
             && self.connected()
     }
@@ -108,12 +132,12 @@ impl Engine {
     pub fn notification_check(&self, session: &str, host: &str) -> Option<u64> {
         on_peer!(self.peer_ref(session), |engine, local| engine
             .notification_check(local, host));
-        self.notifications.refresh.filter(|_| {
-            self.connected()
-                && self.notifications.probing
-                && !host.is_empty()
-                && host == self.server_id
-        })
+        (self.notification_features_stale()
+            && self.connected()
+            && self.notifications.probing
+            && !host.is_empty()
+            && host == self.server_id)
+            .then_some(self.notifications.generation)
     }
 
     pub fn notification_check_finished(&self, session: &str, generation: u64) -> bool {

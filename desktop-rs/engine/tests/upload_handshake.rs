@@ -55,7 +55,9 @@ fn initial_offer_cannot_dispatch_before_the_stream_or_survive_a_downgrade() {
     host.control("/__control/upload-preview", json!({"on":false}));
     no_preview(&mut d, &host);
     live(&mut d, &host);
-    d.settle(Duration::from_millis(200));
+    d.until("live Host confirmed no upload route", |e| {
+        e.upload_image_offer("rachel") == Some(false)
+    });
     no_preview(&mut d, &host);
     assert_eq!(host.requests("GET", "/server-info").len(), 2);
 }
