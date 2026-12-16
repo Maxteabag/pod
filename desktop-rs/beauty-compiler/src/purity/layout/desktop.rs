@@ -341,7 +341,8 @@ fn live_outline(root: &Node) -> bool {
 }
 
 // Follow parsed names in title expressions, including aliases and the
-// letter repeater. Nested wrappers belong to their outer title row.
+// letter repeater. Check the outer row and each nested title layout.
+// The shimmer row inherits its height through a clipping rectangle.
 fn live_title(root: &Node) -> bool {
     use std::collections::HashSet;
 
@@ -368,18 +369,20 @@ fn live_title(root: &Node) -> bool {
             break;
         }
     }
-    let horizontal = |n: &Node| n.kind() == K::Element && kind(n) == "HorizontalLayout";
     let mut rows = root
         .descendants()
-        .filter(horizontal)
-        .filter(|row| !elements(row).any(|ancestor| horizontal(&ancestor)) && uses(row, &names))
+        .filter(|n| n.kind() == K::Element && kind(n) == "HorizontalLayout" && uses(n, &names))
         .peekable();
     rows.peek().is_some()
         && rows.all(|row| {
-            matches!(
-                binding(&row, "height").as_deref(),
-                Some("Grid.u10*ChatText.scale" | "ChatText.scale*Grid.u10")
-            )
+            for owner in std::iter::once(row.clone()).chain(elements(&row)) {
+                match binding(&owner, "height").as_deref() {
+                    Some("parent.height") => continue,
+                    Some("Grid.u10*ChatText.scale" | "ChatText.scale*Grid.u10") => return true,
+                    _ => return false,
+                }
+            }
+            false
         })
 }
 
