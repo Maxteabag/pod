@@ -394,8 +394,8 @@ export component LiveItem inherits Rectangle {
         : root.running ? Palette.accent : Palette.success;
     property <bool> boxed: root.live.kind == "plan" || root.live.kind == "diff";
     property <bool> calm-accordion: (root.is-accordion || (root.live.kind == "explore" && !root.running));
-    border-radius: root.calm-accordion ? Math.max(Grid.u4, Design.control) * ChatText.scale : root.selected || self.boxed ? Design.chip : 0px;
-    border-width: root.selected || (root.calm-accordion && !Design.borderless) ? Grid.pixel : 0px;
+    border-radius: Design.log ? 0px : root.calm-accordion ? Math.max(Grid.u4, Design.control) * ChatText.scale : root.selected || self.boxed ? Design.chip : 0px;
+    border-width: root.selected || (root.calm-accordion && !Design.borderless && !Design.log) ? Grid.pixel : 0px;
     // A timer tick replaces LiveRow, including its elapsed text. Drive
     // transitions only on actual colour changes so that the clock cannot
     // restart a whole-card animation every second.
@@ -403,7 +403,7 @@ export component LiveItem inherits Rectangle {
         : root.calm-accordion && Design.sheet ? Palette.rule
         : root.calm-accordion ? (root.interrupted ? Palette.warning.with-alpha(0.24) : (root.running || root.live.expanded ? Palette.accent.with-alpha(0.28) : Palette.rule))
         : Palette.accent;
-    property <color> surface-target: root.calm-accordion && Design.sheet ? transparent : root.calm-accordion
+    property <color> surface-target: Design.log || (root.calm-accordion && Design.sheet) ? transparent : root.calm-accordion
         ? (root.interrupted ? Palette.warning.with-alpha(0.05) : (root.running || root.live.expanded ? Palette.accent.with-alpha(0.055) : Palette.raised.with-alpha(0.55)))
         : self.boxed ? Palette.raised : transparent;
     // Bind the initial colours before the first paint. Direct assignment
@@ -444,8 +444,9 @@ export component LiveItem inherits Rectangle {
         font-family: Palette.code-family;
     }
     property <length> compact-pad: Math.clamp((root.lane-width - Grid.u21) / 2, Space.tight, Space.small);
-    property <length> leading-pad: root.tiny ? root.compact-pad : (root.calm-accordion ? Space.room : Space.tight) * ChatText.scale;
-    property <length> trailing-pad: root.tiny ? root.compact-pad : (root.calm-accordion ? Space.normal : Space.tight) * ChatText.scale;
+    property <length> leading-pad: root.tiny ? root.compact-pad : (Design.log ? Space.pin : root.calm-accordion ? Space.room : Space.tight) * ChatText.scale;
+    property <length> trailing-pad: root.tiny ? root.compact-pad : (Design.log ? Space.pin : root.calm-accordion ? Space.normal : Space.tight) * ChatText.scale;
+    property <string> title-family: Design.log ? Palette.code-family : root.calm-accordion ? Palette.chrome-family : Palette.body-family;
     VerticalLayout {
         padding-left: root.leading-pad;
         padding-right: root.trailing-pad;
@@ -483,7 +484,7 @@ export component LiveItem inherits Rectangle {
                     : root.live.shimmer == "accent" ? Palette.accent
                     : root.live.shimmer == "muted" || root.live.kind == "reasoning" || root.is-accordion || root.calm-accordion ? Palette.muted
                     : Palette.chrome-text;
-                font-family: root.calm-accordion ? Palette.chrome-family : Palette.body-family;
+                font-family: root.title-family;
                 font-weight: root.live.kind == "reasoning" ? 400 : root.calm-accordion ? 500 : root.is-accordion ? 400 : 600;
                 font-italic: root.live.kind == "reasoning";
                 overflow: elide;
@@ -516,7 +517,7 @@ export component LiveItem inherits Rectangle {
                         property <float> glow: self.wave * self.wave * (3 - 2 * self.wave);
                         text: letter;
                         color: shimmer.high.mix(shimmer.low, self.glow);
-                        font-family: root.calm-accordion ? Palette.chrome-family : Palette.body-family;
+                        font-family: root.title-family;
                         font-size: ChatText.label;
                         font-weight: shimmer.weight;
                         font-italic: shimmer.italic;

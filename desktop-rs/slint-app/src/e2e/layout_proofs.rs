@@ -41,6 +41,16 @@ fn surface(item: &ItemRc) -> Option<Surface> {
     })
 }
 
+fn border_paint(item: &ItemRc) -> Option<(f32, u8)> {
+    if let Some(rect) = item.downcast::<BasicBorderRectangle>() {
+        let rect = rect.as_pin_ref();
+        return Some((rect.border_width().get(), rect.background().color().alpha()));
+    }
+    let rect = item.downcast::<BorderRectangle>()?;
+    let rect = rect.as_pin_ref();
+    Some((rect.border_width().get(), rect.background().color().alpha()))
+}
+
 // Start at the actual control, walking past generated layout and clip
 // wrappers. Decorative ancestors need no accessibility nodes of their own.
 fn frame_of(owner: &ItemRc, id: &str) -> Option<ItemRc> {
@@ -460,27 +470,22 @@ pub(super) fn running_header(w: &AppWindow, row: &crate::MessageRow, selected: b
         }
         live_clock(&parent, &row.live.meta);
         visit(&parent, &mut |item| {
-            if item.accessible_string_property(Property::Label).as_deref() == Some(label.as_str()) {
-                let width = item
-                    .downcast::<BasicBorderRectangle>()
-                    .map(|r| r.as_pin_ref().border_width())
-                    .or_else(|| {
-                        item.downcast::<BorderRectangle>()
-                            .map(|r| r.as_pin_ref().border_width())
-                    });
-                if let Some(width) = width {
-                    panel = Some((item.clone(), width.get()));
-                }
+            if item.accessible_string_property(Property::Label).as_deref() == Some(label.as_str())
+                && let Some((width, fill_alpha)) = border_paint(item)
+            {
+                panel = Some((item.clone(), width, fill_alpha));
             }
             panel.is_some()
         });
     }
-    let Some((item, stroke)) = panel else {
+    let Some((item, stroke, fill_alpha)) = panel else {
         return check(false, &format!("missing painted running header {label}"));
     };
     let rect = bounds(&item);
     let look = w.global::<Look>();
     let zoom = w.global::<Palette>().get_body_size() * look.get_zoom() / 15.;
+    let design = w.global::<Design>();
+    let log = design.get_log();
     let mut expected = 32.;
     if rect.2 < 200. * zoom && !row.live.meta.is_empty() {
         expected += 21.;
@@ -488,6 +493,8 @@ pub(super) fn running_header(w: &AppWindow, row: &crate::MessageRow, selected: b
         let tiny = rect.2 < 96. * zoom;
         let pads = if tiny {
             (rect.2 - 42.).clamp(8., 12.)
+        } else if log {
+            4. * zoom
         } else {
             18. * zoom
         };
@@ -503,8 +510,8 @@ pub(super) fn running_header(w: &AppWindow, row: &crate::MessageRow, selected: b
     if !row.live.secondary.is_empty() {
         expected += 21.;
     }
-    let borderless = w.global::<Design>().get_borderless();
-    let want_border = selected || !borderless;
+    let borderless = design.get_borderless();
+    let want_border = selected || (!borderless && !log);
     check(
         (rect.3 - expected * zoom).abs() <= 1.,
         &format!("running header {label} at {zoom:.3}x fits {expected} units {rect:?}"),
@@ -512,13 +519,19 @@ pub(super) fn running_header(w: &AppWindow, row: &crate::MessageRow, selected: b
     check(
         stroke == if want_border { 1. } else { 0. },
         &format!(
-            "running header {label} selected={selected} borderless={borderless} stroke={stroke}"
+            "running header {label} selected={selected} borderless={borderless} log={log} stroke={stroke}"
         ),
     );
-    running_paint(w, &item, selected, &row.live.secondary);
+    if log {
+        check(
+            fill_alpha == 0 && surface(&item).is_some_and(|s| s.radius == 0.),
+            &format!("log header {label} has square corners and transparent fill"),
+        );
+    }
+    running_paint(w, &item, &label, selected, &row.live.secondary);
 }
 
-fn running_paint(w: &AppWindow, panel: &ItemRc, selected: bool, secondary: &str) {
+fn running_paint(w: &AppWindow, panel: &ItemRc, label: &str, selected: bool, secondary: &str) {
     let frame = headless::frame_rgb();
     let scale = w.window().scale_factor();
     let sample = |x: i32, y: i32| frame.get_pixel_checked(x as u32, y as u32).map(|p| p.0);
@@ -528,7 +541,7 @@ fn running_paint(w: &AppWindow, panel: &ItemRc, selected: bool, secondary: &str)
     let rgba = |c: Color, alpha| [c.red(), c.green(), c.blue(), alpha];
     let expected = if selected {
         Some(rgba(accent, 255))
-    } else if design.get_borderless() {
+    } else if design.get_borderless() || design.get_log() {
         None
     } else if design.get_sheet() {
         let rule = palette.get_rule();
@@ -539,10 +552,19 @@ fn running_paint(w: &AppWindow, panel: &ItemRc, selected: bool, secondary: &str)
     };
     let area = bounds(panel);
     let edges = desktop::live_edges(area, scale, expected, sample);
-    check(
-        edges.is_some_and(|[top, bottom]| top >= 80 && bottom >= 80),
-        &format!("live edges match {expected:?} at top and bottom (%) {edges:?}"),
-    );
+    if design.get_log() && !selected {
+        check(
+            edges == Some([100, 100]),
+            &format!(
+                "log header {label} has zero border pixels along the sampled edges: {edges:?}"
+            ),
+        );
+    } else {
+        check(
+            edges.is_some_and(|[top, bottom]| top >= 80 && bottom >= 80),
+            &format!("live edges match {expected:?} at top and bottom (%) {edges:?}"),
+        );
+    }
     if secondary.is_empty() {
         return;
     }
@@ -608,6 +630,8 @@ pub(super) fn activity_summary(w: &AppWindow, id: &str) {
 
 pub(super) fn work(w: &AppWindow, ids: &[&str]) -> Result<(), String> {
     let tree = root(w);
+    let design = w.global::<Design>();
+    let log = design.get_log();
     let mut bands = vec![];
     for id in ids {
         let row =
@@ -621,26 +645,36 @@ pub(super) fn work(w: &AppWindow, ids: &[&str]) -> Result<(), String> {
             .ok_or_else(|| format!("missing band {id}"))?;
         let mut paint = None;
         visit(&clip, &mut |item| {
-            if item != &clip && paint.is_none() {
-                paint = surface(item);
+            if item != &clip
+                && let Some(shape) = surface(item)
+            {
+                paint = Some((shape, border_paint(item)));
             }
             paint.is_some()
         });
-        let paint = paint.ok_or_else(|| format!("missing work surface {id}"))?;
+        let (paint, border) = paint.ok_or_else(|| format!("missing work surface {id}"))?;
+        if log && !(paint.radius == 0. && border == Some((0., 0))) {
+            return Err(format!(
+                "log work band {id} paints a card: {paint:?} {border:?}"
+            ));
+        }
         bands.push(WorkBand {
             clip: bounds(&clip),
             paint,
             row: bounds(&row),
         });
     }
-    let design = w.global::<Design>();
     let palette = w.global::<Palette>();
     let scale = w.window().scale_factor();
     let zoom = palette.get_body_size() * w.global::<Look>().get_zoom() / 15.;
-    let r = design.get_control().max(8.) * zoom;
+    let r = if log {
+        0.
+    } else {
+        design.get_control().max(8.) * zoom
+    };
     if !desktop::expanded_work(&bands, r, scale) {
         return Err(format!(
-            "work arcs and open joins at {scale}x, expected radius {r} plus inset: {bands:?}"
+            "work corners and open joins at {scale}x, card radius {r}: {bands:?}"
         ));
     }
     let first = bands[0];
@@ -656,6 +690,9 @@ pub(super) fn work(w: &AppWindow, ids: &[&str]) -> Result<(), String> {
         true,
         &format!("expanded work {ids:?} at {scale}x {shape:?} joins {joins:?}"),
     );
+    if log {
+        return Ok(());
+    }
     if !design.get_borderless() {
         outline(
             w,

@@ -203,6 +203,35 @@ fn opened_work_has_four_outer_arcs_and_no_turns_at_the_joins() {
 }
 
 #[test]
+fn opened_work_in_logs_keeps_square_bands_and_continuous_joins() {
+    let band = |index: usize, radius| {
+        let clip = Box2(48., 40. + 60. * index as f32, 400., 60.);
+        let top = if index == 0 { 0. } else { 1. };
+        let bottom = if index == 2 { 0. } else { 1. };
+        WorkBand {
+            clip,
+            row: clip.pad(-6.),
+            paint: surface(
+                Box2(clip.0, clip.1 - top, clip.2, clip.3 + top + bottom),
+                radius,
+            ),
+        }
+    };
+    for scale in [1., 1.25, 2.] {
+        assert!(expanded_work(
+            &[band(0, 0.), band(1, 0.), band(2, 0.)],
+            0.,
+            scale
+        ));
+        assert!(!expanded_work(
+            &[band(0, 6.), band(1, 0.), band(2, 6.)],
+            0.,
+            scale
+        ));
+    }
+}
+
+#[test]
 fn busy_ink_requires_an_accent_arc_with_a_clear_center() {
     let ink = [44, 191, 203];
     let mark = Box2(0., 0., 16., 16.);
@@ -475,7 +504,7 @@ mod source {
             "height: Grid.u10 * ChatText.scale + (root.live.reserve ? root.secondary-height + Space.tight : 0px);",
             "live title",
         );
-        let stroke = "root.selected || (root.calm-accordion && !Design.borderless)";
+        let stroke = "root.selected || (root.calm-accordion && !Design.borderless && !Design.log)";
         reject(
             cards,
             stroke,
@@ -485,7 +514,7 @@ mod source {
         reject(
             cards,
             stroke,
-            "(root.selected || root.calm-accordion) && !Design.borderless",
+            "(root.selected || (root.calm-accordion && !Design.log)) && !Design.borderless",
             "keyboard selection",
         );
     }
@@ -493,12 +522,11 @@ mod source {
     #[test]
     fn live_outline_accepts_equivalent_conditions_but_requires_all_states() {
         let cards = include_str!("../../slint-app/ui/transcript/cards.slint");
-        let width =
-            "root.selected || (root.calm-accordion && !Design.borderless) ? Grid.pixel : 0px";
+        let width = "root.selected || (root.calm-accordion && !Design.borderless && !Design.log) ? Grid.pixel : 0px";
         for equivalent in [
-            "root.selected ? Grid.pixel : (root.calm-accordion && !Design.borderless ? Grid.pixel : 0px)",
-            "(!Design.borderless && root.calm-accordion) || root.selected ? Grid.pixel : 0px",
-            "!(root.selected || (root.calm-accordion && !Design.borderless)) ? 0px : Grid.pixel",
+            "root.selected ? Grid.pixel : (root.calm-accordion && !Design.borderless && !Design.log ? Grid.pixel : 0px)",
+            "(!Design.log && !Design.borderless && root.calm-accordion) || root.selected ? Grid.pixel : 0px",
+            "!(root.selected || (root.calm-accordion && !Design.borderless && !Design.log)) ? 0px : Grid.pixel",
         ] {
             let changed = cards.replacen(width, equivalent, 1);
             assert_ne!(changed, cards);
@@ -506,11 +534,48 @@ mod source {
         }
         for wrong in [
             "root.selected ? Grid.pixel : 0px",
+            "root.selected || (root.calm-accordion && !Design.borderless) ? Grid.pixel : 0px",
+            "!Design.log && (root.selected || (root.calm-accordion && !Design.borderless)) ? Grid.pixel : 0px",
             "root.selected ? Grid.pixel : (Design.borderless ? 0px : Grid.pixel)",
             "root.selected ? Grid.pixel : (root.calm-accordion ? Grid.pixel : 0px)",
         ] {
             reject(cards, width, wrong, "borderless work row");
         }
+    }
+
+    #[test]
+    fn log_rows_cannot_keep_the_card_radius_or_fill() {
+        let cards = include_str!("../../slint-app/ui/transcript/cards.slint");
+        reject(
+            cards,
+            "border-radius: Design.log ? 0px : root.calm-accordion",
+            "border-radius: root.calm-accordion",
+            "square, transparent chrome",
+        );
+        reject(
+            cards,
+            "surface-target: Design.log || (root.calm-accordion && Design.sheet)",
+            "surface-target: root.calm-accordion && Design.sheet",
+            "square, transparent chrome",
+        );
+        reject(
+            REPLY,
+            "!Design.log && (self.is-top || self.is-bottom)",
+            "self.is-top || self.is-bottom",
+            "opened work",
+        );
+        reject(
+            REPLY,
+            "Design.borderless || Design.log ? 0px : Grid.pixel",
+            "Design.borderless ? 0px : Grid.pixel",
+            "opened work",
+        );
+        reject(
+            REPLY,
+            "background: Design.log ? transparent : Palette.raised.transparentize(",
+            "background: Palette.raised.transparentize(",
+            "opened work",
+        );
     }
 
     #[test]

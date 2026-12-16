@@ -136,7 +136,7 @@ fn work_band(band: &Node) -> bool {
             ("inset", "root.half-gap"),
             (
                 "radius",
-                "self.is-top||self.is-bottom?Math.max(Grid.u4,Design.control)*ChatText.scale+self.inset:0px",
+                "!Design.log&&(self.is-top||self.is-bottom)?Math.max(Grid.u4,Design.control)*ChatText.scale+self.inset:0px",
             ),
             ("seam", "Math.max(self.radius,Grid.pixel)"),
         ],
@@ -146,7 +146,11 @@ fn work_band(band: &Node) -> bool {
                 &surface,
                 &[
                     ("border-radius", "band.radius"),
-                    ("border-width", "Design.borderless?0px:Grid.pixel"),
+                    ("border-width", "Design.borderless||Design.log?0px:Grid.pixel"),
+                    (
+                        "background",
+                        "Design.log?transparent:Palette.raised.transparentize(Design.borderless?1-Design.surface-opacity:0.65)",
+                    ),
                     ("y", "band.is-top?0px:-band.seam"),
                     (
                         "height",
@@ -268,12 +272,13 @@ fn reply_pill(pill: &Node) -> bool {
 }
 
 // The outline is a choice between one pixel and zero. Evaluate the parsed
-// conditions for all three flags, independent of how the choices are nested.
+// conditions for every flag, independent of how the choices are nested.
 #[derive(Clone, Copy)]
 struct LiveState {
     selected: bool,
     calm: bool,
     borderless: bool,
+    log: bool,
 }
 
 impl LiveState {
@@ -306,6 +311,7 @@ impl LiveState {
             "root.selected" => Some(self.selected),
             "root.calm-accordion" => Some(self.calm),
             "Design.borderless" => Some(self.borderless),
+            "Design.log" => Some(self.log),
             "Grid.pixel" => Some(true),
             "0px" => Some(false),
             _ => None,
@@ -326,13 +332,16 @@ fn live_outline(root: &Node) -> bool {
     for selected in [false, true] {
         for calm in [false, true] {
             for borderless in [false, true] {
-                let state = LiveState {
-                    selected,
-                    calm,
-                    borderless,
-                };
-                if state.stroke(&value) != Some(selected || (calm && !borderless)) {
-                    return false;
+                for log in [false, true] {
+                    let state = LiveState {
+                        selected,
+                        calm,
+                        borderless,
+                        log,
+                    };
+                    if state.stroke(&value) != Some(selected || (calm && !borderless && !log)) {
+                        return false;
+                    }
                 }
             }
         }
@@ -391,7 +400,26 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
     match component {
         "LiveItem" if node.parent().is_some_and(|p| p.kind() == K::Component) => {
             if !live_outline(node) {
-                report("a borderless work row needs an outline only for keyboard selection");
+                report(
+                    "a borderless work row or log row needs an outline only for keyboard selection",
+                );
+            }
+            if !matches(
+                node,
+                &[
+                    (
+                        "border-radius",
+                        "Design.log?0px:root.calm-accordion?Math.max(Grid.u4,Design.control)*ChatText.scale:root.selected||self.boxed?Design.chip:0px",
+                    ),
+                    (
+                        "surface-target",
+                        "Design.log||(root.calm-accordion&&Design.sheet)?transparent:root.calm-accordion?(root.interrupted?Palette.warning.with-alpha(0.05):(root.running||root.live.expanded?Palette.accent.with-alpha(0.055):Palette.raised.with-alpha(0.55))):self.boxed?Palette.raised:transparent",
+                    ),
+                ],
+            ) {
+                report(
+                    "a live row needs square, transparent chrome in logs and its themed surface elsewhere",
+                );
             }
             if !live_title(node) {
                 report("keep the live title one line high and lay out any subtitle separately");
@@ -500,7 +528,9 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
         "TranscriptRow" => {
             if get("accessible-id").is_some_and(|id| id.contains("\"work-box:")) && !work_band(node)
             {
-                report("opened work needs rounded outer arcs with continuous sides between bands");
+                report(
+                    "opened work needs transparent square bands in logs and continuous rounded chrome elsewhere",
+                );
             }
             // The user prompt has its own gutter. A second assistant
             // wrench outside the action surface must never be painted.

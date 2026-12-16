@@ -209,6 +209,7 @@ pub fn work_clearance(chat: Box2, panel: Box2, track: f32, scale: f32) -> bool {
 
 /// A clipped band extends its paint through the open ends. Only the
 /// outside corners may turn. Measure the inset from the actual child row.
+/// A card radius of zero describes the square bands of a log.
 #[derive(Clone, Copy, Debug)]
 pub struct WorkBand {
     pub clip: Box2,
@@ -220,14 +221,18 @@ pub fn expanded_work(bands: &[WorkBand], card_radius: f32, scale: f32) -> bool {
     let eps = tolerance(scale);
     !bands.is_empty()
         && card_radius.is_finite()
-        && card_radius > 0.
+        && card_radius >= 0.
         && bands.iter().enumerate().all(|(i, band)| {
             let WorkBand { clip, paint, row } = *band;
             let top = i == 0;
             let bottom = i + 1 == bands.len();
             let pad = row.0 - clip.0;
             let bounds = paint.bounds;
-            let expected = if top || bottom { pad + card_radius } else { 0. };
+            let expected = if card_radius > 0. && (top || bottom) {
+                pad + card_radius
+            } else {
+                0.
+            };
             let seam = expected.max(1.);
             valid(clip)
                 && valid(row)
