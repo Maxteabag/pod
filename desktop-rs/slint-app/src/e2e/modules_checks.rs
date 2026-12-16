@@ -91,6 +91,7 @@ pub(super) fn run(out: String) {
         return;
     }
     let overview_shot = out.clone();
+    let compact_shot = out.clone();
     let policy_shot = out.clone();
     let editor_shot = out.clone();
     let actions_shot = out.clone();
@@ -200,8 +201,13 @@ pub(super) fn run(out: String) {
                 );
                 bounds::card(window);
                 shot(&out, "modules-detail");
-                click(window, "module-edit:capture")
+                true
             }),
+        ),
+        bounds::compact(compact_shot),
+        (
+            "edit the capture hook after restoring the original size",
+            Box::new(|_, window, _| click(window, "module-edit:capture")),
         ),
         (
             "edit janitor controls",

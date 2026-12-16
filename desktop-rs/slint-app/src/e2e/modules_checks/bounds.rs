@@ -290,3 +290,93 @@ pub(super) fn form(window: &AppWindow) {
         ),
     );
 }
+
+// Resize the real settings page without changing the saved explorer state.
+// A clipped Install action can remain in the accessibility tree while a
+// long title wraps one letter at a time beside Edit and Reset.
+pub(super) fn compact(out: String) -> super::Stage {
+    use std::time::Duration;
+    let mut original: Option<(slint::PhysicalSize, bool, Option<f32>)> = None;
+    let mut next = [580., 520.].into_iter();
+    let mut width: Option<f32> = None;
+    let mut changed = Duration::ZERO;
+    (
+        "keep module actions and names readable with a narrow window",
+        Box::new(move |_, w, elapsed| {
+            let window = w.window();
+            let sidebar = || {
+                find(w, "sidebar-row:rachel")
+                    .filter(ItemRc::is_visible)
+                    .map(|item| rect(&item).2)
+            };
+            let state = || (window.size(), w.get_sidebar_visible(), sidebar());
+            if let Some(saved) = original {
+                if elapsed - changed < Duration::from_millis(380) {
+                    return false;
+                }
+                let Some(target) = width else {
+                    check(
+                        saved == state(),
+                        "returning to the wider settings page restores the sidebar and window size",
+                    );
+                    return true;
+                };
+                compact_controls(w, target, saved.1);
+                crate::e2e::shot(&out, &format!("modules-compact-{target}"));
+            } else {
+                original = Some(state());
+            }
+            changed = elapsed;
+            width = next.next();
+            if let Some(target) = width {
+                window.set_size(slint::LogicalSize::new(target, 940.));
+            } else if let Some((size, _, _)) = original {
+                window.set_size(size);
+            }
+            false
+        }),
+    )
+}
+
+fn compact_controls(w: &AppWindow, target: f32, sidebar: bool) {
+    card(w);
+    let scale = w.window().scale_factor();
+    let size = w.window().size().to_logical(scale);
+    let frame = Box2(0., 0., size.width, size.height);
+    check(
+        (size.width - target).abs() <= 0.51 && w.get_sidebar_visible() == sidebar,
+        &format!("settings use {target}px without changing the sidebar preference"),
+    );
+    for id in [
+        "settings-connected-host",
+        "modules-refresh",
+        "module-installation",
+    ] {
+        let area = find(w, id).filter(ItemRc::is_visible).map(|item| {
+            let (x, y, w, h) = rect(&item);
+            Box2(x, y, w, h)
+        });
+        check(
+            frame.pad(-3.).shows(area, scale),
+            &format!("{id} inside the {target}px window at {area:?}"),
+        );
+    }
+    for (id, title) in [
+        ("capture", "Intention capture"),
+        ("idle", "Idle intention check"),
+    ] {
+        let heading = find(w, &format!("module-edit:{id}")).and_then(|button| {
+            let card =
+                ancestors(button.clone()).find(|p| radius(p).is_some() && rect(p).3 > 64.)?;
+            let (x, y, width, height) = label_bounds(&card, title)?;
+            let (_, line) = text_size(&card, title)?;
+            Some((Box2(x, y, width, height), line, rect(&button).0))
+        });
+        check(
+            heading.is_some_and(|(b, line, button)| {
+                frame.shows(Some(b), scale) && b.3 <= 2. * line + 2. && b.0 + b.2 + 4. <= button
+            }),
+            &format!("{title} stays within two lines and clears Edit at {target}px: {heading:?}"),
+        );
+    }
+}
