@@ -367,9 +367,6 @@ export component LiveItem inherits Rectangle {
     // Give the clock and Stop their own lines in a narrow split.
     property <bool> stacked: root.lane-width < Grid.u100 * ChatText.scale;
     property <bool> tiny: root.lane-width < Grid.u48 * ChatText.scale;
-    // Fold the disclosure below a short clock when a keycap cannot
-    // fit beside it. Focus must not change the row height.
-    property <bool> key-below: root.tiny && root.lane-width < Grid.u36 && root.live.expandable && root.live.meta != "";
     in property <string> pane-id;
     in property <string> backend;
     in property <length> view-top;
@@ -435,8 +432,9 @@ export component LiveItem inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { ArtifactBridge.keyboard-navigation = false; ArtifactBridge.open(root.live.key); }
     }
-    property <length> leading-pad: root.tiny ? Space.small : (root.calm-accordion ? Space.room : Space.tight) * ChatText.scale;
-    property <length> trailing-pad: root.tiny ? Space.small : (root.calm-accordion ? Space.normal : Space.tight) * ChatText.scale;
+    property <length> compact-pad: Math.clamp((root.lane-width - Grid.u21) / 2, Space.tight, Space.small);
+    property <length> leading-pad: root.tiny ? root.compact-pad : (root.calm-accordion ? Space.room : Space.tight) * ChatText.scale;
+    property <length> trailing-pad: root.tiny ? root.compact-pad : (root.calm-accordion ? Space.normal : Space.tight) * ChatText.scale;
     VerticalLayout {
         padding-left: root.leading-pad;
         padding-right: root.trailing-pad;
@@ -532,7 +530,7 @@ export component LiveItem inherits Rectangle {
                 accessible-id: root.measuring ? "" : "box-stop:" + root.live.key;
                 clicked => { ArtifactBridge.open("live:stop:" + root.live.key); }
             }
-            if root.live.expandable && (!root.tiny || (root.live.meta == "" && !root.selected)): Image {
+            if root.live.expandable && (!root.stacked || (root.live.meta == "" && !root.selected)): Image {
                 source: root.live.expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
                 width: Grid.u6 * ChatText.scale;
                 height: Grid.u6 * ChatText.scale;
@@ -545,52 +543,58 @@ export component LiveItem inherits Rectangle {
                 compact: root.tiny;
             }
         }
-        if root.stacked && root.live.meta != "": HorizontalLayout {
-            // Choose the hint from the known lane and the natural clock width.
-            // Its own text participates in the layout's preferred width.
-            property <length> key-room: Math.max(0px, root.lane-width - root.leading-pad - root.trailing-pad - clock.preferred-width - Space.pin);
-            height: root.secondary-height;
-            spacing: Space.pin;
-            clock := Text {
-                text: root.live.meta;
-                font-family: Palette.code-family;
-                font-size: root.tiny ? Math.min(ChatText.detail, Grid.u6) : ChatText.detail;
-                color: root.live.status == "failed" ? Palette.danger : Palette.faint;
-                min-width: 0px;
-                horizontal-stretch: 1;
-                overflow: elide;
-                vertical-alignment: center;
-            }
-            if root.selected && !root.key-below: WorkShortcut {
-                live: root.live;
-                compact: root.tiny || parent.key-room < Grid.u40 * ChatText.scale;
-                max-width: parent.key-room;
+        if root.stacked && root.live.meta != "": timing := VerticalLayout {
+            // Use the natural clock width and leave room for the O key in
+            // either focus state. Changing focus must not move the text.
+            property <length> room: root.lane-width - root.leading-pad - root.trailing-pad;
+            property <length> key-room: Math.max(0px, self.room - clock.preferred-width - Space.pin);
+            property <bool> key-below: root.live.expandable && self.key-room < Grid.u16;
+            spacing: (root.calm-accordion ? Space.tight : Space.pin) * ChatText.scale;
+            HorizontalLayout {
                 height: root.secondary-height;
+                spacing: Space.pin;
+                clock := Text {
+                    text: root.live.meta;
+                    font-family: Palette.code-family;
+                    font-size: root.tiny ? Math.min(ChatText.detail, Grid.u6,
+                        Math.max(Grid.u5, timing.room / Math.max(1, self.text.character-count * 0.6))) : ChatText.detail;
+                    color: root.live.status == "failed" ? Palette.danger : Palette.faint;
+                    min-width: 0px;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                if root.selected && !timing.key-below: WorkShortcut {
+                    live: root.live;
+                    compact: root.tiny || timing.key-room < Grid.u40 * ChatText.scale;
+                    max-width: timing.key-room;
+                    height: root.secondary-height;
+                }
+                if root.live.expandable && !root.selected && !timing.key-below: Image {
+                    source: root.live.expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
+                    width: Grid.u6;
+                    height: self.width;
+                    y: (parent.height - self.height) / 2;
+                    colorize: Palette.faint;
+                }
             }
-            if root.tiny && root.live.expandable && !root.selected && !root.key-below: Image {
-                source: root.live.expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
-                width: Grid.u6;
-                height: self.width;
-                y: (parent.height - self.height) / 2;
-                colorize: Palette.faint;
-            }
-        }
-        if root.key-below: Rectangle {
-            height: root.secondary-height;
-            if root.selected: WorkShortcut {
-                live: root.live;
-                compact: true;
-                width: Math.min(parent.width, self.preferred-width);
-                height: parent.height;
-                x: (parent.width - self.width) / 2;
-            }
-            if !root.selected: Image {
-                width: Grid.u6;
-                height: self.width;
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                source: root.live.expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
-                colorize: Palette.faint;
+            if timing.key-below: Rectangle {
+                height: root.secondary-height;
+                if root.selected: WorkShortcut {
+                    live: root.live;
+                    compact: true;
+                    width: Math.min(parent.width, self.preferred-width);
+                    height: parent.height;
+                    x: (parent.width - self.width) / 2;
+                }
+                if !root.selected: Image {
+                    width: Grid.u6;
+                    height: self.width;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    source: root.live.expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
+                    colorize: Palette.faint;
+                }
             }
         }
         if root.stacked && root.live.status == "stalled": StackedStop {

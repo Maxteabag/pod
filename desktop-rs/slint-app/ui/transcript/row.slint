@@ -237,7 +237,7 @@ export component TranscriptRow inherits TranscriptLane {
     property <length> track-space: Look.chat-track(root.list-width);
     property <length> work-room: Math.max(0px, root.list-width - root.track-space - 2 * Space.pin);
     property <length> half-gap: root.banded
-        ? Math.min(root.work-room / 8, root.list-width < Grid.u75
+        ? Math.min(root.work-room / 8, root.work-room < Grid.u30 ? Space.tight : root.list-width < Grid.u75
             ? Space.small : Math.max(Space.small, Look.message-spacing * Look.zoom / 2))
         : Look.message-spacing * Look.zoom / 2;
     property <length> band-edge: Space.pin + (root.banded ? root.half-gap : 0px);
