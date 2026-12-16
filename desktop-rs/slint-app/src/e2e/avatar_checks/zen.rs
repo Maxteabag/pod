@@ -4,7 +4,7 @@ use super::{LARGE_COMPACT, Stage, capture, check, row_portrait, scale};
 use crate::e2e::explorer_row;
 use slint::{ComponentHandle, Model};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug)]
 struct Disc {
     x: i32,
     y: i32,
@@ -28,7 +28,7 @@ impl Disc {
         let r = 20 * self.size;
         let outer = r * r;
         let inner = if stroke == 0 { -1 } else { (r - stroke).pow(2) };
-        let axis = |d| [5, 15, 25, 35].map(|offset| (40 * d + offset - r).pow(2));
+        let axis = |d: i32| [5_i32, 15, 25, 35].map(|offset| (40 * d + offset - r).pow(2));
         let mut count = 0;
         for u in axis(x - self.x) {
             for v in axis(y - self.y) {
@@ -62,7 +62,9 @@ pub(super) fn fractional(out: String, theme: &'static str, dpi: f32) -> Stage {
                 started = true;
                 return false;
             }
-            let row = explorer_row("Rachel");
+            let Some(row @ (left, top, width, height)) = explorer_row("Rachel") else {
+                return false;
+            };
             let idle = w
                 .get_chats()
                 .iter()
@@ -71,7 +73,8 @@ pub(super) fn fractional(out: String, theme: &'static str, dpi: f32) -> Stage {
                 || elapsed < std::time::Duration::from_millis(450)
                 || row_portrait(w, "rachel") != super::side(LARGE_COMPACT, dpi)
                 || !idle
-                || row.is_none()
+                || w.global::<crate::Look>().get_keyboard_focus()
+                || (w.global::<crate::AvatarArt>().get_compact() - LARGE_COMPACT).abs() > 0.01
                 || w.get_sidebar_focused()
                 || !w.get_explorer_compact()
                 || app.engine.borrow().reading_theme() != theme
@@ -82,7 +85,6 @@ pub(super) fn fractional(out: String, theme: &'static str, dpi: f32) -> Stage {
             if drawn == *ready.get_or_insert(drawn) {
                 return false;
             }
-            let (left, top, width, height) = row.unwrap();
             let Some((image, _)) = capture(&out, &name, w, &["Rachel"], LARGE_COMPACT) else {
                 check(false, &format!("{name}: missing frame"));
                 return true;
@@ -115,7 +117,7 @@ pub(super) fn fractional(out: String, theme: &'static str, dpi: f32) -> Stage {
                     });
                     let actual = image.get_pixel_checked(x as u32, y as u32);
                     // Premultiplication and two source-over operations can
-                    // round the edge samples. A whole lost subpixel is larger.
+                    // each round the edge samples before the final RGB frame.
                     if !actual
                         .is_some_and(|p| (0..3).all(|i| (i32::from(p[i]) - expected[i]).abs() <= 5))
                     {
