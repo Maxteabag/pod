@@ -200,6 +200,22 @@ pub(super) fn scope(w: &AppWindow, expected: &str) {
     );
 }
 
+pub(super) fn icon_ink(w: &AppWindow, button: Box2, color: Color) -> usize {
+    let frame = headless::frame_rgb();
+    let scale = w.window().scale_factor();
+    let area = button.pad(-button.2 * 0.2);
+    let px = |n: f32| (n * scale).round() as u32;
+    let ink = [color.red(), color.green(), color.blue()];
+    (px(area.1)..px(area.bottom()))
+        .flat_map(|y| (px(area.0)..px(area.right())).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            frame
+                .get_pixel_checked(x, y)
+                .is_some_and(|p| p.0.into_iter().zip(ink).all(|(a, b)| a.abs_diff(b) <= 36))
+        })
+        .count()
+}
+
 pub(super) fn actions(w: &AppWindow, id: &str, label: &str, long_reply: bool) {
     themed("reply actions");
     let pick = |owner: &ItemRc, key: &str| descendant(owner, &format!("{key}:{id}"));
@@ -249,23 +265,12 @@ pub(super) fn actions(w: &AppWindow, id: &str, label: &str, long_reply: bool) {
             false
         });
         if key == "work" {
-            let frame = headless::frame_rgb();
-            let area = button.bounds.pad(-button.bounds.2 * 0.2);
             let color = if label == "Hide work" {
                 w.global::<Palette>().get_accent()
             } else {
                 w.global::<Palette>().get_muted()
             };
-            let px = |n: f32| (n * scale).round() as u32;
-            let ink = [color.red(), color.green(), color.blue()];
-            let lit = (px(area.1)..px(area.bottom()))
-                .flat_map(|y| (px(area.0)..px(area.right())).map(move |x| (x, y)))
-                .filter(|&(x, y)| {
-                    frame
-                        .get_pixel_checked(x, y)
-                        .is_some_and(|p| p.0.into_iter().zip(ink).all(|(a, b)| a.abs_diff(b) <= 36))
-                })
-                .count();
+            let lit = icon_ink(w, button.bounds, color);
             check(
                 lit >= 4,
                 &format!("{label} wrench on {id} paints {lit} interior ink pixels"),
