@@ -7,6 +7,8 @@ import { OrgConsole, MemberRow, CapRow, UsageRow } from "org/console.slint";
 export { OrgConsole, MemberRow, CapRow, UsageRow }
 import { Palette as WidgetPalette } from "std-widgets.slint";
 import { Palette, Focus, FocusRing, ChatLook, Motion, Look, VimBridge, SendFlight, ChromeText } from "theme.slint";
+import { LiquidPrism } from "liquid_backdrop.slint";
+export { LiquidPrism }
 import { Sidebar, ChatRow, RowMenu, RowChoice } from "sidebar.slint";
 import { NavRail, RailItem } from "navrail.slint";
 import { NavBridge } from "features/nav_bridge.slint";
@@ -213,6 +215,14 @@ export component AppWindow inherits Window {
     changed overlay => { ArtifactPanelBridge.sync-webview(); PlaybackBridge.video-visibility-changed(); }
     changed switcher-open => { ArtifactPanelBridge.sync-webview(); PlaybackBridge.video-visibility-changed(); }
     changed surface => { ArtifactPanelBridge.sync-webview(); }
+    property <bool> prism-still: LiquidPrism.enabled && ChatLook.reduced-motion;
+    changed prism-still => { if (self.prism-still) { LiquidPrism.settle(); } }
+    Timer {
+        interval: 33ms;
+        running: LiquidPrism.enabled && !root.prism-still && ChatLook.window-shown
+            && root.surface == "chats" && !PlaybackBridge.fullscreen;
+        triggered => { LiquidPrism.advance(); }
+    }
 
     public function focus-search() { sidebar.focus-search(); }
     public function choose-scope(scope: string) { sidebar.choose-scope(scope); }

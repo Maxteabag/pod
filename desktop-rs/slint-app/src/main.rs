@@ -38,6 +38,7 @@ mod link_hints;
 mod live_view;
 mod model_sync;
 mod motion;
+mod liquid_shader;
 mod pair;
 mod panes;
 mod perf;

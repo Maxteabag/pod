@@ -305,6 +305,13 @@ pub fn sync(app: &crate::App, window: &crate::AppWindow) {
         let panes = app.pane_state.borrow();
         glow = panes.iter().any(|pane| pane.is_shown() && pane.has_shimmer);
     }
+    let prism = window.global::<crate::LiquidPrism>();
+    if prism.get_enabled() {
+        let working = glow || app.has_busy_chat.get();
+        if prism.get_working() != working {
+            prism.set_working(working);
+        }
+    }
     if window.get_sidebar_visible() {
         glow |= app.has_busy_chat.get();
     }

@@ -1,0 +1,19 @@
+export global LiquidPrism {
+    in property <bool> enabled;
+    in property <bool> working;
+    in property <image> frame;
+    callback advance();
+    callback settle();
+}
+
+// The same optical surface fills the welcome horizon and, at lower
+// intensity, the composer dock. It has no hit targets or layout minimum.
+export component LiquidBackdrop inherits Image {
+    in property <bool> dock;
+    source: LiquidPrism.frame;
+    image-fit: fill;
+    image-rendering: smooth;
+    opacity: root.dock ? 0.18 : 1;
+    min-width: 0px;
+    min-height: 0px;
+}
