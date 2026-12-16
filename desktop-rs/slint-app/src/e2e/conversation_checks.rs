@@ -151,10 +151,8 @@ fn menu_open(window: &crate::AppWindow) {
 }
 
 pub fn conversation_view_check(out: String) {
-    let writing = out.clone();
-    let focused = out.clone();
-    let solo = out.clone();
-    let hovered = out.clone();
+    let (writing, focused) = (out.clone(), out.clone());
+    let (solo, hovered) = (out.clone(), out.clone());
     let visits = viewport::Visits::default();
     let (click, keyboard) = (visits.clone(), visits.clone());
     let (fold_single, fold_pair) = (visits.clone(), visits.clone());
@@ -313,9 +311,11 @@ pub fn conversation_view_check(out: String) {
                 return false;
             }
             let at = now_ms();
+            // In a split the longer H:MM:SS clock competes with the focused O key.
+            let start = at - if app.engine.borrow().panes().pane_count() > 1 { 3_616_000 } else { 16_000 };
             let event = json!({"ops": [
-                {"op": "turn", "turn": {"turn_id": "t-2", "status": "running", "started_at_ms": at - 16_000}},
-                {"op": "status", "activity": {"state": "responding", "turn_started_ms": at - 16_000}},
+                {"op": "turn", "turn": {"turn_id": "t-2", "status": "running", "started_at_ms": start}},
+                {"op": "status", "activity": {"state": "responding", "turn_started_ms": start}},
                 {"op": "upsert", "id": "it-failed", "kind": "tool", "rev": 1, "item": {"turn_id": "t-2", "kind": "tool", "status": "failed", "ordinal": 1, "started_at_ms": at - 3_000,
                     "tool": {"name": "Bash", "call_id": "call-failed", "category": "exec", "label": "make check", "command": "make check"}}},
                 {"op": "upsert", "id": "it-1", "kind": "tool", "rev": 1, "item": {"turn_id": "t-2", "kind": "tool", "status": "running", "ordinal": 2, "started_at_ms": at - 2_000,
