@@ -76,7 +76,7 @@ pub(crate) struct Notifications {
     cursors: cursors::Book,
     routes: routes::Routes,
     generation: u64,
-    refresh: Option<u64>,
+    refresh: Option<reconnect::Probe>,
     probing: bool,
     attempts: u32,
     action_targets: bool,
@@ -559,11 +559,16 @@ impl Engine {
             .and_then(Value::as_array)
             .is_some_and(|f| f.iter().any(|v| v == cursors::FEATURE));
         self.configure_chat_cursors(cursors);
-        // The first stream can open successfully on a newer Host than
-        // the initial HTTP handshake reached. A legacy focus can read
-        // unseen work, so verify legacy semantics on the live connection.
-        if !self.connected() && !cursors {
-            self.invalidate_notification_features();
+        // The first stream can reach a different build than the HTTP
+        // handshake. A legacy focus can mark unseen work read. A cursor
+        // Host can focus immediately, but its image route still needs
+        // confirmation on the live connection.
+        if self.server_info_loaded && !self.connected() {
+            if cursors {
+                self.schedule_live_probe(reconnect::Probe::Uploads);
+            } else {
+                self.invalidate_notification_features();
+            }
         }
         self.resume_notifications(None);
         if !self.notification_features_stale() {

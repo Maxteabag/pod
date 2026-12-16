@@ -115,15 +115,20 @@ impl Engine {
             .is_some_and(|features| features.iter().any(|f| f == "upload_image"));
     }
 
-    /// Only trust the current, identified owner of this chat. Cached rows
-    /// can be drawn before its initial or reconnect handshake finishes.
-    pub fn upload_image_supported(&self, session: &str) -> bool {
+    /// None until the owning Host has confirmed its offer on this stream.
+    /// A missing peer must never inherit the primary's result.
+    pub fn upload_image_offer(&self, session: &str) -> Option<bool> {
         let owner = match self.peer_ref(session) {
             Some(Some((peer, _))) => peer,
-            Some(None) => return false,
+            Some(None) => return None,
             None => self,
         };
-        owner.server_info_loaded && owner.upload_image_offered && !owner.notification_features_stale()
+        (owner.server_info_loaded && !owner.live_features_pending()).then_some(owner.upload_image_offered)
+    }
+
+    /// Cached rows keep the filename while offer confirmation is pending.
+    pub fn upload_image_supported(&self, session: &str) -> bool {
+        self.upload_image_offer(session) == Some(true)
     }
 
     /// The endpoint that owns a displayed chat, including a peer's chat.
