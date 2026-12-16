@@ -27,6 +27,15 @@ fn gets(path: &str) -> [usize; 2] {
     ]
 }
 
+fn record(scene: &str) {
+    println!(
+        "upload {scene} primary/peer events {:?} server-info {:?} image {:?}",
+        gets("/events"),
+        gets("/server-info"),
+        gets(PATH)
+    );
+}
+
 fn both(path: &str, body: serde_json::Value) {
     check(
         control(path, &body).is_ok() && peer_control(path, &body).is_ok(),
@@ -89,6 +98,7 @@ fn label(app: &App, window: &AppWindow, session: &str) -> bool {
                 && b.images.row_count() == 0
                 && b.image_paths.row_count() == 0
         })
+        && gallery::errorbar::label_bounds(&bubble, "desktop.png").is_some()
         && file.is_visible()
         && f.2 >= 56.
         && f.3 >= 10.
@@ -119,6 +129,8 @@ pub(in crate::e2e) fn run(out: String) {
     let first = out.clone();
     let peer = out.clone();
     let swapped = out.clone();
+    let stale = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let remember = stale.clone();
     let mut waiting = None;
     let mut repainted = None;
     let stages: Vec<Stage> = vec![
@@ -173,6 +185,7 @@ pub(in crate::e2e) fn run(out: String) {
                     label(app, window, LOCAL) && label(app, window, PEER) && gets(PATH) == [0, 0],
                     "both retained uploads show filenames without a GET",
                 );
+                record("initial");
                 shot(&before, "01-provisional");
                 switch_offers(false);
                 both("/__control/hold-events", json!({"hold":false}));
@@ -208,6 +221,7 @@ pub(in crate::e2e) fn run(out: String) {
                         && gets("/server-info") == [2, 2],
                     "the peer supplies its own image and the primary stays compact",
                 );
+                record("peer");
                 shot(&first, "02-peer");
                 open(app, PEER)
             }),
@@ -218,6 +232,13 @@ pub(in crate::e2e) fn run(out: String) {
                 if enlarged(window) != 640 || app.active_session() != PEER {
                     return false;
                 }
+                let Some((pane, message)) = row(app, PEER) else {
+                    return false;
+                };
+                let Some(photo) = message.blocks.row_data(1) else {
+                    return false;
+                };
+                remember.replace(Some((pane, photo.key, photo.image_ticket)));
                 shot(&peer, "03-peer-viewer");
                 switch_offers(true);
                 both("/__control/outage", json!({"seconds":0}));
@@ -269,6 +290,21 @@ pub(in crate::e2e) fn run(out: String) {
                     gets(PATH) == [1, 1] && gets("/events").iter().all(|n| *n >= 2),
                     "only the newly enabled primary fetched the same path after stream reconnection",
                 );
+                // A press from the old pane can be delivered after both
+                // responses. Its key now names the other owner's picture.
+                if let Some((pane, key, ticket)) = stale.take() {
+                    window.global::<ArtifactBridge>().invoke_image_clicked(
+                        pane.into(),
+                        key,
+                        ticket,
+                        0,
+                    );
+                    check(
+                        window.get_overlay() != "image" && app.active_session() == PEER,
+                        "a retired peer click cannot open the primary's matching block",
+                    );
+                }
+                record("primary");
                 shot(&swapped, "04-primary");
                 open(app, LOCAL)
             }),
@@ -285,6 +321,7 @@ pub(in crate::e2e) fn run(out: String) {
                         && peer_requests("POST", "/send").is_empty(),
                     "one GET per owner, no resends or viewer refetches",
                 );
+                record("viewer");
                 shot(&out, "05-primary-viewer");
                 crate::commands::close_overlay(app, window);
                 true
