@@ -359,6 +359,50 @@ mod source {
     }
 
     #[test]
+    fn work_is_not_a_confirmation_or_a_second_spelling_of_the_same_asset() {
+        let mut missed = Vec::new();
+        for (name, before, after) in [
+            (
+                "confirmed Work",
+                r#"&& root.saved);"#,
+                r#"&& root.saved) || root.kind == "work";"#,
+            ),
+            (
+                "path alias",
+                "hit := TooltipArea {",
+                r#"Image { source: @image-url("../icons/./work.svg"); } hit := TooltipArea {"#,
+            ),
+        ] {
+            let bad = REPLY.replacen(before, after, 1);
+            assert_ne!(bad, REPLY, "missing fixture: {name}");
+            match inspect(&bad) {
+                Ok(()) => missed.push(name),
+                Err(message) => assert!(message.contains("one wrench"), "{name}: {message}"),
+            }
+        }
+        assert!(missed.is_empty(), "audit accepted {missed:?}");
+    }
+
+    #[test]
+    fn work_dispatch_allows_equivalent_conditions() {
+        let check = r#"root.kind == "msg-panel" ? @image-url("../icons/expand.svg")"#;
+        let source = REPLY.replacen(
+            "property <bool> confirmed:",
+            r#"property <image> panel-icon: @image-url("../icons/expand.svg"); property <bool> confirmed:"#,
+            1,
+        );
+        for other in [
+            r#"(root.kind == "msg-panel") ? @image-url("../icons/expand.svg")"#,
+            r#""msg-panel" == root.kind ? @image-url("../icons/expand.svg")"#,
+            r#"root.kind == "msg-panel" ? root.panel-icon"#,
+        ] {
+            let variant = source.replacen(check, other, 1);
+            assert_ne!(variant, source, "missing fixture");
+            inspect(&variant).unwrap();
+        }
+    }
+
+    #[test]
     fn action_ownership_includes_show_work_and_excludes_the_user_gutter() {
         let twice = REPLY.matches(r#"@image-url("../icons/work.svg")"#).count();
         assert_eq!(twice, 2);
