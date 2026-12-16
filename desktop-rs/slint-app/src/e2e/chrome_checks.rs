@@ -60,6 +60,8 @@ pub(super) fn workspace_chrome(out: String) {
     let narrow = out.clone();
     let split = out.clone();
     let standard = out.clone();
+    let (log, after_log) = split::clock_theme("hacker");
+    let (bubbles, after_bubbles) = split::clock_theme("lemon-pop");
     run_stages(vec![
         ("load artifacts", Box::new(|app, window, _| {
             if !report().composer_focused || view().session != "rachel" || app.engine.borrow().updates_loading() {
@@ -300,10 +302,14 @@ pub(super) fn workspace_chrome(out: String) {
         minimum_split(88., "standard-split-88", standard.clone()),
         minimum_split(92., "standard-split-92", standard.clone()),
         split::use_copy("compact-copy", standard.clone()),
+        log,
         split::tight_lines(14, 2, standard.clone()),
         split::tight_lines(15, 0, standard.clone()),
+        after_log,
+        bubbles,
         split::share(55, standard.clone()),
         split::share(30, standard.clone()),
+        after_bubbles,
         ("restore the compact workspace", Box::new(|_, window, _| {
             let handle = app_now();
             for name in ["timestamps", "timeformat"] {
