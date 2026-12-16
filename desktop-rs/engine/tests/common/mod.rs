@@ -28,8 +28,10 @@ impl Host {
     }
 
     pub fn start_fixture(name: &str, fixture: &str, extra: &[&str]) -> Self {
-        let dir = std::env::temp_dir().join(format!("clarp-engine-{name}-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        // Parallel variants can use the same fixture name in one test
+        // process. Each Host needs its own port, request log and cleanup.
+        let dir = std::env::temp_dir().join(format!("clarp-engine-{name}-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir(&dir).unwrap();
         let (port, log) = (dir.join("port"), dir.join("host.log"));
         let script = format!("{}/../tests/{fixture}", env!("CARGO_MANIFEST_DIR"));
         let child = Command::new(if cfg!(windows) { "python" } else { "/usr/bin/python3" })
