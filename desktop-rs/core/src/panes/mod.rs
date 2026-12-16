@@ -251,7 +251,7 @@ impl PaneTree {
                 continue;
             }
             let (mut count, mut highest) = (0, 0);
-            if let Some(tree) = deserialize(state.get("root").unwrap_or(&Value::Null), 0, &mut count, &mut highest) {
+            if let Some(tree) = node::live_layout(state.get("root").unwrap_or(&Value::Null), &mut count, &mut highest) {
                 for mut row in tree.panes() {
                     row.insert("shown".into(), json!(false));
                     out.push(row);
@@ -292,16 +292,21 @@ impl PaneTree {
     }
 
     fn encoded_collection(&self) -> String {
-        let mut states: Map<String, Value> =
-            self.workspace_states.iter().map(|(k, v)| (k.clone(), Value::Object(v.clone()))).collect();
-        // Preserve the live in-memory split across tab switches. Its temporary
-        // reader and the zoom that followed it never belong in the saved tree.
-        for id in self.reader_zooms.keys().filter(|id| *id != &self.active_workspace) {
-            if let Some(hidden) = self.workspace_states.get(id)
-                && let Some(root) = deserialize(hidden.get("root").unwrap_or(&Value::Null), 0, &mut 0, &mut 0)
+        let mut states = Map::new();
+        // Hidden workspaces keep their reader in memory, even after manual
+        // zoom. Apply the same projection to disk as for the active tab.
+        for (id, hidden) in &self.workspace_states {
+            if id == &self.active_workspace { continue; }
+            let saved = if let Some(root) = hidden.get("root")
+                && node::has_reader(root)
+                && let Some(tree) = node::live_layout(root, &mut 0, &mut 0)
             {
-                states.insert(id.clone(), Self::persisted_layout(&root, &text(hidden.get("activePaneId")), ""));
-            }
+                let zoom = if self.reader_zooms.contains_key(id) { String::new() } else { text(hidden.get("zoomedPaneId")) };
+                Self::persisted_layout(&tree, &text(hidden.get("activePaneId")), &zoom)
+            } else {
+                Value::Object(hidden.clone())
+            };
+            states.insert(id.clone(), saved);
         }
         let zoom = if self.reader_zooms.contains_key(&self.active_workspace) { "" } else { &self.zoomed_pane_id };
         states.insert(self.active_workspace.clone(), Self::persisted_layout(&self.root, &self.active_pane_id, zoom));
@@ -403,10 +408,18 @@ impl PaneTree {
     }
 
     pub fn load_state(&mut self, state: &Object) -> bool {
+        self.restore_layout(state, false)
+    }
+
+    fn restore_layout(&mut self, state: &Object, live: bool) -> bool {
         let (mut count, mut highest) = (0, 0);
-        let Some(tree) = deserialize(state.get("root").unwrap_or(&Value::Null), 0, &mut count, &mut highest) else {
-            return false;
+        let root = state.get("root").unwrap_or(&Value::Null);
+        let tree = if live {
+            node::live_layout(root, &mut count, &mut highest)
+        } else {
+            deserialize(root, 0, &mut count, &mut highest)
         };
+        let Some(tree) = tree else { return false };
         if count == 0 {
             return false;
         }
@@ -464,7 +477,7 @@ impl PaneTree {
         self.workspace_states.insert(self.active_workspace.clone(), self.save_state());
         let state = self.workspace_states[id].clone();
         self.active_workspace = id.to_owned();
-        self.load_state(&state);
+        self.restore_layout(&state, true);
     }
 
     /// Closes workspace `id`; the active one gives way to its neighbour in
@@ -485,7 +498,7 @@ impl PaneTree {
         let next = ids.get(at + 1).or_else(|| at.checked_sub(1).and_then(|i| ids.get(i))).cloned().unwrap_or_default();
         self.active_workspace = next.clone();
         let state = self.workspace_states.get(&next).cloned().unwrap_or_default();
-        if !self.load_state(&state) {
+        if !self.restore_layout(&state, true) {
             // A neighbour without a saved layout (never left) starts empty.
             let pane = self.next_id("pane");
             self.root = Node::leaf(pane.clone(), String::new());
@@ -506,7 +519,7 @@ impl PaneTree {
         }
         let target_state = self.workspace_states[id].clone();
         let (mut count, mut highest) = (0, 0);
-        let Some(mut target) = deserialize(target_state.get("root").unwrap_or(&Value::Null), 0, &mut count, &mut highest)
+        let Some(mut target) = node::live_layout(target_state.get("root").unwrap_or(&Value::Null), &mut count, &mut highest)
         else {
             return;
         };
@@ -560,7 +573,7 @@ impl PaneTree {
             if *id == self.active_workspace { continue; }
             let Some(root) = state.get_mut("root") else { continue };
             let (mut count, mut highest) = (0, 0);
-            if let Some(mut tree) = deserialize(root, 0, &mut count, &mut highest)
+            if let Some(mut tree) = node::live_layout(root, &mut count, &mut highest)
                 && rewrite(&mut tree, old, new)
             {
                 *root = tree.serialize();

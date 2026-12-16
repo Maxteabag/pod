@@ -463,6 +463,9 @@ fn a_hidden_reader_never_replaces_a_chat_layout_on_restart() {
         let owner = panes.active_pane_id().to_owned();
         panes.open_artifact_pane(&owner);
         panes.zoom_compact_reader();
+        if depth == 8 {
+            assert!(!PaneTree::new().load_state(&panes.save_state()), "saved input keeps the depth limit");
+        }
         panes.navigate("left");
         if manual {
             panes.toggle_zoom();
@@ -482,6 +485,11 @@ fn a_hidden_reader_never_replaces_a_chat_layout_on_restart() {
             resumed.toggle_zoom();
         }
         assert_eq!(resumed.pane_layout(), layout);
+        panes.switch_workspace(&main);
+        assert_eq!(panes.active_pane_id(), owner);
+        assert!(panes.find_artifact_pane().is_some(), "the live reader survives a tab switch");
+        assert!(panes.close_artifact_panes());
+        assert_eq!(panes.zoomed_pane_id(), if manual { owner.as_str() } else { "" });
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
