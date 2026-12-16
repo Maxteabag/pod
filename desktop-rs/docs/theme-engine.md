@@ -373,16 +373,21 @@ full AM/PM string with the renderer. A long clock can move below a short
 outgoing bubble. In other streams it can use the inline Copy column once
 the footer clears the button. Both remain part of the measured message.
 A hover and click check reaches Copy and verifies the isolated clipboard.
-Two more log cases leave little or no spacing after the first line. Run
-`CLARP_CHECK_THEME=hacker slint-app/tests/check.sh workspace-chrome OUT`
-on the test machine for both log cases. Use `CLARP_CHECK_THEME=lemon-pop`
-for the bubble width cases. The running app verifies the requested palette.
+Run `slint-app/tests/check.sh workspace-chrome OUT` on the test machine.
+Every run exercises log clocks at 14px with a 2px paragraph gap and 15px
+with no gap, plus bubble widths of 55% and 30%. The check uses the selected
+theme for the cases its stream supports, temporarily selecting Hacker for
+log or Lemon Pop for bubbles when needed. It verifies the live stream,
+restores the original settings after each pair and checks the palette again.
+Set `CLARP_CHECK_THEME` to exercise a specific preset in the same walk.
 
 The `modules-ui` check scrolls to a required module. It shapes the title,
 status, policy and cost independently of the accessible name. Compact cards
 stack all four labels when the badges would consume the name. Wide ones
-preserve the inset badge corners. The check also measures the editor caption
-gap and the clearance needed by an expanded scrollbar.
+preserve the inset badge corners. The check also compares the last line of
+observed usage against the shaped width of its count, unit and time period.
+It measures the editor caption gap and the clearance needed by an expanded
+scrollbar.
 
 Inspect the PNGs alongside `manifest.json`. The manifest records the
 binary hash, each captured image hash and failures. A missing capture,

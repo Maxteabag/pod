@@ -3,7 +3,11 @@ use crate::AppWindow;
 use crate::e2e::{
     check,
     chrome_layout_checks::{ancestors, descendant},
-    gallery::{edges, errorbar::label_bounds, options::text_size},
+    gallery::{
+        edges,
+        errorbar::{label_bounds, label_item},
+        options::text_size,
+    },
     row_overlap_checks::{rect, visit},
 };
 use beauty_compiler::geometry::Box2;
@@ -172,9 +176,45 @@ pub(super) fn card(window: &AppWindow) {
     recent_metric(window, &card);
 }
 
-// A label can wrap within its box yet leave a single letter as the
-// entire final line. Measure ink there, independently of whitespace
-// characters or how the renderer segments words.
+// Shape just the final count, unit and period in the label's actual font.
+// A row ending with "in 24 h" can be several characters wide and still
+// have stranded the count on the previous line.
+fn group_width(item: &ItemRc, words: &str) -> Option<f32> {
+    use i_slint_core::{
+        graphics::FontRequest,
+        item_rendering::{HasFont, PlainOrStyledText, RenderString},
+        items::{ComplexText, SimpleText, TextWrap},
+    };
+    use std::pin::Pin;
+
+    struct Group(FontRequest, slint::SharedString);
+    impl HasFont for Group {
+        fn font_request(self: Pin<&Self>, _: &ItemRc) -> FontRequest {
+            self.0.clone()
+        }
+    }
+    impl RenderString for Group {
+        fn text(self: Pin<&Self>) -> PlainOrStyledText {
+            PlainOrStyledText::Plain(self.1.clone())
+        }
+    }
+
+    let font = if let Some(t) = item.downcast::<SimpleText>() {
+        t.as_pin_ref().font_request(item)
+    } else {
+        item.downcast::<ComplexText>()?
+            .as_pin_ref()
+            .font_request(item)
+    };
+    let group = Group(font, words.into());
+    Some(
+        item.window_adapter()?
+            .renderer()
+            .text_size(Pin::new(&group), item, None, TextWrap::NoWrap)
+            .width,
+    )
+}
+
 fn recent_metric(window: &AppWindow, card: &ItemRc) {
     let data = window
         .global::<crate::ModulesBridge>()
@@ -186,8 +226,15 @@ fn recent_metric(window: &AppWindow, card: &ItemRc) {
     let Some((_, line)) = text_size(card, text) else {
         return check(false, "missing usage numbers");
     };
-    let Some((x, y, w, h)) = label_bounds(card, text) else {
+    let Some(label) = label_item(card, text) else {
         return check(false, "the observed cost fits the module card");
+    };
+    let (x, y, w, h) = rect(&label);
+    let Some(group) = text
+        .rsplit_once('·')
+        .and_then(|(_, tail)| group_width(&label, tail.trim()))
+    else {
+        return check(false, "missing final usage group");
     };
     let frame = crate::headless::frame_rgb();
     let colors = window.global::<crate::Palette>();
@@ -204,9 +251,13 @@ fn recent_metric(window: &AppWindow, card: &ItemRc) {
                 .is_some_and(|p| beauty_compiler::geometry::status_ink(p.0, paper, ink))
         })
     });
+    // Allow the last glyph's side bearing and device-pixel rounding.
+    let span = last.map_or(0., |pos| (pos + 1 - start) as f32 / scale);
     check(
-        last.is_some_and(|pos| pos >= start + px(2. * line)),
-        &format!("observed cost ends in a complete group, ink from column {start} to {last:?}"),
+        group > 0. && span >= 2. * line && span + 2. >= group,
+        &format!(
+            "observed cost ends in a complete group, last-line ink reaches {span}px for a {group}px group"
+        ),
     );
 }
 

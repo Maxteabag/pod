@@ -32,7 +32,7 @@ pub(in crate::e2e) fn label_bounds(button: &ItemRc, label: &str) -> Option<Rect>
     label_item(button, label).as_ref().map(bounds)
 }
 
-pub(super) fn label_item(button: &ItemRc, label: &str) -> Option<ItemRc> {
+pub(in crate::e2e) fn label_item(button: &ItemRc, label: &str) -> Option<ItemRc> {
     let mut matched = None;
     visit(button, &mut |item| {
         if !item.is_visible() {
