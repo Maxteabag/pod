@@ -52,6 +52,7 @@ pub(super) fn confirm_reachability(stages: &mut Vec<Stage>, scene: Scene, out: &
                     true
                 }),
             ));
+            let restored = out.to_owned();
             let out = out.to_owned();
             stages.push((
                 "read the confirmation",
@@ -87,12 +88,13 @@ pub(super) fn confirm_reachability(stages: &mut Vec<Stage>, scene: Scene, out: &
                             && within(&keep,&group) && within(&stop,&group)
                             && (keep.0+keep.2+5.<=stop.0 || keep.1+keep.3+5.<=stop.1)
                     }),&format!("the confirmation uses the full line above both choices: {message:?} {buttons:?}"));
+                    lower_corners(w, "process-confirm");
                     shot(&out, "confirmation");
                     headless::press(Key::Escape);
                     true
                 }),
             ));
-            check_small_rail(stages, last);
+            check_small_rail(stages, last, restored);
         }
         Scene::Keys => {
             key_hit(stages);
@@ -305,7 +307,50 @@ pub(super) fn cancel_at_top(stages: &mut Vec<Stage>, by_key: bool) {
     ));
 }
 
-fn check_small_rail(stages: &mut Vec<Stage>, last: std::rc::Rc<std::cell::Cell<Option<f32>>>) {
+/// Check actual fill, not just the corner binding. At a concentric corner
+/// the first filled pixel on the diagonal lies (1 - 1/√2) radii inside.
+fn lower_corners(w: &AppWindow, id: &str) {
+    let row = native_ui_checks::element(id).map(|e| rect(&e));
+    let Some(((x, y, width, height), r)) = row.zip(rail(w, Scene::Jobs)) else {
+        return check(false, &format!("missing bottom surface for {id}"));
+    };
+    let scale = w.window().scale_factor();
+    let inset = r.frame.bounds.bottom() - y - height;
+    let radius = (r.frame.arc() - inset).clamp(0., height.min(width) / 2.);
+    let diagonal = (1. - std::f32::consts::FRAC_1_SQRT_2) * radius * scale;
+    let image = headless::frame_rgb();
+    let px = |v: f32| (v * scale).round() as i32;
+    let bottom = px(y + height) - 1;
+    let palette = w.global::<crate::Palette>();
+    let rgb = |c: slint::Color| [c.red(), c.green(), c.blue()];
+    let fill = rgb(palette.get_control());
+    let paper = rgb(palette.get_raised());
+    let first = |start: i32, sign: i32| {
+        (0..=diagonal.ceil() as i32 + 2).find(|&d| {
+            image
+                .get_pixel_checked((start + sign * d) as u32, (bottom - d) as u32)
+                .is_some_and(|p| {
+                    beauty_compiler::geometry::desktop::stroke_pixel(p.0, fill, paper, None)
+                })
+        })
+    };
+    let samples = [first(px(x), 1), first(px(x + width) - 1, -1)];
+    check(
+        (inset - 8.).abs() * scale <= 0.51
+            && samples
+                .iter()
+                .all(|v| v.is_some_and(|p| (p as f32 - diagonal).abs() <= 1.)),
+        &format!(
+            "{id} keeps the lower corners inset by {inset}, diagonal {diagonal:.2}px, first fill {samples:?}"
+        ),
+    );
+}
+
+fn check_small_rail(
+    stages: &mut Vec<Stage>,
+    last: std::rc::Rc<std::cell::Cell<Option<f32>>>,
+    out: String,
+) {
     stages.push((
         "resize processes",
         Box::new(move |_, w, t| {
@@ -319,6 +364,8 @@ fn check_small_rail(stages: &mut Vec<Stage>, last: std::rc::Rc<std::cell::Cell<O
                     && requests("DELETE", "/background-jobs/test-26").is_empty(),
                 &format!("Escape returns to the last job at {:?}: {after:?}", last.get()),
             );
+            lower_corners(w, "process-job:test-26");
+            shot(&out, "restored");
             w.window().set_size(slint::LogicalSize::new(1280., 80.));
             true
         }),

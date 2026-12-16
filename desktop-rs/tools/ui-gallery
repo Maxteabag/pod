@@ -18,7 +18,7 @@ WALKS = {
                                        ("live", "reconnecting", "offline", "unauthorized", "connecting", "pairing")],
     "scroll-models": ["top", "bottom"],
     "scroll-keys": ["top", "bottom", "keymap-json"],
-    "scroll-jobs": ["top", "bottom", "confirmation"],
+    "scroll-jobs": ["top", "bottom", "confirmation", "restored"],
     "scroll-chat": ["top", "bottom"],
     "sheets": ["keys", "tools", "tools-detail", "tools-filtered"],
     "values": ["value-01", "value-02", "value-03-compact", "value-short", "value-04-compact"],
