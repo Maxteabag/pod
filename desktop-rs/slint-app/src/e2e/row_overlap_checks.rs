@@ -660,11 +660,12 @@ pub(super) fn row_overlap_check(out: String) {
             app.engine.borrow_mut().reconnect();
             true
         })),
-        ("select", Box::new(|app, _, elapsed| {
+        ("select", Box::new(|app, window, elapsed| {
             if app.engine.borrow().connection_state() != "live" || app.engine.borrow().roster().find(SESSION).is_none() || elapsed < Duration::from_millis(500) {
                 return false;
             }
             app.engine.borrow_mut().set_reading_theme("paper");
+            set(window, "shortcutbar");
             check(super::control("/__control/turns", &history()).is_ok(), "the Host takes the chat's history");
             app.engine.borrow_mut().select(SESSION);
             crate::pump();
@@ -761,7 +762,7 @@ pub(super) fn row_overlap_check(out: String) {
             heights_scaled(&small, &large, ratio, "Font size 11px to 22px");
             // The explorer's names and lists, the tab, the pane's title and
             // the shortcut bar.
-            chrome_scaled(&small, &large, 1.0, &["Overlap", "Rachel", "Mike", "Agent conversations", "Archived", "Main", "Insert", "Commands:"], "Font size 11px to 22px leaves the chrome");
+            chrome_scaled(&small, &large, 1.0, &["Overlap", "Rachel", "Mike", "Agent conversations", "Archived", "Commands:"], "Font size 11px to 22px leaves the chrome");
             views_compared(&small_views2.borrow(), &large_views2.borrow());
             set(window, "chromesize=130");
         }),

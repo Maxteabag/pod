@@ -44,7 +44,7 @@ pub fn refocus_check(out: String) {
                 return false;
             }
             check(report().composer_focused, &format!("the composer has the keyboard again after Super+number: {:?}", app.active_report()));
-            check(window.get_keyboard_mode() == "INSERT", &format!("the bar is back in INSERT: {}", window.get_keyboard_mode()));
+            check(crate::e2e::key_scope(window) == "composer", &format!("the bar is back in INSERT: {}", crate::e2e::key_scope(window)));
             headless::type_text("back again");
             true
         })),
@@ -65,11 +65,11 @@ pub fn refocus_check(out: String) {
         ("explorer", Box::new(|_, window, elapsed| {
             if !window.get_sidebar_focused() {
                 return elapsed > Duration::from_secs(2) && {
-                    check(false, &format!("Ctrl+E reaches the explorer after coming back: {}", window.get_keyboard_mode()));
+                    check(false, &format!("Ctrl+E reaches the explorer after coming back: {}", crate::e2e::key_scope(window)));
                     true
                 };
             }
-            check(window.get_keyboard_mode() == "EXPLORER", "Ctrl+E reaches the explorer after coming back");
+            check(crate::e2e::key_scope(window) == "sidebar", "Ctrl+E reaches the explorer after coming back");
             // Alt held into an Alt+Tab away, and back: J moves the cursor.
             away_and_back(Key::Alt);
             check(window.get_sidebar_focused(), "the explorer keeps the keyboard across the switch");
@@ -141,7 +141,7 @@ pub fn refocus_check(out: String) {
                     true
                 };
             }
-            check(window.get_keyboard_mode() == "INSERT", "I reaches the composer from the conversation after coming back");
+            check(crate::e2e::key_scope(window) == "composer", "I reaches the composer from the conversation after coming back");
             shot(&out3, "refocus-03-insert");
             // Back with Alt+Tab, Ctrl seen going down but its release taken
             // by the input method: the window system says nothing is held.

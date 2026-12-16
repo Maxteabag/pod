@@ -1,8 +1,8 @@
 //! Selecting text in the chat. Slint's rich text cannot be selected, so the
 //! loaded chat opens as plain text on the select-text page, where the mouse
-//! or Shift+arrows select and Ctrl+C copies. From a message (its icon, or
-//! `v` on vim mode's cursor) that message starts selected and in view;
-//! from `V` in the chat the caret starts at the latest.
+//! or Shift+arrows select and Ctrl+C copies. Selecting from a message opens
+//! the transcript at that message. From `V` in the chat the caret starts
+//! at the latest.
 
 use clarp_core::protocol::Message;
 use slint::ComponentHandle;
@@ -85,8 +85,7 @@ fn open_chat(app: &App, window: &AppWindow, session: &str, id: Option<&str>) {
     open(app, window, clarp_core::tr!("Select text · {}", name), body, selected);
 }
 
-/// The chat with one message selected (its icon, or `v` on vim mode's
-/// cursor): the selection starts there and reaches any other message.
+/// The chat with one message selected after using its selection action: the selection starts there and reaches any other message.
 pub fn open_message(app: &App, window: &AppWindow, pane: &str, id: &str) {
     open_chat(app, window, &app.session_of(pane), Some(id));
 }

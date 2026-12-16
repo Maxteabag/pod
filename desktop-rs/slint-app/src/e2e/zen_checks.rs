@@ -61,7 +61,7 @@ pub(super) fn zen_reading(out: String) {
     let page_up_offset = scroll.clone();
     let wheel_offset = scroll.clone();
     let arrow_offset = scroll.clone();
-    let vim_offset = scroll.clone();
+    let alternate_offset = scroll.clone();
     let closed_baseline_scroll = scroll.clone();
     let end_scroll = scroll.clone();
     let page_start_row = Rc::new(Cell::new(0));
@@ -73,7 +73,6 @@ pub(super) fn zen_reading(out: String) {
                 if view().session != "rachel" || !report().composer_focused {
                     return false;
                 }
-                run_command(window, "mode-standard");
                 crate::look::set_pref(&app_now(), window, "chatheader", "on");
                 crate::look::set_pref(&app_now(), window, "shortcutbar", "on");
                 crate::look::set_pref(&app_now(), window, "navrail", "on");
@@ -116,6 +115,11 @@ pub(super) fn zen_reading(out: String) {
                 check(
                     chrome() == [true; 6],
                     &format!("all chrome starts visible: {:?}", chrome()),
+                );
+                let header = native_ui_checks::element(&format!("pane-name:{}", app.active_id()));
+                check(
+                    header.as_ref().map(rect).is_some_and(|r| r.1 + r.3 <= transcript().1 + 1.),
+                    "the chat header is above the transcript",
                 );
                 before.set((transcript(), chrome()));
                 shot(&normal_shot, "normal-chat");
@@ -328,7 +332,6 @@ pub(super) fn zen_reading(out: String) {
                         && (transcript(), chrome()) == open_escape.get(),
                     "Escape restores the exact open-sidebar geometry and composer focus",
                 );
-                run_command(window, "mode-keyboard");
                 crate::look::set_pref(&app_now(), window, "chatheader", "off");
                 crate::look::set_pref(&app_now(), window, "shortcutbar", "off");
                 window.set_sidebar_visible(false);
@@ -337,7 +340,7 @@ pub(super) fn zen_reading(out: String) {
             }),
         ),
         (
-            "enter from Keyboard transcript",
+            "enter from the transcript",
             Box::new(move |_, window, elapsed| {
                 if elapsed < Duration::from_millis(300) || !report().transcript_focused {
                     return false;
@@ -360,40 +363,40 @@ pub(super) fn zen_reading(out: String) {
             }),
         ),
         (
-            "Vim j and k",
+            "scroll with arrow keys",
             Box::new(move |_, _, elapsed| {
                 if elapsed < Duration::from_millis(300) {
                     return false;
                 }
-                vim_offset.set(report().offset);
-                headless::press("k");
+                alternate_offset.set(report().offset);
+                headless::press(Key::UpArrow);
                 true
             }),
         ),
         (
-            "Vim k moved up",
+            "Up scrolls",
             Box::new(move |_, _, elapsed| {
                 if elapsed < Duration::from_millis(300) {
                     return false;
                 }
                 check(
                     report().offset > closed_baseline_scroll.get() + 1.,
-                    "k scrolls up in Keyboard mode",
+                    "Up scrolls in Zen",
                 );
                 closed_baseline_scroll.set(report().offset);
-                headless::press("j");
+                headless::press(Key::DownArrow);
                 true
             }),
         ),
         (
-            "Vim j moved down",
+            "Down scrolls",
             Box::new(move |_, _, elapsed| {
                 if elapsed < Duration::from_millis(300) {
                     return false;
                 }
                 check(
                     report().offset < end_scroll.get() - 1.,
-                    "j scrolls down in Keyboard mode",
+                    "Down scrolls in Zen",
                 );
                 headless::press(Key::Escape);
                 true

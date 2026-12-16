@@ -96,8 +96,8 @@ fn the_placeholder_guard_covers_the_actual_draft_and_all_its_layouts() {
     rejects_change(
         "H:",
         primitives,
-        "Design.floating && !Look.keyboard-focus && !Design.borderless ? Design.stroke : 0px",
-        "Design.floating && !Look.keyboard-focus && !Design.borderless ? Space.pin : 0px",
+        "Design.floating && !Design.borderless ? Design.stroke : 0px",
+        "Design.floating && !Design.borderless ? Space.pin : 0px",
     );
     let forms = include_str!("../../slint-app/ui/artifacts/forms.slint");
     rejects_change("H:", forms, "x: Design.input-inset;", "x: Space.medium;");
@@ -238,7 +238,7 @@ fn design_contracts_cover_consumers_and_producers() {
             "component TranscriptRow inherits Rectangle { property <length> column-width: root.list-width; }",
         ),
         (
-            "E:",
+            "busy hue",
             "component Row inherits Rectangle { Text { color: root.chat.busy ? Palette.success : Palette.text; } }",
         ),
         (
@@ -313,7 +313,7 @@ fn clearance_survives_sheet_padding_and_scaled_headers() {
             VerticalLayout {
                 padding: Design.clearance;
                 padding-left: Design.clearance + root.composer-side-air;
-                padding-bottom: Design.clearance + (Design.sheet && !Look.keyboard-focus ? Space.tight : 0px);
+                padding-bottom: Design.clearance + (Design.sheet ? Space.tight : 0px);
                 ComposerReadout { anchor-top: frame.absolute-position.y; }
                 ComposerTool { anchor-top: frame.absolute-position.y; }
                 ComposerKey { TooltipArea { anchor-top: frame.absolute-position.y; } }
@@ -366,16 +366,14 @@ fn clearance_survives_sheet_padding_and_scaled_headers() {
         "Space.tight",
     );
     let look = "global Look {
-        out property <length> header-target: Math.max(Grid.u16, self.keyboard-focus ? Design.target : 0px, Grid.u12);
-        out property <length> header-height: self.keyboard-focus ? Math.max(Grid.u16, self.header-stack + 2 * Space.pin)
-            : Math.max(Grid.u21, self.header-target + 2 * Design.header-air, self.header-stack + 2 * Space.pin);
+        out property <length> header-target: Math.max(Grid.u16, Grid.u12);
+        out property <length> header-height: Math.max(Grid.u21, self.header-target + 2 * Design.header-air, self.header-stack + 2 * Space.pin);
     }";
     rejects_change("A:", look, "2 * Design.header-air", "Design.header-air");
     rejects_change("A:", look, "Math.max(Grid.u21", "Math.min(Grid.u21");
-    rejects_change("A:", look, "Math.max(Grid.u16, self.keyboard-focus", "Math.max(Grid.u15, self.keyboard-focus");
+    rejects_change("A:", look, "Math.max(Grid.u16, Grid.u12", "Math.max(Grid.u15, Grid.u12");
     let sidebar = r#"component Sidebar inherits Rectangle {
-        property <length> frame-air: Math.max(Look.border-width, Look.focus-border-width) + Space.small;
-        property <length> action-inset: Look.keyboard-focus ? Grid.u2 + root.frame-air : Space.normal;
+        property <length> action-inset: Space.normal;
         HorizontalLayout {
             padding-left: root.action-inset;
             padding-right: root.action-inset;
@@ -383,8 +381,6 @@ fn clearance_survives_sheet_padding_and_scaled_headers() {
         }
     }"#;
     rejects_change("A:", sidebar, "Space.normal", "Space.pin");
-    rejects_change("A:", sidebar, "Space.small", "Space.pin");
-    rejects_change("A:", sidebar, "root.frame-air", "Grid.pixel");
 }
 
 #[test]
@@ -455,8 +451,7 @@ fn shared_lane_and_busy_indicator_keep_their_own_roles() {
     let name = "component Row inherits Rectangle {
         Text { text: root.chat.name; color: root.chat.busy && !root.cursor ? Palette.accent : Palette.chrome-text; }
     }";
-    rejects_change("E:", name, "Palette.accent", "Palette.warning");
-    rejects_change("E:", name, "Palette.chrome-text", "Palette.success");
+    rejects_change("busy hue", name, "Palette.accent", "Palette.success");
     let story = "component Row inherits Rectangle {
         AgentAvatar { ring-color: root.chat.story-unseen || root.attention ? Palette.accent : Palette.border; }
     }";
@@ -466,7 +461,7 @@ fn shared_lane_and_busy_indicator_keep_their_own_roles() {
     let pane = "component Pane inherits Rectangle {
         composer-box := Rectangle {
             property <length> card-width: Look.reading-lane(transcript.width);
-            Composer { width: Look.keyboard-focus ? parent.width - 2 * Frame.side : Math.max(0px, composer-box.card-width); }
+            Composer { width: Math.max(0px, composer-box.card-width); }
         }
     }";
     rejects_change("D:", pane, "transcript.width", "root.width");
@@ -485,18 +480,18 @@ fn shared_lane_and_busy_indicator_keep_their_own_roles() {
         "root.width",
     );
     rejects_change(
-        "E:",
+        "busy hue",
         "component Row inherits Rectangle {
         Text { text: root.chat.activity; color: root.chat.busy ? Palette.muted : Palette.warning; }
     }",
-        "root.chat.activity",
-        "root.chat.name",
+        "Palette.muted",
+        "Palette.success",
     );
     rejects_change(
-        "E:",
+        "busy hue",
         include_str!("../../slint-app/ui/sidebar/row.slint"),
-        "size: parent.width;\n                        tone: Palette.accent;",
-        "size: parent.width;\n                        tone: Palette.success;",
+        "root.chat.busy ? Palette.muted : Palette.warning",
+        "root.chat.busy ? Palette.success : Palette.warning",
     );
 }
 
@@ -572,28 +567,18 @@ fn activity_fallback_occupies_one_line_without_suppressing_idle_warnings() {
 }
 
 #[test]
-fn selected_chat_uses_fill_and_only_keyboard_navigation_gets_a_cursor() {
+fn selected_chat_uses_fill() {
     let row = include_str!("../../slint-app/ui/sidebar/row.slint");
     for (from, to) in [
         ("root.chosen ? Palette.control", "root.chosen && !Design.borderless ? Palette.control"),
         ("root.chosen ? Palette.control", "root.current ? Focus.cursor : root.chosen ? Palette.control"),
-        ("Look.keyboard-focus && root.current", "root.current"),
-        ("Look.keyboard-focus ? Grid.optical3 : 0px", "Grid.optical3"),
     ] {
         rejects_change("selected chat's background", row, from, to);
-    }
-    for (from, to) in [
-        ("if root.keyboard-cursor: Rectangle", "if root.chosen: Rectangle"),
-        ("background: Palette.focus;", "background: Palette.accent;"),
-        ("height: parent.height - Space.medium;", "height: self.width;"),
-        ("width: root.cursor-width;", "width: Grid.u3;"),
-    ] {
-        rejects_change("only the current keyboard cursor", row, from, to);
     }
 }
 
 #[test]
-fn keyboard_cursor_cannot_share_the_story_outline() {
+fn sidebar_reserves_the_full_story_outline() {
     let row = include_str!("../../slint-app/ui/sidebar/row.slint");
     for (from, to) in [
         (
@@ -601,12 +586,12 @@ fn keyboard_cursor_cannot_share_the_story_outline() {
             "root.side-pad + root.indent",
         ),
         (
-            "selection.cursor-width + AvatarArt.ring-outset",
-            "selection.cursor-width",
+            "selection.x + AvatarArt.ring-outset",
+            "selection.x",
         ),
         ("AvatarArt.ring-outset + Space.pin", "AvatarArt.ring-outset"),
     ] {
-        rejects_change("keyboard cursor", row, from, to);
+        rejects_change("beside the Story ring", row, from, to);
     }
 }
 

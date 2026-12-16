@@ -438,7 +438,7 @@ pub(crate) fn open_native(app: &App, window: &AppWindow, id: &str, session: &str
 }
 
 /// Reconciles the lazy embedded `wry` WebView with the side panel's state,
-/// active tab, `inpanelwebview` setting / interaction mode, and covering
+/// active tab, `inpanelwebview` setting, and covering
 /// Slint overlays.
 pub fn sync_webview(app: &App, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();

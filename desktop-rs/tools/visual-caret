@@ -159,8 +159,7 @@ def desktop(out, root, base, ref, binary, theme, level):
     home.mkdir(mode=0o700)
     prefs = home / 'prefs.json'
     prefs.write_text(json.dumps({'appearance/readingTheme': theme, 'appearance/navRail': True,
-                                 'appearance/uiScale': 1, 'ui/interactionMode': 'standard',
-                                 'layout/explorerWidth': 260, 'appearance/windowOpacity': level}))
+                                 'appearance/uiScale': 1, 'layout/explorerWidth': 260, 'appearance/windowOpacity': level}))
     env = dict(os.environ, CLARP_BASE_URL=base, CLARP_SETTINGS=str(prefs),
                CLARP_KEYRING='off', CLARP_TOKEN='probe-token', CLARP_TEST_FOREGROUND='1',
                CLARP_AUDIO_OUTPUT='null', CLARP_LANGUAGE='en', WINIT_X11_SCALE_FACTOR='1.5',

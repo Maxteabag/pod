@@ -1,6 +1,5 @@
 import { PickerGrid } from "picker_grid.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
-import { Design } from "../design.slint";
 import { ChromeText } from "../theme.slint";
 import { Palette, Look } from "../theme.slint";
 import { MentionBridge } from "models.slint";
@@ -17,8 +16,8 @@ export component ComposerPlusMenuBody inherits Rectangle {
     border-radius: Look.r-menu;
     border-width: Grid.pixel;
     border-color: Palette.border;
-    drop-shadow-blur: Look.keyboard-focus ? 0px : Grid.u10;
-    drop-shadow-offset-y: Look.keyboard-focus ? 0px : Grid.u3;
+    drop-shadow-blur: Grid.u10;
+    drop-shadow-offset-y: Grid.u3;
     drop-shadow-color: Palette.shadow.with-alpha(0.220);
     accessible-role: list;
     // i18n: composer, accessibility label of the universal "+" context menu
@@ -335,8 +334,8 @@ export component ComposerModelMenuBody inherits Rectangle {
     border-radius: Look.r-menu;
     border-width: Grid.pixel;
     border-color: Palette.border;
-    drop-shadow-blur: Look.keyboard-focus ? 0px : Grid.u10;
-    drop-shadow-offset-y: Look.keyboard-focus ? 0px : Grid.u3;
+    drop-shadow-blur: Grid.u10;
+    drop-shadow-offset-y: Grid.u3;
     drop-shadow-color: Palette.shadow.with-alpha(0.220);
     accessible-role: list;
     accessible-id: "model-picker";

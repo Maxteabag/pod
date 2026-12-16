@@ -73,7 +73,6 @@ pub(super) fn fractional(out: String, theme: &'static str, dpi: f32) -> Stage {
                 || elapsed < std::time::Duration::from_millis(450)
                 || row_portrait(w, "rachel") != super::side(LARGE_COMPACT, dpi)
                 || !idle
-                || w.global::<crate::Look>().get_keyboard_focus()
                 || (w.global::<crate::AvatarArt>().get_compact() - LARGE_COMPACT).abs() > 0.01
                 || w.get_sidebar_focused()
                 || !w.get_explorer_compact()

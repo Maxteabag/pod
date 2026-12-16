@@ -147,7 +147,7 @@ export component Editor inherits Rectangle {
     callback edited <=> inner.edited;
     forward-focus: inner;
     accessible-role: none;
-    border-radius: Look.keyboard-focus ? Design.chip : Design.control;
+    border-radius: Design.control;
     border-width: Grid.pixel;
     border-color: inner.has-focus ? Palette.accent : Palette.border;
     animate border-color { duration: Design.feedback; easing: ease-out; }

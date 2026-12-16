@@ -80,20 +80,6 @@ pub(crate) fn inspect(root: &SyntaxNode, problems: &mut Vec<String>) {
                     );
                 }
             }
-            K::ConditionalElement
-                if expression(&node).contains("Look.keyboard-focus")
-                    && !expression(&node).contains("Look.keyboard-hints")
-                    && node.descendants().any(|item| {
-                        item.kind() == K::Element
-                            && (element(&item) == "KeyTag"
-                                || binding(&item, "text").contains("enter start · esc cancel"))
-                    }) =>
-            {
-                reject(
-                    problems,
-                    "inline hints · respect the keyboard hint preference for shortcut tags",
-                );
-            }
             K::ConditionalElement if expression(&node).contains("has-hover") => {
                 let body = node.text().to_string();
                 if (body.contains("tip") || body.contains("Tip") || body.contains("tooltip"))
@@ -185,16 +171,6 @@ pub(crate) fn inspect(root: &SyntaxNode, problems: &mut Vec<String>) {
                     reject(
                         problems,
                         "duplicate counts · suppress the total when it repeats the unread count",
-                    );
-                }
-                let text = binding(&node, "text");
-                if text.contains("Look.keyboard-focus")
-                    && !text.contains("Look.keyboard-hints")
-                    && (text.contains(" · Enter") || text.contains(" · Esc"))
-                {
-                    reject(
-                        problems,
-                        "inline hints · respect the keyboard hint preference in command captions",
                     );
                 }
                 if element(&node) == "PreviewPanel"

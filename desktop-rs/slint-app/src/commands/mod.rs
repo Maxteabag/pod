@@ -5,7 +5,7 @@
 mod dispatch;
 mod switcher_ops;
 
-pub use dispatch::{new_workspace, run};
+pub use dispatch::run;
 pub use switcher_ops::{
     close_overlay, close_switcher, keymap_export, keymap_import, open_overlay, open_picker,
     open_switcher, refresh_keys, refresh_switcher, roster_note, save_overrides, switcher_adjusted,
@@ -113,7 +113,6 @@ fn toggle_zen_reading(app: &App, window: &AppWindow, origin: ReadingFocus) -> bo
             app.focus_transcript();
         }
     }
-    crate::vim_view::reset();
     show_hints(app, window);
     true
 }
@@ -238,11 +237,6 @@ fn facts(app: &App, window: &AppWindow) -> Facts {
     }
 }
 
-/// Whether Keyboard focus (modal Vim) mode is active.
-pub fn vim_on(app: &App) -> bool {
-    clarp_core::prefs::keyboard_focus(app.engine.borrow().settings())
-}
-
 /// The user's own key bindings, from settings.
 pub fn overrides(app: &App) -> keymap::Overrides {
     overrides_of(&app.engine.borrow())
@@ -364,7 +358,6 @@ pub fn show_hints(app: &App, window: &AppWindow) {
         .filter(|b| b.action != "artifact-open")
         .collect();
     // Each hint's action, beside it (the labels are in the app's language).
-    let mut actions: Vec<&str> = bound.iter().map(|b| b.action).collect();
     let mut hints: Vec<Hint> = bound
         .iter()
         .map(|b| Hint {
@@ -394,10 +387,9 @@ pub fn show_hints(app: &App, window: &AppWindow) {
         })
         .collect();
     if let Some(keys) = card_keys {
-        let at = actions.iter().position(|a| *a == "artifact-previous").map_or(0, |i| i + 1);
+        let at = bound.iter().position(|b| b.action == "artifact-previous").map_or(0, |i| i + 1);
         for (offset, (keys, label)) in keys.into_iter().enumerate() {
             hints.insert(at + offset, Hint { keys: keys.into(), label: label.into() });
-            actions.insert(at + offset, "");
         }
     }
     // From the composer, the way onto the chat's cards.
@@ -405,65 +397,30 @@ pub fn show_hints(app: &App, window: &AppWindow) {
         let keys = format!("{} {}", shown("escape", "Esc"), keymap::shown_or("pane", "artifact-previous", &overrides, "K"));
         // i18n: shortcut bar in the composer, the keys that move the keyboard onto the chat's cards (noun: the artifact cards)
         hints.push(Hint { keys: keys.trim().into(), label: tr!("Cards").into() });
-        actions.push("artifact-previous");
     }
     if state == "keymap" {
         hints = crate::keymap_view::hints(app, window).into_iter().map(|(keys, label)| Hint { keys: keys.into(), label: label.into() }).collect();
-        actions.clear();
     }
     if state == "processes" {
         hints = crate::processes_view::hints();
-        actions.clear();
     }
     if state == "find" {
         hints = crate::find_view::hints();
     }
     if state == "publications" {
         hints = crate::publications_view::hints(window);
-        actions.clear();
     }
     if state == "fonts" {
         hints = crate::font_view::hints();
-        actions.clear();
     }
     if state == "profile" {
         hints = crate::profile_view::hints(app, window);
-        actions.clear();
     }
     if state == "hints" && crate::link_hints::count() == 0 {
         // i18n: shortcut bar while link numbers show, when there is no link on screen to number
         hints = vec![Hint { keys: "".into(), label: tr!("No links on screen").into() }];
-        actions.clear();
     }
-    // Vim mode's own keys lead; Space is its leader, the switcher two of them.
-    if vim_on(app) {
-        for (hint, action) in hints.iter_mut().zip(actions.iter()) {
-            match *action {
-                "switcher" if matches!(state, "pane" | "sidebar") => hint.keys = "Space Space".into(),
-                "artifact-previous" => hint.keys = "Shift+J/K".into(),
-                _ => {}
-            }
-        }
-        let mut lead = crate::vim_view::hints(state);
-        lead.append(&mut hints);
-        hints = lead;
-    }
-    crate::vim_view::show(app, window, state);
-    let mode = match state {
-        // i18n: shortcut bar, the keyboard mode badge in capitals while typing in the composer (as vim's insert mode)
-        "composer" => tr!("INSERT"),
-        // i18n: shortcut bar, the keyboard mode badge in capitals while the keyboard is on the explorer (the list of chats)
-        "sidebar" => tr!("EXPLORER"),
-        // i18n: shortcut bar, the keyboard mode badge in capitals while the keyboard is on the chat
-        "pane" => tr!("CHAT"),
-        // i18n: shortcut bar, the keyboard mode badge in capitals while the key-binding editor is open
-        "keymap" => tr!("KEYS"),
-        // i18n: shortcut bar, the keyboard mode badge in capitals while the font picker is open
-        "fonts" => tr!("FONT"),
-        other => other.to_uppercase(),
-    };
-    window.set_keyboard_mode(mode.into());
-    // The one focus ring follows the same state.
+    // Keep focus-aware controls in sync with keyboard routing.
     window.global::<Focus>().set_mode(state.into());
     // Every scroll report comes here: updating the persistent VecModel in place
     // keeps the shortcut bar untouched when hints are unchanged and updates
@@ -580,8 +537,8 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
     if crate::platform::keyboard::left_to_the_system(&chord, held) {
         return false;
     }
-    // In Standard mode, Ctrl+C on an idle agent passes through instead of firing stop-agent.
-    if chord == "Ctrl+C" && !vim_on(&app) && !facts(&app, &window).busy {
+    // Ctrl+C on an idle agent passes through instead of firing stop-agent.
+    if chord == "Ctrl+C" && !facts(&app, &window).busy {
         return false;
     }
     let state = context(&app, &window);
@@ -679,12 +636,6 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
             crate::processes_view::key(&app, &window, &chord)
         };
         show_hints(&app, &window);
-        return used;
-    }
-    // ---- vim mode: Normal mode's keys and the command line come first.
-    if vim_on(&app)
-        && let Some(used) = crate::vim_view::key(&app, &window, state, text, &chord)
-    {
         return used;
     }
     if window.get_zen_active() && chord == "Escape" && state == "pane" {

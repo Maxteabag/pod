@@ -270,15 +270,12 @@ component UnreadDot inherits Rectangle {
 // reveal bounds cover its full allocation, including the space between tiles.
 component ChatSelection inherits SelectableRow {
     in property <length> corner-limit;
-    property <bool> keyboard-cursor: Look.keyboard-focus && root.current;
     // Reserve its width before focus moves, so portraits never shift.
-    out property <length> cursor-width: Look.keyboard-focus ? Grid.optical3 : 0px;
     property <color> glint: Palette.light ? Palette.sunken : Palette.chrome-text;
-    border-radius: Look.keyboard-focus || Design.ruled ? 0px
-        : Math.min(root.corner-limit, Design.slot ? Design.inner : Design.radius);
+    border-radius: Design.ruled ? 0px : Math.min(root.corner-limit, Design.slot ? Design.inner : Design.radius);
     border-width: Design.borderless || Design.ruled ? 0px
-        : Design.slot || root.keyboard-cursor ? Design.stroke : 0px;
-    border-color: root.keyboard-cursor ? Palette.focus : Palette.border.with-alpha(0.45);
+        : Design.slot ? Design.stroke : 0px;
+    border-color: Palette.border.with-alpha(0.45);
     background: root.down ? (Design.slot ? Palette.sunken : Palette.control)
         : root.chosen ? Palette.control.transparentize(1 - Design.surface-opacity)
         : root.current ? Focus.cursor
@@ -307,14 +304,6 @@ component ChatSelection inherits SelectableRow {
         background: root.glint.with-alpha(Palette.light ? 0.70 : 0.26);
     }
     // A keyboard cursor can be on a different chat from the open one.
-    if root.keyboard-cursor: Rectangle {
-        x: 0px;
-        width: root.cursor-width;
-        height: parent.height - Space.medium;
-        y: (parent.height - self.height) / 2;
-        border-radius: Design.fine;
-        background: Palette.focus;
-    }
 }
 
 export component Row inherits Rectangle {
@@ -360,8 +349,7 @@ export component Row inherits Rectangle {
     property <bool> status-preview: root.chat.busy && root.chat.activity != ""
         && root.chat.activity == root.chat.preview;
     property <length> avatar-size: root.compact ? AvatarArt.compact : AvatarArt.row;
-    property <length> inset-y: Design.ruled || Look.keyboard-focus ? 0px
-        : root.elevated ? Space.tight : Design.slot ? Space.pin : Grid.pixel;
+    property <length> inset-y: Design.ruled ? 0px : root.elevated ? Space.tight : Design.slot ? Space.pin : Grid.pixel;
     // Reserve the ring inside the selection frame before a Story arrives.
     // Density can expand this space but never move a row on a state change.
     property <length> ring-room: root.inset-y + AvatarArt.ring-clearance;
@@ -372,12 +360,10 @@ export component Row inherits Rectangle {
     // portrait can displace the name or the archive restore action.
     // The portrait rail depends only on the layout, never on helper state.
     property <length> column-gap: root.tight-row ? Space.small : Space.room;
-    property <length> side-pad: root.tight-row ? root.ring-room + Space.pin
-        : Look.keyboard-focus ? Space.medium
-        : Design.ruled ? Space.inset
+    property <length> side-pad: root.tight-row ? root.ring-room + Space.pin : Design.ruled ? Space.inset
         : root.column-gap + (root.elevated ? Space.tight : 0px);
     property <length> portrait-inset: Math.max(root.side-pad,
-        selection.x + selection.cursor-width + AvatarArt.ring-outset + Space.pin);
+        selection.x + AvatarArt.ring-outset + Space.pin);
     property <length> text-space: Math.max(0px, root.width - root.avatar-size - root.portrait-inset - root.side-pad
         - root.column-gap - (root.chat.archived ? Grid.u15 + root.column-gap : 0px));
     property <length> indent: Math.min(root.chat.depth * Space.inset, Math.max(0px, root.text-space - Grid.u32));
@@ -837,4 +823,3 @@ export component Row inherits Rectangle {
         }
     }
 }
-

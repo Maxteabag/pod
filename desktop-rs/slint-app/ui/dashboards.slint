@@ -1,4 +1,3 @@
-import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ListView, ScrollView, Spinner } from "std-widgets.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
@@ -49,11 +48,11 @@ export component Dashboards inherits Rectangle {
                 spacing: Space.room;
                 Text {
                     // i18n: Dashboard library, page heading in uppercase and regular display styles
-                    text: Look.keyboard-focus ? @tr("DASHBOARDS") : @tr("Dashboards");
+                    text: @tr("Dashboards");
                     color: Palette.text;
-                    font-size: Look.keyboard-focus ? ChromeText.control : ChromeText.body;
+                    font-size: ChromeText.body;
                     font-weight: 600;
-                    letter-spacing: Look.keyboard-focus ? Grid.optical1_2 : 0px;
+                    letter-spacing: 0px;
                     vertical-alignment: center;
                 }
                 Text {
@@ -72,7 +71,7 @@ export component Dashboards inherits Rectangle {
                 }
                 IconTextButton {
                     y: (parent.height - self.height) / 2;
-                    height: Look.keyboard-focus ? Grid.u12 : Grid.u15;
+                    height: Grid.u15;
                     icon: @image-url("icons/refresh.svg");
                     // i18n: Dashboard library, button to load the latest list
                     text: @tr("Refresh");
@@ -81,7 +80,7 @@ export component Dashboards inherits Rectangle {
                 }
                 IconButton {
                     y: (parent.height - self.height) / 2;
-                    size: Look.keyboard-focus ? Grid.u13 : Grid.u15;
+                    size: Grid.u15;
                     icon: @image-url("icons/close.svg");
                     // i18n: Dashboard library, navigation button returning to conversations
                     label: @tr("Back to chats");

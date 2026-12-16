@@ -268,7 +268,7 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
         }
         ("Pane", "PaneJumpButton") => {
             if !binding(element, "x").is_some_and(|x| {
-                x.contains("root.pane-side+transcript.scrollbar-space+Space.small")
+                x.contains("transcript.scrollbar-space+Space.small")
                     && x.contains("-Math.max(")
             }) {
                 report("keep Jump to latest clear of the expanded scrollbar");

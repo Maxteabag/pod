@@ -60,7 +60,7 @@ export global Palette {
     in property <length> body-size: Grid.optical15;
     in property <string> body-family: "Figtree";
     // Interface labels, sidebar, headers and controls: proportional sans-serif
-    // in Standard mode, IBM Plex Mono in Keyboard focus mode or terminal themes.
+    // for proportional themes and IBM Plex Mono for terminal themes.
     in property <string> chrome-family: "Figtree";
     in property <string> display-family: "Figtree";
     // Code blocks and tool output: the reader's own font when it is
@@ -204,9 +204,9 @@ export global Look {
     // draft. Reserve Attach and either Stop or Record. Zoom and measure
     // remain stored unchanged.
     // A recessed editor has a second frame, even beside Attach.
-    out property <length> editor-air: Design.tactile && !self.keyboard-focus ? Design.input-inset : 0px;
+    out property <length> editor-air: Design.tactile ? Design.input-inset : 0px;
     out property <length> editor-minimum: Grid.u24 + 2 * self.editor-air;
-    out property <length> sheet-air: Design.sheet && Design.borderless && !self.keyboard-focus ? Space.small : 0px;
+    out property <length> sheet-air: Design.sheet && Design.borderless ? Space.small : 0px;
     out property <length> control-lane: 2 * (Design.clearance + self.sheet-air + Design.gap)
         + 2 * Grid.u16 + self.editor-minimum;
     out property <length> popup-limit: Math.min(Grid.u170, Design.viewport-height * 0.55);
@@ -220,7 +220,7 @@ export global Look {
         let edge = viewport < Grid.u75 ? Space.tight : Space.large;
         let available = Math.max(Grid.pixel, viewport - 2 * edge);
         let desired = self.measure > 0px ? self.measure * self.zoom : available;
-        return Math.min(available, self.keyboard-focus ? desired : Math.max(desired, self.control-lane));
+        return Math.min(available, Math.max(desired, self.control-lane));
     }
     in property <int> weight: 400;
     // Derive a fixed baseline from the hint, never from the evolving draft.
@@ -237,8 +237,6 @@ export global Look {
     in property <float> bubble-share: 0.75;
     in property <length> message-spacing: Grid.u7;
     in property <length> pane-gap: Grid.u2;
-    in property <length> border-width: Grid.optical1_5;
-    in property <length> focus-border-width: Grid.optical2_5;
     in property <length> radius: Grid.u3;
     in property <length> scrollbar-width: Grid.optical3;
     // "auto", "always" or "never".
@@ -247,30 +245,25 @@ export global Look {
     in property <bool> follow: true;
     // Up/Down's step in the chat.
     in property <length> line-step: Grid.u20;
-    // Settings → Interaction mode: true for Keyboard focus (modal Esc/Insert,
-    // inline key hints, monospace chrome), false for Standard desktop mode.
-    in property <bool> keyboard-focus: false;
     in property <bool> chat-header: true;
     in property <bool> keyboard-hints: true;
     in property <int> opacity-level: 100;
     in property <int> opacity-floor: 100;
     // At accessibility scales above 150%, grow the unified header as needed.
-    out property <length> header-target: Math.max(Grid.u16, self.keyboard-focus ? Design.target : 0px,
-        Grid.u1 * Math.ceil((11 * self.unit * Design.ratio * Design.ui-leading + 2 * Design.stroke + Space.pin) / Grid.u1));
+    out property <length> header-target: Math.max(Grid.u16, Grid.u1 * Math.ceil((11 * self.unit * Design.ratio * Design.ui-leading + 2 * Design.stroke + Space.pin) / Grid.u1));
     // The title and its optional availability line use identical metrics
     // here and inside each pane, even with an enlarged interface font.
-    out property <length> header-title-size: (self.keyboard-focus ? 12 : 13) * self.unit;
+    out property <length> header-title-size: 13 * self.unit;
     out property <length> header-note-size: 10.5 * self.unit;
     out property <length> header-title-height: Grid.u1 * Math.ceil(self.header-title-size * Design.ui-leading / Grid.u1);
     out property <length> header-note-height: Grid.u1 * Math.ceil(self.header-note-size * Design.ui-leading / Grid.u1);
     out property <length> header-stack: self.header-title-height + Space.pin + self.header-note-height;
-    out property <length> header-height: self.keyboard-focus ? Math.max(Grid.u16, self.header-stack + 2 * Space.pin)
-        : Math.max(Grid.u21, self.header-target + 2 * Design.header-air, self.header-stack + 2 * Space.pin);
-    // Match nested frames to their inset. Keyboard mode keeps compact chrome.
-    out property <length> r-panel: self.keyboard-focus ? Grid.u1 : Design.radius;
-    out property <length> r-card: self.keyboard-focus ? Grid.u1 : Design.card;
-    out property <length> r-control: self.keyboard-focus ? Grid.u1 : Design.control;
-    out property <length> r-chip: self.keyboard-focus ? Grid.u1 : Design.chip;
+    out property <length> header-height: Math.max(Grid.u21, self.header-target + 2 * Design.header-air, self.header-stack + 2 * Space.pin);
+    // Match nested frames to their inset.
+    out property <length> r-panel: Design.radius;
+    out property <length> r-card: Design.card;
+    out property <length> r-control: Design.control;
+    out property <length> r-chip: Design.chip;
     // A menu has a smaller corner than a standalone panel. Its rows
     // sit one inset inside, including at the ends of the scroll range.
     out property <length> r-menu: Math.min(self.r-card, self.r-chip + Space.small);
@@ -278,7 +271,6 @@ export global Look {
     public pure function inner-radius(radius: length, span: length, inset: length) -> length {
         return Math.max(0px, Math.min(radius, span / 2) - inset);
     }
-    out property <length> r-composer: self.keyboard-focus ? 0px : Design.radius;
     out property <duration> t-fast: Design.feedback;
     out property <duration> t-normal: Design.duration;
     out property <duration> t-panel: Design.duration;
@@ -359,134 +351,8 @@ export component ControlLabel inherits Text {
     y: self.room + Math.clamp(self.correction, -self.room, self.room);
 }
 
-// Where the keyboard is: the keyboard map's state (commands::context), set
-// from Rust with the shortcut bar. Every region that owns a state draws the
-// one FocusRing when it is the one; lists mark their cursor with Cursor.
+// Focus scope from the keyboard map, with a shared selection color.
 export global Focus {
     in property <string> mode: "pane";
     out property <color> cursor: Palette.accent.with-alpha(0.16);
-}
-
-// Vim mode: its mode ("" while it is off) and the chat row its cursor is on.
-export global VimBridge {
-    in property <string> mode;
-    in property <string> cursor;
-}
-
-// The focus style: a ring over the region the keyboard is in. Place it last
-// in the region so it draws on top (it fills its parent unless placed); it
-// takes no input. Shown only in Keyboard focus mode; Standard mode uses
-// quiet elevation and subtle borders.
-export component FocusRing inherits Rectangle {
-    in property <bool> shown;
-    border-width: root.shown && Look.keyboard-focus ? Math.max(Grid.pixel, Look.focus-border-width - Grid.optical0_5) : 0px;
-    border-color: Palette.focus;
-    border-radius: Look.radius;
-    opacity: root.shown && Look.keyboard-focus ? 1 : 0;
-    animate opacity { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-}
-
-// Keyboard regions keep their focus outline when the key labels are hidden.
-export global Frame {
-    out property <length> title-height: Grid.u8;
-    out property <length> top: Look.keyboard-hints ? self.title-height : 0px;
-    out property <length> side: Grid.u3;
-    out property <length> bottom: Grid.u3;
-}
-
-export component PaneFrame inherits Rectangle {
-    in property <string> key;
-    in property <string> label;
-    in property <bool> active;
-    // What shows behind the title, so it cuts the border line.
-    in property <color> surface: Palette.window;
-    // An optional title on the right of the border: a name (clickable) and
-    // muted details, as the chat frame shows its agent.
-    in property <string> info-name;
-    in property <string> info;
-    // The colour of `info`, and its accessible id ("" for none).
-    in property <color> info-color: Palette.muted;
-    in property <string> info-id;
-    // Room kept free on the right of the border for a button (the chat's
-    // "⋯" menu), so the title ends before it.
-    in property <length> right-room: 0px;
-    callback info-clicked();
-    property <color> tone: root.active ? Palette.focus : Palette.border;
-    // Thicker when focused, so which pane has the keyboard shows by width
-    // as well as colour. In Standard mode, keep a calm 1px border without
-    // keyboard-hint title tabs.
-    Rectangle {
-        x: 0;
-        y: Look.keyboard-focus && (Look.keyboard-hints || root.info-name != "" || root.info != "") ? Grid.optical7 : 0px;
-        width: root.width;
-        height: Math.max(0px, root.height - self.y);
-        border-width: Look.keyboard-focus ? (root.active ? Look.focus-border-width : Look.border-width) : (root.active ? Grid.pixel : Grid.pixel);
-        border-color: Look.keyboard-focus ? root.tone : Palette.rule;
-        border-radius: Look.radius;
-        animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-    }
-    if Look.keyboard-focus && Look.keyboard-hints: Rectangle {
-        x: Grid.u5;
-        y: 0;
-        width: title.preferred-width + Grid.u4;
-        height: Grid.u7;
-        background: root.surface;
-        title := Text {
-            accessible-id: "pane-key-legend";
-            x: Grid.u2;
-            height: parent.height;
-            text: "[" + root.key + "] " + root.label;
-            color: root.active ? Palette.focus : Palette.muted;
-            font-size: 11 * Look.unit;
-            font-weight: root.active ? 700 : 400;
-            vertical-alignment: center;
-            animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-        }
-    }
-    // Sized from its two texts' own widths (not from a layout sized by
-    // this box, which could settle on a stale width and leave the title
-    // mid-border with the line missing after it).
-    property <length> info-gap: root.info-name != "" && root.info != "" ? Grid.u3 : 0px;
-    property <length> info-room: Math.max(0px, root.width - Grid.u20 - 2 * Grid.u5 - Grid.u30 - root.right-room);
-    property <length> info-want: (root.info-name != "" ? name-text.preferred-width : 0px) + root.info-gap + (root.info != "" ? info-text.preferred-width : 0px);
-    if root.info-name != "" || root.info != "": Rectangle {
-        width: Math.min(root.info-want, root.info-room) + Grid.u4;
-        height: Grid.u7;
-        x: root.width - self.width - Grid.u5 - root.right-room;
-        y: 0;
-        background: root.surface;
-    }
-    name-text := Text {
-        visible: root.info-name != "";
-        x: root.width - Grid.u5 - root.right-room - Grid.u2 - Math.min(root.info-want, root.info-room);
-        y: 0;
-        height: Grid.u7;
-        width: Math.min(self.preferred-width, root.info-room);
-        text: root.info-name;
-        color: name-touch.has-hover ? Palette.accent : Palette.chrome-text;
-        animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-        font-size: 11 * Look.unit;
-        font-weight: 700;
-        vertical-alignment: center;
-        overflow: elide;
-        accessible-role: button;
-        // i18n: chat pane border, accessibility label of the agent's name in the top right corner (a button that opens the agent's profile)
-        accessible-label: @tr("Agent profile");
-        name-touch := TouchArea { mouse-cursor: pointer; clicked => { root.info-clicked(); } }
-    }
-    info-text := Text {
-        visible: root.info != "";
-        x: name-text.x + (root.info-name != "" ? name-text.width : 0px) + root.info-gap;
-        y: 0;
-        height: Grid.u7;
-        width: Math.max(0px, root.width - Grid.u5 - root.right-room - Grid.u2 - self.x);
-        text: root.info;
-        color: root.info-color;
-        font-size: 11 * Look.unit;
-        vertical-alignment: center;
-        overflow: elide;
-        accessible-id: root.info-id;
-        accessible-label: root.info;
-    }
 }

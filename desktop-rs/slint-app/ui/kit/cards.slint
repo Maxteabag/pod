@@ -23,8 +23,6 @@ export component Divider inherits Rectangle {
 // A framed surface card with an optional title bar (icon, title, keyboard badge) and child slot.
 export component Card inherits Rectangle {
     in property <string> title;
-    in property <string> key;
-    in property <bool> show-key: false;
     in property <image> icon;
 
     background: Palette.window;
@@ -52,23 +50,6 @@ export component Card inherits Rectangle {
                 text: root.title;
                 horizontal-stretch: 1;
                 vertical-alignment: center;
-            }
-            if root.key != "" && root.show-key: Rectangle {
-                width: key-lbl.preferred-width + Grid.u4;
-                height: ChromeText.label;
-                y: (parent.height - self.height) / 2;
-                border-radius: Design.fine;
-                border-width: Grid.pixel;
-                border-color: Palette.border;
-                accessible-role: none;
-                key-lbl := Text {
-                    text: root.key;
-                    color: Palette.muted;
-                    font-family: Palette.code-family;
-                    font-size: ChromeText.micro;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
             }
         }
         @children

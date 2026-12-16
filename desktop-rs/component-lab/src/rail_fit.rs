@@ -17,7 +17,7 @@ const PRIMARY: &[&str] = &[
     "dashboards",
     "organization",
 ];
-const FOOTER: &[&str] = &["voice", "interaction-mode", "settings"];
+const FOOTER: &[&str] = &["voice", "settings"];
 
 fn items(keys: &[&str]) -> ModelRc<RailItem> {
     let fields = keys.iter().map(|&key| RailItem {

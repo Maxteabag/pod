@@ -80,8 +80,6 @@ fn ids_are_unique_and_unknown_falls_back_to_default() {
     assert_eq!(normalized_theme_id(""), "obsidian-frost-dark");
     assert_eq!(normalized_theme_id("paper"), "paper");
     assert_eq!(default_theme_id(), "obsidian-frost-dark");
-    assert_eq!(default_theme_id_for_mode(false), "obsidian-frost-dark");
-    assert_eq!(default_theme_id_for_mode(true), "terminal");
 }
 
 #[test]

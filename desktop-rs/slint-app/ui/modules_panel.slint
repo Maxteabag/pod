@@ -1,6 +1,6 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { CheckBox, ScrollView } from "std-widgets.slint";
-import { ChromeText, FocusRing, Look, Palette } from "theme.slint";
+import { ChromeText, Look, Palette } from "theme.slint";
 import { TextButton } from "kit/buttons.slint";
 import { Editor, Field } from "fields.slint";
 import { SelectBox } from "agent_controls.slint";
@@ -138,7 +138,6 @@ component Badge inherits Rectangle {
 }
 
 component ModuleButton inherits TextButton {
-    FocusRing { shown: button-keys.has-focus; border-radius: Look.r-control; }
     button-keys := FocusScope {
         width: 0px;
         height: 0px;

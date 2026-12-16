@@ -6,7 +6,7 @@
 //! 2. 1,000-turn transcript + 250-delta live streaming burst
 //! 3. Quick Summon / Command Palette (`Ctrl+K`) 200-chat + full catalogue rapid typing burst
 //! 4. Rapid 100-cycle pane/chat switch + `RefreshPlan` dirty-flag coalescing
-//! 5. Modal Vim + hierarchical keymap 5,000-event input storm (`clarp-input`)
+//! 5. Hierarchical keymap 5,000-event input storm (`clarp-input`)
 
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -17,7 +17,6 @@ use clarp_core::presentation::GROUPED;
 use clarp_core::protocol::{Agent, Message, display_name};
 use clarp_engine::Change;
 use clarp_input::keymap::{self, Facts, Overrides, Presses};
-use clarp_input::vim::{Normal, Outcome, Region};
 use clarp_presenter::catalogue::{self, Entry, settings_entries};
 use clarp_presenter::explorer_nav::{
     ExplorerCursor, LIVE_PREVIEW_DEBOUNCE, LivePreviewCoalescer,
@@ -692,11 +691,10 @@ fn stress_04_rapid_100_cycle_pane_chat_switch_and_refresh_coalescing() {
     );
 }
 
-// ---- 5. Modal Vim + hierarchical keymap 5,000-event input storm -------------
+// ---- 5. Hierarchical keymap 5,000-event input storm -------------
 
 #[test]
-fn stress_05_vim_and_hierarchical_keymap_5000_event_input_storm() {
-    let mut vim = Normal::default();
+fn stress_05_hierarchical_keymap_5000_event_input_storm() {
     let mut presses = Presses::default();
     let overrides = Overrides::default();
     let facts = Facts {
@@ -715,34 +713,14 @@ fn stress_05_vim_and_hierarchical_keymap_5000_event_input_storm() {
         queued: true,
     };
 
-    // Repeating 25-event script exercising counts, multi-key chords, leader
-    // sequences, invalid chords, Escape recovery, and hierarchical keymap lookups.
-    let script: &[(&str, Region, &str)] = &[
-        ("J", Region::Chat, "pane"),
-        ("K", Region::Chat, "pane"),
-        ("1", Region::Chat, "pane"),
-        ("2", Region::Chat, "pane"),
-        ("J", Region::Chat, "pane"),
-        ("G", Region::Chat, "pane"),
-        ("G", Region::Chat, "pane"),
-        ("Space", Region::Chat, "pane"),
-        ("W", Region::Chat, "pane"),
-        ("V", Region::Chat, "pane"),
-        ("Space", Region::Chat, "pane"),
-        ("Space", Region::Chat, "pane"),
-        ("Z", Region::Chat, "pane"),
-        ("O", Region::Chat, "pane"),
-        ("Z", Region::Chat, "pane"),
-        ("Q", Region::Chat, "pane"), // invalid chord -> cancels cleanly
-        ("Space", Region::Explorer, "sidebar"),
-        ("Escape", Region::Explorer, "sidebar"), // Escape cancels pending leader
-        ("J", Region::Explorer, "sidebar"),
-        ("K", Region::Explorer, "sidebar"),
-        ("Ctrl+K", Region::Chat, "pane"),
-        ("Ctrl+J", Region::Chat, "composer"),
-        ("Ctrl+E", Region::Chat, "composer"),
-        ("Ctrl+H", Region::Explorer, "sidebar"),
-        ("Right", Region::Explorer, "sidebar"),
+    // A mix of scoped bindings, unbound input, and repeated presses.
+    let script = [
+        ("Up", "pane"), ("Down", "pane"), ("Escape", "composer"),
+        ("Ctrl+K", "pane"), ("Ctrl+J", "composer"), ("Ctrl+E", "composer"),
+        ("Ctrl+H", "sidebar"), ("Right", "sidebar"), ("Right", "sidebar"),
+        ("Ctrl+F", "pane"), ("Ctrl+Shift+F", "composer"), ("Q", "pane"),
+        ("Ctrl+Shift+P", "pane"), ("Ctrl+B", "composer"), ("Ctrl+N", "sidebar"),
+        ("Ctrl+.", "composer"), ("Ctrl+Shift+F11", "pane"),
     ];
 
     let base_time = Instant::now();
@@ -753,35 +731,23 @@ fn stress_05_vim_and_hierarchical_keymap_5000_event_input_storm() {
 
     for i in 0..5_000 {
         let ev_start = Instant::now();
-        let (chord, region, state) = script[i % script.len()];
-        let outcome = vim.feed(region, chord, false);
-        match outcome {
-            Outcome::Run { .. } => ran_actions += 1,
-            Outcome::Pass => {
-                if keymap::action_for(state, chord, &overrides, facts).is_some() {
-                    ran_actions += 1;
-                }
-                let now = base_time + Duration::from_millis((i as u64) * 50);
-                if presses.press(chord, now, window, false)
-                    && keymap::double_action(state, chord, &overrides, facts).is_some()
-                {
-                    ran_actions += 1;
-                }
-            }
-            Outcome::Pending | Outcome::Cancelled => {}
+        let (chord, state) = script[i % script.len()];
+        let now = base_time + Duration::from_millis((i as u64) * 50);
+        let second = presses.press(chord, now, window, false);
+        if (second && keymap::double_action(state, chord, &overrides, facts).is_some())
+            || keymap::action_for(state, chord, &overrides, facts).is_some()
+        {
+            ran_actions += 1;
         }
         samples_us.push(ev_start.elapsed().as_micros());
     }
-    let total = total_start.total("vim");
-    format_stats("vim_keymap_5000_event_storm", &mut samples_us, total);
+    let total = total_start.total("keymap");
+    format_stats("keymap_5000_event_storm", &mut samples_us, total);
 
-    // Ensure Escape always leaves zero stuck pending state.
-    let _ = vim.feed(Region::Chat, "Escape", false);
-    assert!(!vim.pending(), "Escape must clear any pending chord or count");
     assert!(ran_actions > 2_000, "expected > 2,000 dispatched actions, got {ran_actions}");
     assert!(
         total < Duration::from_millis(25),
-        "5,000-event Vim + keymap input storm took {:?}, exceeding 25ms budget",
+        "5,000-event keymap input storm took {:?}, exceeding 25ms budget",
         total
     );
 }

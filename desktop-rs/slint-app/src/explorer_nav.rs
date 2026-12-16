@@ -86,7 +86,7 @@ fn fire_preview(generation: u64) {
 }
 
 /// Cancels any pending live-preview timer immediately (called on Enter, click,
-/// `vim-open`, turning preview off, or leaving the Explorer).
+/// turning preview off, or leaving the sidebar).
 pub fn cancel_preview() {
     NAV.with(|nav| {
         let mut state = nav.borrow_mut();
@@ -127,34 +127,6 @@ pub fn step(app: &Rc<App>, window: &AppWindow, delta: isize) -> bool {
 }
 
 /// Jumps the Explorer cursor directly to the first (`top = true`) or last row
-/// without allocating a session list, arming debounced live preview if enabled.
-pub fn jump_edge(app: &Rc<App>, window: &AppWindow, top: bool) -> bool {
-    let chats = window.get_chats();
-    let len = chats.row_count();
-    if len == 0 {
-        NAV.with(|nav| nav.borrow_mut().cursor.invalidate());
-        return false;
-    }
-    let current = window.get_sidebar_cursor();
-    NAV.with(|nav| {
-        let mut state = nav.borrow_mut();
-        let idx = if top {
-            state.cursor.jump_top(len)
-        } else {
-            state.cursor.jump_bottom(len)
-        };
-        let Some(idx) = idx else { return false };
-        let Some(next_session) = chats.row_data(idx).map(|row| row.session) else {
-            return false;
-        };
-        if next_session != current {
-            window.set_sidebar_cursor(next_session.clone());
-            schedule_preview(&mut state, app, next_session.as_str());
-        }
-        true
-    })
-}
-
 /// Resolves the next/previous chat with wrap-around for global switching
 /// (`next-agent` / `previous-agent`) without allocating a session `Vec`.
 pub fn step_wrapping(window: &AppWindow, current: &str, delta: isize) -> Option<String> {

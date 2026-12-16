@@ -67,7 +67,7 @@ component ArtifactCard inherits Rectangle {
     background: Palette.raised;
     border-width: root.selected ? Grid.u1 : Grid.pixel;
     border-color: root.selected ? Palette.accent : root.artifact.failed ? Palette.danger.with-alpha(0.55) : Palette.rule;
-    border-radius: Look.keyboard-focus ? Design.chip : Design.card;
+    border-radius: Design.card;
     VerticalLayout {
         padding: Space.gutter;
         spacing: Space.normal;
@@ -233,11 +233,11 @@ export component Updates inherits Rectangle {
                 spacing: Space.room;
                 Text {
                     // i18n: Updates page, title at the top (noun, plural)
-                    text: Look.keyboard-focus ? @tr("UPDATES") : @tr("Updates");
+                    text: @tr("Updates");
                     color: Palette.text;
-                    font-size: Look.keyboard-focus ? ChromeText.control : ChromeText.body;
+                    font-size: ChromeText.body;
                     font-weight: 600;
-                    letter-spacing: Look.keyboard-focus ? Grid.optical1_2 : 0px;
+                    letter-spacing: 0px;
                     vertical-alignment: center;
                 }
                 if root.attention.length > 0: Text {
@@ -251,7 +251,7 @@ export component Updates inherits Rectangle {
                 if root.visible && root.loading: Spinner { width: Grid.u8; height: Grid.u8; indeterminate: true; y: (parent.height - self.height) / 2; }
                 IconButton {
                     y: (parent.height - self.height) / 2;
-                    size: Look.keyboard-focus ? Grid.u13 : Grid.u15;
+                    size: Grid.u15;
                     icon: @image-url("icons/refresh.svg");
                     // i18n: Updates page, refresh button (verb phrase); Ctrl+R is its shortcut, key names left as is
                     label: @tr("Refresh updates (Ctrl+R)");
@@ -259,7 +259,7 @@ export component Updates inherits Rectangle {
                 }
                 IconButton {
                     y: (parent.height - self.height) / 2;
-                    size: Look.keyboard-focus ? Grid.u13 : Grid.u15;
+                    size: Grid.u15;
                     icon: @image-url("icons/close.svg");
                     // i18n: Updates page, close button that returns to chats
                     label: @tr("Back to chats");
@@ -361,7 +361,7 @@ export component Updates inherits Rectangle {
                 if root.attention.length > 0: SectionTitle { text: @tr("NEEDS ATTENTION"); }
                 for item in root.attention: Rectangle {
                     background: Palette.raised;
-                    border-radius: Look.keyboard-focus ? Design.fine : Design.card;
+                    border-radius: Design.card;
                     border-width: Grid.pixel;
                     border-color: Palette.rule;
                     VerticalLayout {

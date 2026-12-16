@@ -251,9 +251,6 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             if w.get_switcher_open() || elapsed < Duration::from_millis(250) {
                 return false;
             }
-            run_command(w, "mode-keyboard");
-            // Keyboard mode selects its own default unless a theme has
-            // been set in this mode. Exercise the requested palette here too.
             app_now().engine.borrow_mut().set_reading_theme(&preset());
             crate::pump();
             run_command(w, "switcher");

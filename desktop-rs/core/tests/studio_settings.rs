@@ -25,17 +25,16 @@ impl Drop for File {
 }
 
 #[test]
-fn keyboard_default_and_explicit_studio_dark_survive_reopening() {
+fn default_and_explicit_studio_dark_survive_reopening() {
     let file = File::new();
     let mut settings = file.open();
     assert_eq!(prefs::theme_of(&settings), "obsidian-frost-dark");
-    settings.set(prefs::INTERACTION_MODE_KEY, "keyboard");
     assert!(settings.get(prefs::THEME_KEY).is_none());
-    assert_eq!(prefs::theme_of(&file.open()), "terminal");
+    assert_eq!(prefs::theme_of(&file.open()), "obsidian-frost-dark");
     prefs::set_text(&mut settings, "readingtheme", "studio-dark").unwrap();
     assert_eq!(prefs::theme_of(&file.open()), "studio-dark");
     settings.remove(prefs::THEME_KEY);
-    assert_eq!(prefs::theme_of(&file.open()), "terminal");
+    assert_eq!(prefs::theme_of(&file.open()), "obsidian-frost-dark");
 }
 
 fn draft(label: &str) -> Value {
@@ -105,17 +104,17 @@ fn editing_another_theme_does_not_restore_cleared_custom_fields() {
     let mut first = file.open();
     first.set(
         key,
-        json!({"custom":{"link":"#ffffff"},"terminal":{"text":"#eeeeee"}}),
+        json!({"custom":{"link":"#ffffff"},"obsidian-frost-dark":{"text":"#eeeeee"}}),
     );
     let mut second = file.open();
     first.set(
         key,
-        json!({"terminal":{"text":"#eeeeee","accent":"#cccccc"}}),
+        json!({"obsidian-frost-dark":{"text":"#eeeeee","accent":"#cccccc"}}),
     );
-    prefs::reset(&mut second, prefs::find("color.text").unwrap(), "terminal");
+    prefs::reset(&mut second, prefs::find("color.text").unwrap(), "obsidian-frost-dark");
     assert_eq!(
         file.open().get(key),
-        Some(&json!({"terminal":{"accent":"#cccccc"}}))
+        Some(&json!({"obsidian-frost-dark":{"accent":"#cccccc"}}))
     );
 }
 
@@ -124,14 +123,14 @@ fn replacement_needs_acknowledgment_and_only_removes_custom_overrides() {
     let file = File::new();
     for mut settings in [Settings::in_memory(), file.open()] {
         settings.set(CUSTOM_KEY, draft("Old"));
-        settings.set(prefs::THEME_KEY, "terminal");
+        settings.set(prefs::THEME_KEY, "obsidian-frost-dark");
         settings.set(
             prefs::COLOR_OVERRIDES_KEY,
-            json!({"terminal":{"link":"#ffffff"},"custom":{"text":"#f0e5ff"}}),
+            json!({"obsidian-frost-dark":{"link":"#ffffff"},"custom":{"text":"#f0e5ff"}}),
         );
         settings.set(
             prefs::FONT_OVERRIDES_KEY,
-            json!({"terminal":{"size":18},"custom":{"family":"Mono","size":16}}),
+            json!({"obsidian-frost-dark":{"size":18},"custom":{"family":"Mono","size":16}}),
         );
         let mut snapshot = settings.studio_snapshot();
         assert!(snapshot.has_overrides());
@@ -157,11 +156,11 @@ fn replacement_needs_acknowledgment_and_only_removes_custom_overrides() {
         assert_eq!(reading_theme::effective(CUSTOM_ID)["label"], "New");
         assert_eq!(
             settings.get(prefs::COLOR_OVERRIDES_KEY),
-            Some(&json!({"terminal":{"link":"#ffffff"}}))
+            Some(&json!({"obsidian-frost-dark":{"link":"#ffffff"}}))
         );
         assert_eq!(
             settings.get(prefs::FONT_OVERRIDES_KEY),
-            Some(&json!({"terminal":{"size":18}}))
+            Some(&json!({"obsidian-frost-dark":{"size":18}}))
         );
         if let Some(path) = settings.path() {
             assert_eq!(Settings::at(path).values(), settings.values());
@@ -191,7 +190,7 @@ fn concurrent_custom_change_requires_a_fresh_decision_but_other_edits_survive() 
     assert_eq!(file.open().values(), other.values());
     other.set(
         prefs::FONT_OVERRIDES_KEY,
-        json!({"custom":{"size":16},"terminal":{"size":19}}),
+        json!({"custom":{"size":16},"obsidian-frost-dark":{"size":19}}),
     );
     other.set("drafts/a", "preserve");
     here.apply_studio(&draft("Mine"), &mut snapshot, true)
@@ -199,7 +198,7 @@ fn concurrent_custom_change_requires_a_fresh_decision_but_other_edits_survive() 
     let saved = file.open();
     assert_eq!(
         saved.get(prefs::FONT_OVERRIDES_KEY),
-        Some(&json!({"terminal":{"size":19}}))
+        Some(&json!({"obsidian-frost-dark":{"size":19}}))
     );
     assert_eq!(saved.get(CUSTOM_KEY), Some(&draft("Mine")));
     assert_eq!(saved.get("drafts/a"), Some(&json!("preserve")));
@@ -211,7 +210,7 @@ fn failed_write_keeps_document_selection_overrides_revision_and_slot() {
     let file = File::new();
     let mut here = file.open();
     here.set(CUSTOM_KEY, draft("Old"));
-    here.set(prefs::THEME_KEY, "terminal");
+    here.set(prefs::THEME_KEY, "obsidian-frost-dark");
     here.set(
         prefs::COLOR_OVERRIDES_KEY,
         json!({"custom":{"link":"#eeeeee"}}),
@@ -274,10 +273,10 @@ fn exported_document_and_dependents_import_together_on_clean_and_existing_destin
     for existing in [false, true] {
         if existing {
             target.set(CUSTOM_KEY, draft("Local"));
-            target.set(prefs::THEME_KEY, "terminal");
+            target.set(prefs::THEME_KEY, "obsidian-frost-dark");
             target.set(
                 prefs::FONT_OVERRIDES_KEY,
-                json!({"custom":{"family":"Mono"},"terminal":{"size":16}}),
+                json!({"custom":{"family":"Mono"},"obsidian-frost-dark":{"size":16}}),
             );
         }
         let revision = target.revision();
@@ -297,7 +296,7 @@ fn exported_document_and_dependents_import_together_on_clean_and_existing_destin
         );
         if existing {
             let fonts = reopened.get(prefs::FONT_OVERRIDES_KEY).unwrap();
-            assert_eq!(fonts["terminal"]["size"], 16);
+            assert_eq!(fonts["obsidian-frost-dark"]["size"], 16);
             assert_eq!(fonts["custom"]["family"], "Mono");
         }
     }
@@ -308,11 +307,11 @@ fn exported_document_and_dependents_import_together_on_clean_and_existing_destin
 fn missing_or_invalid_document_never_binds_imported_preferences_to_a_local_slot() {
     let mut target = Settings::in_memory();
     target.set(CUSTOM_KEY, draft("Local"));
-    target.set(prefs::THEME_KEY, "terminal");
+    target.set(prefs::THEME_KEY, "obsidian-frost-dark");
     target.set(prefs::FONT_OVERRIDES_KEY, json!({"custom":{"size":16}}));
     let mut incoming = json!({
         "appearance/readingTheme":"custom",
-        "appearance/fontOverrides":{"custom":{"size":18},"terminal":{"size":19}},
+        "appearance/fontOverrides":{"custom":{"size":18},"obsidian-frost-dark":{"size":19}},
         "appearance/colorOverrides":{"custom":{"link":"#ababab"}},
         "layout/radius":3
     });
@@ -327,10 +326,10 @@ fn missing_or_invalid_document_never_binds_imported_preferences_to_a_local_slot(
         assert_eq!(errors.len(), if invalid { 4 } else { 3 });
         assert_eq!(target.get(CUSTOM_KEY), Some(&draft("Local")));
         assert_eq!(reading_theme::effective(CUSTOM_ID)["label"], "Local");
-        assert_eq!(prefs::theme_of(&target), "terminal");
+        assert_eq!(prefs::theme_of(&target), "obsidian-frost-dark");
         let fonts = target.get(prefs::FONT_OVERRIDES_KEY).unwrap();
         assert_eq!(fonts["custom"]["size"], 16);
-        assert_eq!(fonts["terminal"]["size"].as_f64(), Some(19.0));
+        assert_eq!(fonts["obsidian-frost-dark"]["size"].as_f64(), Some(19.0));
         assert!(target.get(prefs::COLOR_OVERRIDES_KEY).is_none());
     }
     target.set(CUSTOM_KEY, json!({}));
@@ -341,7 +340,7 @@ fn missing_or_invalid_document_never_binds_imported_preferences_to_a_local_slot(
     assert!(exported[prefs::FONT_OVERRIDES_KEY].get(CUSTOM_ID).is_none());
     assert!(
         exported[prefs::FONT_OVERRIDES_KEY]
-            .get("terminal")
+            .get("obsidian-frost-dark")
             .is_some()
     );
     reading_theme::restore(None).unwrap();

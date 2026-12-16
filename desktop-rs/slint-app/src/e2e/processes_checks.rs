@@ -4,10 +4,8 @@
 //! reads again while it shows and scrolls back with k and End; x asks
 //! before stopping (n keeps it running, y stops it, naming the run to the
 //! Host); Escape goes back and then closes, the keyboard back where it was
-//! (all with vim mode off, as the checks start).
-//! Ctrl+K "jobs" opens it too, and there x stops the helper (`/stop`). In
-//! vim mode Space j opens it from the chat, Shift+P from an explorer row,
-//! `:jobs` from the command line. On Updates Ctrl+Shift+P lists every job,
+//! Ctrl+K "jobs" opens it too, and there x stops the helper (`/stop`).
+//! Shift+P opens it from a sidebar row. On Updates Ctrl+Shift+P lists every job,
 //! and a job's Output button opens its output straight away.
 
 use std::time::Duration;
@@ -31,16 +29,12 @@ fn titles(window: &crate::AppWindow) -> Vec<String> {
     window.global::<crate::ProcessesBridge>().get_jobs().iter().map(|j| j.title.to_string()).collect()
 }
 
-fn which(window: &crate::AppWindow) -> Vec<String> {
-    window.get_vim_which().iter().map(|h| format!("{} {}", h.keys, h.label)).collect()
-}
-
 fn open(window: &crate::AppWindow) -> bool {
     window.get_overlay() == "processes"
 }
 
 pub fn processes_check(out: String) {
-    let (out1, out2, out3, out4, out5) = (out.clone(), out.clone(), out.clone(), out.clone(), out);
+    let (out1, out2, out3, out4) = (out.clone(), out.clone(), out.clone(), out);
     let stages: Vec<Stage> = vec![
         ("ready", Box::new(|app, _, _| {
             let loaded = app.engine.borrow().conversation("rachel").is_some_and(|c| !c.rows().is_empty());
@@ -82,7 +76,7 @@ pub fn processes_check(out: String) {
             check(titles(window) == ["Watch the build", "Tail the logs"], &format!("her jobs, oldest first: {:?}", titles(window)));
             let helpers: Vec<String> = window.global::<crate::ProcessesBridge>().get_helpers().iter().map(|h| h.name.to_string()).collect();
             check(helpers == ["Mike"], &format!("and her running helper: {helpers:?}"));
-            check(window.global::<crate::ProcessesBridge>().get_cursor() == 0 && window.get_keyboard_mode() == "PROCESSES", &format!("the keyboard is on the first row ({})", window.get_keyboard_mode()));
+            check(window.global::<crate::ProcessesBridge>().get_cursor() == 0 && crate::e2e::key_scope(window) == "processes", &format!("the keyboard is on the first row ({})", crate::e2e::key_scope(window)));
             check(window.global::<crate::ProcessesBridge>().get_hint() == "j/k move · Enter open · x stop · Esc close", &format!("the panel says its keys: {:?}", window.global::<crate::ProcessesBridge>().get_hint()));
             shot(&out1, "processes-01-list");
             headless::press("j");
@@ -240,48 +234,11 @@ pub fn processes_check(out: String) {
             headless::press(Key::Escape);
             true
         })),
-        ("composer again", Box::new(|app, window, elapsed| {
+        ("composer again", Box::new(|_, window, elapsed| {
             if open(window) || !report().composer_focused || elapsed < Duration::from_millis(300) {
                 return false;
             }
-            // Vim mode (the checks start with it off): Escape leaves the
-            // composer for Normal mode.
-            app.engine.borrow_mut().settings_mut().set(crate::vim_view::SETTING, true);
-            crate::commands::show_hints(app, window);
-            headless::press(Key::Escape);
-            true
-        })),
-        ("normal", Box::new(|_, window, elapsed| {
-            if report().composer_focused || elapsed < Duration::from_millis(400) {
-                return false;
-            }
-            check(window.get_vim_mode() == "NORMAL", &format!("Escape leaves the composer for Normal mode: {} {}", window.get_vim_mode(), window.get_keyboard_mode()));
-            headless::press(Key::Space);
-            true
-        })),
-        ("leader", Box::new(move |_, window, elapsed| {
-            if which(window).is_empty() || elapsed < Duration::from_millis(200) {
-                return false;
-            }
-            check(which(window).iter().any(|w| w == "j Jobs and helpers"), &format!("the leader's which-key lists j: {:?}", which(window)));
-            shot(&out5, "processes-05-leader");
-            headless::press("j");
-            true
-        })),
-        ("via leader", Box::new(|_, window, _| {
-            if !open(window) {
-                return false;
-            }
-            check(window.global::<crate::ProcessesBridge>().get_name() == "Rachel", "Space j opens them from the chat");
-            headless::press(Key::Escape);
-            true
-        })),
-        ("chat back", Box::new(|_, window, elapsed| {
-            if open(window) || elapsed < Duration::from_millis(200) {
-                return false;
-            }
-            check(window.get_keyboard_mode() == "CHAT" && !report().composer_focused, &format!("Escape gives the keyboard back to the chat: {}", window.get_keyboard_mode()));
-            headless::press("h");
+            headless::press_with(&[Key::Control], "e");
             true
         })),
         ("explorer", Box::new(|_, window, _| {
@@ -304,16 +261,21 @@ pub fn processes_check(out: String) {
                 return false;
             }
             check(window.get_sidebar_focused(), "Escape gives the keyboard back to the explorer");
-            headless::press_with(&[Key::Shift], ":");
-            headless::type_text("jobs");
-            headless::press(Key::Return);
+            headless::press_with(&[Key::Control], "h");
             true
         })),
-        ("via command line", Box::new(|_, window, _| {
+        ("open processes from the transcript", Box::new(|_, _, _| {
+            if !report().transcript_focused {
+                return false;
+            }
+            headless::press_with(&[Key::Control, Key::Shift], "P");
+            true
+        })),
+        ("via transcript", Box::new(|_, window, _| {
             if !open(window) {
                 return false;
             }
-            check(window.global::<crate::ProcessesBridge>().get_name() == "Rachel", ":jobs opens them");
+            check(window.global::<crate::ProcessesBridge>().get_name() == "Rachel", "Ctrl+Shift+P opens the chat's processes from the transcript");
             headless::press("q");
             true
         })),

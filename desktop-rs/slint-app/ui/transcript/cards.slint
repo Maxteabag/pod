@@ -1,6 +1,6 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
-import { Palette, Focus, ChatLook, Look, ChatText, RevealText, Motion } from "../theme.slint";
+import { Palette, Focus, ChatLook, Look, ChatText, Motion } from "../theme.slint";
 import { ArtifactBridge } from "../artifacts.slint";
 import { KeyHint } from "../kit/chips.slint";
 import { AgentAvatar } from "../avatar.slint";
@@ -12,7 +12,7 @@ import { BlockBridge } from "blocks.slint";
 // Centre the guide under the accordion mark, half a glyph past its inset.
 export component WorkGuide inherits Rectangle {
     in property <length> gap;
-    x: ((Look.keyboard-focus ? Space.tight : Space.room) + Grid.u3) * ChatText.scale - self.width / 2;
+    x: (Space.room + Grid.u3) * ChatText.scale - self.width / 2;
     y: -root.gap;
     width: Grid.optical1_5;
 
@@ -385,8 +385,7 @@ export component LiveItem inherits Rectangle {
         : root.live.status == "stalled" ? Palette.warning
         : root.running ? Palette.accent : Palette.success;
     property <bool> boxed: root.live.kind == "plan" || root.live.kind == "diff";
-    property <bool> calm-accordion: !Look.keyboard-focus
-        && (root.is-accordion || (root.live.kind == "explore" && !root.running));
+    property <bool> calm-accordion: (root.is-accordion || (root.live.kind == "explore" && !root.running));
     border-radius: root.calm-accordion ? Math.max(Grid.u4, Design.control) * ChatText.scale : root.selected || self.boxed ? Design.chip : 0px;
     border-width: root.selected || (root.calm-accordion && !Design.borderless) ? Grid.pixel : 0px;
     // A timer tick replaces LiveRow, including its elapsed text. Drive

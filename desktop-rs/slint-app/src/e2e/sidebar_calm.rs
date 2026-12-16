@@ -122,7 +122,6 @@ pub(super) fn run(out: String) {
             );
             app.engine.borrow_mut().reconnect();
             for (key, value) in [
-                ("interactionmode", "standard"),
                 ("minimalui", "off"),
                 ("density", "comfortable"),
                 ("reducedmotion", "off"),

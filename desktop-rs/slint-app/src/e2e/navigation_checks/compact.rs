@@ -43,11 +43,10 @@ fn sidebar(window: &AppWindow) -> Option<Rect> {
 
 // A queued badge can move the panel across the responsive gutter boundary.
 fn list_inset(window: &AppWindow, width: f32) -> f32 {
-    let keyboard = window.global::<Look>().get_keyboard_focus();
     let design = window.global::<crate::Design>();
-    if !keyboard && design.get_ruled() {
+    if design.get_ruled() {
         0.
-    } else if !keyboard && !design.get_slot() && design.get_glass() {
+    } else if !design.get_slot() && design.get_glass() {
         4.
     } else if width < 180. {
         6.
@@ -111,18 +110,14 @@ fn start_work(processes: bool, suffix: &str) {
 }
 
 pub(super) fn exercise(stages: &mut Vec<Stage>, out: String) {
-    // Finish in the original fixture's mode with both marks still live for
-    // the process popover, theme shots and completion checks.
-    for mode in ["keyboard", "standard"] {
-        for density in ["compact", "spacious", "comfortable"] {
-            exercise_case(stages, mode, density, out.clone());
-        }
+    for density in ["compact", "spacious", "comfortable"] {
+        exercise_case(stages, density, out.clone());
     }
 }
 
-fn exercise_case(stages: &mut Vec<Stage>, mode: &'static str, density: &'static str, out: String) {
+fn exercise_case(stages: &mut Vec<Stage>, density: &'static str, out: String) {
     let pointer = density == "spacious";
-    let processes = mode == "standard" && density == "comfortable";
+    let processes = density == "comfortable";
     let expected_count = if processes { "3" } else { "1" };
     let idle = Rc::new(Cell::new(Rect::default()));
     let before = idle.clone();
@@ -135,11 +130,8 @@ fn exercise_case(stages: &mut Vec<Stage>, mode: &'static str, density: &'static 
             return false;
         }
         let app = app_now();
-        if w.global::<Look>().get_keyboard_focus() != (mode == "keyboard") {
-            crate::look::set_pref(&app, w, "interactionmode", mode);
-        }
         crate::look::set_pref(&app, w, "density", density);
-        // Changing keyboard chrome invalidates the cached width. Show All
+        // Changing density can invalidate the cached width. Show All
         // to initialize it from the queued rows before testing a hold.
         w.invoke_choose_scope("all".into());
         if !pointer {
@@ -168,9 +160,9 @@ fn exercise_case(stages: &mut Vec<Stage>, mode: &'static str, density: &'static 
             _ => pad == 0.0,
         };
         check(
-            look.get_keyboard_focus() == (mode == "keyboard") && density_applied
+            density_applied
                 && w.get_sidebar_focused() != pointer && w.get_sidebar_pointer_in_list() == pointer,
-            &format!("{mode}/{density}: compact explorer held by pointer={pointer}, density pad {pad}"),
+            &format!("{density}: compact explorer held by pointer={pointer}, density pad {pad}"),
         );
         let width = w.get_explorer_compact_width();
         check((120.0..320.0).contains(&width), &format!("the compact explorer narrows to an average row: {width}px"));
@@ -182,15 +174,15 @@ fn exercise_case(stages: &mut Vec<Stage>, mode: &'static str, density: &'static 
         let badge = labelled("Next attention, number 1");
         let mike = explorer_row("Mike").unwrap_or_default();
         check(queued && mike.2 > 0.0 && mike.3 > 0.0
-            && look.get_show_attention_numbers() == (mode == "keyboard")
+            && !look.get_show_attention_numbers()
             && badge.is_some() == look.get_show_attention_numbers()
             && badge.is_none_or(|b| b.3 > 0.0 && within(&b, &mike)),
-            &format!("{mode}/{density}: Mike is next in the queue, badge {badge:?}, row {mike:?}"));
+            &format!("{density}: Mike is next in the queue, badge {badge:?}, row {mike:?}"));
         // Reserve the complete portrait, including its Story ring and
         // the selection inset, before the work marks or badge arrive.
         let art = w.global::<crate::AvatarArt>();
         let design = w.global::<crate::Design>();
-        let inset = if look.get_keyboard_focus() || design.get_ruled() {
+        let inset = if design.get_ruled() {
             0.
         } else if design.get_slot() {
             2.
@@ -203,7 +195,7 @@ fn exercise_case(stages: &mut Vec<Stage>, mode: &'static str, density: &'static 
         let expected = (art.get_compact() + 2. * ring.max(design.get_gap() / 2. + pad))
             .max(design.get_row_height() + 2. * pad);
         check((row.3 - expected).abs() <= 0.5,
-            &format!("{mode}/{density} compact row reserves {expected}px before work starts, got {row:?}"));
+            &format!("{density} compact row reserves {expected}px before work starts, got {row:?}"));
         if processes {
             shot(&out, "sidebar-02-compact");
         }
@@ -219,7 +211,7 @@ fn exercise_case(stages: &mut Vec<Stage>, mode: &'static str, density: &'static 
         {
             return false;
         }
-        let phase = format!("{mode}/{density} held");
+        let phase = format!("{density} held");
         let row = geometry(w, "Rachel", width_before(), &phase);
         check(app.list_frozen.get() && w.get_sidebar_list_held()
             && w.get_sidebar_focused() != pointer && w.get_sidebar_pointer_in_list() == pointer
@@ -243,7 +235,7 @@ fn exercise_case(stages: &mut Vec<Stage>, mode: &'static str, density: &'static 
         }
         // Both names remain, so only the queue reservation changes.
         // Standard mode also reserves it when the number is hidden.
-        let phase = format!("{mode}/{density} released");
+        let phase = format!("{density} released");
         check(QUEUED_BEFORE.with(Cell::get) && w.get_chats().row_count() == 2
             && w.get_chats().iter().all(|c| c.queue == 0),
             &format!("{phase}: both rows remain and the queue is empty"));
@@ -392,7 +384,6 @@ pub(super) fn short_names(stages: &mut Vec<Stage>, out: String) {
             return false;
         }
         short_row(app, w, &out, "sidebar-11-short-released", SHORT_WIDTH, idle.get().0);
-        crate::look::set_pref(&app_now(), w, "interactionmode", "keyboard");
         w.invoke_choose_scope("all".into());
         w.invoke_focus_sidebar();
         w.set_sidebar_cursor("rachel".into());
@@ -400,13 +391,12 @@ pub(super) fn short_names(stages: &mut Vec<Stage>, out: String) {
     })));
     stages.push(("busy keyboard cursor with unified work count", Box::new(move |app, w, elapsed| {
         if !w.get_sidebar_focused() || w.get_sidebar_cursor() != "rachel"
-            || !w.global::<Look>().get_keyboard_focus() || elapsed < Duration::from_millis(650)
+            || elapsed < Duration::from_millis(650)
         {
             return false;
         }
         let row = explorer_row("W").expect("W remains on the keyboard cursor");
         short_row(app, w, &keyed_out, "sidebar-12-short-cursor", SHORT_WIDTH, row);
-        crate::look::set_pref(&app_now(), w, "interactionmode", "standard");
         app.focus_composer();
         true
     })));

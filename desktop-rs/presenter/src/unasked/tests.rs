@@ -222,7 +222,7 @@ fn the_settling_after_the_readers_scroll_is_theirs() {
 fn what_the_reader_asked_for_is_not_movement() {
     let a = frame(0, pinned(4000.0, -20.0, 100.0), &[]);
     let moved = pinned(4000.0, 200.0, 100.0);
-    for asked in ["reader", "key:End", "vim:row", "bar:drag", "seek", "reveal", "load-older", "jump-latest"] {
+    for asked in ["reader", "key:End", "bar:drag", "seek", "reveal", "load-older", "jump-latest"] {
         assert_eq!(movement(&a, &frame(16, moved.clone(), &[asked])), None, "{asked}");
     }
     // Another chat opened: other rows.

@@ -434,10 +434,6 @@ impl LaunchDataPort for Engine {
         Engine::model_catalog_pending(self)
     }
 
-    fn keyboard_focus(&self) -> bool {
-        clarp_core::prefs::keyboard_focus(self.settings())
-    }
-
     fn directory_suggestions(&self) -> Vec<String> {
         Engine::directory_suggestions(self)
     }

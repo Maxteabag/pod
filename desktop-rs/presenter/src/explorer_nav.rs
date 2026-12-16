@@ -159,7 +159,7 @@ struct PendingPreview {
 /// Pure, deterministic debouncer/coalescer for Explorer `explorer/livePreview`.
 ///
 /// Rapid cursor movement replaces the pending target and resets the deadline.
-/// Explicit activation (`Enter`, click, `vim-open`), leaving the Explorer, or
+/// Explicit activation (`Enter`, click), leaving the Explorer, or
 /// disabling preview cancels the pending target and increments `generation` so
 /// any late timer firing is ignored.
 #[derive(Debug, Clone, PartialEq, Eq)]

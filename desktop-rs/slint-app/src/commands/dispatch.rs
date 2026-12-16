@@ -8,7 +8,7 @@ use crate::{App, AppWindow, pump_now};
 use super::switcher_ops::{apply_setting, close_picker};
 use super::{
     close_overlay, close_switcher, context, open_overlay, open_switcher, refresh_switcher,
-    toggle_explanations, vim_on,
+    toggle_explanations,
 };
 
 /// Runs `action`; false for one this app does not do yet, so the key
@@ -39,8 +39,6 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
     }
     let selected = app.engine.borrow().selected_session().to_owned();
     let mut layout_changed = false;
-    // In vim mode a layout changed from Normal mode stays in Normal mode.
-    let typing = context(app, window) == "composer";
     match action {
         "chatheader" => {
             crate::settings_view::change(app, window, "chatheader", 1);
@@ -48,16 +46,6 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         "shortcut-bar" => {
             let next = if window.global::<crate::Look>().get_keyboard_hints() { "off" } else { "on" };
             crate::look::set_pref(app, window, "shortcutbar", next);
-        }
-        "toggle-interaction-mode" => {
-            let next = if vim_on(app) { "standard" } else { "keyboard" };
-            crate::look::set_pref(app, window, "interactionmode", next);
-        }
-        "mode-keyboard" => {
-            crate::look::set_pref(app, window, "interactionmode", "keyboard");
-        }
-        "mode-standard" => {
-            crate::look::set_pref(app, window, "interactionmode", "standard");
         }
         "switcher" => open_switcher(app, window),
         "toggle-zen-reading" => return super::toggle_zen_reading(app, window, super::ReadingFocus::current(app, window)),
@@ -107,8 +95,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
                 return false;
             }
             if !app.engine.borrow().branches_offered(&app.active_session()) { return false; }
-            let cursor = crate::vim_view::cursor();
-            let id = if cursor.is_empty() { app.marked_row() } else { cursor };
+            let id = app.marked_row();
             let revision = app.active_messages().and_then(|rows| {
                 rows.iter().find(|row| row.id == id.as_str()).map(|row| row.branch_revision)
             }).unwrap_or_default();
@@ -443,7 +430,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             }
         }
         "new-workspace" => {
-            new_workspace(app, window, "");
+            new_workspace(app, "");
             return true;
         }
         "close-workspace" => {
@@ -610,8 +597,6 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         app.refresh(&[Change::Panes]);
         if app.engine.borrow().panes().active_is_artifact() {
             window.invoke_focus_artifact_panel();
-        } else if vim_on(app) && !typing {
-            app.focus_transcript();
         } else {
             app.focus_composer();
         }
@@ -620,8 +605,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
 }
 
 /// A new tab (workspace) named `name` ("Workspace N" when empty), opened.
-pub fn new_workspace(app: &Rc<App>, window: &AppWindow, name: &str) {
-    let typing = context(app, window) == "composer";
+fn new_workspace(app: &Rc<App>, name: &str) {
     let name = if name.trim().is_empty() {
         // i18n: the name a new workspace tab gets when the user gives none (noun); {} is its number
         tr!("Workspace {}", app.engine.borrow().panes().workspaces().len() + 1)
@@ -631,7 +615,7 @@ pub fn new_workspace(app: &Rc<App>, window: &AppWindow, name: &str) {
     app.engine.borrow_mut().with_panes(|p| p.create_workspace(&name));
     pump_now(app);
     app.refresh(&[Change::Panes]);
-    if vim_on(app) && !typing { app.focus_transcript() } else { app.focus_composer() }
+    app.focus_composer()
 }
 
 pub(super) fn focus_sidebar(app: &App, window: &AppWindow) {

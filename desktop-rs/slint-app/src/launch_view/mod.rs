@@ -533,11 +533,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> Option<bool> {
     let switcher_open = app.switcher.borrow().open;
     match action {
         "new" => {
-            if !clarp_core::prefs::keyboard_focus(app.engine.borrow().settings()) {
-                open_instant(app, window);
-            } else {
-                open_hub(app, window);
-            }
+            open_instant(app, window);
         }
         "quick-new-agent" => {
             if is_instant_open() {

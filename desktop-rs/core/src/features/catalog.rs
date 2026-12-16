@@ -115,22 +115,6 @@ fn core_descriptor() -> FeatureDescriptor {
                 sidebar_accessible_id: "workspace-menu-artifacts",
                 workspace_menu_order: Some(10),
             },
-            NavRailItemSpec {
-                id: "nav.interaction-mode",
-                feature: ClarpModule::Core,
-                placement: NavPlacement::Footer,
-                order: 950,
-                icon: "interaction-mode",
-                label: "Standard mode",
-                accessible_id: "rail-interaction-mode",
-                action: NavRailAction::Command("toggle-interaction-mode"),
-                badge: None,
-                shortcut: None,
-                in_sidebar_footer: false,
-                sidebar_label: "Standard mode",
-                sidebar_accessible_id: "",
-                workspace_menu_order: None,
-            },
         ],
         commands: vec![
             CommandSpec {
@@ -147,12 +131,6 @@ fn core_descriptor() -> FeatureDescriptor {
             },
             CommandSpec {
                 id: "toggle-artifacts",
-                feature: ClarpModule::Core,
-                shortcut: None,
-                in_palette: false,
-            },
-            CommandSpec {
-                id: "toggle-interaction-mode",
                 feature: ClarpModule::Core,
                 shortcut: None,
                 in_palette: false,

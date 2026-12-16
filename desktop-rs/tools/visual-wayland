@@ -128,7 +128,7 @@ def render(root, out, theme, stack):
     def change(value):
         data = json.loads(prefs.read_text()) if prefs.exists() else {}
         data.update({"appearance/windowOpacity": value, "layout/explorerWidth": 260,
-                     "ui/interactionMode": "standard", "appearance/readingTheme": theme,
+                     "appearance/readingTheme": theme,
                      "appearance/navRail": True, "appearance/uiScale": 1})
         tmp = prefs.with_suffix(".new")
         tmp.write_text(json.dumps(data))

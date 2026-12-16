@@ -2,7 +2,7 @@ import { ListScrollbar } from "kit/list_scrollbar.slint";
 import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
-import { Palette, Look, Motion, ChatLook } from "theme.slint";
+import { Palette, Look, Motion } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
 
 // A theme-native dropdown selector replacing Fluent's white ComboBox chrome.
@@ -20,7 +20,7 @@ export component SelectBox inherits Rectangle {
     height: Grid.u16;
     min-width: Grid.u60;
     horizontal-stretch: 1;
-    border-radius: Look.keyboard-focus ? Design.fine : Design.control;
+    border-radius: Design.control;
     border-width: Grid.pixel;
     border-color: focus-scope.has-focus ? Palette.accent
         : touch.has-hover && root.enabled ? Palette.accent.with-alpha(0.55)

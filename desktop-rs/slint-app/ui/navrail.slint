@@ -1,7 +1,7 @@
 import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
-import { Palette, Look, ChatLook } from "theme.slint";
+import { Palette, Look } from "theme.slint";
 import { TooltipArea } from "tooltip.slint";
 
 export struct RailItem {
@@ -28,7 +28,6 @@ export component RailIcon inherits Image {
         : root.icon-key == "dashboards" ? @image-url("icons/rail-dashboards.svg")
         : root.icon-key == "organization" ? @image-url("icons/rail-org.svg")
         : root.icon-key == "voice" ? (root.muted ? @image-url("icons/rail-muted.svg") : @image-url("icons/rail-sound.svg"))
-        : root.icon-key == "interaction-mode" ? @image-url("icons/keyboard.svg")
         : @image-url("icons/rail-settings.svg");
 }
 
@@ -111,7 +110,6 @@ export component NavRail inherits Rectangle {
     in property <bool> artifacts-open;
     in property <int> artifacts-count;
     in property <bool> muted;
-    in property <bool> keyboard-focus;
     in property <string> server-initial;
     in property <[RailItem]> primary-items;
     in property <[RailItem]> footer-items;
@@ -240,23 +238,12 @@ export component NavRail inherits Rectangle {
             property <bool> update-badge: item.action == "settings" && root.host-update-available;
             badge: self.update-badge ? 1 : item.badge;
             alert-badge: self.update-badge;
-            tip: self.update-badge ? @tr("Settings · Host update available")
-                : item.icon-key == "voice"
-                ? (root.muted
-                    // i18n: navigation rail, tooltip of the speaker button while spoken replies are off (a state); Ctrl+M toggles it, key names left as is
+            tip: self.update-badge ? @tr("Settings · Host update available") : item.icon-key == "voice" ? (root.muted
+
                     ? @tr("Voice replies muted (Ctrl+M)")
-                    // i18n: navigation rail, tooltip of the speaker button while spoken replies are on (a state); Ctrl+M toggles it, key names left as is
-                    : @tr("Voice replies on (Ctrl+M)"))
-                : item.icon-key == "interaction-mode"
-                ? (root.keyboard-focus
-                    // i18n: navigation rail, tooltip of the interaction mode toggle while Keyboard focus mode is active
-                    ? @tr("Keyboard focus mode")
-                    // i18n: navigation rail, tooltip of the interaction mode toggle while Standard mode is active
-                    : @tr("Standard mode"))
-                : item.tip;
-            selected: item.action-kind == "surface" ? root.surface == item.action
-                : item.action == "toggle-interaction-mode" ? root.keyboard-focus
-                : item.selected;
+
+                    : @tr("Voice replies on (Ctrl+M)")) : item.tip;
+            selected: item.action-kind == "surface" ? root.surface == item.action : item.selected;
             clicked => { root.item-clicked(item.action-kind, item.action); }
         }
         Rectangle {

@@ -24,7 +24,7 @@ pub fn problems(settings: &Settings) -> Vec<String> {
         match spec.scope {
             Scope::Global => {
                 if let Some(Err(error)) = settings.get(spec.key).map(|raw| decode(spec, raw)) {
-                    // A removed preset falls back to the interaction mode's theme.
+                    // A removed preset falls back to the default theme.
                     let fallback = if spec.key == THEME_KEY { Value::from(theme.as_str()) } else { default_value(spec, &theme) };
                     // i18n: Settings file problems and :set errors, shown on the settings page; {0} is the problem (one of the "must be" lines), {1} the default value used instead
                     out.push(tr!("{0}; using {1}", error, display_local(spec, &fallback)));

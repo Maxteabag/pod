@@ -645,14 +645,6 @@ fn host() -> Vec<Setting> {
 
 fn keyboard() -> Vec<Setting> {
     vec![
-        Setting::choice(
-            entry::INTERACTION_MODE,
-            "KEYBOARD",
-            |_| presenter::interaction_mode_choices(),
-            |app| clarp_core::prefs::choice_of(app.engine.borrow().settings(), "interactionmode"),
-            |app, window, value| crate::look::set_pref(app, window, "interactionmode", value),
-        )
-        .reset_preference(),
         Setting::toggle(
             entry::SHORTCUT_BAR,
             "KEYBOARD",

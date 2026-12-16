@@ -40,9 +40,7 @@ fn section_of(spec: &prefs::Spec) -> (&'static str, &'static str) {
 pub(super) fn register() -> Vec<Setting> {
     let mut out = Vec::new();
     for spec in prefs::specs() {
-        // DESK-068: `vim` is a 1:1 alias of `interaction-mode` (which stays
-        // synced with `keymap/vim` in core::prefs); never duplicate it in the UI.
-        if spec.name == "vim" || look::CATALOGUED.iter().any(|(name, _)| *name == spec.name) {
+        if look::CATALOGUED.iter().any(|(name, _)| *name == spec.name) {
             continue;
         }
         let (section, group) = section_of(spec);

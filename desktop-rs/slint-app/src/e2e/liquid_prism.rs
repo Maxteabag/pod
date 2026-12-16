@@ -21,7 +21,6 @@ pub(super) fn check_theme(out: String) {
                 if app.engine.borrow().connection_state() != "live" {
                     return false;
                 }
-                crate::look::set_pref(&app_now(), window, "interactionmode", "standard");
                 crate::look::set_pref(&app_now(), window, "uiscale", "1");
                 app.engine
                     .borrow_mut()

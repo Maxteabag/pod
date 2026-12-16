@@ -342,7 +342,6 @@ fn scene(out: &str, theme: &'static str, compact: bool, stages: &mut Vec<Stage>)
 
             for (key, value) in [
                 ("navrail", "on"),
-                ("interactionmode", "standard"),
                 ("minimalui", "off"),
                 ("explorerwidth", "420"),
                 ("compactexplorer", if compact { "on" } else { "off" }),
@@ -433,7 +432,6 @@ fn scene(out: &str, theme: &'static str, compact: bool, stages: &mut Vec<Stage>)
     for (name, kind, rail) in [
         ("New chat", "new-chat", false),
         ("Intentions", "rail", true),
-        ("Standard mode", "keyboard", true),
         ("Record a voice message", "voice", false),
     ] {
         let out = out.to_owned();

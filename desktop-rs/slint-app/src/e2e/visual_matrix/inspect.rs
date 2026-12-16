@@ -642,7 +642,7 @@ fn live_design(
         (
             "chrome",
             palette.get_chrome_family(),
-            crate::view::chrome_family(&case.theme, false),
+            crate::view::chrome_family(&case.theme),
         ),
     ] {
         audit.require(

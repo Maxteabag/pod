@@ -4,7 +4,7 @@ import { Space, Grid } from "@beauty/tokens.slint";
 import { ListView } from "std-widgets.slint";
 import { Field } from "fields.slint";
 import { IconButton, TextButton } from "kit/buttons.slint";
-import { Palette, Focus, FocusRing, Look } from "theme.slint";
+import { Palette, Focus, Look } from "theme.slint";
 
 // One installed family. Its sample is drawn in the selected face.
 export struct FontItem {
@@ -50,12 +50,12 @@ export component FontPicker inherits Rectangle {
         height: root.height - Grid.u24;
         x: root.width - self.width - Grid.u12;
         y: Grid.u12;
-        border-radius: Look.keyboard-focus ? Design.fine : Design.card;
+        border-radius: Design.card;
         background: Palette.raised;
         border-width: Grid.pixel;
         border-color: Palette.border;
-        drop-shadow-blur: Look.keyboard-focus ? Grid.u8 : Grid.u16;
-        drop-shadow-offset-y: Look.keyboard-focus ? 0px : Grid.u5;
+        drop-shadow-blur: Grid.u16;
+        drop-shadow-offset-y: Grid.u5;
         drop-shadow-color: Palette.shadow.with-alpha(0.251);
         clip: true;
         TouchArea { }
@@ -177,7 +177,7 @@ export component FontPicker inherits Rectangle {
                 changed visible-height => { root.reveal-current(); }
                 for font[index] in FontBridge.fonts: Rectangle {
                     height: Grid.u18;
-                    border-radius: Look.keyboard-focus ? Design.fine : Design.control;
+                    border-radius: Design.control;
                     background: index == FontBridge.current ? Focus.cursor : touch.has-hover ? Palette.hover : transparent;
                     accessible-role: list-item;
                     accessible-label: font.name;
@@ -225,9 +225,8 @@ export component FontPicker inherits Rectangle {
                     }
                 }
             }
-            // Mouse-friendly footer buttons in Standard mode; keyboard action list in Keyboard focus mode.
             Rectangle { height: Grid.pixel; background: Palette.rule; }
-            if !Look.keyboard-focus: HorizontalLayout {
+            HorizontalLayout {
                 spacing: Space.normal;
                 // i18n: font picker, reset button
                 TextButton { text: @tr("Reset"); clicked => { FontBridge.act("reset"); } }
@@ -237,21 +236,7 @@ export component FontPicker inherits Rectangle {
                 // i18n: font picker, apply/done button
                 TextButton { text: @tr("Apply"); primary: true; clicked => { FontBridge.act("choose"); } }
             }
-            if Look.keyboard-focus: VerticalLayout {
-                spacing: Space.pin;
-                for entry in FontBridge.actions: action := TouchArea {
-                    height: Math.max(Grid.u11, ChromeText.detail * 1.4);
-                    mouse-cursor: pointer;
-                    clicked => { FontBridge.act(entry.action); }
-                    HorizontalLayout {
-                        spacing: Space.normal;
-                        Text { text: entry.keys; color: Palette.accent; font-size: ChromeText.detail; width: Math.min(panel.width / 2, key-width.preferred-width + Space.tight); overflow: elide; vertical-alignment: center; }
-                        Text { text: entry.label; color: action.has-hover ? Palette.text : Palette.chrome-text; font-size: ChromeText.detail; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                    }
-                }
-            }
         }
-        FocusRing { border-radius: parent.border-radius; shown: Focus.mode == "fonts"; }
     }
     // Keep the current family in view as the keys move it.
     property <int> current: FontBridge.current;

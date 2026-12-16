@@ -143,8 +143,8 @@ export component TypingIndicator inherits Rectangle {
     property <float> phase: root.reduced-motion ? 0.0 : Math.mod(Motion.glow / 1200ms, 1.0);
     width: Grid.u66;
     height: Grid.u16;
-    border-radius: Look.keyboard-focus ? Design.fine : 0px;
-    background: Look.keyboard-focus ? Palette.window : transparent;
+    border-radius: 0px;
+    background: transparent;
     accessible-role: text;
     // i18n: chat, accessibility label of the "Working…" indicator under the last message while the agent works
     accessible-label: @tr("Agent is working");

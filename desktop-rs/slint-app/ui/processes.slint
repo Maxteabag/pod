@@ -238,9 +238,9 @@ export component ProcessPopover inherits Rectangle {
         background: Palette.raised;
         border-width: Grid.pixel;
         border-color: Palette.border;
-        border-radius: Look.keyboard-focus ? Design.fine : Design.card;
-        drop-shadow-blur: Look.keyboard-focus ? 0px : Grid.u12;
-        drop-shadow-offset-y: Look.keyboard-focus ? 0px : Grid.u4;
+        border-radius: Design.card;
+        drop-shadow-blur: Grid.u12;
+        drop-shadow-offset-y: Grid.u4;
         drop-shadow-color: Palette.shadow.with-alpha(0.220);
         clip: true;
         accessible-role: list;
@@ -467,21 +467,6 @@ export component ProcessPopover inherits Rectangle {
                                 clicked => { root.answered(true); }
                             }
                         }
-                    }
-                }
-                if Look.keyboard-focus: Rectangle { height: Grid.pixel; background: Palette.rule; }
-                if Look.keyboard-focus: HorizontalLayout {
-                    padding-left: Space.medium;
-                    padding-right: Space.medium;
-                    padding-top: Space.small;
-                    padding-bottom: Space.normal;
-                    Text {
-                        text: root.hint;
-                        color: Palette.faint;
-                        font-size: ChromeText.micro;
-                        overflow: elide;
-                        accessible-role: text;
-                        accessible-id: "process-hint";
                     }
                 }
             }

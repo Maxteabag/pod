@@ -1,6 +1,6 @@
 import { Design } from "design.slint";
 import { Space, Grid, Defaults } from "@beauty/tokens.slint";
-import { Palette, Look, ChromeText } from "theme.slint";
+import { Palette, ChromeText } from "theme.slint";
 import { AgentAvatar } from "avatar.slint";
 import { Field } from "fields.slint";
 import { TextButton } from "kit/buttons.slint";
@@ -120,7 +120,7 @@ export component StoryViewer inherits Rectangle {
         height: Math.min(parent.height - Grid.u24, Grid.u410);
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        border-radius: Look.keyboard-focus ? Design.chip : Design.card;
+        border-radius: Design.card;
         background: Defaults.media-base;
         border-width: Grid.pixel;
         border-color: Palette.border;

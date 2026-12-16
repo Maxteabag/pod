@@ -24,7 +24,7 @@ for _ in $(seq 200);do if test -s "$work/port";then break;fi; sleep 0.1;done
 test -s "$work/port"
 export HOME="$work/home" XDG_RUNTIME_DIR="$work/run" XDG_CONFIG_HOME="$work/c" XDG_CACHE_HOME="$work/k" XDG_DATA_HOME="$work/d" XDG_STATE_HOME="$work/s" CLARP_SETTINGS="$work/prefs.json"
 export CLARP_BASE_URL="http://127.0.0.1:$(cat "$work/port")" CLARP_TOKEN=probe-token CLARP_AUDIO_OUTPUT=null CLARP_KEYRING=off CLARP_VISUAL_DENSE=1 CLARP_TEST_FOREGROUND=1 CLARP_LANGUAGE=en WINIT_X11_SCALE_FACTOR=2 SLINT_SCALE_FACTOR=2
-echo '{"ui/interactionMode":"standard","appearance/navRail":true,"appearance/readingTheme":"teenage-tactile","appearance/uiScale":1,"layout/explorerWidth":340,"appearance/avatarSize":"large","layout/density":"compact","explorer/compact":true}' >"$CLARP_SETTINGS"
+echo '{"appearance/navRail":true,"appearance/readingTheme":"teenage-tactile","appearance/uiScale":1,"layout/explorerWidth":340,"appearance/avatarSize":"large","layout/density":"compact","explorer/compact":true}' >"$CLARP_SETTINGS"
 "$binary" > "$out/app.log" 2>&1 < /dev/null &
 app=$!
 for _ in $(seq 300);do

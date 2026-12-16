@@ -295,15 +295,6 @@ pub fn shown_or(state_name: &str, action: &str, overrides: &Overrides, default: 
     if overrides.contains_key(action) || yields(action, overrides) { shown(state_name, action, overrides).unwrap_or_default() } else { default.to_owned() }
 }
 
-/// Whether the user bound `chord` themselves in `state` (or further out,
-/// reaching it): their keys win over vim mode's.
-pub fn user_bound(state_name: &str, chord: &str, overrides: &Overrides) -> bool {
-    let chain = chain(state_name);
-    resolve(state_name, overrides, None).iter().filter(|b| b.keys.iter().any(|k| k == chord)).any(|b| {
-        overrides.get(b.action).is_some_and(|contexts| chain.iter().any(|c| contexts.get(*c).is_some_and(|ch| ch.add.iter().any(|k| k == chord))))
-    })
-}
-
 /// The keys the user bound to `action` themselves that reach `state`,
 /// double presses too.
 pub fn user_keys(state_name: &str, action: &str, overrides: &Overrides) -> Vec<String> {

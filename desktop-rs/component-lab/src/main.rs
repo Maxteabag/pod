@@ -57,7 +57,6 @@ fn apply_theme(window: &LabWindow, theme_id: &str) {
     } else {
         slint::language::ColorScheme::Dark
     });
-    window.global::<Look>().set_keyboard_focus(false);
     window.global::<ChatLook>().set_window_shown(true);
     window.global::<ChatLook>().set_reduced_motion(false);
 }

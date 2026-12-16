@@ -8,14 +8,11 @@ pub(super) fn composer_check(out: String) {
     use slint::platform::Key;
     let out2 = out.clone();
     let stages: Vec<Stage> = vec![
-        ("rachel open", Box::new(|app, window, _| {
+        ("rachel open", Box::new(|app, _, _| {
             let open = app.engine.borrow().conversation("rachel").is_some_and(|c| !c.loading() && !c.rows().is_empty());
             if !open {
                 return false;
             }
-            // The buttons check covers Standard mode. Exercise the compact
-            // keyboard composer with the same fake upload and send paths.
-            crate::look::set_pref(&app_now(), window, "interactionmode", "keyboard");
             if let Ok(theme) = std::env::var("CLARP_CHECK_THEME") {
                 app.engine.borrow_mut().set_reading_theme(&theme);
                 crate::pump();
@@ -41,10 +38,9 @@ pub(super) fn composer_check(out: String) {
                 return false;
             }
             check(report().composer_focused, "the composer has the keyboard");
-            check(window.global::<crate::Look>().get_keyboard_focus()
-                && spoken_drawn("composer-attach") && spoken_drawn("composer-voice") && !spoken_drawn("composer-send"),
-                "keyboard draft keeps Attach and Mic without Send");
-            shot(&out, "composer-keyboard-draft");
+            check(spoken_drawn("composer-attach") && spoken_drawn("composer-voice") && !spoken_drawn("composer-send"),
+                "a draft keeps Attach and Mic visible and can be sent with Enter");
+            shot(&out, "composer-draft");
             check(app.engine.borrow().draft("rachel") == "draft one", "typing keeps the chat's draft");
             headless::press_with(&[Key::Control], "a");
             crate::platform::clipboard::copy("første\nandre").unwrap();
@@ -230,7 +226,7 @@ pub(super) fn composer_check(out: String) {
             if !report().transcript_focused {
                 return false;
             }
-            check(window.get_keyboard_mode() == "CHAT", "and Ctrl+H to the chat");
+            check(crate::e2e::key_scope(window) == "pane", "and Ctrl+H to the chat");
             headless::press_with(&[Key::Control], "r");
             true
         })),
@@ -270,7 +266,7 @@ pub(super) fn panes_check(out: String) {
             if !open || !report().composer_focused {
                 return false;
             }
-            check(window.get_keyboard_mode() == "INSERT", &format!("the shortcut bar says INSERT in the composer: {}", window.get_keyboard_mode()));
+            check(crate::e2e::key_scope(window) == "composer", &format!("the composer owns keyboard routing: {}", crate::e2e::key_scope(window)));
             headless::press_with(&[Key::Control, Key::Alt], "v");
             true
         })),
@@ -317,7 +313,7 @@ pub(super) fn panes_check(out: String) {
             if !report().transcript_focused {
                 return false;
             }
-            check(window.get_keyboard_mode() == "CHAT", &format!("Escape leaves the composer for the conversation: {}", window.get_keyboard_mode()));
+            check(crate::e2e::key_scope(window) == "pane", &format!("Escape leaves the composer for the conversation: {}", crate::e2e::key_scope(window)));
             headless::press("e");
             true
         })),
@@ -325,7 +321,7 @@ pub(super) fn panes_check(out: String) {
             if !window.get_sidebar_focused() {
                 return false;
             }
-            check(window.get_keyboard_mode() == "EXPLORER" && window.get_sidebar_cursor() == "rachel", "E moves to the explorer, on the open chat");
+            check(crate::e2e::key_scope(window) == "sidebar" && window.get_sidebar_cursor() == "rachel", "E moves to the explorer, on the open chat");
             headless::press("j");
             true
         })),

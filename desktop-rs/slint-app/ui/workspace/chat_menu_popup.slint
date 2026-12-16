@@ -1,6 +1,6 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
-import { Palette, Look } from "../theme.slint";
+import { Palette } from "../theme.slint";
 import { ProfileBridge } from "../profile.slint";
 import { ChatMenu, ChatMenuItem, PaneView } from "models.slint";
 
@@ -9,12 +9,12 @@ export component ChatMenuPopup inherits Rectangle {
     in property <length> available-height;
     callback open-terminal();
   height: Math.min(root.available-height, menu-list.preferred-height);
-  border-radius: Look.keyboard-focus ? Design.fine : Design.card;
+  border-radius: Design.card;
   border-width: Grid.pixel;
   border-color: Palette.border;
   background: Palette.raised;
-  drop-shadow-blur: Look.keyboard-focus ? 0px : Grid.u10;
-  drop-shadow-offset-y: Look.keyboard-focus ? 0px : Grid.u3;
+  drop-shadow-blur: Grid.u10;
+  drop-shadow-offset-y: Grid.u3;
   drop-shadow-color: Palette.shadow.with-alpha(0.220);
   // Clicks inside stay inside.
   TouchArea { }
@@ -27,8 +27,8 @@ export component ChatMenuPopup inherits Rectangle {
     menu-list := VerticalLayout {
       width: root.width;
       height: self.preferred-height;
-      padding: Look.keyboard-focus ? Space.tight : Space.small;
-      spacing: Look.keyboard-focus ? 0px : Space.pin;
+      padding: Space.small;
+      spacing: Space.pin;
       if ChatMenu.submenu != "": ChatMenuItem {
           id: "chat-menu-back";
           // i18n: chat's ⋯ submenu, back item that returns to the main chat menu
@@ -102,7 +102,7 @@ export component ChatMenuPopup inherits Rectangle {
           value: ChatMenu.skills-count > 0 ? "" + ChatMenu.skills-count : "";
           clicked => { ChatMenu.loaded-skills(); }
       }
-      if ChatMenu.submenu == "" && !Look.keyboard-focus && !ChatMenu.managed-host && root.pane.session != "": ChatMenuItem {
+      if ChatMenu.submenu == "" && !ChatMenu.managed-host && root.pane.session != "": ChatMenuItem {
           id: "chat-menu-terminal";
           // i18n: chat's ⋯ menu, item that opens the agent's terminal
           text: @tr("Open terminal");

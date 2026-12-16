@@ -32,8 +32,7 @@ rejected entries. Other valid entries remain available.
 
 The desktop remembers the selected id and any personal overrides. To use
 the same selection on another computer, copy the theme files separately.
-If the selected id is missing at startup, the desktop uses the current
-interaction mode's default. Opening a preset in Theme Studio edits a copy.
+If the selected id is missing at startup, the desktop uses Obsidian Frost Dark. Opening a preset in Theme Studio edits a copy.
 Applying it replaces the Studio slot and leaves the original file intact.
 
 ## Edit one theme
@@ -294,8 +293,7 @@ fresh output directory for each scene and the prebuilt E2E binary.
 
 - `gallery-options` checks eight Effort choices and sends the last one to
   the fake Host. It also tries to pack the measured strings on one line.
-- `settings-scope` selects both tabs by click and number key in Standard
-  and Keyboard modes. It checks the actual inset, effective radii and
+- `settings-scope` selects both tabs by click and number key in the desktop layout. It checks the actual inset, effective radii and
   painted curves of the frame and selected tab.
 - `conversation-view` opens a single step with the pointer and a longer
   reply's work with W. It checks that the wrench and its hit target share
@@ -406,8 +404,7 @@ the badge, the complete value and the next row at 760 and 1280 logical
 pixels. It repeats the compact check at 150% text size and requires the
 short Ctrl+B value to remain inline. A separate resize sequence keeps
 the selected Export row and its path in view as the window narrows or
-loses height. In Keyboard mode, a long preference key can wrap below the
-control. Use `CLARP_CHECK_THEME` to select a preset for the scope and
+loses height. Use `CLARP_CHECK_THEME` to select a preset for the scope and
 search checks.
 
 Inspect the PNGs alongside `manifest.json`. The manifest records the
@@ -506,7 +503,7 @@ identity before pairing the frames.
 
 ## The window and keyboard
 
-Standard mode starts in Obsidian Frost Dark. In Settings → Appearance,
+The desktop starts in Obsidian Frost Dark. In Settings → Appearance,
 drag **Window opacity** from 40% to 100%. Arrows step one point and Delete
 restores 95%. The global `appearance/windowOpacity` preference also applies
 to the player and preview manager, across presets and personal color changes.

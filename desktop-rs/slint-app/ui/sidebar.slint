@@ -4,7 +4,7 @@ import { Surface, Panel, Button, Row as MenuRow, SectionHeader, ChromeLabel } fr
 import { ListView } from "std-widgets.slint";
 import { TooltipArea } from "tooltip.slint";
 import { Field } from "fields.slint";
-import { Palette, Focus, FocusRing, Frame, PaneFrame, Look, ChromeText } from "theme.slint";
+import { Palette, Look, ChromeText } from "theme.slint";
 import { ProfileBridge } from "profile.slint";
 import { HostDownBridge, HostDownListRow } from "host_down.slint";
 import { RailItem } from "navrail.slint";
@@ -166,19 +166,14 @@ export component Sidebar inherits Surface {
     }
     // The [e] Explorer frame holds the whole sidebar: search, New chat,
     // scope and the list.
-    property <bool> explorer-active: Focus.mode == "sidebar" || Focus.mode == "search";
-    property <length> frame-air: Math.max(Look.border-width, Look.focus-border-width) + Space.small;
-    property <length> action-inset: Look.keyboard-focus ? Grid.u2 + root.frame-air : Space.normal;
-    property <length> search-height: Look.keyboard-focus ? Math.max(Grid.u17, Look.header-target) : Look.header-target;
-    property <bool> elevated-rows: !Look.keyboard-focus && !Design.slot && !Design.ruled
-        && (Design.glass || (Design.lifted && !root.compact));
+    property <length> action-inset: Space.normal;
+    property <length> search-height: Look.header-target;
+    property <bool> elevated-rows: !Design.slot && !Design.ruled && (Design.glass || (Design.lifted && !root.compact));
     // Ruled rows meet the edge. Floating rows reserve part of the common
     // gutter inside the list for their shadow.
-    property <length> list-inset: Design.ruled && !Look.keyboard-focus ? 0px
-        : root.elevated-rows ? Space.tight : root.width < Grid.u90 ? Space.small : Space.normal;
+    property <length> list-inset: Design.ruled ? 0px : root.elevated-rows ? Space.tight : root.width < Grid.u90 ? Space.small : Space.normal;
     // Four filter targets still fit across the narrowest compact sidebar.
-    property <length> scope-pad: (root.width < Grid.u90 ? Space.small
-        : Look.keyboard-focus ? Space.inset : Space.normal) - root.list-inset;
+    property <length> scope-pad: (root.width < Grid.u90 ? Space.small : Space.normal) - root.list-inset;
     // Placed (x/y/width/height bound to parent) so no lazily instantiated
     // ListView row or badge can ever propagate an intrinsic min-width up to
     // AppWindow's HorizontalLayout and widen the sidebar mid-traversal.
@@ -187,18 +182,14 @@ export component Sidebar inherits Surface {
         y: 0px;
         width: parent.width;
         height: parent.height;
-        // With hints hidden the top stroke can still be wider than the header gap.
-        padding-top: Look.keyboard-focus ? Space.pin + Math.max(Frame.top,
-            root.frame-air - Space.normal) : 0px;
+        padding-top: 0px;
         padding-left: 0px;
         padding-right: 0px;
         padding-bottom: 0px;
         spacing: 0px;
-        // Match the other columns' header in Standard mode. In keyboard
-        // mode the labelled frame already reserves space along the top.
         Rectangle {
             min-width: 0px;
-            height: Look.keyboard-focus ? Look.header-target + 2 * Space.normal : Look.header-height;
+            height: Look.header-height;
             vertical-stretch: 0;
             HorizontalLayout {
                 min-width: 0px;
@@ -223,17 +214,9 @@ export component Sidebar inherits Surface {
                         border-radius: new-chat.border-radius;
                         search-icon: self.width >= Grid.u55;
                         clearable: self.width >= Grid.u36;
-                        placeholder-text: root.compact
-                            // i18n: chat list (narrow sidebar), placeholder of the search field that filters the chats (verb)
-                            ? @tr("Search")
-                            : Look.keyboard-focus
-                            // i18n: chat list, placeholder of the search field that filters the chats; "/" is the keyboard key that focuses the field, keep it
-                            ? @tr("Search agents · /")
-                            // i18n: chat list (Standard mode), placeholder of the search field that filters the chats
-                            : @tr("Search chats…");
+                        placeholder-text: root.compact ? @tr("Search") : @tr("Search chats…");
                         edited => { root.filter-changed(); }
                     }
-                    FocusRing { border-radius: search.border-radius; shown: Focus.mode == "search"; }
                 }
                 new-chat := Button {
                     y: (parent.height - self.height) / 2;
@@ -266,7 +249,7 @@ export component Sidebar inherits Surface {
                     }
                 }
             }
-            if !Look.keyboard-focus && !Design.borderless: Rectangle {
+            if !Design.borderless: Rectangle {
                 y: parent.height - Design.stroke;
                 width: parent.width;
                 height: Design.stroke;
@@ -279,7 +262,7 @@ export component Sidebar inherits Surface {
             padding-top: Design.gap;
             padding-left: root.list-inset;
             padding-right: root.list-inset;
-            padding-bottom: Look.keyboard-focus ? (Space.normal + Frame.bottom) : Space.normal;
+            padding-bottom: Space.normal;
             spacing: Design.gap;
         // Keep the minimal switcher available while filtering and browsing other lists.
         if root.minimal && (search.has-focus || search.text != "" || root.showing-pairs || root.showing-archive): HorizontalLayout {
@@ -326,7 +309,7 @@ export component Sidebar inherits Surface {
                 min-width: 0px;
                 clip: true;
                 height: Design.target + 2 * Space.tight;
-                border-radius: Look.keyboard-focus ? Look.r-control : Design.inner + Space.tight;
+                border-radius: Design.inner + Space.tight;
                 background: Design.ruled || Design.borderless ? transparent : Palette.sunken;
                 border-width: Design.ruled || Design.borderless ? 0px : Design.stroke;
                 border-color: Palette.rule;
@@ -623,7 +606,7 @@ export component Sidebar inherits Surface {
         // When the left navigation rail is hidden in Standard mode, keep
         // one-click access to Updates, Workspace/More popover, and Settings
         // in a calm symmetrical 3-button footer strip.
-        if !Look.keyboard-focus && !root.nav-rail-visible && root.footer-nav-items.length > 0: SidebarFooterStrip {
+        if !root.nav-rail-visible && root.footer-nav-items.length > 0: SidebarFooterStrip {
             surface: root.surface;
             attention: root.attention;
             intentions-attention: root.intentions-attention;
@@ -637,8 +620,8 @@ export component Sidebar inherits Surface {
         }
         }
     }
-    // Single crisp vertical separator on the sidebar's trailing edge (Standard mode).
-    if !Look.keyboard-focus && !Design.borderless: Rectangle {
+    // Single crisp vertical separator on the sidebar's trailing edge.
+    if !Design.borderless: Rectangle {
         x: parent.width - Design.stroke;
         y: 0px;
         width: Design.stroke;
@@ -646,20 +629,9 @@ export component Sidebar inherits Surface {
         background: Palette.rule;
     }
     // Keep the keyboard frame level with the pane frames.
-    if Look.keyboard-focus: PaneFrame {
-        x: Grid.u2;
-        y: Grid.u1;
-        width: parent.width - Grid.u4;
-        height: parent.height - Grid.u2;
-        key: Focus.mode == "composer" ? "ctrl+e" : "e";
-        // i18n: sidebar, title on the frame around the chat list (noun: the panel that lists the agents' chats); the key shown beside it stays as is
-        label: @tr("Explorer");
-        active: root.explorer-active;
-        surface: Palette.sunken;
-    }
     // Concentric Workspace / More popover anchored above the footer, overlaid
     // without affecting sidebar width.
-    if root.workspace-menu-open && !Look.keyboard-focus && !root.nav-rail-visible: WorkspacePopover {
+    if root.workspace-menu-open && !root.nav-rail-visible: WorkspacePopover {
         x: 0px;
         y: 0px;
         width: parent.width;

@@ -310,7 +310,7 @@ pub fn customize_check(out: String) {
             check(number("radius") == 10.0, &format!("Delete puts Corner radius's default back: {}", number("radius")));
             for line in [
                 "density=compact", "radius=0", "explorerwidth=240", "messagespacing=24", "bubblewidth=60", "measure=60", "paragraphspacing=16",
-                "chromesize=120", "headingscale=180", "codesize=110", "timeformat=24h", "timestamps", "avatarsize=large", "borderwidth=3", "panegap=10",
+                "chromesize=120", "headingscale=180", "codesize=110", "timeformat=24h", "timestamps", "avatarsize=large", "panegap=10",
             ] {
                 check(run(window, &format!("pref-set:{line}")), &format!(":set {line}"));
             }

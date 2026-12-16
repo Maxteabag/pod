@@ -1,7 +1,7 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Backdrop, Design } from "design.slint";
 import { Chip, Button, ChromeLabel } from "primitives.slint";
-import { Palette, Look, Frame, ChromeText, ChatLook } from "theme.slint";
+import { Palette, Look, ChromeText } from "theme.slint";
 import { DraftMirror, ChatChoice, BranchLink, ChatMenu, PaneView, SplitView, WorkspaceTab } from "workspace/models.slint";
 import { Pane } from "workspace/pane.slint";
 
@@ -107,11 +107,10 @@ export component Workspace inherits Rectangle {
     property <length> gap: Math.clamp(Look.pane-gap, 0px, Space.panel);
     // Keep a single Standard-mode pane flush at y=0 so its header hairline
     // aligns pixel-for-pixel with the sidebar and artifact panel headers.
-    property <length> active-gap: !root.zen-reading && (root.splits.length > 0 || Look.keyboard-focus) ? root.gap : 0px;
-    // In Standard mode, hide the top workspace tab strip while there is only
-    // a single workspace; show it automatically once a second workspace exists,
-    // or always in Keyboard focus mode.
-    property <bool> tabs-shown: !root.zen-reading && root.bar-visible && (Look.keyboard-focus || root.workspaces.length > 1);
+    property <length> active-gap: !root.zen-reading && (root.splits.length > 0) ? root.gap : 0px;
+    // Hide the top workspace tab strip while there is only
+    // a single workspace and show it once a second workspace exists.
+    property <bool> tabs-shown: !root.zen-reading && root.bar-visible && (root.workspaces.length > 1);
     property <length> bar-height: root.tabs-shown ? Design.target + Design.gap : 0px;
     property <length> tab-room: Math.max(0px, root.width - Design.gap
         - (root.workspaces.length < 8 ? Design.target + Design.gap / 2 : 0px)
@@ -120,10 +119,8 @@ export component Workspace inherits Rectangle {
     property <bool> warning-shown: !root.zen-reading && root.save-warning != "";
     // The transient notice floats over one complete row. Never push the
     // transcript down when an error arrives or expose part of a portrait.
-    out property <length> banner-height: root.tabs-shown ? root.bar-height
-        : root.save-warning != "" ? root.top
-        : root.active-gap / 2 + (Look.keyboard-focus || root.splits.length > 0 ? Space.pin : 0px)
-            + (Look.keyboard-focus ? Frame.top : 0px) + Look.header-height;
+    out property <length> banner-height: root.tabs-shown ? root.bar-height : root.save-warning != "" ? root.top : root.active-gap / 2 + (root.splits.length > 0 ? Space.pin : 0px)
+            + Look.header-height;
     property <length> area-height: root.height - root.top;
     // AppWindow already fills Palette.window behind Workspace; keeping this
     // transparent avoids a redundant full-window fill on every frame.
@@ -220,10 +217,8 @@ export component Workspace inherits Rectangle {
     }
     public pure function menu-y(p: PaneView) -> length {
         let top = root.absolute-position.y + root.pane-y(p)
-            + (root.splits.length > 0 || Look.keyboard-focus ? Space.pin : 0px)
-            + (Look.keyboard-focus ? Frame.top : 0px);
-        return Look.keyboard-focus && Look.keyboard-hints ? top
-            : top + (Look.chat-header ? Look.header-height : 0px) + Space.tight;
+            + (root.splits.length > 0 ? Space.pin : 0px);
+        return top + (Look.chat-header ? Look.header-height : 0px) + Space.tight;
     }
     for pane in root.panes: Pane {
         // Enlarge the existing active pane without modifying the saved split tree.

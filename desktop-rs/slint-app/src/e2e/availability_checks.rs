@@ -110,19 +110,14 @@ fn header_ink(w: &crate::AppWindow, case: &str) {
 // shorten the status just as the policy chip or the meter arrives.
 fn header_sample(out: String, case: &'static str, width: f32, status: &'static str) -> Stage {
     let mut prepared = false;
-    let accessory = match case {
-        "policy" => Some("header-policy:"),
-        "keyboard" => Some("composer-meter:"),
-        _ => None,
-    };
+    let accessory = if case == "policy" { Some("header-policy:") } else if case == "warning" { Some("composer-meter:") } else { None };
     (case, Box::new(move |_, w, elapsed| {
         if !prepared {
             if case == "scaled" {
                 crate::look::set_pref(&super::app_now(), w, "chromesize", "180");
             }
-            if case == "keyboard" {
+            if case == "warning" {
                 crate::look::set_pref(&super::app_now(), w, "chromesize", "100");
-                super::run_command(w, "mode-keyboard");
                 w.invoke_setting_changed("shortcut-bar".into(), 0);
             }
             let mut pane = view();
@@ -140,8 +135,8 @@ fn header_sample(out: String, case: &'static str, width: f32, status: &'static s
             pane.status = "working".into();
             pane.availability = status.into();
             pane.host = "fixture-host".into();
-            pane.meter = if case == "keyboard" { "context 850K/1M · 85%" } else { "context 198K/1M · 20%" }.into();
-            pane.meter_warn = case == "keyboard";
+            pane.meter = if case == "warning" { "context 850K/1M · 85%" } else { "context 198K/1M · 20%" }.into();
+            pane.meter_warn = case == "warning";
             w.global::<crate::MentionBridge>().set_policy_label(if case == "policy" { "Confidential" } else { "" }.into());
             w.set_panes(slint::ModelRc::new(slint::VecModel::from(vec![pane])));
             prepared = true;
@@ -162,7 +157,7 @@ fn header_sample(out: String, case: &'static str, width: f32, status: &'static s
         check(header_info() == status, &format!("full {case} accessible status: {:?}", header_info()));
         inline_header(w, accessory);
         shot(&out, &format!("header-{case}"));
-        if case != "keyboard" {
+        if case != "warning" {
             header_ink(w, case);
         }
         true
@@ -377,7 +372,7 @@ pub fn agent_availability_check(out: String) {
         header_sample(out.clone(), "policy", 610., "Restarting · unavailable for several minutes"),
         header_sample(out.clone(), "narrow", 312., "Restarting · unavailable for several minutes"),
         header_sample(out.clone(), "scaled", 434., "Restarting"),
-        header_sample(out, "keyboard", 520., "Restarting"),
+        header_sample(out, "warning", 520., "Restarting"),
     ];
     run_stages(stages);
 }

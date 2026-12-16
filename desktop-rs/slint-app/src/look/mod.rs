@@ -151,7 +151,6 @@ struct ShapeInputs {
     body_size: f32,
     body_family: SharedString,
     chrome_family: String,
-    keyboard_focus: bool,
     unit: f32,
     zoom: f32,
     layout: SharedString,
@@ -192,7 +191,6 @@ pub fn apply(app: &App, window: &AppWindow) {
     let family = window.global::<Palette>().get_body_family();
     let family_str = family.as_str();
     let advance = if family_str.contains("Mono") || family_str == "monospace" { 0.6 } else { 0.5 };
-    let keyboard_focus = prefs::keyboard_focus(settings);
     let measure_px = if raw_measure > 0.0 {
         raw_measure * body * advance
     } else if settings.get("typography/measure").is_none() {
@@ -219,8 +217,6 @@ pub fn apply(app: &App, window: &AppWindow) {
     set_if!(look.get_bubble_share(), |v| look.set_bubble_share(v), bubble_width / 100.0);
     set_if!(look.get_message_spacing(), |v| look.set_message_spacing(v), message_spacing);
     set_if!(look.get_pane_gap(), |v| look.set_pane_gap(v), n("panegap"));
-    set_if!(look.get_border_width(), |v| look.set_border_width(v), n("borderwidth"));
-    set_if!(look.get_focus_border_width(), |v| look.set_focus_border_width(v), n("focusborderwidth"));
     set_if!(look.get_radius(), |v| look.set_radius(v), n("radius"));
     set_if!(look.get_scrollbar_width(), |v| look.set_scrollbar_width(v), n("scrollbarwidth"));
     let scrollbar = choice("scrollbar");
@@ -230,7 +226,7 @@ pub fn apply(app: &App, window: &AppWindow) {
     set_if!(look.get_follow(), |v| look.set_follow(v), flag("follow"));
     set_if!(look.get_line_step(), |v| look.set_line_step(v), 40.0 * n("scrollspeed") / 100.0);
     set_if!(look.get_zoom(), |v| look.set_zoom(v), n("chatzoom") / 100.0);
-    let chrome_family = crate::view::chrome_family(&theme_id, keyboard_focus);
+    let chrome_family = crate::view::chrome_family(&theme_id);
     let shape = ShapeInputs {
         code_size,
         paragraph_spacing,
@@ -243,7 +239,6 @@ pub fn apply(app: &App, window: &AppWindow) {
         body_size: body,
         body_family: family,
         chrome_family: chrome_family.clone(),
-        keyboard_focus,
         unit: look.get_unit(),
         zoom: look.get_zoom(),
         layout: window.global::<crate::Design>().get_layout_key(),
@@ -260,7 +255,6 @@ pub fn apply(app: &App, window: &AppWindow) {
         app.chat_stash.borrow_mut().clear();
         app.compact_width_initialized.set(false);
     }
-    set_if!(look.get_keyboard_focus(), |v| look.set_keyboard_focus(v), keyboard_focus);
     set_if!(
         look.get_show_attention_numbers(),
         |v| look.set_show_attention_numbers(v),
@@ -327,7 +321,7 @@ fn changed(app: &Rc<App>, window: &AppWindow, spec: &Spec) {
         crate::avatar_view::apply(app, window);
         crate::avatar_view::remake();
     }
-    if spec.name == "readingtheme" || spec.name == "interactionmode" || spec.name == "vim" {
+    if spec.name == "readingtheme" {
         let (theme, chosen) = {
             let engine = app.engine.borrow();
             let theme = prefs::theme_of(engine.settings());
@@ -336,10 +330,7 @@ fn changed(app: &Rc<App>, window: &AppWindow, spec: &Spec) {
         };
         crate::view::apply_theme(window, &theme, chosen.as_ref());
     }
-    if spec.name == "interactionmode" || spec.name == "vim" {
-        crate::vim_view::reset();
-    }
-    if spec.name == "inpanelwebview" || spec.name == "interactionmode" || spec.name == "vim" {
+    if spec.name == "inpanelwebview" {
         crate::artifact_panel::sync_webview(app, window);
     }
     app.refresh(&[Change::Panes, Change::Preferences]);
@@ -718,7 +709,6 @@ mod tests {
             body_size: 15.0,
             body_family: "Inter".into(),
             chrome_family: "Inter".into(),
-            keyboard_focus: false,
             unit: 1.0,
             zoom: 1.0,
             layout: "bubble/regular/1.4".into(),

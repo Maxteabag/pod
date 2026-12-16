@@ -3,7 +3,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
-import { Palette, Look, Focus, FocusRing } from "../theme.slint";
+import { Palette } from "../theme.slint";
 
 // i18n-screen: launch
 
@@ -46,14 +46,6 @@ export component Caption inherits Text {
     font-size: ChromeText.note;
     font-weight: 600;
     letter-spacing: Grid.optical0_8;
-    vertical-alignment: center;
-}
-
-// The key that drives a section, beside its caption (Keyboard focus mode only).
-export component KeyTag inherits Text {
-    color: Palette.accent;
-    font-size: ChromeText.micro;
-    font-weight: 700;
     vertical-alignment: center;
 }
 
@@ -102,7 +94,7 @@ export component CheckPill inherits Rectangle {
     height: Grid.u15;
     in property <length> cell-width: row.preferred-width;
     width: root.cell-width;
-    border-radius: Look.keyboard-focus ? Design.fine : Design.control;
+    border-radius: Design.control;
     background: touch.has-hover ? Palette.hover : transparent;
     accessible-role: checkbox;
     accessible-label: root.text;
@@ -155,7 +147,7 @@ export component LinkButton inherits Rectangle {
     height: Grid.u15;
     in property <length> cell-width: content.preferred-width;
     width: root.cell-width;
-    border-radius: Look.keyboard-focus ? Design.fine : Design.control;
+    border-radius: Design.control;
     border-width: Grid.pixel;
     border-color: touch.has-hover && root.enabled ? Palette.accent.with-alpha(0.45) : Palette.border;
     background: touch.pressed && root.enabled ? Palette.border : touch.has-hover && root.enabled ? Palette.hover : Palette.control;
@@ -252,7 +244,7 @@ export global LaunchHub {
     callback cancel();
     callback open-connection();
 
-    // Instant New Chat Canvas (Standard mode zero-modal new chat).
+    // Instant New Chat Canvas.
     in-out property <bool> instant-open;
     in property <string> instant-backend-label;
     in property <bool> instant-tiered;
@@ -315,4 +307,3 @@ export global StartAgent {
     callback start();
     callback cancel();
 }
-

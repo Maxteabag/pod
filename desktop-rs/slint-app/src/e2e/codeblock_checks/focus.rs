@@ -1,5 +1,4 @@
-//! A docked viewer participates in split navigation. In Keyboard mode the
-//! previously hidden editor must receive the first key without closing it.
+//! A docked viewer participates in split navigation and restores focus when closed.
 use std::time::Duration;
 
 use slint::platform::Key;
@@ -22,29 +21,24 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
     let folded = out.clone();
     vec![
         (
-            "minimal keyboard mode in chat",
+            "transcript focus in chat",
             Box::new(|_, window, _| {
                 let app = app_now();
-                check(
-                    crate::commands::run(&app, window, "mode-keyboard"),
-                    "enable Keyboard mode",
-                );
                 crate::look::set_pref(&app, window, "shortcutbar", "off");
                 app.focus_transcript();
                 true
             }),
         ),
         (
-            "expand code alongside the folded editor",
+            "expand code alongside the unfocused editor",
             Box::new(|app, window, elapsed| {
                 if elapsed < Duration::from_millis(250) || app.active_report().composer_focused {
                     return false;
                 }
                 check(
-                    crate::commands::vim_on(app)
-                        && !window.get_shortcuts_visible()
+                    !window.get_shortcuts_visible()
                         && app.active_draft().is_empty(),
-                    "Keyboard mode with an empty draft and hints off",
+                    "Transcript focus with an empty draft and hints off",
                 );
                 check(press("code-expand"), "expand the code in a second pane");
                 true

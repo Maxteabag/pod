@@ -1,20 +1,12 @@
-//! One accessible meter moves between the composer, inline Keyboard
-//! header and compact warning. Bindings are read without comments or trivia.
-use super::{K, Node, ancestors, binding, elements, expression, kind, matches, named};
+//! The context meter stays aligned in the header and composer. Bindings are read without comments or trivia.
+use super::{Node, binding, elements, kind, matches, named};
 
 const CENTER: &str = "(parent.height-self.height)/2";
-
-fn condition(node: &Node) -> Option<String> {
-    ancestors(node)
-        .find(|p| p.kind() == K::ConditionalElement)
-        .and_then(|p| p.child_node(K::Expression))
-        .map(|expr| expression(&expr))
-}
 
 fn header(node: &Node, parent: &Node) -> bool {
     if named(node, "header-meter") {
         let visible = binding(node, "visible").as_deref()
-            == Some(r#"!root.tiny&&root.pane.meter-warn&&root.pane.meter!="""#);
+            == Some(r#"root.pane.meter-warn&&root.pane.meter!="""#);
         return visible
             && matches(
                 node,
@@ -47,36 +39,7 @@ fn header(node: &Node, parent: &Node) -> bool {
                 ],
             );
     }
-    let guard = condition(node);
-    // With no subtitle the meter can follow the name directly.
-    if guard.as_deref() == Some(r#"Look.keyboard-focus&&!Look.keyboard-hints&&root.pane.meter!="""#)
-    {
-        return matches(
-            node,
-            &[
-                ("x", "header-name.x+header-name.width+Space.normal"),
-                (
-                    "width",
-                    "Math.max(0px,header-artifacts.x-self.x-Space.normal)",
-                ),
-                ("y", "header-name.y"),
-                ("height", "header-name.height"),
-            ],
-        );
-    }
-    // The compact warning fills a separate, vertically centered chip.
-    guard.as_deref()
-        == Some(
-            r#"root.tiny&&root.pane.meter-warn&&root.pane.meter!="""#,
-        )
-        && matches(
-            parent,
-            &[("y", CENTER), ("x", "root.small-left-Space.pin-self.width")],
-        )
-        && matches(
-            node,
-            &[("width", "parent.width"), ("height", "parent.height")],
-        )
+    false
 }
 
 pub(super) fn check(node: &Node, component: &str, report: &mut impl FnMut(&str)) {
@@ -112,7 +75,7 @@ pub(super) fn check(node: &Node, component: &str, report: &mut impl FnMut(&str))
         });
     if !aligned {
         report(
-            "meter baseline · center the context readout in its row or reserve a separate space beside the keyboard header title",
+            "meter baseline · center the context readout in its row or reserve a separate space beside the header title",
         );
     }
 }

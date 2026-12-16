@@ -117,11 +117,7 @@ export component RenameAgentDialog inherits Modal {
                 clicked => { AgentDialogs.cancel(); }
             }
             TextButton {
-                text: AgentDialogs.submitting
-                    // i18n: Rename contact dialog, primary button text while the rename is being saved (in progress)
-                    ? @tr("Renaming…")
-                    // i18n: Rename contact dialog, primary button (verb: rename the contact); "Enter" is the keyboard key that does the same, keep it as the key's name
-                    : Look.keyboard-focus && Look.keyboard-hints ? @tr("Rename · Enter") : @tr("Rename");
+                text: AgentDialogs.submitting ? @tr("Renaming…") : @tr("Rename");
                 accessible-id: "rename-submit";
                 primary: true;
                 enabled: !AgentDialogs.submitting && AgentDialogs.connected && AgentDialogs.rename-name != "";
@@ -311,7 +307,7 @@ component QueueRow inherits Rectangle {
     }
     init => { root.load-draft(); }
     changed item => { root.load-draft(); }
-    border-radius: Look.keyboard-focus ? Design.fine : Design.card;
+    border-radius: Design.card;
     background: Palette.window;
     border-width: Grid.pixel;
     border-color: Palette.rule;
@@ -401,11 +397,11 @@ export component QueueDialog inherits Modal {
                 horizontal-stretch: 1;
                 Text {
                     // i18n: Queued messages dialog, title at the top (noun: the messages waiting to be sent to the agent)
-                    text: Look.keyboard-focus ? @tr("QUEUED MESSAGES") : @tr("Queued messages");
+                    text: @tr("Queued messages");
                     color: Palette.text;
-                    font-size: Look.keyboard-focus ? ChromeText.control : ChromeText.heading;
+                    font-size: ChromeText.heading;
                     font-weight: 600;
-                    letter-spacing: Look.keyboard-focus ? Grid.optical1_2 : 0px;
+                    letter-spacing: 0px;
                 }
                 Text {
                     text: AgentDialogs.queue-paused

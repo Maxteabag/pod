@@ -126,10 +126,10 @@ pub(crate) fn mono_family() -> &'static str {
 }
 
 /// Resolve the interface family separately from the user's reading override.
-pub(crate) fn chrome_family(theme_id: &str, keyboard_focus: bool) -> String {
+pub(crate) fn chrome_family(theme_id: &str) -> String {
     use beauty_compiler::grammar::Chrome;
     let grammar = clarp_core::reading_theme::grammar(theme_id);
-    if keyboard_focus || grammar.chrome == Chrome::Mono {
+    if grammar.chrome == Chrome::Mono {
         return mono_family().to_owned();
     }
     if theme_id == "lemon-pop" || grammar.chrome == Chrome::Serif {
@@ -205,8 +205,7 @@ pub(crate) fn apply_theme(window: &AppWindow, id: &str, chosen: Option<&FontOver
     let own = chosen.is_some_and(|c| !c.family.is_empty()) && font.missing.is_none();
     palette.set_code_family(if own && monospace(&font.family) { font.family.as_str() } else { mono_family() }.into());
     palette.set_body_family(font.family.into());
-    let keyboard_focus = window.global::<crate::Look>().get_keyboard_focus();
-    palette.set_chrome_family(chrome_family(id, keyboard_focus).into());
+    palette.set_chrome_family(chrome_family(id).into());
     // A working row's shimmer, per tone.
     let shimmer = |tone: &str| crate::live_view::shimmer_colours(theme, tone).and_then(|(low, high)| Some((color(&low)?, color(&high)?)));
     match (shimmer("accent"), shimmer("mutedText")) {

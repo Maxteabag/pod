@@ -108,8 +108,6 @@ mod zoom_checks;
 mod codeblock_checks;
 // ---- chats from all paired Hosts
 mod all_hosts_checks;
-// ---- vim mode: the keyboard without Ctrl
-mod vim_checks;
 mod keyboard_hints;
 // ---- a send as it is drawn: the grace period and the send animation
 mod send_checks;
@@ -517,6 +515,10 @@ fn rows(_window: &crate::AppWindow) -> Vec<crate::MessageRow> {
     crate::app().and_then(|app| app.active_messages()).map(|m| m.iter().collect()).unwrap_or_default()
 }
 
+fn key_scope(window: &crate::AppWindow) -> slint::SharedString {
+    window.global::<crate::Focus>().get_mode()
+}
+
 fn app_now() -> std::rc::Rc<crate::App> {
     crate::app().expect("the app runs")
 }
@@ -597,20 +599,7 @@ fn explorer_row(name: &str) -> Option<Rect> {
 /// details the Host left out), a reader scrolling up stops following while
 /// rows arrive, and End resumes it. Needs the fake Host.
 pub fn start_check(name: &str, out: String) {
-    // The Vim and keyboard hints checks drive their own keymaps. Other checks use classic bindings.
-    if !matches!(name, "vim" | "keyboard-hints") && let Some(app) = crate::app() {
-        // Row overlap measures Keyboard focus chrome alongside font and
-        // interface scaling. The theme probes use Standard mode. Leave an
-        // already Standard window alone so restart observes the startup theme.
-        let mode = match name {
-            "row-overlap" => Some("keyboard"),
-            "theme-studio" | "visual-matrix" if crate::commands::vim_on(&app) => Some("standard"),
-            _ => None,
-        };
-        if let Some(mode) = mode && let Some(window) = crate::window() {
-            crate::look::set_pref(&app, &window, "interactionmode", mode);
-        }
-        app.engine.borrow_mut().settings_mut().set(crate::vim_view::SETTING, false);
+    if let Some(app) = crate::app() {
         // Exercise actual message hit targets and sibling controls at the
         // same interface and text scales as the theme matrix.
         if matches!(name, "settings" | "settings-scope" | "conversation-view" | "conversation-branches" | "branch-siblings" | "branch-loading" | "branch-reply" | "fleet-brief")
@@ -728,7 +717,6 @@ pub fn start_check(name: &str, out: String) {
         "composer-placeholders" => chrome_layout_checks::placeholders::run(out),
         "composer-carets" => live_checks::composer_carets(out),
         "refocus" => refocus_checks::refocus_check(out),
-        "vim" => vim_checks::vim_check(out),
         "keyboard-hints" => keyboard_hints::run(out),
         "layout-warning" => banner_checks::layout_warning_check(out),
         "transcript-rails" => transcript_rails::run(out),

@@ -24,7 +24,7 @@ mod specs_extra;
 
 pub use io::{
     adjust, choice_of, current, default_value, display, display_local, flag,
-    in_panel_webview_enabled, is_color, is_default, keyboard_focus, nav_rail_visible,
+    in_panel_webview_enabled, is_color, is_default, nav_rail_visible,
     normalized_color, number_of, parse, reset, reset_all, reset_section, set, set_text,
     show_attention_numbers, shown, split_assignment, stored, text_of, tool_detail_level,
     validate,
@@ -118,10 +118,8 @@ pub const SECTIONS: &[&str] = &[TYPOGRAPHY, LAYOUT, CHAT, COLOURS, NOTIFICATIONS
 pub const FONT_OVERRIDES_KEY: &str = "appearance/fontOverrides";
 pub const COLOR_OVERRIDES_KEY: &str = "appearance/colorOverrides";
 pub const THEME_KEY: &str = "appearance/readingTheme";
-pub const INTERACTION_MODE_KEY: &str = "ui/interactionMode";
 pub const IN_PANEL_WEBVIEW_KEY: &str = "ui/inPanelWebView";
 pub const ATTENTION_NUMBERS_KEY: &str = "ui/attentionNumbers";
-pub const VIM_KEY: &str = "keymap/vim";
 pub const MODULE_PRESET_KEY: &str = crate::modules::PRESET_KEY;
 
 pub use crate::modules::module_enabled;
@@ -155,7 +153,7 @@ pub fn theme_of(settings: &Settings) -> String {
     settings.get(THEME_KEY)
         .and_then(Value::as_str)
         .filter(|id| reading_theme::is_available(id))
-        .unwrap_or_else(|| reading_theme::default_theme_id_for_mode(keyboard_focus(settings)))
+        .unwrap_or_else(|| reading_theme::default_theme_id())
         .to_owned()
 }
 
