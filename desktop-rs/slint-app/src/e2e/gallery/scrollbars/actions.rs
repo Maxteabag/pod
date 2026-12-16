@@ -39,12 +39,15 @@ pub(super) fn confirm_reachability(stages: &mut Vec<Stage>, scene: Scene, out: &
             reopened_model(stages);
         }
         Scene::Jobs => {
+            let last = std::rc::Rc::new(std::cell::Cell::new(None));
+            let before = last.clone();
             stages.push((
                 "click near the right of the last job action",
-                Box::new(|_, _, _| {
+                Box::new(move |_, _, _| {
                     let Some((x, y, width, height)) = labelled("Stop Build step 26") else {
                         return false;
                     };
+                    before.set(Some(y));
                     headless::click(x + width - 2., y + height / 2.);
                     true
                 }),
@@ -89,7 +92,7 @@ pub(super) fn confirm_reachability(stages: &mut Vec<Stage>, scene: Scene, out: &
                     true
                 }),
             ));
-            check_small_rail(stages);
+            check_small_rail(stages, last);
         }
         Scene::Keys => {
             key_hit(stages);
@@ -302,17 +305,19 @@ pub(super) fn cancel_at_top(stages: &mut Vec<Stage>, by_key: bool) {
     ));
 }
 
-fn check_small_rail(stages: &mut Vec<Stage>) {
+fn check_small_rail(stages: &mut Vec<Stage>, last: std::rc::Rc<std::cell::Cell<Option<f32>>>) {
     stages.push((
         "resize processes",
-        Box::new(|_, w, t| {
+        Box::new(move |_, w, t| {
             if t < Duration::from_millis(250) {
                 return false;
             }
+            let after = labelled("Stop Build step 26");
             check(
-                w.global::<ProcessesBridge>().get_confirm().is_empty()
+                last.get().zip(after).is_some_and(|(y, row)| (y - row.1).abs() <= 0.51)
+                    && w.global::<ProcessesBridge>().get_confirm().is_empty()
                     && requests("DELETE", "/background-jobs/test-26").is_empty(),
-                "Escape cancels the last stop",
+                &format!("Escape returns to the last job at {:?}: {after:?}", last.get()),
             );
             w.window().set_size(slint::LogicalSize::new(1280., 80.));
             true
@@ -493,8 +498,6 @@ fn check_selected_key(w: &AppWindow, last: bool) {
 // Replacing or repeating the target must bring the question back, and
 // canceling should restore the original reading position.
 pub(super) fn replace_job(stages: &mut Vec<Stage>) {
-    let first = std::rc::Rc::new(std::cell::Cell::new(None));
-    let mark = first.clone();
     stages.push((
         "read midway through the jobs",
         Box::new(|_, w, t| {
@@ -509,6 +512,14 @@ pub(super) fn replace_job(stages: &mut Vec<Stage>) {
             true
         }),
     ));
+    for by_key in [false, true] {
+        cancel_replacement(stages, by_key);
+    }
+}
+
+fn cancel_replacement(stages: &mut Vec<Stage>, by_key: bool) {
+    let first = std::rc::Rc::new(std::cell::Cell::new(None));
+    let mark = first.clone();
     stages.push((
         "ask about an intermediate row",
         Box::new(move |_, w, t| {
@@ -551,10 +562,18 @@ pub(super) fn replace_job(stages: &mut Vec<Stage>) {
         ));
         stages.push((
             "ask about the second job",
-            Box::new(|_, _, t| {
+            Box::new(move |_, w, t| {
                 if t < Duration::from_millis(250) {
                     return false;
                 }
+                let Some(r) = rail(w, Scene::Jobs) else { return false };
+                let b = r.bar.bounds;
+                let question = native_ui_checks::element("process-confirm").map(|e| rect(&e));
+                check(
+                    w.global::<ProcessesBridge>().get_confirm().starts_with(&format!("Stop Build step {previous}?"))
+                        && question.is_none_or(|q| q.1 >= b.bottom() - 0.51),
+                    &format!("job {previous} prompt scrolled out before replacing it: {question:?}"),
+                );
                 let Some((x, y, width, height)) = labelled("Stop Build step 2") else {
                     return false;
                 };
@@ -565,7 +584,7 @@ pub(super) fn replace_job(stages: &mut Vec<Stage>) {
     }
     stages.push((
         "same request shows again",
-        Box::new(|_, w, t| {
+        Box::new(move |_, w, t| {
             if t < Duration::from_millis(300) {
                 return false;
             }
@@ -573,19 +592,32 @@ pub(super) fn replace_job(stages: &mut Vec<Stage>) {
                 return false;
             };
             check_prompt(w, 2, r);
-            headless::press(Key::Escape);
+            if by_key {
+                headless::press(Key::Escape);
+            } else if let Some((x, y, width, height)) = labelled("Keep running") {
+                headless::click(x + width / 2., y + height / 2.);
+            } else {
+                check(false, "Keep running is reachable for the replacement");
+            }
             true
         }),
     ));
-    stages.push(("check the original reading position",Box::new(move|_,w,t|{
-        if t<Duration::from_millis(300){return false}
-        let row=labelled("Stop Build step 7");
-        check(first.get().zip(row).is_some_and(|(start,(_,y,_,_))|(start-y).abs()<=0.51) &&
-            w.global::<ProcessesBridge>().get_confirm().is_empty() &&
-            [7,2].into_iter().all(|n|requests("DELETE",&format!("/background-jobs/test-{n}")).is_empty()),
-            &format!("cancel returns to the original position from {:?} to {row:?} without stopping either run",first.get()));
-        true
-    })));
+    stages.push((
+        "check the original reading position",
+        Box::new(move |_, w, t| {
+            if t < Duration::from_millis(300) {
+                return false;
+            }
+            let row = labelled("Stop Build step 7");
+            check(
+                first.get().zip(row).is_some_and(|(y, row)| (y - row.1).abs() <= 0.51)
+                    && w.global::<ProcessesBridge>().get_confirm().is_empty()
+                    && [7, 2].into_iter().all(|n| requests("DELETE", &format!("/background-jobs/test-{n}")).is_empty()),
+                &format!("cancel by key={by_key} restores the original position from {:?} to {row:?} without stopping either run", first.get()),
+            );
+            true
+        }),
+    ));
 }
 
 fn check_prompt(w: &AppWindow, job: i32, rail: Rail) {
