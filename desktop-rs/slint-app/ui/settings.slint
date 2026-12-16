@@ -1,5 +1,5 @@
 import { ConnectionLabels } from "kit/connection_status.slint";
-import { SettingsCategories } from "settings_categories.slint";
+import { SettingsCategories, SettingsScopeBadge, SettingKey } from "settings_categories.slint";
 import { ModulesPanel } from "modules_panel.slint";
 import { OpacityTrack } from "opacity-track.slint";
 import { Design } from "design.slint";
@@ -607,10 +607,24 @@ export component Settings inherits Rectangle {
                     property <bool> below: self.has-value && heading.preferred-width + measure.preferred-width
                         + 2 * Space.medium + Space.gutter + (row.kind == "action" ? ChromeText.heading + Space.small : 0px)
                         + (row.changed ? Grid.u3 + Space.gutter : 0px) > self.width;
-                    measure := Text { visible: false; text: setting.has-value ? row.detail : ""; font-size: ChromeText.hint; }
+                    // Measuring a long value must not expand the ListView's horizontal scroll range.
+                    measure := Text { x: 0px; y: 0px; min-width: 0px; visible: false;
+                        text: setting.has-value ? row.detail : ""; font-size: ChromeText.hint; }
+                    property <bool> has-key: Look.keyboard-focus && row.key != "";
+                    property <bool> key-below: self.has-key && (self.width < Grid.u360 || key-line.preferred-width > self.width * 0.44);
+                    key-line := SettingKey {
+                        x: Space.medium;
+                        y: setting.main-height - Space.tight;
+                        width: Math.max(0px, setting.width - 2 * Space.medium);
+                        height: self.preferred-height;
+                        visible: setting.key-below;
+                        text: setting.has-key ? row.key : "";
+                        wrap: word-wrap;
+                    }
                     property <length> base-height: (row.kind == "section" ? Grid.u21 : row.kind != "changelog" && row.description != "" ? Grid.u29 : Grid.u20) + 2 * Look.density-pad;
-                    property <length> header-height: self.is-update ? update-card.preferred-height + Space.small
-                        : self.has-value ? Math.max(self.base-height, caption.preferred-height + 2 * Space.normal) : self.base-height;
+                    property <length> main-height: self.is-update ? update-card.preferred-height + Space.small
+                        : self.has-value || self.key-below ? Math.max(self.base-height, caption.preferred-height + 2 * Space.normal) : self.base-height;
+                    property <length> header-height: self.main-height + (self.key-below ? key-line.height + Space.small : 0px);
                     property <bool> reading-notes: row.kind == "changelog" && row.on;
                     height: self.header-height + (self.reading-notes ? notes.preferred-height + Space.medium : 0);
                     changed reading-notes => {
@@ -637,7 +651,16 @@ export component Settings inherits Rectangle {
                     init => { self.report-position(); }
                     changed request => { self.report-position(); }
                     changed y => { self.report-position(); }
-                    changed header-height => { self.report-position(); }
+                    changed header-height => {
+                        // Recheck a focused row that grew past the fold, without pulling a scrolled-away row back.
+                        let top = self.y + list.content-y;
+                        if (keys.has-focus && self.is-current && root.requested < 0 && top >= -Grid.optical0_5
+                            && top < list.visible-height && top + self.header-height > list.visible-height) {
+                            root.attempts = 0;
+                            root.requested = index;
+                        }
+                        self.report-position();
+                    }
                     // A new search or disclosure can also move the cursor.
                     property <bool> is-current: index == root.current;
                     changed is-current => {
@@ -698,7 +721,7 @@ export component Settings inherits Rectangle {
                     HorizontalLayout {
                         visible: row.kind != "section" && !setting.is-update;
                         y: 0;
-                        height: parent.header-height;
+                        height: parent.main-height;
                         padding-left: Space.medium;
                         padding-right: Space.medium;
                         spacing: Space.gutter;
@@ -713,30 +736,12 @@ export component Settings inherits Rectangle {
                             heading := HorizontalLayout {
                                 spacing: Space.normal;
                                 Text { font-size: ChromeText.key; font-weight: 500; text: row.label; color: Palette.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; accessible-label: row.label; accessible-id: "setting-label:" + row.id; }
-                                if root.query != "" && row.scope-label != "": Rectangle {
+                                if root.query != "" && row.scope-label != "": SettingsScopeBadge {
                                     y: (parent.height - self.height) / 2;
-                                    height: Math.max(Grid.u9, scope-tag-lbl.preferred-height + Space.tight);
-                                    width: scope-tag-lbl.preferred-width + Grid.u6;
-                                    border-radius: Look.r-chip;
-                                    border-width: Grid.pixel;
-                                    border-color: row.scope == "host" ? Palette.accent.with-alpha(0.4) : Palette.border;
-                                    background: row.scope == "host" ? Palette.accent.with-alpha(0.12) : Palette.control;
-                                    scope-tag-lbl := Text {
-                                        text: row.scope-label;
-                                        color: row.scope == "host" ? Palette.accent : Palette.muted;
-                                        font-size: ChromeText.caption;
-                                        font-weight: row.scope == "host" ? 600 : 500;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
-                                    }
+                                    label: row.scope-label;
+                                    host: row.scope == "host";
                                 }
-                                if Look.keyboard-focus && row.key != "": Text {
-                                    text: row.key;
-                                    color: Palette.faint;
-                                    font-size: ChromeText.note;
-                                    font-family: Palette.code-family;
-                                    vertical-alignment: center;
-                                }
+                                if setting.has-key && !setting.key-below: SettingKey { text: row.key; }
                             }
                             if row.description != "" && row.kind != "changelog": HorizontalLayout {
                                 spacing: Space.small;

@@ -96,3 +96,30 @@ export component SettingsCategories inherits CategoryGrid {
     accessible-id: "settings-categories";
     tab-prefix: "settings-category:";
 }
+
+// The search result's source and the optional keyboard preference name.
+export component SettingsScopeBadge inherits Rectangle {
+    in property <string> label;
+    in property <bool> host;
+    height: Math.max(Grid.u9, tag.preferred-height + Space.tight);
+    width: tag.preferred-width + Grid.u6;
+    border-radius: Look.r-chip;
+    border-width: Grid.pixel;
+    border-color: root.host ? Palette.accent.with-alpha(0.4) : Palette.border;
+    background: root.host ? Palette.accent.with-alpha(0.12) : Palette.control;
+    tag := Text {
+        text: root.label;
+        color: root.host ? Palette.accent : Palette.muted;
+        font-size: ChromeText.caption;
+        font-weight: root.host ? 600 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component SettingKey inherits Text {
+    color: Palette.faint;
+    font-size: ChromeText.note;
+    font-family: Palette.code-family;
+    vertical-alignment: center;
+}
