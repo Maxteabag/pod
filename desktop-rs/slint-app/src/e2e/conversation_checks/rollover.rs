@@ -211,7 +211,9 @@ pub(super) fn back_to_live() -> Stage {
                 return false;
             }
             check(
-                super::frame(&format!("row:{BOX}")).is_some(),
+                super::frame(&format!("row:{BOX}"))
+                    .zip(super::frame(&format!("chat:{}", app.active_id())))
+                    .is_some_and(|(row, chat)| crate::e2e::within(&row, &chat)),
                 "the writing row is drawn at the live edge after K",
             );
             true
