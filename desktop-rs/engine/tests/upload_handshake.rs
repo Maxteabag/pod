@@ -106,8 +106,16 @@ fn failed_confirmation_stays_closed_until_a_retry_succeeds() {
         "/__control/fail",
         json!({"path":"/server-info","status":503,"count":1}),
     );
+    host.control(
+        "/__control/chat-read-feature",
+        json!({"enabled":true,"hold":true}),
+    );
     live(&mut d, &host);
+    d.until("the retry has started", |_| {
+        host.requests("GET", "/server-info").len() == 3
+    });
     no_preview(&mut d, &host);
+    host.control("/__control/chat-read-feature", json!({"enabled":true}));
     d.until("retry on the same stream", |e| {
         e.upload_image_supported("rachel")
     });
@@ -128,4 +136,99 @@ fn a_different_live_owner_cannot_grant_a_preview() {
         e.error().contains("different Host")
     });
     no_preview(&mut d, &host);
+}
+
+#[test]
+fn a_captured_media_reply_cannot_confirm_a_new_generation() {
+    let (mut d, host) = before_stream("upload-overlap", true);
+    host.control("/__control/capture-offer", json!({"hold":true}));
+    live(&mut d, &host);
+    d.until("old offer captured", |_| {
+        host.requests("CAPTURED", "/server-info").len() == 1
+    });
+    host.control("/__control/upload-preview", json!({"on":false}));
+    host.control(
+        "/__control/chat-read-feature",
+        json!({"enabled":true,"hold":true}),
+    );
+    host.control(
+        "/__control/event",
+        json!({"type":"server-version","version":"9.9.10"}),
+    );
+    d.until("a full recheck supersedes the media request", |e| {
+        e.notification_check("rachel", "fake-host-1").is_some()
+    });
+    let next = d
+        .engine
+        .notification_check("rachel", "fake-host-1")
+        .unwrap();
+    host.control("/__control/capture-offer", json!({"hold":false}));
+    d.until("old reply returned during the new check", |e| {
+        !host.requests("RELEASED", "/server-info").is_empty()
+            && (host.requests("GET", "/server-info").len() >= 3
+                || e.notification_check_finished("rachel", next))
+    });
+    assert_eq!(
+        d.engine.upload_image_offer("rachel"),
+        None,
+        "the old offer must not authorize a request during the new handshake"
+    );
+    assert_eq!(host.requests("GET", "/server-info").len(), 3);
+    host.control("/__control/chat-read-feature", json!({"enabled":true}));
+    d.until("confirmed the new response", |e| {
+        e.notification_check_finished("rachel", next)
+    });
+    assert_eq!(d.engine.upload_image_offer("rachel"), Some(false));
+    no_preview(&mut d, &host);
+}
+
+#[test]
+fn media_confirmation_leaves_a_valid_visible_read_on_its_cursor_path() {
+    let (mut d, host) = before_stream("upload-visible", false);
+    host.control(
+        "/__control/chat-read-feature",
+        json!({"enabled":true,"hold":true}),
+    );
+    live(&mut d, &host);
+    d.until("visible Rachel transcript", |e| {
+        e.selected_session() == "rachel"
+            && e.conversation("rachel")
+                .is_some_and(|c| c.index_of("r2").is_some())
+    });
+    host.control("/__control/event",json!({"type":"user-notification","session":"rachel",
+        "agent_id":"a1","event":"reply","notification_id":"live-image-read","source_message_id":"r2",
+        "order_epoch":"before","event_at_ms":1000,"event_seq":1,"unread":true,"badge":true,"alert":true,
+        "chat_cursor":{"latest":1,"read_through":0}}));
+    d.until("cursor signal", |e| {
+        e.roster().find("rachel").is_some_and(|r| r.unread)
+    });
+    d.engine.read_visible_chat("rachel");
+    d.engine.read_visible_chat("rachel");
+    d.until("visible cursor read while media is pending", |_| {
+        !host.requests("POST", "/chat-read").is_empty()
+    });
+    no_preview(&mut d, &host);
+    host.control("/__control/chat-read-feature", json!({"enabled":true}));
+    d.until("confirmed no uploads", |e| {
+        e.upload_image_offer("rachel") == Some(false)
+    });
+    let reads = host.requests("POST", "/chat-read");
+    assert_eq!(reads.len(), 1);
+    assert_eq!(
+        reads[0]["body"],
+        json!({"session":"rachel","agent_id":"a1","if_latest":1})
+    );
+    assert!(host.requests("POST", "/select").is_empty());
+}
+
+#[test]
+fn a_legacy_host_uses_its_existing_live_check_for_uploads() {
+    let host = Host::start_fixture("upload-legacy-shared", "upload_host.py", &[]);
+    host.control("/__control/upload-preview", json!({"on":true}));
+    let mut d = Driver::new(&host.base);
+    d.engine.start();
+    d.until("legacy offer confirmed", |e| {
+        e.upload_image_supported("rachel")
+    });
+    assert_eq!(host.requests("GET", "/server-info").len(), 2);
 }

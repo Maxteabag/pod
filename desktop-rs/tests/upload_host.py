@@ -1,6 +1,7 @@
 """Composer upload fixture with independently negotiated preview support."""
 import json
 import os
+import threading
 from urllib.parse import urlparse
 
 import fake_host as host
@@ -43,6 +44,17 @@ class UploadHost(host.Handler):
                 body["contract"]["features"]["upload_image"] = 254
                 if self.server.previews == "1":
                     body["capabilities"]["features"].append("upload_image")
+            # The body already reflects the old offer. Let a new stream
+            # ask for an independent response while this one is delayed.
+            if getattr(self.server, "capture_offer", False):
+                self.server.capture_offer = False
+                host.record({"method": "CAPTURED", "path": "/server-info"})
+                if not self.server.release_offer.wait(30):
+                    return super().reply(503, {"error": "held upload offer"})
+                try:
+                    return super().reply(status, body)
+                finally:
+                    host.record({"method": "RELEASED", "path": "/server-info"})
         return super().reply(status, body)
 
     def reply_bytes(self, status, data, content_type):
@@ -53,9 +65,17 @@ class UploadHost(host.Handler):
         return super().reply_bytes(status, data, content_type)
 
     def do_POST(self):
-        if urlparse(self.path).path != "/__control/upload-preview":
+        path = urlparse(self.path).path
+        if path not in ("/__control/upload-preview", "/__control/capture-offer"):
             return super().do_POST()
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if path == "/__control/capture-offer":
+            if body["hold"]:
+                self.server.release_offer = threading.Event()
+                self.server.capture_offer = True
+            else:
+                self.server.release_offer.set()
+            return self.reply(200, {"ok": True})
         off = "unadvertised" if isinstance(self.server, SplitServer) else "legacy"
         self.server.previews = "1" if body["on"] else off
         return self.reply(200, {"ok": True})
