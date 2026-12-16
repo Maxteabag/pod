@@ -95,7 +95,8 @@ pub(super) fn lifecycle_check(out: String) {
             start.invoke_start();
             true
         })),
-        ("fresh", Box::new(|_, _window, _| {
+        ("fresh", Box::new(|_, window, _| {
+            if !window.get_overlay().is_empty() { return false; }
             let Some(body) = created().pop() else { return false };
             check(body["replace_sid"] == "mike" && body.get("fork_session_id").is_none(), &format!("it relaunches Mike fresh, replacing the old session: {body}"));
             check(crate::commands::run(&app_now(), &crate::window().expect("window"), "relaunch-agent"), "Relaunch again");
@@ -120,11 +121,12 @@ pub(super) fn lifecycle_check(out: String) {
             start.invoke_start();
             true
         })),
-        ("forked", Box::new(|_, _window, _| {
+        ("forked", Box::new(|_, window, _| {
+            if !window.get_overlay().is_empty() { return false; }
             let bodies = created();
             let Some(body) = bodies.iter().find(|b| b.get("fork_session_id").is_some()) else { return false };
             check(body["fork_session_id"] == "old-1" && body["replace_sid"].as_str().is_some_and(|s| s.starts_with("mike")), &format!("fork starts from the chosen past conversation: {body}"));
-            crate::commands::run(&app_now(), &crate::window().expect("window"), "relaunch-agent");
+            check(crate::commands::run(&app_now(), window, "relaunch-agent"), "Relaunch after the completed fork");
             true
         })),
         ("resume mode", Box::new(|_, window, elapsed| {
@@ -146,9 +148,10 @@ pub(super) fn lifecycle_check(out: String) {
             start.invoke_start();
             true
         })),
-        ("resumed", Box::new(|_, _window, _| {
+        ("resumed", Box::new(|_, window, _| {
+            if !window.get_overlay().is_empty() { return false; }
             let Some(body) = created().into_iter().find(|b| b.get("resume_session_id").is_some()) else { return false };
-            check(body["resume_session_id"] == "old-1", &format!("resume reopens the chosen past conversation: {body}"));
+            check(created().len() == 3 && body["cwd"] == "/tmp" && body["resume_session_id"] == "old-1", &format!("resume reopens the chosen past conversation: {body}"));
             true
         })),
     ];

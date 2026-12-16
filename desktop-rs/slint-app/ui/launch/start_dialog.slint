@@ -112,6 +112,8 @@ export component StartAgentDialog inherits Modal {
     property <bool> short: root.height < Grid.u200;
     property <length> vertical-pad: root.short ? Space.medium : Space.panel;
     property <length> section-gap: root.short ? Space.small : Space.room;
+    // Keep the field and favorites still while stale buttons are removed.
+    property <length> last-listing: Grid.u15;
     function choose-folder(path: string) {
         StartAgent.workspace-chosen(path);
         workspace.focus();
@@ -184,9 +186,23 @@ export component StartAgentDialog inherits Modal {
                         changed has-focus => { if (self.has-focus) { form.reveal(self.y, self.height); } }
                     }
                     if StartAgent.suggestions.length > 0: FolderGrid {
+                        init => { root.last-listing = self.height; }
+                        changed height => {
+                            if (self.height > 0px) { root.last-listing = self.height; }
+                        }
                         folders: StartAgent.suggestions;
                         prefix: "start-suggestion:";
                         chosen(path) => { root.choose-folder(path); }
+                    }
+                    if StartAgent.suggestions.length == 0 && (StartAgent.editing-workspace || StartAgent.suggestions-loading): Rectangle {
+                        height: root.last-listing;
+                        if StartAgent.suggestions-loading: Text {
+                            // i18n: Start agent dialog, folder suggestions are loading
+                            text: @tr("Loading…");
+                            font-size: ChromeText.detail;
+                            color: Palette.muted;
+                            vertical-alignment: center;
+                        }
                     }
                     if StartAgent.favorites.length > 0: FolderGrid {
                         folders: StartAgent.favorites;

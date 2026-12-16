@@ -276,6 +276,8 @@ export global StartAgent {
     in-out property <string> name;
     in-out property <string> workspace;
     in property <[DirRow]> suggestions;
+    in property <bool> editing-workspace;
+    in property <bool> suggestions-loading;
     in property <[DirRow]> favorites;
     in property <[string]> backend-labels;
     in-out property <int> backend-index;

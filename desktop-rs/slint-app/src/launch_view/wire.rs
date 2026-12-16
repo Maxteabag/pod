@@ -207,7 +207,6 @@ pub fn wire(window: &AppWindow) {
             // immediately, including when the user empties the field.
             app.engine.borrow_mut().clear_workspace_results();
             start_state(|s| s.past_session_id.clear());
-            show_start(app, window);
             SUGGESTION_TIMER.with(|timer| {
                 timer.start(slint::TimerMode::SingleShot, SUGGESTION_DELAY, || {
                     with_window(|app, window| {
@@ -220,6 +219,7 @@ pub fn wire(window: &AppWindow) {
                     });
                 });
             });
+            show_start(app, window);
         })
     });
     // Choose the path of the painted button. A fresh directory listing
