@@ -169,14 +169,34 @@ fn shallow_search(w: &AppWindow) {
 }
 
 fn actions(w: &AppWindow) -> Option<Rect> {
+    use i_slint_backend_testing::{AccessibleRole, ElementQuery};
+
+    // The header close icon has the same accessible name as the footer's Cancel.
+    let button = |label: &str| {
+        let label = label.to_owned();
+        let matches = ElementQuery::from_root(w)
+            .match_predicate(move |e| {
+                e.type_name().as_deref() == Some("TextButton")
+                    && e.accessible_role() == Some(AccessibleRole::Button)
+                    && e.accessible_label().as_deref() == Some(label.as_str())
+                    && e.size().width > 0.
+                    && e.size().height > 0.
+            })
+            .find_all();
+        match matches.as_slice() {
+            [item] => Some(rect(item)),
+            _ => None,
+        }
+    };
     let label = w.global::<LaunchHub>().get_confirm_label();
-    let actions = labelled("Cancel").zip(labelled(&label));
+    let actions = button("Cancel").zip(button(&label));
     let screen = viewport_of(w);
     check(
         actions.is_some_and(|(cancel, submit)| {
             [cancel, submit]
                 .iter()
                 .all(|b| within(b, &screen) && b.3 >= 28. && b.1 + b.3 <= screen.3 - 26.)
+                && (cancel.1 + cancel.3 / 2. - submit.1 - submit.3 / 2.).abs() <= 1.
                 && cancel.0 + cancel.2 + 5. <= submit.0
         }),
         &format!("Cancel and {label} fit side by side above the lower rim {actions:?}"),
