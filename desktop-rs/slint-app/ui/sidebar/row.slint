@@ -727,7 +727,11 @@ export component Row inherits Rectangle {
                 // Borrow the portrait column only below its bottom edge.
                 // The avatar rail, row click and keyboard targets stay put.
                 captions := VerticalLayout {
-                    x: root.captions-below ? -root.avatar-size - root.column-gap : 0px;
+                    // Keep the portrait's left edge where possible. A wider
+                    // queue can also use the necessary part of the indent.
+                    property <length> portrait-column: root.avatar-size + root.column-gap;
+                    x: root.captions-below ? -Math.clamp(root.queue-width - root.column-room,
+                        self.portrait-column, self.portrait-column + root.indent) : 0px;
                     width: parent.width - self.x;
                     height: parent.height;
                     spacing: Design.gap / 2;
