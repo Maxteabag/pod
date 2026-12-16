@@ -84,8 +84,33 @@ impl Node {
         }
     }
 
+    fn depth(&self) -> usize {
+        match self {
+            Self::Leaf { .. } => 0,
+            Self::Split { first, second, .. } => 1 + first.depth().max(second.depth()),
+        }
+    }
+
+    // Only the temporary reader may need one more level. Check the result
+    // of removing it before moving a chat into a slot the saved tree cannot
+    // represent. A failed move leaves both workspaces intact.
+    fn fits_layout(&self) -> bool {
+        let depth = self.depth();
+        depth <= MAXIMUM_DEPTH
+            || (depth == MAXIMUM_DEPTH + 1 && self.without_artifact_leaves().depth() <= MAXIMUM_DEPTH)
+    }
+
     /// Replace the leaf `target` with a split of it and `new_leaf`.
     pub(super) fn split(&mut self, target: &str, direction: &str, new_leaf: Node, split_id: String) -> bool {
+        let mut candidate = self.clone();
+        if !candidate.split_leaf(target, direction, new_leaf, split_id) || !candidate.fits_layout() {
+            return false;
+        }
+        *self = candidate;
+        true
+    }
+
+    fn split_leaf(&mut self, target: &str, direction: &str, new_leaf: Node, split_id: String) -> bool {
         match self {
             Self::Leaf { id, .. } if id == target => {
                 let old = std::mem::replace(self, Node::leaf(String::new(), String::new()));
@@ -101,9 +126,9 @@ impl Node {
             Self::Leaf { .. } => false,
             Self::Split { first, second, .. } => {
                 if first.find(target).is_some() {
-                    first.split(target, direction, new_leaf, split_id)
+                    first.split_leaf(target, direction, new_leaf, split_id)
                 } else {
-                    second.split(target, direction, new_leaf, split_id)
+                    second.split_leaf(target, direction, new_leaf, split_id)
                 }
             }
         }
@@ -138,7 +163,12 @@ impl Node {
                 }
             }
         }
-        replace(self, first_id, &first_session, second_id, &second_session);
+        let mut candidate = self.clone();
+        replace(&mut candidate, first_id, &first_session, second_id, &second_session);
+        if !candidate.fits_layout() {
+            return false;
+        }
+        *self = candidate;
         true
     }
 
