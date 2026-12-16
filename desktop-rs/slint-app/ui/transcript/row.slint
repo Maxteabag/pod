@@ -516,7 +516,14 @@ export component TranscriptRow inherits TranscriptLane {
                     }
                 }
             }
-            if root.message.activity-label != "": Chip {
+            if root.message.activity-label != "": activity := Chip {
+                property <bool> compact: root.content-width < Grid.u60 * ChatText.scale;
+                // i18n: Chat transcript, expandable heading for reasoning, the value describes the activity
+                property <string> title: @tr("Thought · {}", root.message.activity-label);
+                accessible-role: button;
+                accessible-id: root.measuring ? "" : "activity-summary:" + root.message.id;
+                accessible-label: self.title;
+                accessible-action-default => { root.toggle-activity(root.message.id, root.message.group-id); }
                 height: Math.max(Design.target, Grid.u15 * ChatText.scale);
                 down: act-touch.pressed;
                 hovered: act-touch.has-hover;
@@ -524,10 +531,10 @@ export component TranscriptRow inherits TranscriptLane {
                 border-width: Design.stroke;
                 border-color: root.message.expanded ? Palette.accent.with-alpha(0.32) : act-touch.has-hover ? Palette.border : Palette.rule;
                 HorizontalLayout {
-                    padding-left: (Space.room) * ChatText.scale;
-                    padding-right: (Space.room) * ChatText.scale;
-                    spacing: Space.normal * ChatText.scale;
-                    Image {
+                    padding-left: activity.compact ? Space.tight : Space.room * ChatText.scale;
+                    padding-right: activity.compact ? Space.tight : Space.room * ChatText.scale;
+                    spacing: activity.compact ? Space.pin : Space.normal * ChatText.scale;
+                    if !activity.compact: Image {
                         source: BackendIcons.icon(root.backend);
                         width: Grid.u6 * ChatText.scale;
                         height: Grid.u6 * ChatText.scale;
@@ -535,11 +542,11 @@ export component TranscriptRow inherits TranscriptLane {
                         colorize: root.message.expanded ? Palette.accent : Palette.faint;
                     }
                     Text {
-                        // i18n: Chat transcript, expandable heading for reasoning, the value describes the activity
-                        text: @tr("Thought · {}", root.message.activity-label);
+                        min-width: 0px;
+                        text: activity.compact ? root.message.activity-label : activity.title;
                         color: root.message.expanded ? Palette.chrome-text : Palette.muted;
                         font-family: Palette.body-family;
-                        font-size: ChatText.detail;
+                        font-size: activity.compact ? Math.min(ChatText.detail, Grid.u6) : ChatText.detail;
                         font-weight: 500;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
@@ -547,8 +554,8 @@ export component TranscriptRow inherits TranscriptLane {
                     }
                     Image {
                         source: root.message.expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
-                        width: Grid.u6 * ChatText.scale;
-                        height: Grid.u6 * ChatText.scale;
+                        width: activity.compact ? Grid.u6 : Grid.u6 * ChatText.scale;
+                        height: self.width;
                         y: (parent.height - self.height) / 2;
                         colorize: Palette.faint;
                     }
@@ -563,7 +570,7 @@ export component TranscriptRow inherits TranscriptLane {
             if root.message.expanded: Rectangle {
                 preferred-width: content-width;
                 height: children-stack.preferred-height;
-                if root.message.activity-label != "": WorkGuide {
+                if root.message.activity-label != "" && root.tree-indent > 0px: WorkGuide {
                     gap: root.paragraph-gap;
                     height: parent.height + self.gap;
                 }
@@ -747,7 +754,7 @@ export component TranscriptRow inherits TranscriptLane {
                     }
                     Image {
                         source: root.copied ? @image-url("../icons/check.svg") : @image-url("../icons/copy.svg");
-                        width: Math.min(Grid.optical13 * ChatText.scale, parent.width - Space.small);
+                        width: Math.max(Grid.pixel, Math.min(Grid.optical13 * ChatText.scale, parent.width - Space.small));
                         height: self.width;
                         colorize: root.copied ? Palette.success : float-copy-touch.has-hover ? Palette.accent : Palette.muted;
                     }
@@ -779,7 +786,7 @@ export component TranscriptRow inherits TranscriptLane {
                     accessible-action-default => { BlockBridge.open-message(root.pane-id, root.message.id); }
                     Image {
                         source: @image-url("../icons/expand.svg");
-                        width: Math.min(Grid.optical13 * ChatText.scale, parent.width - Space.small);
+                        width: Math.max(Grid.pixel, Math.min(Grid.optical13 * ChatText.scale, parent.width - Space.small));
                         height: self.width;
                         colorize: float-panel-touch.has-hover ? Palette.accent : Palette.muted;
                     }
@@ -811,7 +818,7 @@ export component TranscriptRow inherits TranscriptLane {
                     }
                     Image {
                         source: root.saved-artifact ? @image-url("../icons/check.svg") : @image-url("../icons/artifacts.svg");
-                        width: Math.min(Grid.optical13 * ChatText.scale, parent.width - Space.small);
+                        width: Math.max(Grid.pixel, Math.min(Grid.optical13 * ChatText.scale, parent.width - Space.small));
                         height: self.width;
                         colorize: root.saved-artifact ? Palette.success : float-save-touch.has-hover ? Palette.accent : Palette.muted;
                     }
@@ -841,7 +848,7 @@ export component TranscriptRow inherits TranscriptLane {
                     accessible-action-default => { ArtifactBridge.open(root.message.work-key); }
                     Image {
                         source: @image-url("../icons/work.svg");
-                        width: Math.min(Grid.optical13 * ChatText.scale, parent.width - Space.small);
+                        width: Math.max(Grid.pixel, Math.min(Grid.optical13 * ChatText.scale, parent.width - Space.small));
                         height: self.width;
                         colorize: root.message.work-open || float-work-touch.has-hover ? Palette.accent : Palette.muted;
                     }

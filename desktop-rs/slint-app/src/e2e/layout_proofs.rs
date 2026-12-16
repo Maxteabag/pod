@@ -214,6 +214,35 @@ fn check_track(w: &AppWindow, tree: &ItemRc, outer: Box2, label: &str) {
             .max(14.)
             .min((viewport.2 - 80.).max(14.))
     };
+    // The visual thumb can be smaller than the input region that
+    // intercepted the click. Inspect the full-height right-edge touch area.
+    let mut hit: f32 = 0.;
+    visit(&chat, &mut |item| {
+        if !item.is_visible() {
+            return true;
+        }
+        if item
+            .downcast::<TouchArea>()
+            .is_some_and(|t| t.as_pin_ref().enabled())
+        {
+            let target = bounds(item);
+            if target.2 < viewport.2 / 2.
+                && (target.right() - viewport.right()).abs() < 0.5
+                && (target.1 - viewport.1).abs() < 0.5
+                && (target.3 - viewport.3).abs() < 0.5
+            {
+                hit = hit.max(target.2);
+            }
+        }
+        false
+    });
+    let report = super::report();
+    let visible = look.get_scrollbar() == "always"
+        || (look.get_scrollbar() != "never" && (!report.at_end || report.offset < -1.));
+    check(
+        (hit == 0. && !visible) || (hit - track).abs() < 0.5,
+        &format!("{label} scrollbar hit width {hit}, reserved {track}, expected visible {visible}"),
+    );
     check(
         desktop::work_clearance(viewport, outer, track, w.window().scale_factor()),
         &format!("{label} clears the {track}px scrollbar track: {outer:?} in {viewport:?}"),
@@ -369,6 +398,39 @@ pub(super) fn running_header(w: &AppWindow, row: &crate::MessageRow, selected: b
         &format!(
             "running header {label} selected={selected} borderless={borderless} stroke={stroke}"
         ),
+    );
+}
+
+pub(super) fn activity_summary(w: &AppWindow, id: &str) {
+    use i_slint_core::items::{ClippedImage, ImageItem};
+    let Some(chip) = descendant(&root(w), &format!("activity-summary:{id}")) else {
+        return check(false, "missing activity summary");
+    };
+    let shell = bounds(&chip);
+    let mut icons = vec![];
+    let mut label = None;
+    visit(&chip, &mut |item| {
+        if !item.is_visible() {
+            return true;
+        }
+        if item.downcast::<ClippedImage>().is_some() || item.downcast::<ImageItem>().is_some() {
+            icons.push(bounds(item));
+        }
+        if item.downcast::<SimpleText>().is_some() || item.downcast::<ComplexText>().is_some() {
+            label = Some(bounds(item));
+        }
+        false
+    });
+    check(
+        label.zip(icons.last()).is_some_and(|(text, arrow)| {
+            shell
+                .pad(-2.)
+                .shows(Some(*arrow), w.window().scale_factor())
+                && text.2 >= 22.
+                && text.0 >= shell.0 + 2.
+                && arrow.0 >= text.right() + 1.
+        }),
+        &format!("activity label {label:?} and chevron {icons:?} fit {shell:?}"),
     );
 }
 

@@ -359,6 +359,22 @@ export global BackendIcons {
     }
 }
 
+component WorkShortcut inherits KeyHint {
+    in property <LiveRow> live;
+    in property <bool> compact;
+    chat: true;
+    key: "O";
+    property <string> action: root.live.expanded
+        // i18n: chat, running step row, keyboard hint beside the key O (verb): folds the step's lines away
+        ? @tr("Collapse")
+        // i18n: chat, running step row, keyboard hint beside the key O (verb): unfolds the step's lines
+        : @tr("Expand");
+    label: root.compact ? "" : root.action;
+    accessible-label: root.key + " " + root.action;
+    emphasised: true;
+    clicked => { ArtifactBridge.keyboard-navigation = false; ArtifactBridge.open(root.live.key); }
+}
+
 export component LiveItem inherits Rectangle {
     in property <LiveRow> live;
     in property <length> lane-width;
@@ -526,24 +542,17 @@ export component LiveItem inherits Rectangle {
                 accessible-id: root.measuring ? "" : "box-stop:" + root.live.key;
                 clicked => { ArtifactBridge.open("live:stop:" + root.live.key); }
             }
-            if root.live.expandable && (!root.tiny || root.live.meta == ""): Image {
+            if root.live.expandable && (!root.tiny || (root.live.meta == "" && !root.selected)): Image {
                 source: root.live.expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
                 width: Grid.u6 * ChatText.scale;
                 height: Grid.u6 * ChatText.scale;
                 y: (parent.height - self.height) / 2;
                 colorize: Palette.faint;
             }
-            // Its key only while it works: selected, in the focused chat.
-            if root.selected && !root.stacked: KeyHint {
-                chat: true;
-                key: "O";
-                label: root.live.expanded
-                    // i18n: chat, running step row, keyboard hint beside the key O (verb): folds the step's lines away
-                    ? @tr("Collapse")
-                    // i18n: chat, running step row, keyboard hint beside the key O (verb): unfolds the step's lines
-                    : @tr("Expand");
-                emphasised: true;
-                clicked => { ArtifactBridge.keyboard-navigation = false; ArtifactBridge.open(root.live.key); }
+            // When there is a clock below, keep its shortcut on the same line.
+            if root.selected && (!root.stacked || root.live.meta == ""): WorkShortcut {
+                live: root.live;
+                compact: root.tiny;
             }
         }
         if root.stacked && root.live.meta != "": HorizontalLayout {
@@ -559,7 +568,12 @@ export component LiveItem inherits Rectangle {
                 overflow: elide;
                 vertical-alignment: center;
             }
-            if root.tiny && root.live.expandable: Image {
+            if root.selected: WorkShortcut {
+                live: root.live;
+                compact: root.tiny;
+                height: root.secondary-height;
+            }
+            if root.tiny && root.live.expandable && !root.selected: Image {
                 source: root.live.expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
                 width: Grid.u6;
                 height: self.width;
@@ -568,18 +582,19 @@ export component LiveItem inherits Rectangle {
             }
         }
         if root.stacked && root.live.status == "stalled": Rectangle {
-            height: Math.max(Grid.u12, Grid.u10 * ChatText.scale);
+            height: Math.max(Grid.u12, Grid.u10 * ChatText.scale, words.preferred-height + Space.small);
             border-radius: Math.min(self.height / 2, Design.control);
             background: hit.pressed ? Palette.control : hit.has-hover ? Palette.hover : Palette.raised;
             accessible-role: button;
             accessible-id: root.measuring ? "" : "box-stop:" + root.live.key;
             accessible-label: root.live.stop + " " + root.stop-label;
             accessible-action-default => { ArtifactBridge.open("live:stop:" + root.live.key); }
-            Text {
+            words := Text {
                 x: Space.tight;
                 width: Math.max(Grid.pixel, parent.width - 2 * self.x);
                 height: parent.height;
-                text: root.stop-label;
+                text: root.live.stop == "" ? root.stop-label
+                    : root.live.stop + (root.tiny ? "\n" : " ") + root.stop-label;
                 font-size: root.tiny ? Math.min(ChatText.note, Grid.u7) : ChatText.note;
                 font-weight: 600;
                 color: Palette.accent;

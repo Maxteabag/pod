@@ -3,7 +3,7 @@
 use super::{Stage, check, element, frame, has, ids, layout_proofs};
 use crate::{
     Palette,
-    e2e::{rect, within},
+    e2e::{Rect, rect, within},
     headless,
 };
 use beauty_compiler::geometry::Box2;
@@ -13,29 +13,66 @@ use std::{cell::Cell, rc::Rc};
 #[derive(Default, Clone)]
 pub(super) struct Visits {
     scrolled: Rc<Cell<bool>>,
-    visible: Rc<Cell<bool>>,
+    before: Rc<Cell<Option<Position>>>,
 }
 
-fn on_screen(reply: &str) -> bool {
-    let chat = frame(&format!("chat:{}", super::app_now().active_id()));
-    let row = frame(&format!("row:{reply}"));
-    row.zip(chat)
-        .is_some_and(|(r, c)| r.1 < c.1 + c.3 && r.1 + r.3 > c.1)
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Position {
+    top: Option<f32>,
+    following: bool,
+    at_end: bool,
+}
+
+fn position(reply: &str) -> Position {
+    let app = super::app_now();
+    let report = app.active_report();
+    let chat = frame(&format!("chat:{}", app.active_id()));
+    let top = frame(&format!("row:{reply}"))
+        .zip(chat)
+        .filter(|(r, c)| r.1 < c.1 + c.3 && r.1 + r.3 > c.1)
+        .map(|(r, c)| r.1 - c.1);
+    Position {
+        top,
+        following: report.follows,
+        at_end: report.at_end,
+    }
 }
 
 impl Visits {
     pub(super) fn before_toggle(&self, reply: &str) {
-        self.visible.set(on_screen(reply));
+        self.before.set(Some(position(reply)));
+    }
+
+    pub(super) fn folded(&self, reply: &str) {
+        self.check_position(reply, position(reply), true);
+    }
+
+    fn check_position(&self, reply: &str, now: Position, folding: bool) {
+        let before = self.before.take().expect("recorded work toggle");
+        // A fold can shorten the list enough to clamp the scroll offset.
+        // Otherwise a reader above the end should keep the same anchor.
+        let stable = if before.following {
+            now.following && now.at_end
+        } else if folding && now.at_end {
+            true
+        } else {
+            !now.following
+                && before
+                    .top
+                    .is_none_or(|y| now.top.is_some_and(|top| (top - y).abs() <= 1.))
+        };
+        check(
+            stable,
+            &format!(
+                "{reply} settled before any probe scroll, folding={folding}: {before:?} to {now:?}"
+            ),
+        );
     }
 
     pub(super) fn resume(&self, app: &crate::App) {
-        if self.scrolled.get() {
+        self.folded("f-1");
+        if self.scrolled.get() && !app.active_report().reading_the_end() {
             app.to_latest();
-        } else {
-            check(
-                app.active_report().reading_the_end(),
-                "folding work kept the reader at the end",
-            );
         }
     }
 
@@ -48,6 +85,7 @@ impl Visits {
     }
 
     fn reveal(self, reply: &'static str, last_band: Option<&'static str>) -> Stage {
+        let mut settled = None;
         let mut sought = false;
         let mut seen = None;
         let stage = if last_band.is_some() {
@@ -64,13 +102,18 @@ impl Visits {
                 let Some(chat) = frame(&format!("chat:{}", app.active_id())) else {
                     return false;
                 };
-                // Evaluate the effect of the toggle before any driver scroll
-                // for the geometry check can bring a lost reply back.
-                if last_band.is_some() && self.visible.take() {
-                    check(
-                        on_screen(reply),
-                        &format!("opening work kept {reply} visible before the probe scroll"),
-                    );
+                // A layout pass can move the old anchor after the rows
+                // enter the model. Inspect a stable frame before seeking.
+                if last_band.is_some() && self.before.get().is_some() {
+                    let now = position(reply);
+                    let draw = headless::frames_drawn();
+                    if settled
+                        .replace((now, draw))
+                        .is_none_or(|(last, n)| last != now || n >= draw)
+                    {
+                        return false;
+                    }
+                    self.check_position(reply, now, false);
                 }
                 let row = frame(&format!("row:{reply}"));
                 let end = match last_band {
@@ -131,5 +174,47 @@ impl Visits {
                 true
             }),
         )
+    }
+}
+
+/// Copy and Work share the top row. Only a pane too narrow for two
+/// targets can put Work below Copy in a single column.
+pub(super) fn paired(
+    work: Option<Rect>,
+    copy: Option<Rect>,
+    reply: Option<Rect>,
+    scale: f32,
+) -> bool {
+    let (Some(w), Some(c), Some(r)) = (work, copy, reply) else {
+        return false;
+    };
+    let inline = (w.1 - c.1).abs() * scale < 0.01 && w.0 >= c.0 + c.2;
+    let vertical = (w.0 - c.0).abs() * scale < 0.01 && w.1 >= c.1 + c.3 && r.2 < 2. * w.2 + 32.;
+    (inline || vertical)
+        && w.2 == c.2
+        && w.3 == c.3
+        && w.0 + w.2 < r.0 + r.2
+        && w.1 >= r.1
+        && w.1 + w.3 <= r.1 + r.3
+        && within(&c, &r)
+}
+
+/// On compact layouts test the real hit area, including any overlap
+/// from the scrollbar. The next stage requires a matching Host request.
+pub(super) fn stop(id: &str) {
+    let key = format!("box-stop:{id}");
+    let chat = frame(&format!("chat:{}", super::app_now().active_id()));
+    let (Some(chat), Some(button)) = (chat, frame(&key)) else {
+        return check(false, "missing Stop in the running box");
+    };
+    check(
+        within(&button, &chat),
+        &format!("Stop {button:?} is inside the chat {chat:?}"),
+    );
+    if chat.2 < 250. {
+        headless::click(button.0 + button.2 / 2., button.1 + button.3 / 2.);
+        println!("clicked Stop by pointer");
+    } else {
+        check(super::press(&key), "the box's Stop is drawn and pressed");
     }
 }
