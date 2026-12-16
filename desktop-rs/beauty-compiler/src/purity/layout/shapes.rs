@@ -122,6 +122,20 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
     {
         report("reserve a short word and both insets before applying the bubble width preference");
     }
+    // A narrow reply, its separate clock and the user Copy action all
+    // share the same usable width, even when the thumb is idle.
+    if component == "TranscriptRow"
+        && get("narrow-prompt").is_some()
+        && (get("tight-track").as_deref() != Some("root.track-space>root.gutter")
+            || get("available").as_deref()
+                != Some("Math.max(Grid.pixel,root.list-width-root.left-edge-root.right-edge)")
+            || !get("right-edge").is_some_and(|s| {
+                s.starts_with("root.guard-track||root.tight-track?")
+                    && s.contains("root.track-space+root.band-edge")
+            }))
+    {
+        report("keep the message and its Copy target clear of the scrollbar track");
+    }
     // A short prompt can fit long before its AM/PM clock does. The
     // clock needs either a separate line below the bubble or the space
     // vacated by an inline Copy button, depending on the stream.
@@ -157,7 +171,7 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
         if super::ancestors(node).any(|n| {
             n.kind() == super::K::ConditionalElement
                 && super::expression(&n).starts_with("ifroot.clock-below:")
-        }) && get("min-width").as_deref() != Some("Math.min(root.lane,root.clock-width)")
+        }) && get("min-width").as_deref() != Some("Math.min(root.available,root.clock-width)")
         {
             report("size the separate clock against the full lane");
         }
