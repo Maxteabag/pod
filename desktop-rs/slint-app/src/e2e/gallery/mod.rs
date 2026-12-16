@@ -104,6 +104,7 @@ pub(super) fn start(name: &str, out: String) {
         "gallery-connection-scope" => connection::scope::stages(&mut stages, &out),
         "gallery-dashboard" => dashboard::stages(&mut stages, &out),
         "gallery-library" => library::stages(&mut stages, &out),
+        "gallery-launch-choices" => launch::choices::stages(&mut stages, &out),
         "gallery-launch-fit" => launch::compact::stages(&mut stages, &out),
         "gallery-launch-folders" => launch::folders::stages(&mut stages, &out),
         "gallery-launch" => launch::stages(&mut stages, &out),
