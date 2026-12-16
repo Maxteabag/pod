@@ -375,6 +375,69 @@ pub(super) fn use_copy(frame: &'static str, out: String) -> Stage {
     )
 }
 
+// Run both clock families in every workspace walk. Exercise the requested
+// theme whenever it has the right stream, otherwise borrow a known preset.
+pub(super) fn clock_theme(fallback: &'static str) -> (Stage, Stage) {
+    use clarp_core::{prefs, reading_theme};
+    let saved = Rc::new(Cell::new(None));
+    let snapshot = saved.clone();
+    let enter: Stage = (
+        "select the compact clock theme",
+        Box::new(move |app, _, _| {
+            let current = app.engine.borrow().reading_theme();
+            let expected = if reading_theme::grammar(&current).stream
+                == reading_theme::grammar(fallback).stream
+            {
+                current.as_str()
+            } else {
+                fallback
+            };
+            let mut engine = app.engine.borrow_mut();
+            // Preserve inheritance as well as overrides, including the size
+            // stored under a different theme in the font overrides map.
+            let settings = [
+                "readingtheme",
+                "fontsize",
+                "paragraphspacing",
+                "timeformat",
+                "timestamps",
+                "bubblewidth",
+            ]
+            .map(|name| {
+                let key = prefs::find(name).expect("clock preference").key;
+                (key, engine.settings().get(key).cloned())
+            });
+            engine.set_reading_theme(expected);
+            drop(engine);
+            crate::pump();
+            gallery::verify_theme("clock fixture", expected);
+            snapshot.set(Some((current, settings)));
+            true
+        }),
+    );
+    let leave: Stage = (
+        "restore the workspace after the compact clocks",
+        Box::new(move |app, _, _| {
+            let (original, settings) = saved.take().expect("clock fixture entered");
+            let mut engine = app.engine.borrow_mut();
+            for (key, value) in settings {
+                if engine.settings().get(key) != value.as_ref() {
+                    match value {
+                        Some(v) => engine.settings_mut().set(key, v),
+                        None => engine.settings_mut().remove(key),
+                    }
+                }
+            }
+            engine.reload_preferences();
+            drop(engine);
+            crate::pump();
+            gallery::verify_theme("restored workspace", &original);
+            true
+        }),
+    );
+    (enter, leave)
+}
+
 // At low paragraph spacing, the end of one line can be above the
 // bottom of a 24px hit target. The stamp still needs its full width.
 pub(super) fn tight_lines(font: u8, gap: u8, out: String) -> Stage {
@@ -382,11 +445,10 @@ pub(super) fn tight_lines(font: u8, gap: u8, out: String) -> Stage {
     (
         "tight line spacing",
         Box::new(move |app, w, elapsed| {
-            if !w.global::<crate::Design>().get_log() {
-                return true;
-            }
-            let handle = app_now();
             let Some(start) = changed else {
+                let handle = app_now();
+                crate::look::set_pref(&handle, w, "timestamps", "on");
+                crate::look::set_pref(&handle, w, "timeformat", "12h");
                 crate::look::set_pref(&handle, w, "fontsize", &font.to_string());
                 crate::look::set_pref(&handle, w, "paragraphspacing", &gap.to_string());
                 changed = Some(elapsed);
@@ -397,17 +459,16 @@ pub(super) fn tight_lines(font: u8, gap: u8, out: String) -> Stage {
             }
             let (x, y, width, height) = rect(&element(&format!("chat:{}", app.active_id())));
             check(
-                (w.global::<crate::Palette>().get_body_size() - f32::from(font)).abs() < 0.01
+                w.global::<crate::Design>().get_log()
+                    && (width - 92.).abs() <= 0.51
+                    && (w.global::<crate::Palette>().get_body_size() - f32::from(font)).abs()
+                        < 0.01
                     && (w.global::<crate::Look>().get_paragraph_spacing() - f32::from(gap)).abs()
                         < 0.01,
                 &format!("log uses {font}px body and {gap}px spacing"),
             );
             compact_prompt(w, Box2(x, y, width, height), Clock::Twelve);
             shot(&out, &format!("compact-lines-{font}-{gap}"));
-            if gap == 0 {
-                crate::look::reset_pref(&handle, w, "fontsize");
-                crate::look::reset_pref(&handle, w, "paragraphspacing");
-            }
             true
         }),
     )
@@ -420,9 +481,6 @@ pub(super) fn share(percent: u8, out: String) -> Stage {
     (
         "compact bubble width",
         Box::new(move |app, w, elapsed| {
-            if !w.global::<crate::Design>().get_bubbles() {
-                return true;
-            }
             let Some(start) = changed else {
                 let handle = app_now();
                 crate::look::set_pref(&handle, w, "timestamps", "on");
@@ -437,14 +495,13 @@ pub(super) fn share(percent: u8, out: String) -> Stage {
             let (x, y, width, height) = rect(&element(&format!("chat:{}", app.active_id())));
             let share = w.global::<crate::Look>().get_bubble_share();
             check(
-                (width - 92.).abs() <= 0.51 && (share * 100. - f32::from(percent)).abs() < 0.01,
+                w.global::<crate::Design>().get_bubbles()
+                    && (width - 92.).abs() <= 0.51
+                    && (share * 100. - f32::from(percent)).abs() < 0.01,
                 &format!("stored {percent}% remains active in {width}px"),
             );
             compact_prompt(w, Box2(x, y, width, height), Clock::TwentyFour);
             shot(&out, &format!("compact-clock-{percent}"));
-            if percent == 30 {
-                crate::look::reset_pref(&app_now(), w, "bubblewidth");
-            }
             true
         }),
     )
