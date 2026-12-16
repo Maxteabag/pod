@@ -548,6 +548,8 @@ pub(super) fn fill(app: &App, window: &AppWindow, session: &str) {
         presenter::project_profile(&*engine, session, details)
     };
 
+    let provider = details.get("backend").and_then(serde_json::Value::as_str).unwrap_or_default();
+    bridge.set_choice_provider(provider.into());
     let current_model = projected.model_ids.get(projected.info.model_index as usize);
     bridge.set_choice_model(current_model.map_or("", String::as_str).into());
     sync_strings(&bridge.get_model_ids(), &projected.model_ids, |m| bridge.set_model_ids(m));

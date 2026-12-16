@@ -373,6 +373,13 @@ pub(super) fn run(out: String) {
                         && profile_bridge.get_models().row_count() == 3,
                     "profile follows the live tier and effort",
                 );
+                check(
+                    profile_bridge.get_choice_provider() == "gateway"
+                        && profile_bridge.get_choice_model() == "research"
+                        && profile_bridge.get_model_ids().row_data(1).as_deref() == Some("research")
+                        && profile_bridge.get_effort_ids().row_data(2).as_deref() == Some("high"),
+                    "managed previews retain the hidden provider and tier IDs",
+                );
                 profile_bridge.invoke_set_model(1);
                 crate::profile_view::key(window, "profile-section", Some(8));
                 crate::profile_view::key(window, "profile-down", None);
