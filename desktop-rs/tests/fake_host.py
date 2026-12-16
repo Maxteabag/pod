@@ -165,6 +165,7 @@ available_mcp_servers = [{"name": "github", "description": "GitHub"}]
 # /agent-model-options; /__control/catalog replaces it.
 model_options = {"backends": []}
 favorite_paths = ["/home/fake/src", "/home/fake/notes"]
+launch_holds = {}
 next_create_response = None
 # What POST /stop answers; /__control/stop scripts it (contract 61 receipts).
 stop_response = {"ok": True}
@@ -1976,6 +1977,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(401, {"message": "Device approval is required.\n" * 12 + "Check the saved Host."})
         if not self.authorized():
             return self.reply(401, {"error": "unauthorized"})
+        if url.path in ("/dirs", "/agent-model-options"):
+            with state_lock:
+                hold = launch_holds.get((url.path, query.get("path", "")))
+            if hold is not None and not hold.wait(15):
+                return self.reply(503, {"error": "fixture held launch lookup"})
         failure = failures.get(url.path)
         if failure and failure[1] > 0:
             failure[1] -= 1
@@ -2402,7 +2408,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"home": "/home/fake", "matches": [
                 {"path": f"/home/fake/{q or 'src'}", "label": q or "src"}]})
         if url.path == "/dirs":
-            return self.reply(200, {"matches": [query.get("path", "") + "/one", query.get("path", "") + "/two"]})
+            self.reply(200, {"matches": [query.get("path", "") + "/one", query.get("path", "") + "/two"]})
+            if hold is not None:
+                record({"method": "RELEASED", "path": url.path, "query": query})
+            return
         if url.path == "/favorite-paths":
             return self.reply(200, {"paths": favorite_paths[: int(query.get("limit", "5"))]})
         if url.path == "/log":
@@ -2744,6 +2753,14 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/__control/create":
             create_mode = body.get("mode", create_mode)
             next_create_response = body.get("respond")
+            return self.reply(200, {"ok": True})
+        if url.path == "/__control/hold-launch":
+            key = (body["route"], body["path"])
+            with state_lock:
+                if body["hold"]:
+                    launch_holds.setdefault(key, threading.Event())
+                elif release := launch_holds.pop(key, None):
+                    release.set()
             return self.reply(200, {"ok": True})
         if url.path == "/__control/favorite-paths":
             favorite_paths[:] = body["paths"]
