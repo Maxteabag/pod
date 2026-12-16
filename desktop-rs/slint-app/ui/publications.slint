@@ -132,7 +132,15 @@ export component PublicationsPanel inherits Rectangle {
                     horizontal-stretch: 1;
                     // i18n: agent's artifacts panel (reports, files, media), title (noun, plural)
                     Text { text: @tr("Artifacts"); color: Palette.text; font-size: ChromeText.body; font-weight: 600; }
-                    Text { text: PublicationsBridge.agent; color: Palette.muted; font-size: ChromeText.note; overflow: elide; }
+                    Text {
+                        text: PublicationsBridge.agent;
+                        color: Palette.muted;
+                        font-size: ChromeText.note;
+                        overflow: elide;
+                        accessible-role: text;
+                        accessible-id: "publications-agent";
+                        accessible-label: self.text;
+                    }
                 }
                 if PublicationsBridge.loading: Busy { reduced-motion: PublicationsBridge.reduced-motion; }
                 IconButton {

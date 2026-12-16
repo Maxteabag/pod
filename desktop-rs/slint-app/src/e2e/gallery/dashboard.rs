@@ -160,12 +160,18 @@ fn focused(w: &AppWindow, expected: &str) {
     // Shape the label in its actual slot, including wrapped lines on a
     // button wider than the lane. Accessible names do not reflect elision.
     let label = errorbar::label_bounds(&item, expected);
+    let natural = options::text_size(&item, expected);
     check(
         item.is_visible()
             && id_of(&item).is_some_and(|s| s == format!("native-control:{expected}"))
-            && label.is_some_and(|r| r.0 >= b.0 + 5. && r.0 + r.2 <= b.right() - 5.)
+            && label.zip(natural).is_some_and(|(r, (width, line))| {
+                let wrapped = width > r.2 + 1.;
+                r.0 >= b.0 + 5.
+                    && r.0 + r.2 <= b.right() - 5.
+                    && (!wrapped || r.3 >= 2. * line - 1.)
+            })
             && view.is_some_and(|v| v.shows_choice(b, 0., w.window().scale_factor())),
-        &format!("focused {expected} {b:?} fits {view:?}, label {label:?}"),
+        &format!("focused {expected} {b:?} fits {view:?}, label {label:?}, unwrapped {natural:?}"),
     );
 }
 
@@ -182,7 +188,19 @@ fn publications(w: &AppWindow, index: usize) {
     let Some(tree) = chrome_layout_checks::descendant(&root(w), "publications-card") else {
         return check(false, "no publication card");
     };
-    let agent = text(&tree, "Rachel").as_ref().map(bounds);
+    // The chat behind the modal and the list inside it can repeat this name.
+    let agent = chrome_layout_checks::descendant(&tree, "publications-agent")
+        .filter(|item| {
+            item.is_visible()
+                && item.accessible_string_property(Prop::Label).as_deref() == Some("Rachel")
+                && errorbar::label_bounds(item, "Rachel").is_some()
+        })
+        .as_ref()
+        .map(bounds);
+    check(
+        bounds(&tree).shows(agent, w.window().scale_factor()),
+        &format!("the publication heading is inside its card {agent:?}"),
+    );
     let mut hints = 0;
     visit(&tree, &mut |item| {
         if !item.is_visible() {
@@ -306,6 +324,28 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     shot(&dest, save);
                 }
                 if cursor == 6 {
+                    let (label, frame) = if kind == "tabs" {
+                        (
+                            "Deployment overview for all service regions",
+                            "dashboard-tab-end",
+                        )
+                    } else {
+                        (
+                            "Probe the last node in the deployment group",
+                            "dashboard-action-end",
+                        )
+                    };
+                    check(
+                        name == label,
+                        "the complete final label reaches the renderer",
+                    );
+                    if kind == "tabs" {
+                        check(
+                            block.choices.iter().position(|c| block.active == c.key) == Some(0),
+                            "the last tab is inactive before Return",
+                        );
+                    }
+                    shot(&dest, frame);
                     headless::press(Key::Return);
                     return true;
                 }
@@ -328,7 +368,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     );
                     check(
                         tab.is_some_and(|v| {
-                            v.choices.row_data(6).is_some_and(|c| v.active == c.key)
+                            v.choices.iter().position(|c| v.active == c.key) == Some(6)
                         }),
                         "last tab activated",
                     );
