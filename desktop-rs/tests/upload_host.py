@@ -35,5 +35,6 @@ class UploadHost(host.Handler):
 
 if __name__ == "__main__":
     host.Handler = UploadHost
-    host.Server.previews = os.environ["CLARP_TEST_UPLOAD_IMAGE"]
+    host.Server.previews = os.environ.get("CLARP_TEST_UPLOAD_IMAGE", "legacy")
+    host.upload_images["/upload-image/rachel/u-0123456789abcdef01234567-desktop.png"] = host.MEDIA_PNG
     host.main()
