@@ -108,9 +108,9 @@ pub(crate) fn pressed(window: &AppWindow, point: LogicalPosition, primary: bool)
     }
 }
 
-// A read-only selection belongs to its own transcript, not to a selected
-// query in the Find field or a draft in another pane.
-fn selected(window: &AppWindow, pane: &str) -> bool {
+// Only a selection in a row drawn with the previous terms needs its
+// layout. Other paragraphs in the same pane can be selected independently.
+fn selected(window: &AppWindow, find: &Find) -> bool {
     let inner = WindowInner::from_pub(window.window());
     let Some(item) = inner.focus_item.borrow().upgrade() else {
         return false;
@@ -121,12 +121,17 @@ fn selected(window: &AppWindow, pane: &str) -> bool {
     }) {
         return false;
     }
+    let mut matched = false;
     let mut parent = item.parent_item(ParentItemTraversalMode::StopAtPopups);
     while let Some(ancestor) = parent {
-        if let Some(id) = ancestor.accessible_string_property(Id)
-            && let Some(owner) = id.strip_prefix("chat:")
-        {
-            return owner == pane;
+        if let Some(id) = ancestor.accessible_string_property(Id) {
+            if let Some(row) = id.strip_prefix("row:") {
+                matched = super::MATCHED_TERMS.with_borrow(|terms| *terms == find.layout_terms)
+                    && super::MATCHED
+                        .with_borrow(|rows| rows.get(row).is_some_and(|(_, _, hit)| *hit));
+            } else if let Some(owner) = id.strip_prefix("chat:") {
+                return matched && owner == find.pane;
+            }
         }
         parent = ancestor.parent_item(ParentItemTraversalMode::StopAtPopups);
     }
@@ -134,7 +139,7 @@ fn selected(window: &AppWindow, pane: &str) -> bool {
 }
 
 pub(super) fn release_layout(find: &mut Find, window: &AppWindow) -> bool {
-    if !find.deferred_layout || find.pointer_down || selected(window, &find.pane) {
+    if !find.deferred_layout || find.pointer_down || selected(window, find) {
         return false;
     }
     find.deferred_layout = false;

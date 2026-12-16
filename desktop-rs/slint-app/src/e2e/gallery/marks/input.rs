@@ -175,13 +175,14 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
     pending_drag(stages, out);
 }
 
+const NOTE: &str = "Shelter by the lake.";
 const MIDDLE: &str = "Select these words.";
 const FULL: &str = "I packed a map.\n\nSelect these words.\n\nReady for the walk.";
 
 // A whole-row measurement misses a paragraph rebuilt into a larger TextInput.
-fn prose(w: &AppWindow, expected: &str) -> Option<ItemRc> {
+fn prose(w: &AppWindow, row: &str, expected: &str) -> Option<ItemRc> {
     let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
-    let row = chrome_layout_checks::descendant(&tree, "row:map")?;
+    let row = chrome_layout_checks::descendant(&tree, row)?;
     let mut found = None;
     row_overlap_checks::visit(&row, &mut |item| {
         if item.is_visible()
@@ -210,7 +211,8 @@ fn pending_drag(stages: &mut Vec<Stage>, out: &str) {
                     "/__control/turns",
                     &json!({"session":"mike","turns":[
                         {"id":"map","role":"assistant","text":FULL},
-                        {"id":"list","role":"user","text":"Check the packing list."}
+                        {"id":"list","role":"user","text":"Check the packing list."},
+                        {"id":"note","role":"assistant","text":NOTE}
                     ]}),
                 )
                 .is_ok(),
@@ -252,7 +254,7 @@ fn pending_drag(stages: &mut Vec<Stage>, out: &str) {
             {
                 return false;
             }
-            let Some(line) = prose(w, MIDDLE) else {
+            let Some(line) = prose(w, "row:map", MIDDLE) else {
                 return false;
             };
             let (x, y, _, height) = row_overlap_checks::rect(&line);
@@ -284,7 +286,7 @@ fn pending_drag(stages: &mut Vec<Stage>, out: &str) {
             {
                 return false;
             }
-            let bounds = prose(w, MIDDLE).map(|line| row_overlap_checks::rect(&line));
+            let bounds = prose(w, "row:map", MIDDLE).map(|line| row_overlap_checks::rect(&line));
             let (x, y) = held.get();
             check(
                 app.marked_row().is_empty()
@@ -321,7 +323,7 @@ fn pending_drag(stages: &mut Vec<Stage>, out: &str) {
             if t < Duration::from_millis(300) {
                 return false;
             }
-            let span = prose(w, MIDDLE).and_then(|line| {
+            let span = prose(w, "row:map", MIDDLE).and_then(|line| {
                 line.downcast::<TextInput>()
                     .map(|input| input.as_pin_ref().selection_anchor_and_cursor())
             });
@@ -330,6 +332,34 @@ fn pending_drag(stages: &mut Vec<Stage>, out: &str) {
                 &format!("drag across the lookup selects the middle paragraph {span:?}"),
             );
             shot(&shots, "jump-07-held-selection");
+            let Some(note) = prose(w, "row:note", NOTE) else {
+                check(false, "the unrelated reply is visible");
+                return true;
+            };
+            let (x, y, _, h) = row_overlap_checks::rect(&note);
+            let (x, y) = (x + 1., y + h / 2.);
+            headless::pointer_move(x, y);
+            crate::platform::desktop::pane_press(slint::LogicalPosition::new(x, y), true);
+            scrollbar_checks::pointer("press", x, y);
+            headless::pointer_move(x + 54., y);
+            scrollbar_checks::pointer("release", x + 54., y);
+            true
+        }),
+    ));
+    stages.push((
+        "move the selection to an unrelated row",
+        Box::new(|_, w, t| {
+            if t < Duration::from_millis(300) {
+                return false;
+            }
+            let copied = crate::platform::keyboard::focused_selected_text(w.window());
+            check(
+                copied
+                    .as_deref()
+                    .is_some_and(|text| text.starts_with("Sh") && NOTE.starts_with(text))
+                    && merged(w).is_some(),
+                &format!("the unrelated selection survives restoring the older reply {copied:?}"),
+            );
             check(click("find-field"), "return to the changed query");
             headless::press(Key::Return);
             true
@@ -359,7 +389,7 @@ fn pending_drag(stages: &mut Vec<Stage>, out: &str) {
 }
 
 fn merged(w: &AppWindow) -> Option<ItemRc> {
-    prose(w, FULL).filter(|item| {
+    prose(w, "row:map", FULL).filter(|item| {
         item.downcast::<TextInput>()
             .is_some_and(|input| input.as_pin_ref().read_only())
     })
@@ -378,7 +408,7 @@ fn cross_paragraph(stages: &mut Vec<Stage>, out: &str) {
                 return false;
             }
             check(
-                prose(w, MIDDLE).is_some(),
+                prose(w, "row:map", MIDDLE).is_some(),
                 "the old match occupies separate blocks again",
             );
             headless::press_with(&[Key::Control], "a");
