@@ -12,6 +12,7 @@ use super::{
 };
 
 const PATH: &str = "/server-update";
+const AUTO_UPDATE: &str = "host-update-auto";
 const UPDATE: &str = "host-update-start";
 const SIDEBAR_TOGGLE: &str = "rail-sidebar-toggle";
 const RELEASE: &str = "82a0bbf199e4";
@@ -181,7 +182,8 @@ pub(super) fn run(out: String) {
                     window.get_connection() == "live"
                         && element(window, "settings-connected-host")
                             .and_then(|e| e.accessible_description())
-                            .as_deref() == Some("Connected"),
+                            .as_deref()
+                            == Some("Connected"),
                     "the Host tab shows a live connection",
                 );
                 let size = window.window().size();
@@ -208,7 +210,29 @@ pub(super) fn run(out: String) {
                     update.accessible_label().as_deref() == Some("Update Pod Host"),
                     "update button is visible",
                 );
-                shot(&light, "host-update-studio-light");
+                let Some(toggle) = element(window, AUTO_UPDATE) else {
+                    return false;
+                };
+                click(window, &toggle);
+                true
+            }),
+        ),
+        (
+            "save automatic updates and find the card through search",
+            Box::new(move |app, _, elapsed| {
+                if elapsed < Duration::from_millis(350)
+                    || app.engine.borrow().host_update().auto_update != Some(true)
+                {
+                    return false;
+                }
+                let patches = requests("PATCH", PATH);
+                check(
+                    patches.len() == 1
+                        && patches[0]["body"] == json!({"auto_update": true})
+                        && patches[0]["authorization"] == "Bearer probe-token",
+                    "Auto-update Host sends one authenticated PATCH",
+                );
+                shot(&light, "settings-software-update");
                 headless::press("/");
                 headless::type_text("software update");
                 true
@@ -280,9 +304,39 @@ pub(super) fn run(out: String) {
                     button.accessible_label().as_deref() == Some("Updating…"),
                     "the button shows update progress",
                 );
+                check(
+                    !window.get_host_update_available(),
+                    "running status hides the update badge",
+                );
+                click(window, &button);
+                true
+            }),
+        ),
+        (
+            "running attempt returned by GET keeps the update button disabled",
+            Box::new(|app, window, _| {
+                if app.engine.borrow().host_update().status_message != "Updating Host…" {
+                    return false;
+                }
+                let Some(button) = element(window, UPDATE) else {
+                    return false;
+                };
+                check(
+                    button.accessible_label().as_deref() == Some("Updating…")
+                        && !window.get_host_update_available(),
+                    "the running attempt reported by the Host shows progress without a badge",
+                );
                 click(window, &button);
                 check(
-                    control("/__control/host-update", &json!({"version": RELEASE})).is_ok(),
+                    posts(PATH).len() == 1,
+                    "the running attempt disables the button",
+                );
+                check(
+                    control(
+                        "/__control/host-update",
+                        &json!({"version": RELEASE, "updating": false}),
+                    )
+                    .is_ok(),
                     "fixture publishes the new running Host version",
                 );
                 check(

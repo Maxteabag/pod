@@ -12,7 +12,10 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct HostUpdateStatus {
+    #[serde(alias = "current_version")]
     pub version: String,
+    pub auto_update: Option<bool>,
+    pub updating: Option<bool>,
     pub latest_version: String,
     pub checked: bool,
     pub update_available: Option<bool>,
@@ -45,6 +48,18 @@ impl ApiClient {
             Body::None,
             Some(TIMEOUT),
             JsonMode::Fresh,
+        );
+    }
+
+    pub fn set_host_auto_update(&self, tag: &str, enabled: bool) {
+        self.send_json(
+            tag,
+            Method::PATCH,
+            PATH,
+            &[],
+            Body::Json(json!({"auto_update": enabled})),
+            Some(TIMEOUT),
+            JsonMode::Normal,
         );
     }
 

@@ -17,11 +17,10 @@ stopped by hand stays stopped only with its socket stopped too
 (`systemctl --user stop clarp-host.socket clarp-host.service`). A rollback to a
 release from before the socket takes the socket away.
 
-Agents do not deploy, update or restart the Host themselves: not
-`install-host`, not `install-from-release`, not `systemctl --user restart
-clarp-host`. Push the change and ask whoever gave you the task to have it
-shipped; the owner can still deploy himself. What follows is for reading the
-Host's state, and for the owner or the release owner who installs.
+When the owner requests or authorizes an update on their Host, use its verified
+in-app update through `POST /server-update` or `pod-admin update`. Leave managed
+deployments and machines belonging to someone else to their operators. Keep
+the files under `~/.local/share/clarp-host/releases` under the installer's control.
 
 Start with these; they only read:
 
@@ -132,11 +131,20 @@ that serves `GET /server-update`.
 Update Pod. Older Hosts need one installer update first. Managed Hosts and Hosts
 with `CLARP_DISABLE_IN_APP_UPDATE=1` keep their existing deployment process.
 
-Only the owner can start `POST /server-update` with a full owner-paired device or
-administrator bearer token. In an owner terminal with the administrator token
-already supplied via `POD_HOST_TOKEN` or `CLARP_HOST_TOKEN`, `pod-admin update`
-uses the same route. Agents cannot start it. Acceptance means the update has
-started. Check `/server-info` after reconnecting to confirm the new version.
+An administrator, full paired device, or authorized agent with a Host bearer
+token can start `POST /server-update`. Limited-scope devices are refused.
+`pod-admin update` uses the same verified updater. Acceptance means the update
+has started. Check `/server-info` after reconnecting to confirm the new version.
+
+On Hosts advertising `host_auto_update` (contract 259), Desktop's Software
+Update card has an **Auto-update Host** toggle when `can_update_in_app` is true.
+`GET /server-update` reports the persistent `auto_update` preference (off by
+default) and whether an update is `updating`. The same bearers as for POST may
+send `PATCH /server-update` with `{"auto_update": true}` or
+`{"auto_update": false}`; the response echoes the saved value. Native Hosts
+check two minutes after startup and every fifteen minutes when enabled, using
+the same verified update path. iOS can use this API; the toggle is in Desktop.
+
 The installation records the attempt in `run/self-update.json` and writes
 `logs/self-update.log` under the Host share directory.
 

@@ -9,6 +9,7 @@ import { AboutSlint, ListView } from "std-widgets.slint";
 import { ThemeSample, ThemeSwatch } from "theme-sample.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
 import { Field } from "fields.slint";
+import { ToggleRow } from "agent_controls.slint";
 import { IconButton, TextButton } from "kit/buttons.slint";
 
 export struct HostUpdateCardData {
@@ -22,6 +23,9 @@ export struct HostUpdateCardData {
     can-check: bool,
     show-update: bool,
     can-update: bool,
+    show-auto-update: bool,
+    auto-update: bool,
+    can-auto-update: bool,
 }
 
 // One line of the settings surface: a section title, a switch, a choice
@@ -57,7 +61,7 @@ component SoftwareUpdateCard inherits Rectangle {
     in property <HostUpdateCardData> update;
     in property <string> title;
     in property <bool> keyboard-current;
-    in property <bool> secondary;
+    in property <bool> auto-selected;
     callback action(string);
     preferred-height: body.preferred-height;
     border-radius: Look.r-card;
@@ -125,6 +129,17 @@ component SoftwareUpdateCard inherits Rectangle {
             font-family: Palette.code-family;
             font-size: ChromeText.detail;
         }
+        if root.update.show-auto-update: HorizontalLayout {
+            alignment: start;
+            ToggleRow {
+                label: @tr("Auto-update Host");
+                control-id: "host-update-auto";
+                checked: root.update.auto-update;
+                enabled: root.update.can-auto-update;
+                keyboard-selected: root.keyboard-current && root.auto-selected;
+                toggled => { root.action("host-update-auto"); }
+            }
+        }
         HorizontalLayout {
             spacing: Space.normal;
             alignment: start;
@@ -184,8 +199,8 @@ export component Settings inherits Rectangle {
     property <length> row-height: Grid.u27;
     background: Palette.window;
 
-    property <bool> update-secondary;
-    changed current => { root.update-secondary = false; }
+    property <int> update-action;
+    changed current => { root.update-action = 0; }
 
     function update-current() -> bool {
         return root.actionable(root.current) && root.rows[root.current].kind == "host-software-update";
@@ -267,9 +282,11 @@ export component Settings inherits Rectangle {
             if (event.text == Key.Home) { root.navigate(root.next(-1, 1)); return accept; }
             if (event.text == Key.End) { root.navigate(root.next(root.rows.length, -1)); return accept; }
             if (event.text == Key.Return || event.text == " ") {
-                if (root.update-current() && root.update-secondary) {
+                if (root.update-current() && root.update-action != 0) {
                     let update = root.rows[root.current].host-update;
-                    if (update.can-update) { root.activated("host-update-start"); }
+                    if (root.update-action == 2) {
+                        if (update.can-auto-update) { root.activated("host-update-auto"); }
+                    } else if (update.can-update) { root.activated("host-update-start"); }
                     else if (update.command != "") { root.activated("host-update-copy"); }
                 } else if (root.actionable(root.current)) {
                     root.activated(root.rows[root.current].id);
@@ -279,7 +296,13 @@ export component Settings inherits Rectangle {
             if (event.text == Key.LeftArrow || event.text == Key.RightArrow || event.text == "+" || event.text == "=" || event.text == "-") {
                 if (root.update-current()) {
                     let update = root.rows[root.current].host-update;
-                    root.update-secondary = event.text == Key.RightArrow && (update.show-update || update.command != "");
+                    if (event.text == Key.RightArrow) {
+                        if (root.update-action == 0 && (update.show-update || update.command != "")) {
+                            root.update-action = 1;
+                        } else if (update.show-auto-update) { root.update-action = 2; }
+                    } else if (root.update-action == 2 && (update.show-update || update.command != "")) {
+                        root.update-action = 1;
+                    } else { root.update-action = 0; }
                 } else if (root.actionable(root.current)) {
                     root.adjusted(root.rows[root.current].id, event.text == Key.RightArrow || event.text == "+" || event.text == "=" ? 1 : -1);
                 }
@@ -688,11 +711,11 @@ export component Settings inherits Rectangle {
                         update: row.host-update;
                         title: row.label;
                         keyboard-current: parent.is-current && keys.has-focus;
-                        secondary: root.update-secondary;
+                        auto-selected: root.update-action == 2;
                         action(id) => {
                             root.moved(index);
                             keys.focus();
-                            root.update-secondary = id != "host-software-update";
+                            root.update-action = id == "host-update-auto" ? 2 : id == "host-software-update" ? 0 : 1;
                             root.activated(id);
                         }
                     }

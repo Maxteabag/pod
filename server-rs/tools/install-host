@@ -468,7 +468,7 @@ else:
 # keeping only the last 3 pre-upgrade snapshots so --rollback can recover across schema bumps.
 pre_upgrade_backup() {
     local data_dir="$share/data" backups_dir="$share/data/backups"
-    local has_db=0 name snap_name tmp_dir snap_dir old_token=""
+    local has_db=0 name snap_name tmp_dir snap_dir
     [ -d "$data_dir" ] || return 0
     for name in fleet.db gallery.db client-events.sqlite playback-receipts.sqlite accepted.db; do
         if [ -f "$data_dir/$name" ]; then
@@ -505,24 +505,19 @@ print(name)
     snap_dir="$backups_dir/$snap_name"
     rm -rf "$tmp_dir"
 
-    local created=0
-    if [ "$is_macos" = 0 ] &&
-       [ -x "$share/tools/clarp-admin" ] &&
-       [ -s "$config/env" ] &&
-       [ "$(systemctl --user is-active "$host_unit" 2>/dev/null || true)" = active ]; then
-        old_token="$(sed -n 's/^CLARP_HOST_TOKEN=//p' "$config/env" 2>/dev/null || true)"
-        if [ -n "$old_token" ] &&
-           CLARP_HOST_TOKEN="$old_token" "$share/tools/clarp-admin" backup create --db-only "$tmp_dir" >/dev/null 2>&1 &&
+    local created=0 binary
+    # Run the SQLite snapshot in the incoming release, before replacing any
+    # live binary. Older or incompatible binaries fall through to the existing
+    # local SQLite backup, without asking the outgoing Host to do the copy.
+    for binary in "$from/clarp-host" "$share/bin/clarp-host"; do
+        [ -x "$binary" ] || continue
+        if (umask 077; "$binary" pre-upgrade-backup "$data_dir" "$tmp_dir" "${previous:-unknown}") &&
            [ -f "$tmp_dir/manifest.json" ]; then
             created=1
-        else
-            rm -rf "$tmp_dir" 2>/dev/null || true
-            # If the Host is still writing into $tmp_dir after an HTTP client timeout,
-            # use a fresh directory so the local SQLite fallback cannot collide with it.
-            tmp_dir="$backups_dir/.${snap_name}.local.tmp"
-            rm -rf "$tmp_dir" 2>/dev/null || true
+            break
         fi
-    fi
+        rm -rf "$tmp_dir"
+    done
 
     if [ "$created" = 0 ]; then
         if ! python3 - "$data_dir" "$tmp_dir" "${previous:-unknown}" <<'PY'

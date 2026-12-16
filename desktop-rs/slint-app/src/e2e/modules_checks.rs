@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use crate::{AppWindow, ModulesBridge};
 
-use super::{Stage, check, click_at, rect, requests, run_command, run_stages, shot};
+use super::{Stage, check, click_at, control, rect, requests, run_command, run_stages, shot};
 
 fn item(window: &AppWindow, id: &'static str) -> Option<ElementHandle> {
     ElementQuery::from_root(window)
@@ -83,6 +83,39 @@ pub(super) fn run(out: String) {
                 check(
                     item(window, "module-installation").is_none(),
                     "older Host presents no installation button",
+                );
+                true
+            }),
+        ));
+        stages.push((
+            "upgrade and reconnect",
+            Box::new(|_, _, _| {
+                check(
+                    control("/__control/module-contract", &json!({"contract": 257})).is_ok(),
+                    "fixture upgrades to module catalogue contract 257",
+                );
+                check(
+                    control("/__control/outage", &json!({"seconds": 0.2})).is_ok(),
+                    "fixture restarts its event stream",
+                );
+                true
+            }),
+        ));
+        stages.push((
+            "load the catalogue without reopening Modules",
+            Box::new(|app, window, _| {
+                let bridge = window.global::<ModulesBridge>();
+                if bridge.get_busy() || bridge.get_catalogue().row_count() < 9 {
+                    return false;
+                }
+                check(
+                    app.engine.borrow().modules().offered == Some(true),
+                    "the existing Desktop session accepts the new module capability",
+                );
+                check(
+                    requests("GET", "/server-info").len() >= 2
+                        && requests("GET", "/modules").len() == 1,
+                    "the reconnect re-reads capabilities and loads the catalogue once",
                 );
                 true
             }),

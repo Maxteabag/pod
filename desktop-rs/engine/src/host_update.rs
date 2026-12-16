@@ -2,12 +2,14 @@
 use clarp_core::{json::Object, tr};
 use clarp_net::{HostUpdateStart, HostUpdateStatus};
 use serde_json::{Value, from_value};
+use std::time::{Duration, Instant};
 
-use crate::{Change, Engine};
+use crate::{Change, Engine, Message};
 
 // i18n-screen: settings
 
 const CHECK: &str = "host-update-status";
+const PATCH: &str = "host-update-auto";
 const START: &str = "host-update-start";
 
 #[derive(Debug, Default)]
@@ -15,6 +17,8 @@ pub struct HostUpdateState {
     pub supported: bool,
     pub checking: bool,
     pub updating: bool,
+    pub auto_update: Option<bool>,
+    pub saving_auto_update: bool,
     pub checked: bool,
     pub current_version: String,
     pub latest_version: String,
@@ -25,15 +29,17 @@ pub struct HostUpdateState {
     pub error: String,
     starting: bool,
     recheck: bool,
+    poll_due: Option<Instant>,
 }
 
 impl HostUpdateState {
     fn apply_status(&mut self, status: HostUpdateStatus) {
-        if (!status.version.is_empty() && status.version != self.current_version)
-            || status.update_available == Some(false)
-        {
-            self.updating = false;
-        }
+        self.updating = status.updating.unwrap_or(
+            self.updating
+                && (status.version.is_empty() || status.version == self.current_version)
+                && status.update_available != Some(false),
+        );
+        self.auto_update = status.auto_update;
         self.supported = true;
         self.checked = status.checked;
         self.current_version = status.version;
@@ -82,7 +88,10 @@ impl Engine {
         if self.peer {
             return;
         }
-        if self.host_update.checking || self.host_update.starting {
+        if self.host_update.checking
+            || self.host_update.starting
+            || self.host_update.saving_auto_update
+        {
             self.host_update.recheck = true;
         } else {
             self.request_host_update_status(false);
@@ -90,6 +99,7 @@ impl Engine {
     }
 
     fn request_host_update_status(&mut self, force: bool) {
+        self.host_update.poll_due = None;
         self.host_update.checking = true;
         self.host_update.error.clear();
         self.changes.push(Change::HostUpdate);
@@ -101,6 +111,7 @@ impl Engine {
             && self.host_update.supported
             && !self.host_update.checking
             && !self.host_update.updating
+            && !self.host_update.saving_auto_update
         {
             self.request_host_update_status(true);
         }
@@ -113,6 +124,8 @@ impl Engine {
             || !state.can_update_in_app
             || state.checking
             || state.updating
+            || state.starting
+            || state.saving_auto_update
         {
             return;
         }
@@ -124,11 +137,49 @@ impl Engine {
         self.api.start_host_update(START);
     }
 
+    pub fn set_host_auto_update(&mut self, enabled: bool) {
+        let state = &mut self.host_update;
+        if !self.connected
+            || !state.can_update_in_app
+            || state.auto_update.is_none_or(|current| current == enabled)
+            || state.checking
+            || state.starting
+            || state.saving_auto_update
+        {
+            return;
+        }
+        state.saving_auto_update = true;
+        state.error.clear();
+        self.changes.push(Change::HostUpdate);
+        self.api.set_host_auto_update(PATCH, enabled);
+    }
+
+    pub(crate) fn host_update_poll_due(&mut self, due: Instant) {
+        let state = &mut self.host_update;
+        if state.poll_due == Some(due) {
+            state.poll_due = None;
+            if self.connected {
+                self.host_update_connected();
+            }
+        }
+    }
+
     pub(crate) fn host_update_json(&mut self, tag: &str, object: &Object) -> bool {
         match tag {
             CHECK if self.host_update.checking => {
                 match from_value::<HostUpdateStatus>(Value::Object(object.clone())) {
-                    Ok(status) => self.host_update.apply_status(status),
+                    Ok(status) => {
+                        let state = &mut self.host_update;
+                        let version_changed = !state.current_version.is_empty()
+                            && !status.version.is_empty()
+                            && status.version != state.current_version;
+                        let was_updating = state.updating;
+                        state.apply_status(status);
+                        if version_changed || (was_updating && !state.updating) {
+                            self.invalidate_notification_features();
+                            self.refresh_live_server_info();
+                        }
+                    }
                     Err(_) => {
                         return self.host_update_failure(
                             tag,
@@ -150,7 +201,17 @@ impl Engine {
                     }
                 }
             }
-            CHECK | START => return true,
+            PATCH if self.host_update.saving_auto_update => {
+                let Some(saved) = object.get("auto_update").and_then(Value::as_bool) else {
+                    return self.host_update_failure(
+                        tag,
+                        &tr!("Could not read the Host update response."),
+                        0,
+                    );
+                };
+                self.host_update.auto_update = Some(saved);
+            }
+            CHECK | START | PATCH => return true,
             _ => return false,
         }
         self.finish_host_update_request(tag);
@@ -178,7 +239,10 @@ impl Engine {
                     state.can_update_in_app = false;
                 }
             }
-            CHECK | START => return true,
+            PATCH if self.host_update.saving_auto_update => {
+                self.host_update.error = message.into();
+            }
+            CHECK | START | PATCH => return true,
             _ => return false,
         }
         self.finish_host_update_request(tag);
@@ -188,12 +252,23 @@ impl Engine {
     fn finish_host_update_request(&mut self, tag: &str) {
         if tag == CHECK {
             self.host_update.checking = false;
-        } else {
+        } else if tag == START {
             self.host_update.starting = false;
+        } else {
+            self.host_update.saving_auto_update = false;
         }
         self.changes.push(Change::HostUpdate);
         if std::mem::take(&mut self.host_update.recheck) && self.connected {
             self.request_host_update_status(false);
+        } else if self.host_update.updating || self.host_update.auto_update.is_some() {
+            let delay = if self.host_update.updating {
+                Duration::from_secs(3)
+            } else {
+                Duration::from_secs(30)
+            };
+            let due = Instant::now() + delay;
+            self.host_update.poll_due = Some(due);
+            self.after(delay, Message::HostUpdatePollDue(due));
         }
     }
 }
@@ -259,6 +334,43 @@ mod tests {
         );
         assert!(!engine.host_update.updating && !engine.host_update.update_available);
         assert_eq!(engine.host_update.current_version, "new");
+    }
+
+    #[test]
+    fn host_update_setting_waits_for_ack_and_running_status_overrides_legacy_inference() {
+        let mut engine = test_engine();
+        engine.connected = true;
+        engine.host_update.checking = true;
+        reply(
+            &mut engine,
+            CHECK,
+            json!({
+                "version": "old", "checked": true, "update_available": true,
+                "can_update_in_app": true, "auto_update": false, "updating": true,
+            }),
+        );
+        assert!(engine.host_update.updating);
+        engine.start_host_update();
+        assert!(!engine.host_update.starting);
+        engine.set_host_auto_update(true);
+        assert!(engine.host_update.saving_auto_update);
+        assert_eq!(engine.host_update.auto_update, Some(false));
+        reply(&mut engine, PATCH, json!({"auto_update": true}));
+        assert!(!engine.host_update.saving_auto_update);
+        assert_eq!(engine.host_update.auto_update, Some(true));
+        engine.set_host_auto_update(false);
+        engine.handle_failure(PATCH, "offline", 0);
+        assert_eq!(engine.host_update.auto_update, Some(true));
+        engine.host_update.checking = true;
+        reply(
+            &mut engine,
+            CHECK,
+            json!({
+                "version": "old", "checked": true, "update_available": true,
+                "can_update_in_app": true, "auto_update": true, "updating": false,
+            }),
+        );
+        assert!(!engine.host_update.updating);
     }
 
     #[test]

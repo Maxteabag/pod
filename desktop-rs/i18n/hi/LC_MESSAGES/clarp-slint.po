@@ -9941,3 +9941,7 @@ msgstr "नीति"
 #. Loaded Skills & Tools detail view metadata label for MCP transport and auth mode
 msgid "Connection"
 msgstr "कनेक्शन"
+
+#: slint-app/ui/settings.slint
+msgid "Auto-update Host"
+msgstr "होस्ट को अपने आप अपडेट करें"

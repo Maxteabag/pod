@@ -343,3 +343,38 @@ def test_install_host_writes_primary_pod_cli_wrappers_and_silent_clarp_aliases(m
         assert "--validate-only" in help_text and "--json" in help_text
         result = subprocess.check_output([path, "list-types"], env=machine.env, text=True)
         assert result.strip() == "clarp-host a"
+
+
+def test_pre_upgrade_prefers_incoming_binary_and_falls_back_to_installed(machine):
+    def backup_binary(letter, working):
+        binary = machine.base / f"dist-{letter}/clarp-host"
+        script = f"""#!/bin/sh
+[ "$1" = pre-upgrade-backup ] || exit 0
+echo {letter} >> "$STANDIN/backup-order"
+[ ! -e "$3" ] || exit 87
+mkdir "$3"
+"""
+        if working:
+            script += f"""printf '{{"source":"{letter}"}}' > "$3/manifest.json"
+"""
+        else:
+            script += "exit 1\n"
+        binary.write_text(script)
+        binary.chmod(0o755)
+        sums = binary.parent / "SHA256SUMS"
+        sums.write_text("".join(
+            f"{hashlib.sha256((binary.parent / name).read_bytes()).hexdigest()}  {name}\n"
+            for name in ("clarp-host", "clarp-shim")
+        ))
+
+    for letter in "abc":
+        machine.build(letter)
+        backup_binary(letter, working=(letter != "c"))
+    machine.install("a")
+    (machine.share / "data/fleet.db").touch()
+
+    machine.install("b")
+    machine.install("c")
+    assert (machine.standin / "backup-order").read_text().splitlines() == ["b", "c", "b"]
+    manifests = sorted((machine.share / "data/backups").glob("pre-upgrade-*/manifest.json"))
+    assert [json.loads(path.read_text())["source"] for path in manifests] == ["b", "b"]

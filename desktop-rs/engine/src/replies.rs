@@ -28,6 +28,94 @@ impl Engine {
         Some(tag)
     }
 
+    fn note_host_metadata(&mut self, object: &Object) {
+        self.server_name = object.get("name").and_then(Value::as_str).unwrap_or("Pod").to_owned();
+        self.server_version = json::string(object, "clarp_version");
+        self.server_contract = object.get("contract").and_then(|c| c.get("host").unwrap_or(c).as_u64()).and_then(|n| u32::try_from(n).ok());
+        self.server_info_release = json::string(object, "version");
+        self.note_module_capability(object);
+        self.host_modules = clarp_core::modules::HostModuleManifest::from_server_info(object);
+        self.reconcile_features();
+        self.changes.push(Change::ServerInfo);
+    }
+
+    fn note_snapshot_capabilities(&mut self, object: &Object, cache_identity_changed: bool) -> bool {
+        let features_have = |name: &str| {
+            object
+                .get("capabilities")
+                .and_then(|c| c.get("features"))
+                .and_then(Value::as_array)
+                .is_some_and(|features| features.iter().any(|f| f.as_str() == Some(name)))
+        };
+        self.decision_snooze_offered = features_have("decision_snooze");
+        self.note_upload_image_offer(object);
+        self.history.offered = features_have("contact_session_history") && features_have("guarded_session_switch");
+        let without_archived = features_have(SNAPSHOT_WITHOUT_ARCHIVED_FEATURE);
+        let stall_offered = clarp_core::stall::offered_by(object);
+        let availability_offered = clarp_core::availability::offered_by(object);
+        let snapshot_path_changed = without_archived != self.snapshot_without_archived;
+        let snapshot_features_changed = (features_have("chat_read_cursor") && !self.has_chat_cursors())
+            || (stall_offered && !self.stall_feature_offered)
+            || (availability_offered && !self.availability_feature_offered);
+        let enabled_active_only = without_archived && !self.snapshot_without_archived;
+        self.snapshot_without_archived = without_archived;
+        self.stall_feature_offered = stall_offered;
+        self.availability_feature_offered = availability_offered;
+        self.mutate_roster(|r| r.set_stall_feature(stall_offered));
+        self.mutate_roster(|r| r.set_availability_feature(availability_offered));
+        if enabled_active_only && !self.archived_open {
+            let empty = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(Vec::new()))]);
+            self.archived.apply_snapshot(&empty);
+            let _ = self.archived.take_changed();
+            self.archived_loaded = false;
+            self.archived_dirty = true;
+            self.archived_next_cursor = None;
+        }
+        if snapshot_path_changed || ((snapshot_features_changed || cache_identity_changed) && !self.retiring_snapshot()) {
+            self.api.clear_conditional_etag(SNAPSHOT_PATH);
+            self.api.clear_conditional_etag(SNAPSHOT_ACTIVE_ONLY_PATH);
+            // An earlier snapshot cannot populate a replacement Host's
+            // cache or restore archives after active-only snapshots turn on.
+            self.snapshot_in_flight = false;
+            self.snapshot_generation += 1;
+            self.snapshot_last = None;
+        }
+        snapshot_path_changed || snapshot_features_changed
+    }
+
+    fn note_host_routes(&mut self, object: &Object) {
+        self.live_server_info(object);
+        self.coordination_server_info(object);
+        self.lanes_server_info(object);
+        self.launch_server_info(object);
+        self.transit_server_info(object);
+        self.chat_view_server_info(object);
+        self.roster_rows_server_info(object);
+        self.form_events_server_info(object);
+        self.stop_server_info(object);
+        self.search_server_info(object);
+        self.queue_server_info(object);
+        self.send_while_working_server_info(object);
+        self.artifact_summary_server_info(object);
+    }
+
+    /// Apply a capability refresh only after the live stream's Host has been
+    /// verified. Keep the established connection and its in-flight reads.
+    pub(crate) fn live_host_server_info(&mut self, object: &Object) {
+        let previous_contract = self.server_contract;
+        let version_changed = self.server_info_release != json::string(object, "version")
+            || self.server_version != json::string(object, "clarp_version");
+        self.note_host_metadata(object);
+        if version_changed || self.server_contract != previous_contract {
+            if self.note_snapshot_capabilities(object, false) {
+                self.force_snapshot();
+            }
+            self.note_host_routes(object);
+            self.transcription_server_info(object);
+            self.loaded_skills_server_info(object);
+        }
+    }
+
     pub(crate) fn handle_reply(&mut self, reply: ApiReply) {
         match reply {
             ApiReply::Json { tag, object } => self.handle_json(&tag, &object),
@@ -139,14 +227,8 @@ impl Engine {
             }
             self.outage.server_info_attempt = 0;
             self.keep_working_token();
-            self.server_name = object.get("name").and_then(Value::as_str).unwrap_or("Pod").to_owned();
-            self.server_version = json::string(object, "clarp_version");
-            self.server_contract = object.get("contract").and_then(|c| c.get("host").unwrap_or(c).as_u64()).and_then(|n| u32::try_from(n).ok());
             self.server_info_loaded = true;
-            self.note_module_capability(object);
-            self.host_modules = clarp_core::modules::HostModuleManifest::from_server_info(object);
-            self.reconcile_features();
-            self.changes.push(Change::ServerInfo);
+            self.note_host_metadata(object);
             // A Host that answered is kept for switching back to it.
             let before = clarp_core::hosts::list(&self.settings);
             let previous_id = before.iter().find(|host| host.url == self.base_url).map_or("", |host| host.server_id.as_str());
@@ -163,61 +245,10 @@ impl Engine {
                 self.changes.push(Change::Hosts);
             }
             self.set_connecting(false);
-            let features_have = |name: &str| {
-                object
-                    .get("capabilities")
-                    .and_then(|c| c.get("features"))
-                    .and_then(Value::as_array)
-                    .is_some_and(|features| features.iter().any(|f| f.as_str() == Some(name)))
-            };
-            self.decision_snooze_offered = features_have("decision_snooze");
-            self.note_upload_image_offer(object);
-            self.history.offered = features_have("contact_session_history") && features_have("guarded_session_switch");
-            let without_archived = features_have(SNAPSHOT_WITHOUT_ARCHIVED_FEATURE);
-            let stall_offered = clarp_core::stall::offered_by(object);
-            let availability_offered = clarp_core::availability::offered_by(object);
-            let snapshot_path_changed = without_archived != self.snapshot_without_archived;
-            let snapshot_features_changed = (features_have("chat_read_cursor") && !self.has_chat_cursors())
-                || (stall_offered && !self.stall_feature_offered)
-                || (availability_offered && !self.availability_feature_offered);
-            let enabled_active_only = without_archived && !self.snapshot_without_archived;
-            self.snapshot_without_archived = without_archived;
-            self.stall_feature_offered = stall_offered;
-            self.availability_feature_offered = availability_offered;
-            self.mutate_roster(|r| r.set_stall_feature(stall_offered));
-            self.mutate_roster(|r| r.set_availability_feature(availability_offered));
-            if enabled_active_only && !self.archived_open {
-                let empty = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(Vec::new()))]);
-                self.archived.apply_snapshot(&empty);
-                let _ = self.archived.take_changed();
-                self.archived_loaded = false;
-                self.archived_dirty = true;
-                self.archived_next_cursor = None;
-            }
-            if snapshot_path_changed || ((snapshot_features_changed || cache_identity_changed) && !self.retiring_snapshot()) {
-                self.api.clear_conditional_etag(SNAPSHOT_PATH);
-                self.api.clear_conditional_etag(SNAPSHOT_ACTIVE_ONLY_PATH);
-                // An earlier snapshot cannot populate a replacement Host's
-                // cache or restore archives after active-only snapshots turn on.
-                self.snapshot_in_flight = false;
-                self.snapshot_generation += 1;
-                self.snapshot_last = None;
-            }
+            self.note_snapshot_capabilities(object, cache_identity_changed);
             self.force_snapshot();
-            self.live_server_info(object);
-            self.coordination_server_info(object);
-            self.lanes_server_info(object);
-            self.launch_server_info(object);
-            self.transit_server_info(object);
-            self.chat_view_server_info(object);
-            self.roster_rows_server_info(object);
-            self.form_events_server_info(object);
-            self.stop_server_info(object);
+            self.note_host_routes(object);
             self.notifications_server_info(object);
-            self.search_server_info(object);
-            self.queue_server_info(object);
-            self.send_while_working_server_info(object);
-            self.artifact_summary_server_info(object);
             self.reconnect_native();
             self.resume_updates();
             self.resume_publications();

@@ -164,6 +164,38 @@ fn server_update_requires_a_bearer_and_a_full_scope() {
 }
 
 #[test]
+fn server_update_auto_update_requires_a_full_bearer_and_persists() {
+    let place = Place::new("update-setting");
+    let host = place.start_with_token(OWNER);
+    let (limited, _) = pair(&host, "limited", "limited");
+    let on = json!({"auto_update": true});
+    let initial = host.get(UPDATE);
+    assert_eq!(initial["auto_update"], false);
+    assert_eq!(initial["updating"], false);
+    for token in ["", "wrong", limited.as_str()] {
+        assert_eq!(host.ask_as(token, "PATCH", UPDATE, Some(&on)).0, 403);
+    }
+    assert_eq!(
+        host.ask("PATCH", UPDATE, Some(&json!({"auto_update":"true"})))
+            .0,
+        400
+    );
+    let tools = clarp_host::tool_token(OWNER);
+    assert_eq!(host.ask_as(&tools, "PATCH", UPDATE, Some(&on)), (200, on));
+    drop(host);
+    let host = place.start_with_token(OWNER);
+    assert_eq!(host.get(UPDATE)["auto_update"], true);
+    assert_eq!(host.get(UPDATE)["can_update_in_app"], false);
+    let off = json!({"auto_update": false});
+    assert_eq!(host.ask("PATCH", UPDATE, Some(&off)), (200, off));
+    drop(host);
+    assert_eq!(
+        place.start_with_token(OWNER).get(UPDATE)["auto_update"],
+        false
+    );
+}
+
+#[test]
 fn server_update_cache_force_fallback_offline() {
     let root = Place::new("update-cache");
     let place = installed(&root);
@@ -216,6 +248,80 @@ fn server_update_cache_force_fallback_offline() {
     assert!(
         stderr.contains("Could not check for Host updates"),
         "{stderr}"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn server_update_automatic_launch_requires_opt_in_and_skips_busy_installations() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = Place::new("update-automatic");
+    let place = installed(&root);
+    let manager = place.root.join("bin/systemd-run");
+    fs::write(&manager, "#!/bin/sh\necho launch >> \"$HOME/launches\"\n").unwrap();
+    fs::set_permissions(&manager, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:/usr/bin:/bin", place.root.join("bin").display());
+    let (url, release) = releases(vec![(200, NEW.into())]);
+    let options = [("PATH", path.as_str()), ("INVOCATION_ID", "fixture")];
+    let host = start(&place, &url, &options);
+    let home = sealed::home(&place.root);
+    assert!(!home.join("launches").exists());
+    assert_eq!(
+        host.ask("PATCH", UPDATE, Some(&json!({"auto_update":true})))
+            .0,
+        200
+    );
+
+    // Three installations start their automatic checks on the same cadence.
+    // The busy and default-off ones must make no release metadata request.
+    let unrequested = TcpListener::bind("127.0.0.1:0").unwrap();
+    let unrequested_url = format!("http://{}", unrequested.local_addr().unwrap());
+    let mut guarded = Vec::new();
+    for enabled in [false, true] {
+        let root = Place::new("update-guard");
+        let place = installed(&root);
+        let host = start(&place, &unrequested_url, &[]);
+        let held = if enabled {
+            let run = place.root.join("run");
+            fs::create_dir_all(&run).unwrap();
+            let lock = fs::File::create(run.join("self-update.lock")).unwrap();
+            lock.lock().unwrap();
+            assert_eq!(
+                host.ask("PATCH", UPDATE, Some(&json!({"auto_update":true})))
+                    .0,
+                200
+            );
+            Some(lock)
+        } else {
+            None
+        };
+        guarded.push((host, held, place, root));
+    }
+
+    wait_within("automatic Host update", Duration::from_secs(140), || {
+        home.join("launches").exists()
+    });
+    release.join().unwrap();
+    let attempt: Value =
+        serde_json::from_slice(&fs::read(place.root.join("run/self-update.json")).unwrap())
+            .unwrap();
+    assert_eq!(attempt["commit"], NEW);
+    let (busy, _, _, _) = &guarded[1];
+    wait_within(
+        "automatic check to observe the install lock",
+        Duration::from_secs(30),
+        || {
+            busy.heard.lock().unwrap().lines().any(|line| {
+                line.contains("automatic Host update")
+                    && line.contains("Update already in progress.")
+            })
+        },
+    );
+    unrequested.set_nonblocking(true).unwrap();
+    assert_eq!(
+        unrequested.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
     );
 }
 
@@ -363,6 +469,7 @@ sha256sum *.tar.gz > SHA256SUMS
     assert_eq!(code, 0, "{stderr}");
     assert!(stdout.contains("Host update started"), "{stdout}");
     wait_for("verified installer", || home.join("ready").is_file());
+    assert_eq!(restarted.get(UPDATE)["updating"], true);
     assert!(
         restarted.get(UPDATE)["status_message"]
             .as_str()

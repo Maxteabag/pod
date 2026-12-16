@@ -162,6 +162,9 @@ fn host_update_row(app: &App) -> Option<SettingRow> {
             updating: state.updating,
             can_check: card.can_check,
             show_update: card.show_update,
+            show_auto_update: state.can_update_in_app && state.auto_update.is_some(),
+            auto_update: state.auto_update.unwrap_or_default(),
+            can_auto_update: engine.connected() && !state.checking && !state.saving_auto_update,
             can_update: card.can_update,
         },
         ..SettingRow::default()
@@ -774,13 +777,19 @@ pub fn change(app: &Rc<App>, window: &AppWindow, id: &str, delta: i32) {
         }
         return;
     }
-    if matches!(id, HOST_UPDATE | "host-update-start" | "host-update-copy") {
+    if matches!(id, HOST_UPDATE | "host-update-start" | "host-update-copy" | "host-update-auto") {
         if delta != 0 {
             return;
         }
         match id {
             HOST_UPDATE => app.engine.borrow_mut().check_host_update(),
             "host-update-start" => app.engine.borrow_mut().start_host_update(),
+            "host-update-auto" => {
+                let mut engine = app.engine.borrow_mut();
+                if let Some(enabled) = engine.host_update().auto_update {
+                    engine.set_host_auto_update(!enabled);
+                }
+            }
             _ => {
                 let engine = app.engine.borrow();
                 let card = clarp_presenter::settings::HostUpdateCard::from_state(engine.host_update(), engine.connected());

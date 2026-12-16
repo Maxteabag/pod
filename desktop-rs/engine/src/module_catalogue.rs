@@ -17,6 +17,7 @@ enum Request {
 pub struct Modules {
     pub offered: Option<bool>,
     pub catalogue: Vec<ModuleManifest>,
+    pub catalogue_loaded: bool,
     pub selected: Option<String>,
     pub error: String,
     pub saved: u64,
@@ -172,7 +173,10 @@ impl Engine {
         let response = Value::Object(object.clone());
         let accepted = match request {
             Request::List => serde_json::from_value::<ModuleCatalogue>(response)
-                .map(|catalogue| state.catalogue = catalogue.modules)
+                .map(|catalogue| {
+                    state.catalogue = catalogue.modules;
+                    state.catalogue_loaded = true;
+                })
                 .is_ok(),
             Request::Detail(ref id) | Request::Write(ref id) => {
                 if let Ok(manifest) = serde_json::from_value::<ModuleManifest>(response)
@@ -223,10 +227,10 @@ mod tests {
     use clarp_core::settings::Settings;
     use serde_json::json;
 
-    fn engine() -> Engine {
+    fn engine(base_url: String) -> Engine {
         Engine::new(
             crate::Config {
-                base_url: "http://127.0.0.1:1".into(),
+                base_url,
                 token: String::new(),
                 settings: Settings::in_memory(),
                 workspace_store: None,
@@ -240,8 +244,61 @@ mod tests {
     }
 
     #[test]
+    fn reconnect_reads_server_info_and_discovers_the_upgraded_catalogue() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+        use std::time::{Duration, Instant};
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        let mut engine = engine(base_url.clone());
+        engine.api.set_endpoint(url::Url::parse(&base_url).unwrap(), "");
+        let old = json!({"contract": {"host": 256}});
+        engine.note_module_capability(old.as_object().unwrap());
+        engine.server_info_loaded = true;
+        engine.invalidate_notification_features();
+        engine.handle_sse(clarp_net::SseSignal::Connected(true));
+
+        let current = json!({"contract": {"host": 257, "features": {"first_class_modules": 257}}});
+        listener.set_nonblocking(true).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while engine.modules().offered != Some(true) {
+            assert!(
+                Instant::now() < deadline,
+                "reconnect did not read upgraded capabilities"
+            );
+            if let Ok((mut stream, _)) = listener.accept() {
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(1)))
+                    .unwrap();
+                let mut reader = BufReader::new(&stream);
+                let mut request = String::new();
+                reader.read_line(&mut request).unwrap();
+                for line in reader.lines() {
+                    if line.unwrap().is_empty() {
+                        break;
+                    }
+                }
+                let body = if request.starts_with("GET /server-info ") {
+                    current.to_string()
+                } else {
+                    "{}".into()
+                };
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+            engine.pump();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
     fn module_catalogue_support_is_capability_gated_and_old_replies_are_retired() {
-        let mut engine = engine();
+        let mut engine = engine("http://127.0.0.1:1".into());
         let old = json!({"contract": {"host": 999}});
         engine.note_module_capability(old.as_object().unwrap());
         assert_eq!(engine.modules().offered, Some(false));

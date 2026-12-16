@@ -9962,3 +9962,7 @@ msgstr "Policy"
 #. Loaded Skills & Tools detail view metadata label for MCP transport and auth mode
 msgid "Connection"
 msgstr "Tilkobling"
+
+#: slint-app/ui/settings.slint
+msgid "Auto-update Host"
+msgstr "Oppdater verten automatisk"

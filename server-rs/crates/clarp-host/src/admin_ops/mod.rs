@@ -21,6 +21,22 @@ use crate::tools::ToolAnswer;
 
 pub use restore::{HOST_LOCK_FILE, HostDataLock, acquire_host_lock, offline_restore_cli};
 
+/// The installer can snapshot the live SQLite stores with the incoming binary,
+/// without starting that binary as a Host or asking the outgoing Host to work.
+pub fn pre_upgrade_backup_cli(args: &[String]) -> Result<(), String> {
+    let [data, dest, previous] = args else {
+        return Err("usage: clarp-host pre-upgrade-backup DATA_DIR DEST PREVIOUS_VERSION".into());
+    };
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|why| why.to_string())?
+        .as_millis()
+        .try_into()
+        .map_err(|why: std::num::TryFromIntError| why.to_string())?;
+    backup::pre_upgrade_backup(Path::new(data), Path::new(dest), now_ms, previous)
+}
+
+
 /// `pod-admin doctor [--json]`: health read covering version, data folder and free disk,
 /// open file descriptors, push configuration, connection relays, live lanes, and broken agents.
 pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {

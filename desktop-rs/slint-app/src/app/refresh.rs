@@ -400,7 +400,9 @@ impl App {
             artifact_panel::settle_inline_fetches(self, &window);
         }
         if changes.contains(&Change::HostUpdate) {
-            window.set_host_update_available(self.engine.borrow().host_update().update_available);
+            let engine = self.engine.borrow();
+            let update = engine.host_update();
+            window.set_host_update_available(update.update_available && !update.updating);
         }
         if plan.settings_page {
             settings_view::show(self, &window);
