@@ -126,9 +126,11 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
     // share the same usable width, even when the thumb is idle.
     if component == "TranscriptRow"
         && get("narrow-prompt").is_some()
-        && (get("tight-track").as_deref() != Some("root.track-space>root.gutter")
-            || get("available").as_deref()
-                != Some("Math.max(Grid.pixel,root.list-width-root.left-edge-root.right-edge)")
+        && (!get("tight-track").is_some_and(|s| {
+            s.starts_with("root.track-space>root.gutter||")
+                && s.contains("root.gutter<root.track-space+Space.tight")
+        }) || get("available").as_deref()
+            != Some("Math.max(Grid.pixel,root.list-width-root.left-edge-root.right-edge)")
             || !get("right-edge").is_some_and(|s| {
                 s.starts_with("root.guard-track||root.tight-track?")
                     && s.contains("root.track-space+root.band-edge")
