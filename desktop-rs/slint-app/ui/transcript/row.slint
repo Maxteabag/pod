@@ -411,12 +411,26 @@ export component TranscriptRow inherits TranscriptLane {
                 view-bottom: root.view-bottom;
                 measuring: root.measuring;
             }
-            if root.message.spoken != "": Text {
+            if root.message.spoken != "" && root.measuring: Text {
                 text: root.message.spoken;
-                color: Palette.muted;
-                font-size: ChatText.label;
+                color: Palette.text;
+                font-size: ChatText.body;
                 font-family: root.body-family;
+                line-height-factor: ChatText.body * Design.leading / Math.max(Grid.pixel, self.font-metrics.ascent - self.font-metrics.descent);
                 wrap: word-wrap;
+            }
+            if root.message.spoken != "" && !root.measuring: TextInput {
+                text: root.message.spoken;
+                color: Palette.text;
+                font-size: ChatText.body;
+                font-family: root.body-family;
+                line-height-factor: ChatText.body * Design.leading / Math.max(Grid.pixel, self.font-metrics.ascent - self.font-metrics.descent);
+                wrap: word-wrap;
+                read-only: true;
+                text-cursor-width: 0px;
+                single-line: false;
+                selection-background-color: Palette.selection;
+                selection-foreground-color: Palette.selected-text;
                 accessible-role: text;
                 accessible-id: root.measuring ? "" : "spoken:" + root.message.id;
                 accessible-label: self.text;

@@ -1,7 +1,43 @@
 use super::*;
 
+fn check_spoken_body(window: &crate::AppWindow) {
+    use super::row_overlap_checks::{assert_tiled, id_of, rect, visit};
+    use i_slint_core::{item_tree::ItemRc, items::TextInput, lengths::LogicalLength, window::WindowInner};
+
+    let inner = WindowInner::from_pub(window.window());
+    let root = ItemRc::new_root(inner.component());
+    let palette = window.global::<crate::Palette>();
+    let body = palette.get_body_size() * window.global::<crate::Look>().get_zoom();
+    let mut spoken = None;
+    visit(&root, &mut |item| {
+        if !item.is_visible() || spoken.is_some() {
+            return true;
+        }
+        if id_of(item).as_deref() != Some("spoken:t6") {
+            return false;
+        }
+        if let Some(input) = item.downcast::<TextInput>() && let Some(adapter) = item.window_adapter() {
+            let input = input.as_pin_ref();
+            let (_, _, width, height) = rect(item);
+            let needed = adapter.renderer().text_size(input, item, Some(LogicalLength::new(width)), input.wrap()).height;
+            spoken = Some((input.font_size().get(), input.color().color(), input.read_only(), height, needed));
+        }
+        true
+    });
+    check(
+        spoken.is_some_and(|(size, color, ..)| size == body && color == palette.get_text()),
+        &format!("the spoken paragraph uses written prose's {body}px font size and text color: {spoken:?}"),
+    );
+    check(
+        spoken.is_some_and(|(size, _, read_only, height, needed)| read_only && needed > size * 1.5 && needed <= height + 1.0),
+        &format!("the wrapped spoken paragraph fits its read-only text field: {spoken:?}"),
+    );
+    assert_tiled("wrapped spoken paragraph");
+}
+
 pub(super) fn transcript_check(out: String) {
     {
+    const GIST: &str = "Sure, the gist: the build is green. The test suite passed in both configurations, including the checks for transcript scrolling and for opening and closing tool details.";
     let tools = serde_json::json!({"session": "rachel", "turns": [
         {"id": "t1", "role": "user", "text": "Run the build"},
         {"id": "t2", "role": "assistant", "text": "", "activity_count": 2, "tool_details_available": true},
@@ -11,7 +47,7 @@ pub(super) fn transcript_check(out: String) {
                    {"name": "Bash", "command": "sleep 60", "status": "failed", "result": "<tool_use_error>Blocked: standalone sleep 60.</tool_use_error>"}]},
         {"id": "t5", "role": "assistant", "text": "Done."},
         // A reply with a spoken gist, and one that is only spoken (#823).
-        {"id": "t6", "role": "assistant", "text": "<speak>Sure, the gist: <vox>um,</vox> the build is green.</speak>\n## Build report\n\nAll **42** tests pass."},
+        {"id": "t6", "role": "assistant", "text": format!("<speak>{}</speak>\n## Build report\n\nAll **42** tests pass.\n\n- Transcript scrolling\n- Tool details", GIST.replacen("gist:", "gist: <vox>um,</vox>", 1))},
         {"id": "t7", "role": "assistant", "text": "<speak>Anything else?</speak>"},
     ]});
     let fill = |count: usize| serde_json::json!({"session": "mike", "count": count, "prefix": "Line"});
@@ -39,12 +75,13 @@ pub(super) fn transcript_check(out: String) {
                 return false;
             }
             let first = gist.blocks.row_data(0);
-            check(gist.spoken == "Sure, the gist: the build is green.", &format!("a reply's spoken part is its summary line, fillers out: {:?}", gist.spoken));
+            check(gist.spoken == GIST, &format!("a reply's spoken part is its summary line, fillers out: {:?}", gist.spoken));
             check(
                 first.as_ref().is_some_and(|b| b.kind == "heading") && gist.blocks.iter().all(|b| !format!("{:?}", b.styled).contains("gist")),
                 "the written part is the reply's Markdown, opening with its heading, without the gist",
             );
             check(spoken_drawn("spoken:t6"), "the summary line is drawn");
+            check_spoken_body(window);
             let words: Vec<String> = only.blocks.iter().map(|b| format!("{:?}", b.styled)).collect();
             check(
                 only.spoken.is_empty() && only.blocks.row_count() == 1 && words[0].contains("Anything else?"),
