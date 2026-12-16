@@ -98,3 +98,24 @@ fn a_closed_picker_cannot_populate_the_next_one() {
     assert!(engine.favorite_paths().is_empty());
     assert!(engine.changes.is_empty());
 }
+
+#[test]
+fn only_reuse_personal_providers_on_their_originating_host() {
+    let mut engine = idle_engine("https://workspace.invalid");
+    engine.server_info_loaded = true;
+    engine.server_id = "one".into();
+    let catalog = json!({"providers":{"private":{"label":"Private"}}});
+    engine.handle_json("model-catalog", catalog.as_object().unwrap());
+    engine.reset_launch_capabilities();
+    assert!(engine.model_catalog_pending());
+    assert!(engine.fresh_catalog_available());
+    engine.server_id = "two".into();
+    assert!(!engine.fresh_catalog_available());
+    engine.launch_server_info(json!({"server_id":"two"}).as_object().unwrap());
+    assert!(engine.launch.catalog.is_empty());
+    assert!(!engine.fresh_catalog_available());
+    engine.handle_json("model-catalog", catalog.as_object().unwrap());
+    engine.reset_launch_capabilities();
+    engine.base_url = "https://other.invalid".into();
+    assert!(!engine.fresh_catalog_available());
+}

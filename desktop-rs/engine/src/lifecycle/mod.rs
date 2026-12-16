@@ -75,6 +75,7 @@ pub(super) fn terminal_bridge() -> Option<String> {
 
 pub(crate) struct Launch {
     catalog: Object,
+    catalog_owner: Option<(String, String)>,
     tiers: Option<Vec<Tier>>,
     raw_services: Vec<Value>,
     catalog_result: Option<bool>,
@@ -111,6 +112,7 @@ impl Launch {
     pub(crate) fn new(settings: &Settings) -> Self {
         Self {
             catalog: Object::new(),
+            catalog_owner: None,
             tiers: None,
             raw_services: Vec::new(),
             catalog_result: None,
@@ -163,6 +165,16 @@ impl Engine {
         self.launch.catalog_result == Some(true)
     }
 
+    /// A personal Host can still start a fresh agent during a catalog
+    /// refresh, but only using options last supplied by that same Host.
+    pub fn fresh_catalog_available(&self) -> bool {
+        self.model_catalog_loaded()
+            || (self.server_info_loaded
+                && !self.is_managed_host()
+                && !self.server_id.is_empty()
+                && self.launch.catalog_owner.as_ref().is_some_and(|(url, id)| *url == self.base_url && *id == self.server_id))
+    }
+
     pub fn model_catalog_pending(&self) -> bool {
         self.launch.catalog_result.is_none()
     }
@@ -178,6 +190,14 @@ impl Engine {
     }
 
     pub(crate) fn launch_server_info(&mut self, info: &Object) {
+        let server = json::string(info, "server_id");
+        if self.launch.catalog_owner.as_ref().is_some_and(|(url, id)| {
+            *url != self.base_url || *id != server || server.is_empty()
+        }) {
+            self.launch.catalog_owner = None;
+            self.launch.catalog.clear();
+            self.changes.push(Change::Launch);
+        }
         let offered = info.get("contract").and_then(|contract| contract.pointer("/features/backend_agy_acp"))
             .and_then(Value::as_u64).is_some_and(|introduced| introduced >= 165);
         if offered != self.launch.acp_offered {
