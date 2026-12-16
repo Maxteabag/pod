@@ -370,10 +370,12 @@ export component Settings inherits Rectangle {
                     padding-bottom: Space.large;
                     spacing: Space.room;
             // Segmented 2-tab scope switcher: This Computer (client) vs Connected Host (server).
-            HorizontalLayout {
-                spacing: Space.medium;
-                alignment: start;
+            scope-bar := Rectangle {
+                property <bool> stacked: scope-frame.width + Space.medium + Grid.u28 > self.width;
+                height: scope-frame.height + (self.stacked ? Space.small + scope-note.preferred-height : 0px);
                 scope-frame := Rectangle {
+                    x: 0;
+                    y: 0;
                     height: Look.keyboard-focus ? Grid.u15 : Grid.u18;
                     width: scope-track.preferred-width;
                     border-radius: Math.min(self.height / 2, Look.keyboard-focus ? Design.chip : Design.control);
@@ -431,7 +433,8 @@ export component Settings inherits Rectangle {
                         host-tab := Rectangle {
                             property <bool> selected: root.scope == "host";
                             height: scope-frame.height - 2 * Space.tight;
-                            width: Math.min(host-seg.preferred-width, Grid.u160);
+                            width: Math.min(host-seg.preferred-width, Grid.u160,
+                                Math.max(0px, scope-bar.width - client-tab.width - 3 * Space.tight));
                             border-radius: Look.inner-radius(scope-frame.border-radius, scope-frame.height, Space.tight);
                             border-width: Grid.pixel;
                             border-color: self.selected ? Palette.accent : transparent;
@@ -508,8 +511,11 @@ export component Settings inherits Rectangle {
                         }
                     }
                 }
-                Text {
-                    horizontal-stretch: 1;
+                scope-note := Text {
+                    x: scope-bar.stacked ? 0px : scope-frame.width + Space.medium;
+                    y: scope-bar.stacked ? scope-frame.height + Space.small : 0px;
+                    width: Math.max(0px, parent.width - self.x);
+                    height: scope-bar.stacked ? self.preferred-height : scope-frame.height;
                     text: root.query != ""
                         // i18n: Settings page, subtitle beside the scope tabs while searching across both scopes
                         ? @tr("Searching this computer & connected Host")
@@ -520,7 +526,7 @@ export component Settings inherits Rectangle {
                             : @tr("Saved locally on this computer");
                     color: Palette.muted;
                     font-size: ChromeText.detail;
-                    horizontal-alignment: right;
+                    horizontal-alignment: scope-bar.stacked ? left : right;
                     vertical-alignment: center;
                     overflow: elide;
                 }
@@ -594,10 +600,17 @@ export component Settings inherits Rectangle {
                     width: parent.width;
                     height: parent.height;
                     accessible-id: "settings-list";
-                for row[index] in root.rows: Rectangle {
-                    // A setting with a description takes a second line.
+                for row[index] in root.rows: setting := Rectangle {
                     property <bool> is-update: row.kind == "host-software-update";
-                    property <length> header-height: self.is-update ? update-card.preferred-height + Space.small : (row.kind == "section" ? Grid.u21 : row.kind != "changelog" && row.description != "" ? Grid.u29 : Grid.u20) + 2 * Look.density-pad;
+                    // Reserve the full title, scope and shortcut before placing a value beside them.
+                    property <bool> has-value: (row.kind == "action" || row.kind == "info") && row.detail != "";
+                    property <bool> below: self.has-value && heading.preferred-width + measure.preferred-width
+                        + 2 * Space.medium + Space.gutter + (row.kind == "action" ? ChromeText.heading + Space.small : 0px)
+                        + (row.changed ? Grid.u3 + Space.gutter : 0px) > self.width;
+                    measure := Text { visible: false; text: setting.has-value ? row.detail : ""; font-size: ChromeText.hint; }
+                    property <length> base-height: (row.kind == "section" ? Grid.u21 : row.kind != "changelog" && row.description != "" ? Grid.u29 : Grid.u20) + 2 * Look.density-pad;
+                    property <length> header-height: self.is-update ? update-card.preferred-height + Space.small
+                        : self.has-value ? Math.max(self.base-height, caption.preferred-height + 2 * Space.normal) : self.base-height;
                     property <bool> reading-notes: row.kind == "changelog" && row.on;
                     height: self.header-height + (self.reading-notes ? notes.preferred-height + Space.medium : 0);
                     changed reading-notes => {
@@ -624,6 +637,7 @@ export component Settings inherits Rectangle {
                     init => { self.report-position(); }
                     changed request => { self.report-position(); }
                     changed y => { self.report-position(); }
+                    changed header-height => { self.report-position(); }
                     // A new search or disclosure can also move the cursor.
                     property <bool> is-current: index == root.current;
                     changed is-current => {
@@ -681,7 +695,8 @@ export component Settings inherits Rectangle {
                             background: Palette.rule;
                         }
                     }
-                    if row.kind != "section" && !self.is-update: HorizontalLayout {
+                    HorizontalLayout {
+                        visible: row.kind != "section" && !setting.is-update;
                         y: 0;
                         height: parent.header-height;
                         padding-left: Space.medium;
@@ -691,16 +706,16 @@ export component Settings inherits Rectangle {
                             y: (parent.height - self.height) / 2;
                             sample: row.sample;
                         }
-                        VerticalLayout {
+                        caption := VerticalLayout {
                             horizontal-stretch: 1;
                             alignment: center;
                             spacing: Space.pin;
-                            HorizontalLayout {
+                            heading := HorizontalLayout {
                                 spacing: Space.normal;
                                 Text { font-size: ChromeText.key; font-weight: 500; text: row.label; color: Palette.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; accessible-label: row.label; accessible-id: "setting-label:" + row.id; }
                                 if root.query != "" && row.scope-label != "": Rectangle {
                                     y: (parent.height - self.height) / 2;
-                                    height: Grid.u9;
+                                    height: Math.max(Grid.u9, scope-tag-lbl.preferred-height + Space.tight);
                                     width: scope-tag-lbl.preferred-width + Grid.u6;
                                     border-radius: Look.r-chip;
                                     border-width: Grid.pixel;
@@ -740,6 +755,13 @@ export component Settings inherits Rectangle {
                                     horizontal-stretch: 1;
                                     overflow: elide;
                                 }
+                            }
+                            if setting.below: Text {
+                                text: row.detail;
+                                min-width: 0px;
+                                font-size: ChromeText.hint;
+                                color: row.kind == "action" ? Palette.chrome-text : Palette.muted;
+                                wrap: word-wrap;
                             }
                         }
                         // Changed from its default: a dot (Backspace resets it).
@@ -844,7 +866,7 @@ export component Settings inherits Rectangle {
                                 vertical-alignment: center;
                             }
                         }
-                        if row.kind == "info": Text {
+                        if row.kind == "info" && !setting.below: Text {
                             text: row.detail;
                             color: Palette.muted;
                             font-size: ChromeText.hint;
@@ -871,7 +893,7 @@ export component Settings inherits Rectangle {
                         }
                         if row.kind == "action": HorizontalLayout {
                             spacing: Space.small;
-                            if row.detail != "": Text {
+                            if row.detail != "" && !setting.below: Text {
                                 text: row.detail;
                                 color: Palette.chrome-text;
                                 font-size: ChromeText.hint;
