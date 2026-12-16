@@ -234,3 +234,39 @@ fn ready_to_launch_waits_for_catalog_only_on_antigravity_acp() {
     port.catalog_pending = false;
     assert!(ready_to_launch(&port, ANTIGRAVITY_ACP));
 }
+
+#[test]
+fn launch_choice_ids_distinguish_same_label_and_follow_default_offsets() {
+    let mut port = base_port();
+    port.models.push(json!({"id":"alternate","label":"Opus 4.6"}));
+    let view = project_hub(&port, &HubState {
+        backend: "claude".into(), model: "alternate".into(), effort: "high".into(),
+        ..Default::default()
+    }, false);
+    assert_eq!(view.model_index, 2);
+    assert_eq!(view.model_ids, ["", "opus", "alternate"]);
+    assert_eq!(view.model_labels[1..], ["Opus 4.6", "Opus 4.6"]);
+    assert_eq!(view.effort_index, 1);
+    assert_eq!(view.effort_ids, ["", "high"]);
+    assert_eq!(view.effort_labels[1], "High");
+
+    let start = project_start(&port, &StartState {
+        backend: "claude".into(), model: "alternate".into(), ..Default::default()
+    });
+    assert_eq!(start.backend_ids, ["claude", "codex"]);
+    assert_eq!(start.backend_labels, ["Claude", "Codex"]);
+    assert_eq!(start.model_ids, view.model_ids);
+    assert_eq!(start.model_index, view.model_index);
+    assert_eq!(start.effort_ids, ["high"]);
+
+    port.backends = vec![json!({"id":GATEWAY,"label":"Tier"})];
+    let tier = project_hub(&port, &HubState {
+        backend: GATEWAY.into(), model: "alternate".into(), effort: "high".into(),
+        ..Default::default()
+    }, false);
+    assert_eq!(tier.model_ids, ["opus", "alternate"]);
+    assert_eq!(tier.model_labels, ["Opus 4.6", "Opus 4.6"]);
+    assert_eq!(tier.model_index, 1);
+    assert_eq!(tier.effort_ids, ["high"]);
+    assert_eq!(tier.effort_index, 0);
+}

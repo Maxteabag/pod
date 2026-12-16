@@ -113,6 +113,9 @@ export global ProfileBridge {
     // The agent's latest artifacts (not drawn: the Publications overlay
     // lists them all; the chat's ⋯ menu checks read them).
     in property <[ProfileArtifact]> artifacts;
+    in property <[string]> model-ids;
+    in property <[string]> effort-ids;
+    in property <string> choice-model;
     in property <[string]> models;
     in property <[string]> efforts;
     // appearance/reducedMotion: activity animations hold still.

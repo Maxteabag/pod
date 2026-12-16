@@ -329,3 +329,40 @@ fn pointer_return_focus_is_specific_to_launch() {
         "keep pointer focus opt-in",
     );
 }
+
+#[test]
+fn a_reused_label_cannot_replace_an_open_catalog_choice() {
+    let controls = include_str!("../../slint-app/ui/agent_controls.slint");
+    for guard in [
+        "root.option-ids[self.preview.index] == self.preview.id",
+        "root.source-id == self.preview.source-id",
+        "root.parent-id == self.preview.parent-id",
+        "root.model[self.preview.index] == self.preview.label",
+    ] {
+        rejects(controls, guard, "true", "verify preview identity");
+    }
+    for (source, bridge) in [
+        (include_str!("../../slint-app/ui/launch.slint"), "LaunchHub"),
+        (
+            include_str!("../../slint-app/ui/launch/start_dialog.slint"),
+            "StartAgent",
+        ),
+        (
+            include_str!("../../slint-app/ui/profile.slint"),
+            "ProfileBridge",
+        ),
+    ] {
+        for kind in ["model", "effort"] {
+            let ids = format!("option-ids: {bridge}.{kind}-ids;");
+            rejects(source, &ids, "", "bind catalog choices");
+        }
+        let parent = format!("parent-id: {bridge}.choice-model;");
+        rejects(source, &parent, "", "bind catalog choices");
+    }
+    rejects(
+        include_str!("../../slint-app/ui/launch/start_dialog.slint"),
+        "option-ids: StartAgent.backend-ids;",
+        "",
+        "bind catalog choices",
+    );
+}

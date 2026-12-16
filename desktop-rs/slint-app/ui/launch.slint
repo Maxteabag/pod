@@ -415,6 +415,8 @@ export component NewSessionHub inherits Modal {
                                         property <LaunchFocus> area: body.target(self.has-focus, self.absolute-position.y, self.height);
                                         changed area => { body.reveal(self.area); }
                                         model: LaunchHub.model-labels;
+                                        option-ids: LaunchHub.model-ids;
+                                        source-id: LaunchHub.choice-provider;
                                         current-index <=> LaunchHub.model-index;
                                         // i18n: New Session dialog, accessibility label of the drop-down that picks the AI model (noun)
                                         accessible-label: LaunchHub.tiered ? @tr("Tier") : @tr("Model");
@@ -436,6 +438,9 @@ export component NewSessionHub inherits Modal {
                                         property <LaunchFocus> area: body.target(self.has-focus, self.absolute-position.y, self.height);
                                         changed area => { body.reveal(self.area); }
                                         model: LaunchHub.effort-labels;
+                                        option-ids: LaunchHub.effort-ids;
+                                        source-id: LaunchHub.choice-provider;
+                                        parent-id: LaunchHub.choice-model;
                                         current-index <=> LaunchHub.effort-index;
                                         // i18n: New Session dialog, accessibility label of the drop-down that picks the reasoning effort (noun: how hard the model thinks)
                                         accessible-label: @tr("Effort");

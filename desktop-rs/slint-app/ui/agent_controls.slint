@@ -5,9 +5,23 @@ import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, Look, Motion } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
 
+// A refresh can reuse an option's label and position for a different
+// provider or model. Retain the values the user actually previewed.
+struct ChoicePreview {
+    index: int,
+    label: string,
+    id: string,
+    source-id: string,
+    parent-id: string,
+}
+
 // A theme-native dropdown selector replacing Fluent's white ComboBox chrome.
 export component SelectBox inherits Rectangle {
     in property <[string]> model;
+    // Plain string lists use the strings themselves as their IDs.
+    in property <[string]> option-ids: root.model;
+    in property <string> source-id;
+    in property <string> parent-id;
     // Display-only text for an unselected value. Never add it to the popup.
     in property <string> placeholder-text;
     in-out property <int> current-index: 0;
@@ -156,17 +170,21 @@ export component SelectBox inherits Rectangle {
                 horizontal-scrollbar-policy: always-off;
                 content-width: self.visible-width;
                 content-height: list-col.preferred-height;
-                // The catalog can refresh while the popup is open. Never
-                // commit another label that moved into the previewed slot.
-                property <{index: int, label: string}> preview: {index: -1, label: ""};
+                property <ChoicePreview> preview: { index: -1, label: "", id: "", source-id: "", parent-id: "" };
                 property <int> selection: self.preview.index >= 0 && self.preview.index < root.model.length
+                    && root.option-ids.length == root.model.length
+                    && root.source-id == self.preview.source-id && root.parent-id == self.preview.parent-id
+                    && root.option-ids[self.preview.index] == self.preview.id
                     && root.model[self.preview.index] == self.preview.label ? self.preview.index : -1;
                 property <length> row-top: self.content-y + self.selection * Grid.u16;
-                property <bool> in-view: self.row-top >= 0px && self.row-top + Grid.u15 <= self.visible-height;
+                property <bool> in-view: self.selection >= 0 && self.row-top >= 0px && self.row-top + Grid.u15 <= self.visible-height;
                 function move-to(index: int) {
-                    if (root.model.length == 0) { return; }
+                    if (root.model.length == 0 || root.option-ids.length != root.model.length) { return; }
                     let target = Math.clamp(index, 0, root.model.length - 1);
-                    self.preview = { index: target, label: root.model[target] };
+                    self.preview = {
+                        index: target, label: root.model[target], id: root.option-ids[target],
+                        source-id: root.source-id, parent-id: root.parent-id,
+                    };
                     self.reveal-choice();
                 }
                 function reveal-choice() {

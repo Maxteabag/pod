@@ -74,6 +74,28 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
     {
         report("restore launch keys to the selector that opened the popup");
     }
+    if ty == "SelectBox" {
+        // Catalog labels need not be unique. A plain string preference
+        // can keep using its displayed value as the key.
+        let source = binding(element, "model");
+        let ids = match source.as_deref() {
+            Some("LaunchHub.model-labels") => Some("LaunchHub.model-ids"),
+            Some("LaunchHub.effort-labels") => Some("LaunchHub.effort-ids"),
+            Some("StartAgent.backend-labels") => Some("StartAgent.backend-ids"),
+            Some("StartAgent.model-labels") => Some("StartAgent.model-ids"),
+            Some("StartAgent.effort-labels") => Some("StartAgent.effort-ids"),
+            Some("ProfileBridge.models") => Some("ProfileBridge.model-ids"),
+            Some("ProfileBridge.efforts") => Some("ProfileBridge.effort-ids"),
+            _ => None,
+        };
+        if let Some(ids) = ids
+            && (!matches(element, &[("option-ids", ids)])
+                || (!ids.ends_with(".backend-ids") && binding(element, "source-id").is_none())
+                || (ids.ends_with(".effort-ids") && binding(element, "parent-id").is_none()))
+        {
+            report("bind catalog choices to their IDs and owner");
+        }
+    }
     if component == "SelectBox" && elements(element).next().is_none() {
         let source = expression(element);
         if !source.contains("if(root.focus-on-open){focus-scope.focus()}")
@@ -225,6 +247,23 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
             }
         }
         ("SelectBox", "PopupWindow") => {
+            if !element.descendants().any(|node| {
+                node.kind() == K::Element
+                    && named(&node, "choices")
+                    && binding(&node, "selection").is_some_and(|selection| {
+                        [
+                            "root.option-ids[self.preview.index]==self.preview.id",
+                            "root.model[self.preview.index]==self.preview.label",
+                            "root.source-id==self.preview.source-id",
+                            "root.parent-id==self.preview.parent-id",
+                        ]
+                        .iter()
+                        .all(|test| selection.contains(test))
+                    })
+            }) {
+                report("verify preview identity before accepting a catalog selection");
+            }
+
             if !element.descendants().any(|child| {
                 if child.kind() != K::Element || kind(&child) != "FocusScope" {
                     return false;
@@ -280,8 +319,7 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
         }
         ("Pane", "PaneJumpButton") => {
             if !binding(element, "x").is_some_and(|x| {
-                x.contains("transcript.scrollbar-space+Space.small")
-                    && x.contains("-Math.max(")
+                x.contains("transcript.scrollbar-space+Space.small") && x.contains("-Math.max(")
             }) {
                 report("keep Jump to latest clear of the expanded scrollbar");
             }
