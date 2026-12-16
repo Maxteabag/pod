@@ -232,3 +232,36 @@ fn a_legacy_host_uses_its_existing_live_check_for_uploads() {
     });
     assert_eq!(host.requests("GET", "/server-info").len(), 2);
 }
+
+#[test]
+fn a_silent_confirmation_is_retried_on_the_same_stream() {
+    // Scope the short request deadline to this driver alone. The parallel
+    // tests intentionally hold their server-info requests for other reasons.
+    if std::env::var_os("POD_UPLOAD_TIMEOUT_CHILD").is_none() {
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "a_silent_confirmation_is_retried_on_the_same_stream",
+            ])
+            .env("POD_UPLOAD_TIMEOUT_CHILD", "1")
+            .env("CLARP_SNAPSHOT_TIMEOUT_MS", "1500")
+            .status()
+            .unwrap();
+        assert!(child.success());
+        return;
+    }
+    let (mut d, host) = before_stream("upload-silent", false);
+    host.control("/__control/capture-offer", json!({"hold":true}));
+    live(&mut d, &host);
+    d.until("silent response captured", |_| {
+        !host.requests("CAPTURED", "/server-info").is_empty()
+    });
+    host.control("/__control/upload-preview", json!({"on":true}));
+    d.until("fresh read after the stalled response", |e| {
+        e.upload_image_supported("rachel")
+    });
+    assert!(host.requests("RELEASED", "/server-info").is_empty());
+    assert_eq!(host.requests("GET", "/server-info").len(), 3);
+    assert_eq!(host.requests("GET", "/events").len(), 1);
+    host.control("/__control/capture-offer", json!({"hold":false}));
+}
