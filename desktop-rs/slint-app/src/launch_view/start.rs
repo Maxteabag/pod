@@ -171,17 +171,9 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
         if waiting_for_host() || !catalog_ready {
             // A cached list or the offline defaults can omit a relaunch
             // target. Never write that provisional fallback over its draft.
-            let mut vm = presenter::project_start(&*engine, s);
+            let vm = presenter::project_start(&*engine, s);
             if fresh && s.backend.is_empty() && s.replace_session.is_empty() {
                 s.backend.clone_from(&vm.resolved_backend);
-            }
-            if s.backend != vm.resolved_backend {
-                vm.backend_index = -1;
-                vm.model_labels.clear();
-                vm.effort_labels.clear();
-                vm.mcp_servers.clear();
-                vm.can_resume = false;
-                vm.can_fork = false;
             }
             return (vm, false);
         }
@@ -213,6 +205,17 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
     }
     if reload || changed_backend || resume_history {
         vm = start_state(|s| presenter::project_start(&*app.engine.borrow(), s));
+    }
+    // Apply this to the final projection. Loading folders above may
+    // have rebuilt it while a provider is still missing from the catalog.
+    let matches_draft = start_state(|s| s.backend == vm.resolved_backend);
+    if !matches_draft {
+        vm.backend_index = -1;
+        vm.model_labels.clear();
+        vm.effort_labels.clear();
+        vm.mcp_servers.clear();
+        vm.can_resume = false;
+        vm.can_fork = false;
     }
     globals.set_editing_workspace(SUGGESTION_TIMER.with(slint::Timer::running));
     globals.set_suggestions_loading(app.engine.borrow().directory_suggestions_loading());
@@ -268,7 +271,7 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
     let supported = match vm.mode.as_str() {
         "resume" => catalog_ready && vm.can_resume,
         "fork" => catalog_ready && vm.can_fork,
-        _ => fresh && start_state(|s| s.backend == vm.resolved_backend),
+        _ => fresh && matches_draft,
     };
     globals.set_past_ready(vm.past_ready && supported && !waiting_for_host());
     globals.set_error(vm.error.into());
