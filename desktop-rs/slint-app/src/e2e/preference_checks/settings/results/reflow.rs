@@ -68,6 +68,7 @@ fn scroll_range(tree: &ItemRc) -> Option<(f32, f32)> {
 #[derive(Debug)]
 struct Anchor {
     id: slint::SharedString,
+    title: slint::SharedString,
     top: f32,
 }
 
@@ -80,18 +81,26 @@ fn scrolled_away(w: &AppWindow, id: &str, previous: Option<&Anchor>) -> Option<A
         Some((area(&frame), area(&list)))
     });
     let scale = w.window().scale_factor();
+    let results = descendant(&tree, "settings-list");
     let anchor = w
         .get_setting_rows()
         .iter()
         .skip((w.get_setting_current() + 1).max(0) as usize)
-        .filter(|row| previous.is_none_or(|old| old.id == row.id))
+        .filter(|row| previous.is_none_or(|old| old.id == row.id && old.title == row.label))
         .find_map(|row| {
-            let title = descendant(&tree, &format!("setting-label:{}", row.id))?;
+            // Shortcut reference rows share an empty ID. Match their
+            // displayed name as well so another shortcut cannot stand in.
+            let title = label_item(results.as_ref()?, &row.label)?;
+            let expected = format!("setting-label:{}", row.id);
+            if crate::e2e::row_overlap_checks::id_of(&title).as_deref() != Some(expected.as_str()) {
+                return None;
+            }
             let list = ancestors(title.clone()).find(|p| p.downcast::<Flickable>().is_some())?;
             let viewport = area(&list);
             let label = area(&title);
             (title.is_visible() && viewport.shows(Some(label), scale)).then_some(Anchor {
                 id: row.id,
+                title: row.label,
                 top: label.1 - viewport.1,
             })
         });
