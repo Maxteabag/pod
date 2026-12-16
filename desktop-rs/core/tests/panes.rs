@@ -396,6 +396,60 @@ fn closing_a_zoomed_artifact_returns_to_its_own_chat() {
 }
 
 #[test]
+fn temporary_reader_zoom_ends_after_focus_moves_but_manual_zoom_stays() {
+    for manual in [false, true] {
+        let mut panes = PaneTree::new();
+        panes.set_active_session("first");
+        panes.split_active("vertical", "second");
+        let owner = panes.active_pane_id().to_owned();
+        let reader = panes.open_artifact_pane(&owner);
+        panes.zoom_compact_reader();
+        assert_eq!(panes.zoomed_pane_id(), reader);
+        panes.navigate("left");
+        assert_eq!(panes.zoomed_pane_id(), owner);
+        if manual {
+            panes.toggle_zoom();
+            panes.toggle_zoom();
+        }
+        assert!(panes.close_artifact_panes());
+        assert_eq!(panes.active_pane_id(), owner);
+        assert_eq!(panes.zoomed_pane_id(), if manual { owner.as_str() } else { "" });
+    }
+}
+
+#[test]
+fn reader_zoom_belongs_to_one_workspace_and_is_never_saved_as_chat_zoom() {
+    let (store, dir) = temp_store();
+    let mut panes = PaneTree::persisted(&store, false);
+    let main = panes.active_workspace().to_owned();
+    panes.set_active_session("first");
+    panes.split_active("vertical", "second");
+    let owner = panes.active_pane_id().to_owned();
+    panes.open_artifact_pane(&owner);
+    panes.zoom_compact_reader();
+    panes.navigate("left");
+    for hidden in [false, true] {
+        if hidden {
+            panes.create_workspace("Other");
+            panes.set_active_session("third");
+            panes.toggle_zoom();
+        }
+        panes.flush_writes(&store);
+        let doc: Value = serde_json::from_str(&store.read_collection()).unwrap();
+        assert_eq!(doc["states"][&main]["zoomedPaneId"], "");
+        assert!(!doc["states"][&main]["root"].to_string().contains("artifact:"));
+    }
+    let other = panes.active_workspace().to_owned();
+    panes.switch_workspace(&main);
+    assert_eq!(panes.zoomed_pane_id(), owner);
+    assert!(panes.close_artifact_panes());
+    assert_eq!(panes.zoomed_pane_id(), "");
+    panes.switch_workspace(&other);
+    assert_eq!(panes.zoomed_pane_id(), panes.active_pane_id());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn move_active_and_toggle_split_flip_between_horizontal_and_vertical() {
     let mut panes = PaneTree::new();
     panes.set_active_session("top");

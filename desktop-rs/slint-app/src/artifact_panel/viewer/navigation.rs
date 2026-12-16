@@ -130,7 +130,7 @@ pub(in crate::artifact_panel) fn mark_panel_open(app: &App, window: &AppWindow) 
                             .is_some_and(|share| (canvas * share).round() - gap < 180.)
                 })
             {
-                p.toggle_zoom();
+                p.zoom_compact_reader();
             }
         });
         if !had {
