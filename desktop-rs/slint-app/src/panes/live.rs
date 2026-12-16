@@ -403,7 +403,7 @@ impl App {
         while self.panes.row_count() > count {
             self.panes.remove(count);
         }
-        crate::chat_menu::sync_history(self, window);
+        crate::chat_menu::sync_owner(self, window);
         if sync_pictures {
             self.sync_pictures(window);
         } else if changes.contains(&Change::Media) {
