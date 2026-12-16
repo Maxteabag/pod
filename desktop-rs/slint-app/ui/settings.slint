@@ -724,7 +724,9 @@ export component Settings inherits Rectangle {
                         }
                     }
                     border-radius: Look.r-control;
-                    background: touch.pressed && root.actionable(index) ? Palette.control
+                    // The update card paints its own inset, rounded selection.
+                    background: self.is-update ? transparent
+                        : touch.pressed && root.actionable(index) ? Palette.control
                         : self.is-current && keys.has-focus && root.actionable(index) ? Focus.cursor
                         : touch.has-hover && root.actionable(index) ? Palette.hover : transparent;
                     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -746,6 +748,7 @@ export component Settings inherits Rectangle {
                         update: row.host-update;
                         title: row.label;
                         keyboard-current: parent.is-current && keys.has-focus;
+                        background: self.keyboard-current ? Focus.cursor : Palette.control;
                         auto-selected: root.update-action == 2;
                         action(id) => {
                             root.moved(index);

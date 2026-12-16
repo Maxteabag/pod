@@ -18,6 +18,63 @@ use i_slint_core::{
 };
 use slint::{Color, ComponentHandle};
 
+// Sample the empty left inset against the page immediately beside it.
+// A correct current index alone can leave every result visually identical.
+pub(super) fn setting_tint(w: &AppWindow, frame: Box2) -> bool {
+    let rgb = headless::frame_rgb();
+    let scale = w.window().scale_factor();
+    let px = |n: f32| (n * scale).round() as u32;
+    let accent = w.global::<crate::Palette>().get_accent();
+    let ink = [accent.red(), accent.green(), accent.blue()];
+    let y = px(frame.1 + frame.3 / 2.);
+    let Some(bg) = rgb.get_pixel_checked(px(frame.0 - 5.), y) else {
+        return false;
+    };
+    [5., 6., 7.].into_iter().all(|dx| {
+        rgb.get_pixel_checked(px(frame.0 + dx), y).is_some_and(|p| {
+            let mut changed = false;
+            let matches =
+                p.0.into_iter()
+                    .zip(bg.0)
+                    .zip(ink)
+                    .all(|((color, base), accent)| {
+                        changed |= color.abs_diff(base) >= 6;
+                        let expected = 0.84 * f32::from(base) + 0.16 * f32::from(accent);
+                        (expected - f32::from(color)).abs() <= 5.
+                    });
+            changed && matches
+        })
+    })
+}
+
+// A selected parent row can show through the gutter to the right
+// of the update card, leaving a second outline with different corners.
+pub(super) fn update_tint(w: &AppWindow) {
+    let frame = descendant(&root(w), "host-update-start").and_then(|button| {
+        ancestors(button)
+            .filter_map(|item| surface(&item))
+            .map(|s| s.bounds)
+            .find(|b| b.3 > 64.)
+    });
+    let Some(card) = frame else {
+        return check(false, "the Update action belongs to a visible card");
+    };
+    let image = headless::frame_rgb();
+    let scale = w.window().scale_factor();
+    let px = |n: f32| (n * scale).round() as u32;
+    let clear = [0.25, 0.5, 0.75].into_iter().all(|fraction| {
+        let y = px(card.1 + card.3 * fraction);
+        image
+            .get_pixel_checked(px(card.0 - 5.), y)
+            .zip(image.get_pixel_checked(px(card.right() + 3.), y))
+            .is_some_and(|(a, b)| a.0.into_iter().zip(b.0).all(|(l, r)| l.abs_diff(r) <= 2))
+    });
+    check(
+        clear && setting_tint(w, card),
+        &format!("only the update card is tinted, leaving its gutter clear at {card:?}"),
+    );
+}
+
 fn root(w: &AppWindow) -> ItemRc {
     ItemRc::new_root(WindowInner::from_pub(w.window()).component())
 }
