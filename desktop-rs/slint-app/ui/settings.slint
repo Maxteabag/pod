@@ -1,3 +1,4 @@
+import { TooltipArea } from "tooltip.slint";
 import { ConnectionLabels } from "kit/connection_status.slint";
 import { SettingsCategories, SettingsScopeBadge } from "settings_categories.slint";
 import { ModulesPanel } from "modules_panel.slint";
@@ -169,6 +170,7 @@ export component Settings inherits Rectangle {
     in property <string> scope: "client";
     in property <string> host-label;
     in property <string> host-state;
+    in property <string> host-url;
     in property <bool> host-update-available;
     in property <string> category: "all";
     property <bool> modules-open: root.scope == "host" && root.category == "modules" && root.query == "";
@@ -355,12 +357,36 @@ export component Settings inherits Rectangle {
                     spacing: Space.room;
             // Segmented 2-tab scope switcher: This Computer (client) vs Connected Host (server).
             scope-bar := Rectangle {
+                // Measure both full labels at their selected weight. Changing
+                // scope must not move a target from under the pointer.
+                client-full := Text {
+                    visible: false;
+                    text: client-tab.accessible-label;
+                    font-size: ChromeText.hint;
+                    font-weight: 600;
+                }
+                host-full := Text {
+                    visible: false;
+                    text: host-tab.accessible-label;
+                    font-size: ChromeText.hint;
+                    font-weight: 600;
+                }
+                property <length> room: Math.max(0px, self.width - 3 * Space.tight);
+                property <length> indicators: Grid.u3 + Space.small
+                    + (root.host-update-available ? Grid.u9 + Space.small : 0px);
+                property <length> client-fit: client-full.preferred-width + Grid.u10;
+                property <length> host-fit: host-full.preferred-width + self.indicators + 2 * Space.gutter;
+                property <bool> compact: self.client-fit + self.host-fit > self.room;
+                property <length> host-limit: Math.min(Math.max(Grid.u160, self.host-fit),
+                    Math.max(0px, self.room - self.client-fit));
+                property <bool> show-name: root.host-label != "" && !self.compact
+                    && self.host-limit >= self.host-fit + Space.small + 3 * ChromeText.small;
                 property <bool> stacked: scope-frame.width + Space.medium + Grid.u28 > self.width;
                 height: scope-frame.height + (self.stacked ? Space.small + scope-note.preferred-height : 0px);
                 scope-frame := Rectangle {
                     x: 0;
                     y: 0;
-                    height: Grid.u18;
+                    height: Math.max(Grid.u18, Math.max(client-full.preferred-height, host-full.preferred-height) + 2 * Space.small);
                     width: scope-track.preferred-width;
                     border-radius: Math.min(self.height / 2, Design.control);
                     border-width: Grid.pixel;
@@ -374,7 +400,10 @@ export component Settings inherits Rectangle {
                             accessible-id: "settings-this-computer";
                             property <bool> selected: root.scope != "host";
                             height: scope-frame.height - 2 * Space.tight;
-                            width: client-seg.preferred-width + Grid.u10;
+                            width: scope-bar.compact
+                                ? Math.min(scope-bar.room / 2, Math.max(client-seg.preferred-width,
+                                    (scope-bar.room - scope-bar.indicators) / 2))
+                                : scope-bar.client-fit;
                             border-radius: Look.inner-radius(scope-frame.border-radius, scope-frame.height, Space.tight);
                             border-width: Grid.pixel;
                             border-color: self.selected ? Palette.accent : transparent;
@@ -389,18 +418,24 @@ export component Settings inherits Rectangle {
                             accessible-item-selected: self.selected;
                             accessible-action-default => { root.scope-chosen("client"); keys.focus(); }
                             client-seg := HorizontalLayout {
+                                padding-left: Space.tight;
+                                padding-right: Space.tight;
                                 spacing: Space.small;
                                 alignment: center;
                                 Text {
-                                    // i18n: Settings page, scope tab label (noun phrase): settings saved locally on this desktop computer
-                                    text: @tr("This Computer");
+                                    // i18n: Short scope tab label for settings on this computer
+                                    text: scope-bar.compact ? @tr("Local") : client-tab.accessible-label;
+                                    min-width: 0px;
+                                    overflow: elide;
                                     color: client-tab.selected ? Palette.accent : Palette.chrome-text;
                                     font-size: ChromeText.hint;
                                     font-weight: client-tab.selected ? 600 : 500;
                                     vertical-alignment: center;
                                 }
                             }
-                            client-touch := TouchArea {
+                            client-touch := TooltipArea {
+                                tip: scope-bar.compact ? client-tab.accessible-label : "";
+                                tip-below: true;
                                 mouse-cursor: pointer;
                                 clicked => { root.scope-chosen("client"); keys.focus(); }
                             }
@@ -409,8 +444,8 @@ export component Settings inherits Rectangle {
                         host-tab := Rectangle {
                             property <bool> selected: root.scope == "host";
                             height: scope-frame.height - 2 * Space.tight;
-                            width: Math.min(host-seg.preferred-width, Grid.u160,
-                                Math.max(0px, scope-bar.width - client-tab.width - 3 * Space.tight));
+                            width: scope-bar.compact ? scope-bar.room - client-tab.width
+                                : Math.min(scope-bar.host-limit, Math.max(scope-bar.host-fit, host-seg.preferred-width));
                             border-radius: Look.inner-radius(scope-frame.border-radius, scope-frame.height, Space.tight);
                             border-width: Grid.pixel;
                             border-color: self.selected ? Palette.accent : transparent;
@@ -428,8 +463,8 @@ export component Settings inherits Rectangle {
                             accessible-item-selected: self.selected;
                             accessible-action-default => { root.scope-chosen("host"); keys.focus(); }
                             host-seg := HorizontalLayout {
-                                padding-left: Space.gutter;
-                                padding-right: Space.gutter;
+                                padding-left: scope-bar.compact ? Space.tight : Space.gutter;
+                                padding-right: scope-bar.compact ? Space.tight : Space.gutter;
                                 spacing: Space.small;
                                 alignment: center;
                                 Rectangle {
@@ -440,14 +475,16 @@ export component Settings inherits Rectangle {
                                     background: root.host-state == "live" ? Palette.success : Palette.warning;
                                 }
                                 Text {
-                                    // i18n: Settings page, scope tab label (noun phrase): settings synced on the connected Pod Host server
-                                    text: @tr("Connected Host");
+                                    // i18n: Short scope tab label for settings on the connected Host
+                                    text: scope-bar.compact ? @tr("Host") : host-tab.accessible-label;
+                                    min-width: 0px;
+                                    overflow: elide;
                                     color: host-tab.selected ? Palette.accent : Palette.chrome-text;
                                     font-size: ChromeText.hint;
                                     font-weight: host-tab.selected ? 600 : 500;
                                     vertical-alignment: center;
                                 }
-                                if root.host-label != "": Text {
+                                if scope-bar.show-name: Text {
                                     min-width: 0;
                                     text: "· " + root.host-label;
                                     color: host-tab.selected ? Palette.accent.with-alpha(0.8) : Palette.muted;
@@ -472,7 +509,10 @@ export component Settings inherits Rectangle {
                                     }
                                 }
                             }
-                            host-touch := TouchArea {
+                            host-touch := TooltipArea {
+                                tip: host-tab.accessible-label + (root.host-label != "" ? " · " + root.host-label : "")
+                                    + "\n" + host-tab.accessible-description;
+                                tip-below: true;
                                 mouse-cursor: pointer;
                                 clicked => { root.scope-chosen("host"); keys.focus(); }
                             }
@@ -567,9 +607,11 @@ export component Settings inherits Rectangle {
                     property <bool> is-update: row.kind == "host-software-update";
                     // Reserve the full title, scope and shortcut before placing a value beside them.
                     property <bool> has-value: (row.kind == "action" || row.kind == "info") && row.detail != "";
-                    property <bool> below: self.has-value && heading.preferred-width + measure.preferred-width
-                        + 2 * Space.medium + Space.gutter + (row.kind == "action" ? ChromeText.heading + Space.small : 0px)
-                        + (row.changed ? Grid.u3 + Space.gutter : 0px) > self.width;
+                    property <length> value-room: self.width - 2 * Space.medium - Space.gutter
+                        - (row.kind == "action" ? ChromeText.heading + Space.small : 0px)
+                        - (row.changed ? Grid.u3 + Space.gutter : 0px);
+                    property <bool> below: self.has-value
+                        && heading.preferred-width + measure.preferred-width > self.value-room;
                     // Measuring a long value must not expand the ListView's horizontal scroll range.
                     measure := Text { x: 0px; y: 0px; min-width: 0px; visible: false;
                         text: setting.has-value ? row.detail : ""; font-size: ChromeText.hint; }
@@ -713,7 +755,9 @@ export component Settings inherits Rectangle {
                                 }
                             }
                             if setting.below: Text {
-                                text: row.detail;
+                                // Keep the state first, with no stranded separator on a line of its own.
+                                text: row.id == "connection" && measure.preferred-width > setting.value-room
+                                    ? ConnectionLabels.describe(root.host-state) + "\n" + root.host-url : row.detail;
                                 min-width: 0px;
                                 font-size: ChromeText.hint;
                                 color: row.kind == "action" ? Palette.chrome-text : Palette.muted;
