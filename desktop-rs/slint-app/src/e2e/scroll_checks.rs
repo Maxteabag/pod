@@ -9,10 +9,12 @@
 mod jump;
 mod motion;
 mod reader;
+mod send;
 
 pub(super) use jump::scroll_jump_check;
 pub(super) use motion::{scroll_flash_check, scroll_paint_check, scroll_shake_check};
 pub(super) use reader::scroll_check;
+pub(super) use send::scroll_send_check;
 
 use std::cell::RefCell;
 use std::rc::Rc;

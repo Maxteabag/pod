@@ -238,6 +238,8 @@ export global ScrollBook {
     callback relayout(string);
     // The row a distance from the chat's top falls on.
     pure callback row-at(string, length) -> int;
+    // Whether the transcript contains a prompt at or after this index.
+    pure callback has-prompt([MessageRow], int) -> bool;
     // The dashcam (scroll_journal.rs): what a chat would draw now, each
     // time it changes: the pane, the row across its top (id and index),
     // the offset, content and viewport heights, whether it follows, whether

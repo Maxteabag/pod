@@ -302,6 +302,7 @@ export component Pane inherits Rectangle {
         root.from-height = Math.min(composer.editor-text-height, composer.editor-height);
         root.box-from = composer-box.height;
         root.flown-text = text;
+        transcript.before-send();
         root.land();
         root.sent-id = root.send(text, queue);
         if (root.sent-id == "" || !root.animate-send) {
