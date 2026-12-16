@@ -1,6 +1,7 @@
 //! Drive the owner module UI against the contract 257 fake Host.
 
 mod bounds;
+mod editors;
 
 use i_slint_backend_testing::{ElementHandle, ElementQuery};
 use serde_json::json;
@@ -237,7 +238,7 @@ pub(super) fn run(out: String) {
                 true
             }),
         ),
-        bounds::compact(compact_shot),
+        editors::compact(compact_shot),
         (
             "edit the capture hook after restoring the original size",
             Box::new(|_, window, _| click(window, "module-edit:capture")),
