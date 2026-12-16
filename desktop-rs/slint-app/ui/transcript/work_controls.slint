@@ -10,7 +10,8 @@ import { LiveRow } from "models.slint";
 export component WorkShortcut inherits KeyHint {
     in property <LiveRow> live;
     in property <bool> compact;
-    chat: true;
+    // A key-only cue uses chrome size, even with very large chat zoom.
+    chat: !root.compact;
     key: "O";
     property <string> action: root.live.expanded
         // i18n: chat, running step row, keyboard hint beside the key O (verb): folds the step's lines away

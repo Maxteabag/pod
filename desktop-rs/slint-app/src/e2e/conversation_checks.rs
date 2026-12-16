@@ -151,11 +151,9 @@ fn menu_open(window: &crate::AppWindow) {
 }
 
 pub fn conversation_view_check(out: String) {
-    let (writing, focused) = (out.clone(), out.clone());
-    let (solo, hovered) = (out.clone(), out.clone());
+    let (writing, focused, solo, hovered) = (out.clone(), out.clone(), out.clone(), out.clone());
     let visits = viewport::Visits::default();
-    let (click, keyboard) = (visits.clone(), visits.clone());
-    let (fold_single, fold_pair) = (visits.clone(), visits.clone());
+    let (click, keyboard, fold_single, fold_pair) = (visits.clone(), visits.clone(), visits.clone(), visits.clone());
     let (out1, out2, out3, out4, out5, out6, out7) = (out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone());
     let (out8, out9, out10) = (out.clone(), out.clone(), out.clone());
     let stages: Vec<Stage> = vec![
@@ -346,7 +344,9 @@ pub fn conversation_view_check(out: String) {
             check(crate::artifacts_view::selected(app).as_deref() == Some(BOX), "K selects the writing row");
             layout_proofs::running_header(window, &boxed, true);
             shot(&focused, "conversation-03-focus");
+            // K deliberately visits a card. Resume the live edge for the next turn update.
             crate::artifacts_view::leave(app);
+            app.to_latest();
             let at = now_ms();
             let event = json!({"ops": [
                 {"op": "status", "activity": {"state": "tool", "headline": "", "turn_started_ms": at - 17_000, "tool": {"name": "Bash", "label": "cargo build", "started_at_ms": at - 2_000}}},
