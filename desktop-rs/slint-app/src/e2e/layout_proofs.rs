@@ -210,7 +210,9 @@ fn check_track(w: &AppWindow, tree: &ItemRc, outer: Box2, label: &str) {
     let track = if look.get_scrollbar() == "never" {
         0.
     } else {
-        (2. * look.get_scrollbar_width() + 8.).max(14.)
+        (2. * look.get_scrollbar_width() + 8.)
+            .max(14.)
+            .min((viewport.2 - 80.).max(14.))
     };
     check(
         desktop::work_clearance(viewport, outer, track, w.window().scale_factor()),
@@ -350,6 +352,9 @@ pub(super) fn running_header(w: &AppWindow, row: &crate::MessageRow, selected: b
     let look = w.global::<Look>();
     let zoom = w.global::<Palette>().get_body_size() * look.get_zoom() / 15.;
     let mut expected = 32.;
+    if rect.2 < 200. * zoom && !row.live.meta.is_empty() {
+        expected += 21.;
+    }
     if !row.live.secondary.is_empty() {
         expected += 21.;
     }

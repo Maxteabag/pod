@@ -56,7 +56,8 @@ export component TranscriptScrollbar inherits Rectangle {
     callback scroll-by(length, string);
     callback seek(length);
 
-    width: Look.transcript-track;
+    in property <length> viewport-width;
+    width: Look.chat-track(root.viewport-width);
     visible: Look.scrollbar == "always" || (Look.scrollbar != "never" && root.total > root.visible-height + Grid.pixel);
     // The painted groove can be narrower than the minimum hit area.
     // Its inset span is identical to the former thumb travel area.
@@ -67,12 +68,13 @@ export component TranscriptScrollbar inherits Rectangle {
     groove := Rectangle {
         x: root.width - self.width;
         y: 0px;
-        width: Look.scrollbar-width * 2 + 2 * root.end-inset;
+        property <length> thickness: Math.min(Look.scrollbar-width, Math.max(0px, root.width / 2 - root.end-inset));
+        width: self.thickness * 2 + 2 * root.end-inset;
         height: root.height;
         border-radius: Math.min(Design.control, self.width / 2, self.height / 2);
         background: bar.has-hover || root.dragging ? Palette.raised.with-alpha(0.9) : transparent;
         thumb := Rectangle {
-            width: bar.has-hover || root.dragging ? Look.scrollbar-width * 2 : Look.scrollbar-width;
+            width: bar.has-hover || root.dragging ? groove.thickness * 2 : groove.thickness;
             x: parent.width - root.end-inset - self.width;
             height: root.thumb-height;
             y: root.end-inset + root.travel * root.scroll-place;

@@ -146,26 +146,47 @@ pub fn scope_tabs(track: Surface, tabs: [Surface; 2], scale: f32) -> bool {
 pub fn reply_actions(reply: Box2, pill: Surface, buttons: &[Surface], scale: f32) -> bool {
     let eps = tolerance(scale);
     let frame = pill.bounds;
-    let Some((first, rest)) = buttons.split_first() else {
+    let Some(first) = buttons.first() else {
         return false;
     };
-    let Some(last) = rest.last() else {
-        return false;
-    };
-    valid(reply)
-        && reply.shows(Some(frame), scale)
-        && buttons.iter().all(|&button| {
+    let size = first.bounds.2;
+    if !(2..=4).contains(&buttons.len())
+        || !valid(reply)
+        || !valid(frame)
+        || !reply.shows(Some(frame), scale)
+        || !buttons.iter().all(|&button| {
             let b = button.bounds;
-            frame.inset(b) >= 2. - eps
+            valid(b)
+                && frame.inset(b) >= 2. - eps
                 && pill.clearance(button) * scale > 0.
-                && (b.center_y() - frame.center_y()).abs() <= eps
-                && (b.2 - b.3).abs() <= eps
-                && (b.3 - first.bounds.3).abs() <= eps
+                && (b.2 - size).abs() <= eps
+                && (b.3 - size).abs() <= eps
         })
-        && buttons
-            .windows(2)
-            .all(|pair| pair[1].bounds.0 - pair[0].bounds.right() >= 2. - eps)
-        && (first.bounds.0 - frame.0 - (frame.right() - last.bounds.right())).abs() <= eps
+    {
+        return false;
+    }
+
+    // The full strip and each row of a wrapped group share the same
+    // centered, equally spaced cells. A two-by-two group keeps the
+    // wrench beside Copy and moves Panel and Save below them.
+    let packed = |cols: usize| {
+        let rows = buttons.len().div_ceil(cols);
+        let step = size + 2.;
+        let top = frame.1 + (frame.3 - (rows as f32 * step - 2.)) / 2.;
+        buttons.iter().enumerate().all(|(i, b)| {
+            let index = if buttons.len() == 4 && cols == 2 {
+                [0, 2, 3, 1][i]
+            } else {
+                i
+            };
+            let row = index / cols;
+            let count = cols.min(buttons.len() - row * cols);
+            let left = frame.0 + (frame.2 - (count as f32 * step - 2.)) / 2.;
+            (b.bounds.0 - left - (index % cols) as f32 * step).abs() <= eps
+                && (b.bounds.1 - top - row as f32 * step).abs() <= eps
+        })
+    };
+    packed(buttons.len()) || packed(2) || packed(1)
 }
 
 /// The expanded box needs two clear logical pixels on each side, even

@@ -361,6 +361,11 @@ export global BackendIcons {
 
 export component LiveItem inherits Rectangle {
     in property <LiveRow> live;
+    in property <length> lane-width;
+    // The measured lane stays constant as the pointer and keyboard move.
+    // Give the clock and Stop their own lines in a narrow split.
+    property <bool> stacked: root.lane-width < Grid.u100 * ChatText.scale;
+    property <bool> tiny: root.lane-width < Grid.u48 * ChatText.scale;
     in property <string> pane-id;
     in property <string> backend;
     in property <length> view-top;
@@ -377,8 +382,10 @@ export component LiveItem inherits Rectangle {
     // Only while it works, is drawn (not measured), the window shows and
     // motion is not reduced: nothing else asks for frames. A row scrolled
     // away is not drawn at all (the list keeps only those on screen).
-    property <bool> shimmering: root.live.shimmer != "" && root.live.letters.length > 0 && !root.measuring
+    property <bool> shimmering: !root.stacked && root.live.shimmer != "" && root.live.letters.length > 0 && !root.measuring
         && !ChatLook.reduced-motion && ChatLook.window-shown;
+    // i18n: chat, stalled running turn, button that stops the turn
+    property <string> stop-label: @tr("Stop");
     property <bool> interrupted: root.live.status == "interrupted";
     property <color> mark: root.live.status == "failed" ? Palette.danger
         : root.interrupted ? Palette.warning.with-alpha(0.80)
@@ -425,22 +432,22 @@ export component LiveItem inherits Rectangle {
         clicked => { ArtifactBridge.keyboard-navigation = false; ArtifactBridge.open(root.live.key); }
     }
     VerticalLayout {
-        padding-left: (root.calm-accordion ? Space.room : Space.tight) * ChatText.scale;
-        padding-right: (root.calm-accordion ? Space.normal : Space.tight) * ChatText.scale;
+        padding-left: root.tiny ? Space.small : (root.calm-accordion ? Space.room : Space.tight) * ChatText.scale;
+        padding-right: root.tiny ? Space.small : (root.calm-accordion ? Space.normal : Space.tight) * ChatText.scale;
         padding-top: (root.calm-accordion ? Space.small : Space.pin) * ChatText.scale;
         padding-bottom: (root.calm-accordion ? Space.small : Space.pin) * ChatText.scale;
         spacing: (root.calm-accordion ? Space.tight : Space.pin) * ChatText.scale;
         HorizontalLayout {
-            spacing: Space.normal * ChatText.scale;
+            spacing: root.stacked ? Space.tight : Space.normal * ChatText.scale;
             height: Grid.u10 * ChatText.scale;
-            if root.calm-accordion: Image {
+            if root.calm-accordion && !root.tiny: Image {
                 source: BackendIcons.icon(root.backend);
                 width: Grid.u6 * ChatText.scale;
                 height: Grid.u6 * ChatText.scale;
                 y: (parent.height - self.height) / 2;
                 colorize: root.live.status == "failed" ? Palette.danger : root.running ? Palette.accent : Palette.muted;
             }
-            if !root.calm-accordion: Rectangle {
+            if !root.calm-accordion && !root.tiny: Rectangle {
                 width: root.interrupted ? Grid.u3 * ChatText.scale : Grid.optical7 * ChatText.scale;
                 height: root.interrupted ? Grid.u3 * ChatText.scale : Grid.optical7 * ChatText.scale;
                 y: (parent.height - self.height) / 2;
@@ -454,13 +461,14 @@ export component LiveItem inherits Rectangle {
             // explorer; only the colours change, so the chat never moves.
             if !root.shimmering: Text {
                 text: root.live.title;
+                min-width: 0px;
+                font-size: root.tiny ? Math.min(ChatText.label, Grid.u7) : ChatText.label;
                 color: root.live.status == "stalled" ? Palette.warning
                     : root.interrupted ? Palette.muted
                     : root.live.shimmer == "accent" ? Palette.accent
                     : root.live.shimmer == "muted" || root.live.kind == "reasoning" || root.is-accordion || root.calm-accordion ? Palette.muted
                     : Palette.chrome-text;
                 font-family: root.calm-accordion ? Palette.chrome-family : Palette.body-family;
-                font-size: ChatText.label;
                 font-weight: root.live.kind == "reasoning" ? 400 : root.calm-accordion ? 500 : root.is-accordion ? 400 : 600;
                 font-italic: root.live.kind == "reasoning";
                 overflow: elide;
@@ -501,7 +509,7 @@ export component LiveItem inherits Rectangle {
                     }
                 }
             }
-            if root.live.meta != "": Text {
+            if root.live.meta != "" && !root.stacked: Text {
                 text: root.live.meta;
                 color: root.live.status == "failed" ? Palette.danger : Palette.faint;
                 font-size: ChatText.detail;
@@ -510,16 +518,15 @@ export component LiveItem inherits Rectangle {
             }
             // A stalled turn's Stop, inside its Running box: the same stop
             // as the composer's key and the chat's stalled line.
-            if root.live.status == "stalled": KeyHint {
+            if root.live.status == "stalled" && !root.stacked: KeyHint {
                 chat: true;
                 key: root.live.stop;
-                // i18n: chat, stalled running turn, keyboard hint beside the stop key (verb): stops the turn
-                label: @tr("Stop");
+                label: root.stop-label;
                 emphasised: true;
                 accessible-id: root.measuring ? "" : "box-stop:" + root.live.key;
                 clicked => { ArtifactBridge.open("live:stop:" + root.live.key); }
             }
-            if root.live.expandable: Image {
+            if root.live.expandable && (!root.tiny || root.live.meta == ""): Image {
                 source: root.live.expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
                 width: Grid.u6 * ChatText.scale;
                 height: Grid.u6 * ChatText.scale;
@@ -527,7 +534,7 @@ export component LiveItem inherits Rectangle {
                 colorize: Palette.faint;
             }
             // Its key only while it works: selected, in the focused chat.
-            if root.selected: KeyHint {
+            if root.selected && !root.stacked: KeyHint {
                 chat: true;
                 key: "O";
                 label: root.live.expanded
@@ -539,11 +546,58 @@ export component LiveItem inherits Rectangle {
                 clicked => { ArtifactBridge.keyboard-navigation = false; ArtifactBridge.open(root.live.key); }
             }
         }
+        if root.stacked && root.live.meta != "": HorizontalLayout {
+            height: root.secondary-height;
+            spacing: Space.pin;
+            Text {
+                text: root.live.meta;
+                font-family: Palette.code-family;
+                font-size: root.tiny ? Math.min(ChatText.detail, Grid.u6) : ChatText.detail;
+                color: root.live.status == "failed" ? Palette.danger : Palette.faint;
+                min-width: 0px;
+                horizontal-stretch: 1;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            if root.tiny && root.live.expandable: Image {
+                source: root.live.expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
+                width: Grid.u6;
+                height: self.width;
+                y: (parent.height - self.height) / 2;
+                colorize: Palette.faint;
+            }
+        }
+        if root.stacked && root.live.status == "stalled": Rectangle {
+            height: Math.max(Grid.u12, Grid.u10 * ChatText.scale);
+            border-radius: Math.min(self.height / 2, Design.control);
+            background: hit.pressed ? Palette.control : hit.has-hover ? Palette.hover : Palette.raised;
+            accessible-role: button;
+            accessible-id: root.measuring ? "" : "box-stop:" + root.live.key;
+            accessible-label: root.live.stop + " " + root.stop-label;
+            accessible-action-default => { ArtifactBridge.open("live:stop:" + root.live.key); }
+            Text {
+                x: Space.tight;
+                width: Math.max(Grid.pixel, parent.width - 2 * self.x);
+                height: parent.height;
+                text: root.stop-label;
+                font-size: root.tiny ? Math.min(ChatText.note, Grid.u7) : ChatText.note;
+                font-weight: 600;
+                color: Palette.accent;
+                overflow: elide;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            hit := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { ArtifactBridge.open("live:stop:" + root.live.key); }
+            }
+        }
         if root.show-secondary || root.live.lines.length > 0: VerticalLayout {
-            padding-left: (root.calm-accordion ? Space.section : Space.large) * ChatText.scale;
+            padding-left: root.stacked ? 0px : (root.calm-accordion ? Space.section : Space.large) * ChatText.scale;
             spacing: Space.pin * ChatText.scale;
             if root.show-secondary: Text {
                 height: root.secondary-height;
+                min-width: 0px;
                 text: root.live.secondary != "" ? root.live.secondary : root.live.explaining
                     // i18n: chat, running step row, faint line under the step while its plain-language explanation is being written
                     ? @tr("Explaining…")
