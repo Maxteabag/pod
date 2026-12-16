@@ -350,8 +350,9 @@ export component Settings inherits Rectangle {
                     width: Math.min(parent.width, Grid.u520);
                     height: parent.height;
                     x: (parent.width - self.width) / 2;
-                    padding-left: Space.panel;
-                    padding-right: Space.panel;
+                    // With the activity bar beside a small window keep room for both tabs.
+                    padding-left: root.width < Grid.u140 ? Space.medium : Space.panel;
+                    padding-right: root.width < Grid.u140 ? Space.medium : Space.panel;
                     padding-top: Space.gutter;
                     padding-bottom: Space.large;
                     spacing: Space.room;
@@ -372,8 +373,9 @@ export component Settings inherits Rectangle {
                     font-weight: 600;
                 }
                 property <length> room: Math.max(0px, self.width - 3 * Space.tight);
+                property <length> badge-size: Math.max(Grid.u9, ChromeText.micro + Space.normal);
                 property <length> indicators: Grid.u3 + Space.small
-                    + (root.host-update-available ? Grid.u9 + Space.small : 0px);
+                    + (root.host-update-available ? self.badge-size + Space.small : 0px);
                 property <length> client-fit: client-full.preferred-width + Grid.u10;
                 property <length> host-fit: host-full.preferred-width + self.indicators + 2 * Space.gutter;
                 property <bool> compact: self.client-fit + self.host-fit > self.room;
@@ -494,8 +496,8 @@ export component Settings inherits Rectangle {
                                     overflow: elide;
                                 }
                                 if root.host-update-available: Rectangle {
-                                    width: Grid.u9;
-                                    height: Grid.u9;
+                                    width: scope-bar.badge-size;
+                                    height: self.width;
                                     y: (parent.height - self.height) / 2;
                                     border-radius: self.height / 2;
                                     background: Palette.accent;
