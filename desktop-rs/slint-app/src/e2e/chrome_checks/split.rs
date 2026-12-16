@@ -161,6 +161,19 @@ fn compact_tools(w: &crate::AppWindow) {
     );
 }
 
+// Workspace rounds the pane's share before subtracting the gap. Target the
+// middle of that rounded interval so a fractional display scale can't turn
+// a requested 92px pane into 91px on the second resize.
+fn resize_split(w: &crate::AppWindow, current: f32, wanted: f32) {
+    let size = w.window().size().to_logical(w.window().scale_factor());
+    let canvas = rect(&element("workspace-canvas")).2;
+    let share = view().width;
+    let inset = (canvas * share).round() - current;
+    let target = size.width - canvas + (wanted + inset) / share;
+    w.window()
+        .set_size(slint::LogicalSize::new(target.round(), size.height));
+}
+
 // The Keyboard frame takes extra space inside the pane. Resize using the
 // outer composer box so a change to the transcript inset can't move the test.
 pub(super) fn keyboard_split(width: f32, frame: &'static str, out: String) -> Stage {
@@ -170,10 +183,7 @@ pub(super) fn keyboard_split(width: f32, frame: &'static str, out: String) -> St
         Box::new(move |app, w, elapsed| {
             let outer = rect(&element(&format!("composer-box:{}", app.active_id())));
             let Some(start) = resized else {
-                let size = w.window().size().to_logical(w.window().scale_factor());
-                let target = size.width + (width - outer.2) / view().width;
-                w.window()
-                    .set_size(slint::LogicalSize::new(target.round(), size.height));
+                resize_split(w, outer.2, width);
                 resized = Some(elapsed);
                 return false;
             };
@@ -271,10 +281,7 @@ pub(super) fn minimum_split(width: f32, frame: &'static str, out: String) -> Sta
             };
             let chat = area("chat");
             let Some(start) = resized else {
-                let current = w.window().size().to_logical(w.window().scale_factor());
-                let target = current.width + (width - chat.2) / view().width;
-                w.window()
-                    .set_size(slint::LogicalSize::new(target.round(), current.height));
+                resize_split(w, chat.2, width);
                 resized = Some(elapsed);
                 return false;
             };
