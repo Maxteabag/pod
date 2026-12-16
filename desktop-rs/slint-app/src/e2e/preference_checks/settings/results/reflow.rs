@@ -196,6 +196,53 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             false
         }),
     ));
+    // PageUp can return to the previous offset in the same turn that
+    // Down starts revealing an offscreen row. It still owns the scroll.
+    stages.push((
+        "settle at the start of the result list",
+        Box::new(|_, _, _| {
+            headless::press(Key::Home);
+            true
+        }),
+    ));
+    stages.push((
+        "interrupt a moving keyboard selection",
+        Box::new(|_, w, t| {
+            if t < SETTLE {
+                return false;
+            }
+            let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+            check(
+                scroll_range(&tree).is_some_and(|(dy, _)| dy.abs() < 1.),
+                "Home settled at offset zero",
+            );
+            headless::press(Key::DownArrow);
+            headless::press(Key::DownArrow);
+            let moved = scroll_range(&tree);
+            check(
+                current(w) == IMPORT && moved.is_some_and(|(dy, _)| dy > 1. && dy < 118.),
+                &format!("the new keyboard reveal shifted by less than one page {moved:?}"),
+            );
+            headless::press(Key::PageUp);
+            true
+        }),
+    ));
+    stages.push((
+        "the explicit page wins",
+        Box::new(|_, w, t| {
+            if t < SETTLE {
+                return false;
+            }
+            let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+            let offset = scroll_range(&tree);
+            check(
+                current(w) == IMPORT && offset.is_some_and(|(dy, _)| dy.abs() < 1.),
+                &format!("PageUp stays at zero after settling {offset:?}"),
+            );
+            headless::press(Key::UpArrow);
+            true
+        }),
+    ));
     // This is the last stage. Observe the two real UI dispatches without
     // exporting a settings file into the caller's home directory.
     stages.push((
