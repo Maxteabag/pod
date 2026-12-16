@@ -257,6 +257,7 @@ fi
 [ "$name" = agent-dialogs ] && fixture=tests/queue_host.py
 case "$name" in
     upload-image) export CLARP_TEST_UPLOAD_IMAGE=1 ;;
+    upload-image-handshake) export CLARP_TEST_UPLOAD_IMAGE=handshake; host_args=(--chat-read-cursor); fixture=tests/upload_host.py ;;
     upload-image-legacy) export CLARP_TEST_UPLOAD_IMAGE=legacy; name=upload-image ;;
     upload-image-unadvertised) export CLARP_TEST_UPLOAD_IMAGE=unadvertised; name=upload-image ;;
 esac
@@ -281,8 +282,10 @@ if [ ! -s "$scratch/port" ]; then
 fi
 # all-hosts: a second paired Host, read beside the first.
 [ "$name" = inline-photos ] && export CLARP_TEST_INLINE_PHOTOS=1
-if [[ "$name" == connection || "$name" == all-hosts || "$name" == card-playback || "$name" == native-ui-peers || "$name" == inline-photos || "$name" == unread-peers ]]; then
-    /usr/bin/python3 tests/fake_host.py --port-file "$scratch/peer-port" --log "$scratch/peer.log" --peer "${host_args[@]}" &
+if [[ "$name" == connection || "$name" == all-hosts || "$name" == card-playback || "$name" == native-ui-peers || "$name" == inline-photos || "$name" == unread-peers || "$name" == upload-image-handshake ]]; then
+    peer_fixture=tests/fake_host.py
+    [ "$name" = upload-image-handshake ] && peer_fixture=tests/upload_host.py
+    /usr/bin/python3 "$peer_fixture" --port-file "$scratch/peer-port" --log "$scratch/peer.log" --peer "${host_args[@]}" &
     third_party=$!
     for _ in $(seq 50); do [ -s "$scratch/peer-port" ] && break; sleep 0.1; done
     export CLARP_TEST_PEER_URL="http://127.0.0.1:$(cat "$scratch/peer-port")" CLARP_TEST_PEER_LOG="$scratch/peer.log" CLARP_PEER_TOKEN=cld_probe_paired_device

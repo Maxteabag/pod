@@ -6,6 +6,33 @@ from urllib.parse import urlparse
 import fake_host as host
 
 
+NAME = "u-0123456789abcdef01234567-desktop.png"
+PATH = f"/upload-image/rachel/{NAME}"
+
+
+class SplitServer(host.Server):
+    """Same session, message id and file path. Each owner has a different PNG."""
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        peer = host.server_id == "fake-host-2"
+        self.previews = "unadvertised" if peer else "1"
+        host.events_release.clear()
+        agent = next(item for item in host.agents if item["session"] == "rachel")
+        agent.pop("moved", None)
+        agent.update(persona="Peer Rachel" if peer else "Rachel", head_revision=1)
+        caption = "Peer drawing" if peer else "Primary drawing"
+        host.turns["rachel"] = [
+            {"id": "same-image", "role": "user", "revision": 1,
+             "timestamp": "2026-09-29T10:00:00Z",
+             "text": f"{caption} /srv/data/uploads/rachel/{NAME}"}
+        ]
+        if peer:
+            host.upload_images[PATH] = host.solid_png(640, 360, (183, 106, 40, 255))
+        else:
+            host.upload_images[PATH] = host.solid_png(480, 270, (23, 124, 118, 255))
+
+
 class UploadHost(host.Handler):
     def reply(self, status, body):
         if status == 200 and urlparse(self.path).path == "/server-info":
@@ -29,12 +56,18 @@ class UploadHost(host.Handler):
         if urlparse(self.path).path != "/__control/upload-preview":
             return super().do_POST()
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        self.server.previews = "1" if body["on"] else "legacy"
+        off = "unadvertised" if isinstance(self.server, SplitServer) else "legacy"
+        self.server.previews = "1" if body["on"] else off
         return self.reply(200, {"ok": True})
 
 
 if __name__ == "__main__":
     host.Handler = UploadHost
-    host.Server.previews = os.environ.get("CLARP_TEST_UPLOAD_IMAGE", "legacy")
-    host.upload_images["/upload-image/rachel/u-0123456789abcdef01234567-desktop.png"] = host.MEDIA_PNG
+    mode = os.environ.get("CLARP_TEST_UPLOAD_IMAGE")
+    if mode == "handshake":
+        host.Server = SplitServer
+    else:
+        host.Server.previews = mode or "legacy"
+        if mode is None:  # Engine fixture, without a composer.
+            host.upload_images[PATH] = host.MEDIA_PNG
     host.main()

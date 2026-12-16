@@ -710,6 +710,7 @@ pub fn start_check(name: &str, out: String) {
         "artifact-summary" => artifact_checks::artifact_summary_check(out),
         "inline-photos" => inline_photos::run(out),
         "upload-image" => inline_photos::upload_image(out),
+        "upload-image-handshake" => inline_photos::handshake::run(out),
         "artifact-keys" => artifact_key_checks::artifact_keys_check(out),
         "banner" => banner_checks::banner_check(out),
         "composer-buttons" => buttons_checks::buttons_check(out),
