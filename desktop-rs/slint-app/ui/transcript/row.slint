@@ -492,7 +492,7 @@ export component TranscriptRow inherits TranscriptLane {
             property <length> inset: root.half-gap;
             property <bool> is-top: root.message.work-box == "top" || root.message.work-box == "only";
             property <bool> is-bottom: root.message.work-box == "bottom" || root.message.work-box == "only";
-            property <length> radius: self.is-top || self.is-bottom
+            property <length> radius: !Design.log && (self.is-top || self.is-bottom)
                 ? Math.max(Grid.u4, Design.control) * ChatText.scale + self.inset : 0px;
             property <length> seam: Math.max(self.radius, Grid.pixel);
             x: -self.inset;
@@ -511,9 +511,9 @@ export component TranscriptRow inherits TranscriptLane {
                 width: parent.width;
                 height: parent.height - self.y + (band.is-bottom ? 0px : band.seam);
                 border-radius: band.radius;
-                border-width: Design.borderless ? 0px : Grid.pixel;
+                border-width: Design.borderless || Design.log ? 0px : Grid.pixel;
                 border-color: Palette.border;
-                background: Palette.raised.transparentize(Design.borderless ? 1 - Design.surface-opacity : 0.65);
+                background: Design.log ? transparent : Palette.raised.transparentize(Design.borderless ? 1 - Design.surface-opacity : 0.65);
             }
         }
         if root.message.live.work-child && root.tree-indent > 0px: WorkGuide {

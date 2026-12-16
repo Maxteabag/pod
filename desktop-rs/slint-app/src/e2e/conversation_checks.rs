@@ -154,6 +154,7 @@ fn menu_open(window: &crate::AppWindow) {
 }
 
 pub fn conversation_view_check(out: String) {
+    let thinking = out.clone();
     let (writing, focused, solo, hovered) = (out.clone(), out.clone(), out.clone(), out.clone());
     let visits = viewport::Visits::default();
     let mut clock = rollover::Rollover::default();
@@ -313,14 +314,32 @@ pub fn conversation_view_check(out: String) {
                 return false;
             }
             let at = now_ms();
-            let start = rollover::Rollover::started_at(app, at);
+            let start = at - 16_000;
             let event = json!({"ops": [
                 {"op": "turn", "turn": {"turn_id": "t-2", "status": "running", "started_at_ms": start}},
-                {"op": "status", "activity": {"state": "responding", "turn_started_ms": start}},
+                {"op": "status", "activity": {"state": "thinking", "turn_started_ms": start}},
                 {"op": "upsert", "id": "it-failed", "kind": "tool", "rev": 1, "item": {"turn_id": "t-2", "kind": "tool", "status": "failed", "ordinal": 1, "started_at_ms": at - 3_000,
                     "tool": {"name": "Bash", "call_id": "call-failed", "category": "exec", "label": "make check", "command": "make check"}}},
                 {"op": "upsert", "id": "it-1", "kind": "tool", "rev": 1, "item": {"turn_id": "t-2", "kind": "tool", "status": "running", "ordinal": 2, "started_at_ms": at - 2_000,
                     "tool": {"name": "Bash", "call_id": "call-2", "category": "exec", "label": "cargo build", "command": "cargo build"}}},
+            ]});
+            check(control("/__control/live-event", &json!({"session": SESSION, "event": event})).is_ok(), "the turn starts thinking");
+            true
+        })),
+        ("single-line thinking", Box::new(move |app, window, elapsed| {
+            let Some(boxed) = row(BOX) else { return false };
+            if boxed.live.title != "Thinking…" || elapsed < Duration::from_millis(400) {
+                return false;
+            }
+            check(boxed.live.secondary.is_empty() && boxed.live.expandable && !boxed.live.expanded
+                && !boxed.live.meta.is_empty(), "Thinking has a clock and chevron without a subtitle");
+            layout_proofs::running_header(window, &boxed, false);
+            shot(&thinking, "conversation-03-thinking");
+            let at = now_ms();
+            let start = rollover::Rollover::started_at(app, at);
+            let event = json!({"ops": [
+                {"op": "turn", "turn": {"turn_id": "t-2", "status": "running", "started_at_ms": start}},
+                {"op": "status", "activity": {"state": "responding", "turn_started_ms": start}},
                 {"op": "upsert", "id": "it-0", "kind": "message", "rev": 1, "item": {"turn_id": "t-2", "kind": "message", "status": "completed", "phase": "commentary", "ordinal": 0,
                     "started_at_ms": at - 4_000, "text": "Let me build it first."}},
             ]});
