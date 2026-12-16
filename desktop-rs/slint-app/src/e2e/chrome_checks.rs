@@ -175,14 +175,22 @@ pub(super) fn workspace_chrome(out: String) {
             window.invoke_chat_chosen("mike".into());
             true
         })),
-        ("empty chat in second workspace", Box::new(|_, _, _| {
+        ("empty chat in second workspace", Box::new(|app, window, _| {
             if view().session != "mike" { return false; }
             counts(0);
+            crate::chat_menu::open(app, window, &view().id);
+            true
+        })),
+        ("switch away from an open menu", Box::new(|_, window, _| {
+            if window.global::<crate::ChatMenu>().get_open() != view().id { return false; }
             headless::press_with(&[Key::Control, Key::Shift], Key::Backtab);
             true
         })),
         ("original workspace", Box::new(|_, window, _| {
             if view().session != "rachel" { return false; }
+            check(window.global::<crate::ChatMenu>().get_open().is_empty(),
+                "the old workspace leaves no hidden chat menu");
+            crate::chat_menu::close(window);
             counts(2);
             check(window.get_panes().iter().any(|p| !p.shown && p.session == "mike" && p.artifact_count == 0),
                 "returning keeps the other workspace's chat header independent");
@@ -334,11 +342,10 @@ pub(super) fn workspace_chrome(out: String) {
             headless::click(menu.0 + menu.2 / 2., menu.1 + menu.3 / 2.);
             true
         })),
-        ("compact chat menu", Box::new(|app, _, elapsed| {
+        ("compact chat menu", Box::new(|app, window, elapsed| {
             if elapsed < Duration::from_millis(150) { return false; }
-            let chat = rect(&element(&format!("chat:{}", app.active_id())));
             let search = rect(&element("chat-menu-search"));
-            check(super::within(&search, &chat), "Search in chat fits the menu in a minimum split");
+            compact_menu::search_fits(window, search);
             headless::press(Key::Escape);
             let library = rect(&element(&format!("pane-artifacts:{}", app.active_id())));
             headless::click(library.0 + library.2 / 2., library.1 + library.3 / 2.);

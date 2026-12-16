@@ -11,6 +11,19 @@ fn bounds(id: &str) -> Option<Rect> {
     native_ui_checks::element(id).map(|e| rect(&e))
 }
 
+pub(super) fn search_fits(w: &crate::AppWindow, search: Rect) {
+    let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let fits = chrome_layout_checks::descendant(&tree, "chat-menu-search").and_then(|row| {
+        let width = |s| gallery::options::text_size(&row, s).map(|v| v.0);
+        Some(width("Search in chat")? + width("Ctrl+F")? + 28.)
+    });
+    check(
+        within(&search, &rect(&element("workspace-canvas")))
+            && fits.is_some_and(|needed| needed <= search.2),
+        &format!("Search and shortcut require {fits:?} in {search:?}"),
+    );
+}
+
 pub(super) fn walk(out: String) -> Stage {
     let mut step = 0;
     let mut since = Duration::ZERO;
@@ -35,18 +48,10 @@ pub(super) fn walk(out: String) -> Stage {
                     let Some(activity) = bounds("chat-menu-activity") else {
                         return false;
                     };
-                    let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
-                    let fits = chrome_layout_checks::descendant(&tree, "chat-menu-search")
-                        .and_then(|row| {
-                            let width = |s| gallery::options::text_size(&row, s).map(|v| v.0);
-                            Some(width("Search in chat")? + width("Ctrl+F")? + 28.)
-                        });
+                    search_fits(w, search);
                     check(
-                        menu.get_open() == owner
-                            && within(&search, &canvas)
-                            && fits.is_some_and(|needed| needed <= search.2)
-                            && within(&activity, &canvas),
-                        &format!("Search and shortcut require {fits:?} in {search:?}"),
+                        menu.get_open() == owner && within(&activity, &canvas),
+                        "the activity menu stays in the workspace",
                     );
                     let pane = rect(&element(&format!("chat:{owner}")));
                     check(
@@ -112,7 +117,7 @@ pub(super) fn walk(out: String) -> Stage {
                         crate::artifact_panel::close(app, w);
                     }
                 }
-                _ => {
+                6 => {
                     if w.global::<ArtifactPanelBridge>().get_open() {
                         return false;
                     }
@@ -125,6 +130,32 @@ pub(super) fn walk(out: String) -> Stage {
                         "closing the reader restores the original 15% split",
                     );
                     shot(&out, "compact-chat-return");
+                    hit(rect(&element(&format!("pane-artifacts:{owner}"))));
+                }
+                7 => {
+                    if !w.global::<ArtifactPanelBridge>().get_open() {
+                        return false;
+                    }
+                    headless::press_with(&[Key::Control, Key::Alt], Key::LeftArrow);
+                }
+                8 => {
+                    if app.active_id() != owner {
+                        return false;
+                    }
+                    crate::artifact_panel::close(app, w);
+                }
+                _ => {
+                    check(
+                        app.active_id() == owner
+                            && w.get_panes().iter().filter(|p| p.shown).count() == 2
+                            && w.get_splits().row_count() == 1
+                            && (view().width - 0.15).abs() < 0.001,
+                        "leaving the reader and closing it restores the split",
+                    );
+                    if !app.engine.borrow().panes().zoomed_pane_id().is_empty() {
+                        app.engine.borrow_mut().with_panes(|p| p.toggle_zoom());
+                        crate::pump();
+                    }
                     return true;
                 }
             }
