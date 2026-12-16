@@ -106,6 +106,13 @@ impl PaneTree {
         }
         for id in ids {
             if self.pane_count() > 1 {
+                // Restore the companion on the left before closing its
+                // zoomed reader. The first leaf may belong to another chat.
+                if self.zoomed_pane_id == id && self.active_pane_id == id
+                    && let Some(chat) = self.neighbor_in_direction(&id, "left")
+                {
+                    self.active_pane_id = chat;
+                }
                 self.close_pane(&id);
             } else if let Some(Node::Leaf { session, .. }) = self.root.find_mut(&id) {
                 session.clear();

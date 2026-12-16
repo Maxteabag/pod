@@ -116,8 +116,22 @@ pub(in crate::artifact_panel) fn mark_panel_open(app: &App, window: &AppWindow) 
             let opener = if engine.panes().active_is_artifact() { String::new() } else { active };
             (opener, engine.panes().find_artifact_pane().is_some())
         };
+        let canvas = f64::from(window.get_workspace_width());
+        let gap = f64::from(window.global::<crate::Look>().get_pane_gap());
         app.engine.borrow_mut().with_panes(|p| {
-            p.open_artifact_pane(&opener);
+            let reader = p.open_artifact_pane(&opener);
+            // Only size a new reader. A user-resized split keeps its width.
+            // Below the compact header width, use workspace zoom so the
+            // reader has room without changing the surrounding divider ratios.
+            if !had && canvas > 0. && p.active_is_artifact()
+                && p.pane_layout().iter().any(|r| {
+                    r.get("id").and_then(Value::as_str) == Some(reader.as_str())
+                        && r.get("width").and_then(Value::as_f64)
+                            .is_some_and(|share| (canvas * share).round() - gap < 180.)
+                })
+            {
+                p.toggle_zoom();
+            }
         });
         if !had {
             let changes = app.engine.borrow_mut().pump();
