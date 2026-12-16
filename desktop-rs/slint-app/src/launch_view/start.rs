@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use clarp_core::{protocol::backend_name, tr};
 use clarp_presenter::launch::{self as presenter, StartState};
 use serde_json::Value;
 use slint::{ComponentHandle, Model, ModelRc};
@@ -210,12 +211,38 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
     // have rebuilt it while a provider is still missing from the catalog.
     let matches_draft = start_state(|s| s.backend == vm.resolved_backend);
     if !matches_draft {
+        let pending = waiting_for_host() || app.engine.borrow().model_catalog_pending();
+        let status = if pending {
+            // i18n: Start agent dialog, waiting for the Host's providers
+            tr!("Loading…")
+        } else {
+            // i18n: Start agent dialog, the saved backend is missing
+            tr!("Unavailable")
+        };
+        start_state(|s| {
+            let label = if s.backend.is_empty() {
+                status
+            } else {
+                format!("{} · {status}", backend_name(&s.backend))
+            };
+            globals.set_backend_preview(label.into());
+            globals.set_model_preview(if s.model.is_empty() {
+                // i18n: Start agent dialog, no explicit model was selected
+                tr!("Default").into()
+            } else {
+                s.model.as_str().into()
+            });
+        });
         vm.backend_index = -1;
+        vm.model_index = -1;
         vm.model_labels.clear();
         vm.effort_labels.clear();
         vm.mcp_servers.clear();
         vm.can_resume = false;
         vm.can_fork = false;
+    } else {
+        globals.set_backend_preview(Default::default());
+        globals.set_model_preview(Default::default());
     }
     globals.set_editing_workspace(SUGGESTION_TIMER.with(slint::Timer::running));
     globals.set_suggestions_loading(app.engine.borrow().directory_suggestions_loading());

@@ -112,10 +112,11 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
 
 // An existing Codex agent can outlive a Claude-only catalog. A later
 // catalog offering both must preserve the original model and effort.
-pub(super) fn relaunch(stages: &mut Vec<Stage>) {
+pub(super) fn relaunch(stages: &mut Vec<Stage>, out: &str) {
     stages.push((
         "restore an existing provider during Relaunch",
-        Box::new(|app, _, _| {
+        Box::new(|app, w, _| {
+            w.window().set_size(slint::LogicalSize::new(1280., 800.));
             let agent =
                 json!({"session":"mike","set":{"model":"gpt-5","effort":"high"},"announce":false});
             let catalog = json!({"providers":{
@@ -163,6 +164,35 @@ pub(super) fn relaunch(stages: &mut Vec<Stage>) {
                     && start.get_mcp_servers().row_count() == 0,
                 &format!("the provisional provider cannot replace Codex, pending {pending}, ready {ready}, index {active}"),
             );
+            true
+        }),
+    ));
+    let out = out.to_owned();
+    stages.push((
+        "the pending provider and model remain readable",
+        Box::new(move |_, w, t| {
+            if t < Duration::from_millis(350) {
+                return false;
+            }
+            let start = w.global::<StartAgent>();
+            for (id, expected) in [
+                ("start-backend", "Codex · Loading…"),
+                ("start-model", "gpt-5"),
+            ] {
+                let value = element(id).and_then(|e| e.accessible_value());
+                check(
+                    value.as_deref() == Some(expected),
+                    &format!("{id} preserves the unselected draft {value:?}"),
+                );
+            }
+            check(
+                !start.get_can_start()
+                    && start.get_backend_index() == -1
+                    && start.get_model_index() == -1
+                    && start.get_model_labels().row_count() == 0,
+                "draft previews never become choices",
+            );
+            shot(&out, "folder-provider-pending");
             hold("/agent-model-options", "", false);
             true
         }),
@@ -177,6 +207,8 @@ pub(super) fn relaunch(stages: &mut Vec<Stage>) {
             check(
                 start.get_can_start()
                     && start.get_backend_index() == 1
+                    && start.get_backend_preview().is_empty()
+                    && start.get_model_preview().is_empty()
                     && posts("/agents").len() == 1,
                 "Relaunch restored Codex without a submission",
             );
