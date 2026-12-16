@@ -8,10 +8,10 @@ use crate::e2e::{
     all_hosts_checks::{peer_control, peer_requests, peer_url},
     chrome_layout_checks::descendant,
     gallery, native_ui_checks,
-    row_overlap_checks::rect,
+    row_overlap_checks::{id_of, rect, visit},
     within,
 };
-use i_slint_core::{item_tree::ItemRc, window::WindowInner};
+use i_slint_core::{item_tree::ItemRc, items::TouchArea, window::WindowInner};
 use serde_json::json;
 use slint::{ComponentHandle, Model};
 
@@ -168,17 +168,54 @@ fn action(key: &'static str) -> Option<i_slint_backend_testing::ElementHandle> {
         .find_first()
 }
 
-// Exercise the hint's pointer handler. A click passing through to the
-// backdrop would dismiss the gallery instead of advancing to the next tile.
-pub(super) fn advance(window: &AppWindow) {
+// Closing the backdrop has the same visible effect as clicking Close. Check
+// the grab inside the labelled hint before the release removes the footer.
+fn click_hint(window: &AppWindow, key: &'static str) {
+    let tree = ItemRc::new_root(WindowInner::from_pub(window.window()).component());
+    let Some(bar) = descendant(&tree, "image-view-footer") else {
+        return check(false, "missing image viewer footer");
+    };
+    let Some(label) = action(key).and_then(|button| button.accessible_label()) else {
+        return check(false, &format!("missing image viewer action {key}"));
+    };
+    let words = label.strip_prefix(key).unwrap();
+    let Some(text) = gallery::errorbar::label_item(&bar, words) else {
+        return check(false, &format!("missing or clipped {label}"));
+    };
+    let (x, y, w, h) = rect(&text);
+    let Some(button) = crate::e2e::chrome_layout_checks::ancestors(text)
+        .find(|node| id_of(node).as_deref() == Some("key-hint"))
+    else {
+        return check(false, &format!("missing {label} button"));
+    };
+    crate::headless::click_with_press_check(x + w / 2., y + h / 2., || {
+        let mut pressed = false;
+        visit(&button, &mut |item| {
+            if let Some(area) = item.downcast::<TouchArea>()
+                && item.is_visible()
+                && area.as_pin_ref().enabled()
+                && area.as_pin_ref().pressed()
+            {
+                pressed = true;
+            }
+            pressed
+        });
+        check(
+            pressed && window.get_overlay() == "image",
+            &format!("{label} owns the pointer press before release"),
+        );
+    });
+}
+
+fn gallery_footer(window: &AppWindow, expected: &str) {
     let tree = ItemRc::new_root(WindowInner::from_pub(window.window()).component());
     let Some(bar) = descendant(&tree, "image-view-footer") else {
         return check(false, "missing gallery footer");
     };
     let full = native_ui_checks::element("image-view-footer").and_then(|e| e.accessible_label());
     check(
-        full.is_some_and(|s| s.len() > 250 && s.ends_with("1 / 2")),
-        "the accessible caption keeps the full title and image count",
+        full.as_deref() == Some(expected),
+        "the accessible caption keeps the exact title and image count",
     );
     for key in ["Left/Right ", "Esc "] {
         let Some(button) = action(key) else {
@@ -186,16 +223,49 @@ pub(super) fn advance(window: &AppWindow) {
         };
         let label = button.accessible_label().unwrap();
         let words = label.strip_prefix(key).unwrap();
+        let target = crate::e2e::rect(&button);
         check(
             !words.is_empty()
-                && gallery::errorbar::label_bounds(&bar, words).is_some()
-                && within(&crate::e2e::rect(&button), &rect(&bar)),
-            &format!("a long caption leaves room for {label}"),
+                && [key.trim_end(), words].iter().all(|text| {
+                    gallery::errorbar::label_bounds(&bar, text)
+                        .is_some_and(|area| within(&area, &target))
+                })
+                && within(&target, &rect(&bar)),
+            &format!("a long caption leaves room for {label} in {target:?}"),
         );
     }
-    if let Some((x, y, w, h)) = action("Left/Right ").as_ref().map(crate::e2e::rect) {
-        crate::headless::click(x + w / 2., y + h / 2.);
-    }
+}
+
+pub(super) fn gallery_controls(out: String, expected: String) -> Stage {
+    let mut original: Option<slint::PhysicalSize> = None;
+    (
+        "warm first tile",
+        Box::new(move |_, window, elapsed| {
+            if enlarged(window) != 1440 || elapsed < Duration::from_millis(200) {
+                return false;
+            }
+            let size = window.window().size();
+            if let Some(previous) = original {
+                let width = size.to_logical(window.window().scale_factor()).width;
+                check(
+                    (width - 380.).abs() <= 0.51,
+                    &format!("compact gallery has width {width}"),
+                );
+                gallery_footer(window, &expected);
+                shot(&out, "inline-compact");
+                click_hint(window, "Left/Right ");
+                window.window().set_size(previous);
+                return true;
+            }
+            gallery_footer(window, &expected);
+            shot(&out, "inline-controls");
+            original = Some(size);
+            window
+                .window()
+                .set_size(slint::LogicalSize::new(380., 480.));
+            false
+        }),
+    )
 }
 
 pub(in crate::e2e) fn run(out: String) {
@@ -411,6 +481,21 @@ pub(in crate::e2e) fn run(out: String) {
                     return false;
                 }
                 let _ = footer(window);
+                click_hint(window, "Esc ");
+                true
+            }),
+        ),
+        (
+            "reopen the cached original after pointer dismissal",
+            Box::new(|app, window, _| window.get_overlay().is_empty() && open(app, LOCAL)),
+        ),
+        (
+            "close with the accessible default action",
+            Box::new(|_, window, _| {
+                if enlarged(window) != 480 {
+                    return false;
+                }
+                check(gets(PATH) == [1, 1], "reopening uses the cached original");
                 let Some(close) = action("Esc ") else {
                     check(false, "missing accessible Close action");
                     return true;

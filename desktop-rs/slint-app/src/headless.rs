@@ -500,12 +500,18 @@ pub fn pointer_move(x: f32, y: f32) {
 
 /// A left click at a logical position, as a mouse sends it.
 pub fn click(x: f32, y: f32) {
+    click_with_press_check(x, y, || {});
+}
+
+/// Inspect which control took the press while Slint still holds its grab.
+pub fn click_with_press_check(x: f32, y: f32, on_press: impl FnOnce()) {
     use slint::platform::PointerEventButton;
     let Some(window) = window() else { return };
     let position = slint::LogicalPosition::new(x, y);
     window.dispatch_event(WindowEvent::PointerMoved { position });
     crate::platform::desktop::pane_press(position, true);
     window.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+    on_press();
     crate::find_view::released();
     window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
 }
