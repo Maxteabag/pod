@@ -168,8 +168,22 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
     });
     let globals = window.global::<StartAgent>();
     let (mut vm, changed_backend) = start_state(|s| {
-        if waiting_for_host() || !fresh {
-            return (presenter::project_start(&*engine, s), false);
+        if waiting_for_host() || !catalog_ready {
+            // A cached list or the offline defaults can omit a relaunch
+            // target. Never write that provisional fallback over its draft.
+            let mut vm = presenter::project_start(&*engine, s);
+            if fresh && s.backend.is_empty() && s.replace_session.is_empty() {
+                s.backend.clone_from(&vm.resolved_backend);
+            }
+            if s.backend != vm.resolved_backend {
+                vm.backend_index = -1;
+                vm.model_labels.clear();
+                vm.effort_labels.clear();
+                vm.mcp_servers.clear();
+                vm.can_resume = false;
+                vm.can_fork = false;
+            }
+            return (vm, false);
         }
         let prior = s.backend.clone();
         globals.set_tiered(super::reconcile_tier(
