@@ -20,6 +20,14 @@ async fn token_round_trips_through_an_isolated_keyring() {
     credentials::store(&server, "cld_test_native_desktop_credential").await.expect("replace");
     assert_eq!(credentials::lookup(&server).await, "cld_test_native_desktop_credential");
     assert_eq!(credentials::lookup("https://other.invalid").await, "", "scoped to the server");
+    let mut lookups = tokio::task::JoinSet::new();
+    for _ in 0..8 {
+        let s = server.clone();
+        lookups.spawn(async move { credentials::lookup(&s).await });
+    }
+    while let Some(res) = lookups.join_next().await {
+        assert_eq!(res.expect("task"), "cld_test_native_desktop_credential");
+    }
     credentials::remove(&server).await.expect("remove");
     assert_eq!(credentials::lookup(&server).await, "");
     credentials::remove(&server).await.expect("removing nothing succeeds");
