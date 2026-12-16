@@ -280,35 +280,31 @@ impl PaneTree {
         self.persist_workspaces(false);
     }
 
-    fn save_state_persisted(&self) -> Object {
-        let clean = self.root.without_artifact_leaves();
-        let active = if clean.find_leaf(&self.active_pane_id).is_some() {
-            self.active_pane_id.clone()
+    fn persisted_layout(root: &Node, active: &str, zoom: &str) -> Value {
+        let clean = root.without_artifact_leaves();
+        let active = if clean.find_leaf(active).is_some() {
+            active.to_owned()
         } else {
             clean.leaves().first().map(|l| l.id().to_owned()).unwrap_or_default()
         };
-        let zoom = if !self.reader_zooms.contains_key(&self.active_workspace)
-            && !self.zoomed_pane_id.is_empty() && clean.find_leaf(&self.zoomed_pane_id).is_some()
-        {
-            self.zoomed_pane_id.clone()
-        } else {
-            String::new()
-        };
+        let zoom = if clean.find_leaf(zoom).is_some() { zoom } else { "" };
         json!({"root": clean.serialize(), "activePaneId": active, "zoomedPaneId": zoom})
-            .as_object()
-            .cloned()
-            .unwrap_or_default()
     }
 
     fn encoded_collection(&self) -> String {
         let mut states: Map<String, Value> =
             self.workspace_states.iter().map(|(k, v)| (k.clone(), Value::Object(v.clone()))).collect();
-        for workspace in self.reader_zooms.keys() {
-            if let Some(Value::Object(hidden)) = states.get_mut(workspace) {
-                hidden.insert("zoomedPaneId".into(), json!(""));
+        // Preserve the live in-memory split across tab switches. Its temporary
+        // reader and the zoom that followed it never belong in the saved tree.
+        for id in self.reader_zooms.keys().filter(|id| *id != &self.active_workspace) {
+            if let Some(hidden) = self.workspace_states.get(id)
+                && let Some(root) = deserialize(hidden.get("root").unwrap_or(&Value::Null), 0, &mut 0, &mut 0)
+            {
+                states.insert(id.clone(), Self::persisted_layout(&root, &text(hidden.get("activePaneId")), ""));
             }
         }
-        states.insert(self.active_workspace.clone(), Value::Object(self.save_state_persisted()));
+        let zoom = if self.reader_zooms.contains_key(&self.active_workspace) { "" } else { &self.zoomed_pane_id };
+        states.insert(self.active_workspace.clone(), Self::persisted_layout(&self.root, &self.active_pane_id, zoom));
         let names: Map<String, Value> =
             self.workspace_names.iter().map(|(k, v)| (k.clone(), Value::from(v.as_str()))).collect();
         json!({"version": 1, "active": self.active_workspace, "names": names, "states": states}).to_string()
