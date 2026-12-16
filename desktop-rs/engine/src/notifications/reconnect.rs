@@ -59,8 +59,13 @@ impl Engine {
             && !self.notifications.probing
         {
             self.notifications.probing = true;
-            self.api
-                .get(&format!("{TAG}{generation}"), "/server-info", &[]);
+            // A new stream must not join an earlier, still in-flight GET.
+            // Give a silent Host the same retry path as a failed response.
+            self.api.get_fresh_with_timeout(
+                &format!("{TAG}{generation}"),
+                "/server-info",
+                self.snapshot_timeout,
+            );
         }
     }
 
