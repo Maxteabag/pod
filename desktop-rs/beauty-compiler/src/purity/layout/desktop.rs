@@ -158,68 +158,31 @@ fn work_band(band: &Node) -> bool {
 }
 
 fn reply_pill(pill: &Node) -> bool {
-    let Some(line) = children(pill).find(|n| named(n, "float-row")) else {
+    let Some(column) = children(pill).find(|n| kind(n) == "VerticalLayout") else {
         return false;
     };
-    let controls: Vec<_> = children(&line).collect();
+    let Some(grid) = children(pill).find(|n| named(n, "inside-grid")) else {
+        return false;
+    };
     kind(pill) == "Panel"
-        && matches(
-            pill,
-            &[
-                ("width", "root.action-width"),
-                ("height", "root.action-height"),
-                ("clip", "true"),
-                ("opaque", "true"),
-            ],
-        )
-        && kind(&line) == "Rectangle"
-        && matches(
-            &line,
-            &[
-                ("width", "parent.width"),
-                ("height", "parent.height"),
-                ("paired", "root.action-columns==2&&root.reply-actions==4"),
-            ],
-        )
-        && controls.iter().any(|button| {
-            visible_when(button).as_deref() == Some("root.work-action")
-                && binding(button, "accessible-id").as_deref() == Some(r#""work:"+root.message.id"#)
-                && children(button)
-                    .filter(|icon| {
-                        kind(icon) == "Image"
-                            && binding(icon, "source").as_deref()
-                                == Some(r#"@image-url("../icons/work.svg")"#)
-                    })
-                    .count()
-                    == 1
+        && matches(pill, &[("clip", "true"), ("opaque", "true"), ("x", "root.gap")])
+        && visible_when(&column).as_deref() == Some("root.outside")
+        && matches(&column, &[("padding", "root.inset"), ("spacing", "root.spacing")])
+        && children(&column).any(|button| {
+            kind(&button) == "ReplyAction"
+                && binding(&button, "kind").as_deref() == Some("root.action(index)")
+                && binding(&button, "x").is_none()
+                && binding(&button, "y").is_none()
         })
-        && [
-            ("msg-copy:", "0"),
-            ("msg-panel:", "float-row.paired?2:1"),
-            ("msg-save-artifact:", "float-row.paired?3:2"),
-            ("work:", "float-row.paired?1:root.reply-actions-1"),
-        ]
-        .iter()
-        .all(|(id, slot)| {
-            controls
-                .iter()
-                .filter(|control| {
-                    binding(control, "accessible-id").as_deref()
-                        == Some(&format!("\"{id}\"+root.message.id"))
-                        && matches(
-                            control,
-                            &[
-                                ("slot", slot),
-                                ("x", "float-row.cell-x(self.slot)"),
-                                ("y", "float-row.cell-y(self.slot)"),
-                                ("width", "root.action-cell"),
-                                ("height", "root.action-cell"),
-                                ("accessible-role", "button"),
-                            ],
-                        )
-                })
-                .count()
-                == 1
+        && visible_when(&grid).as_deref() == Some("!root.outside")
+        && binding(&grid, "paired").as_deref() == Some("root.columns==2&&root.count==4")
+        && children(&grid).any(|button| {
+            kind(&button) == "ReplyAction" && matches(&button, &[
+                ("kind", "root.action(index)"),
+                ("slot", "!inside-grid.paired||index==0?index:index==3?1:index+1"),
+                ("x", "root.inset+(root.columns==2&&root.count==3&&self.slot==2?inside-grid.step/2:Math.mod(self.slot,root.columns)*inside-grid.step)"),
+                ("y", "root.inset+Math.floor(self.slot/root.columns)*inside-grid.step"),
+            ])
         })
 }
 
@@ -329,21 +292,30 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
         "Settings" if named(node, "scope-track") && !scope(node) => {
             report("scope tabs must subtract the track inset from the painted outer radius");
         }
+        "ReplyActions" if named(node, "floating-actions") && !reply_pill(node) => {
+            report("reply actions must share the clipped, padded floating pill");
+        }
+        "ReplyAction" if node.parent().is_some_and(|p| p.kind() == K::Component) => {
+            if binding(node, "accessible-id").as_deref() != Some(r#"root.kind+":"+root.message.id"#)
+                || !children(node).any(|child| {
+                    kind(&child) == "Image"
+                        && binding(&child, "source").is_some_and(|s| s.contains(r#"@image-url("../icons/work.svg")"#))
+                })
+                || !children(node).any(|child| kind(&child) == "TooltipArea")
+            {
+                report("reply actions must own the work glyph and the tooltip hit target");
+            }
+        }
         "TranscriptRow" => {
             if get("accessible-id").is_some_and(|id| id.contains("\"work-box:")) && !work_band(node)
             {
                 report("opened work needs rounded outer arcs with continuous sides between bands");
             }
-            if named(node, "floating-actions") && !reply_pill(node) {
-                report("reply actions must share the clipped, padded floating pill");
-            }
             // The user prompt has its own gutter. A second assistant
             // wrench outside the action surface must never be painted.
             if get("source").is_some_and(|s| s.contains("/work.svg"))
                 && !elements(node).any(|p| {
-                    named(&p, "floating-actions")
-                        || visible_when(&p).as_deref()
-                            == Some(r#"root.message.author=="user"&&root.message.work-key!="""#)
+                    visible_when(&p).as_deref() == Some("root.user-work&&!root.measuring")
                 })
             {
                 report("reply actions cannot paint a wrench outside the floating pill");

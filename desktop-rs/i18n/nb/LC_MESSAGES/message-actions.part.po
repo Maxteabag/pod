@@ -1,0 +1,11 @@
+#: slint-app/ui/transcript/row.slint
+msgid "Open in side panel"
+msgstr "Åpne i sidepanelet"
+
+#: slint-app/ui/transcript/row.slint
+msgid "Save as artifact"
+msgstr "Lagre som artefakt"
+
+#: slint-app/ui/transcript/row.slint
+msgid "Saved as artifact"
+msgstr "Lagret som artefakt"
