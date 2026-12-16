@@ -3,6 +3,7 @@ use super::*;
 use chrome_layout_checks::{ancestors, descendant, placeholders::border_width};
 use i_slint_core::items::Flickable;
 use row_overlap_checks::rect as bounds;
+use slint::platform::Key;
 
 const OTHER: &str = "http://127.0.0.1:9";
 
@@ -11,6 +12,36 @@ fn saved(w: &AppWindow) -> Option<usize> {
         .get_saved_hosts()
         .iter()
         .position(|host| host.url == OTHER && !host.current)
+}
+
+// Use real field focus and editing. Credential exchange is covered
+// separately with two fixture Hosts. Never request an organization login.
+fn edit(w: &AppWindow, content: &str, action: &str) {
+    if !native_ui_checks::click(content) {
+        return check(false, &format!("{content} absent"));
+    }
+    let filled = if action == "connection-pair" {
+        "123456"
+    } else {
+        "example.invalid"
+    };
+    headless::type_text(filled);
+    let enabled = || element(action).and_then(|c| c.accessible_enabled());
+    let ready = enabled();
+    let bridge = w.global::<ConnectionBridge>();
+    bridge.set_dialog_state("pairing".into());
+    let busy = enabled();
+    bridge.set_dialog_state("live".into());
+    let restored = enabled();
+    headless::press_with(&[Key::Control], "a");
+    headless::press(Key::Backspace);
+    let cleared = enabled();
+    check(
+        [ready, busy, restored, cleared] == [Some(true), Some(false), Some(true), Some(false)],
+        &format!(
+            "{action} follows typing, pairing, return to live and clearing: {ready:?}, {busy:?}, {restored:?}, {cleared:?}"
+        ),
+    );
 }
 
 fn reveal(out: &str, scene: &'static str) -> Stage {
@@ -22,7 +53,7 @@ fn reveal(out: &str, scene: &'static str) -> Stage {
             if t - moved < Duration::from_millis(400) {
                 return false;
             }
-            let (content, actions, enabled) = match scene {
+            let (content, actions, captions): (String, Vec<String>, &[&str]) = match scene {
                 "connection-saved" => {
                     let Some(i) = saved(w) else { return false };
                     (
@@ -31,20 +62,21 @@ fn reveal(out: &str, scene: &'static str) -> Stage {
                             format!("connection-saved-connect:{i}"),
                             format!("connection-saved-remove:{i}"),
                         ],
-                        true,
+                        &["Connect", "Remove"],
                     )
                 }
                 "connection-pair" => (
                     "connection-code".into(),
                     vec!["connection-pair".into()],
-                    false,
+                    &["Pair"],
                 ),
                 _ => (
                     "connection-organization".into(),
                     vec!["connection-sign-in".into()],
-                    false,
+                    &["Sign in"],
                 ),
             };
+            let enabled = scene == "connection-saved";
             let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
             let Some(item) = descendant(&tree, &content) else {
                 return false;
@@ -89,16 +121,17 @@ fn reveal(out: &str, scene: &'static str) -> Stage {
                 &format!("{content} has space in the body {clip:?} at {label:?}"),
             );
             let mut occupied = vec![label];
-            for id in &actions {
+            for (id, words) in actions.iter().zip(captions) {
                 let (Some(control), Some(node)) = (element(id), descendant(&tree, id)) else {
                     return false;
                 };
                 let b = bounds(&node);
                 let caption = control.accessible_label().unwrap_or_default();
+                let expected = clarp_core::i18n::translate("", words, "", None, &[]);
                 let ok = node.is_visible()
                     && fits(&b)
                     && control.accessible_enabled() == Some(enabled)
-                    && !caption.is_empty()
+                    && caption == expected.as_str()
                     && errorbar::label_bounds(&node, &caption).is_some_and(|ink| {
                         ink.0 >= b.0 + 11.5 && ink.0 + ink.2 <= b.0 + b.2 - 11.5
                     })
@@ -113,9 +146,18 @@ fn reveal(out: &str, scene: &'static str) -> Stage {
                 );
                 occupied.push(b);
             }
+            let button_budget: f32 = occupied[1..].iter().map(|r| r.2 + 8.).sum();
+            if button_budget + 120. <= card.2 - 48. {
+                check(
+                    occupied[1..].iter().all(|b| b.0 >= label.0 + label.2 + 7.5),
+                    &format!("{scene} stays inline when all actions fit in {card:?}"),
+                );
+            }
             shot(&out, scene);
             if enabled {
                 headless::click(button.0 + button.2 / 2., button.1 + button.3 / 2.);
+            } else {
+                edit(w, &content, &actions[0]);
             }
             true
         }),
