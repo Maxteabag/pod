@@ -102,7 +102,6 @@ export component Workspace inherits Rectangle {
     callback resize-split(string, float);
     callback balance();
     callback new-agent();
-    callback open-terminal(string);
     callback talk(string);
     property <length> gap: Math.clamp(Look.pane-gap, 0px, Space.panel);
     // Keep a single Standard-mode pane flush at y=0 so its header hairline
@@ -197,19 +196,41 @@ export component Workspace inherits Rectangle {
             TouchArea { mouse-cursor: pointer; clicked => { root.dismiss-save-warning(); } }
         }
     }
+    // Anchor the window-level menu to the same rounded pane coordinates.
+    // Prefer the workspace when there is room beside a narrow split.
+    pure function pane-x(p: PaneView) -> length {
+        return Math.round(p.x * root.width / Grid.pixel) * Grid.pixel + root.active-gap / 2;
+    }
+    pure function pane-y(p: PaneView) -> length {
+        return root.top + Math.round(p.y * root.area-height / Grid.pixel) * Grid.pixel + root.active-gap / 2;
+    }
+    pure function pane-width(p: PaneView) -> length {
+        return Math.max(Grid.pixel, Math.round(p.width * root.width / Grid.pixel) * Grid.pixel - root.active-gap);
+    }
+    public pure function menu-x(p: PaneView, span: length) -> length {
+        let right = root.pane-x(p) + root.pane-width(p) - Grid.u6;
+        let left = Math.max(Space.normal, right - span);
+        return root.absolute-position.x + Math.min(left, root.width - span - Space.normal);
+    }
+    public pure function menu-y(p: PaneView) -> length {
+        let top = root.absolute-position.y + root.pane-y(p)
+            + (root.splits.length > 0 || Look.keyboard-focus ? Space.pin : 0px)
+            + (Look.keyboard-focus ? Frame.top : 0px);
+        return Look.keyboard-focus && Look.keyboard-hints ? top
+            : top + (Look.chat-header ? Look.header-height : 0px) + Space.tight;
+    }
     for pane in root.panes: Pane {
         visible: pane.shown;
         multi-pane: root.splits.length > 0;
-        x: Math.round(pane.x * root.width / Grid.pixel) * Grid.pixel + root.active-gap / 2;
-        y: root.top + Math.round(pane.y * root.area-height / Grid.pixel) * Grid.pixel + root.active-gap / 2;
-        width: Math.max(Grid.pixel, Math.round(pane.width * root.width / Grid.pixel) * Grid.pixel - root.active-gap);
+        x: root.pane-x(pane);
+        y: root.pane-y(pane);
+        width: root.pane-width(pane);
         height: Math.max(Grid.pixel, Math.round(pane.height * root.area-height / Grid.pixel) * Grid.pixel - root.active-gap);
         pane: pane;
         pane-press: root.pane-press;
         chats-active: root.chats-active;
         activate => { root.activate(pane.id); }
         new-agent => { root.new-agent(); }
-        open-terminal => { root.open-terminal(pane.id); }
         talk => { root.talk(pane.id); }
         send(text, queue) => { return root.send(pane.id, text, queue); }
         stop => { root.stop(pane.id); }

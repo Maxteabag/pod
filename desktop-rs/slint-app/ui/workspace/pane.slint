@@ -23,7 +23,6 @@ import { PaneHeader } from "pane_header.slint";
 
 
 // PaneLeaf.qml + ConversationPane.qml.
-import { ChatMenuPopup } from "chat_menu_popup.slint";
 import { PaneJumpButton, PaneStatusStrip } from "pane_status.slint";
 
 export component Pane inherits Rectangle {
@@ -55,7 +54,6 @@ export component Pane inherits Rectangle {
     in property <PaneView> pane;
     callback activate();
     callback new-agent();
-    callback open-terminal();
     callback talk();
     // Sends the draft; the id of the message's row in this chat, or "" (not
     // sent, or sent to another agent's chat).
@@ -484,8 +482,7 @@ export component Pane inherits Rectangle {
     // press. Observe the window press here without stealing a child's click.
     in property <int> pane-press;
     changed pane-press => {
-        if (pane-pointer.has-hover && root.pane.shown && !root.pane.active && !root.pane.is-artifact) {
-            ChatMenu.open = "";
+        if (ChatMenu.open == "" && pane-pointer.has-hover && root.pane.shown && !root.pane.active && !root.pane.is-artifact) {
             if (composer-box.available && root.pane.session != "" && pane-pointer.mouse-y >= composer-box.y) {
                 composer.focus();
             } else {
@@ -666,26 +663,6 @@ export component Pane inherits Rectangle {
             pane-id: root.pane.id;
             news: root.pane.news;
             jump => { transcript.scroll-to-latest(); }
-          }
-          // Transparent full-pane dismiss backdrop so clicking outside the ...
-          // chat menu closes it immediately and never clicks through to the chat.
-          if ChatMenu.open == root.pane.id && ChatMenu.submenu != "history": TouchArea {
-            x: 0;
-            y: 0;
-            width: parent.width;
-            height: parent.height;
-            clicked => {
-                ChatMenu.open = "";
-                ChatMenu.submenu = "";
-            }
-          }
-          if ChatMenu.open == root.pane.id && ChatMenu.submenu != "history": ChatMenuPopup {
-            width: Math.max(0px, Math.min(Grid.u144, parent.width - Grid.u10));
-            x: parent.width - self.width - Grid.u6;
-            y: Look.keyboard-focus && Look.keyboard-hints ? Frame.top : root.pane-top + root.header-height + Grid.u2;
-            pane: root.pane;
-            available-height: Math.max(0px, parent.height - self.y - Space.tight);
-            open-terminal => { root.open-terminal(); }
           }
         }
         PaneStatusStrip {

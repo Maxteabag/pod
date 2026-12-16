@@ -1,5 +1,6 @@
 import { Grid } from "@beauty/tokens.slint";
 import { SavedConversations } from "workspace/chat_history.slint";
+import { ChatMenuPopup } from "workspace/chat_menu_popup.slint";
 import { OrgCompliance, FrameworkRow, ControlRow } from "org/compliance.slint";
 export { OrgCompliance, FrameworkRow, ControlRow }
 import { OrgConsole, MemberRow, CapRow, UsageRow } from "org/console.slint";
@@ -297,6 +298,7 @@ export component AppWindow inherits Window {
     out property <bool> keymap-json-focused: overlays.keymap-json-focused;
     out property <string> repair-target: overlays.repair-target;
     out property <bool> choosing-host: overlays.choosing-host;
+    out property <length> workspace-width: workspace-view.width;
     out property <bool> artifact-panel-focused: ArtifactPanelBridge.open
         && (ArtifactPanelBridge.focused
             || (ArtifactPanelBridge.fullscreen ? overlays.artifact-panel-full-focused : artifact-panel.panel-focused));
@@ -567,7 +569,6 @@ export component AppWindow inherits Window {
                             resize-split(id, ratio) => { root.resize-split(id, ratio); }
                             balance => { root.balance(); }
                             new-agent => { root.run-command("new"); }
-                            open-terminal(id) => { root.pane-activated(id); root.run-command("agent-terminal"); }
                             talk(id) => { root.pane-activated(id); root.run-command("talk"); }
                         }
                         settings := Settings {
@@ -688,6 +689,26 @@ export component AppWindow inherits Window {
                 y: parent.height - footer.height - self.height - Grid.u5;
                 pending: root.vim-pending;
                 items: root.vim-which;
+            }
+            // Keep the popup and the dismiss target above all split panes.
+            // Only the pane that opened it supplies the actions and session.
+            if workspace-view.visible && ChatMenu.open != "" && ChatMenu.submenu != "history": Rectangle {
+                for owner in root.panes: Rectangle {
+                    if owner.shown && !owner.is-artifact && owner.id == ChatMenu.open: Rectangle {
+                        TouchArea { clicked => { ChatMenu.open = ""; ChatMenu.submenu = ""; } }
+                        ChatMenuPopup {
+                            pane: owner;
+                            width: Math.max(Grid.pixel, Math.min(parent.width - Grid.u8,
+                                Math.max(Grid.u144, 21 * ChromeText.hint)));
+                            available-height: Math.max(Grid.pixel, parent.height - Grid.u8);
+                            x: Math.clamp(workspace-view.menu-x(owner, self.width), Grid.u4,
+                                Math.max(Grid.u4, parent.width - self.width - Grid.u4));
+                            y: Math.clamp(workspace-view.menu-y(owner), Grid.u4,
+                                Math.max(Grid.u4, parent.height - self.height - Grid.u4));
+                            open-terminal => { root.pane-activated(owner.id); root.run-command("agent-terminal"); }
+                        }
+                    }
+                }
             }
             if root.history-visible: Rectangle {
                 width: parent.width;
