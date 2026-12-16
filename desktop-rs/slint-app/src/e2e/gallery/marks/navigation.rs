@@ -126,6 +126,13 @@ fn paging(stages: &mut Vec<Stage>) {
             true
         }),
     ));
+    // Dismiss two different jumps, each before its own page is pumped.
+    for by_key in [false, true] {
+        cancel_page(stages, by_key);
+    }
+}
+
+fn cancel_page(stages: &mut Vec<Stage>, by_key: bool) {
     let target = Rc::new(RefCell::new(String::new()));
     let start = target.clone();
     stages.push((
@@ -155,13 +162,17 @@ fn paging(stages: &mut Vec<Stage>) {
                 "the jump is still waiting for its page",
             );
             *start.borrow_mut() = id;
-            check(
-                click("composer-editor"),
-                "return to typing before the response is pumped",
-            );
+            if by_key {
+                headless::press(Key::Escape);
+            } else {
+                check(
+                    click("composer-editor"),
+                    "return to typing before the response is pumped",
+                );
+            }
             check(
                 !crate::search_view::seeking_message("mike"),
-                "the outstanding page cannot take the viewport back",
+                &format!("the outstanding page cannot take the viewport back (Escape={by_key})"),
             );
             true
         }),
@@ -179,8 +190,14 @@ fn paging(stages: &mut Vec<Stage>) {
                 return false;
             }
             check(
-                app.marked_row().is_empty() && report().at_end && report().composer_focused,
-                "the message loaded without a surprise jump",
+                app.marked_row().is_empty()
+                    && report().at_end
+                    && if by_key {
+                        report().transcript_focused
+                    } else {
+                        report().composer_focused
+                    },
+                &format!("the message loaded without a surprise jump (Escape={by_key})"),
             );
             true
         }),
