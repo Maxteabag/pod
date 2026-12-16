@@ -370,7 +370,15 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         // Settings may be using the sidebar's space. Confirm the choice
         // for Chats without sending focus away from a field being edited.
         "sidebar" if window.get_surface() == "settings" => {
-            window.set_sidebar_visible(!window.get_sidebar_visible());
+            let hiding = window.get_sidebar_visible();
+            let search = window.get_search_focused();
+            let list = window.get_sidebar_focused();
+            window.set_sidebar_visible(!hiding);
+            if hiding && search {
+                window.invoke_focus_settings_search();
+            } else if hiding && list {
+                window.invoke_focus_settings();
+            }
             if let Some(sidebar) = crate::catalogue::setting("explorer") {
                 let note = format!("{} · {} · {}", tr!("Chats"), sidebar.label(app), sidebar.value(app));
                 crate::artifact_panel::show_save_toast(window, &note);
