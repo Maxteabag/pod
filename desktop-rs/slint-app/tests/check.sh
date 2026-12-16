@@ -66,6 +66,24 @@ host_args=()
 # and English AM/PM marker regardless of the machine's local clock.
 [ "$name" = workspace-chrome ] && export TZ=UTC CLARP_LANGUAGE=en
 [[ "$name" == zen-reading || "$name" == tooltip-shortcuts ]] && export CLARP_HEADLESS_SIZE=1280x800 CLARP_LANGUAGE=en
+# A 90px live header has room for a short timer and a key, but the
+# hour field changes the fit. Restore this layout only in the test profile.
+if [ "$name" = work-rollover ]; then
+    name=conversation-view
+    unset CLARP_EMPTY_STARTUP
+    export CLARP_TEST_WORK_ROLLOVER=1 CLARP_HEADLESS_SIZE=960x800 CLARP_LANGUAGE=en
+    export CLARP_CHECK_THEME=obsidian-frost-dark CLARP_CHECK_SCALE=125
+    export CLARP_WORKSPACE_STORE="$scratch/workspaces.json"
+    /usr/bin/python3 - >"$CLARP_WORKSPACE_STORE" <<'PYTHON' || exit 1
+import json
+split = {"id": "split-1", "kind": "split", "direction": "vertical", "ratio": 0.186,
+         "first": {"id": "pane-1", "kind": "leaf", "session": "rachel"},
+         "second": {"id": "pane-2", "kind": "leaf", "session": "mike"}}
+layout = {"version": 1, "active": "workspace-1", "names": {"workspace-1": "Work"},
+          "states": {"workspace-1": {"activePaneId": "pane-1", "root": split}}}
+print(json.dumps({"collectionV1": json.dumps(layout)}))
+PYTHON
+fi
 # The scroll-send fixture brings a whole old reply just inside the viewport.
 [ "$name" = scroll-send ] && export CLARP_HEADLESS_SIZE="${CLARP_HEADLESS_SIZE:-1280x820}"
 # Exercise fractional device-pixel rounding and the picker's viewport cap.
