@@ -83,11 +83,17 @@ pub fn open_start_agent(app: &Rc<App>, window: &AppWindow, replace_session: &str
         engine.clear_error();
         START_HOST.replace(StartHost {
             address: engine.base_url().to_owned(),
-            id: engine.confirmed_server_id().map(str::to_owned),
-            waiting: engine.confirmed_server_id().is_none(),
+            // A cached profile can open during credential or identity lookup.
+            id: engine.confirmed_server_id().map(str::to_owned).or_else(|| {
+                engine
+                    .saved_hosts()
+                    .into_iter()
+                    .find(|h| h.url == engine.base_url() && !h.server_id.is_empty())
+                    .map(|h| h.server_id)
+            }),
+            waiting: true,
         });
     }
-    load_workspace(app, window, true);
     open_overlay(app, window, START);
     pump_now(app);
     show_start(app, window);
@@ -99,32 +105,11 @@ fn waiting_for_host() -> bool {
 }
 
 pub fn refresh_start_host(app: &App, window: &AppWindow, endpoint_changed: bool) {
-    let engine = app.engine.borrow();
-    let id = engine.confirmed_server_id();
-    let replaced = START_HOST.with_borrow(|host| {
-        host.address != engine.base_url() || host.id.as_deref().zip(id).is_some_and(|(a, b)| a != b)
-    });
-    if replaced {
-        drop(engine);
-        close_overlay(app, window);
-        return;
-    }
-    let reload = START_HOST.with_borrow_mut(|host| {
-        let reload = host.waiting || endpoint_changed;
-        host.waiting = id.is_none();
-        if let Some(id) = id {
-            host.id.get_or_insert_with(|| id.to_owned());
-        }
-        reload && !host.waiting
-    });
-    drop(engine);
-    if waiting_for_host() || reload {
+    if endpoint_changed {
         SUGGESTION_TIMER.with(slint::Timer::stop);
-        if reload {
-            load_workspace(app, window, true);
-        }
-        show_start(app, window);
+        START_HOST.with_borrow_mut(|host| host.waiting = true);
     }
+    show_start(app, window);
 }
 
 pub fn leave_start(app: &App) {
@@ -155,8 +140,31 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
         return;
     }
     let engine = app.engine.borrow();
+    let id = engine.confirmed_server_id();
+    let replaced = START_HOST.with_borrow(|host| {
+        host.address != engine.base_url() || host.id.as_deref().zip(id).is_some_and(|(a, b)| a != b)
+    });
+    if replaced {
+        drop(engine);
+        close_overlay(app, window);
+        return;
+    }
+    // A reconnect may also replace the provider catalog. Wait for both
+    // answers before asking for the new provider's session history.
+    let reload = START_HOST.with_borrow_mut(|host| {
+        if let Some(id) = id {
+            host.id.get_or_insert_with(|| id.to_owned());
+        }
+        let was_waiting = host.waiting;
+        host.waiting = id.is_none() || engine.model_catalog_pending();
+        was_waiting && !host.waiting
+    });
     let globals = window.global::<StartAgent>();
-    let vm = start_state(|s| {
+    let (mut vm, changed_backend) = start_state(|s| {
+        if waiting_for_host() {
+            return (presenter::project_start(&*engine, s), false);
+        }
+        let prior = s.backend.clone();
         globals.set_tiered(super::reconcile_tier(
             &engine,
             &mut s.backend,
@@ -164,9 +172,23 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
             &mut s.effort,
         ));
         let vm = presenter::project_start(&*engine, s);
-        s.backend = vm.resolved_backend.clone();
-        vm
+        if s.backend != vm.resolved_backend {
+            s.model.clear();
+            s.effort.clear();
+            s.backend = vm.resolved_backend.clone();
+        }
+        let changed = prior != s.backend;
+        if changed {
+            s.past_session_id.clear();
+        }
+        (vm, changed)
     });
+    drop(engine);
+    if reload || changed_backend {
+        SUGGESTION_TIMER.with(slint::Timer::stop);
+        load_workspace(app, window, reload);
+        vm = start_state(|s| presenter::project_start(&*app.engine.borrow(), s));
+    }
     globals.set_relaunch(vm.relaunch);
     sync_choices(
         globals.get_suggestions(),
@@ -204,7 +226,7 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
     );
     globals.set_can_resume(vm.can_resume);
     globals.set_can_fork(vm.can_fork);
-    globals.set_mode(vm.mode.into());
+    globals.set_mode(vm.mode.as_str().into());
     globals.set_past_current(vm.past_current);
     globals.set_past_sessions(model(
         vm.past_sessions
@@ -216,7 +238,12 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
             .collect(),
     ));
     globals.set_past_loading(vm.past_loading);
-    globals.set_past_ready(vm.past_ready && !waiting_for_host());
+    let supported = match vm.mode.as_str() {
+        "resume" => vm.can_resume,
+        "fork" => vm.can_fork,
+        _ => true,
+    };
+    globals.set_past_ready(vm.past_ready && supported && !waiting_for_host());
     globals.set_error(vm.error.into());
 }
 
@@ -231,7 +258,7 @@ fn load_past(app: &App, window: &AppWindow) {
 }
 
 pub(super) fn load_workspace(app: &App, window: &AppWindow, include_favorites: bool) {
-    if waiting_for_host() {
+    if !overlay_is(app, START) || waiting_for_host() {
         return;
     }
     if include_favorites {
@@ -245,7 +272,7 @@ pub(super) fn load_workspace(app: &App, window: &AppWindow, include_favorites: b
 }
 
 pub(super) fn choose_workspace(app: &Rc<App>, window: &AppWindow, path: &str) {
-    if waiting_for_host() {
+    if !overlay_is(app, START) || waiting_for_host() {
         return;
     }
     SUGGESTION_TIMER.with(slint::Timer::stop);
@@ -275,7 +302,7 @@ pub(super) fn set_mode(app: &Rc<App>, window: &AppWindow, mode: &str) {
 pub(super) fn start_agent(app: &Rc<App>, window: &AppWindow) {
     show_start(app, window);
     let globals = window.global::<StartAgent>();
-    if !globals.get_can_start() {
+    if !overlay_is(app, START) || !globals.get_can_start() {
         return;
     }
     let (name, workspace) = (
