@@ -50,6 +50,7 @@ fn warning_ink(meter: beauty_compiler::geometry::Box2, window: &crate::AppWindow
 }
 
 mod split;
+mod compact_menu;
 use split::{compact_prompt, minimum_split};
 
 pub(super) fn workspace_chrome(out: String) {
@@ -270,6 +271,7 @@ pub(super) fn workspace_chrome(out: String) {
         })),
         split::keyboard_split(88., "keyboard-frame-88", standard.clone()),
         split::use_copy("keyboard-copy", standard.clone()),
+        compact_menu::walk(standard.clone()),
         split::keyboard_split(92., "keyboard-frame-92", standard.clone()),
         ("return to Standard with the split still at its minimum", Box::new(|_, window, _| {
             run_command(window, "mode-standard");
