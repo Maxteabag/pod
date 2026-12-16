@@ -616,3 +616,62 @@ fn the_fractional_scope_frame_ends_at_its_absolute_bottom() {
         [0, 0, 1, 1]
     );
 }
+
+#[test]
+fn live_row_requires_real_subtitle_ink_and_each_painted_edge() {
+    let panel = Box2(8., 5., 160., 53.);
+    let line = Box2(38., 35., 120., 17.);
+    let paper = [25, 27, 36];
+    let accent = [225, 127, 136];
+    let muted = [177, 174, 168];
+    let hairline = [81, 55, 64];
+    let expected = Some([225, 127, 136, 71]);
+    for scale in [1., 1.25, 2.] {
+        let px = |v: f32| (v * scale).round() as i32;
+        let frame = |top, bottom, subtitle| {
+            move |x, y| {
+                Some(if y == px(5.) {
+                    top
+                } else if y == px(58.) - 1 {
+                    bottom
+                } else if (px(40.)..px(111.)).contains(&x)
+                    && x % 3 == 0
+                    && ((px(11.)..px(19.)).contains(&y)
+                        || (subtitle && (px(39.)..px(48.)).contains(&y)))
+                {
+                    muted
+                } else {
+                    paper
+                })
+            }
+        };
+        let with_text = frame(hairline, hairline, true);
+        let empty = frame(paper, paper, false);
+        assert!(live_subtitle(panel, line, scale, muted, with_text));
+        assert!(!live_subtitle(panel, line, scale, muted, empty));
+        assert!(!live_subtitle(
+            panel,
+            Box2(38., 10., 120., 17.),
+            scale,
+            muted,
+            empty
+        ));
+        assert_eq!(
+            live_edges(panel, scale, expected, with_text),
+            Some([100, 100])
+        );
+        assert_eq!(live_edges(panel, scale, expected, empty), Some([0, 0]));
+        assert_eq!(
+            live_edges(panel, scale, expected, frame(paper, hairline, false)),
+            Some([0, 100])
+        );
+        assert_eq!(live_edges(panel, scale, None, empty), Some([100, 100]));
+        assert_eq!(live_edges(panel, scale, None, with_text), Some([0, 0]));
+        let focus = Some([225, 127, 136, 255]);
+        assert_eq!(
+            live_edges(panel, scale, focus, frame(accent, accent, false)),
+            Some([100, 100])
+        );
+        assert_eq!(live_edges(panel, scale, focus, with_text), Some([0, 0]));
+    }
+}

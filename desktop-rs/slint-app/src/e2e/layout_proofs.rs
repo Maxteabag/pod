@@ -465,15 +465,16 @@ pub(super) fn running_header(w: &AppWindow, row: &crate::MessageRow, selected: b
                             .map(|r| r.as_pin_ref().border_width())
                     });
                 if let Some(width) = width {
-                    panel = Some((bounds(item), width.get()));
+                    panel = Some((item.clone(), width.get()));
                 }
             }
             panel.is_some()
         });
     }
-    let Some((rect, stroke)) = panel else {
+    let Some((item, stroke)) = panel else {
         return check(false, &format!("missing painted running header {label}"));
     };
+    let rect = bounds(&item);
     let look = w.global::<Look>();
     let zoom = w.global::<Palette>().get_body_size() * look.get_zoom() / 15.;
     let mut expected = 32.;
@@ -509,6 +510,62 @@ pub(super) fn running_header(w: &AppWindow, row: &crate::MessageRow, selected: b
         &format!(
             "running header {label} selected={selected} borderless={borderless} stroke={stroke}"
         ),
+    );
+    running_paint(w, &item, selected, &row.live.secondary);
+}
+
+fn running_paint(w: &AppWindow, panel: &ItemRc, selected: bool, secondary: &str) {
+    let frame = headless::frame_rgb();
+    let scale = w.window().scale_factor();
+    let sample = |x: i32, y: i32| frame.get_pixel_checked(x as u32, y as u32).map(|p| p.0);
+    let design = w.global::<Design>();
+    let palette = w.global::<Palette>();
+    let accent = palette.get_accent();
+    let rgba = |c: Color, alpha| [c.red(), c.green(), c.blue(), alpha];
+    let expected = if selected {
+        Some(rgba(accent, 255))
+    } else if design.get_borderless() {
+        None
+    } else if design.get_sheet() {
+        let rule = palette.get_rule();
+        Some(rgba(rule, rule.alpha()))
+    } else {
+        // The running accordion uses 28% accent over its quiet surface.
+        Some(rgba(accent, 71))
+    };
+    let area = bounds(panel);
+    let edges = desktop::live_edges(area, scale, expected, sample);
+    check(
+        edges.is_some_and(|[top, bottom]| top >= 80 && bottom >= 80),
+        &format!("live edges match {expected:?} at top and bottom (%) {edges:?}"),
+    );
+    if secondary.is_empty() {
+        return;
+    }
+
+    // A narrow pane is allowed to elide. Find the actual Text in this row
+    // and check the frame for glyphs instead of demanding its natural width.
+    let mut line = None;
+    visit(panel, &mut |child| {
+        if !child.is_visible() {
+            return true;
+        }
+        if child
+            .downcast::<SimpleText>()
+            .is_some_and(|t| t.as_pin_ref().text() == secondary)
+            || child
+                .downcast::<ComplexText>()
+                .is_some_and(|t| t.as_pin_ref().text() == secondary)
+        {
+            line = Some(bounds(child));
+        }
+        line.is_some()
+    });
+    let muted = palette.get_muted();
+    let ink = [muted.red(), muted.green(), muted.blue()];
+    check(
+        line.is_some_and(|b| desktop::live_subtitle(area, b, scale, ink, sample)),
+        &format!("visible subtitle ink for {secondary:?} at {line:?}"),
     );
 }
 
