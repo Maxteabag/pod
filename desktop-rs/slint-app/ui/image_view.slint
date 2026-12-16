@@ -1,5 +1,5 @@
 import { Space, Grid, Defaults } from "@beauty/tokens.slint";
-import { Palette, Look, ChromeText } from "theme.slint";
+import { ChromeText } from "theme.slint";
 import { KeyHint } from "kit/chips.slint";
 import { MessageImage } from "transcript.slint";
 
@@ -44,25 +44,31 @@ export component ImageView inherits Rectangle {
                     ? @tr("Image unavailable")
                     // i18n: full-size image viewer, shown while the image is being fetched
                     : @tr("Loading…");
-                color: root.shown.failed ? Palette.warning : Palette.faint;
+                color: Defaults.media-white;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
         }
         HorizontalLayout {
+            accessible-id: "image-view-footer";
             alignment: center;
+            cross-axis-alignment: center;
             spacing: Space.gutter;
-            height: Grid.u11;
+            min-height: Grid.u11;
+            vertical-stretch: 0;
+            min-width: 0px;
             Text {
+                min-width: 0px;
+                overflow: elide;
                 text: root.shown.alt + (root.images.length > 1 ? "  ·  " + (root.index + 1) + " / " + root.images.length : "");
-                color: Palette.text;
+                color: Defaults.media-white;
                 font-size: ChromeText.detail;
                 vertical-alignment: center;
             }
             // i18n: full-size image viewer, key hint at the bottom beside ←/→ (verb): go to the previous or next image (left and right, one image at a time)
-            if root.images.length > 1: KeyHint { key: "Left/Right"; label: @tr("browse images" => "Move"); emphasised: true; clicked => { root.moved(1); } }
+            if root.images.length > 1: KeyHint { key: "Left/Right"; label: @tr("browse images" => "Move"); on-media: true; horizontal-stretch: 0; clicked => { root.moved(1); } }
             // i18n: full-size image viewer, key hint at the bottom beside Esc (verb): close the viewer
-            KeyHint { key: "Esc"; label: @tr("Close"); emphasised: true; clicked => { root.done(); } }
+            KeyHint { key: "Esc"; label: @tr("Close"); on-media: true; horizontal-stretch: 0; clicked => { root.done(); } }
         }
     }
 }
