@@ -284,6 +284,7 @@ fn watch_window() {
                 let focused = *focused;
                 FOCUSED.with(|f| f.set(focused));
                 if !focused {
+                    crate::find_view::released();
                     CTRL_HELD.with(|c| c.set(false));
                 }
                 SERVICES.with(|slot| {
@@ -347,6 +348,9 @@ fn watch_window() {
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 use slint::winit_030::winit::keyboard::{Key, NamedKey};
+                if !event.state.is_pressed() {
+                    crate::find_view::selection_changed();
+                }
                 if matches!(event.logical_key, Key::Named(NamedKey::Control | NamedKey::Shift | NamedKey::Alt | NamedKey::AltGraph | NamedKey::Super)) {
                     super::keyboard::modifier_key_seen();
                 } else if event.state.is_pressed() {
@@ -388,6 +392,8 @@ fn watch_window() {
                     let scale = native.scale_factor();
                     let position = slint::LogicalPosition::new(x as f32 / scale, y as f32 / scale);
                     pane_press(position, *button == slint::winit_030::winit::event::MouseButton::Left);
+                } else if *button == slint::winit_030::winit::event::MouseButton::Left {
+                    crate::find_view::released();
                 }
                 note_input();
                 // On Linux X11/XWayland, clicking back onto Slint after clicking
@@ -402,9 +408,14 @@ fn watch_window() {
                 }
             }
             WindowEvent::Touch(touch) => {
-                if touch.phase == slint::winit_030::winit::event::TouchPhase::Started {
-                    let scale = native.scale_factor();
-                    pane_press(slint::LogicalPosition::new(touch.location.x as f32 / scale, touch.location.y as f32 / scale), true);
+                use slint::winit_030::winit::event::TouchPhase;
+                match touch.phase {
+                    TouchPhase::Started => {
+                        let scale = native.scale_factor();
+                        pane_press(slint::LogicalPosition::new(touch.location.x as f32 / scale, touch.location.y as f32 / scale), true);
+                    }
+                    TouchPhase::Ended | TouchPhase::Cancelled => crate::find_view::released(),
+                    TouchPhase::Moved => {}
                 }
                 note_input();
             }
@@ -418,7 +429,7 @@ fn watch_window() {
 pub(crate) fn pane_press(position: slint::LogicalPosition, primary: bool) {
     use slint::Model;
     let Some(window) = crate::window() else { return };
-    crate::find_view::pressed(&window, position);
+    crate::find_view::pressed(&window, position, primary);
     if primary && window.get_splits().row_count() > 0 {
         window.set_pane_press(window.get_pane_press().wrapping_add(1));
     }

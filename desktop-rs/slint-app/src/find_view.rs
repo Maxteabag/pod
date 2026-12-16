@@ -17,7 +17,7 @@
 //! searched here.
 
 mod press;
-pub(crate) use press::pressed;
+pub(crate) use press::{pressed, released, selection_changed};
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -39,6 +39,10 @@ struct Find {
     asked: String,
     /// Keep the previous matching rows laid out while a press dismisses Find.
     layout_terms: Vec<String>,
+    /// A replacement query must not recycle the input during a drag or
+    /// discard the selection that the user can still copy afterwards.
+    pointer_down: bool,
+    deferred_layout: bool,
     /// The match shown (a message id).
     current: Option<String>,
     /// Typed words: the newest match is shown once they are answered.
@@ -61,6 +65,7 @@ impl Find {
         if quiet {
             self.newest = false;
         } else {
+            self.deferred_layout = false;
             self.layout_terms = clarp_core::chat_find::terms(&self.asked);
         }
         had_layout || !self.layout_terms.is_empty()
@@ -73,6 +78,7 @@ impl Find {
         self.asked = words.to_owned();
         // Coalescing the old match here would replace the text input that
         // owns the pointer. Only visible Find navigation needs new marks.
+        self.deferred_layout = self.quiet && !self.layout_terms.is_empty();
         if !self.quiet {
             self.layout_terms = clarp_core::chat_find::terms(words);
         }
@@ -196,7 +202,7 @@ pub fn open_at(app: &Rc<App>, window: &AppWindow, query: &str, session: &str, id
     let layout_terms = clarp_core::chat_find::terms(&asked);
     let seen = app.active_session() == session;
     FIND.with(|f| {
-        *f.borrow_mut() = Some(Find { pane: pane.clone(), session: session.to_owned(), asked: asked.clone(), layout_terms, current: Some(id.to_owned()), newest: false, quiet: false, seen });
+        *f.borrow_mut() = Some(Find { pane: pane.clone(), session: session.to_owned(), asked: asked.clone(), layout_terms, current: Some(id.to_owned()), seen, ..Find::default() });
     });
     let bridge = window.global::<FindBridge>();
     bridge.set_text(asked.clone().into());
@@ -260,7 +266,11 @@ fn ask_pending(app: &Rc<App>, window: &AppWindow) -> bool {
 fn ask(app: &Rc<App>, window: &AppWindow, words: &str) {
     let Some((pane, session)) = FIND.with_borrow_mut(|slot| {
         let find = slot.as_mut()?;
-        find.replace_query(words).then(|| (find.pane.clone(), find.session.clone()))
+        if !find.replace_query(words) {
+            return None;
+        }
+        press::release_layout(find, window);
+        Some((find.pane.clone(), find.session.clone()))
     }) else { return };
     crate::search_view::dismiss_jump(app, &pane);
     app.engine.borrow_mut().find_in_chat(&session, words);

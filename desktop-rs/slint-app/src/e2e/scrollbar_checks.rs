@@ -447,7 +447,10 @@ pub(super) fn pointer(kind: &str, x: f32, y: f32) {
     window.dispatch_event(WindowEvent::PointerMoved { position });
     match kind {
         "press" => window.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left }),
-        "release" => window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left }),
+        "release" => {
+            crate::find_view::released();
+            window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+        }
         _ => {}
     }
 }
