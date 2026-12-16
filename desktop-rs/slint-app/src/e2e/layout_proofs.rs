@@ -200,6 +200,24 @@ pub(super) fn scope(w: &AppWindow, expected: &str) {
     );
 }
 
+fn check_track(w: &AppWindow, tree: &ItemRc, outer: Box2, label: &str) {
+    let id = format!("chat:{}", super::app_now().active_id());
+    let Some(chat) = descendant(tree, &id) else {
+        return check(false, "missing transcript viewport");
+    };
+    let viewport = bounds(&chat);
+    let look = w.global::<Look>();
+    let track = if look.get_scrollbar() == "never" {
+        0.
+    } else {
+        (2. * look.get_scrollbar_width() + 8.).max(14.)
+    };
+    check(
+        desktop::work_clearance(viewport, outer, track, w.window().scale_factor()),
+        &format!("{label} clears the {track}px scrollbar track: {outer:?} in {viewport:?}"),
+    );
+}
+
 pub(super) fn icon_ink(w: &AppWindow, button: Box2, color: Color) -> usize {
     let frame = headless::frame_rgb();
     let scale = w.window().scale_factor();
@@ -219,7 +237,8 @@ pub(super) fn icon_ink(w: &AppWindow, button: Box2, color: Color) -> usize {
 pub(super) fn actions(w: &AppWindow, id: &str, label: &str, long_reply: bool) {
     themed("reply actions");
     let pick = |owner: &ItemRc, key: &str| descendant(owner, &format!("{key}:{id}"));
-    let Some(row) = pick(&root(w), "row") else {
+    let tree = root(w);
+    let Some(row) = pick(&tree, "row") else {
         return check(false, "missing reply");
     };
     let Some(panel) = frame_of(&row, &format!("msg-copy:{id}")) else {
@@ -229,6 +248,7 @@ pub(super) fn actions(w: &AppWindow, id: &str, label: &str, long_reply: bool) {
         return check(false, "missing rounded reply frame");
     };
     let scale = w.window().scale_factor();
+    check_track(w, &tree, pill.bounds, &format!("reply actions {id}"));
     let work_id = format!("work:{id}");
     let mut count = 0;
     visit(&row, &mut |item| {
@@ -382,19 +402,7 @@ pub(super) fn work(w: &AppWindow, ids: &[&str]) -> Result<(), String> {
     let first = bands[0];
     let mut outer = first.clip;
     outer.3 = bands.last().unwrap().clip.bottom() - outer.1;
-    let id = format!("chat:{}", super::app_now().active_id());
-    let chat = descendant(&tree, &id).ok_or_else(|| format!("missing {id}"))?;
-    let viewport = bounds(&chat);
-    let look = w.global::<Look>();
-    let track = if look.get_scrollbar() == "never" {
-        0.
-    } else {
-        (2. * look.get_scrollbar_width() + 8.).max(14.)
-    };
-    check(
-        desktop::work_clearance(viewport, outer, track, scale),
-        &format!("work {ids:?} clears the {track}px scrollbar track: {outer:?} in {viewport:?}"),
-    );
+    check_track(w, &tree, outer, &format!("work {ids:?}"));
     let shape = Surface {
         bounds: outer,
         radius: first.paint.radius,
