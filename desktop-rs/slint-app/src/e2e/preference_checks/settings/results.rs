@@ -1,5 +1,7 @@
 //! Long action paths and shortcut descriptions share a search with their row
 //! names. The spoken label alone can survive even when only “…” is painted.
+mod reflow;
+
 use super::{AppWindow, Duration, Key, Model, Stage, check, current, headless, shot};
 use crate::e2e::{
     app_now,
@@ -9,10 +11,17 @@ use crate::e2e::{
         options::text_size,
         verify_theme,
     },
-    row_overlap_checks::rect,
+    row_overlap_checks::{rect, visit},
 };
-use beauty_compiler::geometry::{Box2, desktop::setting_result};
-use i_slint_core::{item_tree::ItemRc, items::Flickable, window::WindowInner};
+use beauty_compiler::geometry::{
+    Box2,
+    desktop::{setting_annotations, setting_result},
+};
+use i_slint_core::{
+    item_tree::ItemRc,
+    items::{ComplexText, Flickable, SimpleText},
+    window::WindowInner,
+};
 use slint::ComponentHandle;
 
 fn area(item: &ItemRc) -> Box2 {
@@ -26,6 +35,28 @@ fn owner(label: &ItemRc) -> Option<ItemRc> {
         .take_while(|node| node.downcast::<Flickable>().is_none())
         .filter(ItemRc::is_root)
         .last()
+}
+
+// The description may end in an ellipsis. Locate the visible line by
+// its source text and keep the full line height inside this delegate.
+fn description(cell: &ItemRc, words: &str) -> Option<Box2> {
+    let mut line = None;
+    visit(cell, &mut |node| {
+        if !node.is_visible() {
+            return true;
+        }
+        let matches = node
+            .downcast::<SimpleText>()
+            .is_some_and(|t| t.as_pin_ref().text() == words)
+            || node
+                .downcast::<ComplexText>()
+                .is_some_and(|t| t.as_pin_ref().text() == words);
+        if matches && text_size(node, words).is_some_and(|(_, h)| area(node).3 + 1. >= h) {
+            line = Some(area(node));
+        }
+        line.is_some()
+    });
+    line
 }
 
 fn inspect(w: &AppWindow, labels: &[&str], inline: bool) {
@@ -78,6 +109,10 @@ fn inspect(w: &AppWindow, labels: &[&str], inline: bool) {
         let painted = |s: &str| label_bounds(&cell, s).map(|(x, y, w, h)| Box2(x, y, w, h));
         let scope = painted(&row.scope_label);
         let detail = painted(&row.detail);
+        let note = (!row.description.is_empty())
+            .then(|| description(&cell, &row.description))
+            .flatten();
+        let chevron = (row.kind == "action").then(|| painted("›")).flatten();
         let list_width = ancestors(cell.clone()).find_map(|n| {
             n.downcast::<Flickable>()
                 .map(|f| f.as_pin_ref().content_width().get())
@@ -92,14 +127,16 @@ fn inspect(w: &AppWindow, labels: &[&str], inline: bool) {
                     && setting_result(frame, a, size, b, c, inline, scale)
                     && (inline || c.1 >= a.bottom())
                     && last.is_none_or(|end: f32| end <= frame.1 + 0.51 / scale)
-                    && (row.kind != "action" || frame.shows(painted("›"), scale))
+                    && (row.description.is_empty() || note.is_some())
+                    && (row.kind != "action" || chevron.is_some())
+                    && setting_annotations(frame, [a, b, c], note, chevron, scale)
             }
             _ => false,
         };
         check(
             fits,
             &format!(
-                "{label} shows its complete name {natural:?} in {title:?}, scope {scope:?} and value {detail:?} in {bounds:?}, inline required {inline}"
+                "{label} shows its complete name {natural:?} in {title:?}, scope {scope:?} and value {detail:?} with description {note:?} and chevron {chevron:?} in row {frame:?}, viewport {bounds:?}, inline required {inline}"
             ),
         );
         last = Some(frame.bottom());
@@ -189,16 +226,16 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
             if elapsed < Duration::from_millis(550) {
                 return false;
             }
-            focused_export(w);
+            reflow::selected(w, "pref-export", 1280., 272.);
             shot(&before, "settings-selected-wide");
             w.window().set_size(slint::LogicalSize::new(760., 272.));
             true
         }),
     ));
-    for (capture, next_height) in [
-        ("settings-selected-narrow", Some(900.)),
-        ("settings-selected-tall", Some(272.)),
-        ("settings-selected-short", None),
+    for (capture, height, next_height) in [
+        ("settings-selected-narrow", 272., 900.),
+        ("settings-selected-tall", 900., 272.),
+        ("settings-selected-short", 272., 900.),
     ] {
         let dir = out.clone();
         stages.push((
@@ -207,34 +244,14 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
                 if elapsed < Duration::from_millis(550) {
                     return false;
                 }
-                focused_export(w);
+                reflow::selected(w, "pref-export", 760., height);
                 shot(&dir, capture);
-                if let Some(height) = next_height {
-                    w.window().set_size(slint::LogicalSize::new(760., height));
-                }
+                w.window()
+                    .set_size(slint::LogicalSize::new(760., next_height));
                 true
             }),
         ));
     }
+    reflow::stages(&mut stages, &out);
     stages
-}
-
-fn focused_export(w: &AppWindow) {
-    let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
-    let pair = descendant(&tree, "setting-label:pref-export").and_then(|item| {
-        let cell = owner(&item)?;
-        let list = ancestors(cell.clone()).find(|p| p.downcast::<Flickable>().is_some())?;
-        let result = super::row(w, "pref-export")?;
-        label_bounds(&cell, &result.detail)?;
-        Some((area(&cell), area(&list)))
-    });
-    check(
-        w.get_settings_focused()
-            && current(w) == "pref-export"
-            && pair.is_some_and(|(cell, list)| list.shows(Some(cell), w.window().scale_factor())),
-        &format!(
-            "focused export remains inside the visible list {pair:?}, current {:?}",
-            current(w)
-        ),
-    );
 }
