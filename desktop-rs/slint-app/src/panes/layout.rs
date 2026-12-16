@@ -230,6 +230,10 @@ impl App {
 
     /// An empty pane has a composer only while starting a new chat.
     pub fn focus_composer(&self) {
+        if self.window.upgrade().is_some_and(|window| window.get_zen_active()) {
+            self.focus_transcript();
+            return;
+        }
         let starting = crate::launch_view::is_instant_open();
         self.bump(|p| if p.session.is_empty() && !starting { p.focus_transcript += 1 } else { p.focus_composer += 1 });
     }

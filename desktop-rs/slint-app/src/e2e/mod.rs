@@ -40,6 +40,7 @@ mod link_hint_checks;
 mod theme_checks;
 mod transcript_rails;
 mod workspace_checks;
+mod zen_checks;
 mod chrome_checks;
 mod split_focus;
 use workspace_checks::{composer_check, panes_check};
@@ -657,6 +658,7 @@ pub fn start_check(name: &str, out: String) {
         "startup" => startup_checks::startup_check(out),
         "composer" => composer_check(out),
         "panes" => panes_check(out),
+        "zen-reading" => zen_checks::zen_reading(out),
         "workspace-chrome" => chrome_checks::workspace_chrome(out),
         "split-focus" => split_focus::run(out),
         "switcher" => switcher_check(out),

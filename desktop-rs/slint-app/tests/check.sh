@@ -65,6 +65,7 @@ host_args=()
 # Rachel's prompt is at 10:00 UTC. Exercise the full two-digit hour
 # and English AM/PM marker regardless of the machine's local clock.
 [ "$name" = workspace-chrome ] && export TZ=UTC CLARP_LANGUAGE=en
+[ "$name" = zen-reading ] && export CLARP_HEADLESS_SIZE=1280x800 CLARP_LANGUAGE=en
 # Exercise fractional device-pixel rounding and the picker's viewport cap.
 [ "$name" = chrome ] && export CLARP_HEADLESS_SIZE="${CLARP_HEADLESS_SIZE:-1280x600@1.25}"
 [ "$name" = frame-budget ] && { host_args=(--roster 180); export CLARP_HEADLESS_SIZE=1600x1000@1.5; }

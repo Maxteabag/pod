@@ -387,7 +387,7 @@ mod tests {
             assert_eq!(left_to_the_system(chord, cmd), cfg!(target_os = "macos"), "Cmd {chord}");
             assert!(!left_to_the_system(chord, control_key), "the Control key keeps {chord}");
         }
-        for chord in ["Ctrl+K", "Ctrl+F", "Ctrl+T", "Ctrl+W", "Ctrl+J", "Ctrl+Shift+P", "Ctrl+Alt+,"] {
+        for chord in ["Ctrl+K", "Ctrl+F", "Ctrl+T", "Ctrl+W", "Ctrl+J", "Ctrl+Shift+P", "Ctrl+Alt+,", "Ctrl+Shift+F11"] {
             assert!(!left_to_the_system(chord, cmd), "Cmd {chord} is a binding");
         }
     }

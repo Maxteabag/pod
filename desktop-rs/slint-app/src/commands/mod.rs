@@ -20,6 +20,104 @@ use slint::{ComponentHandle, Model};
 use crate::keymap::{self, Facts};
 use crate::{App, AppWindow, Focus, Hint};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ReadingFocus {
+    #[default]
+    Transcript,
+    Composer,
+    Sidebar,
+    Search,
+}
+
+impl ReadingFocus {
+    fn current(app: &App, window: &AppWindow) -> Self {
+        match context(app, window) {
+            "sidebar" => Self::Sidebar,
+            "search" => Self::Search,
+            "composer" if app.active_report().composer_focused => Self::Composer,
+            _ => Self::Transcript,
+        }
+    }
+
+    fn context(self) -> &'static str {
+        match self {
+            Self::Transcript => "pane",
+            Self::Composer => "composer",
+            Self::Sidebar => "sidebar",
+            Self::Search => "search",
+        }
+    }
+}
+
+/// Focus can return to the composer only while it still shows the same draft.
+pub(crate) struct ReadingOrigin {
+    focus: ReadingFocus,
+    pane: slint::SharedString,
+    session: String,
+}
+
+impl ReadingOrigin {
+    fn restore(&self, pane: &str, session: &str, sidebar_visible: bool) -> ReadingFocus {
+        match self.focus {
+            ReadingFocus::Composer if self.pane == pane && self.session == session => self.focus,
+            ReadingFocus::Sidebar | ReadingFocus::Search if sidebar_visible => self.focus,
+            _ => ReadingFocus::Transcript,
+        }
+    }
+}
+
+fn zen_available(app: &App, window: &AppWindow) -> bool {
+    window.get_surface() == "chats" && (window.get_zen_reading()
+        || (app.overlay.borrow().is_empty()
+            && !crate::launch_view::is_instant_open()
+            && !app.active_session().is_empty()
+            && !app.engine.borrow().panes().active_is_artifact()))
+}
+
+fn toggle_zen_reading(app: &App, window: &AppWindow, origin: ReadingFocus) -> bool {
+    if !zen_available(app, window) {
+        return false;
+    }
+    if window.get_zen_reading() {
+        window.set_zen_reading(false);
+        let previous = app.zen_origin.borrow_mut().take();
+        if !crate::find_view::focused(window) {
+            let focus = previous.map_or(ReadingFocus::Transcript, |origin| {
+                origin.restore(app.active_id().as_str(), &app.active_session(), window.get_sidebar_visible())
+            });
+            match focus {
+                ReadingFocus::Composer => app.focus_composer(),
+                ReadingFocus::Sidebar => window.invoke_focus_sidebar(),
+                ReadingFocus::Search => window.invoke_focus_search(),
+                ReadingFocus::Transcript => app.focus_transcript(),
+            }
+        }
+    } else {
+        crate::explorer_nav::cancel_preview();
+        if !window.global::<crate::ChatMenu>().get_open().is_empty() {
+            crate::chat_menu::close(window);
+        }
+        if !window.global::<crate::RowMenu>().get_session().is_empty() {
+            window.global::<crate::RowMenu>().invoke_dismiss();
+        }
+        if crate::mention_view::is_open(app) {
+            crate::mention_view::dismiss_active(app);
+        }
+        app.zen_origin.replace(Some(ReadingOrigin {
+            focus: origin,
+            pane: app.active_id(),
+            session: app.active_session(),
+        }));
+        window.set_zen_reading(true);
+        if !crate::find_view::focused(window) {
+            app.focus_transcript();
+        }
+    }
+    crate::vim_view::reset();
+    show_hints(app, window);
+    true
+}
+
 /// The keyboard map's state for where the keyboard is now.
 pub fn context(app: &App, window: &AppWindow) -> &'static str {
     // Link hints take every key while they show.
@@ -232,6 +330,10 @@ pub fn regain_keyboard(app: &App, window: &AppWindow) {
     if app.engine.borrow().panes().active_is_artifact() && crate::artifact_panel::is_open(window) {
         eprintln!("clarp-slint: keyboard: nothing shown had the keyboard; giving it back to the artifact pane");
         window.invoke_focus_artifact_panel();
+        return;
+    }
+    if window.get_zen_active() {
+        app.focus_transcript();
         return;
     }
     let region = LAST_REGION.with(std::cell::Cell::get);
@@ -585,6 +687,9 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
     {
         return used;
     }
+    if window.get_zen_active() && chord == "Escape" && state == "pane" {
+        return repeat || run(&app, &window, "escape");
+    }
     // A double press runs on its second press; the first did its own thing.
     let window_ms = keymap::double_press_window(app.engine.borrow().settings().get("keymap/doublePressMs").and_then(serde_json::Value::as_i64));
     let second = PRESSES.with(|p| p.borrow_mut().press(&chord, std::time::Instant::now(), window_ms, repeat));
@@ -637,6 +742,9 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
         return used;
     }
     let Some(action) = keymap::action_for(state, &chord, &overrides(&app), facts(&app, &window)) else { return false };
+    if action == "toggle-zen-reading" && repeat {
+        return true;
+    }
     // The digit is the answer: 1 is the card's first.
     if action == "artifact-choose" {
         let Some(id) = crate::artifacts_view::selected(&app) else { return false };
@@ -664,3 +772,25 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
     ran
 }
 
+
+#[cfg(test)]
+mod reading_tests {
+    use super::{ReadingFocus, ReadingOrigin};
+
+    #[test]
+    fn zen_restores_focus_only_to_the_same_draft_or_a_visible_sidebar() {
+        let mut origin = ReadingOrigin {
+            focus: ReadingFocus::Composer,
+            pane: "pane-a".into(),
+            session: "chat-a".into(),
+        };
+        assert_eq!(origin.restore("pane-a", "chat-a", false), ReadingFocus::Composer);
+        assert_eq!(origin.restore("pane-a", "chat-b", true), ReadingFocus::Transcript);
+        assert_eq!(origin.restore("pane-b", "chat-a", true), ReadingFocus::Transcript);
+        for focus in [ReadingFocus::Sidebar, ReadingFocus::Search] {
+            origin.focus = focus;
+            assert_eq!(origin.restore("pane-a", "chat-a", false), ReadingFocus::Transcript);
+            assert_eq!(origin.restore("pane-a", "chat-a", true), focus);
+        }
+    }
+}

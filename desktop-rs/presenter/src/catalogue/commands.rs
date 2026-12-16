@@ -191,6 +191,15 @@ pub const ENTRIES: &[Entry] = &[
         &["remove pane", "unsplit", "merge", "pane"],
     ),
     e(
+        "toggle-zen-reading",
+        // i18n: command palette, toggle a view with only the active chat transcript
+        en::tr!("Zen reading mode"),
+        "layout",
+        // i18n: command palette, description of Zen reading mode
+        en::tr!("Show only the active chat transcript. Toggle again or press Esc to restore the layout."),
+        &["zen", "reading", "focus", "distraction free"],
+    ),
+    e(
         "zoom",
         // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Fills the window with the active pane, or restores the split.
         en::tr!("Zoom pane"),

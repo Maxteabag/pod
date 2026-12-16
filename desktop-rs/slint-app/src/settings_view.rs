@@ -301,6 +301,8 @@ fn information(app: &App, section: &str, scope: SettingScope) -> Vec<SettingRow>
                 info(&tr!("Start idle contact"), &key("new-contact"), SettingScope::Client),
                 // i18n: Settings > Keyboard, information row label (an action); the value is the key that shows or hides the sidebar
                 info(&tr!("Show / hide sidebar"), &key("sidebar"), SettingScope::Client),
+                // i18n: Settings > Keyboard, the shortcut to show only the active chat transcript
+                info(&tr!("Zen reading mode"), &key("toggle-zen-reading"), SettingScope::Client),
                 // i18n: Settings > Keyboard, information row label (an action); the value is the keys that move between panes
                 info(&tr!("Move between panes"), "Ctrl+Alt+Arrow", SettingScope::Client),
                 // i18n: Settings > Keyboard, information row label (actions); the value is the keys that split a pane to the right or down

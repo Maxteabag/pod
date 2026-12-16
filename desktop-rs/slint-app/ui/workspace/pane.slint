@@ -31,20 +31,21 @@ export component Pane inherits Rectangle {
     // The agent header shows availability beside the name. A pair room
     // and an empty pane keep the frame's title.
     property <bool> instant-here: LaunchHub.instant-open && root.pane.active;
-    property <bool> agent-header: Look.chat-header && root.pane.session != "" && !root.pane.pair && !root.instant-here;
-    property <length> pane-top: !Look.keyboard-focus ? 0px : root.agent-header || !Look.chat-header ? Frame.top : Frame.title-height;
+    in property <bool> zen-reading;
+    property <bool> agent-header: !root.zen-reading && Look.chat-header && root.pane.session != "" && !root.pane.pair && !root.instant-here;
+    property <length> pane-top: root.zen-reading || !Look.keyboard-focus ? 0px : root.agent-header || !Look.chat-header ? Frame.top : Frame.title-height;
     property <length> pane-side: Look.keyboard-focus ? Frame.side : 0px;
     // Reserve the same rim in both focus states so switching focus never
     // changes the line breaks. The pane already owns a 2px outer inset.
     property <length> chat-rim: Math.min(root.pane-side,
         Math.floor(Math.max(Look.border-width, Look.focus-border-width) / Grid.pixel) * Grid.pixel);
     property <length> chat-outset: Math.max(0px, root.chat-rim - transcript.x);
-    property <length> pane-bottom: Look.keyboard-focus ? Frame.bottom : 0px;
+    property <length> pane-bottom: !root.zen-reading && Look.keyboard-focus ? Frame.bottom : 0px;
     property <length> branch-height: root.agent-header && (root.pane.branch-links.length > 0 || root.pane.branch-detached) ? Design.target : 0px;
     property <int> related: root.pane.branch-index < root.pane.branch-links.length ? root.pane.branch-index : 0;
     property <length> header-height: (root.agent-header ? Look.header-height : 0px) + root.down-height + root.branch-height;
     // The Host-down panel under the header (and its gap).
-    property <length> down-height: root.pane.down-shown && !HostDownBridge.device-offline ? down-card.preferred-height + Grid.u6 : 0px;
+    property <length> down-height: !root.zen-reading && root.pane.down-shown && !HostDownBridge.device-offline ? down-card.preferred-height + Grid.u6 : 0px;
     pure function join-info(a: string, b: string) -> string {
         return a == "" ? b : b == "" ? a : a + "  ·  " + b;
     }
@@ -208,7 +209,7 @@ export component Pane inherits Rectangle {
     }
     function take-focus(target: string) {
         if (!root.accepts-focus || target == "") { return; }
-        if (target == "composer" && !root.composer-focused) {
+        if (target == "composer" && composer-box.available && !root.composer-focused) {
             root.requested-editor = true;
             composer.focus();
             if (!root.composer-focused) { root.requested-editor = false; }
@@ -499,7 +500,7 @@ export component Pane inherits Rectangle {
     // it) still gives it the keyboard, rather than leaving Normal mode to
     // take the letters typed next as its keys. Under everything else, so
     // the chat, its rows and the working row's Stop keep their own clicks.
-    if composer-box.folded && root.pane.session != "" && !root.pane.pair: TouchArea {
+    if composer-box.available && composer-box.folded && root.pane.session != "" && !root.pane.pair: TouchArea {
         x: composer-box.absolute-position.x - root.absolute-position.x;
         y: composer-box.absolute-position.y - root.absolute-position.y - Frame.bottom - Grid.u1;
         width: composer-box.width;
@@ -509,7 +510,7 @@ export component Pane inherits Rectangle {
     }
     VerticalLayout {
         visible: !root.pane.is-artifact;
-        padding: (Look.keyboard-focus || root.multi-pane) ? Space.pin : 0px;
+        padding: !root.zen-reading && (Look.keyboard-focus || root.multi-pane) ? Space.pin : 0px;
         // Chat and Insert share the pane's vertical space.
         Rectangle {
           vertical-stretch: 1;
@@ -535,7 +536,7 @@ export component Pane inherits Rectangle {
             backend: root.pane.backend;
             multi-speaker: root.pane.pair;
             agent-name: root.pane.name;
-            pane-shown: root.pane.shown;
+            pane-shown: root.visible;
             pane-active: root.pane.active;
             measure: root.pane.measure;
             before: root.pane.before;
@@ -551,7 +552,7 @@ export component Pane inherits Rectangle {
             journal(cause, old, new, old-place, new-place, content, viewport, at-end, follow, rows) => { root.scroll-journal(cause, old, new, old-place, new-place, content, viewport, at-end, follow, rows); }
           }
           // Friendly empty-chat / empty-pane welcome view.
-          if root.pane.messages.length == 0 && !root.pane.down-shown && !root.instant-here: EmptyChat {
+          if !root.zen-reading && root.pane.messages.length == 0 && !root.pane.down-shown && !root.instant-here: EmptyChat {
             x: root.pane-side;
             y: root.pane-top + root.header-height;
             width: parent.width - 2 * root.pane-side;
@@ -563,7 +564,7 @@ export component Pane inherits Rectangle {
           // 820px stage with compact top pill bar, greeting header, and 4
           // contextual starter chips. Cursor focuses straight into the floating
           // pill composer below; pressing Enter lazily starts the session.
-          if root.instant-here: InstantCanvas {
+          if !root.zen-reading && root.instant-here: InstantCanvas {
             pane-id: root.pane.id;
             open-picker(right) => { root.open-picker(right); }
             has-draft: composer.draft != "";
@@ -617,7 +618,7 @@ export component Pane inherits Rectangle {
           // The frame's title carries the keyboard region; an agent's name
           // and line are in its header above, a pair room's or an empty
           // pane's name on the right of the border.
-          if Look.keyboard-focus: PaneFrame {
+          if !root.zen-reading && Look.keyboard-focus: PaneFrame {
             // Keep the stroke outside the transcript and its hover targets.
             x: -root.chat-outset;
             width: parent.width + 2 * root.chat-outset;
@@ -634,7 +635,7 @@ export component Pane inherits Rectangle {
             right-room: root.pane.session != "" && !root.pane.pair ? Grid.u11 : 0px;
             active: root.pane.active && Focus.mode == "pane"; surface: root.background; }
           // The chat's "⋯" menu (#653), at the right end of the frame (Keyboard focus mode).
-          if Look.chat-header && Look.keyboard-focus && Look.keyboard-hints && root.pane.session != "" && !root.pane.pair: Rectangle {
+          if !root.zen-reading && Look.chat-header && Look.keyboard-focus && Look.keyboard-hints && root.pane.session != "" && !root.pane.pair: Rectangle {
             x: parent.width - Grid.u5 - self.width;
             y: 0;
             width: Grid.u12;
@@ -656,7 +657,7 @@ export component Pane inherits Rectangle {
           }
           // Scrolled up from the end: a button back to the latest, as
           // Ctrl+End. It floats over the chat's corner and moves no row.
-          if root.pane.session != "" && !transcript.at-end && root.pane.messages.length > 0: PaneJumpButton {
+          if !root.zen-reading && root.pane.session != "" && !transcript.at-end && root.pane.messages.length > 0: PaneJumpButton {
             x: Math.max(0px, parent.width - self.width - Math.max(Frame.side + Grid.u7,
                 root.pane-side + transcript.scrollbar-space + Space.small));
             y: parent.height - Frame.bottom - self.height - Grid.u5;
@@ -665,13 +666,13 @@ export component Pane inherits Rectangle {
             jump => { transcript.scroll-to-latest(); }
           }
         }
-        PaneStatusStrip {
+        if !root.zen-reading: PaneStatusStrip {
             pane: root.pane;
             composer-folded: composer-box.folded;
             stop => { root.stop(); }
         }
         // The messages waiting behind the turn: one line, "1 waiting · Steer now".
-        if (root.pane.chip-count > 0 || root.pane.chip-reason != "" || root.pane.waiting-refused != "") && !root.pane.pair: QueueStrip {
+        if !root.zen-reading && (root.pane.chip-count > 0 || root.pane.chip-reason != "" || root.pane.waiting-refused != "") && !root.pane.pair: QueueStrip {
             items: root.pane.waiting;
             count: root.pane.chip-count;
             busy: root.pane.busy;
@@ -689,7 +690,7 @@ export component Pane inherits Rectangle {
         // A pair room stays read-only. New chat owns a separate draft
         // while its canvas covers the room in the active pane.
         composer-box := Rectangle {
-          property <bool> available: root.instant-here || !root.pane.pair;
+          property <bool> available: !root.zen-reading && (root.instant-here || !root.pane.pair);
           visible: self.available;
           min-width: 0px;
           accessible-role: groupbox;
@@ -705,7 +706,7 @@ export component Pane inherits Rectangle {
           property <length> natural: !self.available ? 0px : self.folded ? Frame.top
               : composer.preferred-height + self.composer-top + self.composer-bottom;
           // After a send it shrinks from its height then, with a spring.
-          height: root.boxing ? root.box-from + (self.natural - root.box-from) * root.box-t : self.natural;
+          height: !self.available ? 0px : root.boxing ? root.box-from + (self.natural - root.box-from) * root.box-t : self.natural;
           clip: root.boxing || self.folded;
           background: self.composer-dock ? Palette.raised.transparentize(1 - Design.surface-opacity) : transparent;
           if composer-box.composer-dock && !Design.borderless: Rectangle {
@@ -789,7 +790,7 @@ export component Pane inherits Rectangle {
     // The sent text in flight: from the editor to the bubble, taking on
     // the bubble's colour, corners, padding and text size on the way; at
     // the bubble it fades over the real one.
-    if root.copy-shown: MessageBubble {
+    if !root.zen-reading && root.copy-shown: MessageBubble {
         accessible-role: text;
         accessible-id: "send-flight";
         accessible-label: flown.text;

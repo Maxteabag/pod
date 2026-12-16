@@ -180,7 +180,10 @@ export component AppWindow inherits Window {
     in property <string> save-warning-keep-key;
     in property <bool> workspace-bar;
     in-out property <bool> sidebar-visible: true;
-    out property <bool> shortcuts-visible: Look.keyboard-hints;
+    // Window-local presentation state. The normal chrome keeps its own preferences.
+    in property <bool> zen-reading;
+    out property <bool> zen-active: root.zen-reading && root.surface == "chats" && !LaunchHub.instant-open;
+    out property <bool> shortcuts-visible: Look.keyboard-hints && !root.zen-active;
     in property <string> keyboard-mode;
 
     // ---- vim & shortcut bar state
@@ -270,7 +273,7 @@ export component AppWindow inherits Window {
     property <length> beside-sidebar: root.width - root.sidebar-size - (root.nav-rail-visible ? Grid.u28 : 0px);
     property <bool> narrow-form: (root.surface == "organization" && root.beside-sidebar < Grid.u270)
         || (root.surface == "settings" && root.beside-sidebar < Grid.u210);
-    property <length> target-sidebar-width: root.sidebar-visible && !root.narrow-form ? root.sidebar-size : 0px;
+    property <length> target-sidebar-width: root.sidebar-visible && !root.narrow-form && !root.zen-active ? root.sidebar-size : 0px;
     out property <bool> settings-focused: settings.list-focused;
     public function focus-settings() { settings.focus-list(); }
     callback setting-changed(string, int);
@@ -378,7 +381,7 @@ export component AppWindow inherits Window {
     property <{surface: string, overlay: string, switcher: bool, sidebar: bool, rail: bool, chat: string,
         player: bool, panel: bool, chat-menu: string, row-menu: string, offline: bool, shown: bool}> tooltip-layers: {
         surface: root.surface, overlay: root.overlay, switcher: root.switcher-open,
-        sidebar: sidebar.visible, rail: root.nav-rail-visible, chat: root.selected-name,
+        sidebar: sidebar.visible, rail: root.nav-rail-visible && !root.zen-active, chat: root.selected-name,
         player: PlaybackBridge.fullscreen, panel: ArtifactPanelBridge.open && ArtifactPanelBridge.fullscreen,
         chat-menu: ChatMenu.open, row-menu: RowMenu.session,
         offline: HostDownBridge.full-page && !HostDownBridge.device-offline, shown: ChatLook.window-shown,
@@ -435,8 +438,8 @@ export component AppWindow inherits Window {
                 x: 0;
                 y: 0;
                 width: parent.width;
-                height: parent.height - footer.height;
-                if root.nav-rail-visible: NavRail {
+                height: parent.height - (root.zen-active ? 0px : footer.height);
+                if root.nav-rail-visible && !root.zen-active: NavRail {
                     surface: root.surface;
                     attention: root.attention;
                     intentions-attention: root.intentions-attention;
@@ -516,8 +519,8 @@ export component AppWindow inherits Window {
                 VerticalLayout {
                     min-width: 0px;
                     horizontal-stretch: 1;
-                    if HostDownBridge.device-offline: DeviceOfflineBanner { }
-                    if PreviewBridge.enabled && (PreviewBridge.update-label != "" || PreviewBridge.pinned || PreviewBridge.error != ""): PreviewBanner {
+                    if HostDownBridge.device-offline && !root.zen-active: DeviceOfflineBanner { }
+                    if !root.zen-active && PreviewBridge.enabled && (PreviewBridge.update-label != "" || PreviewBridge.pinned || PreviewBridge.error != ""): PreviewBanner {
                         update-label: PreviewBridge.update-label;
                         pinned: PreviewBridge.pinned;
                         error: PreviewBridge.error;
@@ -547,6 +550,7 @@ export component AppWindow inherits Window {
                             save-warning-dismiss-key: root.save-warning-dismiss-key;
                             save-warning-keep-key: root.save-warning-keep-key;
                             bar-visible: root.workspace-bar;
+                            zen-reading: root.zen-active;
                             activate(id) => { root.pane-activated(id); }
                             send(id, text, queue) => { return root.send(id, text, queue); }
                             stop(id) => { root.stop(id); }
@@ -621,7 +625,7 @@ export component AppWindow inherits Window {
                             cancel-delete-artifact => { UpdatesBridge.cancel-delete-artifact(); }
                             close => { root.surface-chosen("chats"); }
                         }
-                        if HostDownBridge.full-page && !HostDownBridge.device-offline && root.surface != "settings" && root.surface != "updates" && root.surface != "artifacts" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization": HostDownPage {
+                        if !root.zen-active && HostDownBridge.full-page && !HostDownBridge.device-offline && root.surface != "settings" && root.surface != "updates" && root.surface != "artifacts" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization": HostDownPage {
                             width: parent.width;
                             height: parent.height;
                             panel: HostDownBridge.page;
@@ -651,7 +655,7 @@ export component AppWindow inherits Window {
                             close => { root.surface-chosen("chats"); }
                         }
                         FocusRing { shown: Focus.mode == "settings" || Focus.mode == "settings-search" || Focus.mode == "updates" || Focus.mode == "artifacts" || Focus.mode == "artifacts-search" || Focus.mode == "intentions" || Focus.mode == "dashboards"; }
-                        if root.error != "": ErrorBanner {
+                        if !root.zen-active && root.error != "": ErrorBanner {
                             height: workspace-view.visible ? workspace-view.banner-height : Grid.u18;
                             x: 0;
                             y: 0;
@@ -675,7 +679,7 @@ export component AppWindow inherits Window {
                 accessible-role: groupbox;
                 accessible-id: "shortcut-footer";
                 // Vim input and feedback still need a line when persistent hints are off.
-                visible: root.shortcuts-visible || root.vim-line != "" || root.vim-message != "";
+                visible: !root.zen-active && (root.shortcuts-visible || root.vim-line != "" || root.vim-message != "");
                 y: parent.height - self.height;
                 width: parent.width;
                 mode: root.keyboard-mode;
@@ -686,7 +690,7 @@ export component AppWindow inherits Window {
                 vim-line: root.vim-line;
                 vim-message: root.vim-message;
             }
-            if root.vim-which.length > 0: VimWhichKey {
+            if !root.zen-active && root.vim-which.length > 0: VimWhichKey {
                 x: parent.width - self.width - Grid.u8;
                 y: parent.height - footer.height - self.height - Grid.u5;
                 pending: root.vim-pending;

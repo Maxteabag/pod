@@ -265,6 +265,7 @@ pub(crate) fn run() {
         prefs: RefCell::new(prefs),
         features: RefCell::new(composition::new_registry()),
         switcher: RefCell::new(SwitcherState::default()),
+        zen_origin: RefCell::default(),
         overlay: RefCell::new(String::new()),
         auto_connection_page: std::cell::Cell::new(false),
         launch: RefCell::new(None),
