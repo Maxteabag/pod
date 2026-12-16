@@ -403,25 +403,30 @@ fn a_disclosure_follows_the_portrait_in_the_title_column() {
 }
 
 #[test]
-fn unread_status_shares_the_title_slot_only_when_idle() {
+fn chat_rows_keep_work_and_unread_independent() {
     let row = include_str!("../../slint-app/ui/sidebar/row.slint");
     inspect(row).unwrap();
     for bad in [
-        row.replace("root.chat.unread && !root.chat.busy:", "root.chat.unread:"),
-        row.replace("!root.chat.busy: UnreadDot", "root.tight-row: UnreadDot"),
-        row.replace("root.chat.busy: ProcessSpinner", "root.chat.busy: WorkingPip"),
-        row.replace("root.chat.unread || root.chat.busy:", "root.chat.busy:"),
+        row.replace("if root.chat.unread: status-slot", "if root.chat.unread && !root.chat.busy: status-slot"),
+        row.replace("root.chat.unread-count == 0: UnreadDot", "root.chat.unread: UnreadDot"),
+        row.replace("accessible-value: unread-number.text;", "accessible-value: \"1\";"),
     ] {
         assert!(inspect(&bad).unwrap_err().contains("keep unread status"));
     }
+    assert!(inspect(&row.replace("title-line := HorizontalLayout {", "title-line := HorizontalLayout { ProcessSpinner {}"))
+        .unwrap_err().contains("keep spinners out"));
+    assert!(inspect(&row.replace("root.chat.running-helpers + root.chat.running-processes", "root.chat.running-helpers"))
+        .unwrap_err().contains("combine the active work counts"));
     for bad in [
         row.replace("text: root.chat.preview;", "text: root.lineage;"),
         row.replace("title-line := HorizontalLayout", "if root.has-branches: Text { text: root.forks; } title-line := HorizontalLayout"),
     ] {
         assert!(inspect(&bad).unwrap_err().contains("fork lineage"));
     }
-    assert!(inspect(&row.replace("running: root.on-screen && !root.quiet;", "running: true;"))
+    assert!(inspect(&row.replace("ChatLook.window-shown && !root.quiet", "ChatLook.window-shown"))
         .unwrap_err().contains("reduced motion"));
+    assert!(inspect(&row.replace("transparent : Palette.chrome-text", "transparent : Palette.accent"))
+        .unwrap_err().contains("neutral ink"));
 }
 
 #[test]

@@ -27,15 +27,13 @@ struct Cursor {
 
 impl Cursor {
     fn parse(row: &Object) -> Option<(u64, u64)> {
-        let cursor = row.get("chat_cursor")?.as_object()?;
-        let latest = cursor.get("latest")?.as_u64()?;
-        let read = cursor.get("read_through")?.as_u64()?;
+        let positions = clarp_core::protocol::chat_cursor_positions(row)?;
         if let Some(revision) = row.get("chat_cursor_message_revision")
             && (revision.as_i64().is_none_or(|r| r <= 0) || Self::source(row).is_none())
         {
             return None;
         }
-        (read <= latest).then_some((latest, read))
+        Some(positions)
     }
 
     fn source(row: &Object) -> Option<&str> {
@@ -288,6 +286,10 @@ impl Engine {
     }
 
     pub(crate) fn chat_cursor_unread(&self, session: &str) -> Option<bool> {
+        self.chat_cursor_unread_count(session).map(|count| count > 0)
+    }
+
+    fn chat_cursor_unread_count(&self, session: &str) -> Option<i32> {
         if !self.has_chat_cursors() {
             return None;
         }
@@ -299,7 +301,12 @@ impl Engine {
             .cursors
             .by_agent
             .get(&agent.agent_id)
-            .map(|c| c.unread() && !agent.quiet && !agent.muted && agent.role != "helper")
+            .map(|cursor| {
+                if agent.quiet || agent.muted || agent.role == "helper" {
+                    return 0;
+                }
+                i32::try_from(cursor.latest.saturating_sub(cursor.read_through)).unwrap_or(i32::MAX)
+            })
     }
 
     pub fn selected_chat_unread(&self) -> bool {
@@ -339,26 +346,32 @@ impl Engine {
     }
 
     pub(crate) fn restore_cursor_badge(&mut self, session: &str) {
-        if let Some(unread) = self.chat_cursor_unread(session) {
+        if let Some(count) = self.chat_cursor_unread_count(session) {
             // Once a row has a durable count, local events from older
             // Hosts cannot keep its badge alive. Popup boundaries remain
             // independent and are never advanced from a roster snapshot.
             self.notifications.unread.remove(session);
-            if self
-                .roster
-                .find(session)
-                .is_some_and(|r| r.unread == unread)
-            {
-                return;
-            }
-            self.mutate_roster(|roster| {
-                if unread {
-                    roster.mark_unread(session);
-                } else {
-                    roster.clear_unread(session);
-                }
-            });
+            self.mutate_roster(|roster| roster.set_counted_unread(session, count));
         }
+    }
+
+    /// Roster deltas carry row data inside `fields` and identity in the
+    /// envelope. Merge the cursor through the same path as a whole row.
+    pub(crate) fn merge_roster_cursor(&mut self, event: &Object, owner: &Object, fields: &Object) {
+        if !fields.contains_key("chat_cursor")
+            || !self.notification_host_matches(event)
+            || !self.notification_host_matches(owner)
+        {
+            return;
+        }
+        let mut row = fields.clone();
+        for key in ["session", "agent_id"] {
+            row.remove(key);
+            if let Some(value) = owner.get(key) {
+                row.insert(key.to_owned(), value.clone());
+            }
+        }
+        self.merge_chat_cursor(&row);
     }
 
     fn valid_chat_cursor(&self, row: &Object) -> bool {

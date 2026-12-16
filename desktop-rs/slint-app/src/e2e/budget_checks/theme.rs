@@ -225,7 +225,6 @@ fn workspace(app: &App, w: &AppWindow, id: &str) -> Result<(), String> {
         || pane.messages.row_count() < ROWS
         || busy_agents(app) != 0
         || !engine.background_jobs().is_empty()
-        || app.has_running_process_chat.get()
     {
         return Err("expected one populated chat on the idle fleet".into());
     }

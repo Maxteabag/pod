@@ -7,9 +7,7 @@ use slint::{ComponentHandle, Model, SharedString};
 
 pub(crate) use clarp_presenter::refresh::change_names;
 pub(crate) use super::refresh_sidebar::{compact_width, sync_saved_hosts};
-#[cfg(test)]
-pub(super) use super::refresh_sidebar::name_letters;
-pub(super) use super::refresh_sidebar::{resolve_compact_width, sync_rows};
+pub(super) use super::refresh_sidebar::resolve_compact_width;
 
 use crate::view::initial;
 use crate::{
@@ -160,12 +158,8 @@ impl App {
                             .filter_map(|(i, chat)| chat.busy.then_some(i))
                             .collect();
                         self.has_busy_chat.set(!busy_indices.is_empty());
-                        self.has_running_process_chat.set(
-                            !busy_indices.is_empty()
-                                || chats.iter().any(|chat| chat.running_processes > 0),
-                        );
                         *self.busy_chat_indices.borrow_mut() = busy_indices;
-                        sync_rows(&self.chats, chats);
+                        crate::model_sync::sync_vec_model(&self.chats, chats);
                         crate::explorer_nav::invalidate_cursor();
                         laps.lap("set");
                     } else {
@@ -204,7 +198,7 @@ impl App {
                     }
                     let rooms =
                         self.frozen_order(&self.rooms, self.with_portraits(&window, rooms, avatar_view::List::Rooms));
-                    sync_rows(&self.rooms, rooms);
+                    crate::model_sync::sync_vec_model(&self.rooms, rooms);
                 }
                 if archived_changed {
                     let (archived, archived_count): (Vec<ChatRow>, i32) = {
@@ -225,7 +219,7 @@ impl App {
                     }
                     let archived =
                         self.frozen_order(&self.archived, self.with_portraits(&window, archived, avatar_view::List::Archive));
-                    sync_rows(&self.archived, archived);
+                    crate::model_sync::sync_vec_model(&self.archived, archived);
                 }
             }
             laps.lap("rooms and archive");

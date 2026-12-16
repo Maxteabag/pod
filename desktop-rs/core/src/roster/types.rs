@@ -119,6 +119,7 @@ pub struct AgentRow {
     pub schedules: Vec<Value>,
     pub mcp_servers: Vec<Value>,
     pub unread: bool,
+    pub unread_count: i32,
     pub parent_agent_id: String,
     pub agent_role: String,
     /// The chat was a helper's (`helper_chat`, Host contract 177).

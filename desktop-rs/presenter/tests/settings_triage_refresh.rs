@@ -29,6 +29,23 @@ fn agent_row(session: &str) -> AgentRow {
 // ---- Triage tests -----------------------------------------------------------
 
 #[test]
+fn snooze_hides_both_sidebar_unread_markers() {
+    let mut rows = [
+        AgentRow { busy: true, unread: true, unread_count: 2, ..agent_row("snoozed") },
+        AgentRow { unread: true, ..agent_row("legacy") },
+        AgentRow { unread: true, unread_count: 2, ..agent_row("visible") },
+    ];
+    let snoozes = HashMap::from([
+        ("snoozed".into(), "Until next message".into()),
+        ("legacy".into(), "Until next message".into()),
+    ]);
+    clarp_presenter::triage::suppress_snoozed_unread(&mut rows, &snoozes);
+    assert!(rows[0].busy);
+    assert!(rows[..2].iter().all(|row| !row.unread && row.unread_count == 0));
+    assert_eq!((rows[2].unread, rows[2].unread_count), (true, 2));
+}
+
+#[test]
 fn triage_classifies_chats_and_counts_top_level_only() {
     let none = HashSet::new();
     let working = AgentRow { busy: true, unread: true, ..agent_row("a") };

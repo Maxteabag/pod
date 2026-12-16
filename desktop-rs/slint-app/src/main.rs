@@ -155,7 +155,6 @@ pub struct App {
     /// Cached O(1) sidebar activity flags and busy row indices updated on each
     /// `chats` sync so `tick_turn_stamps` and `motion::sync` avoid cloning every `ChatRow`.
     pub(crate) has_busy_chat: std::cell::Cell<bool>,
-    pub(crate) has_running_process_chat: std::cell::Cell<bool>,
     pub(crate) busy_chat_indices: RefCell<Vec<usize>>,
     pub(crate) sidebar: RefCell<clarp_core::sidebar::Sidebar>,
     pub(crate) workspaces: RefCell<clarp_core::workspace::WorkspaceContext>,

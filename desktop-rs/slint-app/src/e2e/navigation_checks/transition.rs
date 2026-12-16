@@ -78,8 +78,11 @@ pub(super) fn capture(out: &str, theme: &'static str, name: &'static str) -> cra
             }
             crate::headless::after_draw(None);
             check(
-                !crate::e2e::spinners(true).is_empty(),
-                &format!("the spinner turns in {theme}"),
+                matches!(super::compact_marks().as_slice(), [(id, count, _)]
+                    if id == "sidebar-work-count:rachel" && count == "3")
+                    && crate::e2e::spinners(true).is_empty()
+                    && crate::e2e::spinners(false).is_empty(),
+                &format!("the unified work count stays visible without spinners in {theme}"),
             );
             record(window, &folder, name, &app.active_id());
             true

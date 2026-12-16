@@ -90,6 +90,8 @@ pub struct Agent {
     pub heartbeat_enabled: bool,
     pub archived: bool,
     pub unread: bool,
+    /// The reconciled cursor delta, or zero for a legacy unread marker.
+    pub unread_count: i32,
     /// A Host maintenance agent: inspectable, but it refuses chat controls.
     pub janitor: bool,
     /// Never wants the reader by itself: no unread, not in Ctrl+J
@@ -122,6 +124,14 @@ pub struct Agent {
     /// phase, backend, model}, feature `agent_backend_transit`); None
     /// otherwise.
     pub transit: Option<Object>,
+}
+
+/// Reads the two counter positions shared by agent rows and read events.
+pub fn chat_cursor_positions(row: &Object) -> Option<(u64, u64)> {
+    let cursor = row.get("chat_cursor")?.as_object()?;
+    let latest = cursor.get("latest")?.as_u64()?;
+    let read_through = cursor.get("read_through")?.as_u64()?;
+    (read_through <= latest).then_some((latest, read_through))
 }
 
 impl Default for Agent {
@@ -177,6 +187,7 @@ impl Default for Agent {
             heartbeat_enabled: false,
             archived: false,
             unread: false,
+            unread_count: 0,
             janitor: false,
             quiet: false,
             coordination_visibility: String::new(),
@@ -264,6 +275,7 @@ impl Agent {
             archived: !matches!(object.get("archived_at"), None | Some(Value::Null)),
             latest_state,
             unread: false,
+            unread_count: 0,
             coordination_visibility: object.get("coordination_visibility").and_then(Value::as_str).unwrap_or_default().to_owned(),
             coordination_override: object.get("coordination_override").and_then(Value::as_str).unwrap_or_default().to_owned(),
             chat_view: str_ref("chat_view").trim().to_ascii_lowercase(),

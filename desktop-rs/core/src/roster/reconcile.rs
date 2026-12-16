@@ -162,6 +162,9 @@ impl Roster {
                 return;
             }
             agent.unread = old.unread && !agent.quiet;
+            if agent.unread {
+                agent.unread_count = old.unread_count;
+            }
             agent.last_activity = agent.last_activity.max(old.last_activity);
             if !agent.conversation_id.is_empty()
                 && agent.conversation_id == old.conversation_id

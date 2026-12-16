@@ -79,6 +79,27 @@ fn job(id: &str, agent_id: &str, status: &str, updated: i64, kind: &str) -> Valu
 }
 
 #[test]
+fn counted_unread_updates_the_row_and_stays_with_its_owner() {
+    let mut h = Harness::new();
+    let busy = agent("a", "rachel", 20, 10, "working");
+    h.snapshot(json!([busy]));
+    h.with(|r| r.mark_unread("rachel"));
+    assert!(h.row("rachel").unread);
+    assert_eq!(h.row("rachel").unread_count, 0);
+
+    for count in [2, 4] {
+        h.with(|r| r.set_counted_unread("rachel", count));
+        assert!(h.row("rachel").unread);
+        assert_eq!(h.row("rachel").unread_count, count);
+    }
+    h.snapshot(json!([busy]));
+    assert_eq!(h.row("rachel").unread_count, 4);
+    h.snapshot(json!([agent("replacement", "rachel", 21, 11, "working")]));
+    assert!(!h.row("rachel").unread);
+    assert_eq!(h.row("rachel").unread_count, 0);
+}
+
+#[test]
 fn snapshot_filters_archived_agents_and_patches_events() {
     let mut h = Harness::new();
     h.snapshot(json!([

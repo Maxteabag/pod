@@ -48,6 +48,7 @@ use preference_checks::{switcher_check, settings_check, keymap_check};
 mod platform_checks;
 use platform_checks::{voice_check, desktop_check, instance_check, diagnostics_check, preview_check, connection_check};
 mod navigation_checks;
+mod sidebar_calm;
 use navigation_checks::{lifecycle_check, narration_check, select_text_check, sidebar_check};
 mod transcript_checks;
 use transcript_checks::transcript_check;
@@ -543,7 +544,7 @@ fn compact_marks() -> Vec<(String, String, Rect)> {
     use i_slint_backend_testing::ElementQuery;
     let Some(window) = crate::window() else { return Vec::new() };
     let mut marks: Vec<(String, String, Rect)> = ElementQuery::from_root(&window)
-        .match_predicate(|e| e.accessible_id().is_some_and(|id| id.starts_with("compact-")))
+        .match_predicate(|e| e.accessible_id().is_some_and(|id| id.starts_with("sidebar-work-count:")))
         .find_all()
         .into_iter()
         .filter(|e| e.size().width > 0.0)
@@ -682,6 +683,7 @@ pub fn start_check(name: &str, out: String) {
         "narration" => narration_check(out),
         "select-text" => select_text_check(out),
         "sidebar" => sidebar_check(out),
+        "sidebar-calm" => sidebar_calm::run(out),
         "nested-helper" => nested_helper_checks::nested_helper_check(out),
         "nested-helper-host" => nested_helper_checks::nested_helper_host_check(out),
         // ---- updates

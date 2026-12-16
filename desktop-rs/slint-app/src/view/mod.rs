@@ -174,6 +174,7 @@ pub(crate) fn chat_row(row: &clarp_core::roster::AgentRow, depth: usize, selecte
         queue_paused: row.queue_paused,
         busy: row.busy,
         unread: row.unread,
+        unread_count: row.unread_count,
         muted: row.muted,
         selected: row.session == selected,
         jobs: row.background_job_count,

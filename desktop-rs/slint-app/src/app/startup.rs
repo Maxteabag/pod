@@ -252,7 +252,6 @@ pub(crate) fn run() {
         pane_state: RefCell::new(Vec::new()),
         chat_stash: RefCell::new(model_sync::LruCache::new(4)),
         has_busy_chat: std::cell::Cell::new(false),
-        has_running_process_chat: std::cell::Cell::new(false),
         busy_chat_indices: RefCell::new(Vec::new()),
         sidebar: RefCell::new(clarp_core::sidebar::Sidebar::default()),
         unfolded: RefCell::new(std::collections::HashSet::new()),
