@@ -295,6 +295,11 @@ fresh output directory for each scene and the prebuilt E2E binary.
   the fake Host. It also tries to pack the measured strings on one line.
 - `settings-scope` selects both tabs by click and number key in the desktop layout. It checks the actual inset, effective radii and
   painted curves of the frame and selected tab.
+- `gallery-launch-choices` holds a same-Host catalog refresh while the
+  Model popup previews a cached choice. The new catalog reuses its label
+  and position for a different ID. Return and Space must leave the
+  original selection alone. The check verifies the model in the request
+  after Start is explicitly confirmed against the test Host.
 - `gallery-connection` checks six states in the shortcut bar and dialog.
   With `CLARP_HEADLESS_SIZE=290x800 CLARP_LANGUAGE=es CLARP_CHECK_SCALE=180`
   and `CLARP_CHECK_THEME=cyber-terminal`, the retry prompt needs two lines.

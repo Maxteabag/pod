@@ -6,8 +6,9 @@ use clarp_presenter::launch::{self as presenter, StartState};
 use serde_json::Value;
 use slint::{ComponentHandle, Model, ModelRc};
 
-use super::{START, SUGGESTION_TIMER, directory_rows, model, overlay_is, strings};
+use super::{START, SUGGESTION_TIMER, directory_rows, model, overlay_is};
 use crate::commands::{close_overlay, open_overlay};
+use crate::model_sync::sync_strings;
 use crate::{App, AppWindow, McpChoice, PastRow, StartAgent, pump_now};
 
 // A draft stays with the Host that opened it, including during a reconnect.
@@ -263,14 +264,26 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
     );
     globals.set_choice_provider(vm.resolved_backend.as_str().into());
     globals.set_choice_model(start_state(|s| s.model.as_str().into()));
-    globals.set_backend_ids(strings(vm.backend_ids));
-    globals.set_backend_labels(strings(vm.backend_labels));
+    sync_strings(&globals.get_backend_ids(), vm.backend_ids, |v| {
+        globals.set_backend_ids(v)
+    });
+    sync_strings(&globals.get_backend_labels(), vm.backend_labels, |v| {
+        globals.set_backend_labels(v)
+    });
     globals.set_backend_index(vm.backend_index);
-    globals.set_model_ids(strings(vm.model_ids));
-    globals.set_model_labels(strings(vm.model_labels));
+    sync_strings(&globals.get_model_ids(), vm.model_ids, |v| {
+        globals.set_model_ids(v)
+    });
+    sync_strings(&globals.get_model_labels(), vm.model_labels, |v| {
+        globals.set_model_labels(v)
+    });
     globals.set_model_index(vm.model_index);
-    globals.set_effort_ids(strings(vm.effort_ids));
-    globals.set_effort_labels(strings(vm.effort_labels));
+    sync_strings(&globals.get_effort_ids(), vm.effort_ids, |v| {
+        globals.set_effort_ids(v)
+    });
+    sync_strings(&globals.get_effort_labels(), vm.effort_labels, |v| {
+        globals.set_effort_labels(v)
+    });
     globals.set_effort_index(vm.effort_index);
     // Keep keyboard focus on the same checkbox when its check changes.
     // A replacement or reordering must not give that focus to a different server.

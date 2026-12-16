@@ -98,6 +98,21 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
     }
     if component == "SelectBox" && elements(element).next().is_none() {
         let source = expression(element);
+        if ![
+            "root.option-ids[choice.index]==choice.id",
+            "root.model[choice.index]==choice.label",
+            "root.source-id==choice.source-id",
+            "root.parent-id==choice.parent-id",
+            "root.enabled&&root.is-current(choice)",
+            "self.choose(choices.preview)",
+            "self.pressed-choice=root.choice-at(idx)",
+            "menu-keys.choose(self.pressed-choice)",
+        ]
+        .iter()
+        .all(|test| source.contains(test))
+        {
+            report("verify preview identity before accepting a catalog selection");
+        }
         if !source.contains("if(root.focus-on-open){focus-scope.focus()}")
             || binding(element, "focus-on-open").is_some_and(|v| v != "false")
         {
@@ -247,23 +262,6 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
             }
         }
         ("SelectBox", "PopupWindow") => {
-            if !element.descendants().any(|node| {
-                node.kind() == K::Element
-                    && named(&node, "choices")
-                    && binding(&node, "selection").is_some_and(|selection| {
-                        [
-                            "root.option-ids[self.preview.index]==self.preview.id",
-                            "root.model[self.preview.index]==self.preview.label",
-                            "root.source-id==self.preview.source-id",
-                            "root.parent-id==self.preview.parent-id",
-                        ]
-                        .iter()
-                        .all(|test| selection.contains(test))
-                    })
-            }) {
-                report("verify preview identity before accepting a catalog selection");
-            }
-
             if !element.descendants().any(|child| {
                 if child.kind() != K::Element || kind(&child) != "FocusScope" {
                     return false;

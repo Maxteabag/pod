@@ -334,12 +334,20 @@ fn pointer_return_focus_is_specific_to_launch() {
 fn a_reused_label_cannot_replace_an_open_catalog_choice() {
     let controls = include_str!("../../slint-app/ui/agent_controls.slint");
     for guard in [
-        "root.option-ids[self.preview.index] == self.preview.id",
-        "root.source-id == self.preview.source-id",
-        "root.parent-id == self.preview.parent-id",
-        "root.model[self.preview.index] == self.preview.label",
+        "root.option-ids[choice.index] == choice.id",
+        "root.source-id == choice.source-id",
+        "root.parent-id == choice.parent-id",
+        "root.model[choice.index] == choice.label",
     ] {
         rejects(controls, guard, "true", "verify preview identity");
+    }
+    for input in ["choices.preview", "self.pressed-choice"] {
+        rejects(
+            controls,
+            &format!("choose({input})"),
+            "choose(root.choice-at(idx))",
+            "verify preview identity",
+        );
     }
     for (source, bridge) in [
         (include_str!("../../slint-app/ui/launch.slint"), "LaunchHub"),
