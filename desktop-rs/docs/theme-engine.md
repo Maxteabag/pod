@@ -387,7 +387,11 @@ stack all four labels when the badges would consume the name. Wide ones
 preserve the inset badge corners. For the hook duration and both usage
 metrics, the check compares the rightmost ink on the last line with the
 shaped width of the final amount and its unit. The duration and estimate
-keep their plain accessible labels. The check also measures the editor
+keep their plain accessible labels. When the sidebar and rail would leave
+less than 420 logical pixels for Settings, the sidebar temporarily gives
+the page its space. The check resizes to 580 and 520 pixels, verifies both
+janitor titles and the Host, Refresh and Install controls, and checks that
+the sidebar returns at its original width. It also measures the editor
 caption gap and the clearance needed by an expanded scrollbar.
 
 Inspect the PNGs alongside `manifest.json`. The manifest records the
