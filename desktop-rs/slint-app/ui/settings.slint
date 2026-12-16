@@ -7,7 +7,7 @@ import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { AboutSlint, ListView } from "std-widgets.slint";
 import { ThemeSample, ThemeSwatch } from "theme-sample.slint";
-import { Palette, Look, ChromeText } from "theme.slint";
+import { Palette, Look, ChromeText, Focus } from "theme.slint";
 import { Field } from "fields.slint";
 import { ToggleRow } from "agent_controls.slint";
 import { IconButton, TextButton } from "kit/buttons.slint";
@@ -165,12 +165,8 @@ component SoftwareUpdateCard inherits Rectangle {
     }
 }
 
-// SettingsPanel.qml: sections of switches and choices. Up/Down (or Tab)
-// move between the rows that do something, Space/Enter change the current
-// one (a number, colour or font opens the value editor), Left/Right or -/+
-// step it, Backspace resets it, Shift+Backspace its section, Escape goes
-// back to the chats. `/` searches the settings by name, alias or
-// description (Rust filters the rows).
+// Arrow keys and Tab move between actionable settings. Enter activates
+// the current row. Search filters the model in Rust.
 export component Settings inherits Rectangle {
     in property <[SettingRow]> rows;
     in-out property <int> current;
@@ -195,12 +191,10 @@ export component Settings inherits Rectangle {
     public function focus-search() { search.focus(); }
     out property <bool> list-focused: keys.has-focus;
     out property <bool> search-focused: search.has-focus;
-    // A row with a description: its label and key, and the description.
-    property <length> row-height: Grid.u27;
     background: Palette.window;
 
     property <int> update-action;
-    changed current => { root.update-action = 0; }
+    changed current => { root.update-action = 0; root.manual-scroll = false; }
 
     function update-current() -> bool {
         return root.actionable(root.current) && root.rows[root.current].kind == "host-software-update";
@@ -229,12 +223,25 @@ export component Settings inherits Rectangle {
             : start + each > list.visible-height ? list.visible-height - top - each : list.content-y;
         list.content-y = Math.clamp(offset, bottom, 0px);
     }
-    function navigate(index: int) {
-        if (index < 0 || index >= root.rows.length) { return; }
-        root.moved(index);
+    // A resize can evict the current delegate entirely. Request its
+    // placement from the list, leaving an explicit scroll alone.
+    property <bool> manual-scroll;
+    function request-row(index: int) {
         root.attempts = 0;
         root.placed = -1;
         root.requested = index;
+    }
+    function reflow() {
+        if (keys.has-focus && !root.manual-scroll && root.requested < 0 && root.actionable(root.current)) {
+            root.request-row(root.current);
+        }
+    }
+    function user-scrolled() { root.manual-scroll = true; root.requested = -1; }
+    function navigate(index: int) {
+        if (index < 0 || index >= root.rows.length) { return; }
+        root.moved(index);
+        root.manual-scroll = false;
+        root.request-row(index);
         root.seek-estimate();
     }
     Timer {
@@ -263,6 +270,10 @@ export component Settings inherits Rectangle {
     keys := FocusScope {
         width: parent.width;
         height: parent.height;
+        changed has-focus => {
+            root.manual-scroll = false;
+            if (self.has-focus) { root.reflow(); } else { root.requested = -1; }
+        }
         key-pressed(event) => {
             if (root.modules-open) { return reject; }
             if (event.text == Key.DownArrow || (event.text == Key.Tab && !event.modifiers.shift)) {
@@ -274,7 +285,7 @@ export component Settings inherits Rectangle {
                 return accept;
             }
             if (event.text == Key.PageDown || event.text == Key.PageUp) {
-                root.requested = -1;
+                root.user-scrolled();
                 let distance = list.visible-height * (event.text == Key.PageDown ? -0.9 : 0.9);
                 list.content-y = Math.min(0, Math.max(list.visible-height - list.content-height, list.content-y + distance));
                 return accept;
@@ -328,7 +339,6 @@ export component Settings inherits Rectangle {
             width: parent.width;
             height: parent.height;
             spacing: 0px;
-            // Unified top header bar matching Look.header-height (44px Standard / 32px Keyboard).
             Rectangle {
                 height: Look.header-height;
                 vertical-stretch: 0;
@@ -629,6 +639,9 @@ export component Settings inherits Rectangle {
                     width: parent.width;
                     height: parent.height;
                     accessible-id: "settings-list";
+                    changed visible-width => { root.reflow(); }
+                    changed visible-height => { root.reflow(); }
+                    scrolled => { root.user-scrolled(); }
                 for row[index] in root.rows: setting := Rectangle {
                     property <bool> is-update: row.kind == "host-software-update";
                     // Reserve the full title, scope and shortcut before placing a value beside them.
@@ -670,27 +683,22 @@ export component Settings inherits Rectangle {
                     }
                     init => { self.report-position(); }
                     changed request => { self.report-position(); }
-                    changed y => { self.report-position(); }
-                    // Recheck on reflow or a shorter viewport. Leave scrolled-away rows alone.
-                    property <length> max-visible-top: list.visible-height - self.header-height;
-                    changed max-visible-top => {
-                        let top = self.y + list.content-y;
-                        if (keys.has-focus && self.is-current && root.requested < 0 && top >= -Grid.optical0_5
-                            && top < list.visible-height && top > self.max-visible-top) {
-                            root.attempts = 0;
-                            root.requested = index;
-                        }
+                    function recheck() {
+                        if (self.is-current) { root.reflow(); }
                         self.report-position();
                     }
+                    changed y => { self.recheck(); }
+                    changed header-height => { self.recheck(); }
                     // A new search or disclosure can also move the cursor.
                     property <bool> is-current: index == root.current;
                     changed is-current => {
-                        if (self.is-current && index != root.requested) {
+                        if (self.is-current && index != root.requested && !root.manual-scroll) {
                             list.content-y = Math.min(Math.max(list.content-y, -self.y), list.visible-height - self.y - Math.min(self.height, list.visible-height));
                         }
                     }
                     border-radius: Look.r-control;
                     background: touch.pressed && root.actionable(index) ? Palette.control
+                        : self.is-current && keys.has-focus && root.actionable(index) ? Focus.cursor
                         : touch.has-hover && root.actionable(index) ? Palette.hover : transparent;
                     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     touch := TouchArea {
