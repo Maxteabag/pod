@@ -156,8 +156,8 @@ pub fn conversation_view_check(out: String) {
     let solo = out.clone();
     let hovered = out.clone();
     let visits = viewport::Visits::default();
-    let click = visits.clone();
-    let keyboard = visits.clone();
+    let (click, keyboard) = (visits.clone(), visits.clone());
+    let (fold_single, fold_pair) = (visits.clone(), visits.clone());
     let (out1, out2, out3, out4, out5, out6, out7) = (out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone());
     let (out8, out9, out10) = (out.clone(), out.clone(), out.clone());
     let stages: Vec<Stage> = vec![
@@ -229,6 +229,7 @@ pub fn conversation_view_check(out: String) {
             let boxed = one_box(&["w-0"]);
             check(boxed.is_ok(), &format!("one step has four outside corners: {boxed:?}"));
             shot(&solo, "conversation-single-work");
+            fold_single.before_toggle("f-0");
             check(press("work:f-0"), "the accessible action folds the same step");
             crate::headless::pointer_exit();
             app_now().focus_transcript();
@@ -238,6 +239,7 @@ pub fn conversation_view_check(out: String) {
             if has("w-0") || !super::report().transcript_focused || elapsed < Duration::from_millis(300) {
                 return false;
             }
+            keyboard.folded("f-0");
             keyboard.before_toggle("f-1");
             crate::headless::press("w");
             true
@@ -252,6 +254,7 @@ pub fn conversation_view_check(out: String) {
             check(at("u-1") < at("f-1") && at("f-1") + 1 == at("w-1") && at("w-1") + 1 == at("w-2") && at("w-2") < at("u-2"),
                 &format!("the turn's left-out rows show under its reply, in their order (#727): {ids:?}"));
             layout_proofs::actions(window, "f-1", "Hide work", true);
+            layout_proofs::activity_summary(window, "w-2");
             let boxed = one_box(&["w-1", "w-2"]);
             check(frame("msg-fork:f-1").is_none() && frame("msg-fork:w-2").is_none(),
                 "the reply and its tools have no message-level Fork action");
@@ -262,9 +265,7 @@ pub fn conversation_view_check(out: String) {
             let work = frame("work:f-1");
             let copy = frame("msg-copy:f-1");
             let reply = frame("row:f-1");
-            check(work.zip(copy).zip(reply).is_some_and(|((w, c), r)|
-                (w.1 - c.1).abs() * window.window().scale_factor() < 0.01 && w.2 == c.2 && w.3 == c.3 && w.0 >= c.0 + c.2
-                    && w.0 + w.2 < r.0 + r.2 && w.1 >= r.1 && w.1 + w.3 <= r.1 + r.3),
+            check(viewport::paired(work, copy, reply, window.window().scale_factor()),
                 &format!("Hide work sits in the same action pill as Copy: {work:?}, {copy:?}, {reply:?}"));
             check(element("work:f-1").and_then(|e| e.accessible_label()).as_deref() == Some("Hide work"),
                 "the open work toggle exposes Hide work");
@@ -272,6 +273,7 @@ pub fn conversation_view_check(out: String) {
             crate::headless::pointer_move(1., 1.);
             check(element("work:f-1").is_some_and(|e| e.computed_opacity() > 0.),
                 "Hide work stays visible when the pointer leaves the reply");
+            fold_pair.before_toggle("f-1");
             if let Some((x, y, width, height)) = work {
                 crate::headless::click(x + width / 2., y + height / 2.);
             }
@@ -423,7 +425,7 @@ pub fn conversation_view_check(out: String) {
             check(view().stall.is_empty(), &format!("the pane's own stalled line stands down for the box: {:?}", view().stall));
             check(has(BOX) && ids().last().map(String::as_str) == Some(BOX), "the stalled agent is never hidden: the box is under the newest message");
             shot(&out9, "conversation-09-stalled");
-            check(press(&format!("box-stop:{BOX}")), "the box's Stop is drawn and pressed");
+            viewport::stop(BOX);
             true
         })),
         ("stopped", Box::new(|_app, window, _| {
