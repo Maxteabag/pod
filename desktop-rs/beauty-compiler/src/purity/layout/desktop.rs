@@ -340,29 +340,42 @@ fn live_outline(root: &Node) -> bool {
     true
 }
 
-// Check the primary row even if a property hides the title binding, and
-// every title-bearing alternate row, including conditional variants.
+// Follow parsed names in title expressions, including aliases and the
+// letter repeater. Nested wrappers belong to their outer title row.
 fn live_title(root: &Node) -> bool {
-    let Some(column) = children(root).find(|n| kind(n) == "VerticalLayout") else {
-        return false;
+    use std::collections::HashSet;
+
+    let uses = |node: &Node, names: &HashSet<String>| {
+        node.descendants()
+            .any(|n| n.kind() == K::QualifiedName && names.contains(&expression(&n)))
     };
-    let Some(first) = children(&column).next() else {
-        return false;
-    };
-    if kind(&first) != "HorizontalLayout" || !children(&first).any(|n| kind(&n) == "Text") {
-        return false;
+    let mut names = HashSet::from(["root.live.title".to_owned(), "root.live.letters".to_owned()]);
+    loop {
+        let before = names.len();
+        for property in root
+            .children()
+            .filter(|n| n.kind() == K::PropertyDeclaration)
+        {
+            if uses(&property, &names)
+                && let Some(id) = property.child_node(K::DeclaredIdentifier)
+            {
+                let key = expression(&id);
+                names.insert(format!("root.{key}"));
+                names.insert(key);
+            }
+        }
+        if names.len() == before {
+            break;
+        }
     }
-    let title = |child: Node| {
-        binding(&child, "text").is_some_and(|text| {
-            text == "root.live.title"
-                || binding(root, text.strip_prefix("root.").unwrap_or(&text)).as_deref()
-                    == Some("root.live.title")
-        })
-    };
-    root.descendants()
-        .filter(|node| node.kind() == K::Element && kind(node) == "HorizontalLayout")
-        .filter(|row| row.node == first.node || children(row).any(title))
-        .all(|row| {
+    let horizontal = |n: &Node| n.kind() == K::Element && kind(n) == "HorizontalLayout";
+    let mut rows = root
+        .descendants()
+        .filter(horizontal)
+        .filter(|row| !elements(row).any(|ancestor| horizontal(&ancestor)) && uses(row, &names))
+        .peekable();
+    rows.peek().is_some()
+        && rows.all(|row| {
             matches!(
                 binding(&row, "height").as_deref(),
                 Some("Grid.u10*ChatText.scale" | "ChatText.scale*Grid.u10")

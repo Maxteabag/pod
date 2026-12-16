@@ -403,28 +403,29 @@ pub fn live_subtitle(
     let px = |v: f32| (v * scale).round() as i32;
     let (left, right) = (px(line.0), px(line.right()));
     let paper_y = px((line.bottom() + panel.bottom()) / 2.);
-    // A single rule can light every column. Letters also vary in height
-    // or position from one occupied column to the next.
-    let mut columns = 0;
-    let mut changes = 0;
-    let mut previous = None;
-    let mut tallest = 0;
-    for x in left..right {
-        let Some(paper) = pixel(x, paper_y) else {
-            return false;
-        };
-        let mut hits = (px(line.1)..px(line.bottom()))
-            .filter(|&y| pixel(x, y).is_some_and(|p| super::status_ink(p, paper, ink)));
-        if let Some(top) = hits.next() {
-            let bottom = hits.next_back().unwrap_or(top);
-            let span = (top, bottom);
-            if previous.is_some_and(|last| last != span) {
-                changes += 1;
-            }
-            previous = Some(span);
-            tallest = tallest.max(bottom - top + 1);
-            columns += 1;
+    // A rule with tapered ends, or one stray pixel, is still not a line
+    // of text. Require separated strokes across several different scans.
+    let mut rows = 0;
+    let mut widest = 0;
+    let mut first = None;
+    let mut varied = false;
+    for y in px(line.1)..px(line.bottom()) {
+        let (mut runs, mut count) = (0, 0);
+        let mut previous = false;
+        for x in left..right {
+            let Some((paper, sample)) = pixel(x, paper_y).zip(pixel(x, y)) else {
+                return false;
+            };
+            let hit = super::status_ink(sample, paper, ink);
+            runs += i32::from(hit && !previous);
+            count += i32::from(hit);
+            previous = hit;
+        }
+        if runs >= 3 {
+            rows += 1;
+            widest = widest.max(count);
+            varied |= *first.get_or_insert((runs, count)) != (runs, count);
         }
     }
-    columns >= ((right - left) / 10).clamp(4, 32) && tallest >= 3 && changes >= 2
+    rows >= 3 && varied && widest >= ((right - left) / 16).clamp(3, 16)
 }

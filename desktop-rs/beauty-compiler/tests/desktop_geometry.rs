@@ -522,12 +522,24 @@ mod source {
             1,
         );
         assert!(alias.contains("text: root.caption;"));
-        for (source, text) in [(cards, "root.live.title"), (alias.as_str(), "root.caption")] {
-            let timing = r#"if root.stacked && root.live.meta != "": timing"#;
-            let extra = format!(
-                "if root.tiny: HorizontalLayout {{ height: Grid.u20 * ChatText.scale; Text {{ text: {text}; }} }} {timing}"
+        let timing = r#"if root.stacked && root.live.meta != "": timing"#;
+        for body in [
+            "Text { text: root.live.title; }",
+            "Text { text: root.caption; }",
+            r#"Text { text: root.tiny ? root.live.title : ""; }"#,
+            "Rectangle { Text { text: root.caption; } }",
+            "Rectangle { for letter in root.live.letters: Text { text: letter; } }",
+        ] {
+            let row = format!(
+                "if root.tiny: HorizontalLayout {{ height: Grid.u10 * ChatText.scale; {body} }} {timing}"
             );
-            reject(source, timing, &extra, "live title");
+            inspect(&alias.replacen(timing, &row, 1)).unwrap();
+            reject(
+                &alias,
+                timing,
+                &row.replace("Grid.u10", "Grid.u20"),
+                "live title",
+            );
         }
         reject(
             &alias,
@@ -656,15 +668,24 @@ fn live_row_requires_real_subtitle_ink_and_each_painted_edge() {
         let empty = frame(paper, paper, false);
         assert!(live_subtitle(panel, line, scale, muted, with_text));
         assert!(!live_subtitle(panel, line, scale, muted, empty));
-        for thickness in [1, 4] {
-            let flat = |x, y| {
-                if (px(41.)..px(41.) + thickness).contains(&y) {
+        for (thickness, stray, taper) in [
+            (1, false, false),
+            (4, false, false),
+            (1, true, false),
+            (4, false, true),
+        ] {
+            let rule = |x: i32, y: i32| {
+                let inset = if taper { (y - px(41.)).abs() } else { 0 };
+                if (stray && x == px(65.) && y == px(41.) + 3)
+                    || ((px(39.) + inset..px(157.) - inset).contains(&x)
+                        && (px(41.)..px(41.) + thickness).contains(&y))
+                {
                     Some(muted)
                 } else {
                     empty(x, y)
                 }
             };
-            assert!(!live_subtitle(panel, line, scale, muted, flat));
+            assert!(!live_subtitle(panel, line, scale, muted, rule));
         }
         assert!(!live_subtitle(
             panel,
