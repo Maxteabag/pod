@@ -341,6 +341,7 @@ pub(super) fn use_copy(frame: &'static str, out: String, bridge: bool) -> Stage 
                 copy.computed_opacity() > 0.,
                 "hover reaches Copy without dropping the active target",
             );
+            layout_proofs::prompt_hint(w, frame);
             shot(&out, frame);
             crate::platform::clipboard::copy("prior").unwrap();
             headless::click(aim, center);
@@ -611,6 +612,7 @@ pub(super) fn with_track(width: f32, frame: &'static str, out: String) -> Stage 
                 copy.computed_opacity() > 0. && ink >= 5,
                 &format!("{frame} Copy visible on hover with {ink} accent pixels"),
             );
+            layout_proofs::prompt_hint(w, frame);
             shot(&out, frame);
             for (spot, target) in [("center", x + bw / 2.), ("right", x + bw - 2.)] {
                 crate::platform::clipboard::copy("prior").unwrap();
@@ -760,6 +762,7 @@ fn pair_with_work(width: f32, frame: &'static str, out: String) -> Stage {
                     && layout_proofs::icon_ink(w, copy, palette.get_accent()) >= 5,
                 "the narrow Pair shows the wrench and hovered Copy together",
             );
+            layout_proofs::prompt_hint(w, frame);
             shot(&out, frame);
             crate::platform::clipboard::copy("prior").unwrap();
             headless::click(cx, cy);

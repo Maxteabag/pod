@@ -297,6 +297,34 @@ pub(super) fn icon_mask(
         .collect()
 }
 
+/// The same prompt can also be mounted in the other pane. Compare the
+/// tooltip to the button and message in the pane that received the hover.
+pub(super) fn prompt_hint(w: &AppWindow, name: &str) {
+    let tree = root(w);
+    let id = format!("chat:{}", super::app_now().active_id());
+    let Some(chat) = descendant(&tree, &id) else {
+        return check(false, "the active chat is visible");
+    };
+    let Some(tip) = descendant(&tree, "tooltip-overlay") else {
+        return check(false, &format!("{name} Copy shows its tooltip"));
+    };
+    let words = tip.accessible_string_property(
+        i_slint_core::accessibility::AccessibleStringProperty::Label,
+    );
+    let hint = bounds(&tip);
+    let row = descendant(&chat, "row:r1").as_ref().map(bounds);
+    let copy = descendant(&chat, "msg-copy:r1").as_ref().map(bounds);
+    check(
+        tip.is_visible()
+            && words.as_deref() == Some("Copy message")
+            && hint.2 > 0.
+            && hint.3 > 0.
+            && row.is_some_and(|r| hint.separates(r, 2.))
+            && copy.is_some_and(|b| hint.separates(b, 2.)),
+        &format!("{name} Copy tooltip {hint:?} clears message {row:?} and target {copy:?}"),
+    );
+}
+
 pub(super) fn reply_pill(w: &AppWindow, pane: &str, id: &str) -> Option<Box2> {
     let tree = root(w);
     let chat = descendant(&tree, &format!("chat:{pane}"))?;
