@@ -46,7 +46,11 @@ impl PaneTree {
         if let Some(existing) = self.find_artifact_pane() {
             let zoom_changed = !self.zoomed_pane_id.is_empty() && self.zoomed_pane_id != existing;
             if zoom_changed {
-                self.zoomed_pane_id.clear();
+                if self.reader_zooms.get(&self.active_workspace) == Some(&existing) {
+                    self.zoomed_pane_id.clone_from(&existing);
+                } else {
+                    self.zoomed_pane_id.clear();
+                }
             }
             let active_changed = self.active_pane_id != existing;
             self.active_pane_id = existing.clone();
@@ -87,6 +91,15 @@ impl PaneTree {
             return pane;
         }
         self.active_pane_id.clone()
+    }
+
+    /// Enlarge a newly opened reader until it closes or the user sets zoom.
+    pub fn zoom_compact_reader(&mut self) {
+        if self.active_is_artifact() && self.zoomed_pane_id.is_empty() {
+            self.reader_zooms.insert(self.active_workspace.clone(), self.active_pane_id.clone());
+            self.zoomed_pane_id.clone_from(&self.active_pane_id);
+            self.emit_tree();
+        }
     }
 
     /// Closes all artifact panes in the active workspace, returning true if
@@ -259,6 +272,7 @@ impl PaneTree {
     }
 
     pub fn toggle_zoom(&mut self) {
+        self.reader_zooms.remove(&self.active_workspace);
         self.zoomed_pane_id =
             if self.zoomed_pane_id == self.active_pane_id { String::new() } else { self.active_pane_id.clone() };
         self.emit_tree();

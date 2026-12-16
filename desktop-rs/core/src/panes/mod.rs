@@ -65,6 +65,9 @@ pub struct PaneTree {
     root: Node,
     active_pane_id: String,
     zoomed_pane_id: String,
+    // One transient reader per workspace. Keyboard navigation can move
+    // zoom to a chat while the reader that requested it is still open.
+    reader_zooms: BTreeMap<String, String>,
     next_id: u64,
     active_workspace: String,
     workspace_states: BTreeMap<String, Object>,
@@ -93,6 +96,7 @@ impl PaneTree {
             root: Node::leaf("pane-1".into(), String::new()),
             active_pane_id: "pane-1".into(),
             zoomed_pane_id: String::new(),
+            reader_zooms: BTreeMap::new(),
             next_id: 1,
             active_workspace: "workspace-1".into(),
             workspace_states: BTreeMap::new(),
@@ -283,7 +287,9 @@ impl PaneTree {
         } else {
             clean.leaves().first().map(|l| l.id().to_owned()).unwrap_or_default()
         };
-        let zoom = if !self.zoomed_pane_id.is_empty() && clean.find_leaf(&self.zoomed_pane_id).is_some() {
+        let zoom = if !self.reader_zooms.contains_key(&self.active_workspace)
+            && !self.zoomed_pane_id.is_empty() && clean.find_leaf(&self.zoomed_pane_id).is_some()
+        {
             self.zoomed_pane_id.clone()
         } else {
             String::new()
@@ -297,6 +303,11 @@ impl PaneTree {
     fn encoded_collection(&self) -> String {
         let mut states: Map<String, Value> =
             self.workspace_states.iter().map(|(k, v)| (k.clone(), Value::Object(v.clone()))).collect();
+        for workspace in self.reader_zooms.keys() {
+            if let Some(Value::Object(hidden)) = states.get_mut(workspace) {
+                hidden.insert("zoomedPaneId".into(), json!(""));
+            }
+        }
         states.insert(self.active_workspace.clone(), Value::Object(self.save_state_persisted()));
         let names: Map<String, Value> =
             self.workspace_names.iter().map(|(k, v)| (k.clone(), Value::from(v.as_str()))).collect();
@@ -469,6 +480,7 @@ impl PaneTree {
         let ids: Vec<String> = self.workspace_names.keys().cloned().collect();
         self.workspace_names.remove(id);
         self.workspace_states.remove(id);
+        self.reader_zooms.remove(id);
         if id != self.active_workspace {
             self.emit_tree();
             return;
@@ -646,7 +658,10 @@ impl PaneTree {
         if active_closed {
             self.active_pane_id = self.root.leaves().first().map(|l| l.id().to_owned()).unwrap_or_default();
         }
-        if self.zoomed_pane_id == pane_id {
+        if self.reader_zooms.get(&self.active_workspace).is_some_and(|id| id == pane_id) {
+            self.reader_zooms.remove(&self.active_workspace);
+            self.zoomed_pane_id.clear();
+        } else if self.zoomed_pane_id == pane_id {
             self.zoomed_pane_id.clear();
         }
         self.emit_tree();
