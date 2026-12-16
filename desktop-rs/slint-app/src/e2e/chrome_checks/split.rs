@@ -222,11 +222,24 @@ pub(super) fn minimum_split(width: f32, frame: &'static str, out: String) -> Sta
 
 // Hover from the bubble into the transparent bridge, then actually copy
 // the prompt. A box that merely fits need not be reachable under a clip.
-pub(super) fn use_copy(frame: &'static str, out: String) -> Stage {
+pub(super) fn use_copy(frame: &'static str, out: String, bridge: bool) -> Stage {
     let mut pointed = None;
+    let mut track_off = None;
     (
         "use the compact copy button",
         Box::new(move |app, w, elapsed| {
+            // Keep the exterior Copy and its hover bridge covered as
+            // well as the in-row controls beside the wide scrollbar.
+            let Some(start) = track_off else {
+                if bridge {
+                    crate::look::set_pref(&app_now(), w, "scrollbar", "never");
+                }
+                track_off = Some(elapsed);
+                return false;
+            };
+            if elapsed - start < Duration::from_millis(350) {
+                return false;
+            }
             let chat = rect(&element(&format!("chat:{}", app.active_id())));
             let copy = ElementQuery::from_root(w)
                 .match_predicate(move |item| {
@@ -237,7 +250,7 @@ pub(super) fn use_copy(frame: &'static str, out: String) -> Stage {
             let Some(copy) = copy else { return false };
             let (x, y, width, height) = rect(&copy);
             let center = y + height / 2.;
-            let outside = w.global::<crate::Design>().get_bubbles();
+            let outside = bridge && w.global::<crate::Design>().get_bubbles();
             let aim = if outside {
                 x + width + 1.
             } else {
@@ -454,6 +467,9 @@ pub(super) fn with_track(width: f32, frame: &'static str, out: String) -> Stage 
             let Some(copy) = find("msg-copy:r1") else {
                 return false;
             };
+            if copy.accessible_label().as_deref() != Some("Copy message") {
+                return false;
+            }
             let (x, y, bw, bh) = rect(&copy);
             let center = y + bh / 2.;
             let Some((at, paint)) = hover else {
@@ -481,9 +497,20 @@ pub(super) fn with_track(width: f32, frame: &'static str, out: String) -> Stage 
                     check(false, &format!("{frame} has no complete {id}"));
                 }
             }
+            let clock = if w.global::<crate::Design>().get_log() {
+                Clock::Twelve
+            } else {
+                Clock::TwentyFour
+            };
+            compact_prompt(w, Box2(chat.0, chat.1, chat.2, chat.3), clock);
+            let ink = layout_proofs::icon_ink(
+                w,
+                Box2(x, y, bw, bh),
+                w.global::<crate::Palette>().get_accent(),
+            );
             check(
-                copy.computed_opacity() > 0.,
-                &format!("{frame} Copy visible on hover"),
+                copy.computed_opacity() > 0. && ink >= 5,
+                &format!("{frame} Copy visible on hover with {ink} accent pixels"),
             );
             shot(&out, frame);
             for (spot, target) in [("center", x + bw / 2.), ("right", x + bw - 2.)] {

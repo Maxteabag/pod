@@ -529,6 +529,32 @@ fn a_small_bubble_percentage_cannot_consume_the_message_column() {
 }
 
 #[test]
+fn outgoing_copy_cannot_share_the_scrollbar_hit_target() {
+    let row = include_str!("../../slint-app/ui/transcript/row.slint");
+    inspect(row).unwrap();
+    for (from, to) in [
+        ("root.guard-track || root.tight-track", "root.guard-track"),
+        (
+            "root.list-width - root.left-edge - root.right-edge",
+            "root.lane",
+        ),
+        (
+            "root.track-space > root.gutter",
+            "root.track-space > root.lane",
+        ),
+        ("root.track-space + root.band-edge", "root.band-edge"),
+    ] {
+        assert!(row.contains(from), "missing fixture: {from}");
+        assert!(
+            inspect(&row.replace(from, to))
+                .unwrap_err()
+                .contains("Copy target clear"),
+            "{from}"
+        );
+    }
+}
+
+#[test]
 fn a_compact_clock_needs_room_below_the_actual_copy_target() {
     let row = include_str!("../../slint-app/ui/transcript/row.slint");
     inspect(row).unwrap();
@@ -573,7 +599,7 @@ fn a_compact_clock_needs_room_below_the_actual_copy_target() {
             "entire button",
         ),
         (
-            "Math.min(root.lane, root.clock-width)",
+            "Math.min(root.available, root.clock-width)",
             "root.content-width",
             "full lane",
         ),

@@ -241,8 +241,8 @@ export component TranscriptRow inherits TranscriptLane {
     callback toggle-activity(string, string);
     callback copy-message(string);
     callback select-message(string);
-    // The reading lane already excludes both outer margins. Its edges
-    // align with the composer even in split panes and at chat zoom.
+    // Use the composer lane wherever its gutter clears the scrollbar.
+    // A narrow pane also needs to keep text and controls out of the track.
     property <length> lane: Look.reading-lane(root.list-width);
     property <length> gutter: Math.max(0px, (root.list-width - root.lane) / 2);
     property <bool> fixed-pitch: Design.log || Design.tactile;
@@ -265,18 +265,26 @@ export component TranscriptRow inherits TranscriptLane {
     // In the smallest panes keep a 24px target in every stream and a
     // separate hover bridge without growing either at the expense of prose.
     property <bool> tiny-turn: root.outgoing && root.lane < Grid.u48;
-    property <length> action-size: root.tiny-turn ? Grid.u12 : Grid.u12 * ChatText.scale;
-    property <length> action-slot: root.tiny-turn ? root.action-size + Space.pin : Grid.u14 * ChatText.scale;
+    property <bool> compact-copy: root.tiny-turn || (root.outgoing && root.available < Grid.u48);
+    property <length> action-size: root.compact-copy ? Grid.u12 : Grid.u12 * ChatText.scale;
+    property <length> action-slot: root.compact-copy ? root.action-size + Space.pin : Grid.u14 * ChatText.scale;
     property <length> tree-indent: root.available >= Grid.u90 * ChatText.scale
         ? (Space.room + Grid.u6 + Space.normal) * ChatText.scale : 0px;
-    property <length> available: Math.max(Grid.pixel, root.guard-track
-        ? root.list-width - root.left-edge - root.right-edge : root.lane);
+    property <length> available: Math.max(Grid.pixel, root.list-width - root.left-edge - root.right-edge);
+    // In a tight split let Copy share the leading inset. On a terminal
+    // prompt it replaces the chevron on hover. Never reflow on hover.
+    property <bool> tight-copy: root.outgoing && root.has-icons && !root.byline
+        && root.tight-track && root.available < root.action-slot + 3 * ChatText.body + 2 * Space.normal;
+    // At the very smallest sizes give the text the full padded width.
+    property <bool> copy-above: root.tight-copy && Design.bubbles
+        && root.available < root.action-size + Space.normal + 2.5 * ChatText.body;
+    property <bool> leading-copy: root.tight-copy && !root.copy-above;
     // A small preferred percentage can leave less than a single glyph.
     // Reserve a short word and both insets, still bounded by the Copy slot.
-    property <length> envelope: !root.align-end ? root.available
+    property <length> envelope: !root.align-end || root.tight-copy ? root.available
         : Math.max(Grid.pixel, Math.min(
             Math.max(root.lane * Look.bubble-share, 3 * ChatText.body + 2 * Space.normal),
-            root.available - (root.has-icons ? Math.max(0px, root.action-slot - root.gutter) : 0px)));
+            root.available - (root.has-icons ? Math.max(0px, root.action-slot - root.left-edge) : 0px)));
     // An agent prompt already identifies its sender. Receipts, opened work
     // and tool-only rows also carry their own labels.
     property <bool> padded: root.outgoing || (root.reply-body && (Design.bubbles || Design.tactile));
@@ -307,16 +315,19 @@ export component TranscriptRow inherits TranscriptLane {
     // Ruled and borderless layouts run prose flush to the lane. Keep
     // prompt text clear of its tinted edge, including during send flight.
     property <length> message-x: root.outgoing && Design.editorial ? Math.max(Space.medium, Design.message-x) : Design.message-x;
-    // Rounded messages can use the proportional inset even in a
-    // minimum split. Their Copy action is already outside the bubble.
+    // Keep the inset of a rounded bubble even when Copy moves inside it.
     property <length> side-pad: root.narrow-prompt || !root.padded ? 0px
-        : Math.min(root.message-x * ChatText.scale, root.tiny-turn ? Math.max(Space.normal, root.envelope / 8) : root.envelope / 8,
+        : Math.min(root.message-x * ChatText.scale, root.compact-copy ? Math.max(Space.normal, root.envelope / 8) : root.envelope / 8,
             root.list-width < Grid.u75 && !Design.bubbles ? Space.tight : root.envelope);
-    property <length> left-pad: root.side-pad + root.margin + (root.user-work-inside ? root.action-slot : 0px) + (root.message.live.work-child ? root.tree-indent : 0px) + (root.terminal-prompt ? root.prompt-width : 0px);
-    property <length> right-pad: root.side-pad + root.icon-room;
+    property <length> left-pad: root.leading-copy ? root.action-size
+        : root.side-pad + root.margin + (root.user-work-inside ? root.action-slot : 0px)
+            + (root.message.live.work-child ? root.tree-indent : 0px)
+            + (root.terminal-prompt ? root.prompt-width : 0px);
+    property <length> right-pad: root.leading-copy ? Math.min(root.side-pad, Space.normal) : root.side-pad + root.icon-room;
     // An open work group pins its controls to the reply. On a short line
     // start the text below them without moving a row on hover.
-    property <length> top-pad: (root.work-action && root.message.work-open && !root.action-gutter
+    property <length> top-pad: root.copy-above ? Math.max(root.inset, root.action-size + Space.small)
+        : (root.work-action && root.message.work-open && !root.action-gutter
         && root.envelope < root.action-width + 6 * ChatText.body
         ? root.action-top + root.action-height + Space.small : root.inset) + (root.byline && !root.side-byline
         ? root.byline-height + Space.tight * ChatText.scale : 0px);
@@ -327,8 +338,8 @@ export component TranscriptRow inherits TranscriptLane {
     // The clock can be wider than a short message. In a bubble it
     // can use the lane below the bubble, clear of the outer Copy key.
     // With Copy inside a row, reclaim its column below the button.
-    clock-below: root.footer-clock && root.align-end && root.content-width < root.clock-width;
-    property <bool> shared-footer: root.inside-copy && !root.byline
+    clock-below: root.footer-clock && (root.tight-copy || (root.align-end && root.content-width < root.clock-width));
+    property <bool> shared-footer: root.inside-copy && !root.byline && !root.leading-copy
         && (root.narrow-prompt || root.content-width < root.clock-width);
     property <length> copy-top: Math.max(0px, root.inset + (root.byline-line - root.action-size) / 2);
     property <bool> panel-actions: root.message.can-open-panel || root.message.artifacts.length > 0;
@@ -386,18 +397,20 @@ export component TranscriptRow inherits TranscriptLane {
     property <bool> banded: root.message.work-box != "";
     property <bool> guard-track: root.banded || root.message.author == "live";
     property <length> track-space: Look.chat-track(root.list-width);
+    property <bool> tight-track: root.track-space > root.gutter;
     property <length> work-room: Math.max(0px, root.list-width - root.track-space - 2 * Space.pin);
     property <length> half-gap: root.banded
         ? Math.min(root.work-room / 8, root.work-room < Grid.u30 ? Space.tight : root.list-width < Grid.u75
             ? Space.small : Math.max(Space.small, Look.message-spacing * Look.zoom / 2))
         : Look.message-spacing * Look.zoom / 2;
     property <length> band-edge: Space.pin + (root.banded ? root.half-gap : 0px);
-    property <length> right-edge: root.guard-track
+    property <length> right-edge: root.guard-track || root.tight-track
         ? Math.max(root.gutter, root.track-space + root.band-edge) : root.gutter;
     // Center a work group until doing so would leave too little text.
     // Then borrow space from the left, keeping the same inset on every band.
-    property <length> left-edge: root.guard-track
-        ? Math.min(root.right-edge, Math.max(root.band-edge, root.list-width - root.right-edge - Grid.u40))
+    property <length> left-edge: root.guard-track || (root.tight-track && root.outgoing)
+        ? Math.min(root.guard-track ? root.right-edge : root.gutter,
+            Math.max(root.band-edge, root.list-width - root.right-edge - Grid.u40))
         : root.gutter;
     card-width: root.available;
     padding-left: root.left-edge;
@@ -420,7 +433,7 @@ export component TranscriptRow inherits TranscriptLane {
         outgoing: root.outgoing;
         reply: root.reply-body;
         highlighted: root.marked;
-        min-width: !root.align-end ? root.envelope : !root.byline ? 0px
+        min-width: !root.align-end || root.tight-copy ? root.envelope : !root.byline ? 0px
             : Math.min(root.envelope, 2 * root.side-pad + (root.byline-clock ? root.timed-room : root.author-room));
         max-width: root.envelope;
         preferred-width: message-content.preferred-width;
@@ -488,7 +501,7 @@ export component TranscriptRow inherits TranscriptLane {
                 }
             }
         }
-        if root.terminal-prompt: Image {
+        if root.terminal-prompt && !root.leading-copy: Image {
             x: root.side-pad + root.margin;
             y: root.top-pad;
             width: Math.min(root.prompt-width, ChatText.body);
@@ -820,17 +833,29 @@ export component TranscriptRow inherits TranscriptLane {
             property <bool> pointer-active: bubble.hovered || user-copy-touch.has-hover;
             property <bool> active: self.pointer-active || root.copied;
             // Overlay controls on very wide bubbles instead of shrinking the text.
-            property <bool> outside: root.align-end && root.lane - parent.width + root.gutter >= root.action-slot;
-            x: self.outside ? -root.action-slot : root.side-byline ? root.left-pad - Space.medium * ChatText.scale - self.width
+            property <bool> outside: root.align-end && !root.tight-copy
+                && root.available - parent.width + root.left-edge >= root.action-slot;
+            property <bool> prompt: root.leading-copy && root.terminal-prompt && !self.active;
+            x: root.leading-copy ? 0px : self.outside ? -root.action-slot : root.side-byline ? root.left-pad - Space.medium * ChatText.scale - self.width
                 : parent.width - self.width - root.side-pad - root.readout;
             y: root.stack-user-actions ? root.action-size + Space.pin
-                : root.align-end ? (parent.height - self.height) / 2
+                : root.copy-above ? Space.tight : root.align-end ? (parent.height - self.height) / 2
                 : Math.min(root.copy-top, Math.max(0px, parent.height - self.height));
             width: root.action-size;
             height: root.action-size;
             border-radius: user-copy-touch.has-hover ? Design.chip : 0px;
-            opacity: self.active ? 1 : 0;
-            background: user-copy-touch.pressed ? Palette.control : user-copy-touch.has-hover ? Palette.hover : transparent;
+            opacity: self.active || self.prompt ? 1 : 0;
+            property <color> hover-fill: user-copy-touch.pressed ? Palette.control
+                : user-copy-touch.has-hover ? Palette.hover : transparent;
+            background: root.leading-copy ? transparent : self.hover-fill;
+            if root.leading-copy && user-copy-touch.has-hover: Rectangle {
+                x: Space.pin;
+                y: self.x;
+                width: parent.width - 2 * self.x;
+                height: self.width;
+                border-radius: Math.min(Design.chip, self.width / 2);
+                background: user-copy.hover-fill;
+            }
             accessible-role: button;
             accessible-id: "msg-copy:" + root.message.id;
             // i18n: chat, accessibility label of a message's copy icon (an action: copies the message text)
@@ -841,10 +866,12 @@ export component TranscriptRow inherits TranscriptLane {
                 root.copied = true;
             }
             Image {
-                source: root.copied ? @image-url("../icons/check.svg") : @image-url("../icons/copy.svg");
-                width: root.tiny-turn ? Math.min(Grid.u8, Grid.optical13 * ChatText.scale) : Grid.optical13 * ChatText.scale;
+                source: user-copy.prompt ? @image-url("../icons/chevron-right.svg")
+                    : root.copied ? @image-url("../icons/check.svg") : @image-url("../icons/copy.svg");
+                width: root.compact-copy ? Math.min(Grid.u8, Grid.optical13 * ChatText.scale) : Grid.optical13 * ChatText.scale;
                 height: self.width;
-                colorize: root.copied ? Palette.success : user-copy-touch.has-hover ? Palette.accent : Palette.muted;
+                colorize: root.copied ? Palette.success
+                    : user-copy.prompt || user-copy-touch.has-hover ? Palette.accent : Palette.muted;
             }
             user-copy-touch := TooltipArea {
                 tip: parent.accessible-label;
@@ -892,10 +919,10 @@ export component TranscriptRow inherits TranscriptLane {
     // This is part of the same measured row. The time can extend
     // under the Copy column without widening a right-aligned bubble.
     if root.clock-below: MessageTime {
-        min-width: Math.min(root.lane, root.clock-width);
-        max-width: root.lane;
+        min-width: Math.min(root.available, root.clock-width);
+        max-width: root.available;
         opacity: root.reveal;
-        horizontal-alignment: right;
+        horizontal-alignment: root.align-end ? right : left;
         text: root.message.stamp;
         row-id: root.measuring ? "" : root.message.id;
     }
