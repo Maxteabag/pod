@@ -57,12 +57,14 @@ fn publish(id: &str, text: &str) {
 
 pub(super) fn run(out: String) {
     let gallery = out.clone();
+    let controls = out.clone();
     let old_ticket = std::rc::Rc::new(std::cell::Cell::new(0));
     let saved_ticket = old_ticket.clone();
     let stages: Vec<Stage> = vec![
         ("seed photos", Box::new(|app, _, _| {
             if app.active_session() != "rachel" || app.engine.borrow().connection_state() != "live" { return false; }
-            publish("photos", "![One](/media/reader.png)\n![Two](clarp-media://asset/screenshot-inline)");
+            let title = "Annual landscape survey and field notes ".repeat(10);
+            publish("photos", &format!("![{title}](/media/reader.png)\n![Two](clarp-media://asset/screenshot-inline)"));
             publish("early", "![Slow](/media/inline-early)");
             true
         })),
@@ -81,9 +83,10 @@ pub(super) fn run(out: String) {
             click(window, "photos", 0);
             true
         })),
-        ("warm first tile", Box::new(|_, window, _| {
-            if enlarged(window) != 1440 { return false; }
-            window.global::<ReportBridge>().invoke_image_view_moved(1);
+        ("warm first tile", Box::new(move |_, window, elapsed| {
+            if enlarged(window) != 1440 || elapsed < Duration::from_millis(200) { return false; }
+            shot(&controls, "inline-controls");
+            handshake::advance(window);
             true
         })),
         ("warm second tile", Box::new(move |app, window, _| {
