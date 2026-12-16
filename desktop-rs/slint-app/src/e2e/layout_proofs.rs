@@ -58,25 +58,26 @@ fn themed(what: &str) {
 /// Each corner's first painted diagonal sample is at (1 - 1/sqrt(2))r.
 /// Allow for origin rounding and half-coverage at the antialiased rim.
 /// A straight horizontal or vertical stroke cannot substitute for a curve.
-fn outline(w: &AppWindow, name: &str, shape: Surface, ink: Color, paper: Color, joins: &[f32]) {
+fn outline(
+    w: &AppWindow,
+    name: &str,
+    shape: Surface,
+    ink: Color,
+    paper: Color,
+    outer: Option<Color>,
+    joins: &[f32],
+) {
     let image = headless::frame_rgb();
     let scale = w.window().scale_factor();
     let px = |v: f32| (v * scale).round() as i32;
     let b = shape.bounds;
     let (left, right, top, bottom) = (px(b.0), px(b.right()) - 1, px(b.1), px(b.bottom()) - 1);
     let rgb = |c: Color| [c.red(), c.green(), c.blue()];
-    let difference = |p: [u8; 3]| {
-        p.into_iter()
-            .zip(rgb(ink))
-            .map(|(a, b)| a.abs_diff(b))
-            .max()
-            .unwrap()
-    };
-    let limit = (f32::from(difference(rgb(paper))) * 0.55).max(4.);
+    let (ink, paper, outer) = (rgb(ink), rgb(paper), outer.map(rgb));
     let lit = |x: i32, y: i32| {
         image
             .get_pixel_checked(x as u32, y as u32)
-            .is_some_and(|p| f32::from(difference(p.0)) <= limit)
+            .is_some_and(|p| desktop::stroke_pixel(p.0, ink, paper, outer))
     };
     let arc = shape.arc() * scale;
     let expected = (1. - std::f32::consts::FRAC_1_SQRT_2) * arc;
@@ -187,6 +188,7 @@ pub(super) fn scope(w: &AppWindow, expected: &str) {
         track,
         palette.get_border(),
         palette.get_sunken(),
+        None,
         &[],
     );
     let chosen = if expected == "client" { client } else { host };
@@ -196,6 +198,7 @@ pub(super) fn scope(w: &AppWindow, expected: &str) {
         chosen,
         palette.get_accent(),
         palette.get_sunken(),
+        Some(palette.get_border()),
         &[],
     );
 }
@@ -434,6 +437,7 @@ pub(super) fn work(w: &AppWindow, ids: &[&str]) -> Result<(), String> {
             shape,
             palette.get_border(),
             palette.get_window(),
+            None,
             &joins,
         );
     } else if design.get_surface_opacity() == 1. {
@@ -444,6 +448,7 @@ pub(super) fn work(w: &AppWindow, ids: &[&str]) -> Result<(), String> {
             shape,
             palette.get_raised(),
             palette.get_window(),
+            None,
             &[],
         );
     }
