@@ -39,6 +39,7 @@ export component Pane inherits Rectangle {
     // changes the line breaks. The pane already owns a 2px outer inset.
     property <length> chat-rim: Math.min(root.pane-side,
         Math.floor(Math.max(Look.border-width, Look.focus-border-width) / Grid.pixel) * Grid.pixel);
+    property <length> chat-outset: Math.max(0px, root.chat-rim - transcript.x);
     property <length> pane-bottom: Look.keyboard-focus ? Frame.bottom : 0px;
     property <length> branch-height: root.agent-header && (root.pane.branch-links.length > 0 || root.pane.branch-detached) ? Design.target : 0px;
     property <int> related: root.pane.branch-index < root.pane.branch-links.length ? root.pane.branch-index : 0;
@@ -80,8 +81,12 @@ export component Pane inherits Rectangle {
     background: Look.keyboard-focus
         ? (root.pane.active ? Palette.control : Palette.raised)
         : root.pane.is-artifact ? Palette.sunken : transparent;
+    // When the two outlines share the outer inset, a fractional clip
+    // can shave a pixel off just one edge of the inner outline.
+    property <length> active-stroke: root.chat-outset > 0px
+        ? Math.round(Grid.optical1_5 / Grid.device) * Grid.device : Grid.optical1_5;
     border-width: root.multi-pane && (Look.keyboard-focus || !Design.borderless)
-        ? (root.pane.active ? Grid.optical1_5 : Grid.pixel) : 0px;
+        ? (root.pane.active ? root.active-stroke : Grid.pixel) : 0px;
     border-color: root.pane.active
         ? (Look.keyboard-focus ? Palette.focus : Palette.accent.with-alpha(0.70))
         : Palette.border;
@@ -617,9 +622,8 @@ export component Pane inherits Rectangle {
           // pane's name on the right of the border.
           if Look.keyboard-focus: PaneFrame {
             // Keep the stroke outside the transcript and its hover targets.
-            property <length> outset: Math.max(0px, root.chat-rim - transcript.x);
-            x: -self.outset;
-            width: parent.width + 2 * self.outset;
+            x: -root.chat-outset;
+            width: parent.width + 2 * root.chat-outset;
             info-name: root.pane.session == ""
                 // i18n: chat pane, title on the frame of an empty pane that shows no chat yet
                 ? @tr("No agent selected")
