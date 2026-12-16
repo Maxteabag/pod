@@ -48,7 +48,7 @@ fn ids() -> Vec<String> {
     shown().iter().map(|r| r.id.to_string()).collect()
 }
 
-fn row(id: &str) -> Option<crate::MessageRow> {
+pub(super) fn row(id: &str) -> Option<crate::MessageRow> {
     shown().into_iter().find(|r| r.id == id)
 }
 

@@ -236,12 +236,23 @@ fn check_track(w: &AppWindow, tree: &ItemRc, outer: Box2, label: &str) {
         }
         false
     });
-    let report = super::report();
+    // Auto visibility is based on measured height. An end-position
+    // report can still describe the preceding list estimate.
+    use slint::Model;
+    let pane = super::view();
+    let total = if pane.before.row_count() > 1 {
+        pane.before.row_data(pane.before.row_count() - 1)
+    } else {
+        crate::scroll_journal::last_view(pane.id.as_str()).map(|(_, total, _)| total)
+    };
     let visible = look.get_scrollbar() == "always"
-        || (look.get_scrollbar() != "never" && (!report.at_end || report.offset < -1.));
+        || (look.get_scrollbar() != "never" && total.is_some_and(|h| h > viewport.3 + 1.));
+    let expected = if visible { track } else { 0. };
     check(
-        (hit == 0. && !visible) || (hit - track).abs() < 0.5,
-        &format!("{label} scrollbar hit width {hit}, reserved {track}, expected visible {visible}"),
+        (hit - expected).abs() < 0.5,
+        &format!(
+            "{label} scrollbar hit width {hit}, reserved {track}, total {total:?}, expected visible {visible}"
+        ),
     );
     check(
         desktop::work_clearance(viewport, outer, track, w.window().scale_factor()),
@@ -354,11 +365,23 @@ pub(super) fn actions(w: &AppWindow, id: &str, label: &str, long_reply: bool) {
 }
 
 /// Measure the `LiveItem` itself, without the transcript gap or any work band.
+fn live_clock(row: &ItemRc, meta: &str) {
+    if meta.is_empty() {
+        return;
+    }
+    let label = gallery::errorbar::label_bounds(row, meta);
+    check(
+        label.is_some(),
+        &format!("the full live clock {meta} fits its row {label:?}"),
+    );
+}
+
 pub(super) fn running_header(w: &AppWindow, row: &crate::MessageRow, selected: bool) {
     use i_slint_core::accessibility::AccessibleStringProperty as Property;
     let label = format!("{} {}", row.live.title, row.live.meta);
     let mut panel = None;
     if let Some(parent) = descendant(&root(w), &format!("row:{}", row.id)) {
+        live_clock(&parent, &row.live.meta);
         visit(&parent, &mut |item| {
             if item.accessible_string_property(Property::Label).as_deref() == Some(label.as_str()) {
                 let width = item
@@ -383,6 +406,9 @@ pub(super) fn running_header(w: &AppWindow, row: &crate::MessageRow, selected: b
     let mut expected = 32.;
     if rect.2 < 200. * zoom && !row.live.meta.is_empty() {
         expected += 21.;
+        if rect.2 < 72. && rect.2 < 96. * zoom && row.live.expandable {
+            expected += 21.;
+        }
     }
     if !row.live.secondary.is_empty() {
         expected += 21.;
@@ -440,6 +466,11 @@ pub(super) fn work(w: &AppWindow, ids: &[&str]) -> Result<(), String> {
     for id in ids {
         let row =
             descendant(&tree, &format!("row:{id}")).ok_or_else(|| format!("missing row {id}"))?;
+        if let Some(data) = super::conversation_checks::row(id)
+            && data.author == "live"
+        {
+            live_clock(&row, &data.live.meta);
+        }
         let clip = descendant(&row, &format!("work-box:{id}"))
             .ok_or_else(|| format!("missing band {id}"))?;
         let mut paint = None;

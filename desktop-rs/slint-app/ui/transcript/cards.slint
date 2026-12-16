@@ -3,6 +3,7 @@ import { Design } from "../design.slint";
 import { Palette, Focus, ChatLook, Look, ChatText, Motion } from "../theme.slint";
 import { ArtifactBridge } from "../artifacts.slint";
 import { KeyHint } from "../kit/chips.slint";
+import { WorkShortcut, StackedStop } from "work_controls.slint";
 import { AgentAvatar } from "../avatar.slint";
 import { ToolRow, LiveRow, ReceiptRow, PromptRow, ErrorAction, ErrorCard } from "models.slint";
 import { BlockBridge } from "blocks.slint";
@@ -359,22 +360,6 @@ export global BackendIcons {
     }
 }
 
-component WorkShortcut inherits KeyHint {
-    in property <LiveRow> live;
-    in property <bool> compact;
-    chat: true;
-    key: "O";
-    property <string> action: root.live.expanded
-        // i18n: chat, running step row, keyboard hint beside the key O (verb): folds the step's lines away
-        ? @tr("Collapse")
-        // i18n: chat, running step row, keyboard hint beside the key O (verb): unfolds the step's lines
-        : @tr("Expand");
-    label: root.compact ? "" : root.action;
-    accessible-label: root.key + " " + root.action;
-    emphasised: true;
-    clicked => { ArtifactBridge.keyboard-navigation = false; ArtifactBridge.open(root.live.key); }
-}
-
 export component LiveItem inherits Rectangle {
     in property <LiveRow> live;
     in property <length> lane-width;
@@ -382,6 +367,9 @@ export component LiveItem inherits Rectangle {
     // Give the clock and Stop their own lines in a narrow split.
     property <bool> stacked: root.lane-width < Grid.u100 * ChatText.scale;
     property <bool> tiny: root.lane-width < Grid.u48 * ChatText.scale;
+    // Fold the disclosure below a short clock when a keycap cannot
+    // fit beside it. Focus must not change the row height.
+    property <bool> key-below: root.tiny && root.lane-width < Grid.u36 && root.live.expandable && root.live.meta != "";
     in property <string> pane-id;
     in property <string> backend;
     in property <length> view-top;
@@ -558,7 +546,7 @@ export component LiveItem inherits Rectangle {
         if root.stacked && root.live.meta != "": HorizontalLayout {
             height: root.secondary-height;
             spacing: Space.pin;
-            Text {
+            clock := Text {
                 text: root.live.meta;
                 font-family: Palette.code-family;
                 font-size: root.tiny ? Math.min(ChatText.detail, Grid.u6) : ChatText.detail;
@@ -568,12 +556,13 @@ export component LiveItem inherits Rectangle {
                 overflow: elide;
                 vertical-alignment: center;
             }
-            if root.selected: WorkShortcut {
+            if root.selected && !root.key-below: WorkShortcut {
                 live: root.live;
-                compact: root.tiny;
+                compact: root.tiny || parent.width < clock.preferred-width + Grid.u40 * ChatText.scale;
+                max-width: Math.max(0px, parent.width - clock.preferred-width - Space.pin);
                 height: root.secondary-height;
             }
-            if root.tiny && root.live.expandable && !root.selected: Image {
+            if root.tiny && root.live.expandable && !root.selected && !root.key-below: Image {
                 source: root.live.expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
                 width: Grid.u6;
                 height: self.width;
@@ -581,31 +570,29 @@ export component LiveItem inherits Rectangle {
                 colorize: Palette.faint;
             }
         }
-        if root.stacked && root.live.status == "stalled": Rectangle {
-            height: Math.max(Grid.u12, Grid.u10 * ChatText.scale, words.preferred-height + Space.small);
-            border-radius: Math.min(self.height / 2, Design.control);
-            background: hit.pressed ? Palette.control : hit.has-hover ? Palette.hover : Palette.raised;
-            accessible-role: button;
-            accessible-id: root.measuring ? "" : "box-stop:" + root.live.key;
-            accessible-label: root.live.stop + " " + root.stop-label;
-            accessible-action-default => { ArtifactBridge.open("live:stop:" + root.live.key); }
-            words := Text {
-                x: Space.tight;
-                width: Math.max(Grid.pixel, parent.width - 2 * self.x);
+        if root.key-below: Rectangle {
+            height: root.secondary-height;
+            if root.selected: WorkShortcut {
+                live: root.live;
+                compact: true;
+                width: Math.min(parent.width, self.preferred-width);
                 height: parent.height;
-                text: root.live.stop == "" ? root.stop-label
-                    : root.live.stop + (root.tiny ? "\n" : " ") + root.stop-label;
-                font-size: root.tiny ? Math.min(ChatText.note, Grid.u7) : ChatText.note;
-                font-weight: 600;
-                color: Palette.accent;
-                overflow: elide;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+                x: (parent.width - self.width) / 2;
             }
-            hit := TouchArea {
-                mouse-cursor: pointer;
-                clicked => { ArtifactBridge.open("live:stop:" + root.live.key); }
+            if !root.selected: Image {
+                width: Grid.u6;
+                height: self.width;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: root.live.expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
+                colorize: Palette.faint;
             }
+        }
+        if root.stacked && root.live.status == "stalled": StackedStop {
+            live: root.live;
+            stop-label: root.stop-label;
+            tiny: root.tiny;
+            measuring: root.measuring;
         }
         if root.show-secondary || root.live.lines.length > 0: VerticalLayout {
             padding-left: root.stacked ? 0px : (root.calm-accordion ? Space.section : Space.large) * ChatText.scale;
