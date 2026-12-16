@@ -44,6 +44,12 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
             report("give the Settings Host dot the current connection color");
         }
     }
+    if component == "ConnectionRow"
+        && ty == "TextButton"
+        && !matches(node, &[("width-limit", "root.width")])
+    {
+        report("bound each connection action to its own row");
+    }
     if component == "ConnectionPage"
         && ty == "TextButton"
         && ["cancel-btn", "forget-btn", "submit-btn"]
@@ -94,6 +100,15 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
                 && matches(&n, &[("accessible-id", id), ("state", state)])
         }) {
             report("show the shared connection status for this Host");
+        }
+        if component == "ShortcutBar"
+            && !parts().any(|n| {
+                kind(&n) == "ConnectionStatus"
+                    && matches(&n, &[("allow-wrap", "true")])
+                    && binding(&n, "room").is_some()
+            })
+        {
+            report("wrap the shortcut status within the available width");
         }
         return;
     }
