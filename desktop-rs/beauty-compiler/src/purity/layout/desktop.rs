@@ -166,16 +166,20 @@ fn reply_pill(pill: &Node) -> bool {
         && matches(
             pill,
             &[
-                ("width", "float-row.preferred-width"),
+                ("width", "root.action-width"),
                 ("height", "root.action-height"),
                 ("clip", "true"),
                 ("opaque", "true"),
             ],
         )
-        && kind(&line) == "HorizontalLayout"
+        && kind(&line) == "Rectangle"
         && matches(
             &line,
-            &[("padding", "root.action-inset"), ("spacing", "Space.pin")],
+            &[
+                ("width", "parent.width"),
+                ("height", "parent.height"),
+                ("paired", "root.action-columns==2&&root.reply-actions==4"),
+            ],
         )
         && controls.iter().any(|button| {
             visible_when(button).as_deref() == Some("root.work-action")
@@ -189,20 +193,34 @@ fn reply_pill(pill: &Node) -> bool {
                     .count()
                     == 1
         })
-        && ["msg-copy:", "msg-panel:", "msg-save-artifact:", "work:"]
-            .iter()
-            .all(|id| {
-                controls
-                    .iter()
-                    .filter(|control| {
-                        binding(control, "accessible-id").as_deref()
-                            == Some(&format!("\"{id}\"+root.message.id"))
-                            && binding(control, "x").is_none()
-                            && binding(control, "accessible-role").as_deref() == Some("button")
-                    })
-                    .count()
-                    == 1
-            })
+        && [
+            ("msg-copy:", "0"),
+            ("msg-panel:", "float-row.paired?2:1"),
+            ("msg-save-artifact:", "float-row.paired?3:2"),
+            ("work:", "float-row.paired?1:root.reply-actions-1"),
+        ]
+        .iter()
+        .all(|(id, slot)| {
+            controls
+                .iter()
+                .filter(|control| {
+                    binding(control, "accessible-id").as_deref()
+                        == Some(&format!("\"{id}\"+root.message.id"))
+                        && matches(
+                            control,
+                            &[
+                                ("slot", slot),
+                                ("x", "float-row.cell-x(self.slot)"),
+                                ("y", "float-row.cell-y(self.slot)"),
+                                ("width", "root.action-cell"),
+                                ("height", "root.action-cell"),
+                                ("accessible-role", "button"),
+                            ],
+                        )
+                })
+                .count()
+                == 1
+        })
 }
 
 pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {

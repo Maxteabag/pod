@@ -112,6 +112,34 @@ fn a_wrench_aligned_with_copy_can_still_be_outside_the_pill() {
 }
 
 #[test]
+fn a_narrow_reply_keeps_copy_and_work_together_above_panel_and_save() {
+    let reply = Box2(268., 50., 89., 260.);
+    let pill = surface(Box2(276., 54., 68., 68.), 16.);
+    let button = |x, y| surface(Box2(x, y, 30., 30.), 12.);
+    let grid = [
+        button(279., 57.),
+        button(279., 89.),
+        button(311., 89.),
+        button(311., 57.),
+    ];
+    for scale in [1., 1.25, 2.] {
+        assert!(reply_actions(reply, pill, &grid, scale));
+        let mut overlap = grid;
+        overlap[1] = overlap[0];
+        assert!(!reply_actions(reply, pill, &overlap, scale));
+        let mut detached = grid;
+        detached[3].bounds.0 += 10.;
+        assert!(!reply_actions(reply, pill, &detached, scale));
+        assert!(!reply_actions(
+            reply,
+            surface(Box2(213., 54., 140., 38.), 16.),
+            &grid,
+            scale
+        ));
+    }
+}
+
+#[test]
 fn work_frame_clears_the_full_scrollbar_track() {
     let chat = Box2(260., 46., 700., 322.);
     let old = Box2(266., 195.33, 688., 115.);
@@ -282,6 +310,13 @@ mod source {
             "if root.work-action: Rectangle { x: parent.width;",
             "reply actions",
         );
+        for (old, new) in [
+            ("float-row.paired ? 1 : root.reply-actions - 1", "0"),
+            ("x: float-row.cell-x(self.slot);", "x: 0px;"),
+            ("y: float-row.cell-y(self.slot);", "y: 0px;"),
+        ] {
+            reject(REPLY, old, new, "reply actions");
+        }
         reject(
             REPLY,
             "if root.terminal-prompt: Image {",

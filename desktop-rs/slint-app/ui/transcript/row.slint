@@ -133,8 +133,9 @@ export component TranscriptRow inherits TranscriptLane {
     property <bool> tiny-turn: root.outgoing && root.lane < Grid.u48;
     property <length> action-size: root.tiny-turn ? Grid.u12 : Grid.u12 * ChatText.scale;
     property <length> action-slot: root.tiny-turn ? root.action-size + Space.pin : Grid.u14 * ChatText.scale;
-    property <length> tree-indent: (Space.room + Grid.u6 + Space.normal) * ChatText.scale;
-    property <length> available: Math.max(Grid.pixel, root.banded
+    property <length> tree-indent: root.available >= Grid.u90 * ChatText.scale
+        ? (Space.room + Grid.u6 + Space.normal) * ChatText.scale : 0px;
+    property <length> available: Math.max(Grid.pixel, root.guard-track
         ? root.list-width - root.left-edge - root.right-edge : root.lane);
     // A small preferred percentage can leave less than a single glyph.
     // Reserve a short word and both insets, still bounded by the Copy slot.
@@ -179,7 +180,11 @@ export component TranscriptRow inherits TranscriptLane {
             root.list-width < Grid.u75 && !Design.bubbles ? Space.tight : root.envelope);
     property <length> left-pad: root.side-pad + root.margin + (root.message.live.work-child ? root.tree-indent : 0px) + (root.terminal-prompt ? root.prompt-width : 0px);
     property <length> right-pad: root.side-pad + root.icon-room;
-    property <length> top-pad: root.inset + (root.byline && !root.side-byline
+    // An open work group pins its controls to the reply. On a short line
+    // start the text below them without moving a row on hover.
+    property <length> top-pad: (root.work-action && root.message.work-open
+        && root.envelope < root.action-width + 6 * ChatText.body
+        ? root.action-top + root.action-height + Space.small : root.inset) + (root.byline && !root.side-byline
         ? root.byline-height + Space.tight * ChatText.scale : 0px);
     // Slint measures repeated and conditional layouts at their preferred
     // width. Give wrapping cards the width they will actually be drawn at.
@@ -201,11 +206,21 @@ export component TranscriptRow inherits TranscriptLane {
     property <length> action-edge: root.padded
         ? Math.max(Space.tight, (bubble.border-radius - Design.inner) / 3 + Design.stroke) : Grid.u1;
     property <length> action-top: root.padded ? root.action-edge : 0px;
-    property <length> action-height: root.action-size + 2 * root.action-inset;
+    // The same controls keep their hit areas when a split needs two rows.
+    property <length> action-right: Math.max(root.action-edge, root.track-space + Space.pin - root.right-edge);
+    property <length> action-room: Math.max(Grid.pixel, root.envelope - root.action-right - root.action-edge - 2 * root.action-inset);
+    property <length> action-minimum: Math.min(root.action-size, Grid.u12);
+    property <int> action-columns: root.reply-actions < 2 ? 1
+        : root.action-room >= root.reply-actions * root.action-minimum + (root.reply-actions - 1) * Space.pin
+        ? root.reply-actions : root.action-room >= 2 * root.action-minimum + Space.pin ? 2 : 1;
+    property <int> action-rows: Math.ceil(Math.max(1, root.reply-actions) / root.action-columns);
+    property <length> action-cell: Math.min(root.action-size,
+        (root.action-room + Space.pin) / root.action-columns - Space.pin);
+    property <length> action-width: (root.action-cell + Space.pin) * root.action-columns - Space.pin + 2 * root.action-inset;
+    property <length> action-height: (root.action-cell + Space.pin) * root.action-rows - Space.pin + 2 * root.action-inset;
     property <length> action-clearance: root.inside-copy ? root.action-slot
         : root.reply-body && !root.side-byline && root.reply-actions > 0
-        ? root.reply-actions * root.action-size + (root.reply-actions - 1) * Space.pin
-            + 2 * root.action-inset + Math.max(0px, root.action-edge - root.side-pad) : 0px;
+        ? root.action-width + Math.max(0px, root.action-right - root.side-pad) : 0px;
     property <length> author-room: (Design.tactile ? Grid.u35 : Grid.u22) * ChatText.scale;
     property <length> timed-room: root.author-room + root.clock-width + Space.normal * ChatText.scale;
     property <bool> byline-clock: root.byline && root.stamped && (root.side-byline
@@ -218,16 +233,20 @@ export component TranscriptRow inherits TranscriptLane {
     // Each work band extends by half a gap on all four sides. Keep both
     // outer arcs clear of the scrollbar, including its wider hover state.
     property <bool> banded: root.message.work-box != "";
-    property <length> work-room: Math.max(0px, root.list-width - Look.reserved-track - 2 * Space.pin);
+    property <bool> guard-track: root.banded || root.message.author == "live";
+    property <length> track-space: Look.chat-track(root.list-width);
+    property <length> work-room: Math.max(0px, root.list-width - root.track-space - 2 * Space.pin);
     property <length> half-gap: root.banded
-        ? Math.min(root.work-room / 8, Math.max(Space.small, Look.message-spacing * Look.zoom / 2))
+        ? Math.min(root.work-room / 8, root.list-width < Grid.u75
+            ? Space.small : Math.max(Space.small, Look.message-spacing * Look.zoom / 2))
         : Look.message-spacing * Look.zoom / 2;
-    property <length> right-edge: root.banded
-        ? Math.max(root.gutter, Look.reserved-track + Space.pin + root.half-gap) : root.gutter;
+    property <length> band-edge: Space.pin + (root.banded ? root.half-gap : 0px);
+    property <length> right-edge: root.guard-track
+        ? Math.max(root.gutter, root.track-space + root.band-edge) : root.gutter;
     // Center a work group until doing so would leave too little text.
     // Then borrow space from the left, keeping the same inset on every band.
-    property <length> left-edge: root.banded
-        ? Math.min(root.right-edge, Math.max(Space.pin + root.half-gap, root.list-width - root.right-edge - Grid.u24))
+    property <length> left-edge: root.guard-track
+        ? Math.min(root.right-edge, Math.max(root.band-edge, root.list-width - root.right-edge - Grid.u40))
         : root.gutter;
     card-width: root.available;
     padding-left: root.left-edge;
@@ -306,7 +325,7 @@ export component TranscriptRow inherits TranscriptLane {
                 background: Palette.raised.transparentize(Design.borderless ? 1 - Design.surface-opacity : 0.65);
             }
         }
-        if root.message.live.work-child: WorkGuide {
+        if root.message.live.work-child && root.tree-indent > 0px: WorkGuide {
             gap: 2 * root.half-gap;
             height: parent.height + self.gap;
         }
@@ -403,6 +422,7 @@ export component TranscriptRow inherits TranscriptLane {
                 measuring: root.measuring;
             }
             if root.message.author == "live": LiveItem {
+                lane-width: root.content-width;
                 preferred-width: root.content-width;
                 live: root.message.live;
                 pane-id: root.pane-id;
@@ -681,15 +701,10 @@ export component TranscriptRow inherits TranscriptLane {
             property <bool> work-hover;
             property <bool> pointer-active: bubble.hovered || self.copy-hover || self.panel-hover || self.save-hover || self.work-hover;
             property <bool> active: self.pointer-active || root.message.work-open || root.copied || root.saved-artifact;
-            // In tiny splits the text keeps its measure. Use spare room on
-            // the left of the pill before it can fall under the scroll target.
-            property <length> edge: root.readout > 0px ? root.side-pad + root.readout : root.action-edge;
-            property <length> track-inset: Look.reserved-track + Space.pin - root.right-edge;
-            x: parent.width - self.width - Math.max(self.edge,
-                Math.min(self.track-inset, parent.width - self.width - root.action-edge));
+            x: parent.width - self.width - (root.readout > 0px ? root.side-pad + root.readout : root.action-right);
             y: root.action-top;
-            width: float-row.preferred-width;
-            property <length> action-radius: Math.min(root.action-size / 2, Math.max(Design.chip, Design.inner - Grid.u1));
+            width: root.action-width;
+            property <length> action-radius: Math.min(root.action-cell / 2, Math.max(Design.chip, Design.inner - Grid.u1));
             height: root.action-height;
             clip: true;
             opaque: true;
@@ -697,15 +712,28 @@ export component TranscriptRow inherits TranscriptLane {
             // Keep Show work accessible while its hover pill is at rest.
             visible: self.active || root.work-action;
             opacity: self.active ? 1 : 0;
-            float-row := HorizontalLayout {
-                padding: root.action-inset;
-                spacing: Space.pin;
+            float-row := Rectangle {
+                width: parent.width;
+                height: parent.height;
+                // Keep Copy and Work in the top row of a two-by-two group.
+                property <bool> paired: root.action-columns == 2 && root.reply-actions == 4;
+                pure function cell-x(slot: int) -> length {
+                    let step = root.action-cell + Space.pin;
+                    return root.action-inset + (root.action-columns == 2 && root.reply-actions == 3 && slot == 2
+                        ? step / 2 : Math.mod(slot, root.action-columns) * step);
+                }
+                pure function cell-y(slot: int) -> length {
+                    return root.action-inset + Math.floor(slot / root.action-columns) * (root.action-cell + Space.pin);
+                }
+
                 // Copy full message text with 1.5s checkmark feedback.
                 if root.has-icons: Rectangle {
                     visible: floating-actions.active;
-                    width: Grid.u12 * ChatText.scale;
-                    height: Grid.u12 * ChatText.scale;
-                    y: (parent.height - self.height) / 2;
+                    property <int> slot: 0;
+                    x: float-row.cell-x(self.slot);
+                    y: float-row.cell-y(self.slot);
+                    width: root.action-cell;
+                    height: root.action-cell;
                     border-radius: floating-actions.action-radius;
                     background: float-copy-touch.pressed ? Palette.control : float-copy-touch.has-hover ? Palette.hover : transparent;
                     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -719,8 +747,8 @@ export component TranscriptRow inherits TranscriptLane {
                     }
                     Image {
                         source: root.copied ? @image-url("../icons/check.svg") : @image-url("../icons/copy.svg");
-                        width: Grid.optical13 * ChatText.scale;
-                        height: Grid.optical13 * ChatText.scale;
+                        width: Math.min(Grid.optical13 * ChatText.scale, parent.width - Space.small);
+                        height: self.width;
                         colorize: root.copied ? Palette.success : float-copy-touch.has-hover ? Palette.accent : Palette.muted;
                     }
                     float-copy-touch := TouchArea {
@@ -736,9 +764,11 @@ export component TranscriptRow inherits TranscriptLane {
                 // Open long / code / artifact messages in the right-hand side panel.
                 if root.has-icons && root.panel-actions: Rectangle {
                     visible: floating-actions.active;
-                    width: Grid.u12 * ChatText.scale;
-                    height: Grid.u12 * ChatText.scale;
-                    y: (parent.height - self.height) / 2;
+                    property <int> slot: float-row.paired ? 2 : 1;
+                    x: float-row.cell-x(self.slot);
+                    y: float-row.cell-y(self.slot);
+                    width: root.action-cell;
+                    height: root.action-cell;
                     border-radius: floating-actions.action-radius;
                     background: float-panel-touch.pressed ? Palette.control : float-panel-touch.has-hover ? Palette.hover : transparent;
                     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -749,8 +779,8 @@ export component TranscriptRow inherits TranscriptLane {
                     accessible-action-default => { BlockBridge.open-message(root.pane-id, root.message.id); }
                     Image {
                         source: @image-url("../icons/expand.svg");
-                        width: Grid.optical13 * ChatText.scale;
-                        height: Grid.optical13 * ChatText.scale;
+                        width: Math.min(Grid.optical13 * ChatText.scale, parent.width - Space.small);
+                        height: self.width;
                         colorize: float-panel-touch.has-hover ? Palette.accent : Palette.muted;
                     }
                     float-panel-touch := TouchArea {
@@ -763,9 +793,11 @@ export component TranscriptRow inherits TranscriptLane {
                 // Quick "Save as artifact" action only on substantive assistant answers.
                 if root.has-icons && root.panel-actions: Rectangle {
                     visible: floating-actions.active;
-                    width: Grid.u12 * ChatText.scale;
-                    height: Grid.u12 * ChatText.scale;
-                    y: (parent.height - self.height) / 2;
+                    property <int> slot: float-row.paired ? 3 : 2;
+                    x: float-row.cell-x(self.slot);
+                    y: float-row.cell-y(self.slot);
+                    width: root.action-cell;
+                    height: root.action-cell;
                     border-radius: floating-actions.action-radius;
                     background: float-save-touch.pressed ? Palette.control : float-save-touch.has-hover ? Palette.hover : transparent;
                     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -779,8 +811,8 @@ export component TranscriptRow inherits TranscriptLane {
                     }
                     Image {
                         source: root.saved-artifact ? @image-url("../icons/check.svg") : @image-url("../icons/artifacts.svg");
-                        width: Grid.optical13 * ChatText.scale;
-                        height: Grid.optical13 * ChatText.scale;
+                        width: Math.min(Grid.optical13 * ChatText.scale, parent.width - Space.small);
+                        height: self.width;
                         colorize: root.saved-artifact ? Palette.success : float-save-touch.has-hover ? Palette.accent : Palette.muted;
                     }
                     float-save-touch := TouchArea {
@@ -794,8 +826,11 @@ export component TranscriptRow inherits TranscriptLane {
                     }
                 }
                 if root.work-action: Rectangle {
-                    width: root.action-size;
-                    height: root.action-size;
+                    property <int> slot: float-row.paired ? 1 : root.reply-actions - 1;
+                    x: float-row.cell-x(self.slot);
+                    y: float-row.cell-y(self.slot);
+                    width: root.action-cell;
+                    height: root.action-cell;
                     border-radius: floating-actions.action-radius;
                     background: float-work-touch.pressed ? Palette.control : float-work-touch.has-hover ? Palette.hover : transparent;
                     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -806,8 +841,8 @@ export component TranscriptRow inherits TranscriptLane {
                     accessible-action-default => { ArtifactBridge.open(root.message.work-key); }
                     Image {
                         source: @image-url("../icons/work.svg");
-                        width: Grid.optical13 * ChatText.scale;
-                        height: Grid.optical13 * ChatText.scale;
+                        width: Math.min(Grid.optical13 * ChatText.scale, parent.width - Space.small);
+                        height: self.width;
                         colorize: root.message.work-open || float-work-touch.has-hover ? Palette.accent : Palette.muted;
                     }
                     float-work-touch := TouchArea {

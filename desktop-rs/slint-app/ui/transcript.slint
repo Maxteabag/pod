@@ -269,6 +269,7 @@ export component Transcript inherits FocusScope {
     }
     out property <length> scrollbar-space: track.visible ? track.width : 0px;
     track := TranscriptScrollbar {
+        viewport-width: root.width;
         x: root.width - self.width;
         y: list.y;
         height: list.height;

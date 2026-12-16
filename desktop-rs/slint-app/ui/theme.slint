@@ -246,6 +246,11 @@ export global Look {
     // before layout so that a height change cannot toggle the row width.
     out property <length> transcript-track: Math.max(Grid.u7, self.scrollbar-width * 2 + Grid.u4);
     out property <length> reserved-track: self.scrollbar == "never" ? 0px : self.transcript-track;
+    // In a narrow split leave room for two usable targets. The paint,
+    // hit area and content reservation all use the same capped width.
+    public pure function chat-track(viewport: length) -> length {
+        return Math.min(self.reserved-track, Math.max(Grid.u7, viewport - Grid.u40));
+    }
     // New rows keep the chat at its end while the reader is there.
     in property <bool> follow: true;
     // Up/Down's step in the chat.
