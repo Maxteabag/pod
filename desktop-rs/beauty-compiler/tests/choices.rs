@@ -291,6 +291,21 @@ fn a_shortcut_must_still_fit_at_larger_type() {
 }
 
 #[test]
+fn the_switcher_query_must_follow_the_caret() {
+    let source = include_str!("../../slint-app/ui/switcher.slint");
+    inspect(source).unwrap();
+    for substitute in ["", "follow-caret: false;"] {
+        let broken = source.replacen("follow-caret: true;", substitute, 1);
+        assert_ne!(broken, source);
+        assert!(
+            inspect(&broken)
+                .unwrap_err()
+                .contains("switcher query caret")
+        );
+    }
+}
+
+#[test]
 fn a_stacked_setting_keeps_the_distinguishing_end_of_its_value() {
     let source = include_str!("../../slint-app/ui/switcher.slint");
     inspect(source).unwrap();

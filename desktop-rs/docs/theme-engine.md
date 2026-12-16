@@ -291,6 +291,12 @@ source and require the diagnostic for that particular defect.
 On the Linux build host, run `slint-app/tests/check.sh NAME OUT` with a
 fresh output directory for each scene and the prebuilt E2E binary.
 
+- `gallery-values-fit` pins Hacker to 180% interface text at 480 × 480.
+  It checks the query after narrowing to 320 pixels, Home, End, deletion
+  and a pointer edit. The existing `gallery-values` walk then checks both
+  transcription engine names at 480 and 400 pixels. It keeps the third
+  result visible through a wide return and a 400 × 300 window, then uses
+  Up, Down and minus to select the shorter value.
 - `gallery-options` checks eight Effort choices and sends the last one to
   the fake Host. It also tries to pack the measured strings on one line.
 - `settings-scope` selects both tabs by click and number key in the desktop layout. It checks the actual inset, effective radii and

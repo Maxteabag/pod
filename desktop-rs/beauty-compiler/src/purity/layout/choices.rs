@@ -51,6 +51,13 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
     {
         report("let the chat warning wrap on its own line without squeezing the name");
     }
+    if component == "Switcher"
+        && ty == "Field"
+        && super::named(element, "search")
+        && !super::matches(element, &[("follow-caret", "true")])
+    {
+        report("keep the switcher query caret in the visible text area");
+    }
     // The leading mark and step hints have already taken their share.
     // Budgeting them again inside the value hides trailing qualifiers.
     if component == "Switcher"
