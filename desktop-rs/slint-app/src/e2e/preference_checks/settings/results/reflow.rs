@@ -91,7 +91,15 @@ fn scroll_range(tree: &ItemRc) -> Option<(f32, f32)> {
     result
 }
 
-fn scrolled_away(w: &AppWindow, id: &str, previous: Option<f32>) -> Option<f32> {
+// The virtual list revises its estimated offset as more rows are
+// measured. Track a visible result by ID and its actual screen position.
+#[derive(Debug)]
+struct Anchor {
+    id: slint::SharedString,
+    top: f32,
+}
+
+fn scrolled_away(w: &AppWindow, id: &str, previous: Option<&Anchor>) -> Option<Anchor> {
     let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
     let offset = scroll_range(&tree);
     let item = descendant(&tree, &format!("setting-label:{id}")).and_then(|title| {
@@ -99,18 +107,35 @@ fn scrolled_away(w: &AppWindow, id: &str, previous: Option<f32>) -> Option<f32> 
         let list = ancestors(frame.clone()).find(|n| n.downcast::<Flickable>().is_some())?;
         Some((area(&frame), area(&list)))
     });
+    let scale = w.window().scale_factor();
+    let anchor = w
+        .get_setting_rows()
+        .iter()
+        .skip((w.get_setting_current() + 1).max(0) as usize)
+        .filter(|row| previous.is_none_or(|old| old.id == row.id))
+        .find_map(|row| {
+            let title = descendant(&tree, &format!("setting-label:{}", row.id))?;
+            let list = ancestors(title.clone()).find(|p| p.downcast::<Flickable>().is_some())?;
+            let viewport = area(&list);
+            let label = area(&title);
+            (title.is_visible() && viewport.shows(Some(label), scale)).then_some(Anchor {
+                id: row.id,
+                top: label.1 - viewport.1,
+            })
+        });
     check(
         w.get_settings_focused()
             && current(w) == id
-            && offset.is_some_and(|(dy, limit)| {
-                dy > 1. && previous.is_none_or(|old| (dy - old.min(limit)).abs() <= 1.)
+            && offset.is_some_and(|(dy, _)| dy > 1.)
+            && anchor.as_ref().is_some_and(|now| {
+                previous.is_none_or(|old| (now.top - old.top).abs() * scale <= 1.)
             })
             && item.is_none_or(|(frame, list)| frame.bottom() <= list.1 + 1.),
         &format!(
-            "manual scrolling leaves {id} above the list, offset {offset:?}, previous {previous:?}, bounds {item:?}"
+            "manual scrolling leaves {id} above the list, offset {offset:?}, anchor {anchor:?}, previous {previous:?}, bounds {item:?}"
         ),
     );
-    offset.map(|(dy, _)| dy)
+    anchor
 }
 
 pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
@@ -161,10 +186,12 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 }
                 3 => {
                     scroll = scrolled_away(w, IMPORT, None);
+                    shot(&dir, "settings-page");
                     window.set_size(LogicalSize::new(760., 298.));
                 }
                 4 => {
-                    let _ = scrolled_away(w, IMPORT, scroll);
+                    let _ = scrolled_away(w, IMPORT, scroll.as_ref());
+                    shot(&dir, "settings-page-resized");
                     headless::press_with(&[Key::Shift], Key::Tab);
                 }
                 5 => {
@@ -179,7 +206,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     window.set_size(LogicalSize::new(780., 298.));
                 }
                 7 => {
-                    let _ = scrolled_away(w, EXPORT, scroll);
+                    let _ = scrolled_away(w, EXPORT, scroll.as_ref());
                     headless::press(Key::DownArrow);
                 }
                 8 => {
