@@ -19,14 +19,21 @@ use slint::ComponentHandle;
 const TASK: &str = "Running the tests";
 const MESSAGE: &str = "Build notes";
 
-pub(super) fn stage(out: &str, distinct: bool) -> Stage {
+// Exercise both widths on each side of the preview change, leaving the
+// queue and muted state in place while moving between the two layouts.
+pub(super) fn stages(out: &str) -> [Stage; 4] {
+    [
+        ("nested-03b-muted-wide", 260., false),
+        ("nested-03c-muted", 180., false),
+        ("nested-03d-message", 180., true),
+        ("nested-03e-restored", 260., true),
+    ]
+    .map(|(name, width, distinct)| stage(out, name, width, distinct))
+}
+
+fn stage(out: &str, name: &'static str, width: f32, distinct: bool) -> Stage {
     let out = out.to_owned();
     let mut ready = None;
-    let name = if distinct {
-        "nested-03d-message"
-    } else {
-        "nested-03c-muted"
-    };
     (
         name,
         Box::new(move |_, window, elapsed| {
@@ -53,9 +60,11 @@ pub(super) fn stage(out: &str, distinct: bool) -> Stage {
             if let Ok(theme) = std::env::var("CLARP_CHECK_THEME") {
                 gallery::verify_theme("narrow helper", &theme);
             }
-            inspect(window, distinct);
+            inspect(window, width, distinct);
             shot(&out, name);
-            if !distinct {
+            if !distinct && width == 260. {
+                crate::look::set_pref(&super::super::app_now(), window, "explorerwidth", "180");
+            } else if !distinct {
                 let change = control(
                     "/__control/agent",
                     &serde_json::json!({"session": "nina", "set": {"last_message": MESSAGE}}),
@@ -64,13 +73,15 @@ pub(super) fn stage(out: &str, distinct: bool) -> Stage {
                     change.is_ok(),
                     "a message replaces the status preview during the same queued turn",
                 );
+            } else if width == 180. {
+                crate::look::reset_pref(&super::super::app_now(), window, "explorerwidth");
             }
             true
         }),
     )
 }
 
-fn inspect(window: &crate::AppWindow, distinct: bool) {
+fn inspect(window: &crate::AppWindow, width: f32, distinct: bool) {
     let root = ItemRc::new_root(WindowInner::from_pub(window.window()).component());
     let Some(row) = descendant(&root, "sidebar-row:nina") else {
         return check(false, "missing muted Nina row");
@@ -79,8 +90,8 @@ fn inspect(window: &crate::AppWindow, distinct: bool) {
     let panel = sidebar_box(window);
     check(
         !window.get_explorer_compact()
-            && panel.is_some_and(|p| (p.2 - 180.).abs() <= 0.5 && within(&area, &p)),
-        &format!("minimum expanded sidebar {panel:?} contains Nina {area:?}"),
+            && panel.is_some_and(|p| (p.2 - width).abs() <= 0.5 && within(&area, &p)),
+        &format!("{width}px expanded sidebar {panel:?} contains Nina {area:?}"),
     );
     let frame = crate::headless::frame_rgb();
     let scale = window.window().scale_factor();
@@ -112,38 +123,24 @@ fn inspect(window: &crate::AppWindow, distinct: bool) {
         queue.1 + queue.3 < activity.1 && activity.0 + activity.2 <= area.0 + area.2 - 2.,
         "queue and activity have separate lines and clear the row edge",
     );
-    // A wider font can need a few pixels of the helper indent. Require
-    // one line when that still leaves both row insets and the mute icon.
-    let inset = area.0 + area.2 - (activity.0 + activity.2);
-    let available = area.2 - 2. * inset - (queue.0 - activity.0);
+    // Rachel's top-level portrait gives the actual leading inset without
+    // Nina's helper indentation. The trailing inset can differ from it.
+    let find = |id| descendant(&root, id).as_ref().map(rect);
+    let (Some(left), Some(avatar), Some(name)) = (
+        find("sidebar-avatar:rachel"),
+        find("sidebar-avatar:nina"),
+        find("sidebar-name:nina"),
+    ) else {
+        return check(false, "missing sidebar portrait or title");
+    };
+    let right = activity.0 + activity.2;
+    let available = right - left.0 - (queue.0 - activity.0);
     let natural = gallery::options::text_size(&row, queued);
     check(
         natural.is_some_and(|(w, h)| w > available || (queue.2 + 0.5 >= w && queue.3 <= h + 1.)),
         &format!("queue uses the available {available}px before wrapping {natural:?} in {queue:?}"),
     );
-    let first_line = if distinct {
-        let Some(preview) = fitted(MESSAGE) else {
-            return;
-        };
-        check(
-            preview.1 + preview.3 < queue.1,
-            "a distinct preview clears the queue",
-        );
-        preview
-    } else {
-        queue
-    };
-    let avatar = descendant(&row, "sidebar-avatar:nina").as_ref().map(rect);
-    let outset = window.global::<crate::AvatarArt>().get_ring_outset();
-    check(
-        avatar.is_some_and(|r| {
-            within(&r, &area)
-                && activity.0 <= r.0 + 1.
-                && activity.0 >= area.0 + inset - 1.
-                && first_line.1 - (r.1 + r.3) >= outset + 2.
-        }),
-        &format!("captions start below the portrait {avatar:?} and its Story clearance {outset}"),
-    );
+    let preview = if distinct { fitted(MESSAGE) } else { None };
     let mut mute = None;
     visit(&row, &mut |item| {
         if !item.is_visible() {
@@ -165,8 +162,31 @@ fn inspect(window: &crate::AppWindow, distinct: bool) {
         }
         false
     });
+    let (Some(mute), Some((advance, _))) = (mute, natural) else {
+        return check(
+            false,
+            &format!("missing mute icon or label before queue {queue:?}"),
+        );
+    };
+    let gap = queue.0 - (mute.0 + mute.2);
+    let needed = advance.ceil() + gap + mute.2 + if distinct { 48. + gap } else { 0. };
+    let together = right - name.0 >= needed;
+    let outset = window.global::<crate::AvatarArt>().get_ring_outset();
+    let placed = if together {
+        (activity.0 - name.0).abs() <= 1.
+            && preview.is_none_or(|p| p.0 + p.2 < mute.0 && (p.1 - queue.1).abs() <= 1.)
+    } else {
+        let first = preview.unwrap_or(queue);
+        activity.0 <= avatar.0 + 1.
+            && activity.0 >= left.0 - 1.
+            && first.1 - (avatar.1 + avatar.3) >= outset + 2.
+            && preview.is_none_or(|p| p.1 + p.3 < queue.1)
+    };
     check(
-        mute.is_some(),
-        &format!("mute icon {mute:?} clear of queue {queue:?}"),
+        placed && within(&avatar, &area) && gap >= 2.,
+        &format!(
+            "captions clear portrait {avatar:?} and mute {mute:?}, inline {together}, needed {needed}, column {}",
+            right - name.0
+        ),
     );
 }
