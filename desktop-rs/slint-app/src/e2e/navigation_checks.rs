@@ -13,7 +13,6 @@ pub(super) fn check_busy_preview(window: &crate::AppWindow, session: &str, text:
 pub(super) fn check_sidebar_text(window: &crate::AppWindow, session: &str, text: &str, preview: bool) {
     use i_slint_core::{
         item_tree::ItemRc,
-        items::{ComplexText, SimpleText},
         window::WindowInner,
     };
     let root = ItemRc::new_root(WindowInner::from_pub(window.window()).component());
@@ -21,18 +20,7 @@ pub(super) fn check_sidebar_text(window: &crate::AppWindow, session: &str, text:
     let Some(row) = row else {
         return check(false, &format!("missing sidebar row for {session}"));
     };
-    let mut labels = vec![];
-    row_overlap_checks::visit(&row, &mut |item| {
-        if !item.is_visible() {
-            return true;
-        }
-        let label = item.downcast::<SimpleText>().map(|t| t.as_pin_ref().text())
-            .or_else(|| item.downcast::<ComplexText>().map(|t| t.as_pin_ref().text()));
-        if label.is_some_and(|t| t == text) {
-            labels.push(row_overlap_checks::rect(item));
-        }
-        false
-    });
+    let labels = sidebar_labels(&row, text);
     let natural = gallery::options::text_size(&row, text);
     let row_rect = row_overlap_checks::rect(&row);
     let fits = if preview && window.get_explorer_compact() {
@@ -44,6 +32,23 @@ pub(super) fn check_sidebar_text(window: &crate::AppWindow, session: &str, text:
         ))
     };
     check(fits, &format!("{session} sidebar text {text:?} requires {natural:?} in {labels:?}"));
+}
+
+pub(super) fn sidebar_labels(row: &i_slint_core::item_tree::ItemRc, text: &str) -> Vec<Rect> {
+    use i_slint_core::items::{ComplexText, SimpleText};
+    let mut labels = vec![];
+    row_overlap_checks::visit(row, &mut |item| {
+        if !item.is_visible() {
+            return true;
+        }
+        let label = item.downcast::<SimpleText>().map(|t| t.as_pin_ref().text())
+            .or_else(|| item.downcast::<ComplexText>().map(|t| t.as_pin_ref().text()));
+        if label.is_some_and(|t| t == text) {
+            labels.push(row_overlap_checks::rect(item));
+        }
+        false
+    });
+    labels
 }
 
 /// `--check lifecycle --out DIR`: Relaunch (profile or overview) opens the
