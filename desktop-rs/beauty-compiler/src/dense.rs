@@ -303,7 +303,7 @@ pub(crate) fn inspect(root: &SyntaxNode, problems: &mut Vec<String>) {
                 {
                     reject(
                         problems,
-                        "busy hue · reserve success for outcomes and use the workspace accent for work",
+                        "busy hue · reserve success for outcomes and keep work text neutral",
                     );
                 }
                 if element(&node) == "ComposerSurface" {

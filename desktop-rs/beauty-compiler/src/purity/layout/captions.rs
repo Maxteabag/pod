@@ -21,17 +21,19 @@ pub(super) fn check(row: &Node, report: &mut impl FnMut(&str)) {
         in_stack(p)
             && visible_when(p).as_deref() == Some("!root.status-preview&&root.captions-below")
     });
-    let inline = previews.iter().any(|p| {
-        visible_when(p).as_deref() == Some("!root.status-preview&&!root.captions-below")
-            && elements(p).next().is_some_and(|line| {
-                in_stack(&line)
-                    && visible_when(&line).as_deref()
-                        == Some("!root.status-preview||root.chat.muted||root.chat.queued>0")
-            })
-    });
+    let companion = previews
+        .iter()
+        .find(|p| visible_when(p).as_deref() == Some("!root.status-preview&&!root.captions-below"))
+        .and_then(|p| elements(p).next())
+        .filter(|line| {
+            in_stack(line)
+                && kind(line) == "HorizontalLayout"
+                && visible_when(line).as_deref()
+                    == Some("!root.status-preview||root.chat.muted||root.chat.queued>0")
+        });
     if previews.len() != 2
         || !separate
-        || !inline
+        || companion.is_none()
         || !matches!(activity.as_slice(), [a] if in_stack(a)
             && visible_when(a).as_deref() == Some(r#"root.chat.activity!="""#)
             && binding(a, "wrap").as_deref() == Some("root.captions-below?word-wrap:no-wrap"))
@@ -45,7 +47,8 @@ pub(super) fn check(row: &Node, report: &mut impl FnMut(&str)) {
     let arranged = matches!(queue.as_slice(), [label] if
         visible_when(label).as_deref() == Some("root.chat.queued>0")
             && matches(label, &[("min-width", "0px"), ("wrap", "word-wrap")])
-            && elements(label).next().is_some_and(|line| in_stack(&line)));
+            && binding(label, "visible").is_none_or(|v| v == "true")
+            && elements(label).next().zip(companion).is_some_and(|(line, slot)| line.node == slot.node));
     let clear = children().any(|n| {
         named(&n, "title-line")
             && binding(&n, "min-height").as_deref()

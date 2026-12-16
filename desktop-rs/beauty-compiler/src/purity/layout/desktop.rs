@@ -35,7 +35,18 @@ fn signals(row: &Node, report: &mut impl FnMut(&str)) {
         ) && name
             .descendants()
             .filter(|n| n.kind() == K::Element)
-            .all(|n| binding(&n, "color").is_none_or(|ink| !ink.contains("Palette.accent")))
+            .all(|n| {
+                binding(&n, "color").is_none_or(|ink| {
+                    ![
+                        "Palette.accent",
+                        "Palette.success",
+                        "Palette.warning",
+                        "Palette.danger",
+                    ]
+                    .iter()
+                    .any(|hue| ink.contains(hue))
+                })
+            })
             && children(name).any(|n| {
                 named(&n, "name")
                     && binding(&n, "color").as_deref()
@@ -225,6 +236,17 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
             }
         }
         "Row" => {
+            // Only the activity line switches between ongoing work and an
+            // idle warning. The name keeps neutral ink during both states.
+            if get("color").is_some_and(|ink| {
+                if get("text").as_deref() == Some("root.chat.activity") {
+                    ink != "root.chat.busy?Palette.muted:Palette.warning"
+                } else {
+                    ink.contains("root.chat.busy?")
+                }
+            }) {
+                report("E: reserve the work and warning color switch for the activity line");
+            }
             if get("portrait-inset").is_some() {
                 signals(node, report);
             }

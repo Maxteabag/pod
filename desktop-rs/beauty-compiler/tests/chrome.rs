@@ -452,6 +452,31 @@ fn shared_lane_and_busy_indicator_keep_their_own_roles() {
         Text { text: root.chat.name; color: root.chat.busy && !root.cursor ? Palette.accent : Palette.chrome-text; }
     }";
     rejects_change("busy hue", name, "Palette.accent", "Palette.success");
+    let row = include_str!("../../slint-app/ui/sidebar/row.slint");
+    for (from, to) in [
+        (
+            "transparent : Palette.chrome-text",
+            "transparent : Palette.warning",
+        ),
+        (
+            "transparent : Palette.chrome-text",
+            "transparent : Palette.success",
+        ),
+        (
+            "Palette.chrome-text.mix(shimmer.low",
+            "Palette.warning.mix(shimmer.low",
+        ),
+        (
+            "root.chat.busy ? Palette.muted",
+            "root.chat.busy ? Palette.accent",
+        ),
+        (
+            "Palette.muted : Palette.warning",
+            "Palette.muted : Palette.success",
+        ),
+    ] {
+        rejects_change("E:", row, from, to);
+    }
     let story = "component Row inherits Rectangle {
         AgentAvatar { ring-color: root.chat.story-unseen || root.attention ? Palette.accent : Palette.border; }
     }";
@@ -489,9 +514,19 @@ fn shared_lane_and_busy_indicator_keep_their_own_roles() {
     );
     rejects_change(
         "busy hue",
-        include_str!("../../slint-app/ui/sidebar/row.slint"),
+        row,
         "root.chat.busy ? Palette.muted : Palette.warning",
         "root.chat.busy ? Palette.success : Palette.warning",
+    );
+    // Work shimmers in the name. The trailing solid badge is unread.
+    let start = row.find("if root.chat.unread-count > 0: Badge").unwrap();
+    let end = start + row[start..].find("accessible-role:").unwrap();
+    let badge = &row[start..end];
+    rejects_change(
+        "keep unread status",
+        row,
+        badge,
+        &badge.replace("tone: Palette.accent", "tone: Palette.success"),
     );
 }
 
@@ -605,12 +640,14 @@ fn a_muted_queue_can_use_both_columns_below_the_portrait() {
     ] {
         rejects_change("give a crowded queue", row, from, to);
     }
-    rejects_change(
-        "give a crowded queue",
-        row,
-        label,
-        &label.replace("word-wrap", "no-wrap"),
-    );
+    for broken in [
+        label.replace("word-wrap", "no-wrap"),
+        label.replace("RevealText {", "RevealText { visible: false;"),
+        // Move the otherwise intact queue to a hidden sibling of the preview row.
+        format!("}} if false: HorizontalLayout {{ {label}"),
+    ] {
+        rejects_change("give a crowded queue", row, label, &broken);
+    }
 }
 
 #[test]
