@@ -432,6 +432,17 @@ export component LiveItem inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { ArtifactBridge.keyboard-navigation = false; ArtifactBridge.open(root.live.key); }
     }
+    property <length> clock-size: root.tiny ? Math.min(ChatText.detail, Grid.u6) : ChatText.detail;
+    // Measure the selected code face independently of the fitted text.
+    clock-sample := Text {
+        x: 0px;
+        y: 0px;
+        min-width: 0px;
+        visible: false;
+        text: root.stacked ? root.live.meta : "";
+        font-size: root.clock-size;
+        font-family: Palette.code-family;
+    }
     property <length> compact-pad: Math.clamp((root.lane-width - Grid.u21) / 2, Space.tight, Space.small);
     property <length> leading-pad: root.tiny ? root.compact-pad : (root.calm-accordion ? Space.room : Space.tight) * ChatText.scale;
     property <length> trailing-pad: root.tiny ? root.compact-pad : (root.calm-accordion ? Space.normal : Space.tight) * ChatText.scale;
@@ -544,11 +555,12 @@ export component LiveItem inherits Rectangle {
             }
         }
         if root.stacked && root.live.meta != "": timing := VerticalLayout {
-            // Use the natural clock width and leave room for the O key in
-            // either focus state. Changing focus must not move the text.
+            // Reserve five em for an hours clock and a separate key slot.
+            // A tick must not change a measured row's height offscreen.
             property <length> room: root.lane-width - root.leading-pad - root.trailing-pad;
-            property <length> key-room: Math.max(0px, self.room - clock.preferred-width - Space.pin);
-            property <bool> key-below: root.live.expandable && self.key-room < Grid.u16;
+            property <bool> key-below: root.live.expandable && self.room < 5 * root.clock-size + Space.pin + Grid.u16;
+            property <length> clock-room: root.live.expandable && !self.key-below ? self.room - Space.pin - Grid.u16 : self.room;
+            property <length> key-room: Math.max(Grid.u16, self.room - clock.preferred-width - Space.pin);
             spacing: (root.calm-accordion ? Space.tight : Space.pin) * ChatText.scale;
             HorizontalLayout {
                 height: root.secondary-height;
@@ -556,8 +568,8 @@ export component LiveItem inherits Rectangle {
                 clock := Text {
                     text: root.live.meta;
                     font-family: Palette.code-family;
-                    font-size: root.tiny ? Math.min(ChatText.detail, Grid.u6,
-                        Math.max(Grid.u5, timing.room / Math.max(1, self.text.character-count * 0.6))) : ChatText.detail;
+                    font-size: Math.min(root.clock-size, Math.max(Grid.u5,
+                        root.clock-size * (timing.clock-room / Math.max(Grid.pixel, clock-sample.preferred-width))));
                     color: root.live.status == "failed" ? Palette.danger : Palette.faint;
                     min-width: 0px;
                     horizontal-stretch: 1;
