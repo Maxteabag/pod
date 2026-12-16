@@ -25,6 +25,7 @@ export struct ModuleJanitor {
     hook: string,
     routing: string,
     estimate: string,
+    estimate-label: string,
     observed: string,
     customized: bool,
     active: bool,
@@ -393,7 +394,7 @@ component JanitorCard inherits Rectangle {
             text: root.janitor.estimate;
             color: Palette.chrome-text;
             accessible-role: text;
-            accessible-label: self.text;
+            accessible-label: root.janitor.estimate-label;
             accessible-id: "module-estimate:" + root.janitor.id;
         }
         DetailText { text: root.janitor.observed; }
