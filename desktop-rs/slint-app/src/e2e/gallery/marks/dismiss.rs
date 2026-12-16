@@ -73,6 +73,7 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
         ));
     }
 
+    keyboard_owners(stages);
     stages.push((
         "mark before a sidebar press",
         Box::new(|_, _, _| {
@@ -142,6 +143,93 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
             check(
                 t < Duration::from_secs(2) && app.marked_row().is_empty(),
                 "returning before expiry does not revive the mark",
+            );
+            true
+        }),
+    ));
+}
+
+// Competing dismissals keep their existing priority. A message jump should
+// survive closing an error banner, then leave on the next plain Escape.
+fn keyboard_owners(stages: &mut Vec<Stage>) {
+    stages.push((
+        "show a chat error over a jump",
+        Box::new(|app, _, _| {
+            crate::search_view::reveal(&app_now(), "rachel", "r2");
+            app.engine
+                .borrow_mut()
+                .report_error("Temporary test banner");
+            crate::pump();
+            true
+        }),
+    ));
+    stages.push((
+        "dismiss only the banner",
+        Box::new(|app, w, t| {
+            if t < Duration::from_millis(300) || !w.get_error().contains("Temporary test banner") {
+                return false;
+            }
+            check(
+                app.marked_row() == "r2",
+                "both a banner and a mark are showing",
+            );
+            headless::press(Key::Escape);
+            true
+        }),
+    ));
+    stages.push((
+        "give the chat the next Escape",
+        Box::new(|app, w, t| {
+            if !w.get_error().is_empty() || t < Duration::from_millis(250) {
+                return false;
+            }
+            check(
+                app.marked_row() == "r2",
+                "the banner took the first Escape without losing the jump",
+            );
+            headless::press(Key::Escape);
+            check(
+                app.marked_row().is_empty(),
+                "the next Escape clears the jump",
+            );
+            headless::press_with(&[Key::Control, Key::Shift], Key::F11);
+            true
+        }),
+    ));
+    stages.push((
+        "jump in Zen reading mode",
+        Box::new(|_, w, t| {
+            if !w.get_zen_active() || !report().transcript_focused || t < Duration::from_millis(300)
+            {
+                return false;
+            }
+            crate::search_view::reveal(&app_now(), "rachel", "r1");
+            true
+        }),
+    ));
+    stages.push((
+        "leave Zen with a marked question",
+        Box::new(|app, _, t| {
+            if t < Duration::from_millis(350) || app.marked_row() != "r1" {
+                return false;
+            }
+            headless::press(Key::Escape);
+            check(
+                app.marked_row().is_empty(),
+                "Escape clears the mark when leaving Zen",
+            );
+            true
+        }),
+    ));
+    stages.push((
+        "Zen restores normal chat navigation",
+        Box::new(|app, w, t| {
+            if t < Duration::from_millis(400) {
+                return false;
+            }
+            check(
+                !w.get_zen_active() && report().transcript_focused && app.marked_row().is_empty(),
+                "Zen closed with transcript focus and no stale jump",
             );
             true
         }),
