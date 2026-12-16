@@ -153,11 +153,15 @@ pub(super) fn relaunch(stages: &mut Vec<Stage>) {
             }
             launch_view::open_start_agent(&app_now(), w, "mike", "Mike");
             let start = w.global::<StartAgent>();
+            let pending = app.engine.borrow().model_catalog_pending();
+            let active = start.get_backend_index();
+            let ready = start.get_can_start();
             check(
-                app.engine.borrow().model_catalog_pending()
-                    && !start.get_can_start()
-                    && start.get_backend_index() == -1,
-                "the provisional provider cannot replace Codex",
+                pending && !ready && active == -1
+                    && start.get_model_labels().row_count() == 0
+                    && start.get_effort_labels().row_count() == 0
+                    && start.get_mcp_servers().row_count() == 0,
+                &format!("the provisional provider cannot replace Codex, pending {pending}, ready {ready}, index {active}"),
             );
             hold("/agent-model-options", "", false);
             true
