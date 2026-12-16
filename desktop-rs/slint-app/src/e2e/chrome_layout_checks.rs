@@ -164,7 +164,7 @@ pub(super) fn ancestors(item: ItemRc) -> impl Iterator<Item = ItemRc> {
     })
 }
 
-fn sidebar_box(w: &AppWindow) -> Option<Rect> {
+pub(super) fn sidebar_box(w: &AppWindow) -> Option<Rect> {
     let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
     let header = descendant(&root, "sidebar-new-chat")?;
     let panel = ancestors(header)

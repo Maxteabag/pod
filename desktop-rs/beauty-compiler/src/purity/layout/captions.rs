@@ -1,0 +1,93 @@
+//! A narrow sidebar must leave the queued count, live activity and real preview legible.
+use super::{K, Node, binding, elements, kind, matches, named, visible_when};
+
+// Inspect the entire row. A per-label rule alone would let a deleted
+// preview, activity or queue pass because the element was never visited.
+pub(super) fn check(row: &Node, report: &mut impl FnMut(&str)) {
+    let children = || row.descendants().filter(|n| n.kind() == K::Element);
+    let in_stack = |n: &Node| elements(n).next().is_some_and(|p| named(&p, "captions"));
+    let mut previews = Vec::new();
+    let mut activity = Vec::new();
+    let mut queue = Vec::new();
+    for child in children() {
+        match (kind(&child).as_str(), binding(&child, "text").as_deref()) {
+            ("Text", Some("root.chat.preview")) => previews.push(child),
+            ("Text", Some("root.chat.activity")) => activity.push(child),
+            ("RevealText", Some("queue-size.text")) => queue.push(child),
+            _ => {}
+        }
+    }
+    let separate = previews.iter().any(|p| {
+        in_stack(p)
+            && visible_when(p).as_deref() == Some("!root.status-preview&&root.captions-below")
+    });
+    let inline = previews.iter().any(|p| {
+        visible_when(p).as_deref() == Some("!root.status-preview&&!root.captions-below")
+            && elements(p).next().is_some_and(|line| {
+                in_stack(&line)
+                    && visible_when(&line).as_deref()
+                        == Some("!root.status-preview||root.chat.muted||root.chat.queued>0")
+            })
+    });
+    if previews.len() != 2
+        || !separate
+        || !inline
+        || !matches!(activity.as_slice(), [a] if in_stack(a)
+            && visible_when(a).as_deref() == Some(r#"root.chat.activity!="""#)
+            && binding(a, "wrap").as_deref() == Some("root.captions-below?word-wrap:no-wrap"))
+        || binding(row, "status-preview").as_deref()
+            != Some(
+                r#"root.chat.busy&&root.chat.activity!=""&&root.chat.activity==root.chat.preview"#,
+            )
+    {
+        report("C: show the busy status once at full width, clear of queue and mute labels");
+    }
+    let arranged = matches!(queue.as_slice(), [label] if
+        visible_when(label).as_deref() == Some("root.chat.queued>0")
+            && matches(label, &[("min-width", "0px"), ("wrap", "word-wrap")])
+            && elements(label).next().is_some_and(|line| in_stack(&line)));
+    let clear = children().any(|n| {
+        named(&n, "title-line")
+            && binding(&n, "min-height").as_deref()
+                == Some(
+                    "root.captions-below?root.top-height-2*root.row-pad+AvatarArt.ring-outset:0px",
+                )
+    });
+    let span = children().any(|n| {
+        named(&n, "captions")
+            && matches(
+                &n,
+                &[
+                    (
+                        "x",
+                        "root.captions-below?-root.avatar-size-root.column-gap:0px",
+                    ),
+                    ("width", "parent.width-self.x"),
+                ],
+            )
+            && elements(&n)
+                .next()
+                .and_then(|p| visible_when(&p))
+                .as_deref()
+                == Some("!root.compact")
+    });
+    if !arranged
+        || !clear
+        || !span
+        || !matches(
+            row,
+            &[
+                (
+                    "queue-width",
+                    "queue-size.preferred-width+(root.chat.muted?ChromeText.detail+Space.small:0px)",
+                ),
+                (
+                    "captions-below",
+                    "!root.compact&&root.chat.queued>0&&root.column-room<root.queue-width+(root.status-preview?0px:Grid.u24+Space.small)",
+                ),
+            ],
+        )
+    {
+        report("C: give a crowded queue the portrait column and wrap its full label");
+    }
+}

@@ -1,12 +1,13 @@
 //! The status and the queue can both be wider than the text column. Count
 //! unique visible labels and shape each with the renderer at its actual width.
 use super::super::{
-    check,
-    chrome_layout_checks::descendant,
+    Rect, Stage, check,
+    chrome_layout_checks::{descendant, sidebar_box},
+    control, gallery,
     gallery::errorbar::label_bounds,
     navigation_checks::sidebar_labels,
     row_overlap_checks::{rect, visit},
-    within,
+    shot, within,
 };
 use i_slint_core::{
     item_tree::ItemRc,
@@ -15,22 +16,93 @@ use i_slint_core::{
 };
 use slint::ComponentHandle;
 
-pub(super) fn inspect(window: &crate::AppWindow) {
+const TASK: &str = "Running the tests";
+const MESSAGE: &str = "Build notes";
+
+pub(super) fn stage(out: &str, distinct: bool) -> Stage {
+    let out = out.to_owned();
+    let mut ready = None;
+    let name = if distinct {
+        "nested-03d-message"
+    } else {
+        "nested-03c-muted"
+    };
+    (
+        name,
+        Box::new(move |_, window, elapsed| {
+            let Some(nina) = super::chat(window, "nina") else {
+                return false;
+            };
+            let expected = if distinct { MESSAGE } else { TASK };
+            if !nina.muted
+                || !nina.queue_paused
+                || nina.queued != 1
+                || nina.preview != expected
+                || elapsed < std::time::Duration::from_millis(500)
+            {
+                return false;
+            }
+            let drawn = crate::headless::frames_drawn();
+            if drawn == *ready.get_or_insert(drawn) {
+                return false;
+            }
+            check(
+                nina.depth == 2 && nina.selected && nina.busy && nina.activity == TASK,
+                "the muted grandchild is busy with a paused queue",
+            );
+            if let Ok(theme) = std::env::var("CLARP_CHECK_THEME") {
+                gallery::verify_theme("narrow helper", &theme);
+            }
+            inspect(window, distinct);
+            shot(&out, name);
+            if !distinct {
+                let change = control(
+                    "/__control/agent",
+                    &serde_json::json!({"session": "nina", "set": {"last_message": MESSAGE}}),
+                );
+                check(
+                    change.is_ok(),
+                    "a message replaces the status preview during the same queued turn",
+                );
+            }
+            true
+        }),
+    )
+}
+
+fn inspect(window: &crate::AppWindow, distinct: bool) {
     let root = ItemRc::new_root(WindowInner::from_pub(window.window()).component());
     let Some(row) = descendant(&root, "sidebar-row:nina") else {
         return check(false, "missing muted Nina row");
     };
     let area = rect(&row);
+    let panel = sidebar_box(window);
+    check(
+        !window.get_explorer_compact()
+            && panel.is_some_and(|p| (p.2 - 180.).abs() <= 0.5 && within(&area, &p)),
+        &format!("minimum expanded sidebar {panel:?} contains Nina {area:?}"),
+    );
+    let frame = crate::headless::frame_rgb();
+    let scale = window.window().scale_factor();
+    let contrast = |(x, y, w, h): Rect| {
+        let pixel = |v: f32| (v * scale).round() as u32;
+        let samples = (pixel(y)..pixel(y + h).min(frame.height()))
+            .flat_map(|j| (pixel(x)..pixel(x + w).min(frame.width())).map(move |i| (i, j)));
+        beauty_compiler::geometry::ink_ratio(samples.map(|(i, j)| frame.get_pixel(i, j).0))
+    };
     let fitted = |text| {
         let labels = sidebar_labels(&row, text);
         let fit = label_bounds(&row, text);
+        let ratio = fit.map(contrast).unwrap_or_default();
         check(
-            labels.len() == 1 && fit.is_some(),
-            &format!("narrow helper shows {text:?} in full once in {labels:?}, row {area:?}"),
+            labels.len() == 1 && fit.is_some() && ratio >= 3.,
+            &format!(
+                "narrow helper shows {text:?} in full once in {labels:?}, ink {ratio:.2}:1, row {area:?}"
+            ),
         );
         fit
     };
-    let activity = fitted("Running the tests");
+    let activity = fitted(TASK);
     let queue = fitted("1 queued · paused");
     let (Some(activity), Some(queue)) = (activity, queue) else {
         return;
@@ -39,13 +111,25 @@ pub(super) fn inspect(window: &crate::AppWindow) {
         queue.1 + queue.3 < activity.1 && activity.0 + activity.2 <= area.0 + area.2 - 2.,
         "queue and activity have separate lines and clear the row edge",
     );
+    let first_line = if distinct {
+        let Some(preview) = fitted(MESSAGE) else {
+            return;
+        };
+        check(
+            preview.1 + preview.3 < queue.1,
+            "a distinct preview clears the queue",
+        );
+        preview
+    } else {
+        queue
+    };
     let avatar = descendant(&row, "sidebar-avatar:nina").as_ref().map(rect);
     let outset = window.global::<crate::AvatarArt>().get_ring_outset();
     check(
         avatar.is_some_and(|r| {
             within(&r, &area)
                 && (activity.0 - r.0).abs() <= 1.
-                && queue.1 - (r.1 + r.3) >= outset + 2.
+                && first_line.1 - (r.1 + r.3) >= outset + 2.
         }),
         &format!("captions start below the portrait {avatar:?} and its Story clearance {outset}"),
     );
