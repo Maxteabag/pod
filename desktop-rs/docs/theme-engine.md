@@ -398,6 +398,15 @@ the form. If the sidebar had focus, its search field hands off to Settings
 search and its chat list hands off to the Settings list. The `settings`
 check types into the search field after toggling the sidebar off and back on.
 
+Search for `home` with the chat list open. A long export path or keyboard
+reference moves below the name and scope badge when it cannot fit beside
+them. The row grows with the wrapped value. The `settings` check compares
+each visible name with its unwrapped width and verifies the position of
+the badge, the complete value and the next row at 760 and 1280 logical
+pixels. It repeats the compact check at 150% text size and requires the
+short Ctrl+B value to remain inline. Use `CLARP_CHECK_THEME` to select a
+preset for the scope and search checks.
+
 Inspect the PNGs alongside `manifest.json`. The manifest records the
 binary hash, each captured image hash and failures. A missing capture,
 wrong image size, failed app check or changed binary fails the driver.
