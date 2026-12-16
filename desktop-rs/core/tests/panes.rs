@@ -495,6 +495,34 @@ fn a_hidden_reader_never_replaces_a_chat_layout_on_restart() {
 }
 
 #[test]
+fn moving_a_chat_cannot_turn_an_extra_reader_level_into_a_saved_split() {
+    let (store, dir) = temp_store();
+    let mut panes = PaneTree::persisted(&store, false);
+    let main = panes.active_workspace().to_owned();
+    panes.set_active_session("first");
+    for i in 0..8 {
+        panes.split_active("vertical", &format!("nested-{i}"));
+    }
+    let layout = panes.pane_layout();
+    let owner = panes.active_pane_id().to_owned();
+    panes.open_artifact_pane(&owner);
+    panes.zoom_compact_reader();
+    panes.create_workspace("Other");
+    panes.set_active_session("moving");
+    let from = panes.active_workspace().to_owned();
+    panes.move_active_to_workspace(&main);
+    assert_eq!(panes.active_workspace(), from);
+    assert_eq!(panes.active_session(), "moving");
+    panes.flush_writes(&store);
+    let mut restored = PaneTree::persisted(&store, true);
+    assert_eq!(restored.workspaces().len(), 2);
+    assert_eq!(restored.active_session(), "moving");
+    restored.switch_workspace(&main);
+    assert_eq!(restored.pane_layout(), layout);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn move_active_and_toggle_split_flip_between_horizontal_and_vertical() {
     let mut panes = PaneTree::new();
     panes.set_active_session("top");
