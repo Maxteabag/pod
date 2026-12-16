@@ -109,3 +109,96 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         }),
     ));
 }
+
+// An existing Codex agent can outlive a Claude-only catalog. A later
+// catalog offering both must preserve the original model and effort.
+pub(super) fn relaunch(stages: &mut Vec<Stage>) {
+    stages.push((
+        "restore an existing provider during Relaunch",
+        Box::new(|app, _, _| {
+            let agent =
+                json!({"session":"mike","set":{"model":"gpt-5","effort":"high"},"announce":false});
+            let catalog = json!({"providers":{
+                "claude":{"label":"Claude","sort_index":1},
+                "codex":{"label":"Codex","sort_index":2,"models":[
+                    {"id":"gpt-5","label":"GPT-5","supported_efforts":["low","high"]}
+                ]}
+            }});
+            check(
+                control("/__control/agent", &agent).is_ok(),
+                "seed Mike's model and effort",
+            );
+            check(
+                control("/__control/catalog", &catalog).is_ok(),
+                "offer both providers",
+            );
+            hold("/agent-model-options", "", true);
+            app.engine.borrow_mut().reconnect();
+            crate::pump();
+            true
+        }),
+    ));
+    stages.push((
+        "preserve a provider absent from the cached list",
+        Box::new(|app, w, _| {
+            if !app
+                .engine
+                .borrow()
+                .roster()
+                .find("mike")
+                .is_some_and(|a| a.backend == "codex" && a.model == "gpt-5" && a.effort == "high")
+                || app.engine.borrow().confirmed_server_id() != Some("third")
+            {
+                return false;
+            }
+            launch_view::open_start_agent(&app_now(), w, "mike", "Mike");
+            let start = w.global::<StartAgent>();
+            check(
+                app.engine.borrow().model_catalog_pending()
+                    && !start.get_can_start()
+                    && start.get_backend_index() == -1,
+                "the provisional provider cannot replace Codex",
+            );
+            hold("/agent-model-options", "", false);
+            true
+        }),
+    ));
+    stages.push((
+        "confirm Relaunch with the restored provider",
+        Box::new(|app, w, t| {
+            if !app.engine.borrow().model_catalog_loaded() || t < Duration::from_millis(350) {
+                return false;
+            }
+            let start = w.global::<StartAgent>();
+            check(
+                start.get_can_start()
+                    && start.get_backend_index() == 1
+                    && posts("/agents").len() == 1,
+                "Relaunch restored Codex without a submission",
+            );
+            start.invoke_start();
+            true
+        }),
+    ));
+    stages.push((
+        "inspect restored Relaunch payload",
+        Box::new(|_, w, _| {
+            let sent = posts("/agents");
+            if sent.len() < 2 || !w.get_overlay().is_empty() {
+                return false;
+            }
+            let body = &sent[1]["body"];
+            check(
+                sent.len() == 2
+                    && body["replace_sid"] == "mike"
+                    && body["backend"] == "codex"
+                    && body["model"] == "gpt-5"
+                    && body["effort"] == "high",
+                &format!(
+                    "one confirmed Relaunch retains the original provider, model and effort {body}"
+                ),
+            );
+            true
+        }),
+    ));
+}
