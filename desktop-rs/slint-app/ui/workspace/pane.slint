@@ -583,9 +583,9 @@ export component Pane inherits Rectangle {
           }
           // The name opens the profile. Availability and actions share the same row.
           if root.agent-header: PaneHeader {
-            x: root.pane-side;
+            x: transcript.x;
             y: root.pane-top;
-            width: parent.width - 2 * root.pane-side;
+            width: transcript.width;
             height: Look.header-height;
             background: root.background;
             pane: root.pane;
