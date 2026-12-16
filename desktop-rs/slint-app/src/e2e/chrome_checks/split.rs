@@ -201,6 +201,15 @@ pub(super) fn keyboard_split(width: f32, frame: &'static str, out: String) -> St
             compact_prompt(w, chat, Clock::Keyboard);
             reply_clock(w, chat);
             frame_edges(w, chat, outer.0, outer.0 + outer.2);
+            let title = rect(&element(&format!("pane-name:{}", app.active_id())));
+            let warning = rect(&element(&format!("composer-meter:{}", app.active_id())));
+            check(
+                view().meter_warn
+                    && title.0 >= chat.0
+                    && title.2 >= 14.
+                    && title.0 + title.2 + 1.99 <= warning.0,
+                &format!("the agent initial {title:?} keeps a gap before the warning {warning:?}"),
+            );
             shot(&out, frame);
             true
         }),
