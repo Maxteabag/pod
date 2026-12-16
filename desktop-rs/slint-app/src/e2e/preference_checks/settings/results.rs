@@ -3,12 +3,15 @@
 use super::{AppWindow, Duration, Key, Model, Stage, check, headless, shot};
 use crate::e2e::{
     app_now,
-    chrome_layout_checks::descendant,
-    gallery::{errorbar::label_bounds, options::text_size},
+    chrome_layout_checks::{ancestors, descendant},
+    gallery::{
+        errorbar::{label_bounds, label_item},
+        options::text_size,
+    },
     row_overlap_checks::rect,
 };
-use beauty_compiler::geometry::Box2;
-use i_slint_core::{item_tree::ItemRc, window::WindowInner};
+use beauty_compiler::geometry::{Box2, desktop::setting_result};
+use i_slint_core::{item_tree::ItemRc, items::Flickable, window::WindowInner};
 use slint::ComponentHandle;
 
 fn inspect(w: &AppWindow, labels: &[&str], inline: bool) {
@@ -27,24 +30,26 @@ fn inspect(w: &AppWindow, labels: &[&str], inline: bool) {
             continue;
         };
         let title = painted(label);
+        // Pick the scope from this title's own layout. Both hits say Client.
+        let scope = label_item(&list, label).and_then(|text| {
+            ancestors(text)
+                .take_while(|node| node.downcast::<Flickable>().is_none())
+                .find_map(|node| label_bounds(&node, &row.scope_label))
+                .map(|(x, y, w, h)| Box2(x, y, w, h))
+        });
         let detail = painted(&row.detail);
         let natural = text_size(&list, label);
+        let fits = match (title, natural, scope, detail) {
+            (Some(a), Some(size), Some(b), Some(c)) => {
+                setting_result(bounds, a, size, b, c, inline, scale)
+                    && last.is_none_or(|end: f32| end + 2. <= a.1.min(b.1).min(c.1))
+            }
+            _ => false,
+        };
         check(
-            natural.zip(title).is_some_and(|((width, line), b)| {
-                b.2 + 1. >= width && b.3 + 1. >= line && bounds.shows(Some(b), scale)
-            }),
-            &format!("{label} shows its full name {natural:?} in {title:?}"),
-        );
-        check(
-            title.zip(detail).is_some_and(|(a, b)| {
-                let side = a.right() + 4. <= b.0 && a.1 < b.bottom() && b.1 < a.bottom();
-                let below = a.bottom() + 2. <= b.1;
-                (side || (!inline && below))
-                    && bounds.shows(Some(b), scale)
-                    && last.is_none_or(|end: f32| end + 2. <= a.1.min(b.1))
-            }),
+            fits,
             &format!(
-                "{label} keeps its complete value {detail:?} clear of its title and neighbours in {bounds:?}, inline required {inline}"
+                "{label} shows its complete name {natural:?} in {title:?}, scope {scope:?} and value {detail:?} in {bounds:?}, inline required {inline}"
             ),
         );
         last = title.zip(detail).map(|(a, b)| a.bottom().max(b.bottom()));

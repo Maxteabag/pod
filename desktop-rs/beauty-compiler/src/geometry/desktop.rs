@@ -47,6 +47,36 @@ impl Surface {
     }
 }
 
+/// A Settings result has a name and scope badge, then a full value beside
+/// or below the name. A visible ellipsis is not proof that the name fits.
+pub fn setting_result(
+    viewport: Box2,
+    name: Box2,
+    natural: (f32, f32),
+    scope: Box2,
+    value: Box2,
+    require_inline: bool,
+    scale: f32,
+) -> bool {
+    let eps = tolerance(scale);
+    let inline =
+        scope.right() + 4. <= value.0 && value.1 < name.bottom() && name.1 < value.bottom();
+    let below =
+        name.bottom().max(scope.bottom()) + 2. <= value.1 + eps && (name.0 - value.0).abs() <= eps;
+    valid(viewport)
+        && [name, scope, value]
+            .into_iter()
+            .all(|b| valid(b) && viewport.shows(Some(b), scale))
+        && natural.0 > 0.
+        && natural.1 > 0.
+        && name.2 + eps >= natural.0
+        && name.3 + eps >= natural.1
+        && name.right() + 4. <= scope.0
+        && name.1 < scope.bottom()
+        && scope.1 < name.bottom()
+        && (inline || (!require_inline && below))
+}
+
 /// Use the full shaped string, even for text that Slint can elide.
 /// Neighbouring hit targets must have a real gap along at least one axis.
 pub fn effort_grid(choices: &[(Box2, (f32, f32))]) -> bool {

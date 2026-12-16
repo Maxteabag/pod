@@ -7,6 +7,30 @@ fn surface(bounds: Box2, radius: f32) -> Surface {
 }
 
 #[test]
+fn settings_values_leave_the_name_visible_at_both_widths() {
+    let view = Box2(284., 144., 452., 500.);
+    let title = Box2(296., 150., 150., 20.);
+    let scope = Box2(454., 151., 48., 18.);
+    let tail = Box2(296., 174., 410., 34.);
+    let fits = |name, badge, value, inline| {
+        setting_result(view, name, (131., 19.), badge, value, inline, 1.25)
+    };
+    assert!(fits(title, scope, tail, false));
+    assert!(fits(title, scope, Box2(520., 150., 150., 20.), true));
+    assert!(!fits(
+        Box2(296., 150., 13., 20.),
+        Box2(317., 151., 48., 18.),
+        Box2(379., 150., 322., 20.),
+        false
+    ));
+    assert!(!fits(title, scope, tail, true));
+    assert!(!fits(title, scope, Box2(296., 169., 410., 34.), false));
+    assert!(!fits(title, scope, Box2(296., 174., 460., 34.), false));
+    assert!(!fits(title, scope, Box2(306., 174., 410., 34.), false));
+    assert!(!fits(title, Box2(439., 150., 46., 18.), tail, false));
+}
+
+#[test]
 fn effort_labels_do_not_fit_in_a_single_shrinking_strip() {
     let widths = [43., 22., 49., 28., 35., 25., 32., 65.];
     let pack = |columns: usize| {
