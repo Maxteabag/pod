@@ -172,4 +172,173 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
             true
         }),
     ));
+    pending_drag(stages, out);
+}
+
+const MIDDLE: &str = "Select these words.";
+
+// A whole-row measurement misses a paragraph rebuilt into a larger TextInput.
+fn paragraph(w: &AppWindow) -> Option<ItemRc> {
+    let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let row = chrome_layout_checks::descendant(&tree, "row:map")?;
+    let mut found = None;
+    row_overlap_checks::visit(&row, &mut |item| {
+        if item.is_visible()
+            && (item.downcast::<StyledTextItem>().is_some_and(|t| {
+                i_slint_core::styled_text::get_raw_text(&t.as_pin_ref().text()) == MIDDLE
+            }) || item
+                .downcast::<TextInput>()
+                .is_some_and(|t| t.as_pin_ref().text() == MIDDLE))
+        {
+            found = Some(item.clone());
+        }
+        found.is_some()
+    });
+    found
+}
+
+// Change the query, then start a drag before the debounce. Keep the mouse down
+// through the lookup so the old match has to keep its original text target.
+fn pending_drag(stages: &mut Vec<Stage>, out: &str) {
+    stages.push(("load a reply with three paragraphs", Box::new(|_, w, _| {
+        check(click("find-close"), "close the first search");
+        check(control("/__control/turns", &json!({"session":"mike","turns":[
+            {"id":"map","role":"assistant","text":format!("I packed a map.\n\n{MIDDLE}\n\nReady for the walk.")},
+            {"id":"list","role":"user","text":"Check the packing list."}
+        ]})).is_ok(), "seed two prefix matches");
+        w.invoke_chat_chosen("mike".into());
+        true
+    })));
+    stages.push((
+        "open Find for the new chat",
+        Box::new(|app, _, _| {
+            if app.active_session() != "mike" || element("row:list").is_none() {
+                return false;
+            }
+            headless::press_with(&[Key::Control], "f");
+            true
+        }),
+    ));
+    stages.push((
+        "find both rows",
+        Box::new(|_, w, _| {
+            if !crate::find_view::focused(w) {
+                return false;
+            }
+            headless::type_text("pack");
+            true
+        }),
+    ));
+    let origin = Rc::new(Cell::new((0., 0.)));
+    let start = origin.clone();
+    let shots = out.to_owned();
+    stages.push((
+        "edit and press the older reply",
+        Box::new(move |app, w, elapsed| {
+            if elapsed < Duration::from_millis(650)
+                || w.global::<FindBridge>().get_total() != 2
+                || app.marked_row() != "list"
+            {
+                return false;
+            }
+            let Some(line) = paragraph(w) else {
+                return false;
+            };
+            let (x, y, _, height) = row_overlap_checks::rect(&line);
+            let (x, y) = (x + 1., y + height / 2.);
+            start.set((x, y));
+            shot(&shots, "jump-06-before-edit");
+            hold(true);
+            check(click("find-field"), "focus the old query");
+            headless::press(Key::End);
+            headless::type_text("ing");
+            check(
+                w.global::<FindBridge>().get_text() == "packing",
+                "narrow the query before pressing",
+            );
+            headless::pointer_move(x, y);
+            crate::platform::desktop::pane_press(slint::LogicalPosition::new(x, y), true);
+            scrollbar_checks::pointer("press", x, y);
+            true
+        }),
+    ));
+    let held = origin.clone();
+    stages.push((
+        "hold the selection through debounce",
+        Box::new(move |app, w, _| {
+            if w.global::<FindBridge>().get_phase() != "asking"
+                || !requests("GET", "/search")
+                    .iter()
+                    .any(|r| r["query"]["positions"] == "1" && r["query"]["q"] == "packing")
+            {
+                return false;
+            }
+            let bounds = paragraph(w).map(|line| row_overlap_checks::rect(&line));
+            let (x, y) = held.get();
+            check(
+                app.marked_row().is_empty()
+                    && bounds.is_some_and(|b| {
+                        (b.0 + 1. - x).abs() <= 1. && (b.1 + b.3 / 2. - y).abs() <= 1.
+                    }),
+                &format!("middle paragraph stays under the held press {bounds:?} at {x},{y}"),
+            );
+            hold(false);
+            true
+        }),
+    ));
+    stages.push((
+        "drag after the replacement answer",
+        Box::new(move |app, w, _| {
+            let bar = w.global::<FindBridge>();
+            if bar.get_phase() != "answered" || bar.get_total() != 1 {
+                return false;
+            }
+            check(
+                app.marked_row().is_empty(),
+                "the new answer only updates the count",
+            );
+            let (x, y) = origin.get();
+            headless::pointer_move(x + 54., y);
+            scrollbar_checks::pointer("release", x + 54., y);
+            true
+        }),
+    ));
+    let shots = out.to_owned();
+    stages.push((
+        "verify selection before resuming",
+        Box::new(move |_, w, t| {
+            if t < Duration::from_millis(300) {
+                return false;
+            }
+            let span = paragraph(w).and_then(|line| {
+                line.downcast::<TextInput>()
+                    .map(|input| input.as_pin_ref().selection_anchor_and_cursor())
+            });
+            check(
+                span.is_some_and(|(a, b)| a.min(b) == 0 && a.abs_diff(b) >= 2),
+                &format!("drag across the lookup selects the middle paragraph {span:?}"),
+            );
+            shot(&shots, "jump-07-held-selection");
+            check(click("find-field"), "return to the changed query");
+            headless::press(Key::Return);
+            true
+        }),
+    ));
+    stages.push((
+        "resume with the newest words",
+        Box::new(|app, w, t| {
+            if t < Duration::from_millis(400) {
+                return false;
+            }
+            let current = crate::find_view::highlight(&app.active_id(), "mike");
+            check(
+                current.is_some_and(|h| h.visible && h.terms == ["packing"])
+                    && app.marked_row() == "list"
+                    && w.global::<FindBridge>().get_total() == 1
+                    && paragraph(w).is_none(),
+                "Enter uses only the new term and releases the older layout",
+            );
+            true
+        }),
+    ));
 }
