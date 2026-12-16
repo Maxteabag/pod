@@ -67,6 +67,15 @@ pub(super) fn compact_prompt(window: &crate::AppWindow, chat: Box2, clock: Clock
             .map(bounds)
     };
     let copy = find("msg-copy:r1");
+    if view().pair {
+        let author = find("author:r1");
+        check(
+            author.is_some_and(|a| {
+                row.shows(Some(a), scale) && copy.is_some_and(|target| a.separates(target, 1.))
+            }) && gallery::errorbar::label_bounds(&question, "You").is_some(),
+            &format!("the Pair byline {author:?} fits beside Copy {copy:?}"),
+        );
+    }
     let mut greeting = None;
     row_overlap_checks::visit(&question, &mut |item| {
         if item.is_visible()
@@ -78,6 +87,14 @@ pub(super) fn compact_prompt(window: &crate::AppWindow, chat: Box2, clock: Clock
         greeting.is_some()
     });
     let (prose, required) = greeting.unzip();
+    if view().pair {
+        check(
+            find("author:r1")
+                .zip(prose)
+                .is_some_and(|(a, t)| a.bottom() + 1. <= t.1),
+            "the Pair byline stays above the first line",
+        );
+    }
     let body = window.global::<crate::Palette>().get_body_size()
         * window.global::<crate::Look>().get_zoom();
     // A stock short word should not split off its final letter when an
@@ -107,6 +124,28 @@ pub(super) fn compact_prompt(window: &crate::AppWindow, chat: Box2, clock: Clock
         .accessible_string_property(AccessibleStringProperty::Label)
         .unwrap_or_default();
     let natural = gallery::options::text_size(&label, &value);
+    if let Some(reply) = ElementQuery::from_root(window)
+        .match_predicate(move |e| {
+            let (x, y, w, h) = rect(e);
+            e.accessible_id().as_deref() == Some("status:r2")
+                && chat.shows(Some(Box2(x, y, w, h)), scale)
+        })
+        .find_first()
+    {
+        let (x, y, width, height) = rect(&reply);
+        let text = reply.accessible_label().unwrap_or_default();
+        check(
+            text == value
+                && natural
+                    .is_some_and(|(w, h)| w <= width + 0.51 / scale && h <= height + 0.51 / scale),
+            &format!(
+                "full reply clock {text:?} in {:?}",
+                Box2(x, y, width, height)
+            ),
+        );
+    } else {
+        check(false, "reply time fully in view on the compact side");
+    }
     // A bubble can put the time underneath the Copy slot. It still
     // belongs to this row and cannot extend into the other split.
     check(
@@ -248,6 +287,9 @@ pub(super) fn use_copy(frame: &'static str, out: String, bridge: bool) -> Stage 
                 })
                 .find_first();
             let Some(copy) = copy else { return false };
+            if copy.accessible_label().as_deref() != Some("Copy message") {
+                return false;
+            }
             let (x, y, width, height) = rect(&copy);
             let center = y + height / 2.;
             let outside = bridge && w.global::<crate::Design>().get_bubbles();
@@ -257,7 +299,17 @@ pub(super) fn use_copy(frame: &'static str, out: String, bridge: bool) -> Stage 
                 x + width / 2.
             };
             let Some(since) = pointed else {
-                headless::pointer_move(if outside { x + width + 8. } else { x - 8. }, center);
+                // Enter through the message, not through the sidebar divider.
+                let from = if outside || x - chat.0 < 8. {
+                    x + width + 8.
+                } else {
+                    x - 8.
+                };
+                check(
+                    from > chat.0 && from < chat.0 + chat.2,
+                    "approach Copy from inside the chat",
+                );
+                headless::pointer_move(from, center);
                 headless::pointer_move(aim, center);
                 pointed = Some(elapsed);
                 return false;
@@ -441,6 +493,8 @@ pub(super) fn share(percent: u8, out: String) -> Stage {
 pub(super) fn with_track(width: f32, frame: &'static str, out: String) -> Stage {
     let mut since = None;
     let mut hover = None;
+    let mut prior = None;
+    let mut idle = Vec::new();
     (
         "copy beside a full scrollbar",
         Box::new(move |app, w, elapsed| {
@@ -472,7 +526,16 @@ pub(super) fn with_track(width: f32, frame: &'static str, out: String) -> Stage 
             }
             let (x, y, bw, bh) = rect(&copy);
             let center = y + bh / 2.;
+            let button = Box2(x, y, bw, bh);
+            let ink_color = w.global::<crate::Palette>().get_accent();
             let Some((at, paint)) = hover else {
+                let draw = headless::frames_drawn();
+                if prior.replace(draw).is_none_or(|n| n >= draw) {
+                    return false;
+                }
+                if w.global::<crate::Design>().get_log() {
+                    idle = layout_proofs::icon_mask(w, button, ink_color);
+                }
                 headless::pointer_move(x + bw / 2., center);
                 hover = Some((elapsed, headless::frames_drawn()));
                 return false;
@@ -503,11 +566,18 @@ pub(super) fn with_track(width: f32, frame: &'static str, out: String) -> Stage 
                 Clock::TwentyFour
             };
             compact_prompt(w, Box2(chat.0, chat.1, chat.2, chat.3), clock);
-            let ink = layout_proofs::icon_ink(
-                w,
-                Box2(x, y, bw, bh),
-                w.global::<crate::Palette>().get_accent(),
-            );
+            let active = layout_proofs::icon_mask(w, button, ink_color);
+            let ink = active.len();
+            if w.global::<crate::Design>().get_log() {
+                let added = active.iter().filter(|point| !idle.contains(point)).count();
+                check(
+                    idle.len() >= 3 && added >= 5,
+                    &format!(
+                        "{frame} hovering replaces the prompt chevron ({} pixels) with the Copy icon ({added} new pixels)",
+                        idle.len()
+                    ),
+                );
+            }
             check(
                 copy.computed_opacity() > 0. && ink >= 5,
                 &format!("{frame} Copy visible on hover with {ink} accent pixels"),
@@ -525,4 +595,64 @@ pub(super) fn with_track(width: f32, frame: &'static str, out: String) -> Stage 
             true
         }),
     )
+}
+
+/// Open a read-only room with a plain user turn and a reply. Without
+/// an agent prompt envelope the outgoing message has a byline, which
+/// must not lose space to Copy or move into the message body.
+pub(in crate::e2e) fn copy_pair(stages: &mut Vec<Stage>, out: &str) {
+    const PAIR: &str = "pair:a1:a2";
+    stages.push((
+        "open the Pair fixture",
+        Box::new(|app, w, _| {
+            let handle = app_now();
+            crate::look::set_pref(&handle, w, "timestamps", "on");
+            crate::look::set_pref(&handle, w, "timeformat", "24h");
+            let turns = serde_json::json!({"session": PAIR, "turns": [
+                {"id": "r1", "role": "user", "text": "Hello"},
+                {"id": "r2", "role": "assistant", "text": "Hi, how can I help?"}
+            ]});
+            check(
+                control("/__control/turns", &turns).is_ok(),
+                "Pair has both turns",
+            );
+            app.engine.borrow_mut().select(PAIR);
+            crate::pump();
+            true
+        }),
+    ));
+    stages.push((
+        "split the read-only room",
+        Box::new(|app, _, _| {
+            if !view().pair || view().session != PAIR || !spoken_drawn("author:r1") {
+                return false;
+            }
+            let left = app.active_id();
+            app.engine.borrow_mut().with_panes(|p| {
+                p.split_active("vertical", "mike");
+                p.focus_pane(&left);
+            });
+            crate::pump();
+            true
+        }),
+    ));
+    stages.push((
+        "use the minimum Pair split",
+        Box::new(|_, w, _| {
+            let Some(divider) = w.get_splits().row_data(0) else {
+                return false;
+            };
+            if (view().width - 0.15).abs() >= 0.001 {
+                w.invoke_resize_split(divider.id, 0.15);
+                return false;
+            }
+            check(
+                view().pair && view().session == PAIR,
+                "the narrow pane holds the Pair room",
+            );
+            true
+        }),
+    ));
+    stages.push(with_track(88., "copy-pair-88", out.to_owned()));
+    stages.push(with_track(97., "copy-pair-97", out.to_owned()));
 }

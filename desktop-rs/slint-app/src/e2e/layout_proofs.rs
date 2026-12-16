@@ -265,6 +265,10 @@ fn check_track(w: &AppWindow, tree: &ItemRc, outer: Box2, label: &str) {
 }
 
 pub(super) fn icon_ink(w: &AppWindow, button: Box2, color: Color) -> usize {
+    icon_mask(w, button, color).len()
+}
+
+pub(super) fn icon_mask(w: &AppWindow, button: Box2, color: Color) -> Vec<(u32, u32)> {
     let frame = headless::frame_rgb();
     let scale = w.window().scale_factor();
     let area = button.pad(-button.2 * 0.2);
@@ -277,7 +281,7 @@ pub(super) fn icon_ink(w: &AppWindow, button: Box2, color: Color) -> usize {
                 .get_pixel_checked(x, y)
                 .is_some_and(|p| p.0.into_iter().zip(ink).all(|(a, b)| a.abs_diff(b) <= 36))
         })
-        .count()
+        .collect()
 }
 
 pub(super) fn reply_pill(w: &AppWindow, pane: &str, id: &str) -> Option<Box2> {
