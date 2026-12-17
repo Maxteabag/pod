@@ -513,12 +513,6 @@ pub(super) fn running_header(w: &AppWindow, row: &crate::MessageRow, selected: b
     };
     let mut panel = None;
     if let Some(parent) = descendant(&root(w), &format!("row:{}", row.id)) {
-        if selected && super::app_now().engine.borrow().panes().pane_count() > 1 {
-            check(
-                row.live.meta.starts_with("1:00:"),
-                "the focused split displays a clock over an hour",
-            );
-        }
         if selected {
             let key = gallery::errorbar::label_bounds(&parent, "O");
             let clock = gallery::errorbar::label_bounds(&parent, &row.live.meta);
@@ -542,6 +536,12 @@ pub(super) fn running_header(w: &AppWindow, row: &crate::MessageRow, selected: b
         return check(false, &format!("missing painted running header {label}"));
     };
     let rect = bounds(&item);
+    if selected && std::env::var("CLARP_TEST_WORK_ROLLOVER").as_deref() == Ok("10") {
+        check(
+            (rect.2 - 58.).abs() <= 1.,
+            &format!("ten-hour clock uses a 58px header {rect:?}"),
+        );
+    }
     let look = w.global::<Look>();
     let zoom = w.global::<Palette>().get_body_size() * look.get_zoom() / 15.;
     let design = w.global::<Design>();

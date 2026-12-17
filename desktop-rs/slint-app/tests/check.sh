@@ -66,17 +66,24 @@ host_args=()
 # and English AM/PM marker regardless of the machine's local clock.
 [ "$name" = workspace-chrome ] && export TZ=UTC CLARP_LANGUAGE=en
 [[ "$name" == zen-reading || "$name" == tooltip-shortcuts || "$name" == message-actions ]] && export CLARP_HEADLESS_SIZE=1280x800 CLARP_LANGUAGE=en
-# A 90px live header has room for a short timer and a key, but the
-# hour field changes the fit. Restore this layout only in the test profile.
-if [ "$name" = work-rollover ]; then
+# Cross an hour offscreen. The 90px header changes the fit of the key
+# if sized by the current tick. The 58px header also gains an hour digit.
+if [[ "$name" = work-rollover || "$name" = work-rollover-long ]]; then
+    if [ "$name" = work-rollover-long ]; then
+        export CLARP_TEST_WORK_ROLLOVER=10 CLARP_HEADLESS_SIZE=820x1520
+        export CLARP_CHECK_CODE_FONT="${CLARP_CHECK_CODE_FONT:-IBM Plex Mono}"
+    else
+        export CLARP_TEST_WORK_ROLLOVER=1 CLARP_HEADLESS_SIZE=960x800
+    fi
     name=conversation-view
     unset CLARP_EMPTY_STARTUP
-    export CLARP_TEST_WORK_ROLLOVER=1 CLARP_HEADLESS_SIZE=960x800 CLARP_LANGUAGE=en
+    export TZ=UTC CLARP_LANGUAGE=en
     export CLARP_CHECK_THEME=obsidian-frost-dark CLARP_CHECK_SCALE=125
     export CLARP_WORKSPACE_STORE="$scratch/workspaces.json"
     /usr/bin/python3 - >"$CLARP_WORKSPACE_STORE" <<'PYTHON' || exit 1
-import json
-split = {"id": "split-1", "kind": "split", "direction": "vertical", "ratio": 0.186,
+import json, os
+ratio = 0.15 if os.environ["CLARP_TEST_WORK_ROLLOVER"] == "10" else 0.186
+split = {"id": "split-1", "kind": "split", "direction": "vertical", "ratio": ratio,
          "first": {"id": "pane-1", "kind": "leaf", "session": "rachel"},
          "second": {"id": "pane-2", "kind": "leaf", "session": "mike"}}
 layout = {"version": 1, "active": "workspace-1", "names": {"workspace-1": "Work"},
@@ -334,6 +341,15 @@ passes=(once); [ "$name" = startup ] && passes=(cold warm)
 # Restart with the same scratch settings to verify the saved bindings,
 # font or Studio theme. Most checks keep settings in memory.
 settings=off; case $name in keymap|fonts|theme-studio|keyboard-hints) passes=(once restart); settings="$scratch/settings.json" ;; esac
+if [ "${CLARP_TEST_WORK_ROLLOVER:-}" = 10 ]; then
+    settings="$scratch/settings.json"
+    /usr/bin/python3 - >"$settings" <<'PYTHON' || exit 1
+import json, os
+print(json.dumps({"conversation/timestampsVisible": True, "conversation/clock": "12h",
+                  "typography/codeFamily": os.environ["CLARP_CHECK_CODE_FONT"],
+                  "layout/scrollbar": "always", "layout/scrollbarWidth": 16}))
+PYTHON
+fi
 # New installations start muted. Only these scratch profiles opt into
 # playback. The banner check exercises speech failures before and after
 # the first clip and the voice check also records a synthetic note.
