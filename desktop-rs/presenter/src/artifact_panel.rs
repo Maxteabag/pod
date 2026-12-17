@@ -632,16 +632,21 @@ fn starts_html_document(raw: &str) -> bool {
                     .and_then(|(tag, _)| tag.split_ascii_whitespace().next())
                     .is_some_and(|element| element.eq_ignore_ascii_case("<svg")));
     }
-    // Previously exported documents can omit the root after a comment.
+    // An HTML document can omit its html, head and body start tags.
+    // Keep comment-led markup readable, including a leading title or
+    // custom element. Markdown autolinks contain punctuation outside
+    // this set (for example a colon or an at sign).
     first.eq_ignore_ascii_case("<html")
         || (start.starts_with("<!--")
-            && ["<head", "<body", "<svg"]
-                .iter()
-                .any(|s| first.eq_ignore_ascii_case(s)))
+            && first.strip_prefix('<').is_some_and(|name| {
+                let mut bytes = name.bytes();
+                bytes.next().is_some_and(|b| b.is_ascii_alphabetic())
+                    && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            }))
 }
 
-/// Preserve explicit documents. Wrap plain text and Markdown, including
-/// answers starting with a comment, in an escaped preformatted block.
+/// Export complete HTML and existing comment-led markup unchanged.
+/// Wrap text and Markdown in an escaped preformatted block.
 pub fn format_html_export_doc(title: &str, raw: &str) -> String {
     if starts_html_document(raw) {
         raw.to_owned()
