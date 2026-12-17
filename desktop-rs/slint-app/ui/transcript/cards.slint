@@ -444,8 +444,9 @@ export component LiveItem inherits Rectangle {
         font-size: root.clock-size;
         font-family: Palette.code-family;
     }
-    // Leave five em at the smallest clock size for HH:MM:SS. Reserve
-    // the same width before the hour changes, even inside a work band.
+    // Reserve the same space for HH:MM:SS before the hour changes.
+    // Inside an open work band the clock can use a smaller face when
+    // even the minimum padding leaves less than five em at 10px.
     property <length> compact-pad: Math.clamp((root.lane-width - Grid.u25) / 2, Space.pin, Space.small);
     property <length> leading-pad: root.tiny ? root.compact-pad : (Design.log ? Space.pin : root.calm-accordion ? Space.room : Space.tight) * ChatText.scale;
     property <length> trailing-pad: root.tiny ? root.compact-pad : (Design.log ? Space.pin : root.calm-accordion ? Space.normal : Space.tight) * ChatText.scale;
@@ -572,7 +573,7 @@ export component LiveItem inherits Rectangle {
                 clock := Text {
                     text: root.live.meta;
                     font-family: Palette.code-family;
-                    font-size: Math.min(root.clock-size, Math.max(Grid.u5,
+                    font-size: Math.min(root.clock-size, Math.max(Grid.optical9,
                         root.clock-size * ((timing.clock-room - Grid.pixel) / Math.max(Grid.pixel, clock-sample.preferred-width))));
                     color: root.live.status == "failed" ? Palette.danger : Palette.faint;
                     min-width: 0px;

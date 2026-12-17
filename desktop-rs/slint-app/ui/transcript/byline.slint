@@ -24,7 +24,7 @@ export component MessageTime inherits Text {
     accessible-label: self.text;
     color: Palette.faint;
     font-family: Palette.code-family;
-    font-size: root.fit-width <= 0px ? ChatText.note : Math.min(ChatText.note, Math.max(Grid.u5,
+    font-size: root.fit-width <= 0px ? ChatText.note : Math.min(ChatText.note, Math.max(Grid.optical9,
         ChatText.note * ((root.fit-width - Grid.pixel) / Math.max(Grid.pixel, sample.preferred-width))));
     vertical-alignment: center;
     overflow: elide;
