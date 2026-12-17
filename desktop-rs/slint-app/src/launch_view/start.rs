@@ -214,7 +214,6 @@ fn waiting_for_host() -> bool {
 
 pub fn refresh_start_host(app: &App, window: &AppWindow, endpoint_changed: bool) {
     if endpoint_changed {
-        SUGGESTION_TIMER.with(slint::Timer::stop);
         START_HOST.with_borrow_mut(|host| {
             host.waiting = true;
             host.pending = Lookup::All;
@@ -323,13 +322,17 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
         (vm, changed)
     });
     drop(engine);
-    if lookup >= Lookup::Workspace {
-        SUGGESTION_TIMER.with(slint::Timer::stop);
-        load_workspace(app, window, lookup == Lookup::All);
-    } else if (lookup == Lookup::History || changed_backend)
-        && !SUGGESTION_TIMER.with(slint::Timer::running)
-    {
-        load_past(app, window);
+    if lookup == Lookup::All {
+        app.engine.borrow_mut().load_favorite_paths();
+    }
+    // A newer edit supersedes any path or history lookup deferred while
+    // checking the Host. Its timer will read the final workspace and mode.
+    if !SUGGESTION_TIMER.with(slint::Timer::running) {
+        if lookup >= Lookup::Workspace {
+            load_workspace(app, window);
+        } else if lookup == Lookup::History || changed_backend {
+            load_past(app, window);
+        }
     }
     if lookup != Lookup::None || changed_backend {
         vm = start_state(|s| presenter::project_start(&*app.engine.borrow(), s));
@@ -468,21 +471,14 @@ fn load_past(app: &App, window: &AppWindow) {
     }
 }
 
-pub(super) fn load_workspace(app: &App, window: &AppWindow, include_favorites: bool) {
+pub(super) fn load_workspace(app: &App, window: &AppWindow) {
     if !overlay_is(app, START) {
         return;
     }
     // The edit timer can run before a pending endpoint change is projected.
     if waiting_for_host() || owner(&app.engine.borrow()) != Owner::Current {
-        defer(if include_favorites {
-            Lookup::All
-        } else {
-            Lookup::Workspace
-        });
+        defer(Lookup::Workspace);
         return;
-    }
-    if include_favorites {
-        app.engine.borrow_mut().load_favorite_paths();
     }
     let workspace = window.global::<StartAgent>().get_workspace();
     app.engine
@@ -501,7 +497,7 @@ pub(super) fn choose_workspace(app: &Rc<App>, window: &AppWindow, path: &str) {
         start_state(|s| s.past_session_id.clear());
         start.set_workspace(path.into());
     }
-    load_workspace(app, window, false);
+    load_workspace(app, window);
     pump_now(app);
     show_start(app, window);
 }
