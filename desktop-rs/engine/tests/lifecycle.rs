@@ -716,3 +716,35 @@ fn relaunch_waits_for_a_matching_live_host_after_a_stream_change() {
         "the new stream cannot use stale launch choices during the check"
     );
 }
+
+#[test]
+fn relaunch_waits_for_the_first_live_identity_on_cursor_hosts() {
+    let host = Host::start_with("relaunch-cursor", &["--chat-read-cursor"]);
+    host.control("/__control/hold-events", json!({"hold":true}));
+    let mut d = Driver::new(&host.base);
+    d.engine.start();
+    d.until("the initial Host before the first stream", |e| {
+        !e.connected() && e.relaunch_roster_ready() && !host.requests("GET", "/events").is_empty()
+    });
+    assert_eq!(d.engine.confirmed_server_id(), Some("fake-host-1"));
+    host.control(
+        "/__control/chat-read-feature",
+        json!({"enabled":true,"hold":true}),
+    );
+    host.control("/__control/server-id", json!({"server_id":"replacement"}));
+    host.control("/__control/hold-events", json!({"hold":false}));
+    d.until("first live Host check", |e| {
+        e.connected() && host.requests("GET", "/server-info").len() >= 2
+    });
+    assert_eq!(
+        d.engine.confirmed_server_id(),
+        None,
+        "the first live check also guards Relaunch"
+    );
+    assert!(!d.engine.relaunch_roster_ready());
+    host.control("/__control/chat-read-feature", json!({"enabled":true}));
+    d.until("first stream belongs to another Host", |e| {
+        e.error().contains("different Host")
+    });
+    assert!(!d.engine.relaunch_roster_ready());
+}

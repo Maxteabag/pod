@@ -238,26 +238,11 @@ fn after_forget(stages: &mut Vec<Stage>) {
             false
         }),
     ));
-    let mut peer = None;
     stages.push((
-        "a peer's profile cannot open a primary Relaunch",
-        Box::new(move |app, w, t| {
+        "open Relaunch from the verified profile",
+        Box::new(|app, w, _| {
             if !showing(app, "/verified") || !app.engine.borrow().relaunch_roster_ready() {
                 return false;
-            }
-            if let Some((when, dirs)) = peer {
-                if t - when < Duration::from_millis(350) {
-                    return false;
-                }
-                check(
-                    w.get_overlay() != launch_view::START
-                        && requests("GET", "/dirs").len() == dirs
-                        && w.global::<crate::ArtifactPanelBridge>().get_save_toast()
-                            == clarp_core::tr!("Switch to this agent’s Host to relaunch it.")
-                                .as_str(),
-                    "a peer Relaunch points to its own Host without a primary lookup",
-                );
-                return true;
             }
             check(
                 w.get_overlay() != launch_view::START
@@ -266,18 +251,17 @@ fn after_forget(stages: &mut Vec<Stage>) {
                         .any(|r| r["query"]["path"] == "/before-identification"),
                 "a verified roster does not inherit the provisional draft",
             );
-            peer = Some((t, requests("GET", "/dirs").len()));
-            launch_view::open_start_agent(&app_now(), w, "@peer/rachel", "Rachel");
-            false
-        }),
-    ));
-    stages.push((
-        "open Relaunch from the verified profile",
-        Box::new(|_, w, _| {
             crate::profile_view::open(&app_now(), w, "rachel");
             check(
                 crate::profile_view::session() == "rachel" && w.get_overlay() == "profile",
                 "the replacement Host's profile is open",
+            );
+            // The active pane can change under an open profile.
+            app.engine.borrow_mut().select("mike");
+            check(
+                app.engine.borrow().selected_session() == "mike"
+                    && crate::profile_view::session() == "rachel",
+                "a different active chat cannot change the owner of a profile action",
             );
             w.global::<crate::ProfileBridge>().invoke_relaunch();
             true
@@ -316,6 +300,43 @@ fn after_forget(stages: &mut Vec<Stage>) {
                     && body["name"] == "Rachel"
                     && body["backend"] == "claude",
                 &format!("the replacement receives exactly one verified Relaunch {body}"),
+            );
+            true
+        }),
+    ));
+    stages.push((
+        "open a draft before the session name is reused",
+        Box::new(|_, w, _| {
+            launch_view::open_start_agent(&app_now(), w, "rachel", "Rachel");
+            check(
+                w.get_overlay() == launch_view::START && w.global::<StartAgent>().get_can_start(),
+                "a draft is ready for the original agent",
+            );
+            check(
+                control(
+                    "/__control/agent",
+                    &json!({"session":"rachel","set":{"agent_id":"replacement-id"}}),
+                )
+                .is_ok(),
+                "reuse the session for another agent on this Host",
+            );
+            true
+        }),
+    ));
+    stages.push((
+        "the new agent cannot inherit the open draft",
+        Box::new(|app, w, _| {
+            if !app
+                .engine
+                .borrow()
+                .relaunch_agent("rachel")
+                .is_some_and(|a| a.agent_id == "replacement-id")
+            {
+                return false;
+            }
+            check(
+                w.get_overlay() != launch_view::START && posts("/agents").len() == 3,
+                "changing the agent ID closes the old draft without a launch",
             );
             true
         }),

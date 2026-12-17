@@ -48,10 +48,9 @@ impl Engine {
     /// Distinguish a pending identity check from a Host that answered
     /// without an ID. A peer's server-info event cannot complete this check.
     pub fn confirmed_server_id(&self) -> Option<&str> {
-        // A live reprobe can also discover a replacement at the same URL.
-        // An initial HTTP handshake may precede the first stream opening.
-        let rechecking =
-            self.notification_features_stale() && (self.connected || self.outage_active());
+        // The first stream's upload probe checks the Host ID too. A
+        // cursor-capable Host can still focus chats during that probe.
+        let rechecking = self.live_features_pending() && (self.connected || self.outage_active());
         (self.server_info_loaded && !rechecking).then_some(self.server_id())
     }
     /// The Host's parsed `/server-info` module manifest.
