@@ -334,12 +334,14 @@ export component TranscriptRow inherits TranscriptLane {
             + (root.message.live.work-child ? root.tree-indent : 0px)
             + (root.terminal-prompt ? root.prompt-width : 0px);
     property <length> right-pad: root.leading-copy ? Math.min(root.side-pad, Space.normal) : root.side-pad + root.icon-room;
-    // An open work group pins its controls to the reply. On a short line
-    // start the text below them without moving a row on hover.
+    // A short reply and the commentary inside its expanded work group
+    // both need room for their controls without moving on hover.
+    property <bool> work-actions: (root.work-action && root.message.work-open)
+        || (root.banded && root.message.author != "user" && root.reply-actions > 0);
     property <length> top-pad: root.stacked-byline
         ? Math.max(root.inset + root.byline-height, root.stack-height) + Space.tight * ChatText.scale
         : root.copy-above ? Math.max(root.inset, root.action-size + Space.small)
-        : (root.work-action && root.message.work-open && !root.action-gutter
+        : (root.work-actions && !root.action-gutter
         && root.envelope < root.action-width + 6 * ChatText.body
         ? root.action-top + root.action-height + Space.small : root.inset) + (root.byline && !root.side-byline
         ? root.byline-height + Space.tight * ChatText.scale : 0px);
@@ -420,6 +422,18 @@ export component TranscriptRow inherits TranscriptLane {
         ? Math.min(root.work-room / 8, root.work-room < Grid.u30 ? Space.tight : root.list-width < Grid.u75
             ? Space.small : Math.max(Space.small, Look.message-spacing * Look.zoom / 2))
         : Look.message-spacing * Look.zoom / 2;
+    // The clock starts one half-gap from the side. At the bottom
+    // of a work box, lift it just far enough to clear the rounded
+    // corner by two pixels. The corner center is r inside the row.
+    pure function work-clock-inset() -> length {
+        if (!root.footer-clock || Design.log ||
+                (root.message.work-box != "bottom" && root.message.work-box != "only")) {
+            return 0px;
+        }
+        let r = Math.max(Grid.u4, Design.control) * ChatText.scale / Grid.pixel;
+        let extra = Math.max(0, (root.half-gap - Space.pin) / Grid.pixel);
+        return Math.max(0, r - Math.sqrt(extra * (2 * r + extra))) * Grid.pixel;
+    }
     // Search uses the outer four pixels of a compact message. Leave that
     // strip before the expanded scrollbar, including on flush log rows.
     property <length> band-edge: root.guard-track
@@ -607,7 +621,7 @@ export component TranscriptRow inherits TranscriptLane {
         }
         message-content := VerticalLayout {
             padding-top: root.top-pad + root.rise;
-            padding-bottom: root.inset - root.rise;
+            padding-bottom: Math.max(root.inset, root.work-clock-inset()) - root.rise;
             padding-left: root.left-pad;
             padding-right: root.right-pad;
             spacing: root.paragraph-gap;
@@ -860,6 +874,7 @@ export component TranscriptRow inherits TranscriptLane {
                 }
             }
             if root.footer-clock && !root.clock-below && !root.shared-footer: MessageTime {
+                fit-width: root.banded ? root.content-width : 0px;
                 text: root.message.stamp;
                 row-id: root.measuring ? "" : root.message.id;
                 horizontal-alignment: root.align-end ? right : left;
@@ -962,19 +977,8 @@ export component TranscriptRow inherits TranscriptLane {
     if root.clock-below: MessageTime {
         min-width: Math.min(root.available, root.clock-width);
         max-width: root.available;
-        // A full AM/PM stamp can exceed even this lane at large chat zoom.
-        // Fit the code face without changing the line height or bubble.
-        stamp-sample := Text {
-            x: 0px;
-            y: 0px;
-            visible: false;
-            text: root.message.stamp;
-            font-family: Palette.code-family;
-            font-size: ChatText.note;
-        }
-        height: stamp-sample.preferred-height;
-        font-size: Math.min(ChatText.note, Math.max(Grid.u5,
-            ChatText.note * ((root.available - Grid.pixel) / Math.max(Grid.pixel, stamp-sample.preferred-width))));
+        fit-width: root.available;
+        height: self.unscaled-height;
         opacity: root.reveal;
         horizontal-alignment: root.align-end ? right : left;
         text: root.message.stamp;

@@ -406,6 +406,8 @@ height and scrollbar prefix across the tick, returns to the same row and
 clicks its O shortcut. Use `work-rollover-long` for the nine-to-ten-hour
 transition in a 76px split. The 58px work header must show the seconds,
 and both the prompt and reply must fit their full 12-hour timestamps.
+Inside expanded work, Copy must clear the first line of commentary and
+the timestamps must stay inside the rounded outline.
 Set `CLARP_CHECK_CODE_FONT` to repeat that check with another installed face.
 
 The `modules-ui` check scrolls to a required module. It shapes the title,

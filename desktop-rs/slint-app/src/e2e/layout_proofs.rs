@@ -688,7 +688,7 @@ pub(super) fn activity_summary(w: &AppWindow, id: &str) {
     );
 }
 
-pub(super) fn work(w: &AppWindow, ids: &[&str]) -> Result<(), String> {
+pub(super) fn work(w: &AppWindow, ids: &[&str]) -> Result<Surface, String> {
     let tree = root(w);
     let design = w.global::<Design>();
     let log = design.get_log();
@@ -751,7 +751,7 @@ pub(super) fn work(w: &AppWindow, ids: &[&str]) -> Result<(), String> {
         &format!("expanded work {ids:?} at {scale}x {shape:?} joins {joins:?}"),
     );
     if log {
-        return Ok(());
+        return Ok(shape);
     }
     if !design.get_borderless() {
         outline(
@@ -775,7 +775,7 @@ pub(super) fn work(w: &AppWindow, ids: &[&str]) -> Result<(), String> {
             &[],
         );
     }
-    Ok(())
+    Ok(shape)
 }
 
 /// Exercise both ways to switch scopes without
