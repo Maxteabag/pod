@@ -463,12 +463,26 @@ pub fn live_subtitle(
     ink: [u8; 3],
     pixel: impl Fn(i32, i32) -> Option<[u8; 3]>,
 ) -> bool {
+    let paper_y = ((line.bottom() + panel.bottom()) * 0.5 * scale).round() as i32;
+    live_subtitle_over(panel, line, scale, ink, &pixel, |x, _| pixel(x, paper_y))
+}
+
+/// Compare each visible stroke with the same pixel under the subtitle.
+/// An unchanged decoration can look like text against the paper below
+/// the line, but contributes no new ink when the label is restored.
+pub fn live_subtitle_over(
+    panel: Box2,
+    line: Box2,
+    scale: f32,
+    ink: [u8; 3],
+    pixel: impl Fn(i32, i32) -> Option<[u8; 3]>,
+    underlay: impl Fn(i32, i32) -> Option<[u8; 3]>,
+) -> bool {
     if !panel.shows(Some(line), scale) || line.1 <= panel.center_y() {
         return false;
     }
     let px = |v: f32| (v * scale).round() as i32;
     let (left, right) = (px(line.0), px(line.right()));
-    let paper_y = px((line.bottom() + panel.bottom()) / 2.);
     // A rule with tapered ends, or one stray pixel, is still not a line
     // of text. Require separated strokes across several different scans.
     let mut rows = 0;
@@ -479,7 +493,7 @@ pub fn live_subtitle(
         let (mut runs, mut count) = (0, 0);
         let mut previous = false;
         for x in left..right {
-            let Some((paper, sample)) = pixel(x, paper_y).zip(pixel(x, y)) else {
+            let Some((paper, sample)) = underlay(x, y).zip(pixel(x, y)) else {
                 return false;
             };
             let hit = super::status_ink(sample, paper, ink);

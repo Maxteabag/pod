@@ -1,6 +1,7 @@
 //! Read the painted primitives, their hit targets and the same settled
 //! software frame. Checking a sibling's coordinates cannot prove ownership.
 pub(super) mod icons;
+mod subtitle;
 
 use super::{
     check,
@@ -582,8 +583,13 @@ pub(super) fn running_header(w: &AppWindow, row: &crate::MessageRow, selected: b
     } else {
         format!("{} {}", row.live.title, row.live.meta)
     };
+    // The same chat can appear twice. The paint check uses the active
+    // pane's model, so its Text must come from that pane as well.
+    let pane = super::app_now().active_id();
     let mut panel = None;
-    if let Some(parent) = descendant(&root(w), &format!("row:{}", row.id)) {
+    if let Some(chat) = descendant(&root(w), &format!("chat:{pane}"))
+        && let Some(parent) = descendant(&chat, &format!("row:{}", row.id))
+    {
         if selected {
             let key = gallery::errorbar::label_bounds(&parent, "O");
             let clock = gallery::errorbar::label_bounds(&parent, &row.live.meta);
@@ -659,10 +665,16 @@ pub(super) fn running_header(w: &AppWindow, row: &crate::MessageRow, selected: b
             &format!("log header {label} has square corners and transparent fill"),
         );
     }
-    running_paint(w, &item, &label, selected, &row.live.secondary);
+    running_paint(w, &item, &label, selected, row);
 }
 
-fn running_paint(w: &AppWindow, panel: &ItemRc, label: &str, selected: bool, secondary: &str) {
+fn running_paint(
+    w: &AppWindow,
+    panel: &ItemRc,
+    label: &str,
+    selected: bool,
+    row: &crate::MessageRow,
+) {
     let frame = headless::frame_rgb();
     let scale = w.window().scale_factor();
     let sample = |x: i32, y: i32| frame.get_pixel_checked(x as u32, y as u32).map(|p| p.0);
@@ -696,34 +708,9 @@ fn running_paint(w: &AppWindow, panel: &ItemRc, label: &str, selected: bool, sec
             &format!("live edges match {expected:?} at top and bottom (%) {edges:?}"),
         );
     }
-    if secondary.is_empty() {
-        return;
+    if !row.live.secondary.is_empty() {
+        subtitle::verify(w, panel, row, &frame);
     }
-
-    // A narrow pane is allowed to elide. Find the actual Text in this row
-    // and check the frame for glyphs instead of demanding its natural width.
-    let muted = palette.get_muted();
-    let mut line = None;
-    visit(panel, &mut |child| {
-        if !child.is_visible() {
-            return true;
-        }
-        if child.downcast::<SimpleText>().is_some_and(|t| {
-            let t = t.as_pin_ref();
-            t.text() == secondary && t.color().color() == muted
-        }) || child.downcast::<ComplexText>().is_some_and(|t| {
-            let t = t.as_pin_ref();
-            t.text() == secondary && t.color().color() == muted
-        }) {
-            line = Some(bounds(child));
-        }
-        line.is_some()
-    });
-    let ink = [muted.red(), muted.green(), muted.blue()];
-    check(
-        line.is_some_and(|b| desktop::live_subtitle(area, b, scale, ink, sample)),
-        &format!("visible subtitle ink for {secondary:?} at {line:?}"),
-    );
 }
 
 pub(super) fn activity_summary(w: &AppWindow, id: &str) {
