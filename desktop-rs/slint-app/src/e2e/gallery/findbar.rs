@@ -115,9 +115,9 @@ fn beside_thumb(out: String, scene: &'static str, outgoing: bool) -> Stage {
                 return false;
             };
             let now = headless::frames_drawn();
-            let Some((start, frame)) = moved else {
+            let Some((start, frame, idle)) = moved else {
                 headless::pointer_move(x + width - 6., y + height / 2.);
-                moved = Some((elapsed, now));
+                moved = Some((elapsed, now, hit));
                 return false;
             };
             if now <= frame || elapsed - start < Duration::from_millis(500) {
@@ -143,6 +143,22 @@ fn beside_thumb(out: String, scene: &'static str, outgoing: bool) -> Stage {
                     && pixel.is_some_and(|p| p.0 == [ink.red(), ink.green(), ink.blue()]),
                 &format!("{id} expanded thumb at {sample} has visible ink {pixel:?}"),
             );
+            check(
+                idle == hit,
+                &format!("hover keeps the marked row fixed at {hit:?}"),
+            );
+            // The normal reading width should survive if the leading tint
+            // and trailing rail both fit alongside the entire track.
+            let lane = look.invoke_reading_lane(width);
+            let lead = (window.global::<crate::Palette>().get_body_size() * look.get_zoom() * 6.
+                / 15.)
+                .min(10.);
+            if lane >= 150. && edge - x >= lane + 10. + lead {
+                check(
+                    (lane - row.2).abs() * scale <= 0.51,
+                    &format!("{id} keeps the {lane}px reading lane in {row:?}"),
+                );
+            }
             let end = row.right() + if row.2 < 150. { 4. } else { 10. };
             check(
                 end <= edge + 0.51 / scale,
