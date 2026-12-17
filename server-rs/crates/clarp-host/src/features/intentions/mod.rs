@@ -85,7 +85,7 @@ impl PodHostFeature for Intentions {
             && !super::package_control::managed(ctx.app)
             && std::env::var_os("POD_JANITOR_LOCAL_URL").is_none()
             && std::env::var_os("POD_JANITOR_API_URL").is_none()
-            && std::env::var_os("POD_JANITOR_CODEX_SUBSCRIPTION_HOME").is_none();
+            && !inference::has_personal_codex_subscription_lane();
         self.observer.get_or_init(|| observer::start(ctx.app, legacy));
         tokio::spawn(janitor::idle_loop(ctx.app.clone()));
     }
