@@ -272,11 +272,10 @@ pub fn conversation_view_check(out: String) {
             true
         })),
         visits.expanded("f-0", "w-0"),
+        viewport::outline(&["w-0"], out.clone()),
         ("one work band", Box::new(move |_, window, elapsed| {
             if !has("w-0") || elapsed < Duration::from_millis(350) { return false; }
             layout_proofs::actions(window, "f-0", "Hide work", false);
-            let boxed = one_box(&["w-0"]);
-            check(boxed.is_ok(), &format!("one step has four outside corners: {boxed:?}"));
             shot(&solo, "conversation-single-work");
             fold_single.before_toggle("f-0");
             check(press("work:f-0"), "the accessible action folds the same step");
@@ -294,6 +293,7 @@ pub fn conversation_view_check(out: String) {
             true
         })),
         visits.expanded("f-1", "w-2"),
+        viewport::outline(&["w-1", "w-2"], out.clone()),
         ("show work", Box::new(move |_app, window, elapsed| {
             if !has("w-1") || elapsed < Duration::from_millis(300) {
                 return false;
@@ -303,11 +303,8 @@ pub fn conversation_view_check(out: String) {
             check(at("u-1") < at("f-1") && at("f-1") + 1 == at("w-1") && at("w-1") + 1 == at("w-2") && at("w-2") < at("u-2"),
                 &format!("the turn's left-out rows show under its reply, in their order (#727): {ids:?}"));
             layout_proofs::actions(window, "f-1", "Hide work", true);
-            layout_proofs::activity_summary(window, "w-2");
-            let boxed = one_box(&["w-1", "w-2"]);
             check(frame("msg-fork:f-1").is_none() && frame("msg-fork:w-2").is_none(),
                 "the reply and its tools have no message-level Fork action");
-            check(boxed.is_ok(), &format!("inside one bordered box, as on iOS: {boxed:?}"));
             check(row("f-1").is_some_and(|r| r.work_box.is_empty()) && row("u-2").is_some_and(|r| r.work_box.is_empty()), "the reply and the next message are outside it");
             check(row("f-1").is_some_and(|r| r.work_open), "the reply's Show work is lit (it folds them again)");
             check(!ids.iter().any(|i| i == "a-1"), "another turn's rows stay out");
