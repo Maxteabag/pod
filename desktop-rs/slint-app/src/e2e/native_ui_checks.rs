@@ -34,6 +34,23 @@ pub(super) fn click(id: &str) -> bool {
     true
 }
 
+/// Observe the pressed target before release can also trigger an ancestor.
+pub(super) fn pressed_in(button: &i_slint_core::item_tree::ItemRc) -> bool {
+    use i_slint_core::items::TouchArea;
+    let mut pressed = false;
+    super::row_overlap_checks::visit(button, &mut |item| {
+        if let Some(area) = item.downcast::<TouchArea>()
+            && item.is_visible()
+            && area.as_pin_ref().enabled()
+            && area.as_pin_ref().pressed()
+        {
+            pressed = true;
+        }
+        pressed
+    });
+    pressed
+}
+
 /// Check the rendered positions. The logical model has the same lanes
 /// whether the viewport stacks them or displays them side by side.
 pub(super) fn check_wide_columns(w: &AppWindow) {

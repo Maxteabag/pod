@@ -1,8 +1,17 @@
 //! Keep the same running clock offscreen as it crosses an hour. Its
 //! measured prefix supplies scrollbar and seek geometry until it returns.
-use super::{BOX, Stage, check, element, frame, ids, layout_proofs, row, shot};
-use crate::{App, headless};
-use slint::Model;
+use super::{BOX, Stage, check, frame, ids, layout_proofs, row, shot};
+use crate::e2e::{
+    chrome_layout_checks::descendant,
+    native_ui_checks,
+    row_overlap_checks::{id_of, rect},
+    within,
+};
+use crate::{App, AppWindow, headless};
+use i_slint_core::{
+    accessibility::AccessibleStringProperty, item_tree::ItemRc, window::WindowInner,
+};
+use slint::{ComponentHandle, Model};
 use std::time::Duration;
 
 #[derive(Default)]
@@ -131,6 +140,16 @@ impl Rollover {
     }
 }
 
+// A split may show the same session twice. Only the active pane can
+// receive this click or establish that the probe has reached the end.
+fn visible_writing_row(app: &App, window: &AppWindow) -> Option<ItemRc> {
+    let root = ItemRc::new_root(WindowInner::from_pub(window.window()).component());
+    let chat = descendant(&root, &format!("chat:{}", app.active_id()))?;
+    let row = descendant(&chat, &format!("row:{BOX}"))?;
+    let area = rect(&row);
+    (row.is_visible() && area.2 > 0. && area.3 > 0. && within(&area, &rect(&chat))).then_some(row)
+}
+
 /// The short split also exercises the actual key target after the row
 /// has been recycled. Other scenes retain the ordinary focus check.
 pub(super) fn focused(out: String) -> Stage {
@@ -156,6 +175,9 @@ pub(super) fn focused(out: String) -> Stage {
             if elapsed < Duration::from_millis(450) {
                 return false;
             }
+            let Some(card) = visible_writing_row(app, window) else {
+                return false;
+            };
             check(
                 crate::artifacts_view::selected(app).as_deref() == Some(BOX),
                 "K selects the writing row",
@@ -165,26 +187,35 @@ pub(super) fn focused(out: String) -> Stage {
             if !Rollover::enabled() {
                 return true;
             }
-            let id = format!("row:{BOX}");
-            let Some(button) = element(&id).and_then(|r| {
-                r.query_descendants()
-                    .match_predicate(|e| {
-                        e.accessible_id().is_some_and(|id| id == "key-hint")
-                            && e.accessible_label()
-                                .is_some_and(|label| label == "O Expand")
-                    })
-                    .find_first()
+            let Some(button) = card.visit_descendants(|item| {
+                if item.is_visible()
+                    && id_of(item).as_deref() == Some("key-hint")
+                    && item
+                        .accessible_string_property(AccessibleStringProperty::Label)
+                        .as_deref()
+                        == Some("O Expand")
+                {
+                    std::ops::ControlFlow::Break(item.clone())
+                } else {
+                    std::ops::ControlFlow::Continue(())
+                }
             }) else {
                 check(false, "no visible O Expand control");
                 return true;
             };
-            let area = crate::e2e::rect(&button);
+            let area = rect(&button);
             check(
-                frame(&id).is_some_and(|r| crate::e2e::within(&area, &r)),
+                area.2 > 0. && area.3 > 0. && within(&area, &rect(&card)),
                 &format!("O hit box {area:?} stays inside the writing row"),
             );
             clicked = true;
-            headless::click(area.0 + area.2 / 2., area.1 + area.3 / 2.);
+            // The surrounding writing card also expands on click.
+            headless::click_with_press_check(area.0 + area.2 / 2., area.1 + area.3 / 2., || {
+                check(
+                    native_ui_checks::pressed_in(&button),
+                    "the O Expand hint owns the press inside the writing row",
+                );
+            });
             false
         }),
     )
@@ -197,7 +228,7 @@ pub(super) fn back_to_live() -> Stage {
     let mut requested = None;
     (
         "finish card navigation before changing the live row",
-        Box::new(move |app, _, _| {
+        Box::new(move |app, window, _| {
             if crate::artifacts_view::seeking() {
                 return false;
             }
@@ -210,10 +241,11 @@ pub(super) fn back_to_live() -> Stage {
             if headless::frames_drawn() <= frame || !app.active_report().reading_the_end() {
                 return false;
             }
+            if visible_writing_row(app, window).is_none() {
+                return false;
+            }
             check(
-                super::frame(&format!("row:{BOX}"))
-                    .zip(super::frame(&format!("chat:{}", app.active_id())))
-                    .is_some_and(|(row, chat)| crate::e2e::within(&row, &chat)),
+                row(BOX).is_some_and(|r| r.live.title == "Writing…"),
                 "the writing row is drawn at the live edge after K",
             );
             true

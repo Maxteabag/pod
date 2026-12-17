@@ -8,10 +8,10 @@ use crate::e2e::{
     all_hosts_checks::{peer_control, peer_requests, peer_url},
     chrome_layout_checks::descendant,
     gallery, native_ui_checks,
-    row_overlap_checks::{id_of, rect, visit},
+    row_overlap_checks::{id_of, rect},
     within,
 };
-use i_slint_core::{item_tree::ItemRc, items::TouchArea, window::WindowInner};
+use i_slint_core::{item_tree::ItemRc, window::WindowInner};
 use serde_json::json;
 use slint::{ComponentHandle, Model};
 
@@ -189,19 +189,8 @@ fn click_hint(window: &AppWindow, key: &'static str) {
         return check(false, &format!("missing {label} button"));
     };
     crate::headless::click_with_press_check(x + w / 2., y + h / 2., || {
-        let mut pressed = false;
-        visit(&button, &mut |item| {
-            if let Some(area) = item.downcast::<TouchArea>()
-                && item.is_visible()
-                && area.as_pin_ref().enabled()
-                && area.as_pin_ref().pressed()
-            {
-                pressed = true;
-            }
-            pressed
-        });
         check(
-            pressed && window.get_overlay() == "image",
+            native_ui_checks::pressed_in(&button) && window.get_overlay() == "image",
             &format!("{label} owns the pointer press before release"),
         );
     });
