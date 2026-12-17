@@ -434,6 +434,7 @@ export component LiveItem inherits Rectangle {
     }
     property <length> clock-size: root.tiny ? Math.min(ChatText.detail, Grid.u6) : ChatText.detail;
     // Measure the selected code face independently of the fitted text.
+    // Leave a pixel for rounding when fitting the smaller glyphs.
     clock-sample := Text {
         x: 0px;
         y: 0px;
@@ -572,7 +573,7 @@ export component LiveItem inherits Rectangle {
                     text: root.live.meta;
                     font-family: Palette.code-family;
                     font-size: Math.min(root.clock-size, Math.max(Grid.u5,
-                        root.clock-size * (timing.clock-room / Math.max(Grid.pixel, clock-sample.preferred-width))));
+                        root.clock-size * ((timing.clock-room - Grid.pixel) / Math.max(Grid.pixel, clock-sample.preferred-width))));
                     color: root.live.status == "failed" ? Palette.danger : Palette.faint;
                     min-width: 0px;
                     horizontal-stretch: 1;
