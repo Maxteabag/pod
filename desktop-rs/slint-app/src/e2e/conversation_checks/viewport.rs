@@ -163,6 +163,7 @@ impl Visits {
                         return false;
                     };
                     let button @ (x, y, w, h) = rect(&copy);
+                    layout_proofs::icons::copy(window, reply, Box2(x, y, w, h));
                     let ink = layout_proofs::icon_ink(
                         window,
                         Box2(x, y, w, h),
