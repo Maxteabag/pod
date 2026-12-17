@@ -79,13 +79,19 @@ fn timestamps(app: &App, window: &AppWindow) {
             continue;
         };
         let area = rect(&stamp);
-        let needed = text_size(&stamp, "10:00 AM");
+        let value = stamp
+            .accessible_string_property(AccessibleStringProperty::Label)
+            .unwrap_or_default();
+        // ICU can choose a nonbreaking space. Keep it for shaping.
+        let needed = text_size(&stamp, &value);
+        let tolerance = 0.51 / window.window().scale_factor();
         check(
-            stamp.is_visible()
+            value.replace(['\u{202f}', '\u{a0}'], " ") == "10:00 AM"
+                && stamp.is_visible()
                 && within(&area, &rect(&row))
                 && within(&area, &rect(&chat))
-                && needed.is_some_and(|(w, h)| w <= area.2 + 0.5 && h <= area.3 + 0.5),
-            &format!("full 10:00 AM timestamp on {id} needs {needed:?} in {area:?}"),
+                && needed.is_some_and(|(w, h)| w <= area.2 + tolerance && h <= area.3 + tolerance),
+            &format!("full 10:00 AM timestamp on {id} shapes {value:?} to {needed:?} in {area:?}"),
         );
     }
 }
