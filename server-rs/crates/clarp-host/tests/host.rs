@@ -201,6 +201,8 @@ mod opencode_usage;
 mod oracle_direct;
 #[path = "host/oracle_eleven.rs"]
 mod oracle_eleven;
+#[path = "host/oracle_gemini_models.rs"]
+mod oracle_gemini_models;
 #[path = "host/oracle_openai_realtime.rs"]
 mod oracle_openai_realtime;
 #[path = "host/oracle_internal_primary.rs"]
@@ -40311,7 +40313,7 @@ fn the_oracles_contact_and_its_voice_are_chosen_kept_and_held_against_the_agents
         json!({
             "provider": provider, "selected": selected, "default": "openai",
             "available": available, "fallback_reason": why,
-            "gemini": { "model": "gemini-4-live", "voice": "Charon" },
+            "gemini": { "model": "gemini-4-live", "voice": "Charon", "models": clarp_kernel::oracle::GEMINI_MODELS },
         })
     };
     assert_eq!(
@@ -40358,7 +40360,7 @@ fn the_oracles_contact_and_its_voice_are_chosen_kept_and_held_against_the_agents
         json!({
             "provider": "gemini", "selected": "gemini", "default": "openai",
             "available": ["openai", "gemini"], "fallback_reason": null,
-            "gemini": { "model": "gemini-x-live", "voice": voice },
+            "gemini": { "model": "gemini-x-live", "voice": voice, "models": clarp_kernel::oracle::GEMINI_MODELS },
         })
     };
     assert_eq!(voice(&host), with_key("Aoede"));

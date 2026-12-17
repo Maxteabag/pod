@@ -288,16 +288,17 @@ pub(super) async fn drive(
         let dispatch = batch.as_ref().is_some_and(PendingInput::finished);
         let draining = check_input || batch.is_some();
         let deadline = transfer_deadline(voice, batch.as_ref());
+        let keepalive = voice.keepalive_at();
+        let completion = voice.duplex_close_at();
         tokio::select! {
             biased;
             // A later call of the same phone takes this one's place.
             Some(()) = stopped.recv() => break Ending::Replaced,
-            () = async {
-                match deadline {
-                    Some(at) => tokio::time::sleep_until(at).await,
-                    None => std::future::pending().await,
-                }
-            } => return Err(Disconnected::Provider),
+            () = at(completion) => break Ending::Left,
+            () = at(keepalive) => {
+                connected_by(line, &mut stopped, deadline, voice.keepalive()).await?;
+            }
+            () = at(deadline) => return Err(Disconnected::Provider),
             Some(came) = comes.recv(), if batch.is_none() => {
                 session.came(came).await;
                 (read_voice, read_phone) = (false, false);
@@ -317,6 +318,9 @@ pub(super) async fn drive(
                     // The voice ended the call in its own way: nothing more is said.
                     Some(Ok(Message::Close(_))) if !voice.adapted() => break Ending::VoiceGone,
                     other @ (Some(Ok(Message::Close(_))) | Some(Err(_)) | None) => {
+                        if completion.is_some() {
+                            break Ending::Left;
+                        }
                         if !voice.managed() {
                             match other {
                                 Some(Ok(Message::Close(Some(frame)))) => {
@@ -461,4 +465,11 @@ pub(super) async fn drive(
         }
     };
     Ok(ending)
+}
+
+async fn at(deadline: Option<tokio::time::Instant>) {
+    match deadline {
+        Some(at) => tokio::time::sleep_until(at).await,
+        None => std::future::pending().await,
+    }
 }

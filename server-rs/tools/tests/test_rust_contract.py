@@ -81,6 +81,7 @@ def test_optional_features_keep_their_introduction_contract():
         256: {"teams_retired"},
         257: {"first_class_modules"},
         258: {"custom_widgets"},
+        260: {"oracle_gemini_models", "oracle_live_video"},
     }
     offered = features()
     for number, names in expected.items():

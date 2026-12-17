@@ -118,6 +118,7 @@ pub fn scope_for(id: &str, section: &str) -> SettingScope {
             | "agent-messages"
             | "tool-explanations"
             | "voice-provider"
+            | "oracle-voice"
             | "voice-fallback"
             | "transcription-engine"
             | "live-transcription"

@@ -155,6 +155,7 @@ pub const ABSENT: &[(&str, &str)] = &[
     ("CLARP_FLUX_ENDPOINT", "endpoint"),
     ("CLARP_GEMINI_ENDPOINT", "endpoint"),
     ("CLARP_GEMINI_LIVE_ENDPOINT", "endpoint"),
+    ("CLARP_GEMINI_INTERACTIONS_ENDPOINT", "endpoint"),
     ("CLARP_GOOGLE_SPEECH_ENDPOINT", "endpoint"),
     ("CLARP_GOOGLE_TOKEN_ENDPOINT", "endpoint"),
     ("CLARP_GOOGLE_VOICE_ENDPOINT", "endpoint"),

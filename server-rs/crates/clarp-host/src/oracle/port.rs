@@ -2,7 +2,7 @@
 
 use axum::http::StatusCode;
 use clarp_kernel::oracle::{
-    self, CONTACT_AGENT_KEY, CONTACT_KEY, ELEVEN_MODEL_KEY, PRIMARY_BACKEND_KEY,
+    self, CONTACT_AGENT_KEY, CONTACT_KEY, ELEVEN_MODEL_KEY, GEMINI_MODEL_KEY, PRIMARY_BACKEND_KEY,
     PRIMARY_EFFORT_KEY, PRIMARY_MODEL_KEY, VOICE_KEY,
 };
 use clarp_kernel::python;
@@ -82,6 +82,11 @@ impl OracleControlPort for App {
                     default_voice: oracle::voice::voice(),
                     voice_choice: &voice_choice,
                 });
+            if voice_choice["provider"] == "gemini"
+                && voice_choice["gemini"]["model"] == oracle::GEMINI_DUPLEX_MODEL
+            {
+                status["v2"]["text_input"] = Value::Bool(false);
+            }
             if let Ok(Some(_)) = selected {
                 let v2 = &mut status["v2"];
                 v2["available"] = Value::Bool(true);
@@ -201,9 +206,11 @@ impl OracleControlPort for App {
         model: Option<String>,
     ) -> BoxFuture<'_, Result<Value, ApiError>> {
         Box::pin(async move {
+            let selects_model = model.is_some();
             let mut settings = vec![(VOICE_KEY.to_string(), chosen.to_string())];
             if let Some(model) = model {
-                settings.push((ELEVEN_MODEL_KEY.to_string(), model));
+                let key = if chosen == "gemini" { GEMINI_MODEL_KEY } else { ELEVEN_MODEL_KEY };
+                settings.push((key.to_string(), model));
             }
             let _turn = self.oracle.turn.lock().await;
             if chosen == "elevenlabs"
@@ -220,7 +227,10 @@ impl OracleControlPort for App {
             if chosen == "gemini" {
                 let access = managed::Access::resolve(self, &self.fleet.directory());
                 let billing = match access {
-                    managed::Access::Live(_) => "managed",
+                    managed::Access::Live(_) if !selects_model => "managed",
+                    managed::Access::Live(_) => return Err(ApiError::new(
+                        StatusCode::CONFLICT, "The managed Gemini model is set by its gateway",
+                    )),
                     managed::Access::Personal => "personal",
                     _ => {
                         return Err(ApiError::new(

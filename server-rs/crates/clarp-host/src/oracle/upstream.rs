@@ -9,6 +9,7 @@ use super::{
 use crate::edge::App;
 use crate::ids;
 use clarp_kernel::oracle::conversation::{Hook, ReadoutWrite};
+use clarp_kernel::oracle::{GEMINI_DUPLEX_MODEL, GEMINI_LIVE_MODEL};
 use clarp_kernel::oracle::gemini::{self, Effect, Gemini};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
@@ -16,6 +17,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 use tokio_tungstenite::tungstenite::Message;
 
+mod duplex;
 mod renewal;
 
 const ADDRESS: &str = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
@@ -128,6 +130,9 @@ impl Second {
     }
 
     fn interrupt(&mut self) -> Vec<Effect> {
+        if self.machine.is_duplex() {
+            return Vec::new();
+        }
         self.machine.interrupt();
         self.machine.retire_input();
         if let Destination::Managed(_, input) = &mut self.destination {
@@ -185,6 +190,10 @@ impl Second {
     }
 
     fn audio_written(&mut self, frame: &Value, now: Duration) {
+        if self.machine.is_duplex() {
+            self.microphone = Microphone::Streaming(now);
+            return;
+        }
         let cut = matches!(
             self.microphone,
             Microphone::Interrupted | Microphone::Priming(_)
@@ -212,6 +221,9 @@ impl Second {
     }
 
     fn end_input(&mut self) -> Option<Effect> {
+        if self.machine.is_duplex() {
+            return None;
+        }
         // A failed end write is terminal. Never retry a possibly delivered end.
         self.microphone = match self.microphone {
             Microphone::Streaming(_) => Microphone::Paused,
@@ -303,34 +315,46 @@ impl Upstream {
                 events: VecDeque::new(),
             });
         }
+        let gemini_model = choice["gemini"]["model"].as_str();
+        let new_gemini = matches!(gemini_model, Some(GEMINI_LIVE_MODEL | GEMINI_DUPLEX_MODEL));
         if choice["provider"] == "gemini"
-            && app
+            && (new_gemini
+                || app
                 .oracle
                 .calls
-                .healthy(Duration::from_millis(app.config.second_voice_hold_ms))
+                .healthy(Duration::from_millis(app.config.second_voice_hold_ms)))
             && let Some(secret) = app.ears.key("gemini")
         {
-            let endpoint = &app.config.gemini_live_endpoint;
-            let endpoint = if endpoint.is_empty() {
-                ADDRESS
+            let model = gemini_model?;
+            let endpoint = if model == GEMINI_DUPLEX_MODEL {
+                match app.config.gemini_interactions_endpoint.as_str() {
+                    "" if !app.config.gemini_live_endpoint.is_empty() => &app.config.gemini_live_endpoint,
+                    "" => duplex::ADDRESS,
+                    local => local,
+                }
             } else {
-                endpoint
+                match app.config.gemini_live_endpoint.as_str() {
+                    "" => ADDRESS,
+                    local => local,
+                }
             };
             let encoded = clarp_oracle::encode_query_secret(&secret);
             let address = format!("{endpoint}?key={encoded}");
             if let Some(socket) = connect(&address).await {
-                let model = choice["gemini"]["model"].as_str()?.into();
                 let voice = choice["gemini"]["voice"].as_str()?.into();
                 return Some(Self {
                     socket,
                     protocol: Protocol::Gemini(Box::new(Second {
-                        machine: Gemini::new(model, voice, 0.),
+                        machine: Gemini::personal(model.into(), voice, 0.),
                         opened: Instant::now(),
                         microphone: Microphone::AwaitingPcm,
                         destination: Destination::Personal(address),
                     })),
                     events: VecDeque::new(),
                 });
+            }
+            if new_gemini {
+                return None;
             }
             eprintln!("oracleV2GeminiConnectFailed");
             app.oracle.calls.health(false);
@@ -352,6 +376,10 @@ impl Upstream {
 
     pub fn managed(&self) -> bool {
         self.lease().is_some()
+    }
+
+    pub fn uses_legacy_gemini_health(&self) -> bool {
+        matches!(&self.protocol, Protocol::Gemini(s) if s.personal() && s.machine.uses_legacy_health())
     }
 
     pub fn personal_gemini(&self) -> bool {
@@ -458,6 +486,9 @@ impl Upstream {
     }
 
     pub async fn resume(&mut self, reason: &str) -> Result<bool, ()> {
+        if self.duplex() {
+            return self.reconnect_duplex(reason).await;
+        }
         self.replace(reason, None).await
     }
 
@@ -512,7 +543,7 @@ impl Upstream {
             Protocol::Gemini(s) => {
                 let began = s.machine.began;
                 let effects = s.receive(event, s.now())?;
-                if s.personal() && !began && s.machine.began {
+                if s.personal() && s.machine.uses_legacy_health() && !began && s.machine.began {
                     app.oracle.calls.health(true);
                 }
                 effects
@@ -627,11 +658,12 @@ impl Upstream {
                         && matches!(&self.protocol,
                         Protocol::Gemini(s) if s.machine.may_drop_audio());
                     let managed = self.managed();
+                    let duplex = self.duplex();
                     let deadline = self.deadline();
                     let send = self.socket.send(Message::text(value.to_string()));
                     let record = if audio { None } else { receipt.as_deref_mut() };
                     let send = write_frame(&value, record, send);
-                    let sent = if managed {
+                    let sent = if managed || duplex {
                         tokio::time::timeout(Duration::from_secs(2), send)
                             .await
                             .map_err(|_| ())?

@@ -93,6 +93,7 @@ pub struct Conversation {
     // The player can drain the last short buffer before the routing silence
     // timer expires. Only forwarded PCM incurs a new drain obligation.
     pending_drain: bool,
+    duplex: bool,
     user_spoke_at: Option<i64>,
     opening_answered: bool,
     pub(super) narration: String,
@@ -204,6 +205,7 @@ impl Conversation {
             last_append: NEVER,
             speaking: false,
             pending_drain: false,
+            duplex: false,
             user_spoke_at: None,
             opening_answered: false,
             narration: "on".to_string(),
@@ -547,7 +549,11 @@ impl Conversation {
     ) -> Phoned {
         // Preserve command parsing and the provider close handshake.
         // Closing retires authority to act, even before session.closed.
-        let Some(event) = phone::event(raw) else {
+        let parsed = serde_json::from_str::<Value>(raw).ok();
+        let Some(event) = parsed.as_ref().and_then(phone::event_value) else {
+            if parsed.is_some_and(|event| event["type"] == phone::VIDEO_APPEND) {
+                return Phoned::Taken;
+            }
             wire.phone(json!({ "type": "oracle_v2.notice", "message": UNSUPPORTED }));
             return Phoned::Unsupported;
         };
@@ -581,6 +587,14 @@ impl Conversation {
                 }));
                 Phoned::Taken
             }
+            phone::VIDEO_APPEND => {
+                if !self.held && !self.closing && !self.closed
+                    && self.voice_protocol == VoiceProtocol::Gemini
+                {
+                    wire.voice(event);
+                }
+                Phoned::Taken
+            }
             "session.input_audio.append" if self.held => Phoned::Taken,
             "oracle_v2.input_ended" => {
                 // A controller's explicit Done applies only to confirmed
@@ -590,6 +604,7 @@ impl Conversation {
                 }
                 Phoned::Taken
             }
+            "oracle_v2.interrupt" if self.duplex => Phoned::Taken,
             "oracle_v2.interrupt" => {
                 self.readouts.clear();
                 self.retire_input();

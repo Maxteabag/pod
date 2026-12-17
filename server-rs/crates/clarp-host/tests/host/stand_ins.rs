@@ -9,7 +9,7 @@ use super::*;
 
 /// Every variable that names a stand-in: whether it is reached by a socket (and not over the web),
 /// and whether it may carry a path, and a query.
-const STAND_INS: [(&str, bool, bool, bool); 19] = [
+const STAND_INS: [(&str, bool, bool, bool); 20] = [
     ("CLARP_JUDGE_ENDPOINT", false, true, true),
     ("CLARP_SCRIBE_ENDPOINT", false, true, true),
     ("CLARP_DEEPGRAM_VOICE_ENDPOINT", false, true, true),
@@ -28,6 +28,7 @@ const STAND_INS: [(&str, bool, bool, bool); 19] = [
     ("CLARP_FLUX_ENDPOINT", true, true, true),
     ("CLARP_LIVE_ENDPOINT", true, true, true),
     ("CLARP_GEMINI_LIVE_ENDPOINT", true, true, false),
+    ("CLARP_GEMINI_INTERACTIONS_ENDPOINT", true, true, false),
     ("CLARP_RELAY_DIAL", true, true, true),
 ];
 

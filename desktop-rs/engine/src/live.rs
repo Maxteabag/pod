@@ -194,6 +194,7 @@ impl Engine {
                 .and_then(Value::as_array)
                 .is_some_and(|features| features.iter().any(|f| f.as_str() == Some(name)))
         };
+        self.oracle_voice_server_info(has("oracle_gemini_models"));
         let enabled = has("live_items");
         self.live.explanation_setting = has("tool_explanation_setting");
         self.live.turn_summaries = has("log_turn_summary");

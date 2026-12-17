@@ -175,6 +175,7 @@ pub struct Config {
     /// The same for the voice of a ring held as a live voice call, which is a socket too.
     pub live_endpoint: String,
     pub gemini_live_endpoint: String,
+    pub gemini_interactions_endpoint: String,
     /// A loopback stand-in for both Eleven Realtime credential minting and its socket.
     pub eleven_realtime_endpoint: String,
     /// Where the router of the Oracle's calls is asked, in a test: an address on this machine.
@@ -558,6 +559,7 @@ impl Config {
                 ..Local::SOCKET
             },
         )?;
+        let gemini_interactions_endpoint = here("CLARP_GEMINI_INTERACTIONS_ENDPOINT", Local { query: false, ..Local::SOCKET })?;
         let eleven_realtime_endpoint = here(
             "CLARP_ELEVEN_REALTIME_ENDPOINT",
             Local {
@@ -728,6 +730,7 @@ impl Config {
             flux_endpoint,
             live_endpoint,
             gemini_live_endpoint,
+            gemini_interactions_endpoint,
             eleven_realtime_endpoint,
             router_endpoint,
             cartesia_endpoint,

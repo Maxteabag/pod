@@ -161,6 +161,7 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/oracle/primary", NoWords),
     ("/oracle/status", Words(Query)),
     ("/oracle/v2", OwnerOnly(Nobody)),
+    ("/oracle/realtime", OwnerOnly(Nobody)),
     ("/oracle/voice-provider", NoWords),
     ("/orchestrator/decisions", Words(Query)),
     ("/orchestrator/settings", NoWords),

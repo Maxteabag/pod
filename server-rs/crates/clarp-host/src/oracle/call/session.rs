@@ -687,7 +687,7 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
         Err(Disconnected::Replaced) => Ending::Replaced,
         Err(Disconnected::Phone) => Ending::VoiceGone,
         Err(Disconnected::Provider) => {
-            if voice.personal_gemini() && voice.machine().is_some_and(|s| !s.began) {
+            if voice.uses_legacy_gemini_health() && voice.machine().is_some_and(|s| !s.began) {
                 // Includes late setup, a stalled setup write and an early
                 // provider close. Never mark an ordinary hangup unhealthy.
                 app.oracle.calls.health(false);
@@ -699,10 +699,16 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
         }
     };
     let close_by = Instant::now() + VOICE_ENDS_WITHIN;
-    if matches!(ending, Ending::Left) {
+    if matches!(ending, Ending::Left) || (voice.duplex() && matches!(ending, Ending::Replaced)) {
         // The voice is told that the call is over, and given a moment to say that it took it.
         let bye = async {
             let _ = voice.send(app, json!({"type":"session.close"})).await;
+            if voice.duplex() {
+                if voice.duplex_close_at().is_some() {
+                    voice.await_duplex_completion(app).await;
+                }
+                return;
+            }
             if voice.adapted() {
                 return;
             }
@@ -734,7 +740,7 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
 }
 
 pub(in crate::oracle) fn routes() -> Router<App> {
-    Router::new().route("/oracle/v2", get(socket))
+    Router::new().route("/oracle/v2", get(socket)).route("/oracle/realtime", get(socket))
 }
 
 #[cfg(test)]

@@ -559,3 +559,66 @@ impl<'a> HostUpdateCard<'a> {
         }
     }
 }
+
+
+pub fn oracle_voice_choices(status: &Object) -> Vec<Choice> {
+    let mut choices = Vec::new();
+    for provider in status.get("available").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+        let before = choices.len();
+        if let Some(models) = status.get(provider).and_then(|v| v["models"].as_array()) {
+            for model in models.iter().filter_map(Value::as_str) {
+                choices.push(Choice::new(format!("{provider}/{model}"), oracle_voice_label(provider, model)));
+            }
+        }
+        if choices.len() == before && matches!(provider, "gemini" | "openai" | "elevenlabs") {
+            let model = status.get(provider).and_then(|v| v["model"].as_str()).unwrap_or_default();
+            choices.push(Choice::new(provider, oracle_voice_label(provider, model)));
+        }
+    }
+    choices
+}
+
+pub fn oracle_voice_selection(status: &Object) -> Choice {
+    let provider = status.get("selected").or_else(|| status.get("provider"))
+        .and_then(Value::as_str).unwrap_or_default();
+    let model = status.get(provider).and_then(|v| v["model"].as_str()).unwrap_or_default();
+    let model_is_selectable = status.get(provider).and_then(|v| v["models"].as_array())
+        .is_some_and(|models| models.iter().any(|v| v == model));
+    let value = if model_is_selectable { format!("{provider}/{model}") } else { provider.into() };
+    Choice::new(value, oracle_voice_label(provider, model))
+}
+
+fn oracle_voice_label(provider: &str, model: &str) -> String {
+    match (provider, model) {
+        ("gemini", "gemini-4-live") => "Gemini 4 Live",
+        ("gemini", "gemini-live-1") => "Gemini Live 1",
+        ("gemini", "gemini-live-duplex-1") => return tr!("Gemini Live Duplex 1 (Beta)"),
+        ("gemini", _) => "Gemini",
+        ("openai", _) => "OpenAI",
+        ("elevenlabs", "eleven_realtime_v1_mini") => "Eleven Realtime v1 Mini",
+        ("elevenlabs", "eleven_realtime_v1_max") => "Eleven Realtime v1 Max",
+        ("elevenlabs", _) => "ElevenLabs",
+        _ => model,
+    }.into()
+}
+
+#[cfg(test)]
+mod oracle_voice_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn oracle_voice_picker_uses_host_models_and_keeps_provider_choices() {
+        let status = json!({"selected":"gemini","available":["openai","gemini","elevenlabs"],
+            "gemini":{"model":"gemini-live-duplex-1","models":["gemini-4-live","gemini-live-1","gemini-live-duplex-1"]},
+            "elevenlabs":{"model":"eleven_realtime_v1_mini","models":["eleven_realtime_v1_mini"]}
+        });
+        let status = status.as_object().unwrap();
+        let options = oracle_voice_choices(status);
+        assert_eq!(options.iter().map(|v| v.value.as_str()).collect::<Vec<_>>(),
+            ["openai","gemini/gemini-4-live","gemini/gemini-live-1","gemini/gemini-live-duplex-1","elevenlabs/eleven_realtime_v1_mini"]);
+        assert_eq!(oracle_voice_selection(status), options[3]);
+        let managed = json!({"selected":"gemini","available":["gemini"],"gemini":{"model":"gemini","voice":"managed"}});
+        assert_eq!(oracle_voice_choices(managed.as_object().unwrap()), vec![Choice::new("gemini","Gemini")]);
+    }
+}

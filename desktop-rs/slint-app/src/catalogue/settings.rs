@@ -480,6 +480,15 @@ fn voice() -> Vec<Setting> {
         )
         .detail(|app| presenter::format_tts_provider_detail(app.engine.borrow().tts_provider_status())),
         Setting::choice(
+            entry::ORACLE_VOICE,
+            "VOICE & AUDIO",
+            |app| presenter::oracle_voice_choices(app.engine.borrow().oracle_voice_status()),
+            |app| presenter::oracle_voice_selection(app.engine.borrow().oracle_voice_status()).value,
+            |app, _, value| app.engine.borrow_mut().set_oracle_voice(value),
+        )
+        .detail(|app| presenter::oracle_voice_selection(app.engine.borrow().oracle_voice_status()).label)
+        .when(|app| !app.engine.borrow().oracle_voice_status().is_empty()),
+        Setting::choice(
             entry::VOICE_FALLBACK,
             "VOICE & AUDIO",
             |app| presenter::tts_provider_choices(app.engine.borrow().tts_provider_status(), true),

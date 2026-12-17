@@ -362,6 +362,14 @@ pub const VOICE_PROVIDER: Entry = e(
     &["voice provider", "tts", "speech", "voice", "elevenlabs", "kokoro", "speaker"],
 );
 
+pub const ORACLE_VOICE: Entry = e(
+    "oracle-voice",
+    en::tr!("Oracle call voice"),
+    "audio",
+    en::tr!("Which model answers new Oracle calls on this Host."),
+    &["oracle", "voice", "gemini", "duplex", "openai", "elevenlabs"],
+);
+
 pub const VOICE_FALLBACK: Entry = e(
     "voice-fallback",
     // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: Backup voice engine used when the primary provider fails (shared across devices).
@@ -534,6 +542,7 @@ pub const ALL: &[Entry] = &[
     UI_SCALE,
     SPOKEN_REPLIES,
     VOICE_PROVIDER,
+    ORACLE_VOICE,
     VOICE_FALLBACK,
     TRANSCRIPTION_ENGINE,
     LIVE_TRANSCRIPTION,

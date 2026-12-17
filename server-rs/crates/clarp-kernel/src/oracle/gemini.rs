@@ -6,6 +6,7 @@ use crate::python::truthy;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod duplex;
 mod managed;
 pub use managed::ManagedFunctions;
 
@@ -75,6 +76,8 @@ struct Request {
 }
 pub struct Gemini {
     model: String,
+    duplex: Option<duplex::Duplex>,
+    last_video: Option<f64>,
     voice: String,
     pub languages: Vec<String>,
     opened: f64,
@@ -111,6 +114,8 @@ const FUNCTION_IDS: usize = 16_384;
 impl Gemini {
     pub fn new(model: String, voice: String, opened: f64) -> Self {
         Self {
+            duplex: None,
+            last_video: None,
             model,
             voice,
             opened,
@@ -133,6 +138,19 @@ impl Gemini {
             estimate: 0.,
         }
     }
+    pub fn personal(model: String, voice: String, opened: f64) -> Self {
+        let duplex = model == super::GEMINI_DUPLEX_MODEL;
+        let mut gemini = Self::new(model, voice, opened);
+        if duplex {
+            gemini.duplex = Some(duplex::Duplex::default());
+        }
+        gemini
+    }
+
+    pub fn uses_legacy_health(&self) -> bool {
+        !matches!(self.model.as_str(), super::GEMINI_LIVE_MODEL | super::GEMINI_DUPLEX_MODEL)
+    }
+
     fn setup(&self, session: &Value) -> Value {
         let mut setup: Value =
             serde_json::from_str(include_str!("gemini-setup.json")).unwrap_or_default();
@@ -168,8 +186,32 @@ impl Gemini {
         let effect = match event["type"].as_str() {
             Some("session.start") => {
                 let setup = self.setup(&event["session"]);
-                self.setup = Some(setup.clone());
-                Effect::Send(json!({"setup":setup}))
+                let wire = if self.is_duplex() {
+                    duplex::Duplex::create(&setup, &self.model, &self.voice)
+                } else {
+                    json!({"setup":setup})
+                };
+                self.setup = Some(setup);
+                Effect::Send(wire)
+            }
+            Some(super::phone::VIDEO_APPEND) => {
+                let Some((data, mime)) = super::phone::video(event) else {
+                    return vec![];
+                };
+                if super::gemini_model(&self.model).is_none()
+                    || self.last_video.is_some_and(|last| now - last < 1.)
+                {
+                    return vec![];
+                }
+                self.last_video = Some(now);
+                Effect::Send(if self.is_duplex() {
+                    json!({"event_type":"input.video.append","mime_type":mime,"data":data})
+                } else {
+                    json!({"realtimeInput":{"video":{"data":data,"mimeType":mime}}})
+                })
+            }
+            Some("session.input_audio.append") if self.is_duplex() => {
+                return self.duplex.as_mut().and_then(|d| d.audio(&event["audio"], now)).into_iter().collect();
             }
             Some("session.input_audio.append") => Effect::Audio(
                 json!({"realtimeInput":{"audio":{"data":event["audio"],"mimeType":"audio/pcm;rate=24000"}}}),
@@ -188,6 +230,9 @@ impl Gemini {
                     .into_iter()
                     .collect();
             }
+            Some("session.close") if self.is_duplex() => {
+                return self.duplex_complete(now).into_iter().collect();
+            }
             Some("session.close") => {
                 self.closed = true;
                 Effect::Event(
@@ -202,6 +247,11 @@ impl Gemini {
         if let Some(request) = self.routing.as_ref().and_then(|id| self.calls.get_mut(id)) {
             request.parts.push(part);
             request.speak |= speak;
+            return None;
+        }
+        // The Interactions transport has no mid-session text input.
+        // Only an outstanding real tool call may carry Host words.
+        if self.is_duplex() {
             return None;
         }
         let text = part.text;
@@ -222,6 +272,9 @@ impl Gemini {
     /// context. A managed socket stays open and still owes uncancelled IDs.
     pub fn retire_input(&mut self) {
         self.routing = None;
+        if let Some(duplex) = &mut self.duplex {
+            duplex.retire_input();
+        }
         if let Some(owed) = &mut self.managed_replies {
             for (id, request) in std::mem::take(&mut self.calls) {
                 if request.state != RequestState::Cancelled {
@@ -344,7 +397,7 @@ impl Gemini {
         {
             // Bypass the normal fallback message. An empty result conveys
             // no admission and gives a discarded readout no delivery credit.
-            return vec![delegation_response(id, "")];
+            return vec![self.delegation_response(id, "")];
         }
         let Some(mut request) = self.calls.remove(id) else {
             return vec![];
@@ -364,7 +417,7 @@ impl Gemini {
                 .filter_map(|part| self.context(request.speak, part))
                 .collect();
             if request.state == RequestState::Unbound {
-                effects.push(delegation_response(id, ""));
+                effects.push(self.delegation_response(id, ""));
             }
             return effects;
         }
@@ -387,9 +440,12 @@ impl Gemini {
         } else {
             &result
         };
-        vec![delegation_response(id, result)]
+        vec![self.delegation_response(id, result)]
     }
     pub fn usage(&self, now: f64) -> Value {
+        if self.is_duplex() {
+            return self.duplex_usage(now);
+        }
         json!({"seconds":round(now-self.opened,1),"tokens":self.tokens,"voice_estimate_usd":round(self.estimate,6),"reconnects":self.reconnects})
     }
     fn count(&mut self, usage: &Value) {
@@ -501,6 +557,9 @@ impl Gemini {
         listening: bool,
         id: impl FnMut() -> String,
     ) -> Result<Vec<Effect>, &'static str> {
+        if self.is_duplex() {
+            return self.duplex_message(&message, now, listening, id);
+        }
         // Validate the original frame. Stripping a tool must not turn a mixed
         // setup packet into a valid acknowledgement.
         let handshake = !self.began || message.get("setupComplete").is_some();
@@ -541,6 +600,15 @@ impl Gemini {
             content.remove("inputTranscription");
         }
         let mut effects = self.message(&message, now, id);
+        if super::gemini_model(&self.model).is_some() {
+            for effect in &mut effects {
+                if let Effect::Event(event) = effect
+                    && event["type"] == "session.started"
+                {
+                    event["session"]["video"] = json!(true);
+                }
+            }
+        }
         effects.extend(playback_boundary(&message));
         Ok(effects)
     }
@@ -668,13 +736,17 @@ impl Gemini {
         }
         effects
     }
-}
-fn delegation_response(id: &str, result: &str) -> Effect {
-    response(
+    fn delegation_response(&self, id: &str, result: &str) -> Effect {
+        if self.is_duplex() {
+            return Effect::Send(json!({"event_type":"function_result","call_id":id,
+                "name":DELEGATE,"is_error":false,"result":result}));
+        }
+        response(
         id,
         &json!(DELEGATE),
         json!({"result":result,"scheduling":"WHEN_IDLE"}),
-    )
+        )
+    }
 }
 fn response(id: &str, name: &Value, value: Value) -> Effect {
     Effect::Send(
