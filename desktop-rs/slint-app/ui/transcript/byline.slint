@@ -4,16 +4,28 @@ import { ChatText, Palette } from "../theme.slint";
 
 // i18n-screen: chat
 
-// Only the position changes between the gutter, byline and footer. The
-// model supplies the reader's timestamp or an empty string when hidden.
+// The model supplies the reader's timestamp or an empty string when hidden.
+// Compact footers can use the whole lane and still need to fit an AM/PM
+// suffix. Shape the actual string in the selected face before scaling.
 export component MessageTime inherits Text {
     in property <string> row-id;
+    in property <length> fit-width;
+    out property <length> unscaled-height: sample.preferred-height;
+    sample := Text {
+        x: 0px;
+        y: 0px;
+        visible: false;
+        text: root.fit-width > 0px ? root.text : "";
+        font-family: Palette.code-family;
+        font-size: ChatText.note;
+    }
     accessible-role: text;
     accessible-id: root.row-id == "" ? "" : "status:" + root.row-id;
     accessible-label: self.text;
     color: Palette.faint;
     font-family: Palette.code-family;
-    font-size: ChatText.note;
+    font-size: root.fit-width <= 0px ? ChatText.note : Math.min(ChatText.note, Math.max(Grid.u5,
+        ChatText.note * ((root.fit-width - Grid.pixel) / Math.max(Grid.pixel, sample.preferred-width))));
     vertical-alignment: center;
     overflow: elide;
 }

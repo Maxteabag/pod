@@ -108,7 +108,10 @@ fn one_box(ids: &[&str]) -> Result<(), String> {
             return Err(format!("{} and {} leave a gap in the box: {:?} then {:?}", ids[0], ids[1], pair[0], pair[1]));
         }
     }
-    layout_proofs::work(&crate::window().expect("window"), ids)
+    let window = crate::window().expect("window");
+    let panel = layout_proofs::work(&window, ids)?;
+    rollover::work_timestamps(&window, ids, panel);
+    Ok(())
 }
 
 /// W in the chat, as the keyboard runs it.

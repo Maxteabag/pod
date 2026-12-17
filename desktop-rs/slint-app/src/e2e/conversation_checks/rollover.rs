@@ -9,8 +9,12 @@ use crate::e2e::{
     within,
 };
 use crate::{App, AppWindow, headless};
+use beauty_compiler::geometry::{Box2, desktop::Surface};
 use i_slint_core::{
-    accessibility::AccessibleStringProperty, item_tree::ItemRc, window::WindowInner,
+    accessibility::AccessibleStringProperty,
+    item_tree::ItemRc,
+    items::{StyledTextItem, TextInput},
+    window::WindowInner,
 };
 use slint::{ComponentHandle, Model};
 use std::time::Duration;
@@ -57,19 +61,25 @@ impl Sample {
     }
 }
 
-// The clock is out of view while the first two messages are on screen.
-// Their 12-hour stamps must fit the same narrow pane in the selected font.
-fn timestamps(app: &App, window: &AppWindow) {
-    let family = window.global::<crate::Palette>().get_code_family();
-    check(
-        std::env::var("CLARP_CHECK_CODE_FONT").as_deref() == Ok(family.as_str()),
-        &format!("long rollover uses the requested code font {family}"),
-    );
+// The time belongs inside each work band. An elided stamp can also
+// paint its first digit across the bottom-left curve.
+pub(super) fn work_timestamps(window: &AppWindow, ids: &[&str], panel: Surface) {
+    if hours() == Some(10) && matches!(ids, ["w-0"] | ["w-1", "w-2"]) {
+        timestamps(&super::app_now(), window, ids, Some(panel));
+    }
+}
+
+fn timestamps(app: &App, window: &AppWindow, ids: &[&str], panel: Option<Surface>) {
     let root = ItemRc::new_root(WindowInner::from_pub(window.window()).component());
     let Some(chat) = descendant(&root, &format!("chat:{}", app.active_id())) else {
         return check(false, "missing active transcript");
     };
-    for id in ["r1", "r2"] {
+    for &id in ids {
+        let expected = if matches!(id, "w-1" | "w-2") {
+            "10:01 AM"
+        } else {
+            "10:00 AM"
+        };
         let Some(row) = descendant(&chat, &format!("row:{id}")) else {
             check(false, &format!("missing message {id}"));
             continue;
@@ -86,14 +96,54 @@ fn timestamps(app: &App, window: &AppWindow) {
         let needed = text_size(&stamp, &value);
         let tolerance = 0.51 / window.window().scale_factor();
         check(
-            value.replace(['\u{202f}', '\u{a0}'], " ") == "10:00 AM"
+            value.replace(['\u{202f}', '\u{a0}'], " ") == expected
                 && stamp.is_visible()
                 && within(&area, &rect(&row))
                 && within(&area, &rect(&chat))
                 && needed.is_some_and(|(w, h)| w <= area.2 + tolerance && h <= area.3 + tolerance),
-            &format!("full 10:00 AM timestamp on {id} shapes {value:?} to {needed:?} in {area:?}"),
+            &format!(
+                "full {expected} timestamp on {id} shapes {value:?} to {needed:?} in {area:?}"
+            ),
         );
+        if let Some(surface) = panel {
+            let clock = Surface {
+                bounds: Box2(area.0, area.1, area.2, area.3),
+                radius: 0.,
+            };
+            let clearance = surface.clearance(clock);
+            check(
+                clearance >= 2. - tolerance,
+                &format!("timestamp on {id} clears the work outline by {clearance:.2}px"),
+            );
+        }
+        if matches!(id, "w-0" | "w-1") {
+            // Moving the pointer changes the opacity, never the hit box.
+            let pill = layout_proofs::reply_pill(window, &app.active_id(), id);
+            let first = row.visit_descendants(|item| {
+                if item.is_visible()
+                    && (item.downcast::<TextInput>().is_some()
+                        || item.downcast::<StyledTextItem>().is_some())
+                {
+                    std::ops::ControlFlow::Break(rect(item))
+                } else {
+                    std::ops::ControlFlow::Continue(())
+                }
+            });
+            check(
+                pill.zip(first)
+                    .is_some_and(|(p, t)| p.bottom() + 2. <= t.1 && t.2 > 0. && t.3 > 0.),
+                &format!("work copy action {pill:?} clears the first line {first:?} in {id}"),
+            );
+        }
     }
+}
+
+fn check_font(window: &AppWindow) {
+    let family = window.global::<crate::Palette>().get_code_family();
+    check(
+        std::env::var("CLARP_CHECK_CODE_FONT").as_deref() == Ok(family.as_str()),
+        &format!("long rollover uses the requested code font {family}"),
+    );
 }
 
 fn hours() -> Option<i64> {
@@ -159,7 +209,8 @@ impl Rollover {
                     &format!("offscreen rollover {meta} preserves the measured prefix {sample:?}"),
                 );
                 if hour == 10 {
-                    timestamps(app, window);
+                    check_font(window);
+                    timestamps(app, window, &["r1", "r2"], None);
                     shot(out, "conversation-clock-stamps");
                 }
                 app.to_latest();
