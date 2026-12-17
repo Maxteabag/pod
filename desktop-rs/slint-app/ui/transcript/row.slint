@@ -442,12 +442,16 @@ export component TranscriptRow inherits TranscriptLane {
         let extra = Math.max(0, (root.half-gap - Space.pin) / Grid.pixel);
         return Math.max(0, r - Math.sqrt(extra * (2 * r + extra))) * Grid.pixel;
     }
-    // Search uses the outer four pixels of a compact message. Leave that
-    // strip before the expanded scrollbar, including on flush log rows.
+    // Reserve the search mark before the thumb even when the normal
+    // gutter is exactly as wide as the track. Grow its 4px allowance
+    // to 10px while the row stays just below the 150px mark breakpoint.
+    // Widening the pane must never make the text column narrower.
+    property <length> mark-room: root.track-space > 0px
+        ? Math.clamp(root.list-width - root.gutter - root.track-space - (Grid.u75 - Grid.pixel),
+            Space.tight, Space.room) : 0px;
     property <length> band-edge: root.guard-track
-        ? Space.pin + (root.banded ? root.half-gap : 0px) : Space.tight;
-    property <length> right-edge: root.guard-track || root.tight-track
-        ? Math.max(root.gutter, root.track-space + root.band-edge) : root.gutter;
+        ? Space.pin + (root.banded ? root.half-gap : 0px) : root.mark-room;
+    property <length> right-edge: Math.max(root.gutter, root.track-space + root.band-edge);
     // Center a work group until doing so would leave too little text.
     // Then borrow space from the left, keeping the same inset on every band.
     property <length> left-edge: root.guard-track
