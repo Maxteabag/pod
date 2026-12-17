@@ -153,6 +153,51 @@ fn menu_open(window: &crate::AppWindow) {
     }
 }
 
+fn between_agents(out: String) -> Stage {
+    let mut paint = None;
+    (
+        "between agents",
+        Box::new(move |_app, window, elapsed| {
+            let Some(boxed) = row(BOX).filter(|r| r.live.title == "Working with Bella") else {
+                paint = None;
+                return false;
+            };
+            // A late Host event can change the outline just before the stage
+            // samples the framebuffer. Keep the original 300 ms minimum and
+            // require a draw after the new card has had time to settle.
+            let (since, frame) = paint.get_or_insert((elapsed, None));
+            let fade =
+                Duration::from_millis(window.global::<crate::Look>().get_t_fast().max(0) as u64);
+            if elapsed < Duration::from_millis(300) || elapsed - *since < fade {
+                return false;
+            }
+            let draw = crate::headless::frames_drawn();
+            let after = *frame.get_or_insert(draw);
+            if after == draw {
+                return false;
+            }
+            println!("working header after {fade:?} transition, frames {after} to {draw}");
+            check(
+                boxed.live.secondary == "Running a command",
+                &format!(
+                    "its second line is the kind of step, never its text: {:?}",
+                    boxed.live.secondary
+                ),
+            );
+            check(
+                !boxed.live.expandable,
+                "and it does not open: the turn is between agents",
+            );
+            check(boxed.live.stop.is_empty(), "a working turn holds no Stop");
+            layout_proofs::running_header(window, &boxed, false);
+            shot(&out, "conversation-08-working-with");
+            // The Host marks the turn stalled, Stop offered.
+            check(control("/__control/agent", &json!({"session": SESSION, "set": {"stalled_since": now_ms() - STALLED_FOR_MS, "stalled_action": "stop", "queued_turn_count": 1}})).is_ok(), "the turn stalls");
+            true
+        }),
+    )
+}
+
 pub fn conversation_view_check(out: String) {
     let thinking = out.clone();
     let (writing, focused, solo, hovered) = (out.clone(), out.clone(), out.clone(), out.clone());
@@ -419,20 +464,7 @@ pub fn conversation_view_check(out: String) {
             check(control("/__control/live-event", &json!({"session": SESSION, "event": event})).is_ok(), "the running turn is one between agents");
             true
         })),
-        ("between agents", Box::new(move |_app, window, elapsed| {
-            let Some(boxed) = row(BOX) else { return false };
-            if boxed.live.title != "Working with Bella" || elapsed < Duration::from_millis(300) {
-                return false;
-            }
-            check(boxed.live.secondary == "Running a command", &format!("its second line is the kind of step, never its text: {:?}", boxed.live.secondary));
-            check(!boxed.live.expandable, "and it does not open: the turn is between agents");
-            check(boxed.live.stop.is_empty(), "a working turn holds no Stop");
-            layout_proofs::running_header(window, &boxed, false);
-            shot(&out8, "conversation-08-working-with");
-            // The Host marks the turn stalled, Stop offered.
-            check(control("/__control/agent", &json!({"session": SESSION, "set": {"stalled_since": now_ms() - STALLED_FOR_MS, "stalled_action": "stop", "queued_turn_count": 1}})).is_ok(), "the turn stalls");
-            true
-        })),
+        between_agents(out8),
         ("stalled", Box::new(move |_app, _window, elapsed| {
             let Some(boxed) = row(BOX) else { return false };
             if boxed.live.status != "stalled" || elapsed < Duration::from_millis(300) {
