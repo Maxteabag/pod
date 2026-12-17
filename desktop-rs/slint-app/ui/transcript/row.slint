@@ -102,6 +102,8 @@ component ReplyActions inherits TouchArea {
     }
 
     floating-actions := Panel {
+        // A step's hover shadow would darken the work box's own rim.
+        casts-shadow: root.message.work-box == "";
         x: root.gap;
         width: parent.width - self.x;
         height: parent.height;
@@ -333,18 +335,18 @@ export component TranscriptRow inherits TranscriptLane {
         : root.side-pad + root.margin + (root.user-work-inside ? root.action-slot : 0px)
             + (root.message.live.work-child ? root.tree-indent : 0px)
             + (root.terminal-prompt ? root.prompt-width : 0px);
-    // Keep the pinned actions on an open reply and Copy in its work
-    // steps clear of the prose. A single button always fits a free
-    // gutter. Longer groups can move inside on short replies, so budget
-    // their unwrapped width without depending on the measured height.
-    property <bool> work-actions: (!root.action-gutter || root.reply-actions > 1)
+    // Budget an open reply's pinned controls and each step's Copy
+    // button before wrapping prose. A free gutter keeps the full reading
+    // width since the row reserves space for the button column.
+    property <bool> work-actions: !root.delivery && !root.folded
         && ((root.work-action && root.message.work-open)
             || (root.banded && root.message.author != "user" && root.reply-actions > 0));
+    property <bool> work-inside: root.work-actions && !root.action-gutter;
     property <length> work-inset: root.action-edge + root.pill-span + Space.small;
-    property <bool> work-above: root.work-actions
+    property <bool> work-above: root.work-inside
         && root.envelope < root.left-pad + root.work-inset + 6 * ChatText.body;
     property <length> right-pad: root.leading-copy ? Math.min(root.side-pad, Space.normal)
-        : Math.max(root.side-pad + root.icon-room, root.work-actions && !root.work-above ? root.work-inset : 0px);
+        : Math.max(root.side-pad + root.icon-room, root.work-inside && !root.work-above ? root.work-inset : 0px);
     property <length> top-pad: root.stacked-byline
         ? Math.max(root.inset + root.byline-height, root.stack-height) + Space.tight * ChatText.scale
         : root.copy-above ? Math.max(root.inset, root.action-size + Space.small)
@@ -380,7 +382,7 @@ export component TranscriptRow inherits TranscriptLane {
         >= root.outer-width + root.action-gap + Space.pin;
     property <length> pill-span: root.reply-actions * root.action-size
         + Math.max(0, root.reply-actions - 1) * Space.pin + 2 * root.action-inset;
-    property <bool> actions-outside: root.action-gutter && bubble.height >= root.pill-span;
+    property <bool> actions-outside: root.action-gutter && (root.work-actions || bubble.height >= root.pill-span);
     property <length> copy-clearance: root.inside-copy ? root.action-slot : 0px;
     property <length> action-clearance: root.copy-clearance
         + (root.reply-body && !root.side-byline && root.reply-actions > 0 && !root.actions-outside
@@ -487,6 +489,7 @@ export component TranscriptRow inherits TranscriptLane {
         min-height: Math.max(root.stack-user-actions ? root.stack-height
                 : ((root.outgoing && root.has-icons) || root.user-work) ? root.action-size : 0px,
             root.side-byline || root.log-clock ? root.byline-height + 2 * root.inset : 0px,
+            root.work-actions && root.action-gutter ? root.pill-span : 0px,
             // A work toggle can stay visible on short flush rows, too.
             root.reply-actions > 0 && !root.outgoing && !root.delivery && !root.folded
             ? root.action-top + root.action-height + Design.stroke : 0px);

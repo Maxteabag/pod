@@ -188,8 +188,8 @@ impl Visits {
     }
 }
 
-/// Copy and Work share the top row. Only a pane too narrow for two
-/// targets can put Work below Copy in a single column.
+/// Inside the bubble Copy and Work share a row unless there is room
+/// for just one column. In a free gutter they bookend all four actions.
 pub(super) fn paired(
     work: Option<Rect>,
     copy: Option<Rect>,
@@ -199,6 +199,16 @@ pub(super) fn paired(
     let (Some(w), Some(c), Some(r)) = (work, copy, reply) else {
         return false;
     };
+    if c.0 >= r.0 + r.2 {
+        let chat = frame(&format!("chat:{}", super::app_now().active_id()));
+        return w.2 == c.2
+            && w.3 == c.3
+            && (w.0 - c.0).abs() * scale < 0.01
+            && (w.1 - c.1 - 3. * (c.3 + 2.)).abs() * scale < 0.01
+            && c.1 >= r.1
+            && w.1 + w.3 <= r.1 + r.3
+            && chat.is_some_and(|v| within(&c, &v) && within(&w, &v));
+    }
     let inline = (w.1 - c.1).abs() * scale < 0.01 && w.0 >= c.0 + c.2;
     let vertical = (w.0 - c.0).abs() * scale < 0.01 && w.1 >= c.1 + c.3 && r.2 < 2. * w.2 + 32.;
     (inline || vertical)
