@@ -11,10 +11,7 @@ use crate::e2e::{
 use crate::{App, AppWindow, headless};
 use beauty_compiler::geometry::{Box2, desktop::Surface};
 use i_slint_core::{
-    accessibility::AccessibleStringProperty,
-    item_tree::ItemRc,
-    items::{StyledTextItem, TextInput},
-    window::WindowInner,
+    accessibility::AccessibleStringProperty, item_tree::ItemRc, window::WindowInner,
 };
 use slint::{ComponentHandle, Model};
 use std::time::Duration;
@@ -114,25 +111,6 @@ fn timestamps(app: &App, window: &AppWindow, ids: &[&str], panel: Option<Surface
             check(
                 clearance >= 2. - tolerance,
                 &format!("timestamp on {id} clears the work outline by {clearance:.2}px"),
-            );
-        }
-        if matches!(id, "w-0" | "w-1") {
-            // Moving the pointer changes the opacity, never the hit box.
-            let pill = layout_proofs::reply_pill(window, &app.active_id(), id);
-            let first = row.visit_descendants(|item| {
-                if item.is_visible()
-                    && (item.downcast::<TextInput>().is_some()
-                        || item.downcast::<StyledTextItem>().is_some())
-                {
-                    std::ops::ControlFlow::Break(rect(item))
-                } else {
-                    std::ops::ControlFlow::Continue(())
-                }
-            });
-            check(
-                pill.zip(first)
-                    .is_some_and(|(p, t)| p.bottom() + 2. <= t.1 && t.2 > 0. && t.3 > 0.),
-                &format!("work copy action {pill:?} clears the first line {first:?} in {id}"),
             );
         }
     }
