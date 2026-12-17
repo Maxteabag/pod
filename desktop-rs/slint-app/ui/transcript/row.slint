@@ -442,23 +442,28 @@ export component TranscriptRow inherits TranscriptLane {
         let extra = Math.max(0, (root.half-gap - Space.pin) / Grid.pixel);
         return Math.max(0, r - Math.sqrt(extra * (2 * r + extra))) * Grid.pixel;
     }
-    // Reserve the search mark before the thumb even when the normal
-    // gutter is exactly as wide as the track. Grow its 4px allowance
-    // to 10px while the row stays just below the 150px mark breakpoint.
-    // Widening the pane must never make the text column narrower.
+    // Grow the clearance from 4px to 10px as the reading lane approaches
+    // the 150px mark breakpoint. Reserve it before the track in every
+    // frame, including when Find is closed and the thumb is hidden.
     property <length> mark-room: root.track-space > 0px
-        ? Math.clamp(root.list-width - root.gutter - root.track-space - (Grid.u75 - Grid.pixel),
-            Space.tight, Space.room) : 0px;
+        ? Math.clamp(root.lane - (Grid.u75 - Space.room), Space.tight, Space.room) : 0px;
     property <length> band-edge: root.guard-track
         ? Space.pin + (root.banded ? root.half-gap : 0px) : root.mark-room;
     property <length> right-edge: Math.max(root.gutter, root.track-space + root.band-edge);
+    // Pay for the extra space by shifting into the opposite margin.
+    // Leave the clock and the leading tint intact. A tight track already
+    // has the 4px inset needed by compact Copy and the narrow mark.
+    property <length> leading-ink: root.log-clock ? root.clock-offset
+        : Design.log ? Math.min(Space.room, Space.small * ChatText.scale) : Space.room;
+    property <length> extra-room: root.right-edge - (root.tight-track ? root.track-space + Space.tight : root.gutter);
+    property <length> reading-left: Math.min(root.gutter, Math.max(root.leading-ink, root.gutter - root.extra-room));
     // Center a work group until doing so would leave too little text.
     // Then borrow space from the left, keeping the same inset on every band.
     property <length> left-edge: root.guard-track
         ? Math.min(root.right-edge, Math.max(root.band-edge, root.list-width - root.right-edge - Grid.u40))
         : root.tight-track && root.outgoing
-        ? Math.min(root.gutter, Math.max(root.minimum-lead, root.list-width - root.right-edge - Grid.u40))
-        : root.gutter;
+        ? Math.min(root.reading-left, Math.max(root.minimum-lead, root.list-width - root.right-edge - Grid.u40))
+        : root.reading-left;
     // In the smallest terminal pane the prompt and a short word need
     // one more pixel. The search mark stays at the trailing edge in logs.
     property <length> minimum-lead: Design.log
