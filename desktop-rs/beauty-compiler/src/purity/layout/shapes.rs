@@ -168,7 +168,7 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
                 )
             || get("mark-room").as_deref()
                 != Some(
-                    "root.track-space>0px?Math.clamp(root.list-width-root.gutter-root.track-space-(Grid.u75-Grid.pixel),Space.tight,Space.room):0px",
+                    "root.track-space>0px?Math.clamp(root.lane-(Grid.u75-Space.room),Space.tight,Space.room):0px",
                 ))
     {
         report("keep the search mark, message and Copy target clear of the scrollbar track");

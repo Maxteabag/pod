@@ -358,8 +358,9 @@ independently of the gutter used to highlight the active result. In log
 themes the mark sits on the same side as the scrollbar. The walk hovers
 the track and checks that the thumb widens without covering the mark on
 either the reply or the prompt. The text width is unchanged when a match
-appears. The space for the rail grows from 4px to 10px before the message
-reaches 150px wide, so widening a pane cannot make the line shorter.
+appears. The space for the rail grows from 4px to 10px as the reading
+lane approaches 150px. The lane uses spare room on the left first,
+keeping the clock and the leading edge of the tint inside the pane.
 
 The `dashboard` walk checks fourteen metrics with and without deltas, scrolls
 to the last status badge, and presses Tab through the actual buttons. Return

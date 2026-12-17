@@ -557,7 +557,7 @@ fn outgoing_copy_cannot_share_the_scrollbar_hit_target() {
             "mark-room: root.track-space > 0px",
             "mark-room: root.track-space > root.gutter",
         ),
-        ("(Grid.u75 - Grid.pixel)", "Grid.u75"),
+        ("(Grid.u75 - Space.room)", "Grid.u75"),
         (
             "Space.tight, Space.room) : 0px",
             "Space.tight, Space.tight) : 0px",
