@@ -13,7 +13,7 @@ use clarp_protocol::module_policy::{Hook, JanitorConfig, Management, ModulePolic
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
-use super::CATALOG_DESCRIPTORS;
+use super::{CATALOG_DESCRIPTORS, goals::module_janitor};
 use crate::config::{Config, HostMode};
 use crate::edge::{ApiError, App, Principal};
 use crate::modules::Module;
@@ -27,7 +27,7 @@ pub(crate) fn routes() -> Router<App> {
         .route("/modules/{id}", get(one))
         .route("/modules/{id}/enable", post(enable))
         .route("/modules/{id}/disable", post(disable))
-        .route("/modules/{id}/janitors/{janitor}", patch(edit))
+        .route("/modules/{id}/janitors/{janitor}", patch(edit).put(edit_goal))
         .route("/modules/{id}/janitors/{janitor}/reset", post(reset))
 }
 
@@ -57,7 +57,7 @@ fn owner(app: &App, by: Principal, headers: &HeaderMap) -> Result<(), ApiError> 
     Ok(())
 }
 
-fn internal(_: impl std::fmt::Display) -> ApiError {
+pub(super) fn internal(_: impl std::fmt::Display) -> ApiError {
     ApiError::new(
         StatusCode::INTERNAL_SERVER_ERROR,
         "Module settings are unavailable",
@@ -137,7 +137,7 @@ pub fn configure(
     Ok(())
 }
 
-fn policy(app: &App, id: &str) -> Result<ModulePolicy, ApiError> {
+pub(super) fn policy(app: &App, id: &str) -> Result<ModulePolicy, ApiError> {
     let bundle = app.org.bundle();
     if app.config.org_url.is_some() && bundle.is_none() {
         return Err(ApiError::new(
@@ -230,7 +230,7 @@ pub(super) fn record(
     }
 }
 
-fn token_count(content: &str) -> Result<usize, ApiError> {
+pub(super) fn token_count(content: &str) -> Result<usize, ApiError> {
     static TOKENIZER_INSTANCE: OnceLock<Result<tiktoken_rs::CoreBPE, String>> = OnceLock::new();
     let bpe =
         TOKENIZER_INSTANCE.get_or_init(|| tiktoken_rs::cl100k_base().map_err(|e| e.to_string()));
@@ -238,7 +238,7 @@ fn token_count(content: &str) -> Result<usize, ApiError> {
     Ok(bpe.encode_ordinary(content).len())
 }
 
-fn manifest(app: &App, db: &Connection, d: &FeatureDescriptor) -> Result<Value, ApiError> {
+fn manifest(app: &App, db: &Connection, d: &FeatureDescriptor, keeper: Option<&Value>) -> Result<Value, ApiError> {
     let policy_result = policy(app, d.id());
     let ready = policy_result.is_ok();
     let policy = policy_result.unwrap_or_default();
@@ -267,6 +267,10 @@ fn manifest(app: &App, db: &Connection, d: &FeatureDescriptor) -> Result<Value, 
         .try_fold(0, |sum, i| i["tokens"].as_u64().map(|n| sum + n));
     let mut janitors = Vec::new();
     for &spec in d.package.janitors {
+        if d.module == Module::Goals {
+            janitors.extend(keeper.cloned());
+            continue;
+        }
         let (default, current) = effective(db, &policy, d.id(), spec)?;
         let estimated = if spec.prompt.is_empty() {
             0
@@ -360,10 +364,11 @@ async fn list(
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
     owner(&app, by, &headers)?;
+    let keeper = module_janitor::manifest(&app).await?;
     let db = db(&app.config.data_dir).map_err(internal)?;
     let rows = CATALOG_DESCRIPTORS
         .iter()
-        .map(|d| manifest(&app, &db, d))
+        .map(|d| manifest(&app, &db, d, Some(&keeper)))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Json(json!({"modules":rows})))
 }
@@ -375,8 +380,10 @@ async fn one(
     RoutePath(id): RoutePath<String>,
 ) -> Result<Json<Value>, ApiError> {
     owner(&app, by, &headers)?;
+    let d = descriptor(&id)?;
+    let keeper = if d.module == Module::Goals { Some(module_janitor::manifest(&app).await?) } else { None };
     let db = db(&app.config.data_dir).map_err(internal)?;
-    manifest(&app, &db, descriptor(&id)?).map(Json)
+    manifest(&app, &db, d, keeper.as_ref()).map(Json)
 }
 
 async fn enable(
@@ -386,7 +393,7 @@ async fn enable(
     RoutePath(id): RoutePath<String>,
 ) -> Result<Json<Value>, ApiError> {
     owner(&app, by, &headers)?;
-    toggle(&app, &id, true)
+    toggle(&app, &id, true).await
 }
 
 async fn disable(
@@ -396,11 +403,12 @@ async fn disable(
     RoutePath(id): RoutePath<String>,
 ) -> Result<Json<Value>, ApiError> {
     owner(&app, by, &headers)?;
-    toggle(&app, &id, false)
+    toggle(&app, &id, false).await
 }
 
-fn toggle(app: &App, id: &str, enabled: bool) -> Result<Json<Value>, ApiError> {
+async fn toggle(app: &App, id: &str, enabled: bool) -> Result<Json<Value>, ApiError> {
     let d = descriptor(id)?;
+    let keeper = if d.module == Module::Goals { Some(module_janitor::manifest(app).await?) } else { None };
     let mut db = db(&app.config.data_dir).map_err(internal)?;
     let tx = db
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -420,7 +428,7 @@ fn toggle(app: &App, id: &str, enabled: bool) -> Result<Json<Value>, ApiError> {
         params![id, enabled],
     )
     .map_err(internal)?;
-    let value = manifest(app, &tx, d)?;
+    let value = manifest(app, &tx, d, keeper.as_ref())?;
     tx.commit().map_err(internal)?;
     Ok(Json(value))
 }
@@ -453,7 +461,32 @@ async fn edit(
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
     owner(&app, by, &headers)?;
+    if module == "goals" {
+        return update_goal(&app, &id, Some(body)).await;
+    }
     update(&app, &module, &id, Some(body))
+}
+
+async fn edit_goal(
+    State(app): State<App>,
+    Extension(by): Extension<Principal>,
+    headers: HeaderMap,
+    RoutePath((module, id)): RoutePath<(String, String)>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    owner(&app, by, &headers)?;
+    if module != "goals" {
+        return Err(ApiError::new(StatusCode::METHOD_NOT_ALLOWED, "Use PATCH for this module"));
+    }
+    update_goal(&app, &id, Some(body)).await
+}
+
+async fn update_goal(app: &App, id: &str, body: Option<Value>) -> Result<Json<Value>, ApiError> {
+    let d = descriptor("goals")?;
+    janitor(d, id)?;
+    module_janitor::update(app, body).await?;
+    let keeper = module_janitor::manifest(app).await?;
+    manifest(app, &db(&app.config.data_dir).map_err(internal)?, d, Some(&keeper)).map(Json)
 }
 
 async fn reset(
@@ -463,6 +496,9 @@ async fn reset(
     RoutePath((module, id)): RoutePath<(String, String)>,
 ) -> Result<Json<Value>, ApiError> {
     owner(&app, by, &headers)?;
+    if module == "goals" {
+        return update_goal(&app, &id, None).await;
+    }
     update(&app, &module, &id, None)
 }
 
@@ -516,7 +552,7 @@ fn update(app: &App, module: &str, id: &str, body: Option<Value>) -> Result<Json
         )
         .map_err(internal)?;
     }
-    let value = manifest(app, &tx, descriptor)?;
+    let value = manifest(app, &tx, descriptor, None)?;
     tx.commit().map_err(internal)?;
     Ok(Json(value))
 }

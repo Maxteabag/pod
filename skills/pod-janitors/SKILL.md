@@ -25,6 +25,13 @@ them to their current factory or organization defaults. Installation applies
 after an operator restarts the Host. Organization policy can lock installation,
 individual janitor fields, and residency tiers.
 
+With `goals_module_janitor` (Host contract 261), select **Goals → Goal keeper**
+to edit its enabled switch, model, check interval, and activity debounce. The
+module shows retained runs from `clarp-goal-keeper`, including provider-reported
+usage where available. Use `pod-admin janitor inspect clarp-goal-keeper` to see
+its backend, scope, and attachments. Organization tier policy can suppress
+the keeper's Global-residency model lane.
+
 ## Visual identity
 
 Janitors are rusty metal maintenance robots, not ordinary human portraits.

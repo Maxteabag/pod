@@ -9,7 +9,11 @@
 //!
 //! When it is off neither worker starts.
 
+pub(crate) mod module_janitor;
+
 use std::sync::Arc;
+
+use futures_util::future::BoxFuture;
 
 use super::{EventKinds, FeatureBuild, FeatureContext, PodHostFeature};
 use crate::modules::Module;
@@ -43,6 +47,15 @@ impl PodHostFeature for Goals {
 
     fn event_kinds(&self) -> &'static EventKinds {
         &EVENT_KINDS
+    }
+
+    fn at_start<'a>(&'a self, ctx: &'a FeatureContext<'a>) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let roles = [clarp_kernel::goals::keeper::ROLE.to_owned()];
+            if let Err(why) = crate::janitors::install(ctx.app, &roles).await {
+                eprintln!("clarp-host: Goal keeper was not installed: {}", why.0);
+            }
+        })
     }
 
     fn start_workers(&self, ctx: &FeatureContext<'_>) {

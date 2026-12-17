@@ -66,14 +66,15 @@ pub(super) const FLIC: Package = package(
     )],
     &[],
 );
-pub(super) const GOALS: Package = package(
-    &[surface(
+pub(super) const GOALS: Package = Package {
+    ui_surfaces: &[surface(
         "chat",
         "Goals",
         "Read a goal's status, next step, and evidence.",
     )],
-    &["pod-goal"],
-);
+    instructions: &["pod-goal"],
+    janitors: &[super::goals::module_janitor::SPEC],
+};
 pub(super) const INTENTIONS: Package = Package {
     ui_surfaces: &[surface(
         "navigation",

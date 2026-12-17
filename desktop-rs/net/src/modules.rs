@@ -133,11 +133,19 @@ pub struct Janitor {
     pub description: String,
     pub hook: JanitorHook,
     pub execution_mode: ExecutionMode,
+    pub backend: Option<String>,
+    pub editable_fields: Option<BTreeSet<String>>,
     pub customized: bool,
     pub default_config: JanitorConfig,
     pub current_config: JanitorConfig,
     pub token_budget: TokenBudget,
     pub run_log: Vec<JanitorRun>,
+}
+
+impl Janitor {
+    pub fn edits(&self, field: &str) -> bool {
+        self.editable_fields.as_ref().is_none_or(|fields| fields.contains(field))
+    }
 }
 
 #[derive(Debug, Deserialize)]

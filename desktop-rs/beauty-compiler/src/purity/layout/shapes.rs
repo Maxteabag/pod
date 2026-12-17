@@ -92,9 +92,12 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
         };
         let correct_branch = match ty {
             "Field" => match get("input-id").as_deref() {
-                Some(r#""module-editor-interval""# | r#""module-editor-idle""#) => {
+                Some(r#""module-editor-interval""#) => {
                     inside("!root.editor.uses-model")
+                        || (inside("root.editor.uses-model")
+                            && inside("root.editor.show-model-interval"))
                 }
+                Some(r#""module-editor-idle""#) => inside("!root.editor.uses-model"),
                 Some(r#""module-editor-debounce""# | r#""module-editor-model""#) => {
                     inside("root.editor.uses-model")
                 }

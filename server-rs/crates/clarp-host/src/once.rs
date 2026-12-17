@@ -248,6 +248,18 @@ pub(crate) async fn read_on(
     read(&app.config.shim, tool, reading, within).await
 }
 
+pub(crate) async fn read_on_with_usage(
+    app: &crate::edge::App,
+    tool: &str,
+    reading: &Reading,
+    within: Duration,
+) -> Result<(String, Option<(u64, u64)>), Unanswered> {
+    let _login = crate::pool::Service::use_login(app, tool)
+        .await
+        .map_err(|_| Unanswered::NotStarted("The login lock is unavailable".into()))?;
+    read_answer(&app.config.shim, tool, reading, within, true).await
+}
+
 /// Has a tool read something and answer in a shape it is given, for `within` at most:
 /// what it reads is whatever stood in somebody's work, and it must not act on it. It is
 /// started in a directory of its own, which is taken away afterwards, with nothing to act
@@ -259,6 +271,16 @@ pub async fn read(
     reading: &Reading,
     within: Duration,
 ) -> Result<String, Unanswered> {
+    read_answer(shim, backend, reading, within, false).await.map(|(answer, _)| answer)
+}
+
+async fn read_answer(
+    shim: &Path,
+    backend: &str,
+    reading: &Reading,
+    within: Duration,
+    measure: bool,
+) -> Result<(String, Option<(u64, u64)>), Unanswered> {
     let none = || Unanswered::NoSuchTool(backend.to_string());
     let tool = clarp_backend::by_id(backend).ok_or_else(none)?;
     // These tools auto-approve actions for agent turns. A scratch cwd alone cannot
@@ -332,8 +354,32 @@ pub async fn read(
             }
         }
     };
-    tool.answered(&routing_result(backend, within, printed)?)
-        .map_err(Unanswered::NoAnswer)
+    let printed = routing_result(backend, within, printed)?;
+    let answer = tool.answered(&printed).map_err(Unanswered::NoAnswer)?;
+    let usage = if measure {
+        let mut interpreter = tool.interpreter(0, "janitor");
+        let mut signals = Vec::new();
+        let mut usage = None;
+        for line in printed.lines() {
+            interpreter.on_record(
+                &clarp_spool::Record { t: 0, entry: clarp_spool::Entry::Out(line.to_owned()) },
+                &mut signals,
+            );
+            for signal in signals.drain(..) {
+                match signal {
+                    clarp_backend::Signal::Usage { tokens_in, tokens_out }
+                    | clarp_backend::Signal::Total { tokens_in, tokens_out } => {
+                        usage = Some((tokens_in, tokens_out));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        usage
+    } else {
+        None
+    };
+    Ok((answer, usage))
 }
 
 /// Runs a tool once, as it says it is started for one question, and answers what it

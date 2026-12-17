@@ -11,6 +11,12 @@ DEFAULT_IDLE = {
     **DEFAULT_CAPTURE, "hook": "idle_check", "debounce_seconds": 0, "interval_seconds": 30,
     "idle_threshold_seconds": 1800, "prompt": "", "tier": "local",
 }
+DEFAULT_KEEPER = {
+    **DEFAULT_CAPTURE, "hook": "interval", "debounce_seconds": 300,
+    "interval_seconds": 15, "tier": "global", "enabled": False,
+    "model": "gemini-4-hydrogen-low", "prompt": "Maintain agent goals.",
+}
+KEEPER_FIELDS = ["enabled", "model", "interval_seconds", "debounce_seconds"]
 HOOK_DESCRIPTIONS = {
     "on_message_or_turn_settled": "After a burst of user messages or a settled assistant reply",
     "on_user_message": "After a committed user message",
@@ -68,6 +74,11 @@ def manifest(module_id):
         janitor("idle", "Idle intention check", "Flag open intentions after the agent and its helpers have been idle.",
                 DEFAULT_IDLE, "chat_and_helpers", "rust", 0, False),
     ] if intentions else []
+    if module_id == "goals":
+        keeper = janitor("goal_keeper", "Goal keeper", "Keep active agent goals current from structured activity.",
+                         DEFAULT_KEEPER, "active_goals", "personal_subscription_or_explicit_provider", 1850, True)
+        keeper.update(backend="agy-acp", editable_fields=KEEPER_FIELDS)
+        janitors.append(keeper)
     return deepcopy({
         "id": module_id, "enabled": enabled, "desired_enabled": desired, "default_enabled": not intentions,
         "restart_required": desired != enabled, "policy_available": True,
@@ -109,18 +120,21 @@ def write(method, path, body):
             return 409, {"error": "Installation locked by organization"}
         DESIRED[module] = enabled
         return 200, manifest(module)
-    if module == "intentions" and parts[2:3] == ["janitors"] and len(parts) >= 4:
+    if module in {"intentions", "goals"} and parts[2:3] == ["janitors"] and len(parts) >= 4:
         janitor_id = parts[3]
-        default = {"capture": DEFAULT_CAPTURE, "idle": DEFAULT_IDLE}.get(janitor_id)
+        defaults = {"capture": DEFAULT_CAPTURE, "idle": DEFAULT_IDLE} if module == "intentions" else {
+            "goal_keeper": DEFAULT_KEEPER,
+        }
+        default = defaults.get(janitor_id)
         if default is None:
             return 404, {"error": "Unknown janitor"}
         if method == "POST" and parts[4:] == ["reset"]:
             OVERRIDES.pop(janitor_id, None)
             return 200, manifest(module)
         if method == "PATCH" and len(parts) == 4:
-            if body.keys() & set(LOCKED) or body.get("tier") == "global":
+            if module == "intentions" and (body.keys() & set(LOCKED) or body.get("tier") == "global"):
                 return 409, {"error": "Setting locked by organization"}
-            if body.keys() - default.keys():
+            if body.keys() - (set(KEEPER_FIELDS) if module == "goals" else default.keys()):
                 return 400, {"error": "Invalid janitor settings"}
             OVERRIDES[janitor_id] = {**OVERRIDES.get(janitor_id, default), **body}
             return 200, manifest(module)
