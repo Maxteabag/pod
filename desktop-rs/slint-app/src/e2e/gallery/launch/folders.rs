@@ -1,6 +1,7 @@
 //! A short Start form can fit a folder row or the workspace field but not
 //! both. Use the real folder requests, hit targets, clips and Start payload.
 mod ordering;
+mod owner;
 mod path;
 
 use super::*;
@@ -572,4 +573,5 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
         }),
     ));
     ordering::relaunch(stages, out);
+    owner::stages(stages);
 }
