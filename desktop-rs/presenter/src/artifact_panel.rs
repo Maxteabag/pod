@@ -601,32 +601,47 @@ pub fn html_escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-// A comment can introduce either a document or a Markdown answer.
-// Look past complete leading comments only for detection. The caller
-// keeps the original bytes, including whitespace and the byte order mark.
-fn starts_html_document(raw: &str) -> bool {
-    let mut start = raw.strip_prefix('\u{feff}').unwrap_or(raw).trim_start();
+// Only inspect the first tag after leading comments. The original
+// bytes, including any comments and byte order mark, are exported.
+fn export_opening(text: &str) -> Option<(&str, &str)> {
+    let mut start = text.trim_start();
     while let Some(comment) = start.strip_prefix("<!--") {
-        let Some((_, rest)) = comment.split_once("-->") else {
-            return false;
-        };
+        let (_, rest) = comment.split_once("-->")?;
         start = rest.trim_start();
     }
-    let Some((opening, _)) = start.split_once('>') else {
+    if !start.starts_with('<') {
+        return None;
+    }
+    let (tag, rest) = start.split_once('>')?;
+    Some((tag.strip_suffix('/').unwrap_or(tag), rest))
+}
+
+fn starts_html_document(raw: &str) -> bool {
+    let start = raw.strip_prefix('\u{feff}').unwrap_or(raw).trim_start();
+    let Some((opening, rest)) = export_opening(start) else {
         return false;
     };
     let mut words = opening.split_ascii_whitespace();
     let first = words.next().unwrap_or_default();
+    if first.eq_ignore_ascii_case("<!doctype") {
+        let name = words.next().unwrap_or_default();
+        // Keep explicitly declared SVG documents renderable in the browser.
+        return name.eq_ignore_ascii_case("html")
+            || (name.eq_ignore_ascii_case("svg")
+                && export_opening(rest)
+                    .and_then(|(tag, _)| tag.split_ascii_whitespace().next())
+                    .is_some_and(|element| element.eq_ignore_ascii_case("<svg")));
+    }
+    // Previously exported documents can omit the root after a comment.
     first.eq_ignore_ascii_case("<html")
-        || opening.eq_ignore_ascii_case("<html/")
-        || (first.eq_ignore_ascii_case("<!doctype")
-            && words
-                .next()
-                .is_some_and(|name| name.eq_ignore_ascii_case("html")))
+        || (start.starts_with("<!--")
+            && ["<head", "<body", "<svg"]
+                .iter()
+                .any(|s| first.eq_ignore_ascii_case(s)))
 }
 
-/// Preserve an HTML doctype or root element. Wrap plain text and Markdown
-/// in a standalone document with the original text escaped inside a pre.
+/// Preserve explicit documents. Wrap plain text and Markdown, including
+/// answers starting with a comment, in an escaped preformatted block.
 pub fn format_html_export_doc(title: &str, raw: &str) -> String {
     if starts_html_document(raw) {
         raw.to_owned()
