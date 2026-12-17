@@ -269,8 +269,8 @@ pub(super) fn scope(w: &AppWindow, expected: &str) {
     );
 }
 
-pub(super) fn chat_clearance(w: &AppWindow, outer: Box2, label: &str) {
-    check_track(w, &root(w), outer, label);
+pub(super) fn chat_clearance(w: &AppWindow, outer: Box2, label: &str) -> f32 {
+    check_track(w, &root(w), outer, label)
 }
 
 // Return the right edge available for content, reserving the track
