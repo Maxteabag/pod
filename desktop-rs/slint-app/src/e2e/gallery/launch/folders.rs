@@ -1,5 +1,6 @@
 //! A short Start form can fit a folder row or the workspace field but not
 //! both. Use the real folder requests, hit targets, clips and Start payload.
+mod debounce;
 mod ordering;
 mod owner;
 mod path;
@@ -235,30 +236,27 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
             true
         }),
     ));
+    let mut reconnect = None;
     stages.push((
         "reconnect with a past session selected",
-        Box::new(|app, w, _| {
+        Box::new(move |app, w, t| {
             let start = w.global::<StartAgent>();
             if start.get_past_sessions().row_count() != 1
                 || start.get_suggestions().row_count() != 2
             {
                 return false;
             }
-            start.invoke_past_chosen(0);
-            check(start.get_can_start(), "Resume has a selected session");
-            app.engine.borrow_mut().reconnect();
-            crate::pump();
-            true
-        }),
-    ));
-    stages.push((
-        "verify the selection after a same-Host reconnect",
-        Box::new(|app, w, t| {
-            let start = w.global::<StartAgent>();
-            if t < Duration::from_millis(350)
+            let (dirs, history) = debounce::reads(FAVORITES[1]);
+            let Some((when, before_dirs, before_history)) = reconnect else {
+                start.invoke_past_chosen(0);
+                check(start.get_can_start(), "Resume has a selected session");
+                reconnect = Some((t, dirs, history));
+                app.engine.borrow_mut().reconnect();
+                crate::pump();
+                return false;
+            };
+            if t - when < Duration::from_millis(350)
                 || !app.engine.borrow().model_catalog_loaded()
-                || start.get_past_sessions().row_count() != 1
-                || start.get_suggestions().row_count() != 2
                 || start.get_favorites().row_count() != FAVORITES.len()
             {
                 return false;
@@ -267,6 +265,8 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 start.get_can_start()
                     && start.get_past_current() == 0
                     && start.get_workspace() == FAVORITES[1]
+                    && dirs == before_dirs + 1
+                    && history == before_history + 1
                     && requests("GET", "/favorite-paths").len() == 2,
                 "the same Host restores the choices and confirms the selected session",
             );
@@ -318,14 +318,7 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
             }
             check(
                 app.engine.borrow().confirmed_server_id().is_none()
-                    && requests("GET", "/dirs")
-                        .iter()
-                        .filter(|r| r["query"]["path"] == "/current")
-                        .count()
-                        == 1
-                    && !requests("GET", "/past-sessions")
-                        .iter()
-                        .any(|r| r["query"]["cwd"] == "/current")
+                    && debounce::reads("/current") == (1, 0)
                     && posts("/agents").is_empty(),
                 "the edited path and history wait for identity",
             );
@@ -350,11 +343,7 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 child.path == "/current/two"
                     && past.cwd == "/current"
                     && !start.get_can_start()
-                    && requests("GET", "/dirs")
-                        .iter()
-                        .filter(|r| r["query"]["path"] == "/current")
-                        .count()
-                        == 2
+                    && debounce::reads("/current") == (2, 1)
                     && requests("GET", "/favorite-paths").len() == 2,
                 "reused names and session IDs require a new selection",
             );
@@ -433,6 +422,7 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
             true
         }),
     ));
+    debounce::stages(stages);
     stages.push(choose("start-favorite:4"));
     stages.push((
         "favorite owns its history",
@@ -571,7 +561,7 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 }
                 check(
                     w.get_overlay() != launch_view::START
-                        && requests("GET", "/favorite-paths").len() == 4
+                        && requests("GET", "/favorite-paths").len() == 5
                         && requests("GET", "/dirs").len() == before
                         && posts("/agents").len() == 1,
                     "cached Relaunch closes before any lookup on a different Host",
