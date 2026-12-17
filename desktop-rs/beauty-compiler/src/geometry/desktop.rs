@@ -54,6 +54,32 @@ pub fn stroke_pixel(pixel: [u8; 3], ink: [u8; 3], paper: [u8; 3], outer: Option<
     error(ink) <= error(outer) + 3.
 }
 
+/// The outermost pixel of a filled corner. At two device pixels of
+/// radius the arc already runs beyond the pixel center on the diagonal.
+/// A partly covered pixel can still pass the normal fill threshold, so
+/// also require the card underneath to contribute at least half its
+/// color, allowing one byte of rounding per channel.
+pub fn corner_tip(radius_px: f32, pixel: [u8; 3], fill: [u8; 3], paper: [u8; 3]) -> bool {
+    if !radius_px.is_finite() || radius_px < 0. {
+        return false;
+    }
+    // The software renderer truncates the physical radius. A one-pixel
+    // quarter circle covers about 79% of its pixel. Give it room for
+    // antialiasing, but require a visible contribution from the paper.
+    let (min_fill, max_fill) = if radius_px < 1. {
+        (1., 1.)
+    } else if radius_px < 2. {
+        (0.5, 0.875)
+    } else {
+        (0., 0.5)
+    };
+    (0..3).all(|i| {
+        let delta = f32::from(fill[i]) - f32::from(paper[i]);
+        let observed = (f32::from(pixel[i]) - f32::from(paper[i])) * delta.signum();
+        (min_fill * delta.abs() - 1.0..=max_fill * delta.abs() + 1.0).contains(&observed)
+    })
+}
+
 impl Surface {
     pub fn arc(self) -> f32 {
         if !valid(self.bounds) || !self.radius.is_finite() || self.radius < 0. {
