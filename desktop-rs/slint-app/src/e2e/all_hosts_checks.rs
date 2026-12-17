@@ -91,7 +91,67 @@ fn host_pixels(image: &crate::MessageImage, expected: (u32, u32), rgba: [u8; 4])
     })
 }
 
+// The merged roster can show the same action on either Host. An agent
+// from the second one must never seed the primary's Start dialog.
+fn peer_relaunch(out: String) -> Stage {
+    use slint::ComponentHandle;
+
+    let mut opened = None;
+    (
+        "Relaunch from a peer profile",
+        Box::new(move |app, w, t| {
+            let lookups = || {
+                [
+                    ("GET", "/dirs"),
+                    ("GET", "/favorite-paths"),
+                    ("POST", "/agents"),
+                ]
+                .map(|(method, path)| {
+                    (
+                        super::requests(method, path).len(),
+                        peer_requests(method, path).len(),
+                    )
+                })
+            };
+            if let Some((when, counts)) = opened {
+                if t - when < Duration::from_millis(400) {
+                    return false;
+                }
+                let notice = clarp_core::tr!("Switch to this agent’s Host to relaunch it.");
+                check(
+                    w.get_overlay().is_empty()
+                        && app.engine.borrow().selected_session() == NOVA
+                        && w.get_error() == notice.as_str(),
+                    "the peer chat shows how to relaunch on its own Host",
+                );
+                check(
+                    lookups() == counts,
+                    "neither Host gets a folder lookup or a launch",
+                );
+                shot(&out, "all-hosts-relaunch");
+                headless::press(Key::Escape);
+                return true;
+            }
+            if !texts(app, NOVA)
+                .iter()
+                .any(|t| t == "Nova here, on the peer Host")
+            {
+                return false;
+            }
+            crate::profile_view::open(&app_now(), w, NOVA);
+            check(
+                w.get_overlay() == "profile" && crate::profile_view::session() == NOVA,
+                "the peer profile is open",
+            );
+            opened = Some((t, lookups()));
+            w.global::<crate::ProfileBridge>().invoke_relaunch();
+            false
+        }),
+    )
+}
+
 pub fn all_hosts_check(out: String) {
+    let peer_action = peer_relaunch(out.clone());
     let (out_open, out_gone, out_gallery, out_back) = (out.clone(), out.clone(), out.clone(), out.clone());
     let peer_back = std::rc::Rc::new(std::cell::Cell::new(false));
     let primary_posts_before = std::rc::Rc::new(std::cell::Cell::new(0usize));
@@ -168,6 +228,7 @@ pub fn all_hosts_check(out: String) {
             check(read == 0, &format!("the peer's Nova is muted in the merged list from its event alone: {read} snapshot reads"));
             true
         })),
+        peer_action,
         ("open", Box::new(move |app, _, _| {
             if !texts(app, NOVA).iter().any(|t| t == "Nova here, on the peer Host") {
                 return false;

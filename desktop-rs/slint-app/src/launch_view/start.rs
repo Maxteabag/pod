@@ -118,7 +118,11 @@ pub fn open_start_agent(app: &Rc<App>, window: &AppWindow, replace_session: &str
     if clarp_core::all_hosts::is_peer_session(replace_session) {
         // i18n: Profile, Relaunch opens on the connected Host
         let hint = tr!("Switch to this agent’s Host to relaunch it.");
-        crate::artifact_panel::show_save_toast(window, &hint);
+        if overlay_is(app, "profile") {
+            crate::profile_view::close(app, window);
+        }
+        app.engine.borrow_mut().report_error(&hint);
+        pump_now(app);
         return;
     }
     let (profile, host) = {
@@ -234,10 +238,13 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
             drop(engine);
             let relaunch = start_state(|s| !s.replace_session.is_empty());
             close_overlay(app, window);
-            if relaunch {
+            if relaunch && app.engine.borrow().error().is_empty() {
                 // i18n: Relaunch, a different Host or agent now owns the session
                 let hint = tr!("The agent changed. Reopen its profile to relaunch it.");
-                crate::artifact_panel::show_save_toast(window, &hint);
+                app.engine.borrow_mut().report_error(&hint);
+                // Projection can run inside a pump. Flush the new banner
+                // on the next turn even if no more replies are coming.
+                let _ = slint::invoke_from_event_loop(crate::pump);
             }
             return;
         }
