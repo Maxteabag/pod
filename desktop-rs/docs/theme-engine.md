@@ -354,7 +354,12 @@ full labels and the selection request on an isolated fixture. It uses no
 audio. The `sheets` walk navigates keyboard help to its last action and
 back, checks all six skill filters and selects the final one. The
 `findbar` walk measures both text insets inside a narrow chat bubble,
-independently of the gutter used to highlight the active result.
+independently of the gutter used to highlight the active result. In log
+themes the mark sits on the same side as the scrollbar. The walk hovers
+the track and checks that the thumb widens without covering the mark on
+either the reply or the prompt. The text width is unchanged when a match
+appears. The space for the rail grows from 4px to 10px before the message
+reaches 150px wide, so widening a pane cannot make the line shorter.
 
 The `dashboard` walk checks fourteen metrics with and without deltas, scrolls
 to the last status badge, and presses Tab through the actual buttons. Return

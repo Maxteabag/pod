@@ -152,6 +152,7 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
     }
     // A narrow reply, its separate clock and the user Copy action all
     // share the same usable width, even when the thumb is idle.
+    // Both sizes of the search mark must fit before the whole track.
     if component == "TranscriptRow"
         && get("narrow-prompt").is_some()
         && (!get("tight-track").is_some_and(|s| {
@@ -159,12 +160,18 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
                 && s.contains("root.gutter<root.track-space+Space.tight")
         }) || get("available").as_deref()
             != Some("Math.max(Grid.pixel,root.list-width-root.left-edge-root.right-edge)")
-            || !get("right-edge").is_some_and(|s| {
-                s.starts_with("root.guard-track||root.tight-track?")
-                    && s.contains("root.track-space+root.band-edge")
-            }))
+            || get("right-edge").as_deref()
+                != Some("Math.max(root.gutter,root.track-space+root.band-edge)")
+            || get("band-edge").as_deref()
+                != Some(
+                    "root.guard-track?Space.pin+(root.banded?root.half-gap:0px):root.mark-room",
+                )
+            || get("mark-room").as_deref()
+                != Some(
+                    "root.track-space>0px?Math.clamp(root.list-width-root.gutter-root.track-space-(Grid.u75-Grid.pixel),Space.tight,Space.room):0px",
+                ))
     {
-        report("keep the message and its Copy target clear of the scrollbar track");
+        report("keep the search mark, message and Copy target clear of the scrollbar track");
     }
     if component == "TranscriptRow"
         && get("tight-copy").is_some()

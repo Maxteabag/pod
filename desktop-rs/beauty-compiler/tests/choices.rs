@@ -548,7 +548,20 @@ fn outgoing_copy_cannot_share_the_scrollbar_hit_target() {
     let row = include_str!("../../slint-app/ui/transcript/row.slint");
     inspect(row).unwrap();
     for (from, to) in [
-        ("root.guard-track || root.tight-track", "root.guard-track"),
+        (
+            "Math.max(root.gutter, root.track-space + root.band-edge)",
+            "root.guard-track || root.tight-track ? Math.max(root.gutter, root.track-space + root.band-edge) : root.gutter",
+        ),
+        (": root.mark-room;", ": Space.tight;"),
+        (
+            "mark-room: root.track-space > 0px",
+            "mark-room: root.track-space > root.gutter",
+        ),
+        ("(Grid.u75 - Grid.pixel)", "Grid.u75"),
+        (
+            "Space.tight, Space.room) : 0px",
+            "Space.tight, Space.tight) : 0px",
+        ),
         (
             "root.list-width - root.left-edge - root.right-edge",
             "root.lane",
