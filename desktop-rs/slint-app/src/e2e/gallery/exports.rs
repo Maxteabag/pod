@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const ANSWER: &str = "# Route\n\nWest & East meet at 08:30.";
+const ANSWER: &str = "<!-- Field notes -->\n# Route\n\nWest & East meet at 08:30.\n\nKeep <tag> and the original line breaks.";
 const MORE: &str = "artifact-panel-export";
 const SAVE: &str = "artifact-panel-save";
 const ACTIONS: [&str; 4] = ["export-copy", "export-md", "export-html", SAVE];
@@ -128,13 +128,10 @@ fn outputs(w: &AppWindow, dir: &Path, done: &[&str]) {
         expected.insert(dir.join("Rachel.md"), ANSWER.to_owned());
     }
     if done.contains(&"export-html") {
-        let html = clarp_presenter::artifact_panel::format_html_export_doc("Rachel", ANSWER);
-        check(
-            html.contains("<title>Rachel</title>")
-                && html.contains("<pre># Route\n\nWest &amp; East meet at 08:30.</pre>"),
-            "HTML preserves the title and escapes the answer",
-        );
-        expected.insert(dir.join("Rachel.html"), html);
+        // Keep the entire expected document independent of the export
+        // formatter, including escaping, closing tags and final newline.
+        let html = include_str!("../../../../tests/fixtures/export-answer.html");
+        expected.insert(dir.join("Rachel.html"), html.to_owned());
     }
     let files = fs::read_dir(dir).and_then(|entries| {
         entries
