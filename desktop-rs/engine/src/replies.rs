@@ -231,9 +231,17 @@ impl Engine {
             self.note_host_metadata(object);
             // A Host that answered is kept for switching back to it.
             let before = clarp_core::hosts::list(&self.settings);
-            let previous_id = before.iter().find(|host| host.url == self.base_url).map_or("", |host| host.server_id.as_str());
+            // Forget only removes the saved entry. The retained roster and
+            // its validators still belong to the Host we last verified.
+            let previous_id = before
+                .iter()
+                .find(|host| host.url == self.base_url && !host.server_id.is_empty())
+                .map(|host| host.server_id.as_str())
+                .or_else(|| self.relaunch_roster_id())
+                .unwrap_or_default()
+                .to_owned();
             let id = json::string(object, "server_id");
-            let cache_identity_changed = self.identify_transcript_cache(previous_id, id.trim());
+            let cache_identity_changed = self.identify_transcript_cache(&previous_id, id.trim());
             // A cached click belongs to the saved Host. The same address
             // and session name may now identify a different conversation.
             if !previous_id.is_empty() && previous_id != id.trim() {
@@ -245,6 +253,9 @@ impl Engine {
                 self.changes.push(Change::Hosts);
             }
             self.set_connecting(false);
+            if !self.peer {
+                self.await_relaunch_roster();
+            }
             self.note_snapshot_capabilities(object, cache_identity_changed);
             self.force_snapshot();
             self.note_host_routes(object);

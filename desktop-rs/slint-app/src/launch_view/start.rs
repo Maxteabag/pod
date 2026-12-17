@@ -1,7 +1,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use clarp_core::{protocol::backend_name, tr};
+use clarp_core::protocol::{Agent, backend_name};
+use clarp_core::tr;
 use clarp_engine::Engine;
 use clarp_presenter::launch::{self as presenter, StartState};
 use serde_json::Value;
@@ -18,8 +19,40 @@ struct StartHost {
     address: String,
     id: Option<String>,
     agent_id: Option<String>,
+    provisional: Option<RelaunchProfile>,
     waiting: bool,
     history_deferred: bool,
+}
+
+// If we opened from a snapshot that raced server-info, compare just the
+// fields copied into the draft once the verified roster arrives. A new
+// message or a change to the running state leaves the draft intact.
+#[derive(Clone, Default, PartialEq)]
+struct RelaunchProfile {
+    persona: String,
+    workspace: String,
+    backend: String,
+    model: String,
+    effort: String,
+    servers: Vec<String>,
+}
+
+impl From<&Agent> for RelaunchProfile {
+    fn from(agent: &Agent) -> Self {
+        Self {
+            persona: agent.persona.clone(),
+            workspace: agent.working_directory.clone(),
+            backend: agent.backend.clone(),
+            model: agent.model.clone(),
+            effort: agent.effort.clone(),
+            servers: agent
+                .mcp_servers
+                .iter()
+                .map(presenter::server_name)
+                .filter(|n| !n.is_empty())
+                .collect(),
+        }
+    }
 }
 
 #[derive(PartialEq, Eq)]
@@ -51,7 +84,15 @@ impl StartHost {
         if !engine.relaunch_roster_ready() {
             return Owner::Waiting;
         }
-        if engine.roster().find(session).map(|a| &a.agent_id) != self.agent_id.as_ref() {
+        let Some(agent) = engine.relaunch_agent(session) else {
+            return Owner::Replaced;
+        };
+        if self.agent_id.as_ref() != Some(&agent.agent_id)
+            || self
+                .provisional
+                .as_ref()
+                .is_some_and(|profile| *profile != RelaunchProfile::from(agent))
+        {
             return Owner::Replaced;
         }
         Owner::Current
@@ -74,88 +115,72 @@ pub(super) fn start_state<R>(act: impl FnOnce(&mut StartState) -> R) -> R {
 /// Opens the Start dialog for a new agent named `name`, or to relaunch
 /// `replace_session`.
 pub fn open_start_agent(app: &Rc<App>, window: &AppWindow, replace_session: &str, name: &str) {
-    SUGGESTION_TIMER.with(slint::Timer::stop);
-    let (workspace, backend, model, effort, servers) = {
+    if clarp_core::all_hosts::is_peer_session(replace_session) {
+        // i18n: Profile, Relaunch opens on the connected Host
+        let hint = tr!("Switch to this agent’s Host to relaunch it.");
+        crate::artifact_panel::show_save_toast(window, &hint);
+        return;
+    }
+    let (profile, host) = {
         let engine = app.engine.borrow();
-        match engine
-            .roster()
-            .find(replace_session)
-            .filter(|_| !replace_session.is_empty())
-        {
-            Some(agent) => (
-                agent.working_directory.clone(),
-                agent.backend.clone(),
-                agent.model.clone(),
-                agent.effort.clone(),
-                agent
-                    .mcp_servers
-                    .iter()
-                    .map(presenter::server_name)
-                    .filter(|n| !n.is_empty())
-                    .collect(),
-            ),
-            None => (
-                "~".to_owned(),
-                engine.last_backend(),
-                String::new(),
-                String::new(),
-                Vec::new(),
-            ),
-        }
-    };
-    let workspace = if workspace.is_empty() {
-        "~".to_owned()
-    } else {
-        workspace
-    };
-    start_state(|s| {
-        *s = StartState {
-            replace_session: replace_session.to_owned(),
-            backend,
-            model,
-            effort,
-            mode: "fresh".into(),
-            mcp_servers: servers,
-            focus_request: s.focus_request + 1,
-            ..StartState::default()
-        };
-    });
-    let globals = window.global::<StartAgent>();
-    globals.set_name(name.into());
-    globals.set_workspace(workspace.into());
-    {
-        let mut engine = app.engine.borrow_mut();
-        engine.clear_error();
-        engine.retry_failed_launch_catalog();
-        // A retained profile belongs to the roster that supplied it. Only
-        // use the saved pairing before the first identity reply, since that
-        // reply replaces the saved ID even while the old roster is visible.
+        let agent = engine.relaunch_agent(replace_session);
+        let profile = agent
+            .map(RelaunchProfile::from)
+            .unwrap_or_else(|| RelaunchProfile {
+                backend: engine.last_backend(),
+                ..Default::default()
+            });
+        // Pin a retained profile to the Host that last validated its roster.
+        // An initial, provisional row must also match the verified profile.
+        let confirmed = engine.confirmed_server_id();
         let owner = if replace_session.is_empty() {
-            engine.confirmed_server_id()
+            confirmed
         } else {
-            engine.relaunch_roster_id()
+            engine.relaunch_roster_id().or(confirmed)
         };
         let id = owner.map(str::to_owned).or_else(|| {
-            if engine.confirmed_server_id().is_some() {
-                return None;
-            }
             engine
                 .saved_hosts()
                 .into_iter()
                 .find(|h| h.url == engine.base_url() && !h.server_id.is_empty())
                 .map(|h| h.server_id)
         });
-        let agent_id = engine
-            .roster()
-            .find(replace_session)
-            .map(|a| a.agent_id.clone());
-        START_HOST.replace(StartHost {
+        let host = StartHost {
             address: engine.base_url().to_owned(),
             id,
-            agent_id,
+            agent_id: agent.map(|a| a.agent_id.clone()),
+            provisional: (agent.is_some() && !engine.relaunch_roster_ready())
+                .then(|| profile.clone()),
             waiting: true,
             history_deferred: false,
-        });
+        };
+        (profile, host)
+    };
+    SUGGESTION_TIMER.with(slint::Timer::stop);
+    START_HOST.replace(host);
+    start_state(|s| {
+        *s = StartState {
+            replace_session: replace_session.to_owned(),
+            backend: profile.backend,
+            model: profile.model,
+            effort: profile.effort,
+            mode: "fresh".into(),
+            mcp_servers: profile.servers,
+            focus_request: s.focus_request + 1,
+            ..StartState::default()
+        };
+    });
+    let globals = window.global::<StartAgent>();
+    globals.set_name(name.into());
+    globals.set_workspace(if profile.workspace.is_empty() {
+        "~".into()
+    } else {
+        profile.workspace.into()
+    });
+    {
+        let mut engine = app.engine.borrow_mut();
+        engine.clear_error();
+        engine.retry_failed_launch_catalog();
     }
     open_overlay(app, window, START);
     pump_now(app);
@@ -207,7 +232,13 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
     let ready = match owner(&engine) {
         Owner::Replaced => {
             drop(engine);
+            let relaunch = start_state(|s| !s.replace_session.is_empty());
             close_overlay(app, window);
+            if relaunch {
+                // i18n: Relaunch, a different Host or agent now owns the session
+                let hint = tr!("The agent changed. Reopen its profile to relaunch it.");
+                crate::artifact_panel::show_save_toast(window, &hint);
+            }
             return;
         }
         Owner::Waiting => false,
@@ -220,6 +251,7 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
     let (reload, resume_history) = START_HOST.with_borrow_mut(|host| {
         if ready && let Some(id) = id {
             host.id.get_or_insert_with(|| id.to_owned());
+            host.provisional = None;
         }
         let reload = host.waiting && ready;
         host.waiting = !ready;

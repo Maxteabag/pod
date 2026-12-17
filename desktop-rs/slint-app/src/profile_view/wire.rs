@@ -84,10 +84,9 @@ pub fn wire(window: &AppWindow) {
         });
     });
     bridge.on_relaunch(|| {
-        with_session(|app, window, _| {
-            if !commands::run(app, window, "relaunch-agent") {
-                eprintln!("clarp-slint: relaunching is not available yet");
-            }
+        with_session(|app, window, session| {
+            let name = app.engine.borrow().chat_name(session);
+            crate::launch_view::open_start_agent(app, window, session, &name);
         });
     });
     bridge.on_load_older(|| {

@@ -10,5 +10,11 @@ msgstr "Editar…"
 msgid "New contact…"
 msgstr "Nuevo contacto…"
 
+msgid "Switch to this agent’s Host to relaunch it."
+msgstr "Cambia al Host de este agente para relanzarlo."
+
+msgid "The agent changed. Reopen its profile to relaunch it."
+msgstr "El agente ha cambiado. Vuelve a abrir su perfil para relanzarlo."
+
 msgid "Use folder"
 msgstr "Usar carpeta"
