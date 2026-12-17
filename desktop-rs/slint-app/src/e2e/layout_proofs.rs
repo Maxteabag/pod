@@ -403,6 +403,31 @@ pub(super) fn reply_pill(w: &AppWindow, pane: &str, id: &str) -> Option<Box2> {
     Some(pill)
 }
 
+// An open reply keeps the action pill pinned. Its work steps show
+// Copy on hover, in a slot whose size must not depend on the pointer.
+fn work_prose(row: &ItemRc, id: &str, pill: Box2) {
+    use i_slint_core::items::{StyledTextItem, TextInput};
+    let mut text = Vec::new();
+    visit(row, &mut |item| {
+        if item.is_visible()
+            && (item.downcast::<TextInput>().is_some()
+                || item.downcast::<StyledTextItem>().is_some())
+        {
+            text.push(bounds(item));
+        }
+        false
+    });
+    check(
+        pill.2 > 0.
+            && pill.3 > 0.
+            && !text.is_empty()
+            && text
+                .iter()
+                .all(|t| t.2 > 0. && t.3 > 0. && pill.separates(*t, 2.)),
+        &format!("work actions {pill:?} clear prose {text:?} in {id}"),
+    );
+}
+
 pub(super) fn actions(w: &AppWindow, id: &str, label: &str, long_reply: bool) {
     themed("reply actions");
     let pick = |owner: &ItemRc, key: &str| descendant(owner, &format!("{key}:{id}"));
@@ -418,6 +443,9 @@ pub(super) fn actions(w: &AppWindow, id: &str, label: &str, long_reply: bool) {
     };
     let scale = w.window().scale_factor();
     check_track(w, &tree, pill.bounds, &format!("reply actions {id}"));
+    if label == "Hide work" {
+        work_prose(&row, id, pill.bounds);
+    }
     let work_id = format!("work:{id}");
     let mut count = 0;
     visit(&row, &mut |item| {
@@ -700,6 +728,11 @@ pub(super) fn work(w: &AppWindow, ids: &[&str]) -> Result<Surface, String> {
             && data.author == "live"
         {
             live_clock(&row, &data.live.meta);
+        }
+        if matches!(*id, "w-0" | "w-1") {
+            let pill = frame_of(&row, &format!("msg-copy:{id}"))
+                .ok_or_else(|| format!("missing Copy pill for {id}"))?;
+            work_prose(&row, id, bounds(&pill));
         }
         let clip = descendant(&row, &format!("work-box:{id}"))
             .ok_or_else(|| format!("missing band {id}"))?;
