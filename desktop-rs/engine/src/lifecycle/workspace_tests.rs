@@ -119,3 +119,57 @@ fn only_reuse_personal_providers_on_their_originating_host() {
     engine.base_url = "https://other.invalid".into();
     assert!(!engine.fresh_catalog_available());
 }
+
+fn identify(engine: &mut Engine, id: &str) {
+    let tag = format!("server-info:{}", engine.api.media_generation());
+    engine.handle_json(&tag, json!({"server_id":id}).as_object().unwrap());
+}
+
+fn roster(engine: &mut Engine, path: &str) {
+    let tag = format!("snapshot:{}", engine.snapshot_generation);
+    let snapshot = json!({"agents":[{"session":"x","agent_id":"same-id","cwd":path}]});
+    engine.handle_json(&tag, snapshot.as_object().unwrap());
+}
+
+#[test]
+fn relaunch_retains_the_rosters_identity_after_the_saved_host_is_removed() {
+    let base = "https://workspace.invalid";
+    let mut engine = idle_engine(base);
+    engine.waiting_for_session_choice = true;
+    identify(&mut engine, "a");
+    roster(&mut engine, "/old");
+    assert_eq!(engine.relaunch_roster_id(), Some("a"));
+    assert!(engine.relaunch_roster_ready());
+    engine.forget_saved_host(base);
+    assert!(engine.saved_hosts().iter().all(|h| h.url != base));
+    engine.reconnect();
+    assert_eq!(engine.relaunch_roster_id(), Some("a"));
+    assert!(!engine.relaunch_roster_ready());
+    identify(&mut engine, "b");
+    assert_eq!(engine.relaunch_roster_id(), Some("a"));
+    assert_eq!(engine.roster().find("x").unwrap().working_directory, "/old");
+    assert!(!engine.relaunch_roster_ready());
+    roster(&mut engine, "/new");
+    assert!(engine.relaunch_roster_ready());
+    assert_eq!(engine.relaunch_roster_id(), Some("b"));
+    assert_eq!(engine.roster().find("x").unwrap().working_directory, "/new");
+}
+
+#[test]
+fn relaunch_accepts_a_snapshot_before_identity_and_a_current_not_modified() {
+    let mut engine = idle_engine("https://workspace.invalid");
+    engine.waiting_for_session_choice = true;
+    roster(&mut engine, "/work");
+    assert!(!engine.relaunch_roster_ready());
+    identify(&mut engine, "a");
+    assert!(engine.relaunch_roster_ready());
+    assert_eq!(engine.relaunch_roster_id(), Some("a"));
+    let old = engine.snapshot_generation;
+    engine.snapshot_last = None;
+    engine.reconnect();
+    identify(&mut engine, "a");
+    engine.handle_not_modified(&format!("snapshot:{old}"));
+    assert!(!engine.relaunch_roster_ready());
+    engine.handle_not_modified(&format!("snapshot:{}", engine.snapshot_generation));
+    assert!(engine.relaunch_roster_ready());
+}

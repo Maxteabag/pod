@@ -2,6 +2,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use clarp_core::{protocol::backend_name, tr};
+use clarp_engine::Engine;
 use clarp_presenter::launch::{self as presenter, StartState};
 use serde_json::Value;
 use slint::{ComponentHandle, Model, ModelRc};
@@ -16,8 +17,49 @@ use crate::{App, AppWindow, McpChoice, PastRow, StartAgent, pump_now};
 struct StartHost {
     address: String,
     id: Option<String>,
+    agent_id: Option<String>,
     waiting: bool,
     history_deferred: bool,
+}
+
+#[derive(PartialEq, Eq)]
+enum Owner {
+    Waiting,
+    Current,
+    Replaced,
+}
+
+impl StartHost {
+    fn status(&self, engine: &Engine, session: &str) -> Owner {
+        if self.address != engine.base_url() {
+            return Owner::Replaced;
+        }
+        let Some(id) = engine.confirmed_server_id() else {
+            return Owner::Waiting;
+        };
+        if self.id.as_deref().is_some_and(|original| original != id) {
+            return Owner::Replaced;
+        }
+        if session.is_empty() {
+            return Owner::Current;
+        }
+        // A cached profile without a known owner must never adopt the
+        // first server to answer. A reused session name is not enough either.
+        if self.id.is_none() || self.agent_id.is_none() {
+            return Owner::Replaced;
+        }
+        if !engine.relaunch_roster_ready() {
+            return Owner::Waiting;
+        }
+        if engine.roster().find(session).map(|a| &a.agent_id) != self.agent_id.as_ref() {
+            return Owner::Replaced;
+        }
+        Owner::Current
+    }
+}
+
+fn owner(engine: &Engine) -> Owner {
+    START_HOST.with_borrow(|host| start_state(|s| host.status(engine, &s.replace_session)))
 }
 
 thread_local! {
@@ -85,16 +127,32 @@ pub fn open_start_agent(app: &Rc<App>, window: &AppWindow, replace_session: &str
         let mut engine = app.engine.borrow_mut();
         engine.clear_error();
         engine.retry_failed_launch_catalog();
+        // A retained profile belongs to the roster that supplied it. Only
+        // use the saved pairing before the first identity reply, since that
+        // reply replaces the saved ID even while the old roster is visible.
+        let owner = if replace_session.is_empty() {
+            engine.confirmed_server_id()
+        } else {
+            engine.relaunch_roster_id()
+        };
+        let id = owner.map(str::to_owned).or_else(|| {
+            if engine.confirmed_server_id().is_some() {
+                return None;
+            }
+            engine
+                .saved_hosts()
+                .into_iter()
+                .find(|h| h.url == engine.base_url() && !h.server_id.is_empty())
+                .map(|h| h.server_id)
+        });
+        let agent_id = engine
+            .roster()
+            .find(replace_session)
+            .map(|a| a.agent_id.clone());
         START_HOST.replace(StartHost {
             address: engine.base_url().to_owned(),
-            // A cached profile can open during credential or identity lookup.
-            id: engine.confirmed_server_id().map(str::to_owned).or_else(|| {
-                engine
-                    .saved_hosts()
-                    .into_iter()
-                    .find(|h| h.url == engine.base_url() && !h.server_id.is_empty())
-                    .map(|h| h.server_id)
-            }),
+            id,
+            agent_id,
             waiting: true,
             history_deferred: false,
         });
@@ -146,24 +204,25 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
     }
     let engine = app.engine.borrow();
     let id = engine.confirmed_server_id();
-    let replaced = START_HOST.with_borrow(|host| {
-        host.address != engine.base_url() || host.id.as_deref().zip(id).is_some_and(|(a, b)| a != b)
-    });
-    if replaced {
-        drop(engine);
-        close_overlay(app, window);
-        return;
-    }
+    let ready = match owner(&engine) {
+        Owner::Replaced => {
+            drop(engine);
+            close_overlay(app, window);
+            return;
+        }
+        Owner::Waiting => false,
+        Owner::Current => true,
+    };
     // Folders belong to the Host, history also depends on its current
     // provider catalog. A slow catalog must not stall folder navigation.
     let catalog_ready = engine.model_catalog_loaded();
     let fresh = engine.fresh_catalog_available();
     let (reload, resume_history) = START_HOST.with_borrow_mut(|host| {
-        if let Some(id) = id {
+        if ready && let Some(id) = id {
             host.id.get_or_insert_with(|| id.to_owned());
         }
-        let reload = host.waiting && id.is_some();
-        host.waiting = id.is_none();
+        let reload = host.waiting && ready;
+        host.waiting = !ready;
         let resume_history = host.history_deferred && catalog_ready;
         host.history_deferred = !catalog_ready;
         (reload, resume_history)
@@ -329,6 +388,9 @@ fn load_past(app: &App, window: &AppWindow) {
         return;
     }
     let mut engine = app.engine.borrow_mut();
+    if owner(&engine) != Owner::Current {
+        return;
+    }
     let (mode, backend) = start_state(|s| (s.mode.clone(), s.backend.clone()));
     let offered = match mode.as_str() {
         "resume" => engine.backend_supports_resume(&backend),
@@ -343,6 +405,10 @@ fn load_past(app: &App, window: &AppWindow) {
 
 pub(super) fn load_workspace(app: &App, window: &AppWindow, include_favorites: bool) {
     if !overlay_is(app, START) || waiting_for_host() {
+        return;
+    }
+    // The edit timer can run before a pending endpoint change is projected.
+    if owner(&app.engine.borrow()) != Owner::Current {
         return;
     }
     if include_favorites {
