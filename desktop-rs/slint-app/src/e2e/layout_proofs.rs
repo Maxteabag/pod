@@ -276,12 +276,28 @@ pub(super) fn chat_clearance(w: &AppWindow, outer: Box2, label: &str) -> f32 {
 // Return the right edge available for content, reserving the track
 // even if its thumb is currently hidden.
 fn check_track(w: &AppWindow, tree: &ItemRc, outer: Box2, label: &str) -> f32 {
-    let id = format!("chat:{}", super::app_now().active_id());
+    let pane_id = super::app_now().active_id();
+    let id = format!("chat:{pane_id}");
     let Some(chat) = descendant(tree, &id) else {
         check(false, "missing transcript viewport");
         return 0.;
     };
-    let viewport = bounds(&chat);
+    let mut viewport = bounds(&chat);
+    // The Find bar uses the top of the chat. Its list and scrollbar
+    // still share the bottom edge and the actual drawn list height.
+    let find = w.global::<crate::FindBridge>();
+    if find.get_open() && find.get_pane() == pane_id {
+        let Some((_, _, height)) = crate::scroll_journal::last_view(pane_id.as_str()) else {
+            check(false, "missing Find viewport report");
+            return 0.;
+        };
+        check(
+            height > 0. && height < viewport.3,
+            "Find reserves space above the scrollable list",
+        );
+        viewport.1 = viewport.bottom() - height;
+        viewport.3 = height;
+    }
     let look = w.global::<Look>();
     let track = if look.get_scrollbar() == "never" {
         0.
