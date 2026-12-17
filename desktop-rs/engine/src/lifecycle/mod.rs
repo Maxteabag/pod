@@ -76,6 +76,10 @@ pub(super) fn terminal_bridge() -> Option<String> {
 pub(crate) struct Launch {
     catalog: Object,
     catalog_owner: Option<(String, String)>,
+    // The profile list and server-info can arrive in either order. Keep
+    // the list's identity across reconnects, even after Forget removes
+    // the saved Host at the same address.
+    roster_owner: Option<(String, String)>,
     tiers: Option<Vec<Tier>>,
     raw_services: Vec<Value>,
     catalog_result: Option<bool>,
@@ -113,6 +117,7 @@ impl Launch {
         Self {
             catalog: Object::new(),
             catalog_owner: None,
+            roster_owner: None,
             tiers: None,
             raw_services: Vec::new(),
             catalog_result: None,
@@ -203,8 +208,30 @@ impl Engine {
         self.launch.acp_offered
     }
 
+    /// The Host that supplied a retained Relaunch profile. A new server-info
+    /// reply alone cannot transfer the old profile to its replacement.
+    pub fn relaunch_roster_id(&self) -> Option<&str> {
+        self.launch
+            .roster_owner
+            .as_ref()
+            .filter(|(address, _)| address == &self.base_url)
+            .map(|(_, id)| id.as_str())
+    }
+
+    /// A live snapshot, or a validated 304 for it, must agree with the
+    /// current connection before a profile can authorize a relaunch.
+    pub fn relaunch_roster_ready(&self) -> bool {
+        self.server_info_loaded
+            && self.roster_loaded
+            && self.snapshot_applied
+            && self.relaunch_roster_id() == Some(self.server_id.as_str())
+    }
+
     pub(crate) fn launch_server_info(&mut self, info: &Object) {
         let server = json::string(info, "server_id");
+        if self.roster_loaded && self.snapshot_applied && self.launch.roster_owner.is_none() {
+            self.launch.roster_owner = Some((self.base_url.clone(), server.clone()));
+        }
         if self.launch.catalog_owner.as_ref().is_some_and(|(url, id)| {
             *url != self.base_url || *id != server || server.is_empty()
         }) {
@@ -463,6 +490,14 @@ impl Engine {
     /// it, and an awaited creation is looked for. True while that creation
     /// is still missing, so the snapshot selects nothing yet.
     pub(crate) fn lifecycle_snapshot(&mut self, object: &Object) -> bool {
+        // A 200 replaces the rows. If identity is pending, launch_server_info
+        // binds these rows later. A 304 leaves the original owner intact.
+        if !self.server_info_loaded {
+            self.launch.roster_owner = None;
+        } else if self.relaunch_roster_id() != Some(self.server_id.as_str()) {
+            self.launch.roster_owner = Some((self.base_url.clone(), self.server_id.clone()));
+            self.changes.push(Change::Launch);
+        }
         let servers = json::array(object, "available_mcp_servers");
         let active: HashSet<String> = self.roster.agents().iter().map(|a| display_name(a).to_lowercase()).collect();
         let contacts = clarp_core::directory::contacts_from_snapshot(object, &active);
