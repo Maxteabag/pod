@@ -727,13 +727,13 @@ fn pair_width(width: f32, previous: Rc<Cell<f32>>, out: String) -> Stage {
             if elapsed - at < Duration::from_millis(400) {
                 return false;
             }
-            let Some(draw) = hovered else {
+            let Some((draw, entered)) = hovered else {
                 let (x, y, w, h) = rect(&element("msg-copy:r1"));
                 headless::pointer_move(x + w / 2., y + h / 2.);
-                hovered = Some(headless::frames_drawn());
+                hovered = Some((headless::frames_drawn(), elapsed));
                 return false;
             };
-            if headless::frames_drawn() <= draw {
+            if headless::frames_drawn() <= draw || elapsed - entered < Duration::from_millis(220) {
                 return false;
             }
             let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
@@ -803,7 +803,9 @@ fn pair_width(width: f32, previous: Rc<Cell<f32>>, out: String) -> Stage {
                 ),
             );
             layout_proofs::chat_clearance(w, frame, "Pair prompt");
-            shot(&out, &format!("pair-width-{width}"));
+            let name = format!("pair-width-{width}");
+            layout_proofs::prompt_hint(w, &name);
+            shot(&out, &name);
             true
         }),
     )
