@@ -372,6 +372,10 @@ impl Engine {
     /// would otherwise join the very request we are discarding.
     fn retire_cache_reads(&mut self) {
         self.transcript_scope.prior_logs.clone_from(&self.log_in_flight);
+        self.retire_snapshot_read();
+    }
+
+    pub(crate) fn retire_snapshot_read(&mut self) {
         self.transcript_scope.prior_snapshot = self.snapshot_in_flight.then_some(self.snapshot_generation);
         self.snapshot_applied = false;
     }

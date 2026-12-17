@@ -249,11 +249,12 @@ impl Engine {
     /// A live snapshot, or a validated 304 for it, must agree with the
     /// current connection before a profile can authorize a relaunch.
     pub fn relaunch_roster_ready(&self) -> bool {
-        self.server_info_loaded
-            && self.roster_loaded
+        self.roster_loaded
             && self.snapshot_applied
             && self.launch.roster_after.is_none()
-            && self.relaunch_roster_id() == Some(self.server_id.as_str())
+            && self
+                .confirmed_server_id()
+                .is_some_and(|id| self.relaunch_roster_id() == Some(id))
     }
 
     pub(crate) fn launch_server_info(&mut self, info: &Object) {
