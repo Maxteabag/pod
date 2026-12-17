@@ -273,10 +273,13 @@ pub(super) fn chat_clearance(w: &AppWindow, outer: Box2, label: &str) {
     check_track(w, &root(w), outer, label);
 }
 
-fn check_track(w: &AppWindow, tree: &ItemRc, outer: Box2, label: &str) {
+// Return the right edge available for content, reserving the track
+// even if its thumb is currently hidden.
+fn check_track(w: &AppWindow, tree: &ItemRc, outer: Box2, label: &str) -> f32 {
     let id = format!("chat:{}", super::app_now().active_id());
     let Some(chat) = descendant(tree, &id) else {
-        return check(false, "missing transcript viewport");
+        check(false, "missing transcript viewport");
+        return 0.;
     };
     let viewport = bounds(&chat);
     let look = w.global::<Look>();
@@ -331,6 +334,7 @@ fn check_track(w: &AppWindow, tree: &ItemRc, outer: Box2, label: &str) {
         desktop::work_clearance(viewport, outer, track, w.window().scale_factor()),
         &format!("{label} clears the {track}px scrollbar track: {outer:?} in {viewport:?}"),
     );
+    viewport.right() - track
 }
 
 pub(super) fn icon_ink(w: &AppWindow, button: Box2, color: Color) -> usize {
@@ -452,8 +456,21 @@ pub(super) fn actions(w: &AppWindow, id: &str, label: &str, long_reply: bool) {
         return check(false, "missing rounded reply frame");
     };
     let scale = w.window().scale_factor();
-    check_track(w, &tree, pill.bounds, &format!("reply actions {id}"));
+    let edge = check_track(w, &tree, pill.bounds, &format!("reply actions {id}"));
     if label == "Hide work" {
+        // Decide from the row and available gutter, independently of
+        // the placement chosen by the pill. Allow 4px for the hover
+        // bridge and 2px of clearance before the track.
+        let end = bounds(&row).right();
+        let zoom = w.global::<Palette>().get_body_size() * w.global::<Look>().get_zoom() / 15.;
+        let column = 24. * zoom + 2. * (w.global::<Design>().get_stroke() + 2.);
+        if edge - end >= column + 6. {
+            check(
+                pill.bounds.0 >= end + 4. - 0.51 / scale
+                    && (pill.bounds.2 - column).abs() * scale <= 0.51,
+                &format!("{id} uses a {column}px action column in the free gutter {end}..{edge}"),
+            );
+        }
         work_prose(&row, id, pill.bounds);
     }
     let work_id = format!("work:{id}");
