@@ -534,10 +534,18 @@ export component TranscriptRow inherits TranscriptLane {
             property <length> radius: !Design.log && (self.is-top || self.is-bottom)
                 ? Math.max(Grid.u4, Design.control) * ChatText.scale + self.inset : 0px;
             property <length> seam: Math.max(self.radius, Grid.pixel);
+            // Adjacent translucent bands must meet on a device pixel.
+            // Antialiasing both clips at a fractional join leaves a visible line.
+            pure function join-edge(offset: length) -> length {
+                let screen-y = bubble.absolute-position.y + offset;
+                return Math.round(screen-y / Grid.device) * Grid.device - bubble.absolute-position.y;
+            }
+            property <length> bottom-edge: self.is-bottom || Design.log
+                ? parent.height + self.inset : self.join-edge(parent.height + self.inset);
             x: -self.inset;
-            y: -self.inset;
+            y: self.is-top || Design.log ? -self.inset : self.join-edge(-self.inset);
             width: parent.width + 2 * self.inset;
-            height: parent.height + 2 * self.inset;
+            height: self.bottom-edge - self.y;
             clip: true;
             accessible-role: groupbox;
             accessible-id: root.measuring ? "" : "work-box:" + root.message.id;

@@ -816,6 +816,16 @@ pub(super) fn work(w: &AppWindow, ids: &[&str]) -> Result<Surface, String> {
     if log {
         return Ok(shape);
     }
+    // Skia antialiases each clip independently. Both ends of a join must
+    // share an integer device coordinate even when the software frame looks clear.
+    for pair in bands.windows(2) {
+        let end = pair[0].clip.bottom() * scale;
+        let start = pair[1].clip.1 * scale;
+        check(
+            (end - start).abs() < 0.01 && (start - start.round()).abs() < 0.01,
+            &format!("expanded work bands meet on a device pixel: {end:.3} and {start:.3}"),
+        );
+    }
     if !design.get_borderless() {
         outline(
             w,
