@@ -1,6 +1,6 @@
 //! The Oracle's voice transports. Resumption is driven outside the call select so another
 //! socket becoming readable cannot cancel a replacement handshake.
-use super::super::calls::{Voice, dial, dial_at};
+use super::super::calls::{Voice, dial_at, dial_live};
 use super::{
     elevenlabs,
     managed::{Input, Lease},
@@ -9,8 +9,8 @@ use super::{
 use crate::edge::App;
 use crate::ids;
 use clarp_kernel::oracle::conversation::{Hook, ReadoutWrite};
-use clarp_kernel::oracle::{GEMINI_DUPLEX_MODEL, GEMINI_LIVE_MODEL};
 use clarp_kernel::oracle::gemini::{self, Effect, Gemini};
+use clarp_kernel::oracle::{GEMINI_DUPLEX_MODEL, GEMINI_LIVE_MODEL};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -18,7 +18,11 @@ use std::time::{Duration, Instant};
 use tokio_tungstenite::tungstenite::Message;
 
 mod duplex;
+mod failure;
+pub(super) use failure::Failure;
 mod renewal;
+pub(super) use duplex::event as provider_event;
+use duplex::exchange;
 
 const ADDRESS: &str = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 pub(super) enum Dial {
@@ -44,6 +48,8 @@ pub struct Upstream {
     pub socket: Voice,
     protocol: Protocol,
     pub events: VecDeque<Value>,
+    failures: Vec<Failure>,
+    secrets: Vec<String>,
 }
 
 mod readout;
@@ -244,14 +250,14 @@ impl Second {
         Ok(effects)
     }
 }
-async fn connect(address: &str) -> Option<Voice> {
+async fn connect(address: &str) -> Result<Voice, Failure> {
     let trust = crate::connector::trust_of_the_web();
     let dial = tokio_tungstenite::connect_async_tls_with_config(address, None, true, trust);
     tokio::time::timeout(Duration::from_secs(20), dial)
         .await
-        .ok()?
-        .ok()
-        .map(|v| v.0)
+        .map_err(|_| Failure::new("WebSocket handshake timed out"))?
+        .map(|(socket, _)| socket)
+        .map_err(Failure::upgrade)
 }
 impl Upstream {
     pub async fn open(
@@ -263,7 +269,13 @@ impl Upstream {
         let (key, choice) = match plan {
             Dial::Personal { key, choice } => (key, choice),
             Dial::Managed(lease) => {
-                let (socket, model) = lease.connect(app).await?;
+                let (socket, model) = lease
+                    .connect(app)
+                    .await
+                    .inspect_err(|failure| {
+                        failure.record(app, "gemini", super::managed::MODEL, &[]);
+                    })
+                    .ok()?;
                 return Some(Self {
                     socket,
                     protocol: Protocol::Gemini(Box::new(Second {
@@ -273,6 +285,8 @@ impl Upstream {
                         destination: Destination::Managed(lease, Box::default()),
                     })),
                     events: VecDeque::new(),
+                    failures: Vec::new(),
+                    secrets: Vec::new(),
                 });
             }
         };
@@ -288,31 +302,45 @@ impl Upstream {
             };
             let address = format!("{base}/v1/realtime?model={}", clarp_oracle::realtime::MODEL);
             return Some(Self {
-                socket: dial_at(&address, &key).await?,
+                socket: dial_at(&address, &key)
+                    .await
+                    .map_err(Failure::upgrade)
+                    .inspect_err(|failure| {
+                        failure.record(app, "openai", clarp_oracle::realtime::MODEL, &[]);
+                    })
+                    .ok()?,
                 protocol: Protocol::Realtime(realtime::Session::openai(
                     direct,
                     transcription_language,
                 )),
                 events: VecDeque::new(),
+                failures: Vec::new(),
+                secrets: vec![key],
             });
         }
         if choice["provider"] == "elevenlabs" {
             let secret = app.ears.key("elevenlabs")?;
             let model = choice["elevenlabs"]["model"].as_str()?;
             let voice = choice["elevenlabs"]["voice"].as_str()?;
-            let socket = elevenlabs::connect(
+            let (socket, ticket) = elevenlabs::connect(
                 &app.config.eleven_realtime_endpoint,
-                secret,
+                secret.clone(),
                 model,
                 voice,
                 direct,
                 transcription_language,
             )
-            .await?;
+            .await
+            .inspect_err(|failure| {
+                failure.record(app, "elevenlabs", model, &[]);
+            })
+            .ok()?;
             return Some(Self {
                 socket,
                 protocol: Protocol::Realtime(realtime::Session::eleven(model, voice, direct)),
                 events: VecDeque::new(),
+                failures: Vec::new(),
+                secrets: vec![secret, ticket],
             });
         }
         let gemini_model = choice["gemini"]["model"].as_str();
@@ -320,15 +348,17 @@ impl Upstream {
         if choice["provider"] == "gemini"
             && (new_gemini
                 || app
-                .oracle
-                .calls
-                .healthy(Duration::from_millis(app.config.second_voice_hold_ms)))
+                    .oracle
+                    .calls
+                    .healthy(Duration::from_millis(app.config.second_voice_hold_ms)))
             && let Some(secret) = app.ears.key("gemini")
         {
             let model = gemini_model?;
             let endpoint = if model == GEMINI_DUPLEX_MODEL {
                 match app.config.gemini_interactions_endpoint.as_str() {
-                    "" if !app.config.gemini_live_endpoint.is_empty() => &app.config.gemini_live_endpoint,
+                    "" if !app.config.gemini_live_endpoint.is_empty() => {
+                        &app.config.gemini_live_endpoint
+                    }
                     "" => duplex::ADDRESS,
                     local => local,
                 }
@@ -340,31 +370,94 @@ impl Upstream {
             };
             let encoded = clarp_oracle::encode_query_secret(&secret);
             let address = format!("{endpoint}?key={encoded}");
-            if let Some(socket) = connect(&address).await {
-                let voice = choice["gemini"]["voice"].as_str()?.into();
-                return Some(Self {
-                    socket,
-                    protocol: Protocol::Gemini(Box::new(Second {
-                        machine: Gemini::personal(model.into(), voice, 0.),
-                        opened: Instant::now(),
-                        microphone: Microphone::AwaitingPcm,
-                        destination: Destination::Personal(address),
-                    })),
-                    events: VecDeque::new(),
-                });
+            match connect(&address).await {
+                Ok(socket) => {
+                    let voice = choice["gemini"]["voice"].as_str()?.into();
+                    return Some(Self {
+                        socket,
+                        protocol: Protocol::Gemini(Box::new(Second {
+                            machine: Gemini::personal(model.into(), voice, 0.),
+                            opened: Instant::now(),
+                            microphone: Microphone::AwaitingPcm,
+                            destination: Destination::Personal(address),
+                        })),
+                        events: VecDeque::new(),
+                        failures: Vec::new(),
+                        secrets: vec![secret],
+                    });
+                }
+                Err(failure) => {
+                    failure.record(app, "gemini", model, &[secret]);
+                }
             }
             if new_gemini {
                 return None;
             }
-            eprintln!("oracleV2GeminiConnectFailed");
             app.oracle.calls.health(false);
         }
         Some(Self {
-            socket: dial(app, &key).await?,
+            socket: dial_live(app, &key)
+                .await
+                .map_err(Failure::upgrade)
+                .inspect_err(|failure| {
+                    failure.record(app, "openai", app.config.live_model, &[]);
+                })
+                .ok()?,
             protocol: Protocol::GptLive,
             events: VecDeque::new(),
+            failures: Vec::new(),
+            secrets: vec![key],
         })
     }
+
+    fn identity<'a>(&'a self, app: &'a App) -> (&'static str, &'a str) {
+        match &self.protocol {
+            Protocol::GptLive => ("openai", app.config.live_model),
+            Protocol::Gemini(gemini) => ("gemini", gemini.machine.model()),
+            Protocol::Realtime(session) => (session.provider(), session.model()),
+        }
+    }
+
+    fn report(&self, app: &App, failure: &Failure) -> Value {
+        let (provider, model) = self.identity(app);
+        failure.record(app, provider, model, &self.secrets)
+    }
+
+    pub(super) fn failure_notice(&mut self, app: &App) -> Option<Value> {
+        let mut notice = None;
+        for failure in std::mem::take(&mut self.failures) {
+            let logged = self.report(app, &failure);
+            if failure.has_client_detail() {
+                notice = Some(logged);
+            }
+        }
+        notice
+    }
+
+    pub(super) fn timeout_notice(&self, app: &App) -> Value {
+        self.report(app, &Failure::new("The provider did not respond in time"))
+    }
+
+    pub(super) fn provider_departed(
+        &mut self,
+        packet: Option<Result<Message, tokio_tungstenite::tungstenite::Error>>,
+    ) -> bool {
+        let failure = match packet {
+            Some(Ok(frame)) => Failure::close(&frame),
+            Some(Err(_)) => Some(Failure::new(
+                "The provider WebSocket failed while receiving",
+            )),
+            None => Some(Failure::new(
+                "The provider disconnected without a close frame",
+            )),
+        };
+        if let Some(failure) = failure {
+            self.failures.push(failure);
+            return true;
+        }
+        false
+    }
+
     fn lease(&self) -> Option<&Lease> {
         if let Protocol::Gemini(s) = &self.protocol
             && let Destination::Managed(lease, _) = &s.destination
@@ -506,49 +599,60 @@ impl Upstream {
             return Ok(false);
         };
         let _ = self.socket.close(None).await;
-        let mut socket = connect(address).await.ok_or(())?;
         let ready = async {
-            socket.send(Message::text(setup.to_string())).await.ok()?;
-            while let Some(Ok(message)) = socket.next().await {
-                let parsed = match message {
-                    Message::Text(raw) => serde_json::from_str::<Value>(raw.as_str()).ok(),
-                    Message::Binary(raw) => serde_json::from_slice::<Value>(&raw).ok(),
-                    Message::Close(_) => break,
-                    _ => None,
-                };
-                if let Some(ack) = parsed
-                    && s.machine.accept_setup(&ack).ok()?
-                {
-                    return Some(ack);
-                }
-            }
-            None
+            let mut socket = connect(address).await?;
+            let ack = exchange(&mut socket, setup, |ack| s.machine.accept_setup(ack)).await?;
+            Ok((socket, ack))
         };
-        let ack = tokio::time::timeout(Duration::from_secs(gemini::SETUP_SECONDS), ready)
-            .await
-            .ok()
-            .flatten()
-            .ok_or(())?;
+        let (socket, ack) = ready.await.map_err(|failure| self.failures.push(failure))?;
         self.socket = socket;
         let effects = s.resumed(reason, ack, s.opened.elapsed())?;
         self.apply(effects).await?;
         Ok(true)
     }
     pub async fn receive(&mut self, app: &App, event: Value) -> Result<(), ()> {
+        let failure = Failure::protocol(&event);
         let effects = match &mut self.protocol {
             Protocol::GptLive => {
+                let event = failure
+                    .as_ref()
+                    .map_or(event, |failure| self.report(app, failure));
                 self.events.push_back(event);
                 return Ok(());
             }
             Protocol::Gemini(s) => {
+                if let Some(failure) = failure {
+                    self.failures.push(failure);
+                    return Err(());
+                }
                 let began = s.machine.began;
-                let effects = s.receive(event, s.now())?;
+                let effects = s.receive(event, s.now()).map_err(|()| {
+                    if !began {
+                        self.failures
+                            .push(Failure::new("Invalid Gemini session setup acknowledgement"));
+                    }
+                })?;
                 if s.personal() && s.machine.uses_legacy_health() && !began && s.machine.began {
                     app.oracle.calls.health(true);
                 }
                 effects
             }
-            Protocol::Realtime(session) => session.receive(&event),
+            Protocol::Realtime(session) => {
+                let effects = session.receive(&event);
+                if let Some(failure) = failure {
+                    // The adapter decides which errors end the session, including
+                    // harmless errors for redundant cancels and input commits.
+                    self.report(app, &failure);
+                } else if let Some(message) = effects.iter().find_map(|effect| match effect {
+                    Effect::Event(value) if value["type"] == "error" => {
+                        value["error"]["message"].as_str()
+                    }
+                    _ => None,
+                }) {
+                    self.report(app, &Failure::new(message));
+                }
+                effects
+            }
         };
         self.apply(effects).await
     }
@@ -582,7 +686,10 @@ impl Upstream {
                     Destination::Managed(lease, input) => match event["type"].as_str() {
                         Some("session.start") => {
                             let setup = input.prepare_setup(app, lease, &mut s.machine, event, now);
-                            let ack = lease.setup(app, &mut self.socket, setup).await.ok_or(())?;
+                            let ack = lease
+                                .setup(app, &mut self.socket, setup)
+                                .await
+                                .map_err(|failure| self.failures.push(failure))?;
                             s.machine.message(&ack, now, || ids::hex(16))
                         }
                         Some("oracle_v2.suspend_input") => {

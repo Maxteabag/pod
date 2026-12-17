@@ -682,6 +682,13 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
     // Never flush an uncertain write a second time. Release the old socket
     // promptly when the same phone is taking over.
     let mut close_socket = result.is_ok();
+    let notice = voice.failure_notice(app).or_else(|| {
+        if matches!(result, Err(Disconnected::Provider)) && voice.setup_expired() {
+            Some(voice.timeout_notice(app))
+        } else {
+            None
+        }
+    });
     let ending = match result {
         Ok(end) => end,
         Err(Disconnected::Replaced) => Ending::Replaced,
@@ -692,9 +699,12 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
                 // provider close. Never mark an ordinary hangup unhealthy.
                 app.oracle.calls.health(false);
             }
-            let _ = line
-                .teller()
-                .try_send(Told::Text(python::dumps_ascii(&voice_lost())));
+            let notice = notice.unwrap_or_else(voice_lost);
+            let _ = tokio::time::timeout(
+                VOICE_ENDS_WITHIN,
+                line.tell(Told::Text(python::dumps_ascii(&notice))),
+            )
+            .await;
             Ending::VoiceGone
         }
     };
@@ -712,14 +722,28 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
             if voice.adapted() {
                 return;
             }
-            while let Some(Ok(said)) = voice.socket.next().await {
-                let closed = matches!(&said, Message::Text(text) if text.as_str().contains("session.closed"));
-                if closed || matches!(said, Message::Close(_)) {
-                    break;
+            loop {
+                match voice.socket.next().await {
+                    Some(Ok(said)) if !said.is_close() => {
+                        if let Some(event) = super::super::upstream::provider_event(&said) {
+                            if event["type"] == "session.closed" {
+                                break;
+                            }
+                            if super::super::upstream::Failure::protocol(&event).is_some() {
+                                let _ = voice.receive(app, event).await;
+                                break;
+                            }
+                        }
+                    }
+                    terminal => {
+                        voice.provider_departed(terminal);
+                        break;
+                    }
                 }
             }
         };
         close_socket = tokio::time::timeout_at(close_by, bye).await.is_ok();
+        voice.failure_notice(app);
     }
     session.end(&ending).await;
     if let Some(used) = voice.used() {

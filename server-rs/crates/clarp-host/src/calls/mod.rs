@@ -63,7 +63,7 @@ mod transcript;
 mod due_work_tests;
 
 pub use desk::resume;
-pub(crate) use live::{Voice, dial, dial_at};
+pub(crate) use live::{Voice, dial_at, dial_live};
 pub use port::{CallResult, CallsPort};
 pub use routes::{caller, routes, routes_for};
 use routes::{answered, ring_asked, text};

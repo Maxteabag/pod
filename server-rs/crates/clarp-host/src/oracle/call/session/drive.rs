@@ -146,6 +146,7 @@ pub(super) async fn drive(
                         let reset =
                             voice.renew_input(&call.token, session.machine.fragments(), waiting);
                         connected(line, &mut stopped, reset).await?;
+                        voice.failure_notice(app);
                     }
                     connected_by(line, &mut stopped, deadline, voice.send(app, event)).await?
                 }
@@ -189,6 +190,7 @@ pub(super) async fn drive(
             && connected(line, &mut stopped, voice.resume("go_away")).await?
         {
             // A resumed provider has a different receive buffer.
+            voice.failure_notice(app);
             batch = None;
         }
         // A personal input reset can retire a function without an explicit
@@ -315,27 +317,21 @@ pub(super) async fn drive(
                 let event = match said {
                     Some(Ok(Message::Text(text))) => serde_json::from_str::<Value>(text.as_str()).ok(),
                     Some(Ok(Message::Binary(bytes))) => serde_json::from_slice::<Value>(&bytes).ok(),
-                    // The voice ended the call in its own way: nothing more is said.
-                    Some(Ok(Message::Close(_))) if !voice.adapted() => break Ending::VoiceGone,
-                    other @ (Some(Ok(Message::Close(_))) | Some(Err(_)) | None) => {
+                    terminal @ (Some(Ok(Message::Close(_))) | Some(Err(_)) | None) => {
+                        let close_frame = matches!(terminal, Some(Ok(Message::Close(_))));
+                        let failed = voice.provider_departed(terminal);
                         if completion.is_some() {
                             break Ending::Left;
                         }
-                        if !voice.managed() {
-                            match other {
-                                Some(Ok(Message::Close(Some(frame)))) => {
-                                    eprintln!(
-                                        "oracleV2UpstreamClose code={} reason={:?}",
-                                        frame.code, frame.reason
-                                    );
-                                }
-                                Some(Err(err)) => eprintln!("oracleV2UpstreamError err={err}"),
-                                _ => {}
-                            }
-                            if connected(line, &mut stopped, voice.resume("connection_lost")).await? {
-                                batch = None;
-                                continue;
-                            }
+                        if !voice.adapted() && close_frame && !failed {
+                            break Ending::VoiceGone;
+                        }
+                        if !voice.managed()
+                            && connected(line, &mut stopped, voice.resume("connection_lost")).await?
+                        {
+                            voice.failure_notice(app);
+                            batch = None;
+                            continue;
                         }
                         return Err(Disconnected::Provider);
                     }

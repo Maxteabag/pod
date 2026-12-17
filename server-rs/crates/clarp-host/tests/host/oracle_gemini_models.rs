@@ -5,7 +5,7 @@ use clarp_kernel::python::{b64decode, b64encode};
 const PICKER: &str = "/oracle/voice-provider";
 
 #[test]
-fn oracle_gemini_model_choices_persist_and_advertise_contract_260() {
+fn oracle_gemini_model_choices_persist_and_advertise_capabilities() {
     let place = Place::new("oracle-gemini-picker");
     let env = [
         ("GEMINI_API_KEY", "fixture-gemini"),
@@ -14,7 +14,11 @@ fn oracle_gemini_model_choices_persist_and_advertise_contract_260() {
     {
         let host = place.start_in("admin", &[], &env);
         let info = host.get("/server-info");
-        assert_eq!(info["contract"]["host"], 260);
+        assert!(
+            info["contract"]["host"]
+                .as_u64()
+                .is_some_and(|host| host >= 260)
+        );
         for feature in ["oracle_gemini_models", "oracle_live_video"] {
             assert!(
                 info["capabilities"]["features"]
@@ -184,6 +188,12 @@ fn oracle_gemini_duplex_loopback_keeps_audio_and_delegates_across_reconnect() {
     let provider = calls.recv_timeout(Duration::from_secs(10)).unwrap();
     let setup = received(&provider, |v| v["event_type"] == "interaction.create");
     assert_eq!(setup["tools"][0]["name"], "delegate_to_agent");
+    assert_eq!(setup["response_modalities"], json!(["audio"]));
+    assert!(
+        setup["generation_config"]
+            .get("response_modalities")
+            .is_none()
+    );
     let started = &device.told_of("session.started", 1)[0]["session"];
     assert_eq!(started["model"], GEMINI_DUPLEX_MODEL);
     assert_eq!(started["duplex"], true);
@@ -264,4 +274,106 @@ fn oracle_gemini_duplex_loopback_keeps_audio_and_delegates_across_reconnect() {
     let closed = &device.told_of("session.closed", 1)[0];
     assert_eq!(closed["usage"]["provider_usage"]["total_audio_seconds"], 12);
     device.ends();
+}
+
+#[test]
+fn oracle_gemini_duplex_reports_setup_rejection_and_abnormal_close() {
+    use tungstenite::protocol::{CloseFrame, frame::coding::CloseCode};
+
+    let place = Place::new("oracle-gemini-duplex-errors");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("ws://{}/upstream", listener.local_addr().unwrap());
+    let provider = std::thread::spawn(move || {
+        for protocol_error in [true, false] {
+            let (stream, _) = listener.accept().unwrap();
+            let mut socket = tungstenite::accept(stream).unwrap();
+            let frame = socket.read().unwrap();
+            let create: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+            assert_eq!(create["event_type"], "interaction.create");
+            if protocol_error {
+                let error = json!({"event_type":"error","error":{
+                    "code":"parameter_unknown",
+                    "message":"Unknown parameter 'response_modalities' at 'generation_config'. wss://google.example/live?key=fixture-gemini"
+                }});
+                socket
+                    .send(tungstenite::Message::text(error.to_string()))
+                    .unwrap();
+            } else {
+                socket
+                    .close(Some(CloseFrame {
+                        code: CloseCode::Invalid,
+                        reason: "Invalid Oracle setup (token: 'close-credential')".into(),
+                    }))
+                    .unwrap();
+            }
+        }
+    });
+    let host = place.start_in(
+        "admin",
+        &[],
+        &[
+            ("CLARP_GEMINI_INTERACTIONS_ENDPOINT", &address),
+            ("GEMINI_API_KEY", "fixture-gemini"),
+            ("OPENAI_API_KEY", "fixture-openai"),
+        ],
+    );
+    assert_eq!(
+        host.ask(
+            "POST",
+            "/diagnostics/settings",
+            Some(&json!({"enabled":true,"categories":["voice"]}))
+        )
+        .0,
+        200
+    );
+    select(&host, GEMINI_DUPLEX_MODEL);
+    let (key, _) = pair(&host, "Phone", "full");
+    for expected in [
+        "Unknown parameter 'response_modalities'",
+        "Invalid Oracle setup",
+    ] {
+        let device = End::of_a_phone(socket_at(&host, &key, "/oracle/v2").unwrap());
+        let error = device.told_of("error", 1).remove(0);
+        let message = error["error"]["message"].as_str().unwrap();
+        assert!(message.contains(expected), "{message}");
+        assert!(message.contains("[redacted"));
+        assert!(!message.contains("fixture-gemini") && !message.contains("close-credential"));
+        device.ends();
+    }
+    provider.join().unwrap();
+
+    wait_for("provider failures in the Host journal", || {
+        let heard = host.heard.lock().unwrap();
+        heard.contains("parameter_unknown") && heard.contains("\"close_code\":1007")
+    });
+    let heard = host.heard.lock().unwrap().clone();
+    assert!(heard.contains(GEMINI_DUPLEX_MODEL));
+    assert!(!heard.contains("fixture-gemini") && !heard.contains("close-credential"));
+    wait_for("provider failures in voice diagnostics", || {
+        std::fs::read_dir(place.root.join("data/diagnostics"))
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .filter_map(|file| std::fs::read_to_string(file.path()).ok())
+            .any(|records| {
+                assert!(
+                    !records.contains("fixture-gemini") && !records.contains("close-credential")
+                );
+                let events: Vec<Value> = records
+                    .lines()
+                    .filter_map(|line| serde_json::from_str(line).ok())
+                    .filter(|record: &Value| {
+                        record["category"] == "voice"
+                            && record["event"]["kind"] == "oracle_upstream_error"
+                            && record["event"]["model"] == GEMINI_DUPLEX_MODEL
+                    })
+                    .collect();
+                events
+                    .iter()
+                    .any(|record| record["event"]["error_code"] == "parameter_unknown")
+                    && events
+                        .iter()
+                        .any(|record| record["event"]["close_code"] == 1007)
+            })
+    });
 }

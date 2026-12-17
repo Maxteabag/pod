@@ -13,8 +13,8 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
-use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::{Error, Message};
 
 use crate::calls::{caller, tools, transcript};
 use crate::edge::{App, Principal};
@@ -35,6 +35,10 @@ pub(crate) type Voice =
 
 /// Reaches the voice with the owner's key. `None`: it could not be reached.
 pub(crate) async fn dial(app: &App, key: &str) -> Option<Voice> {
+    dial_live(app, key).await.ok()
+}
+
+pub(crate) async fn dial_live(app: &App, key: &str) -> Result<Voice, Error> {
     let address = match app.config.live_endpoint.as_str() {
         "" => VOICE_URL,
         stand_in => stand_in,
@@ -42,16 +46,19 @@ pub(crate) async fn dial(app: &App, key: &str) -> Option<Voice> {
     dial_at(address, key).await
 }
 
-pub(crate) async fn dial_at(address: &str, key: &str) -> Option<Voice> {
-    let mut request = address.into_client_request().ok()?;
-    let token = format!("Bearer {key}").parse().ok()?;
+pub(crate) async fn dial_at(address: &str, key: &str) -> Result<Voice, Error> {
+    let mut request = address.into_client_request()?;
+    let mut token: axum::http::HeaderValue = format!("Bearer {key}")
+        .parse()
+        .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+    token.set_sensitive(true);
     request.headers_mut().insert("Authorization", token);
     let trust = crate::connector::trust_of_the_web();
     let dial = tokio_tungstenite::connect_async_tls_with_config(request, None, true, trust);
-    match tokio::time::timeout(VOICE_OPENS_WITHIN, dial).await {
-        Ok(Ok((voice, _))) => Some(voice),
-        _ => None,
-    }
+    tokio::time::timeout(VOICE_OPENS_WITHIN, dial)
+        .await
+        .map_err(|_| std::io::Error::from(std::io::ErrorKind::TimedOut))?
+        .map(|(voice, _)| voice)
 }
 
 /// What a phone is told on the socket of a call: without a blank, as the Python Host writes
