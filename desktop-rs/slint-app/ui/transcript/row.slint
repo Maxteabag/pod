@@ -954,9 +954,12 @@ export component TranscriptRow inherits TranscriptLane {
             }
             user-copy-touch := TooltipArea {
                 tip: parent.accessible-label;
-                tip-beside: user-copy.outside || root.tight-track || root.compact-copy;
-                clear-left: Math.max(0px, parent.x + (root.tight-track ? root.left-edge : 0px));
-                clear-right: Math.max(0px, bubble.width - parent.x - self.width + (root.tight-track ? root.right-edge : 0px));
+                // A Pair prompt puts Copy on the sender line. A hint
+                // below it would cover the first line of the message.
+                property <bool> beside-pane: root.tight-track || (root.terminal-prompt && root.byline);
+                tip-beside: user-copy.outside || self.beside-pane || root.compact-copy;
+                clear-left: Math.max(0px, parent.x + (self.beside-pane ? root.left-edge : 0px));
+                clear-right: Math.max(0px, bubble.width - parent.x - self.width + (self.beside-pane ? root.right-edge : 0px));
                 // The space between a right-aligned bubble and its icon
                 // belongs to the target too, so hover survives crossing it.
                 x: 0px;

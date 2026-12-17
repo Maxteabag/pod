@@ -367,6 +367,7 @@ Pair byline. With a 16px scrollbar, a 229px pane becomes a 230px pane
 as the log prompt starts adding space around its chevron. The check
 widens that pane in steps through 262px. It verifies the same word still
 fits on one line and the sender, clock and Copy button stay separate.
+The Copy tooltip must clear both the message and the button.
 
 The `dashboard` walk checks fourteen metrics with and without deltas, scrolls
 to the last status badge, and presses Tab through the actual buttons. Return
