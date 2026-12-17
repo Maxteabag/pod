@@ -298,14 +298,21 @@ export component TranscriptRow inherits TranscriptLane {
     property <bool> terminal-prompt: Design.log && root.outgoing && root.authored;
     // In a minimum split the prompt, text and copy target share one line.
     property <bool> narrow-prompt: root.terminal-prompt && root.envelope < Grid.u75 * ChatText.scale;
+    // Grow the two 8px insets, chevron and Copy gap over 32px of
+    // additional width. At the compact boundary a wider pane must not
+    // wrap a word or displace the clock from the sender line.
+    property <float> prompt-fit: !root.terminal-prompt ? 1
+        : Math.clamp((root.envelope - Grid.u75 * ChatText.scale) / (Grid.u16 * ChatText.scale), 0, 1);
     // Give short words three em before widening the leading chevron.
     property <length> prompt-width: root.narrow-prompt
         ? Math.clamp(root.envelope - root.action-size - 3 * ChatText.body - Grid.pixel,
-            Space.room * ChatText.scale, Grid.u7 * ChatText.scale) : ChatText.body * 1.5;
+            Space.room * ChatText.scale, Grid.u7 * ChatText.scale)
+        : Grid.u7 * ChatText.scale + (ChatText.body * 1.5 - Grid.u7 * ChatText.scale) * root.prompt-fit;
     property <bool> side-byline: root.byline && Design.editorial && Design.ruled && !Design.borderless
         && root.lane >= Grid.u210 * ChatText.scale;
     property <bool> inside-copy: root.outgoing && root.has-icons && (!root.align-end || root.byline-copy);
-    property <length> icon-room: root.inside-copy && !root.byline && !root.tight-copy ? (root.narrow-prompt ? root.action-size : root.action-slot) : 0px;
+    property <length> icon-room: root.inside-copy && !root.byline && !root.tight-copy
+        ? root.action-size + (root.action-slot - root.action-size) * root.prompt-fit : 0px;
     // Allow for a longer clock format without squeezing the prose. HH:MM
     // takes 3 em in the code face, leaving 7 logical pixels at 15px.
     property <length> clock-width: Math.max(Grid.u20, Grid.u4 * root.message.stamp.character-count) * ChatText.scale;
@@ -325,7 +332,7 @@ export component TranscriptRow inherits TranscriptLane {
     property <length> message-x: root.outgoing && Design.editorial ? Math.max(Space.medium, Design.message-x) : Design.message-x;
     // Keep the inset of a rounded bubble even when Copy moves inside it.
     property <length> side-pad: root.byline-copy ? Space.normal : root.narrow-prompt || !root.padded ? 0px
-        : Math.min(root.message-x * ChatText.scale, root.compact-copy ? Math.max(Space.normal, root.envelope / 8) : root.envelope / 8,
+        : Math.min(root.message-x * ChatText.scale * root.prompt-fit, root.compact-copy ? Math.max(Space.normal, root.envelope / 8) : root.envelope / 8,
             root.list-width < Grid.u75 && !Design.bubbles ? Space.tight : root.envelope);
     // With two stacked controls, reserve their width only for the
     // sender. The writing starts below both controls and uses the full row.
