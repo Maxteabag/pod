@@ -623,3 +623,96 @@ fn send_feedback_is_immediate_scoped_and_dropped_on_disconnect() {
     d.engine.reconnect();
     assert!(d.engine.send_feedback("rachel").is_none());
 }
+
+#[test]
+fn relaunch_cannot_join_a_snapshot_captured_before_identification() {
+    const SNAPSHOT: &str = "/agents/snapshot";
+    let host = Host::start("relaunch-held");
+    host.control(
+        "/__control/chat-read-feature",
+        json!({"enabled":false,"hold":true}),
+    );
+    host.control(
+        "/__control/agent",
+        json!({"session":"rachel","set":{"cwd":"/old-owner"},"announce":false}),
+    );
+    host.control(
+        "/__control/hold-notification-response",
+        json!({"path":SNAPSHOT,"once":true}),
+    );
+    let mut d = Driver::new(&host.base);
+    d.engine.start();
+    d.until("the first snapshot has captured the old profile", |_| {
+        !host.requests("HELD", SNAPSHOT).is_empty()
+    });
+    assert!(!d.engine.relaunch_roster_ready());
+
+    // Keep the URL unchanged while negotiating features that used to
+    // replace only the request tag. Hold the replacement body separately.
+    host.control("/__control/hold-roster", json!({"hold":true}));
+    host.control("/__control/server-id", json!({"server_id":"second"}));
+    host.control("/__control/stall-feature", json!({"on":true}));
+    host.control(
+        "/__control/agent",
+        json!({"session":"rachel","set":{"cwd":"/verified-owner"},"announce":false}),
+    );
+    host.control("/__control/chat-read-feature", json!({"enabled":false}));
+    d.until("the new Host and its providers are live", |e| {
+        e.connected() && e.confirmed_server_id() == Some("second") && e.model_catalog_loaded()
+    });
+    host.control("/__control/hold-notification-response", json!({}));
+    d.until("the independent roster request", |e| {
+        assert!(
+            !e.relaunch_roster_ready(),
+            "the captured body authorized Relaunch"
+        );
+        assert!(
+            e.relaunch_agent("rachel").is_none(),
+            "the early body reached the new Host's roster"
+        );
+        host.requests("GET", SNAPSHOT).len() >= 2
+    });
+    host.control("/__control/hold-roster", json!({"hold":false}));
+    d.until("the new Host has confirmed its own profile", |e| {
+        e.relaunch_roster_ready()
+    });
+    assert_eq!(
+        d.engine.relaunch_agent("rachel").unwrap().working_directory,
+        "/verified-owner"
+    );
+}
+
+#[test]
+fn relaunch_waits_for_a_matching_live_host_after_a_stream_change() {
+    let host = Host::start("relaunch-live");
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    d.until("confirmed profile", |e| {
+        e.confirmed_server_id() == Some("fake-host-1") && e.relaunch_roster_ready()
+    });
+    let initial = host.requests("GET", "/server-info").len();
+    host.control(
+        "/__control/chat-read-feature",
+        json!({"enabled":false,"hold":true}),
+    );
+    host.control(
+        "/__control/event",
+        json!({"type":"server-version","version":"9.9.10"}),
+    );
+    d.until("live identity request", |_| {
+        host.requests("GET", "/server-info").len() > initial
+    });
+    let pending = d.engine.confirmed_server_id().is_none();
+    host.control("/__control/server-id", json!({"server_id":"replacement"}));
+    host.control("/__control/chat-read-feature", json!({"enabled":false}));
+    d.until("Host mismatch", |e| e.error().contains("different Host"));
+    assert_eq!(
+        d.engine.confirmed_server_id(),
+        None,
+        "a different live Host cannot inherit launch choices"
+    );
+    assert!(
+        pending,
+        "the new stream cannot use stale launch choices during the check"
+    );
+}

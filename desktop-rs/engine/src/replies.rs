@@ -71,6 +71,11 @@ impl Engine {
             self.archived_dirty = true;
             self.archived_next_cursor = None;
         }
+        // At the same URL the API can join an outstanding conditional GET.
+        // Let it drain before we ask for a body with the new capabilities.
+        if !snapshot_path_changed && snapshot_features_changed && self.snapshot_in_flight {
+            self.retire_snapshot_read();
+        }
         if snapshot_path_changed || ((snapshot_features_changed || cache_identity_changed) && !self.retiring_snapshot()) {
             self.api.clear_conditional_etag(SNAPSHOT_PATH);
             self.api.clear_conditional_etag(SNAPSHOT_ACTIVE_ONLY_PATH);
