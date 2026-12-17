@@ -65,6 +65,7 @@ host_args=()
 # Rachel's prompt is at 10:00 UTC. Exercise the full two-digit hour
 # and English AM/PM marker regardless of the machine's local clock.
 [ "$name" = workspace-chrome ] && export TZ=UTC CLARP_LANGUAGE=en
+[ "$name" = gallery-pair-width ] && export TZ=UTC CLARP_LANGUAGE=en CLARP_CHECK_THEME=hacker CLARP_CHECK_SCALE=100
 [[ "$name" == zen-reading || "$name" == tooltip-shortcuts || "$name" == message-actions ]] && export CLARP_HEADLESS_SIZE=1280x800 CLARP_LANGUAGE=en
 # Cross an hour offscreen. The 90px header changes the fit of the key
 # if sized by the current tick. The 58px header also gains an hour digit.
