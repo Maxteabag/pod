@@ -393,18 +393,30 @@ pub fn conversation_view_check(out: String) {
             app_now().focus_transcript();
             true
         })),
-        ("single-line writing", Box::new(move |app, window, elapsed| {
-            let Some(boxed) = row(BOX) else { return false };
-            if boxed.live.title != "Writing…" || !super::report().transcript_focused || elapsed < Duration::from_millis(450) || !clock.ready(app) {
-                return false;
-            }
-            check(boxed.live.secondary.is_empty() && boxed.live.expandable && !boxed.live.expanded
-                && !boxed.live.meta.is_empty(), "Writing has a clock and chevron without a subtitle");
-            layout_proofs::running_header(window, &boxed, false);
-            shot(&writing, "conversation-03-writing");
-            crate::headless::press("k");
-            true
-        })),
+        (
+            "single-line writing",
+            Box::new(move |app, window, elapsed| {
+                let Some(boxed) = row(BOX) else { return false };
+                if boxed.live.title != "Writing…"
+                    || !super::report().transcript_focused
+                    || elapsed < Duration::from_millis(450)
+                    || !clock.ready(app, window, &writing)
+                {
+                    return false;
+                }
+                check(
+                    boxed.live.secondary.is_empty()
+                        && boxed.live.expandable
+                        && !boxed.live.expanded
+                        && !boxed.live.meta.is_empty(),
+                    "Writing has a clock and chevron without a subtitle",
+                );
+                layout_proofs::running_header(window, &boxed, false);
+                shot(&writing, "conversation-03-writing");
+                crate::headless::press("k");
+                true
+            }),
+        ),
         rollover::focused(focused),
         rollover::back_to_live(),
         ("update the running turn", Box::new(|app, _, _| {

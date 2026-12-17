@@ -3,6 +3,7 @@
 use super::{BOX, Stage, check, frame, ids, layout_proofs, row, shot};
 use crate::e2e::{
     chrome_layout_checks::descendant,
+    gallery::options::text_size,
     native_ui_checks,
     row_overlap_checks::{id_of, rect},
     within,
@@ -56,14 +57,51 @@ impl Sample {
     }
 }
 
-impl Rollover {
-    fn enabled() -> bool {
-        std::env::var("CLARP_TEST_WORK_ROLLOVER").as_deref() == Ok("1")
+// The clock is out of view while the first two messages are on screen.
+// Their 12-hour stamps must fit the same narrow pane in the selected font.
+fn timestamps(app: &App, window: &AppWindow) {
+    let family = window.global::<crate::Palette>().get_code_family();
+    check(
+        std::env::var("CLARP_CHECK_CODE_FONT").as_deref() == Ok(family.as_str()),
+        &format!("long rollover uses the requested code font {family}"),
+    );
+    let root = ItemRc::new_root(WindowInner::from_pub(window.window()).component());
+    let Some(chat) = descendant(&root, &format!("chat:{}", app.active_id())) else {
+        return check(false, "missing active transcript");
+    };
+    for id in ["r1", "r2"] {
+        let Some(row) = descendant(&chat, &format!("row:{id}")) else {
+            check(false, &format!("missing message {id}"));
+            continue;
+        };
+        let Some(stamp) = descendant(&row, &format!("status:{id}")) else {
+            check(false, &format!("missing timestamp on {id}"));
+            continue;
+        };
+        let area = rect(&stamp);
+        let needed = text_size(&stamp, "10:00 AM");
+        check(
+            stamp.is_visible()
+                && within(&area, &rect(&row))
+                && within(&area, &rect(&chat))
+                && needed.is_some_and(|(w, h)| w <= area.2 + 0.5 && h <= area.3 + 0.5),
+            &format!("full 10:00 AM timestamp on {id} needs {needed:?} in {area:?}"),
+        );
     }
+}
 
+fn hours() -> Option<i64> {
+    match std::env::var("CLARP_TEST_WORK_ROLLOVER").as_deref() {
+        Ok("1") => Some(1),
+        Ok("10") => Some(10),
+        _ => None,
+    }
+}
+
+impl Rollover {
     pub(super) fn started_at(app: &App, now: i64) -> i64 {
-        let elapsed = if Self::enabled() {
-            3_594_000
+        let elapsed = if let Some(hour) = hours() {
+            hour * 3_600_000 - 6_000
         } else if app.engine.borrow().panes().pane_count() > 1 {
             3_616_000
         } else {
@@ -72,10 +110,10 @@ impl Rollover {
         now - elapsed
     }
 
-    pub(super) fn ready(&mut self, app: &App) -> bool {
-        if !Self::enabled() {
+    pub(super) fn ready(&mut self, app: &App, window: &AppWindow, out: &str) -> bool {
+        let Some(hour) = hours() else {
             return true;
-        }
+        };
         let Some(sample) = sample(app) else {
             return false;
         };
@@ -87,19 +125,20 @@ impl Rollover {
                     return false;
                 }
                 check(
-                    meta.starts_with("59:"),
-                    &format!("clock starts below one hour {meta}, {sample:?}"),
+                    meta.starts_with(if hour == 1 { "59:" } else { "9:59:" }),
+                    &format!("clock starts below hour {hour} at {meta}, {sample:?}"),
                 );
                 let chat = frame(&format!("chat:{}", app.active_id()));
+                let expected = if hour == 1 { 122. } else { 76. };
                 check(
-                    chat.is_some_and(|r| (r.2 - 122.).abs() <= 1.),
+                    chat.is_some_and(|r| (r.2 - expected).abs() <= 1.),
                     &format!("rollover uses the intended split {chat:?}"),
                 );
                 app.scroll_by(-sample.prefix);
                 *self = Self::Away(sample, false);
             }
             Self::Away(old, hidden) => {
-                if !meta.starts_with("1:00:") {
+                if !meta.starts_with(&format!("{hour}:00:")) {
                     if sample.drawn.is_none() && !hidden {
                         check(
                             sample.matches(old),
@@ -113,6 +152,10 @@ impl Rollover {
                     hidden && sample.drawn.is_none() && sample.matches(old),
                     &format!("offscreen rollover {meta} preserves the measured prefix {sample:?}"),
                 );
+                if hour == 10 {
+                    timestamps(app, window);
+                    shot(out, "conversation-clock-stamps");
+                }
                 app.to_latest();
                 *self = Self::Returning(old, draw);
             }
@@ -182,9 +225,19 @@ pub(super) fn focused(out: String) -> Stage {
                 crate::artifacts_view::selected(app).as_deref() == Some(BOX),
                 "K selects the writing row",
             );
+            if app.engine.borrow().panes().pane_count() > 1 {
+                let hour = hours().unwrap_or(1);
+                check(
+                    boxed.live.meta.starts_with(&format!("{hour}:00:")),
+                    &format!(
+                        "the focused split displays hour {hour} in {}",
+                        boxed.live.meta
+                    ),
+                );
+            }
             layout_proofs::running_header(window, &boxed, true);
             shot(&out, "conversation-03-focus");
-            if !Rollover::enabled() {
+            if hours().is_none() {
                 return true;
             }
             let Some(button) = card.visit_descendants(|item| {
