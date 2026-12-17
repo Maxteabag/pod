@@ -426,6 +426,8 @@ fn html_export_wraps_comments_declarations_and_similar_tag_names_as_text() {
         ("<!DOCTYPE svg>", "&lt;!DOCTYPE svg&gt;"),
         ("<!doctype html5>", "&lt;!doctype html5&gt;"),
         ("<!doctype html", "&lt;!doctype html"),
+        ("< html>", "&lt; html&gt;"),
+        ("< !DOCTYPE html>", "&lt; !DOCTYPE html&gt;"),
         ("<html-example>", "&lt;html-example&gt;"),
         ("<htmlish>", "&lt;htmlish&gt;"),
     ] {
@@ -443,6 +445,7 @@ fn html_export_wraps_comments_declarations_and_similar_tag_names_as_text() {
 fn html_export_preserves_explicit_documents_byte_for_byte() {
     for raw in [
         "<html>ok</html>",
+        "<html/>",
         "  <HTML lang=\"en\">ok</HTML>\n",
         "<!doctype html>\n<h1>Hi</h1>",
         "<!DOCTYPE html PUBLIC \"example\">\n<html></html>",
