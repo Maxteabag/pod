@@ -188,6 +188,86 @@ impl Visits {
     }
 }
 
+/// The reply and its bands can fit together, yet Jump to latest can
+/// cover a bottom corner. Inspect the exposed paint, then return to
+/// the action targets at their original position before folding.
+pub(super) fn outline(ids: &'static [&'static str], out: String) -> Stage {
+    let mut stable = None;
+    let mut saved: Option<(f32, f32)> = None;
+    let mut returning = false;
+    (
+        "inspect the unobscured work outline",
+        Box::new(move |app, window, elapsed| {
+            if elapsed < std::time::Duration::from_millis(350) {
+                return false;
+            }
+            let pane = app.active_id();
+            let Some(chat) = frame(&format!("chat:{pane}")) else {
+                return false;
+            };
+            let band = |id| frame(&format!("work-box:{id}"));
+            let Some((first, last)) = band(ids[0]).zip(band(ids[ids.len() - 1])) else {
+                return false;
+            };
+            let jump = frame(&format!("jump-latest:{pane}"));
+            let geometry = (first, last, jump, chat);
+            let drawn = headless::frames_drawn();
+            if stable
+                .replace((geometry, drawn))
+                .is_none_or(|(old, n)| old != geometry || n >= drawn)
+                || !within(&first, &chat)
+                || !within(&last, &chat)
+            {
+                return false;
+            }
+            let top = first.1;
+            let bottom = last.1 + last.3;
+            if let Some((a, b)) = saved
+                && returning
+            {
+                if (a - top).abs() > 0.51 || (b - bottom).abs() > 0.51 {
+                    return false;
+                }
+                check(
+                    true,
+                    &format!("restored {ids:?} to {top}..{bottom} after sampling"),
+                );
+                return true;
+            }
+            let panel = Box2(first.0, top, first.2, bottom - top);
+            if let Some((_, y, _, _)) =
+                jump.filter(|j| !panel.separates(Box2(j.0, j.1, j.2, j.3), 8.))
+            {
+                if saved.is_none() {
+                    saved = Some((top, bottom));
+                    // Clear the button's rim and shadow too.
+                    app.scroll_by(bottom - y + 12.);
+                }
+                return false;
+            }
+            let boxed = super::one_box(ids);
+            check(
+                boxed.is_ok(),
+                &format!("work bands {ids:?} share one exposed outline: {boxed:?}"),
+            );
+            if ids == ["w-1", "w-2"] {
+                layout_proofs::activity_summary(window, "w-2");
+            }
+            if let Some((_, b)) = saved {
+                check(
+                    bottom < b,
+                    &format!("work edge {bottom} is clear of Jump to latest {jump:?}"),
+                );
+                super::shot(&out, &format!("conversation-{}-outline", ids[0]));
+                app.scroll_by(bottom - b);
+                returning = true;
+                return false;
+            }
+            true
+        }),
+    )
+}
+
 /// Inside the bubble Copy and Work share a row unless there is room
 /// for just one column. In a free gutter they bookend all four actions.
 pub(super) fn paired(
