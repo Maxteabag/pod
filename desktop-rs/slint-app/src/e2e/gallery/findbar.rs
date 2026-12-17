@@ -95,10 +95,74 @@ pub(super) fn mark(window: &crate::AppWindow, matched: Option<Rect>, outgoing: b
     );
 }
 
+// The two log messages put their mark on the scrollbar side. Confirm
+// the thumb has actually widened before sampling the rail a second time.
+fn beside_thumb(out: String, scene: &'static str, outgoing: bool) -> Stage {
+    use beauty_compiler::geometry::Box2;
+
+    let mut moved = None;
+    let id = if outgoing { "r1" } else { "r2" };
+    (
+        "check the marked line beside the expanded thumb",
+        Box::new(move |app, window, elapsed| {
+            if !window.global::<crate::Design>().get_log() {
+                return true;
+            }
+            let Some((x, y, width, height)) = bounds(&format!("chat:{}", app.active_id())) else {
+                return false;
+            };
+            let Some(hit) = bounds(&format!("row:{id}")) else {
+                return false;
+            };
+            let now = headless::frames_drawn();
+            let Some((start, frame)) = moved else {
+                headless::pointer_move(x + width - 6., y + height / 2.);
+                moved = Some((elapsed, now));
+                return false;
+            };
+            if now <= frame || elapsed - start < Duration::from_millis(500) {
+                return false;
+            }
+            check(app.marked_row() == id, &format!("hover preserves {id}"));
+            let row = Box2(hit.0, hit.1, hit.2, hit.3);
+            let edge = layout_proofs::chat_clearance(window, row, id);
+            let look = window.global::<crate::Look>();
+            let thickness = look.get_scrollbar_width().min((x + width - edge) / 2. - 4.);
+            // Only the expanded thumb occupies this point. The short
+            // two-message fixture spans the full height of its track.
+            let sample = x + width - 4. - 1.5 * thickness;
+            let ink = window.global::<crate::Palette>().get_faint();
+            let scale = window.window().scale_factor();
+            let image = headless::frame_rgb();
+            let pixel = image.get_pixel_checked(
+                (sample * scale) as u32,
+                ((hit.1 + hit.3 / 2.) * scale) as u32,
+            );
+            check(
+                thickness > 0.
+                    && pixel.is_some_and(|p| p.0 == [ink.red(), ink.green(), ink.blue()]),
+                &format!("{id} expanded thumb at {sample} has visible ink {pixel:?}"),
+            );
+            let end = row.right() + if row.2 < 150. { 4. } else { 10. };
+            check(
+                end <= edge + 0.51 / scale,
+                &format!("{id} search rail ends at {end} before the track at {edge}"),
+            );
+            mark(window, Some(hit), outgoing, true);
+            shot(&out, &format!("{scene}-{id}-hover"));
+            headless::pointer_exit();
+            true
+        }),
+    )
+}
+
 pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push((
         "split beside Rachel",
-        Box::new(|app, _, _| {
+        Box::new(|app, window, _| {
+            if window.global::<crate::Design>().get_log() {
+                crate::look::set_pref(&app_now(), window, "scrollbar", "always");
+            }
             let left = app.active_id();
             app.engine.borrow_mut().with_panes(|p| {
                 p.split_active("vertical", "mike");
@@ -110,6 +174,8 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     ));
 
     for (share, name) in [(0.30, "findbar-01-compact"), (0.15, "findbar-02-narrow")] {
+        let current = beside_thumb(out.to_owned(), name, false);
+        let previous = beside_thumb(out.to_owned(), name, true);
         let out = out.to_owned();
         stages.push((
             "resize left chat",
@@ -208,12 +274,19 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 mark(window, matched, false, true);
                 edges::header(window);
                 shot(&out, name);
+                true
+            }),
+        ));
+        stages.push(current);
+        stages.push((
+            "click older",
+            Box::new(|_, _, _| {
                 check(native_ui_checks::click("find-older"), "click older");
                 true
             }),
         ));
         stages.push((
-            "navigate and close",
+            "navigate to the prompt",
             Box::new(|app, window, elapsed| {
                 if elapsed < Duration::from_millis(300) {
                     return false;
@@ -227,6 +300,13 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     "Older moved the highlight to the prompt",
                 );
                 mark(window, bounds("row:r1"), true, true);
+                true
+            }),
+        ));
+        stages.push(previous);
+        stages.push((
+            "click close",
+            Box::new(|_, _, _| {
                 check(native_ui_checks::click("find-close"), "click close");
                 true
             }),
