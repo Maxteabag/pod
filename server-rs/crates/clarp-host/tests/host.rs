@@ -28973,7 +28973,8 @@ schema = json.load(open(os.path.join(here, "schema.json")))
 shown = {"args": sys.argv[1:], "files": sorted(os.listdir(here)), "schema": schema,
          "instructions": open(os.path.join(here, "instructions.txt")).read(), "read": read}"#;
     let printed = r#"answer = {"type": "agent_message", "text": json.dumps(said)}
-print(json.dumps({"type": "item.completed", "item": answer}))"#;
+print(json.dumps({"type": "item.completed", "item": answer}))
+print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 31, "output_tokens": 11}}))"#;
     let script = format!(
         r#"#!/usr/bin/env python3
 import json, os, sys
@@ -29029,7 +29030,7 @@ fn the_goal_keeper_asks_the_tool_it_is_set_to() {
         ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
         ("CLARP_AGY_PROGRAM", nowhere.to_str().unwrap()),
     ];
-    let host = place.start_in("", &["--goals-kept-every-ms", "100"], &world);
+    let host = place.start_in("goal-keeper-owner", &["--goals-kept-every-ms", "100"], &world);
     let session = host.new_agent("Planner");
     let dir = place.root.clone();
     let post = |path: &str, body: Value| host.ask("POST", path, Some(&body));
@@ -29091,6 +29092,31 @@ fn the_goal_keeper_asks_the_tool_it_is_set_to() {
     let plan = goal(&host, &dir, &["get", &plan_id]);
     assert_eq!(plan["updater"]["last_receipt"]["outcome"], "updated");
     assert_eq!(plan["items"][0]["status"], "completed");
+    wait_for("the completed run appears in the Goals module", || {
+        host.get("/modules/goals")["janitors"][0]["run_log"][0]["tokens_used"] == 42
+    });
+    let list = host.get("/modules");
+    let goals = list["modules"].as_array().unwrap().iter()
+        .find(|module| module["id"] == "goals").unwrap();
+    assert_eq!(goals["janitors"][0]["id"], "goal_keeper");
+    assert_eq!(goals["janitors"][0]["token_budget"]["observed_runs"], 1);
+    assert_eq!(goals["janitors"][0]["token_budget"]["observed_tokens_24h"], 42);
+    assert!(goals["janitors"][0]["token_budget"]["estimated_tokens_per_call"].as_u64().unwrap() > 0);
+
+    host.kill();
+    let off = [
+        world[0], world[1], ("CLARP_MODULES_DISABLE", "goals"),
+    ];
+    let host = place.start_in("goal-keeper-owner", &["--goals-kept-every-ms", "100"], &off);
+    assert_eq!(host.get("/modules/goals")["janitors"][0]["current_config"]["enabled"], false);
+    assert_eq!(host.get("/janitors/clarp-goal-keeper")["janitor"]["enabled"], true);
+    let fresh = goal(&host, &dir, &["create", &session, "second", "Probe it again", &items, &commitment]);
+    assert_eq!(fresh["status"], "active");
+    host.send(&session, "The second probe is done.", "u-2");
+    wait_for("owner finishes its second turn", || host.turns(&session).len() >= 4 && host.state(&session) == "done");
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(std::fs::read_to_string(&asked).unwrap(), written);
+
 }
 
 #[test]

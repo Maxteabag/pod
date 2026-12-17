@@ -57,7 +57,7 @@ fn held(row: &Value, ours: Result<Value, Refused>, what: &str) -> (usize, usize)
 }
 
 #[test]
-fn the_catalogue_is_the_python_hosts() {
+fn the_catalogue_matches_the_contract_fixture() {
     let vectors = vectors();
     assert_eq!(json!(janitors::templates()), vectors["templates"]);
     assert_eq!(json!(janitors::triggers()), vectors["triggers"]);

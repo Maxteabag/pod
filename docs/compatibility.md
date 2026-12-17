@@ -22,6 +22,7 @@ listed below.
 
 | Host contract | Min iOS contract | Host release | What changed |
 |---|---|---|---|
+| `261` (Rust only) | 1 | Goals module janitor | `goals_module_janitor` exposes Goal keeper settings and retained runs in the owner module catalogue. |
 | `260` (Rust only) | 1 | Oracle Live | `oracle_gemini_models` adds personal Gemini model selection through `GET/PUT /oracle/voice-provider`. `oracle_live_video` adds live frame input and Gemini session capability flags. |
 | `259` (Rust only) | 1 | Host software updates | Feature `host_auto_update` adds `auto_update` and `updating` to `GET /server-update` and a persistent preference through `PATCH /server-update`. |
 | `258` (Rust only) | 1 | [Home Screen widgets](protocol.md#home-screen-widgets) | `custom_widgets` and the `widgets` module expose Widget DSL v1, deterministic refresh, widget actions and inline previews. |

@@ -31,11 +31,13 @@ const REQUEST_MOST: usize = 160;
 const TEXT_MOST: usize = 500;
 const NUMBER_MOST: i64 = 1_000_000_000_000;
 /// What a request and a result may say of themselves.
-const SAID: [&str; 18] = [
+const SAID: [&str; 20] = [
     "input_hash",
     "request_hash",
     "candidate_count",
     "item_count",
+    "tokens_used",
+    "all_skipped",
     "detail_level",
     "target_count",
     "target_agent_id",

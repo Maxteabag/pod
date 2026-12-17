@@ -2,6 +2,8 @@
 
 use super::world::{Gathered, gather, light};
 use super::*;
+use clarp_protocol::module_policy::ModulePolicy;
+use crate::features::goals::module_janitor;
 
 // ---- one goal ----------------------------------------------------------------------------------
 
@@ -12,6 +14,7 @@ struct Run {
     tool: String,
     model: String,
     effort: String,
+    policy: ModulePolicy,
 }
 
 /// How one goal's update ended.
@@ -33,9 +36,14 @@ struct Done {
     outcome: &'static str,
     error: Cow<'static, str>,
     changed: usize,
+    tokens: Option<u64>,
 }
 
-async fn current(app: &App, run_id: &str) -> bool {
+async fn current(app: &App, run: &Run) -> bool {
+    if !module_janitor::runtime_policy(app).is_some_and(|policy| policy == run.policy) {
+        return false;
+    }
+    let run_id = &run.run_id;
     let asked = app.janitors.read(app, |book, world, now_ms| {
         book.is_current(run_id, world, now_ms)
     });
@@ -167,7 +175,7 @@ async fn keep(
             return Ended::Skipped("already marked stalled");
         }
         // Nothing new to read: the rule says the goal has stalled. No model, no step.
-        if !current(app, &run.run_id).await {
+        if !current(app, run).await {
             return Ended::Cancelled;
         }
         receipt["model"] = json!("rule");
@@ -191,12 +199,20 @@ async fn keep(
         effort: run.effort.clone(),
     };
     let plan = &read.plan;
+    if !current(app, run).await {
+        return Ended::Cancelled;
+    }
+    let mut attempts = 0;
     let answer = execute(app, &run.run_id, plan_id, primary, |pick| {
+        attempts += 1;
         let mut reading = reading.clone();
         async move {
+            if !current(app, run).await {
+                return Err(Failure::model("cancelled", "Goal keeper policy changed"));
+            }
             reading.model = (!pick.model.is_empty()).then_some(pick.model);
             reading.effort = (!pick.effort.is_empty()).then_some(pick.effort);
-            let answer = once::read_on(app, &pick.backend, &reading, WITHIN)
+            let (answer, usage) = once::read_on_with_usage(app, &pick.backend, &reading, WITHIN)
                 .await
                 .map_err(Failure::runner)?;
             let raw = clarp_kernel::router::extract_json(&answer)
@@ -205,11 +221,11 @@ async fn keep(
             if result.1.is_empty() {
                 return Err(Failure::model("parse_error", "invalid keeper response"));
             }
-            Ok(result)
+            Ok((result, usage))
         }
     })
     .await;
-    let ((steps, progress, next_work), actual) = match answer {
+    let (((steps, progress, next_work), usage), actual) = match answer {
         Ok(value) => value,
         Err(error) if error.code == "cancelled" => return Ended::Cancelled,
         // The facts name a failed tool's exit (`<backend>_exit_<N>`), never its words.
@@ -221,13 +237,17 @@ async fn keep(
             return Ended::Failed(named.map_or(Cow::Borrowed(error.code), Cow::Owned));
         }
     };
+    if let Some((input, output)) = usage.filter(|_| attempts == 1) {
+        receipt["input_tokens"] = json!(input);
+        receipt["output_tokens"] = json!(output);
+    }
     receipt["model"] = json!(actual.model);
     let progress = if line.is_empty() || progress.starts_with(&line) {
         progress
     } else {
         format!("{line} {progress}")
     };
-    if !current(app, &run.run_id).await {
+    if !current(app, run).await {
         return Ended::Cancelled;
     }
     let held: Vec<String> = steps
@@ -276,12 +296,19 @@ async fn update(app: &App, run: &Run, plan_id: &str, at: (i64, bool)) -> Done {
     let took = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
     receipt["duration_ms"] = json!(took);
     receipt["created_at"] = json!(app.clock.now_ms());
+    let tokens = if outcome == "skipped" || receipt["model"] == "rule" {
+        Some(0)
+    } else {
+        receipt["input_tokens"].as_u64().zip(receipt["output_tokens"].as_u64())
+            .and_then(|(input, output)| input.checked_add(output))
+    };
     app.keeper.keep_receipt(app, receipt).await;
     Done {
         plan_id: plan_id.to_string(),
         outcome,
         error,
         changed,
+        tokens,
     }
 }
 
@@ -334,8 +361,13 @@ async fn keep_goals(
     janitor: &str,
     config: &Value,
     scope: &Map<String, Value>,
+    policy: &ModulePolicy,
 ) -> (bool, bool) {
-    let watch = rules::watch(config);
+    let mut watch = rules::watch(config);
+    let (_, effective) = module_janitor::effective(config, module_janitor::base_seconds(app), policy);
+    if policy.locked_fields.contains("debounce_seconds") {
+        watch.fold_ms = effective.debounce_seconds as i64 * 1000;
+    }
     if watch.progress_attachment.is_empty() {
         return (false, false);
     }
@@ -408,6 +440,9 @@ async fn keep_goals(
         .map(|byte| format!("{byte:02x}"))
         .collect();
     let context = json!({ "input_hash": digest, "target_count": ready.len() });
+    if !module_janitor::runtime_policy(app).is_some_and(|live| live == *policy) {
+        return (false, has_open);
+    }
     let begun = app.janitors.with(app, |book, world, now_ms| {
         // The goals were picked from this generation's scope.
         let configured = book.configs.get(janitor)?;
@@ -420,7 +455,16 @@ async fn keep_goals(
         let run = book.begin_run_of(keeper, ROLE, &request, said, None, world, now_ms);
         let run = run.ok().flatten()?;
         let run_id = run["run_id"].as_str()?.to_string();
-        book.claim_run(&run_id, world, now_ms).then_some(run)
+        if !book.claim_run(&run_id, world, now_ms) {
+            return None;
+        }
+        if policy.locked_fields.contains("model")
+            && let Some(row) = book.runs.get_mut(&run_id)
+        {
+            row.configuration.remove("effective_chain");
+            row.configuration.insert("model".into(), json!(effective.model));
+        }
+        Some(run)
     });
     let Some(begun) = begun.await.ok().flatten() else {
         return (false, has_open);
@@ -433,8 +477,9 @@ async fn keep_goals(
         run_id: begun["run_id"].as_str().unwrap_or_default().to_string(),
         janitor: begun["agent_id"].as_str().unwrap_or(janitor).to_string(),
         tool: frozen("backend"),
-        model: frozen("model"),
+        model: effective.model,
         effort: frozen("effort"),
+        policy: policy.clone(),
     };
     let updates = ready.iter().map(|plan_id| {
         let full = from_their_start.contains(plan_id);
@@ -474,7 +519,12 @@ async fn keep_goals(
         (false, true) => "worked",
         (false, false) => "idle",
     };
-    let result = json!({ "summary": summary, "item_count": updated, "target_count": ready.len() });
+    let tokens = done.iter().try_fold(0_u64, |total, goal| total.checked_add(goal.tokens?));
+    let result = json!({
+        "summary": summary, "item_count": updated, "target_count": ready.len(),
+        "tokens_used": tokens.filter(|total| *total <= 1_000_000_000_000),
+        "all_skipped": count("skipped") == done.len(),
+    });
     let told = app.janitors.with(app, |book, world, now_ms| {
         let (outcome, error) = match activity {
             "failed" => ("failed", summary.as_str()),
@@ -497,9 +547,16 @@ async fn keep_goals(
 
 /// One pass over the keepers that are on. One run is made at most, as on the Python Host.
 /// Returns `true` when at least one enabled keeper is watching active durable goals.
-async fn pass(app: &App) -> bool {
+async fn pass(
+    app: &App,
+    checks: &mut HashMap<String, (Instant, u64, u64, bool)>,
+    every: Duration,
+) -> (bool, Duration) {
+    let Some(policy) = module_janitor::runtime_policy(app) else {
+        return (false, every);
+    };
     let Ok(_one) = app.keeper.passing.try_lock() else {
-        return true;
+        return (true, every);
     };
     let keepers = app.janitors.read(app, |book, world, now_ms| {
         let on = book.eligible(ROLE, world).into_iter();
@@ -510,15 +567,41 @@ async fn pass(app: &App) -> bool {
         });
         read.collect::<Vec<_>>()
     });
+    let keepers = keepers.await.unwrap_or_default();
+    checks.retain(|id, _| keepers.iter().any(|(keeper, _, _)| keeper == id));
     let mut has_active_work = false;
-    for (janitor, config, scope) in keepers.await.unwrap_or_default() {
-        let (ran, has_open) = keep_goals(app, &janitor, &config, &scope).await;
+    let mut wait = every;
+    for (janitor, config, scope) in keepers {
+        let (_, cfg) = module_janitor::effective(&config, module_janitor::base_seconds(app), &policy);
+        if !cfg.enabled {
+            continue;
+        }
+        let interval = module_janitor::interval_override(&config, &cfg, &policy);
+        let generation = config["generation"].as_u64().unwrap_or_default();
+        let checked = Instant::now();
+        if let Some(seconds) = interval {
+            let cadence = Duration::from_secs(seconds);
+            if let Some(&(last, last_generation, last_interval, active)) = checks.get(&janitor)
+                && last_generation == generation && last_interval == seconds
+                && let Some(remaining) = cadence.checked_sub(last.elapsed())
+                && !remaining.is_zero()
+            {
+                has_active_work |= active;
+                wait = wait.min(remaining);
+                continue;
+            }
+            wait = wait.min(cadence);
+        }
+        let (ran, has_open) = keep_goals(app, &janitor, &config, &scope, &policy).await;
+        if let Some(seconds) = interval {
+            checks.insert(janitor, (checked, generation, seconds, has_open));
+        }
         if ran {
-            return true;
+            return (true, wait);
         }
         has_active_work |= has_open;
     }
-    has_active_work
+    (has_active_work, wait)
 }
 
 pub(super) fn next_sleep(has_active_work: bool, every: Duration, idle_cap: Duration) -> Duration {
@@ -564,13 +647,14 @@ pub fn run(app: &App) {
     tokio::spawn(async move {
         let mut events = app.hub.resume(None).live;
         let mut wait = every;
+        let mut checks = HashMap::new();
         loop {
             while matches!(
                 events.try_recv(),
                 Ok(_) | Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_))
             ) {}
             let changes = app.janitors.changes();
-            if wait > every {
+            if wait >= IDLE_CAP {
                 tokio::select! {
                     () = tokio::time::sleep(wait) => {}
                     () = wait_relevant_event(&mut events, &app, changes) => {}
@@ -578,8 +662,8 @@ pub fn run(app: &App) {
             } else {
                 tokio::time::sleep(wait).await;
             }
-            let has_active_work = pass(&app).await;
-            wait = next_sleep(has_active_work, every, IDLE_CAP);
+            let (has_active_work, cadence) = pass(&app, &mut checks, every).await;
+            wait = next_sleep(has_active_work, cadence, IDLE_CAP);
         }
     });
 }

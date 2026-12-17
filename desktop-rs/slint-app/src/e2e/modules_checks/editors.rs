@@ -260,3 +260,77 @@ pub(super) fn compact(out: String) -> Stage {
         }),
     )
 }
+
+pub(super) fn keeper(out: String) -> Stage {
+    const PATH: &str = "/modules/goals/janitors/goal_keeper";
+    let mut original = None;
+    let mut step = 0;
+    let mut since = Duration::ZERO;
+    (
+        "edit and reset Goal keeper at 520 pixels",
+        Box::new(move |_, w, elapsed| {
+            if !settled(elapsed - since) {
+                return false;
+            }
+            let window = w.window();
+            let bridge = w.global::<ModulesBridge>();
+            if bridge.get_busy() {
+                return false;
+            }
+            match step {
+                0 => {
+                    original = Some(window.size());
+                    window.set_size(slint::LogicalSize::new(520., 940.));
+                }
+                1 if !click(w, "module-edit:goal_keeper") => return false,
+                1 => {}
+                2 => {
+                    let interval = bounds::control(w, INTERVAL);
+                    let debounce = bounds::control(w, DEBOUNCE);
+                    check(
+                        interval.zip(debounce).is_some_and(|(i, d)| {
+                            (i.0 - d.0).abs() <= 1. && (i.right() - d.right()).abs() <= 1.
+                                && i.1 >= d.bottom() + 3.9
+                        }) && item(w, IDLE).is_none(),
+                        "Goal keeper has full-width Interval and Debounce controls",
+                    );
+                    if !click(w, INTERVAL) {
+                        return false;
+                    }
+                    replace("42");
+                    shot(&out, "modules-goal-keeper-520");
+                }
+                3 if !click(w, SAVE) => return false,
+                3 => {}
+                4 => {
+                    if !bridge.get_editor().id.is_empty() {
+                        return false;
+                    }
+                    let patches = requests("PATCH", PATH);
+                    check(
+                        patches.len() == 1 && patches[0]["body"] == json!({"interval_seconds": 42}),
+                        "Goal keeper saves just the edited interval",
+                    );
+                    if !click(w, "module-reset:goal_keeper") {
+                        return false;
+                    }
+                }
+                5 => {
+                    check(
+                        requests("POST", &format!("{PATH}/reset")).len() == 1
+                            && item(w, "module-customized:goal_keeper").is_none(),
+                        "Goal keeper resets its settings through the module endpoint",
+                    );
+                    if let Some(size) = original {
+                        window.set_size(size);
+                    }
+                    return true;
+                }
+                _ => unreachable!(),
+            }
+            since = elapsed;
+            step += 1;
+            false
+        }),
+    )
+}

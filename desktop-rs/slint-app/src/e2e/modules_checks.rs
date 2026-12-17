@@ -126,6 +126,7 @@ pub(super) fn run(out: String) {
     }
     let overview_shot = out.clone();
     let compact_shot = out.clone();
+    let keeper_shot = out.clone();
     let policy_shot = out.clone();
     let editor_shot = out.clone();
     let actions_shot = out.clone();
@@ -362,6 +363,15 @@ pub(super) fn run(out: String) {
         (
             "required module is locked",
             Box::new(|_, window, _| locked(window, "goals")),
+        ),
+        (
+            "open Goals settings",
+            Box::new(|_, window, _| click(window, "module:goals")),
+        ),
+        editors::keeper(keeper_shot),
+        (
+            "back to the module catalogue",
+            Box::new(|_, window, _| click(window, "modules-overview")),
         ),
         (
             "blocked module",

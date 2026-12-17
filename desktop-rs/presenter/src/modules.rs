@@ -86,7 +86,9 @@ pub fn prompt_cost(module: &ModuleManifest) -> String {
 }
 
 pub fn hooks(janitor: &Janitor) -> Vec<Hook> {
-    if janitor.execution_mode == ExecutionMode::Rust {
+    if !janitor.edits("hook") {
+        vec![janitor.current_config.hook]
+    } else if janitor.execution_mode == ExecutionMode::Rust {
         vec![Hook::IdleCheck, Hook::Interval, Hook::Manual]
     } else {
         vec![
@@ -134,6 +136,13 @@ pub fn tier_label(tier: Tier) -> String {
 
 pub fn routing(janitor: &Janitor) -> String {
     let config = &janitor.current_config;
+    if let Some(backend) = janitor.backend.as_deref() {
+        return if config.model.is_empty() {
+            tr!("Default model · {}", backend)
+        } else {
+            tr!("{} · {}", config.model, backend)
+        };
+    }
     match janitor.execution_mode {
         ExecutionMode::Rust => tr!("Runs locally without a model"),
         ExecutionMode::OrgGateway if config.model.is_empty() => {
@@ -193,7 +202,7 @@ impl JanitorEdit<'_> {
         module: &ModuleManifest,
         janitor: &Janitor,
     ) -> Result<JanitorPatch, String> {
-        let unlocked = |field: &str| !module.org_policy.locked_fields.contains(field);
+        let unlocked = |field: &str| janitor.edits(field) && !module.org_policy.locked_fields.contains(field);
         let current = &janitor.current_config;
         let mut patch = JanitorPatch::default();
         let at = |index: i32| usize::try_from(index).unwrap_or(usize::MAX);

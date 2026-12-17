@@ -693,6 +693,10 @@ fn inactive_janitor_fields_must_leave_the_layout() {
             "if root.editor.managed: VerticalLayout {",
             "VerticalLayout { visible: root.editor.managed;",
         ),
+        (
+            "if root.editor.show-model-interval: VerticalLayout {",
+            "VerticalLayout { visible: root.editor.show-model-interval;",
+        ),
     ] {
         let broken = panel.replacen(branch, hidden, 1);
         assert_ne!(broken, panel, "{branch}");

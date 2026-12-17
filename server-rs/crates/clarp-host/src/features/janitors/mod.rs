@@ -57,7 +57,12 @@ impl PodHostFeature for Janitors {
 
     fn at_start<'a>(&'a self, ctx: &'a FeatureContext<'a>) -> BoxFuture<'a, ()> {
         Box::pin(async move {
-            if let Err(why) = crate::janitors::install(ctx.app).await {
+            let roles: Vec<_> = clarp_kernel::janitors::roles()
+                .iter()
+                .filter(|role| role.as_str() != clarp_kernel::goals::keeper::ROLE)
+                .cloned()
+                .collect();
+            if let Err(why) = crate::janitors::install(ctx.app, &roles).await {
                 eprintln!("clarp-host: its own janitors were not installed: {}", why.0);
             }
         })

@@ -64,6 +64,9 @@ export struct ModuleJanitorEdit {
     hooks: [string],
     tiers: [string],
     uses-model: bool,
+    show-model-interval: bool,
+    show-prompt: bool,
+    fixed-hook: bool,
     managed: bool,
     automatic-routing: string,
     lock-hook: bool,
@@ -235,7 +238,7 @@ component JanitorEditor inherits VerticalLayout {
     hook := SelectBox {
         accessible-id: "module-editor-hook";
         accessible-label: @tr("Hook");
-        enabled: root.ready && !root.editor.lock-hook;
+        enabled: root.ready && !root.editor.lock-hook && !root.editor.fixed-hook;
         model: root.editor.hooks;
         current-index: root.editor.draft.hook;
     }
@@ -284,6 +287,16 @@ component JanitorEditor inherits VerticalLayout {
                 enabled: root.ready && !root.editor.lock-debounce;
             }
         }
+        if root.editor.show-model-interval: VerticalLayout {
+            spacing: Space.tight;
+            DetailText { text: root.editor.lock-interval ? @tr("Interval (seconds) · locked by policy") : @tr("Interval (seconds)"); }
+            Field {
+                input-id: "module-editor-interval";
+                accessible-label: @tr("Interval (seconds)");
+                text <=> root.interval;
+                enabled: root.ready && !root.editor.lock-interval;
+            }
+        }
         DetailText { text: root.editor.automatic-routing; }
         HorizontalLayout {
             spacing: Space.normal;
@@ -312,8 +325,8 @@ component JanitorEditor inherits VerticalLayout {
                 }
             }
         }
-        DetailText { text: root.editor.lock-prompt ? @tr("Prompt · locked by policy") : @tr("Prompt"); }
-        Editor {
+        if root.editor.show-prompt: DetailText { text: root.editor.lock-prompt ? @tr("Prompt · locked by policy") : @tr("Prompt"); }
+        if root.editor.show-prompt: Editor {
             accessible-label: @tr("Prompt");
             preferred-height: Grid.u60;
             text <=> root.prompt;

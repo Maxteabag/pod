@@ -11,3 +11,20 @@ The organization and group policy documents accept a `modules` map keyed by modu
 The Intentions observer follows committed transcript events. It filters acknowledgements before inference, batches bursts for four seconds by default, and runs one evaluator per chat. Different chats can evaluate concurrently. The evaluator checks chat identity and configuration again before applying a validated action. Intention writes share the store lock with manual writes. Completion requires a concrete receipt quoted from a settled reply. An independent Rust timer flags quiet records as possibly dropped when their agent and helpers are idle.
 
 Managed calls use `POD_ORG_GATEWAY_URL` and `POD_ORG_GATEWAY_TOKEN`. Model profiles and gateway adapters can declare `residency` as `local`, `eu`, or `global`. Legacy `local_only` profiles resolve to local and unlabeled remote profiles resolve to global. The Host selects a profile at or below the chat ceiling and the gateway verifies the declared tier against the adapter and current signed policy before forwarding. The gateway writes module and janitor attribution with authoritative usage. A missing eligible profile records a zero-token skip. Personal inference uses an explicitly selected loopback service (`POD_JANITOR_LOCAL_URL`, `POD_JANITOR_LOCAL_MODEL`), an explicitly configured API endpoint (`POD_JANITOR_API_URL`, `POD_JANITOR_API_TOKEN`, `POD_JANITOR_API_MODEL`), or the configured Codex subscription home (`POD_JANITOR_CODEX_SUBSCRIPTION_HOME`). When that override is unset, the Host uses its signed-in Codex home (`CODEX_HOME` or `~/.codex`) if its `auth.json` uses ChatGPT authentication.
+
+
+## Goal keeper
+
+Contract 261 lists `goal_keeper` in the Goals manifest. Goals seeds the built-in
+`clarp-goal-keeper` and starts its worker at boot. Disabling Goals at boot also
+removes the managed `pod-goal` link. Previous keeper settings and runs remain
+available through the legacy Janitors routes on Hosts that enable Janitors.
+
+Goals' module editor uses the same janitor record as `pod-admin janitor`.
+PATCH or PUT can change the enabled switch, model, check interval, and activity
+debounce. Reset restores the factory or organization defaults for those
+settings. The legacy editor also owns the backend, scope, and trigger attachments.
+The keeper reads structured goal activity using the configured backend and
+its fixed evidence rules. The module reports Global residency for this lane
+and suppresses dispatch when organization policy requires a stricter tier.
+Usage is unknown when the backend supplies no authoritative token count.

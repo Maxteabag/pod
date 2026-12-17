@@ -293,12 +293,18 @@ fn editor(module: &ModuleManifest, janitor: &Janitor) -> ModuleJanitorEdit {
         tiers: model(tiers.into_iter().map(|tier| present::tier_label(tier).into())),
         managed,
         uses_model,
-        automatic_routing: if managed {
+        show_model_interval: uses_model && janitor.editable_fields.is_some()
+            && janitor.edits("interval_seconds"),
+        show_prompt: janitor.edits("prompt"),
+        automatic_routing: if let Some(backend) = janitor.backend.as_deref() {
+            tr!("Uses the configured {} backend.", backend)
+        } else if managed {
             tr!("Routing is clamped to the chat and organization ceilings · Local < EU < Global")
         } else {
             tr!("The Host uses its configured local provider, API provider, or personal subscription.")
         }.into(),
         lock_hook: lock("hook"),
+        fixed_hook: !janitor.edits("hook"),
         lock_tier: lock("tier"),
         lock_debounce: lock("debounce_seconds"),
         lock_interval: lock("interval_seconds"),

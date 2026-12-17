@@ -82,6 +82,16 @@ impl JanitorsPort for App {
                 .await?;
             match read {
                 Ok(mut runs) => {
+                    for run in &mut runs {
+                        if run["configuration"]["template_id"] == clarp_kernel::goals::keeper::ROLE
+                            && let Some(result) = run["demand_result"].as_object_mut()
+                        {
+                            // The module reads usage metadata from the book. Keep the legacy
+                            // run result in its existing shape for callers of this route.
+                            result.remove("tokens_used");
+                            result.remove("all_skipped");
+                        }
+                    }
                     crate::keeper::with_receipts(self, &mut runs).await;
                     Ok(Ok(runs))
                 }
@@ -197,6 +207,13 @@ impl JanitorsPort for App {
                 Ok(Err(refused)) => return refusal(&refused),
                 Err(why) => return unavailable(&why),
             };
+            if agent["template_id"] == clarp_kernel::goals::keeper::ROLE
+                && let Err(refused) = crate::features::goals::module_janitor::legacy_policy(
+                    self, &action, &asked,
+                )
+            {
+                return refusal(&refused);
+            }
             let seen = match revision(asked.get("expected_revision")) {
                 Ok(seen) => seen,
                 Err(why) => return bad(why),
@@ -394,20 +411,19 @@ impl JanitorsPort for App {
 /// The janitors a Host installs for itself, each once: an agent of its own for each job,
 /// under the id and the session name it has on every Host, paused. Run when the Host
 /// starts; what is installed already is left as its owner set it.
-pub async fn install(app: &App) -> Result<(), Unavailable> {
+pub async fn install(app: &App, roles: &[String]) -> Result<(), Unavailable> {
     let mut held = app.janitors.held(app).await?;
     let Some(book) = held.as_mut() else {
         return Ok(());
     };
-    if rules::roles()
-        .iter()
+    if roles.iter()
         .all(|role| book.builtins.values().any(|installed| installed == role))
     {
         return Ok(());
     }
     let before = book.clone();
     let now_ms = app.clock.now_ms();
-    for role in rules::roles() {
+    for role in roles {
         if book.builtins.values().any(|installed| installed == role) {
             continue;
         }
