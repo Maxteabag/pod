@@ -14,13 +14,13 @@ pub(super) enum Clock {
 }
 
 // A log can use a proportional reading face. Ask the renderer how much
-// space the actual five letters need before wrapping.
-fn greeting_width(item: &ItemRc) -> Option<f32> {
+// space the actual text needs before wrapping.
+fn prose_width(item: &ItemRc, expected: &str) -> Option<f32> {
     let adapter = item.window_adapter()?;
     let measure = |label: std::pin::Pin<&dyn RenderString>| {
         let greeting = match label.text() {
-            PlainOrStyledText::Plain(s) => s == "Hello",
-            PlainOrStyledText::Styled(s) => i_slint_core::styled_text::get_raw_text(&s) == "Hello",
+            PlainOrStyledText::Plain(s) => s == expected,
+            PlainOrStyledText::Styled(s) => i_slint_core::styled_text::get_raw_text(&s) == expected,
         };
         greeting.then(|| {
             adapter
@@ -80,7 +80,7 @@ pub(super) fn compact_prompt(window: &crate::AppWindow, chat: Box2, clock: Clock
     row_overlap_checks::visit(&question, &mut |item| {
         if item.is_visible()
             && bounds(item).2 > 0.
-            && let Some(width) = greeting_width(item)
+            && let Some(width) = prose_width(item, "Hello")
         {
             greeting = Some((bounds(item), width));
         }
@@ -632,16 +632,21 @@ pub(super) fn with_track(width: f32, frame: &'static str, out: String) -> Stage 
 /// Open a read-only room with a plain user turn and a reply. Without
 /// an agent prompt envelope the outgoing message has a byline, which
 /// must not lose space to Copy or move into the message body.
-pub(in crate::e2e) fn copy_pair(stages: &mut Vec<Stage>, out: &str) {
+pub(in crate::e2e) fn copy_pair(stages: &mut Vec<Stage>, out: &str, transition: bool) {
     const PAIR: &str = "pair:a1:a2";
     stages.push((
         "open the Pair fixture",
-        Box::new(|app, w, _| {
+        Box::new(move |app, w, _| {
             let handle = app_now();
             crate::look::set_pref(&handle, w, "timestamps", "on");
-            crate::look::set_pref(&handle, w, "timeformat", "12h");
+            let (clock, text) = if transition {
+                ("24h", PAIR_WORD)
+            } else {
+                ("12h", "Hello")
+            };
+            crate::look::set_pref(&handle, w, "timeformat", clock);
             let turns = serde_json::json!({"session": PAIR, "turns": [
-                {"id": "r1", "role": "user", "text": "Hello"},
+                {"id": "r1", "role": "user", "text": text},
                 {"id": "r2", "role": "assistant", "text": "Hi, how can I help?"}
             ]});
             check(
@@ -685,10 +690,123 @@ pub(in crate::e2e) fn copy_pair(stages: &mut Vec<Stage>, out: &str) {
             true
         }),
     ));
+    if transition {
+        let previous = Rc::new(Cell::new(0.));
+        for width in [229., 230., 231., 246., 262.] {
+            stages.push(pair_width(width, previous.clone(), out.to_owned()));
+        }
+        return;
+    }
     stages.push(with_track(88., "copy-pair-88", out.to_owned()));
     stages.push(with_track(97., "copy-pair-97", out.to_owned()));
     stages.push(pair_with_work(97., "pair-actions", out.to_owned()));
     stages.push(pair_with_work(88., "pair-actions-88", out.to_owned()));
+}
+
+const PAIR_WORD: &str = "Recommendation";
+
+// One additional pane pixel used to expand the chevron and both
+// insets at once. The word wrapped and the byline lost its clock.
+fn pair_width(width: f32, previous: Rc<Cell<f32>>, out: String) -> Stage {
+    let mut start = None;
+    let mut hovered = None;
+    (
+        "widen the Pair prompt through its inset change",
+        Box::new(move |app, w, elapsed| {
+            let chat_id = format!("chat:{}", app.active_id());
+            let chat = rect(&element(&chat_id));
+            let Some(at) = start else {
+                headless::pointer_exit();
+                let handle = app_now();
+                crate::look::set_pref(&handle, w, "scrollbar", "always");
+                crate::look::set_pref(&handle, w, "scrollbarwidth", "16");
+                resize_split(w, chat.2, width);
+                start = Some(elapsed);
+                return false;
+            };
+            if elapsed - at < Duration::from_millis(400) {
+                return false;
+            }
+            let Some(draw) = hovered else {
+                let (x, y, w, h) = rect(&element("msg-copy:r1"));
+                headless::pointer_move(x + w / 2., y + h / 2.);
+                hovered = Some(headless::frames_drawn());
+                return false;
+            };
+            if headless::frames_drawn() <= draw {
+                return false;
+            }
+            let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+            let Some(row) = chrome_layout_checks::descendant(&tree, &chat_id)
+                .and_then(|parent| chrome_layout_checks::descendant(&parent, "row:r1"))
+            else {
+                return false;
+            };
+            let bounds = |item: &ItemRc| {
+                let (x, y, width, height) = row_overlap_checks::rect(item);
+                Box2(x, y, width, height)
+            };
+            let find = |id| {
+                chrome_layout_checks::descendant(&row, id)
+                    .filter(|c| c.is_visible())
+                    .as_ref()
+                    .map(bounds)
+            };
+            let scale = w.window().scale_factor();
+            let frame = bounds(&row);
+            let mut prose = None;
+            row_overlap_checks::visit(&row, &mut |item| {
+                if item.is_visible()
+                    && let Some(need) = prose_width(item, PAIR_WORD)
+                {
+                    prose = Some((bounds(item), need));
+                }
+                prose.is_some()
+            });
+            check(
+                view().pair
+                    && w.global::<crate::Design>().get_log()
+                    && (chat.2 - width).abs() < 0.51,
+                &format!("Pair log at {width}px in {chat:?}"),
+            );
+            check(
+                prose.is_some_and(|(text, need)| {
+                    let last = previous.replace(text.2);
+                    frame.shows(Some(text), scale)
+                        && text.2 + 0.51 / scale >= need.max(last)
+                        && text.3 <= 25.
+                }),
+                &format!("{width}px Pair keeps the full single word and previous width {prose:?}"),
+            );
+            let clock = find("status:r1");
+            let author = find("author:r1");
+            let copy = find("msg-copy:r1");
+            check(
+                clock
+                    .zip(author)
+                    .zip(copy)
+                    .zip(prose)
+                    .is_some_and(|(((t, a), c), (body, _))| {
+                        frame.shows(Some(t), scale)
+                            && frame.shows(Some(a), scale)
+                            && frame.shows(Some(c), scale)
+                            && c.2 >= 24.
+                            && c.3 >= 24.
+                            && t.bottom().max(a.bottom()).max(c.bottom()) <= body.1 + 0.51 / scale
+                            && t.separates(a, 1.)
+                            && t.separates(c, 1.)
+                            && a.separates(c, 1.)
+                            && gallery::errorbar::label_bounds(&row, "10:00").is_some()
+                    }),
+                &format!(
+                    "{width}px Pair byline keeps its clock {clock:?} and speaker {author:?} clear of Copy {copy:?}"
+                ),
+            );
+            layout_proofs::chat_clearance(w, frame, "Pair prompt");
+            shot(&out, &format!("pair-width-{width}"));
+            true
+        }),
+    )
 }
 
 // As in message-actions, attach Work to the real row after loading. Both
