@@ -333,17 +333,23 @@ export component TranscriptRow inherits TranscriptLane {
         : root.side-pad + root.margin + (root.user-work-inside ? root.action-slot : 0px)
             + (root.message.live.work-child ? root.tree-indent : 0px)
             + (root.terminal-prompt ? root.prompt-width : 0px);
-    property <length> right-pad: root.leading-copy ? Math.min(root.side-pad, Space.normal) : root.side-pad + root.icon-room;
-    // A short reply and the commentary inside its expanded work group
-    // both need room for their controls without moving on hover.
-    property <bool> work-actions: (root.work-action && root.message.work-open)
-        || (root.banded && root.message.author != "user" && root.reply-actions > 0);
+    // Keep the pinned actions on an open reply and Copy in its work
+    // steps clear of the prose. A single button always fits a free
+    // gutter. Longer groups can move inside on short replies, so budget
+    // their unwrapped width without depending on the measured height.
+    property <bool> work-actions: (!root.action-gutter || root.reply-actions > 1)
+        && ((root.work-action && root.message.work-open)
+            || (root.banded && root.message.author != "user" && root.reply-actions > 0));
+    property <length> work-inset: root.action-edge + root.pill-span + Space.small;
+    property <bool> work-above: root.work-actions
+        && root.envelope < root.left-pad + root.work-inset + 6 * ChatText.body;
+    property <length> right-pad: root.leading-copy ? Math.min(root.side-pad, Space.normal)
+        : Math.max(root.side-pad + root.icon-room, root.work-actions && !root.work-above ? root.work-inset : 0px);
     property <length> top-pad: root.stacked-byline
         ? Math.max(root.inset + root.byline-height, root.stack-height) + Space.tight * ChatText.scale
         : root.copy-above ? Math.max(root.inset, root.action-size + Space.small)
-        : (root.work-actions && !root.action-gutter
-        && root.envelope < root.action-width + 6 * ChatText.body
-        ? root.action-top + root.action-height + Space.small : root.inset) + (root.byline && !root.side-byline
+        : (root.work-above ? root.action-top + root.action-height + Space.small : root.inset)
+        + (root.byline && !root.side-byline
         ? root.byline-height + Space.tight * ChatText.scale : 0px);
     // Slint measures repeated and conditional layouts at their preferred
     // width. Give wrapping cards the width they will actually be drawn at.
