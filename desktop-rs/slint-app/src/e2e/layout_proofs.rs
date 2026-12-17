@@ -1,5 +1,7 @@
 //! Read the painted primitives, their hit targets and the same settled
 //! software frame. Checking a sibling's coordinates cannot prove ownership.
+pub(super) mod icons;
+
 use super::{
     check,
     chrome_layout_checks::{ancestors, descendant},
@@ -442,6 +444,7 @@ pub(super) fn actions(w: &AppWindow, id: &str, label: &str, long_reply: bool) {
         let Some(button) = surface(&item) else {
             return check(false, &format!("missing {key} shape"));
         };
+        icons::check_image(&item, &format!("{key}:{id}"), scale);
         let mut targets = vec![];
         visit(&item, &mut |child| {
             if let Some(touch) = child.downcast::<TouchArea>()

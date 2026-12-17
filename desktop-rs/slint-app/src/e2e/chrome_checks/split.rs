@@ -594,6 +594,7 @@ pub(super) fn with_track(width: f32, frame: &'static str, out: String) -> Stage 
                 Clock::TwentyFour
             };
             compact_prompt(w, Box2(chat.0, chat.1, chat.2, chat.3), clock);
+            layout_proofs::icons::copy(w, "r1", button);
             let active = layout_proofs::icon_mask(w, button, ink_color, false);
             let ink = active.len();
             if w.global::<crate::Design>().get_log() {
