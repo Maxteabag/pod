@@ -400,6 +400,14 @@ log or Lemon Pop for bubbles when needed. It verifies the live stream,
 restores the original settings after each pair and checks the palette again.
 Set `CLARP_CHECK_THEME` to exercise a specific preset in the same walk.
 
+Run `slint-app/tests/check.sh work-rollover OUT` to scroll a running turn
+offscreen just before it reaches one hour. The check compares the stored
+height and scrollbar prefix across the tick, returns to the same row and
+clicks its O shortcut. Use `work-rollover-long` for the nine-to-ten-hour
+transition in a 76px split. The 58px work header must show the seconds,
+and both the prompt and reply must fit their full 12-hour timestamps.
+Set `CLARP_CHECK_CODE_FONT` to repeat that check with another installed face.
+
 The `modules-ui` check scrolls to a required module. It shapes the title,
 status, policy and cost independently of the accessible name. Compact cards
 stack all four labels when the badges would consume the name. Wide ones

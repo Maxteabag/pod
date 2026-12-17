@@ -443,7 +443,9 @@ export component LiveItem inherits Rectangle {
         font-size: root.clock-size;
         font-family: Palette.code-family;
     }
-    property <length> compact-pad: Math.clamp((root.lane-width - Grid.u21) / 2, Space.tight, Space.small);
+    // Leave five em at the smallest clock size for HH:MM:SS. Reserve
+    // the same width before the hour changes, even inside a work band.
+    property <length> compact-pad: Math.clamp((root.lane-width - Grid.u25) / 2, Space.pin, Space.small);
     property <length> leading-pad: root.tiny ? root.compact-pad : (Design.log ? Space.pin : root.calm-accordion ? Space.room : Space.tight) * ChatText.scale;
     property <length> trailing-pad: root.tiny ? root.compact-pad : (Design.log ? Space.pin : root.calm-accordion ? Space.normal : Space.tight) * ChatText.scale;
     property <string> title-family: Design.log ? Palette.code-family : root.calm-accordion ? Palette.chrome-family : Palette.body-family;

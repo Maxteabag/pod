@@ -552,7 +552,7 @@ pub(super) fn running_header(w: &AppWindow, row: &crate::MessageRow, selected: b
         // The room reserved for hours must be independent of the actual tick.
         let tiny = rect.2 < 96. * zoom;
         let pads = if tiny {
-            (rect.2 - 42.).clamp(8., 12.)
+            (rect.2 - 50.).clamp(4., 12.)
         } else if log {
             4. * zoom
         } else {

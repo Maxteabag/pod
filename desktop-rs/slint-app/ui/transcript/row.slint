@@ -962,6 +962,19 @@ export component TranscriptRow inherits TranscriptLane {
     if root.clock-below: MessageTime {
         min-width: Math.min(root.available, root.clock-width);
         max-width: root.available;
+        // A full AM/PM stamp can exceed even this lane at large chat zoom.
+        // Fit the code face without changing the line height or bubble.
+        stamp-sample := Text {
+            x: 0px;
+            y: 0px;
+            visible: false;
+            text: root.message.stamp;
+            font-family: Palette.code-family;
+            font-size: ChatText.note;
+        }
+        height: stamp-sample.preferred-height;
+        font-size: Math.min(ChatText.note, Math.max(Grid.u5,
+            ChatText.note * ((root.available - Grid.pixel) / Math.max(Grid.pixel, stamp-sample.preferred-width))));
         opacity: root.reveal;
         horizontal-alignment: root.align-end ? right : left;
         text: root.message.stamp;
