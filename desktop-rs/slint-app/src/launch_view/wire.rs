@@ -213,7 +213,7 @@ pub fn wire(window: &AppWindow) {
                         if !overlay_is(app, START) {
                             return;
                         }
-                        load_workspace(app, window, false);
+                        load_workspace(app, window);
                         pump_now(app);
                         show_start(app, window);
                     });
