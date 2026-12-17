@@ -1,5 +1,6 @@
 //! Resolve residency and transport before sending chat content.
 
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use clarp_protocol::module_policy::{JanitorConfig, ModulePolicy, Tier};
@@ -8,6 +9,7 @@ use serde_json::{Value, json};
 use crate::edge::App;
 use crate::fleet::AgentRecord;
 
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum Failure {
     Skipped(&'static str),
     Error(&'static str, Option<u64>),
@@ -138,7 +140,19 @@ pub(super) async fn evaluate(
         };
         return post(url, Some(key), model, None, cfg, input).await;
     }
-    subscription(cfg, input).await
+    subscription(app, cfg, input).await
+}
+
+fn parse_json_verdict(text: &str) -> Option<Value> {
+    let text = text.trim();
+    let text = if let Some(fenced) = text.strip_prefix("```") {
+        let fenced = fenced.strip_suffix("```")?;
+        fenced.strip_prefix("json").unwrap_or(fenced).trim()
+    } else {
+        text
+    };
+    let verdict: Value = serde_json::from_str(text).ok()?;
+    verdict.is_object().then_some(verdict)
 }
 
 async fn post(
@@ -195,7 +209,7 @@ async fn post(
         let verdict = raw
             .pointer("/choices/0/message/content")
             .and_then(Value::as_str)
-            .and_then(|text| serde_json::from_str(text).ok())
+            .and_then(parse_json_verdict)
             .ok_or(Failure::Error("janitor_action_invalid", tokens))?;
         Ok((verdict, tokens))
     })
@@ -203,15 +217,7 @@ async fn post(
     .unwrap_or(Err(Failure::Error("gateway_task_failed", None)))
 }
 
-/// Use only a configured Codex subscription home. Pin bearer auth to ChatGPT,
-/// clear ambient provider credentials, and ignore that home's model routing.
-async fn subscription(cfg: &JanitorConfig, input: &Value) -> Answer {
-    use tokio::io::AsyncWriteExt;
-
-    let home = std::env::var_os("POD_JANITOR_CODEX_SUBSCRIPTION_HOME")
-        .map(std::path::PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .ok_or(Failure::Skipped("no_personal_subscription_lane"))?;
+fn validate_subscription_auth(home: &Path) -> Result<(), Failure> {
     let bytes = std::fs::read(home.join("auth.json"))
         .map_err(|_| Failure::Skipped("subscription_auth_unavailable"))?;
     let auth: Value = serde_json::from_slice(&bytes)
@@ -219,7 +225,45 @@ async fn subscription(cfg: &JanitorConfig, input: &Value) -> Answer {
     if auth["auth_mode"] != "chatgpt" || auth["OPENAI_API_KEY"].is_string() {
         return Err(Failure::Skipped("subscription_auth_required"));
     }
-    let mut command = tokio::process::Command::new("codex");
+    Ok(())
+}
+
+fn resolve_codex_subscription_home() -> Result<PathBuf, Failure> {
+    let unavailable = Failure::Skipped("no_personal_subscription_lane");
+    if let Some(home) = std::env::var_os("POD_JANITOR_CODEX_SUBSCRIPTION_HOME") {
+        let home = PathBuf::from(home);
+        if !home.is_absolute() {
+            return Err(unavailable);
+        }
+        validate_subscription_auth(&home)?;
+        return Ok(home);
+    }
+    let home = crate::past::codex_home(&crate::config::home());
+    if !home.is_absolute() {
+        return Err(unavailable);
+    }
+    validate_subscription_auth(&home).map_err(|_| unavailable)?;
+    Ok(home)
+}
+
+pub(super) fn has_personal_codex_subscription_lane() -> bool {
+    resolve_codex_subscription_home().is_ok()
+}
+
+/// Pin bearer auth to ChatGPT, clear ambient provider credentials, and ignore
+/// the subscription home's model routing.
+async fn subscription(app: &App, cfg: &JanitorConfig, input: &Value) -> Answer {
+    use tokio::io::AsyncWriteExt;
+
+    let home = resolve_codex_subscription_home()?;
+    let model = cfg.model.trim();
+    let model = if model.is_empty() {
+        crate::models::default_for(app, "codex").await
+    } else {
+        Some(model.to_owned())
+    };
+    let program = clarp_backend::program("codex").unwrap_or_else(|| "codex".into());
+    let mut command = tokio::process::Command::new(program);
     command
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
@@ -240,11 +284,13 @@ async fn subscription(cfg: &JanitorConfig, input: &Value) -> Answer {
             "model_provider=\"openai\"",
             "-c",
             "forced_login_method=\"chatgpt\"",
+            "-c",
+            "model_reasoning_effort=\"low\"",
             "--disable",
             "shell_tool",
         ]);
-    if !cfg.model.is_empty() {
-        command.arg("--model").arg(&cfg.model);
+    if let Some(model) = model.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
+        command.arg("--model").arg(model);
     }
     let payload = format!("{}\n\nChat data:\n{input}", cfg.prompt);
     let result = tokio::time::timeout(Duration::from_secs(40), async {
@@ -276,13 +322,201 @@ async fn subscription(cfg: &JanitorConfig, input: &Value) -> Answer {
                 .and_then(|n| n.checked_add(event["usage"]["output_tokens"].as_u64()?));
         }
         if event["type"] == "item.completed" && event["item"]["type"] == "agent_message" {
-            verdict = event["item"]["text"]
-                .as_str()
-                .and_then(|s| serde_json::from_str(s).ok());
+            verdict = event["item"]["text"].as_str().and_then(parse_json_verdict);
         }
     }
     verdict
         .filter(|_| result.status.success())
         .map(|v| (v, tokens))
         .ok_or(Failure::Error("subscription_action_invalid", tokens))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn verdict_requires_a_json_object_and_accepts_optional_fences() {
+        let expected = json!({"action": "ignore"});
+        for text in [
+            "  {\"action\": \"ignore\"}\n",
+            "  ```json\n{\"action\": \"ignore\"}\n```  ",
+            "```\r\n{\"action\": \"ignore\"}\r\n```",
+        ] {
+            assert_eq!(parse_json_verdict(text), Some(expected.clone()));
+        }
+        for text in ["invalid", "[]", "null", "```json\n[]\n```", "```json\n{}"] {
+            assert_eq!(parse_json_verdict(text), None, "{text}");
+        }
+    }
+
+    #[tokio::test]
+    async fn subscription_uses_only_valid_chatgpt_homes_and_runs_codex() {
+        const CASE: &str = "FIXTURE_INTENTIONS_SUBSCRIPTION_CASE";
+        const GOOD_AUTH: &str = r#"{"auth_mode":"chatgpt","OPENAI_API_KEY":null}"#;
+        let Ok(case) = std::env::var(CASE) else {
+            // Give each child its own environment so parallel tests keep their original homes.
+            for case in ["override", "relative", "codex_home", "default_home"] {
+                let dir = std::env::temp_dir().join(format!(
+                    "clarp-intentions-subscription-{}",
+                    crate::ids::hex(6)
+                ));
+                fs::create_dir_all(dir.join("tmp")).unwrap();
+                let mut cmd = clarp_sealed::command(
+                    std::env::current_exe().unwrap(),
+                    clarp_sealed::sealed(&[], &dir, &[], &[]),
+                );
+                cmd.args([
+                    "--exact",
+                    concat!(
+                        module_path!(),
+                        "::subscription_uses_only_valid_chatgpt_homes_and_runs_codex"
+                    )
+                    .strip_prefix("clarp_host::")
+                    .unwrap(),
+                ])
+                .env(CASE, case)
+                .env(clarp_backend::CODEX_PROGRAM_ENV, dir.join("fake-codex"))
+                .env("OPENAI_API_KEY", "ambient-fixture-key");
+                match case {
+                    "override" => {
+                        cmd.env("POD_JANITOR_CODEX_SUBSCRIPTION_HOME", dir.join("override"));
+                    }
+                    "relative" => {
+                        cmd.env("POD_JANITOR_CODEX_SUBSCRIPTION_HOME", "override");
+                    }
+                    "codex_home" => {
+                        cmd.env("CODEX_HOME", dir.join("codex_home"));
+                    }
+                    _ => {}
+                }
+                let output = cmd.arg("--format=terse").output().unwrap();
+                fs::remove_dir_all(dir).unwrap();
+                assert!(
+                    output.status.success()
+                        && String::from_utf8_lossy(&output.stdout).contains("1 passed;"),
+                    "{case}: {}{}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                );
+            }
+            return;
+        };
+        let host_home = crate::config::home();
+        let fixture = host_home.parent().unwrap();
+        let default_home = host_home.join(".codex");
+        let unavailable = Failure::Skipped("no_personal_subscription_lane");
+        if case != "default_home" {
+            fs::create_dir_all(&default_home).unwrap();
+            fs::write(default_home.join("auth.json"), GOOD_AUTH).unwrap();
+        }
+        if case == "relative" {
+            assert_eq!(resolve_codex_subscription_home(), Err(unavailable));
+            assert!(!has_personal_codex_subscription_lane());
+            return;
+        }
+        let home = match case.as_str() {
+            "override" | "codex_home" => fixture.join(&case),
+            _ => default_home,
+        };
+        fs::create_dir_all(&home).unwrap();
+        let auth = home.join("auth.json");
+        let (unreadable, required) = if case == "override" {
+            (
+                "subscription_auth_unavailable",
+                "subscription_auth_required",
+            )
+        } else {
+            (
+                "no_personal_subscription_lane",
+                "no_personal_subscription_lane",
+            )
+        };
+        assert_eq!(
+            resolve_codex_subscription_home(),
+            Err(Failure::Skipped(unreadable))
+        );
+        assert!(!has_personal_codex_subscription_lane());
+        fs::write(&auth, "invalid JSON").unwrap();
+        assert_eq!(
+            resolve_codex_subscription_home(),
+            Err(Failure::Skipped(unreadable))
+        );
+        for api_auth in [
+            r#"{"auth_mode":"apikey","OPENAI_API_KEY":null}"#,
+            r#"{"auth_mode":"chatgpt","OPENAI_API_KEY":"fixture-key"}"#,
+        ] {
+            fs::write(&auth, api_auth).unwrap();
+            assert_eq!(
+                resolve_codex_subscription_home(),
+                Err(Failure::Skipped(required))
+            );
+            assert!(!has_personal_codex_subscription_lane());
+        }
+        fs::write(&auth, GOOD_AUTH).unwrap();
+        assert_eq!(resolve_codex_subscription_home(), Ok(home.clone()));
+        assert!(has_personal_codex_subscription_lane());
+        if case != "codex_home" {
+            return;
+        }
+
+        fs::write(home.join("config.toml"), "model = \"fixture-host-model\"\n").unwrap();
+        let fake = fixture.join("fake-codex");
+        fs::write(
+            &fake,
+            r#"#!/bin/sh
+set -eu
+[ -z "${OPENAI_API_KEY+x}" ]
+printf '%s\n' "$CODEX_HOME" "$@" > args
+cat > prompt
+cat <<'EVENTS'
+{"type":"item.completed","item":{"type":"agent_message","text":"```json\n{\"action\":\"ignore\"}\n```"}}
+{"type":"turn.completed","usage":{"input_tokens":17,"output_tokens":4}}
+EVENTS
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&fake, fs::Permissions::from_mode(0o700)).unwrap();
+        let place = crate::unkept::at_the_port::place("intentions-subscription");
+        let app = place.app().await;
+        let mut cfg = JanitorConfig {
+            hook: clarp_protocol::module_policy::Hook::Manual,
+            debounce_seconds: 0,
+            interval_seconds: 0,
+            idle_threshold_seconds: 0,
+            model: String::new(),
+            tier: Tier::Global,
+            prompt: "Fixture prompt".into(),
+            enabled: true,
+        };
+        let input = json!({"chat": "fixture"});
+        for (model, expected) in [
+            ("   ", "fixture-host-model"),
+            ("  fixture-janitor-model  ", "fixture-janitor-model"),
+        ] {
+            cfg.model = model.into();
+            assert_eq!(
+                subscription(&app, &cfg, &input).await,
+                Ok((json!({"action": "ignore"}), Some(21)))
+            );
+            let args = fs::read_to_string(home.join("args")).unwrap();
+            let args: Vec<_> = args.lines().collect();
+            assert_eq!(args[0], home.to_str().unwrap());
+            assert!(args.contains(&"--ignore-user-config"));
+            for setting in [
+                "forced_login_method=\"chatgpt\"",
+                "model_reasoning_effort=\"low\"",
+            ] {
+                assert!(args.windows(2).any(|pair| pair == ["-c", setting]));
+            }
+            assert!(args.windows(2).any(|pair| pair == ["--model", expected]));
+            assert_eq!(
+                fs::read_to_string(home.join("prompt")).unwrap(),
+                format!("Fixture prompt\n\nChat data:\n{input}")
+            );
+        }
+    }
 }
