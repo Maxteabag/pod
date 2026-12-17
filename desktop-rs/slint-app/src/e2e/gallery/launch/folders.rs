@@ -252,7 +252,7 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
         }),
     ));
     stages.push((
-        "edit the path after a same-Host reconnect",
+        "verify the selection after a same-Host reconnect",
         Box::new(|app, w, t| {
             let start = w.global::<StartAgent>();
             if t < Duration::from_millis(350)
@@ -270,6 +270,33 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     && requests("GET", "/favorite-paths").len() == 2,
                 "the same Host restores the choices and confirms the selected session",
             );
+            check(
+                control(
+                    "/__control/chat-read-feature",
+                    &json!({"enabled":false,"hold":true}),
+                )
+                .is_ok()
+                    && control(
+                        "/__control/event",
+                        &json!({"type":"server-version","version":"9.9.10"}),
+                    )
+                    .is_ok(),
+                "hold a live identity recheck while editing",
+            );
+            true
+        }),
+    ));
+    stages.push((
+        "edit during a live identity check",
+        Box::new(|app, w, _| {
+            if app.engine.borrow().confirmed_server_id().is_some() {
+                return false;
+            }
+            let start = w.global::<StartAgent>();
+            check(
+                !start.get_can_start(),
+                "the held check pauses the selected Resume action",
+            );
             headless::press_with(&[Key::Control], "a");
             headless::type_text("/current");
             check(
@@ -279,6 +306,32 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     && start.get_past_sessions().row_count() == 0
                     && !start.get_can_start(),
                 "the edit retires old children and history before debounce, retaining favorites",
+            );
+            true
+        }),
+    ));
+    stages.push((
+        "wait out the edit debounce before confirming the live Host",
+        Box::new(|app, w, t| {
+            if t < Duration::from_millis(420) || w.global::<StartAgent>().get_editing_workspace() {
+                return false;
+            }
+            check(
+                app.engine.borrow().confirmed_server_id().is_none()
+                    && requests("GET", "/dirs")
+                        .iter()
+                        .filter(|r| r["query"]["path"] == "/current")
+                        .count()
+                        == 1
+                    && !requests("GET", "/past-sessions")
+                        .iter()
+                        .any(|r| r["query"]["cwd"] == "/current")
+                    && posts("/agents").is_empty(),
+                "the edited path and history wait for identity",
+            );
+            check(
+                control("/__control/chat-read-feature", &json!({"enabled":false})).is_ok(),
+                "allow the same Host to confirm the edit",
             );
             true
         }),
@@ -294,7 +347,15 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 return false;
             };
             check(
-                child.path == "/current/two" && past.cwd == "/current" && !start.get_can_start(),
+                child.path == "/current/two"
+                    && past.cwd == "/current"
+                    && !start.get_can_start()
+                    && requests("GET", "/dirs")
+                        .iter()
+                        .filter(|r| r["query"]["path"] == "/current")
+                        .count()
+                        == 2
+                    && requests("GET", "/favorite-paths").len() == 2,
                 "reused names and session IDs require a new selection",
             );
             start.invoke_past_chosen(0);

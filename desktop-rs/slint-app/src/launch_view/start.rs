@@ -21,7 +21,23 @@ struct StartHost {
     agent_id: Option<String>,
     provisional: Option<RelaunchProfile>,
     waiting: bool,
-    history_deferred: bool,
+    pending: Lookup,
+}
+
+// A live identity check briefly pauses dispatch. Only opening the dialog
+// or resetting the endpoint invalidates all choices. Each broader lookup
+// includes the ones above it.
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+enum Lookup {
+    #[default]
+    None,
+    History,
+    Workspace,
+    All,
+}
+
+fn defer(lookup: Lookup) {
+    START_HOST.with_borrow_mut(|host| host.pending = host.pending.max(lookup));
 }
 
 // If we opened from a snapshot that raced server-info, compare just the
@@ -156,7 +172,7 @@ pub fn open_start_agent(app: &Rc<App>, window: &AppWindow, replace_session: &str
             provisional: (agent.is_some() && !engine.relaunch_roster_ready())
                 .then(|| profile.clone()),
             waiting: true,
-            history_deferred: false,
+            pending: Lookup::All,
         };
         (profile, host)
     };
@@ -199,7 +215,10 @@ fn waiting_for_host() -> bool {
 pub fn refresh_start_host(app: &App, window: &AppWindow, endpoint_changed: bool) {
     if endpoint_changed {
         SUGGESTION_TIMER.with(slint::Timer::stop);
-        START_HOST.with_borrow_mut(|host| host.waiting = true);
+        START_HOST.with_borrow_mut(|host| {
+            host.waiting = true;
+            host.pending = Lookup::All;
+        });
     }
     show_start(app, window);
 }
@@ -255,16 +274,23 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
     // provider catalog. A slow catalog must not stall folder navigation.
     let catalog_ready = engine.model_catalog_loaded();
     let fresh = engine.fresh_catalog_available();
-    let (reload, resume_history) = START_HOST.with_borrow_mut(|host| {
+    let lookup = START_HOST.with_borrow_mut(|host| {
         if ready && let Some(id) = id {
             host.id.get_or_insert_with(|| id.to_owned());
             host.provisional = None;
         }
-        let reload = host.waiting && ready;
         host.waiting = !ready;
-        let resume_history = host.history_deferred && catalog_ready;
-        host.history_deferred = !catalog_ready;
-        (reload, resume_history)
+        if !ready {
+            return Lookup::None;
+        }
+        if catalog_ready {
+            std::mem::take(&mut host.pending)
+        } else if host.pending >= Lookup::Workspace {
+            std::mem::replace(&mut host.pending, Lookup::History)
+        } else {
+            host.pending = Lookup::History;
+            Lookup::None
+        }
     });
     let globals = window.global::<StartAgent>();
     let (mut vm, changed_backend) = start_state(|s| {
@@ -297,13 +323,15 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
         (vm, changed)
     });
     drop(engine);
-    if reload {
+    if lookup >= Lookup::Workspace {
         SUGGESTION_TIMER.with(slint::Timer::stop);
-        load_workspace(app, window, true);
-    } else if (resume_history || changed_backend) && !SUGGESTION_TIMER.with(slint::Timer::running) {
+        load_workspace(app, window, lookup == Lookup::All);
+    } else if (lookup == Lookup::History || changed_backend)
+        && !SUGGESTION_TIMER.with(slint::Timer::running)
+    {
         load_past(app, window);
     }
-    if reload || changed_backend || resume_history {
+    if lookup != Lookup::None || changed_backend {
         vm = start_state(|s| presenter::project_start(&*app.engine.borrow(), s));
     }
     // Apply this to the final projection. Loading folders above may
@@ -423,11 +451,9 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
 }
 
 fn load_past(app: &App, window: &AppWindow) {
-    if waiting_for_host() {
-        return;
-    }
     let mut engine = app.engine.borrow_mut();
-    if owner(&engine) != Owner::Current {
+    if waiting_for_host() || owner(&engine) != Owner::Current {
+        defer(Lookup::History);
         return;
     }
     let (mode, backend) = start_state(|s| (s.mode.clone(), s.backend.clone()));
@@ -443,11 +469,16 @@ fn load_past(app: &App, window: &AppWindow) {
 }
 
 pub(super) fn load_workspace(app: &App, window: &AppWindow, include_favorites: bool) {
-    if !overlay_is(app, START) || waiting_for_host() {
+    if !overlay_is(app, START) {
         return;
     }
     // The edit timer can run before a pending endpoint change is projected.
-    if owner(&app.engine.borrow()) != Owner::Current {
+    if waiting_for_host() || owner(&app.engine.borrow()) != Owner::Current {
+        defer(if include_favorites {
+            Lookup::All
+        } else {
+            Lookup::Workspace
+        });
         return;
     }
     if include_favorites {
