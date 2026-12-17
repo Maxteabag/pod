@@ -82,26 +82,69 @@ pub(super) fn lifecycle_check(out: String) {
             check(crate::commands::run(&app_now(), window, "relaunch-agent"), "Relaunch runs");
             true
         })),
-        ("start dialog", Box::new(move |_, window, elapsed| {
-            let start = window.global::<StartAgent>();
-            if window.get_overlay() != "start-agent" || elapsed < Duration::from_millis(200) {
-                return false;
-            }
-            check(start.get_relaunch() && start.get_name() == "Mike", &format!("Relaunch opens the Start dialog for Mike: {}", start.get_name()));
-            check(start.get_can_fork(), "Codex offers fork");
-            start.set_workspace("/tmp".into());
-            start.invoke_workspace_edited("/tmp".into());
-            shot(&out2, "lifecycle-01-relaunch");
-            start.invoke_start();
-            true
-        })),
-        ("fresh", Box::new(|_, window, _| {
-            if !window.get_overlay().is_empty() { return false; }
-            let Some(body) = created().pop() else { return false };
-            check(body["replace_sid"] == "mike" && body.get("fork_session_id").is_none(), &format!("it relaunches Mike fresh, replacing the old session: {body}"));
-            check(crate::commands::run(&app_now(), &crate::window().expect("window"), "relaunch-agent"), "Relaunch again");
-            true
-        })),
+        (
+            "start dialog",
+            Box::new(|_, window, _| {
+                let start = window.global::<StartAgent>();
+                if window.get_overlay() != "start-agent" || !start.get_can_start() {
+                    return false;
+                }
+                check(
+                    start.get_relaunch() && start.get_name() == "Mike",
+                    &format!(
+                        "Relaunch opens the Start dialog for Mike: {}",
+                        start.get_name()
+                    ),
+                );
+                check(start.get_can_fork(), "Codex offers fork");
+                start.set_workspace("/tmp".into());
+                start.invoke_workspace_edited("/tmp".into());
+                true
+            }),
+        ),
+        (
+            "submit the confirmed workspace",
+            Box::new(move |_, window, elapsed| {
+                let start = window.global::<StartAgent>();
+                if elapsed < Duration::from_millis(200)
+                    || window.get_overlay() != "start-agent"
+                    || !start.get_can_start()
+                    || start.get_workspace() != "/tmp"
+                {
+                    return false;
+                }
+                shot(&out2, "lifecycle-01-relaunch");
+                start.invoke_start();
+                true
+            }),
+        ),
+        (
+            "fresh",
+            Box::new(|_, window, _| {
+                if !window.get_overlay().is_empty() {
+                    return false;
+                }
+                let Some(body) = created().pop() else {
+                    return false;
+                };
+                check(
+                    body["replace_sid"] == "mike"
+                        && body["cwd"] == "/tmp"
+                        && body.get("fork_session_id").is_none()
+                        && body.get("resume_session_id").is_none(),
+                    &format!("it relaunches Mike fresh, replacing the old session: {body}"),
+                );
+                check(
+                    crate::commands::run(
+                        &app_now(),
+                        &crate::window().expect("window"),
+                        "relaunch-agent",
+                    ),
+                    "Relaunch again",
+                );
+                true
+            }),
+        ),
         ("fork mode", Box::new(|_, window, elapsed| {
             let start = window.global::<StartAgent>();
             if window.get_overlay() != "start-agent" || elapsed < Duration::from_millis(200) {
