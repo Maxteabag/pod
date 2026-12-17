@@ -7,6 +7,27 @@ fn surface(bounds: Box2, radius: f32) -> Surface {
 }
 
 #[test]
+fn a_small_process_corner_must_show_the_card_through_the_fill() {
+    let paper = [241, 238, 232];
+    let fill = [234, 229, 220];
+    let rounded = [238, 234, 226];
+    // Both 1x captures begin at diagonal step zero under the regular
+    // stroke threshold. Only the rounded one blends with the card.
+    assert!(stroke_pixel(rounded, fill, paper, None));
+    assert!(stroke_pixel(fill, fill, paper, None));
+    assert!(corner_tip(2., rounded, fill, paper));
+    assert!(!corner_tip(2., fill, fill, paper));
+    assert!(!corner_tip(2., [235, 230, 221], fill, paper));
+    assert!(corner_tip(1., [235, 231, 222], fill, paper));
+    assert!(!corner_tip(1., fill, fill, paper));
+    assert!(!corner_tip(2., [245, 242, 238], fill, paper));
+    assert!(corner_tip(2., [40, 39, 35], [44, 43, 39], [36, 35, 32]));
+    assert!(corner_tip(4., paper, fill, paper));
+    assert!(corner_tip(0., fill, fill, paper));
+    assert!(!corner_tip(0., paper, fill, paper));
+}
+
+#[test]
 fn a_nearby_frame_is_not_the_selected_tab_rim() {
     let paper = [255, 254, 247];
     let accent = [101, 38, 173];

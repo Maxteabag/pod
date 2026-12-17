@@ -310,14 +310,32 @@ pub(super) fn cancel_at_top(stages: &mut Vec<Stage>, by_key: bool) {
 /// Sample the two painted lower corners. At a concentric corner
 /// the first filled pixel on the diagonal lies (1 - 1/√2) radii inside.
 fn lower_corners(w: &AppWindow, id: &str) {
-    let row = native_ui_checks::element(id).map(|e| rect(&e));
-    let Some(((x, y, width, height), r)) = row.zip(rail(w, Scene::Jobs)) else {
+    use beauty_compiler::geometry::desktop::{corner_tip, stroke_pixel};
+
+    let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let row = chrome_layout_checks::descendant(&root, id);
+    let Some((row, r)) = row.zip(rail(w, Scene::Jobs)) else {
         return check(false, &format!("missing bottom surface for {id}"));
     };
+    let (x, y, width, height) = row_overlap_checks::rect(&row);
     let scale = w.window().scale_factor();
     let inset = r.frame.bounds.bottom() - y - height;
-    let radius = (r.frame.arc() - inset).clamp(0., height.min(width) / 2.);
-    let diagonal = (1. - std::f32::consts::FRAC_1_SQRT_2) * radius * scale;
+    let expected = (r.frame.arc() - inset).clamp(0., height.min(width) / 2.);
+    // Keep the logical check independent of palette contrast and subpixel rounding.
+    let radii = if let Some(item) = row.downcast::<BorderRectangle>() {
+        let item = item.as_pin_ref();
+        [
+            item.border_bottom_left_radius().get(),
+            item.border_bottom_right_radius().get(),
+        ]
+    } else {
+        [radius(&row).unwrap_or_default(); 2]
+    };
+    check(
+        radii.iter().all(|r| (r - expected).abs() <= 0.01),
+        &format!("{id} lower radii {radii:?} match the inset radius {expected}"),
+    );
+    let diagonal = (1. - std::f32::consts::FRAC_1_SQRT_2) * expected * scale;
     let image = headless::frame_rgb();
     let px = |v: f32| (v * scale).round() as i32;
     let bottom = px(y + height) - 1;
@@ -325,23 +343,25 @@ fn lower_corners(w: &AppWindow, id: &str) {
     let rgb = |c: slint::Color| [c.red(), c.green(), c.blue()];
     let fill = rgb(palette.get_control());
     let paper = rgb(palette.get_raised());
-    let first = |start: i32, sign: i32| {
-        (0..=diagonal.ceil() as i32 + 2).find(|&d| {
+    let sample = |start: i32, sign: i32| {
+        let pixel = |d: i32| {
             image
                 .get_pixel_checked((start + sign * d) as u32, (bottom - d) as u32)
-                .is_some_and(|p| {
-                    beauty_compiler::geometry::desktop::stroke_pixel(p.0, fill, paper, None)
-                })
-        })
+                .map(|p| p.0)
+        };
+        let first = (0..=diagonal.ceil() as i32 + 2)
+            .find(|&d| pixel(d).is_some_and(|p| stroke_pixel(p, fill, paper, None)));
+        (first, pixel(0))
     };
-    let samples = [first(px(x), 1), first(px(x + width) - 1, -1)];
+    let samples = [sample(px(x), 1), sample(px(x + width) - 1, -1)];
     check(
         (inset - 8.).abs() * scale <= 0.51
-            && samples
-                .iter()
-                .all(|v| v.is_some_and(|p| (p as f32 - diagonal).abs() <= 1.)),
+            && samples.iter().all(|(first, tip)| {
+                first.is_some_and(|p| (p as f32 - diagonal).abs() <= 1.)
+                    && tip.is_some_and(|p| corner_tip(expected * scale, p, fill, paper))
+            }),
         &format!(
-            "{id} keeps the lower corners inset by {inset}, diagonal {diagonal:.2}px, first fill {samples:?}"
+            "{id} keeps the lower corners inset by {inset}, diagonal {diagonal:.2}px, first fill and tip {samples:?}"
         ),
     );
 }
