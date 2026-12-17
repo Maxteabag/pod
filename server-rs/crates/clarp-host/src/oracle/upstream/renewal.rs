@@ -42,6 +42,10 @@ impl Upstream {
             }
         }
         discard_input_events(&mut self.events);
+        if second.machine.is_duplex() {
+            let setup = second.machine.rollback_context(call, fragments).ok_or(())?;
+            return self.renew_duplex(setup).await;
+        }
         let setup = second.machine.rollback_setup(call, fragments).ok_or(())?;
         // No further PCM can arrive from the old model. Flush only the
         // player's existing batch. Never synthesize a playback receipt.

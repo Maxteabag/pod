@@ -2,7 +2,7 @@ use super::*;
 
 impl Gemini {
     pub fn due(&self, now: f64) -> bool {
-        self.deadline.is_some_and(|at| !self.speaking || now >= at)
+        self.deadline.is_some_and(|at| (!self.is_duplex() && !self.speaking) || now >= at)
     }
     pub fn handle(&self) -> Option<&Value> {
         (!self.closed && self.setup.is_some() && truthy(&self.handle)).then_some(&self.handle)
@@ -20,13 +20,22 @@ impl Gemini {
         call: &str,
         fragments: &[super::super::conversation::Fragment],
     ) -> Option<Value> {
+        let setup = self.rollback_context(call, fragments)?;
+        self.deadline = None;
+        self.handle = Value::Null;
+        self.retire_input();
+        Some(json!({"setup":setup}))
+    }
+
+    pub fn rollback_context(
+        &self,
+        call: &str,
+        fragments: &[super::super::conversation::Fragment],
+    ) -> Option<Value> {
         if !self.began || self.closed {
             return None;
         }
         let mut setup = self.setup.clone()?;
-        self.deadline = None;
-        self.handle = Value::Null;
-        self.retire_input();
         let mut remaining = super::super::threads::HISTORY_BYTES;
         let mut recent = Vec::new();
         for fragment in fragments.iter().rev().filter(|row| {
@@ -51,7 +60,7 @@ impl Gemini {
             ));
         }
         setup["sessionResumption"] = json!({});
-        Some(json!({"setup":setup}))
+        Some(setup)
     }
 
     pub fn resume_setup(&mut self) -> Option<Value> {

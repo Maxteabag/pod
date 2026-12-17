@@ -48,6 +48,12 @@ impl<'a> ReadoutReceipt<'a> {
                     .as_str()
                     .and_then(|s| s.strip_prefix("[Host, speak] "))
             }
+            ReadoutWrite::Function(id)
+                if frame["event_type"] == "function_result"
+                    && frame["call_id"] == *id && frame["is_error"] == false =>
+            {
+                frame["result"].as_str()
+            }
             ReadoutWrite::Function(id) if response["id"] == *id => {
                 response["response"]["result"].as_str()
             }

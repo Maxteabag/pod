@@ -81,3 +81,19 @@ on a failed offer means that a previous handoff already paused the same
 call. Only the phone that owns that pause can confirm capture recovery.
 Never send that acknowledgement for it or infer recovery from a failed
 offer. The iOS handoff integration remains disabled.
+
+On Hosts advertising `oracle_gemini_models` (contract 260), personal Gemini
+calls can use Gemini 4 Live, Gemini Live 1, or Gemini Live Duplex 1 (Beta).
+`GET /oracle/voice-provider?provider_models=1` lists the available choices.
+The Desktop Oracle call voice picker can set the Host's choice for new calls.
+`PUT /oracle/voice-provider` accepts `{"provider":"gemini","model":"gemini-live-1"}`
+or another model listed under `gemini.models`. Omitting `model` preserves the
+saved Gemini choice. Managed Gemini keeps the model set by its gateway.
+
+With `oracle_live_video` (contract 260), a compatible Oracle caller may send
+`session.input_video.append` on `/oracle/v2` (also `/oracle/realtime`) after
+`session.started.session.video` is true. Send a base64 JPEG in `image` at up
+to one frame per second. `mime_type` defaults to `image/jpeg`. Duplex calls
+also advertise `session.started.session.duplex` and can hear the user while
+speaking. Desktop provides the picker. Camera input requires an Oracle
+calling client that captures and sends frames.

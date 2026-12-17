@@ -82,6 +82,7 @@ impl Conversation {
                 if kind == "error" {
                     return;
                 }
+                self.duplex = event["session"]["duplex"] == true;
                 if self.narration == "off" {
                     // As it was kept of this thread.
                     self.append("instructions", voice::narration(true), wire);

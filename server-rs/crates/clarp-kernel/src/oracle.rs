@@ -49,6 +49,14 @@ pub const ELEVEN_MODELS: [&str; 2] = ["eleven_realtime_v1_mini", "eleven_realtim
 pub const ELEVEN_VOICE: &str = "brian";
 /// The model of the second voice, where the owner names no other.
 pub const GEMINI_MODEL: &str = "gemini-4-live";
+pub const GEMINI_LIVE_MODEL: &str = "gemini-live-1";
+pub const GEMINI_DUPLEX_MODEL: &str = "gemini-live-duplex-1";
+pub const GEMINI_MODELS: [&str; 3] = [GEMINI_MODEL, GEMINI_LIVE_MODEL, GEMINI_DUPLEX_MODEL];
+pub const GEMINI_MODEL_KEY: &str = "oracle.gemini_model";
+
+pub fn gemini_model(name: &str) -> Option<&'static str> {
+    GEMINI_MODELS.into_iter().find(|model| *model == name)
+}
 
 /// What a realtime provider adapter sends upstream or presents as an Oracle Live event.
 #[derive(Debug)]

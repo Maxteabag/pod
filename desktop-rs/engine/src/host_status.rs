@@ -24,6 +24,10 @@ pub(crate) struct HostStatus {
     pending_transcription_engine: Option<String>,
     pending_live_streaming: Option<bool>,
     tts: Object,
+    oracle_voice: Object,
+    oracle_supported: bool,
+    oracle_generation: u64,
+    oracle_saving: bool,
 }
 
 impl Engine {
@@ -38,6 +42,10 @@ impl Engine {
         self.host_status.pending_transcription_engine = None;
         self.host_status.pending_live_streaming = None;
         self.host_status.tts.clear();
+        self.host_status.oracle_voice.clear();
+        self.host_status.oracle_supported = false;
+        self.host_status.oracle_generation += 1;
+        self.host_status.oracle_saving = false;
     }
 
     /// Reads transcription feature flags (`transcription_gemini`, `live_transcription`)
@@ -59,8 +67,53 @@ impl Engine {
         self.changes.push(Change::HostStatus);
     }
 
+    pub(crate) fn oracle_voice_server_info(&mut self, advertised: bool) {
+        let available = advertised && self.module_enabled(clarp_core::modules::ClarpModule::Oracle);
+        if available == self.host_status.oracle_supported {
+            return;
+        }
+        self.host_status.oracle_supported = available;
+        if available {
+            self.load_oracle_voice();
+        } else {
+            self.host_status.oracle_voice.clear();
+            self.host_status.oracle_generation += 1;
+            self.host_status.oracle_saving = false;
+            self.changes.push(Change::HostStatus);
+        }
+    }
+
+    fn load_oracle_voice(&mut self) {
+        if !self.host_status.oracle_supported || self.host_status.oracle_saving {
+            return;
+        }
+        self.host_status.oracle_generation += 1;
+        let tag = format!("oracle-voice:{}", self.host_status.oracle_generation);
+        self.api.get(&tag, "/oracle/voice-provider", &[("provider_models", "1")]);
+    }
+
+    pub fn oracle_voice_status(&self) -> &Object {
+        &self.host_status.oracle_voice
+    }
+
+    pub fn set_oracle_voice(&mut self, choice: &str) {
+        if !self.host_status.oracle_supported || self.host_status.oracle_saving {
+            return;
+        }
+        let (provider, model) = choice.split_once('/').map_or((choice, None), |(p, m)| (p, Some(m)));
+        let mut body = json!({"provider":provider});
+        if let Some(model) = model {
+            body["model"] = json!(model);
+        }
+        self.host_status.oracle_saving = true;
+        self.host_status.oracle_generation += 1;
+        let tag = format!("oracle-voice:{}", self.host_status.oracle_generation);
+        self.api.put_json(&tag, "/oracle/voice-provider?provider_models=1", body);
+    }
+
     /// Asks the Host for status routes whose modules are enabled; older answers are ignored.
     pub fn load_host_status(&mut self) {
+        self.load_oracle_voice();
         let need_transcription = self.has_data_requirement(FeatureDataRequirement::TranscriptionCapabilities);
         let need_tts = self.has_data_requirement(FeatureDataRequirement::VoicePlayback);
         let status = &mut self.host_status;
@@ -204,6 +257,14 @@ impl Engine {
 
     /// True when `tag` was a Host status reply.
     pub(crate) fn host_status_json(&mut self, tag: &str, object: &Object) -> bool {
+        if let Some(generation) = tag.strip_prefix("oracle-voice:") {
+            if generation.parse::<u64>().ok() == Some(self.host_status.oracle_generation) {
+                self.host_status.oracle_voice = object.clone();
+                self.host_status.oracle_saving = false;
+                self.changes.push(Change::HostStatus);
+            }
+            return true;
+        }
         if let Some(generation) = tag.strip_prefix("transcription-caps:") {
             if generation.parse::<u64>().ok() == Some(self.host_status.generation) {
                 self.apply_transcription_capabilities(object);
@@ -261,6 +322,14 @@ impl Engine {
     }
 
     pub(crate) fn host_status_failed(&mut self, tag: &str, detail: &str) -> bool {
+        if let Some(generation) = tag.strip_prefix("oracle-voice:") {
+            if generation.parse::<u64>().ok() == Some(self.host_status.oracle_generation)
+                && std::mem::take(&mut self.host_status.oracle_saving)
+            {
+                self.set_error(detail);
+            }
+            return true;
+        }
         if tag.starts_with("transcription-caps:") {
             return true;
         }
@@ -302,5 +371,47 @@ impl Engine {
             return true;
         }
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn oracle_voice_replies_are_scoped_to_the_current_host_and_write() {
+        let mut engine = Engine::new(
+            crate::Config {
+                base_url: "http://127.0.0.1:1".into(),
+                token: "fixture".into(),
+                settings: clarp_core::settings::Settings::in_memory(),
+                workspace_store: None,
+                keyring: false,
+                transcript_cache: None,
+                form_events: None,
+            },
+            || {},
+        )
+        .unwrap();
+        engine.oracle_voice_server_info(false);
+        engine.set_oracle_voice("gemini/gemini-live-1");
+        assert!(!engine.host_status.oracle_saving);
+
+        engine.oracle_voice_server_info(true);
+        let read = format!("oracle-voice:{}", engine.host_status.oracle_generation);
+        engine.set_oracle_voice("gemini/gemini-live-duplex-1");
+        assert!(engine.host_status.oracle_saving);
+        let write = format!("oracle-voice:{}", engine.host_status.oracle_generation);
+        let old = json!({"selected":"openai"});
+        engine.host_status_json(&read, old.as_object().unwrap());
+        assert!(engine.oracle_voice_status().is_empty());
+        let new = json!({"selected":"gemini","gemini":{"model":"gemini-live-duplex-1"}});
+        engine.host_status_json(&write, new.as_object().unwrap());
+        assert_eq!(engine.oracle_voice_status(), new.as_object().unwrap());
+        assert!(!engine.host_status.oracle_saving);
+
+        engine.reset_host_status();
+        engine.host_status_json(&write, new.as_object().unwrap());
+        assert!(engine.oracle_voice_status().is_empty());
     }
 }

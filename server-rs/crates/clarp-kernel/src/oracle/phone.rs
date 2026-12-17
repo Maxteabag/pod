@@ -14,6 +14,21 @@ use crate::python;
 
 /// The longest piece of sound a phone sends, as it is written.
 pub const SOUND_SIGNS: usize = 262_144;
+const VIDEO_SIGNS: usize = 512 * 1024;
+pub const VIDEO_APPEND: &str = "session.input_video.append";
+
+pub(super) fn video(fields: &Value) -> Option<(&str, &str)> {
+    let image = fields["image"].as_str()?;
+    let mime = fields.get("mime_type").map_or(Some("image/jpeg"), Value::as_str)?;
+    if image.is_empty()
+        || image.len() > VIDEO_SIGNS
+        || !matches!(mime, "image/jpeg" | "image/png" | "image/webp")
+        || python::b64decode(image)?.is_empty()
+    {
+        return None;
+    }
+    Some((image, mime))
+}
 
 /// Whether this is the name of a handoff: `hof_` and 32 digits of a hexadecimal number in
 /// small letters.
@@ -34,6 +49,10 @@ pub fn interval(value: &Value) -> Option<i64> {
 /// nothing else of what was written. `None`: nothing the Host takes.
 pub fn event(raw: &str) -> Option<Value> {
     let value: Value = serde_json::from_str(raw).ok()?;
+    event_value(&value)
+}
+
+pub(super) fn event_value(value: &Value) -> Option<Value> {
     let fields = value.as_object()?;
     let kind = fields.get("type")?.as_str()?;
     match kind {
@@ -45,6 +64,10 @@ pub fn event(raw: &str) -> Option<Value> {
             let bytes = python::b64decode(sound)?;
             (!bytes.is_empty() && bytes.len().is_multiple_of(2))
                 .then(|| json!({ "type": kind, "audio": sound }))
+        }
+        VIDEO_APPEND => {
+            let (image, mime_type) = video(value)?;
+            Some(json!({ "type": kind, "image": image, "mime_type": mime_type }))
         }
         "session.close" => match fields.get("handoff_id") {
             None | Some(Value::Null) => Some(json!({ "type": kind })),

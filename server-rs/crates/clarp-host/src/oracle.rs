@@ -4,7 +4,7 @@
 //! The Oracle is the voice a user speaks with hands-free. What it is asked to look into it
 //! hands to one agent, its contact: the Host keeps who that is (`GET` and `POST
 //! /oracle/contact`), and the owner's choice of voice model a call of it can
-//! run on (`GET` and `POST /oracle/voice-provider`). Both are kept among the Host's settings
+//! run on (`GET`, `PUT` and `POST /oracle/voice-provider`). Both are kept among the Host's settings
 //! under the names the Python Host keeps them under. The rules are in
 //! [`clarp_kernel::oracle`]; the routes answer as the Python Host's
 //! (`server/lib/routes/oracle.py`).
@@ -246,7 +246,11 @@ fn voice_plan(app: &App, directory: &Directory) -> (Value, managed::Access) {
             managed::Access::Personal => owners.key("gemini").is_some(),
             _ => false,
         },
-        model: model.as_deref().unwrap_or(""),
+        model: directory
+            .setting(oracle::GEMINI_MODEL_KEY)
+            .and_then(oracle::gemini_model)
+            .or(model.as_deref())
+            .unwrap_or(""),
         voice: voice.as_deref().unwrap_or(""),
         of_oracle: said.gemini_voice_for("Oracle"),
         usual: &said.gemini_voice,
@@ -277,6 +281,9 @@ fn voice_plan(app: &App, directory: &Directory) -> (Value, managed::Access) {
         });
     }
     access.project(&mut choice);
+    if matches!(access, managed::Access::Personal) {
+        choice["gemini"]["models"] = json!(oracle::GEMINI_MODELS);
+    }
     (choice, access)
 }
 
@@ -307,8 +314,8 @@ async fn voice<P: OracleControlPort>(
     Json(picker.show(port.voice_read().await))
 }
 
-/// `POST /oracle/voice-provider`: a phone chooses the voice of the calls to come. An invalid
-/// Eleven Realtime model is refused before keeping any part of the choice.
+/// `PUT /oracle/voice-provider` (also legacy POST) chooses the voice of future calls.
+/// Validate the model before keeping any part of the choice.
 async fn choose_voice<P: OracleControlPort>(
     State(port): State<P>,
     Query(picker): Query<VoicePicker>,
@@ -318,18 +325,18 @@ async fn choose_voice<P: OracleControlPort>(
     let named = said.get("provider").unwrap_or(&Value::Null);
     let chosen = oracle::choose_voice(named);
     let chosen = chosen.map_err(|why| ApiError::new(StatusCode::BAD_REQUEST, why))?;
-    let model = if chosen == "elevenlabs"
-        && let Some(model) = said.get("model")
-    {
-        let model = model
-            .as_str()
-            .and_then(oracle::eleven_model)
-            .ok_or_else(|| {
-                ApiError::new(StatusCode::BAD_REQUEST, "Unknown Eleven Realtime model")
-            })?;
-        Some(model.to_string())
-    } else {
-        None
+    let model = match (chosen, said.get("model")) {
+        ("gemini", Some(model)) => Some(
+            model.as_str().and_then(oracle::gemini_model)
+                .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "Unknown Gemini Live model"))?
+                .to_owned(),
+        ),
+        ("elevenlabs", Some(model)) => Some(
+            model.as_str().and_then(oracle::eleven_model)
+                .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "Unknown Eleven Realtime model"))?
+                .to_owned(),
+        ),
+        _ => None,
     };
     let told = port.voice_choose(chosen, model).await?;
     Ok(Json(picker.show(told)))
@@ -354,7 +361,7 @@ pub fn control_routes_for<P: OracleControlPort>() -> Router<P> {
         )
         .route(
             "/oracle/voice-provider",
-            get(voice::<P>).post(choose_voice::<P>),
+            get(voice::<P>).post(choose_voice::<P>).put(choose_voice::<P>),
         )
 }
 
