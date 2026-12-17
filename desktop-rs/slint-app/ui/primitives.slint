@@ -17,13 +17,14 @@ export component Surface inherits Rectangle {
 }
 
 export component Panel inherits Surface {
+    in property <bool> casts-shadow: true;
     border-radius: Design.radius;
     border-width: Design.stroke;
     border-color: Design.glass ? Palette.chrome-text.with-alpha(0.34)
         : Design.recessed ? Palette.rule : Palette.border;
     drop-shadow-blur: Design.borderless ? 0px : Design.blur;
     drop-shadow-offset-y: Design.borderless ? 0px : Design.elevation;
-    drop-shadow-color: Design.borderless || Design.elevation == 0px ? transparent : Palette.light ? Palette.shadow.with-alpha(0.125) : Palette.shadow.with-alpha(0.282);
+    drop-shadow-color: !root.casts-shadow || Design.borderless || Design.elevation == 0px ? transparent : Palette.light ? Palette.shadow.with-alpha(0.125) : Palette.shadow.with-alpha(0.282);
 }
 
 export component Row inherits Rectangle {

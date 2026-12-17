@@ -426,6 +426,16 @@ fn work_prose(row: &ItemRc, id: &str, pill: Box2) {
                 .all(|t| t.2 > 0. && t.3 > 0. && pill.separates(*t, 2.)),
         &format!("work actions {pill:?} clear prose {text:?} in {id}"),
     );
+    let frame = bounds(row);
+    if pill.0 >= frame.right() && matches!(id, "f-0" | "f-1") {
+        // Both fixture replies have symmetric prose insets. A second
+        // reservation inside the bubble would narrow every line.
+        check(
+            text.iter()
+                .all(|t| ((t.0 - frame.0) - (frame.right() - t.right())).abs() <= 0.51),
+            &format!("external work actions preserve equal prose insets in {id} at {frame:?}"),
+        );
+    }
 }
 
 pub(super) fn actions(w: &AppWindow, id: &str, label: &str, long_reply: bool) {
