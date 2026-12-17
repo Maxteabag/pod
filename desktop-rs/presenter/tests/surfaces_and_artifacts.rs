@@ -414,6 +414,45 @@ fn artifact_panel_routing_diff_citations_zoom_and_export() {
     assert_eq!(format_html_export_doc("Raw", "<html>ok</html>"), "<html>ok</html>");
 }
 
+#[test]
+fn html_export_wraps_comments_declarations_and_similar_tag_names_as_text() {
+    for (raw, escaped) in [
+        (
+            "<!-- Field notes -->\n# Route\n\nKeep <tag> & spacing.",
+            "&lt;!-- Field notes --&gt;\n# Route\n\nKeep &lt;tag&gt; &amp; spacing.",
+        ),
+        ("<!-- unfinished", "&lt;!-- unfinished"),
+        ("<!NOTE> keep this line", "&lt;!NOTE&gt; keep this line"),
+        ("<!DOCTYPE svg>", "&lt;!DOCTYPE svg&gt;"),
+        ("<!doctype html5>", "&lt;!doctype html5&gt;"),
+        ("<!doctype html", "&lt;!doctype html"),
+        ("<html-example>", "&lt;html-example&gt;"),
+        ("<htmlish>", "&lt;htmlish&gt;"),
+    ] {
+        let doc = format_html_export_doc("A & B", raw);
+        assert!(
+            doc.starts_with("<!DOCTYPE html>\n<html lang=\"en\">"),
+            "{raw}"
+        );
+        assert!(doc.contains("<title>A &amp; B</title>"));
+        assert!(doc.ends_with(&format!("<pre>{escaped}</pre></body></html>\n")));
+    }
+}
+
+#[test]
+fn html_export_preserves_explicit_documents_byte_for_byte() {
+    for raw in [
+        "<html>ok</html>",
+        "  <HTML lang=\"en\">ok</HTML>\n",
+        "<!doctype html>\n<h1>Hi</h1>",
+        "<!DOCTYPE html PUBLIC \"example\">\n<html></html>",
+        "\u{feff}\n  <!DoCtYpE\tHTML>\n<body>Hi</body>",
+        "<!-- Header -->\n<!-- Notes --><html lang=\"en\">ok</html>",
+    ] {
+        assert_eq!(format_html_export_doc("Rachel", raw), raw);
+    }
+}
+
 // ---- Dashboards, Intentions, Org tests --------------------------------------
 
 #[test]

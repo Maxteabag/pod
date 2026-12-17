@@ -23,6 +23,6 @@ class ExportHandler(host.Handler):
 
 
 if __name__ == "__main__":
-    host.turns["rachel"][1]["text"] = "# Route\n\nWest & East meet at 08:30."
+    host.turns["rachel"][1]["text"] = "<!-- Field notes -->\n# Route\n\nWest & East meet at 08:30.\n\nKeep <tag> and the original line breaks."
     host.Handler = ExportHandler
     host.main()
