@@ -417,6 +417,7 @@ impl Engine {
     }
 
     pub(crate) fn complete_snapshot_request(&mut self) {
+        self.confirm_relaunch_roster();
         self.snapshot_in_flight = false;
         self.snapshot_retry = 0;
         self.freshness.succeeded(std::time::SystemTime::now());

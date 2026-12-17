@@ -131,8 +131,7 @@ fn roster(engine: &mut Engine, path: &str) {
     engine.handle_json(&tag, snapshot.as_object().unwrap());
 }
 
-#[test]
-fn relaunch_retains_the_rosters_identity_after_the_saved_host_is_removed() {
+fn reconnect_after_forget() -> Engine {
     let base = "https://workspace.invalid";
     let mut engine = idle_engine(base);
     engine.waiting_for_session_choice = true;
@@ -145,31 +144,94 @@ fn relaunch_retains_the_rosters_identity_after_the_saved_host_is_removed() {
     engine.reconnect();
     assert_eq!(engine.relaunch_roster_id(), Some("a"));
     assert!(!engine.relaunch_roster_ready());
-    identify(&mut engine, "b");
-    assert_eq!(engine.relaunch_roster_id(), Some("a"));
-    assert_eq!(engine.roster().find("x").unwrap().working_directory, "/old");
-    assert!(!engine.relaunch_roster_ready());
-    roster(&mut engine, "/new");
-    assert!(engine.relaunch_roster_ready());
-    assert_eq!(engine.relaunch_roster_id(), Some("b"));
-    assert_eq!(engine.roster().find("x").unwrap().working_directory, "/new");
+    engine
 }
 
 #[test]
-fn relaunch_accepts_a_snapshot_before_identity_and_a_current_not_modified() {
+fn replacement_retires_in_flight_roster_and_validator_even_after_forget() {
+    for unchanged in [false, true] {
+        let mut engine = reconnect_after_forget();
+        let first = engine.snapshot_generation;
+        identify(&mut engine, "b");
+        assert!(engine.retiring_snapshot());
+        assert_eq!(engine.relaunch_roster_id(), Some("a"));
+        assert_eq!(
+            engine.relaunch_agent("x").unwrap().working_directory,
+            "/old"
+        );
+        assert!(!engine.relaunch_roster_ready());
+        if unchanged {
+            engine.handle_not_modified(&format!("snapshot:{first}"));
+        } else {
+            roster(&mut engine, "/before-confirmation");
+        }
+        assert!(engine.snapshot_in_flight && engine.snapshot_generation > first);
+        assert!(!engine.snapshot_applied && !engine.relaunch_roster_ready());
+        assert_eq!(
+            engine.relaunch_agent("x").unwrap().working_directory,
+            "/old"
+        );
+        roster(&mut engine, "/new");
+        assert!(engine.relaunch_roster_ready());
+        assert_eq!(engine.relaunch_roster_id(), Some("b"));
+        assert_eq!(
+            engine.relaunch_agent("x").unwrap().working_directory,
+            "/new"
+        );
+    }
+}
+
+#[test]
+fn replacement_cannot_adopt_a_snapshot_that_beat_identity_after_forget() {
+    let mut engine = reconnect_after_forget();
+    roster(&mut engine, "/previous-host");
+    assert_eq!(engine.relaunch_roster_id(), Some("a"));
+    assert!(!engine.relaunch_roster_ready());
+    let first = engine.snapshot_generation;
+    identify(&mut engine, "b");
+    assert!(engine.snapshot_in_flight && engine.snapshot_generation > first);
+    assert!(!engine.snapshot_applied && !engine.relaunch_roster_ready());
+    assert_eq!(engine.relaunch_roster_id(), Some("a"));
+    assert_eq!(
+        engine.relaunch_agent("x").unwrap().working_directory,
+        "/previous-host"
+    );
+    // Even a matching response to this fresh read needs a body after a change of owner.
+    engine.snapshot_last = None;
+    engine.handle_not_modified(&format!("snapshot:{}", engine.snapshot_generation));
+    assert!(!engine.relaunch_roster_ready());
+    roster(&mut engine, "/verified");
+    assert!(engine.relaunch_roster_ready());
+    assert_eq!(engine.relaunch_roster_id(), Some("b"));
+    assert_eq!(
+        engine.relaunch_agent("x").unwrap().working_directory,
+        "/verified"
+    );
+}
+
+#[test]
+fn relaunch_waits_for_a_post_identity_read_and_accepts_a_validated_304() {
     let mut engine = idle_engine("https://workspace.invalid");
     engine.waiting_for_session_choice = true;
     roster(&mut engine, "/work");
     assert!(!engine.relaunch_roster_ready());
     identify(&mut engine, "a");
+    assert!(!engine.relaunch_roster_ready());
+    engine.handle_not_modified(&format!("snapshot:{}", engine.snapshot_generation));
     assert!(engine.relaunch_roster_ready());
     assert_eq!(engine.relaunch_roster_id(), Some("a"));
     let old = engine.snapshot_generation;
-    engine.snapshot_last = None;
     engine.reconnect();
     identify(&mut engine, "a");
     engine.handle_not_modified(&format!("snapshot:{old}"));
     assert!(!engine.relaunch_roster_ready());
+    let early = engine.snapshot_generation;
+    engine.handle_not_modified(&format!("snapshot:{early}"));
+    assert!(!engine.relaunch_roster_ready());
+    // The parked runtime does not fire the queued snapshot timer.
+    engine.snapshot_last = None;
+    engine.force_snapshot();
+    assert!(engine.snapshot_generation > early);
     engine.handle_not_modified(&format!("snapshot:{}", engine.snapshot_generation));
     assert!(engine.relaunch_roster_ready());
 }
