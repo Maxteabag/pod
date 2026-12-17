@@ -424,6 +424,11 @@ fn html_export_wraps_comments_declarations_and_similar_tag_names_as_text() {
         ("<!-- unfinished", "&lt;!-- unfinished"),
         ("<!NOTE> keep this line", "&lt;!NOTE&gt; keep this line"),
         ("<!DOCTYPE svg>", "&lt;!DOCTYPE svg&gt;"),
+        (
+            "<!DOCTYPE svg><svg-item>",
+            "&lt;!DOCTYPE svg&gt;&lt;svg-item&gt;",
+        ),
+        ("<!-- x --><body-text>", "&lt;!-- x --&gt;&lt;body-text&gt;"),
         ("<!doctype html5>", "&lt;!doctype html5&gt;"),
         ("<!doctype html", "&lt;!doctype html"),
         ("< html>", "&lt; html&gt;"),
@@ -446,6 +451,10 @@ fn html_export_preserves_explicit_documents_byte_for_byte() {
     for raw in [
         "<html>ok</html>",
         "<html/>",
+        "<!-- Report --><head><title>Report</title></head><body>Report</body>",
+        "<!-- About -->\n<BODY>Report</BODY>",
+        r#"<!DOCTYPE svg><svg xmlns="http://www.w3.org/2000/svg"><rect width="20" height="20"/></svg>"#,
+        "<!DOCTYPE svg>\n<!-- image -->\n<svg/>",
         "  <HTML lang=\"en\">ok</HTML>\n",
         "<!doctype html>\n<h1>Hi</h1>",
         "<!DOCTYPE html PUBLIC \"example\">\n<html></html>",

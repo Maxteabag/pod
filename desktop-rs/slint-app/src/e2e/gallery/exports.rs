@@ -130,8 +130,10 @@ fn outputs(w: &AppWindow, dir: &Path, done: &[&str]) {
     if done.contains(&"export-html") {
         // Keep the entire expected document independent of the export
         // formatter, including escaping, closing tags and final newline.
-        let html = include_str!("../../../../tests/fixtures/export-answer.html");
-        expected.insert(dir.join("Rachel.html"), html.to_owned());
+        // Normalize checkout line endings only on the reference file.
+        let html =
+            include_str!("../../../../tests/fixtures/export-answer.html").replace("\r\n", "\n");
+        expected.insert(dir.join("Rachel.html"), html);
     }
     let files = fs::read_dir(dir).and_then(|entries| {
         entries
