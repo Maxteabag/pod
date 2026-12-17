@@ -421,6 +421,14 @@ fn html_export_wraps_comments_declarations_and_similar_tag_names_as_text() {
             "<!-- Field notes -->\n# Route\n\nKeep <tag> & spacing.",
             "&lt;!-- Field notes --&gt;\n# Route\n\nKeep &lt;tag&gt; &amp; spacing.",
         ),
+        (
+            "<!-- Example -->\n\n    <div>literal</div>",
+            "&lt;!-- Example --&gt;\n\n    &lt;div&gt;literal&lt;/div&gt;",
+        ),
+        (
+            "<!-- Note -->\n\t<pre>sample</pre>",
+            "&lt;!-- Note --&gt;\n\t&lt;pre&gt;sample&lt;/pre&gt;",
+        ),
         ("<!-- unfinished", "&lt;!-- unfinished"),
         ("<!NOTE> keep this line", "&lt;!NOTE&gt; keep this line"),
         ("<!DOCTYPE svg>", "&lt;!DOCTYPE svg&gt;"),

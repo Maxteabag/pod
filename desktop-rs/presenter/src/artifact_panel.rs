@@ -601,18 +601,16 @@ pub fn html_escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-// Only inspect the first tag after leading comments. The original
-// bytes, including any comments and byte order mark, are exported.
-fn export_opening(text: &str) -> Option<(&str, &str)> {
-    let mut start = text.trim_start();
-    while let Some(comment) = start.strip_prefix("<!--") {
-        let (_, rest) = comment.split_once("-->")?;
-        start = rest.trim_start();
+// Keep the indentation after the last comment. It distinguishes a
+// Markdown code block from an HTML element with an omitted root.
+fn export_opening(mut text: &str) -> Option<(&str, &str)> {
+    while let Some(comment) = text.trim_start().strip_prefix("<!--") {
+        text = comment.split_once("-->")?.1;
     }
-    if !start.starts_with('<') {
+    if !text.trim_start().starts_with('<') {
         return None;
     }
-    let (tag, rest) = start.split_once('>')?;
+    let (tag, rest) = text.split_once('>')?;
     Some((tag.strip_suffix('/').unwrap_or(tag), rest))
 }
 
@@ -621,7 +619,7 @@ fn starts_html_document(raw: &str) -> bool {
     let Some((opening, rest)) = export_opening(start) else {
         return false;
     };
-    let mut words = opening.split_ascii_whitespace();
+    let mut words = opening.trim_start().split_ascii_whitespace();
     let first = words.next().unwrap_or_default();
     if first.eq_ignore_ascii_case("<!doctype") {
         let name = words.next().unwrap_or_default();
@@ -629,20 +627,27 @@ fn starts_html_document(raw: &str) -> bool {
         return name.eq_ignore_ascii_case("html")
             || (name.eq_ignore_ascii_case("svg")
                 && export_opening(rest)
-                    .and_then(|(tag, _)| tag.split_ascii_whitespace().next())
+                    .and_then(|(tag, _)| tag.trim_start().split_ascii_whitespace().next())
                     .is_some_and(|element| element.eq_ignore_ascii_case("<svg")));
     }
-    // An HTML document can omit its html, head and body start tags.
-    // Keep comment-led markup readable, including a leading title or
-    // custom element. Markdown autolinks contain punctuation outside
-    // this set (for example a colon or an at sign).
-    first.eq_ignore_ascii_case("<html")
-        || (start.starts_with("<!--")
-            && first.strip_prefix('<').is_some_and(|name| {
-                let mut bytes = name.bytes();
-                bytes.next().is_some_and(|b| b.is_ascii_alphabetic())
-                    && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'-')
-            }))
+    if first.eq_ignore_ascii_case("<html") {
+        return true;
+    }
+    // A document can omit html, head and body start tags. Preserve
+    // existing comment-led markup while keeping code and autolinks
+    // literal. A URI or email address cannot be an element name.
+    if !start.starts_with("<!--") {
+        return false;
+    }
+    if let Some((padding, _)) = opening.split_once('<')
+        && let Some((_, indent)) = padding.rsplit_once(['\r', '\n'])
+        && (indent.starts_with("    ") || indent.contains('\t'))
+    {
+        return false;
+    }
+    let mut name = first.strip_prefix('<').unwrap_or_default().bytes();
+    name.next().is_some_and(|b| b.is_ascii_alphabetic())
+        && name.all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
 /// Export complete HTML and existing comment-led markup unchanged.
