@@ -798,6 +798,27 @@ fn live_row_requires_real_subtitle_ink_and_each_painted_edge() {
         let empty = frame(paper, paper, false);
         assert!(live_subtitle(panel, line, scale, muted, with_text));
         assert!(!live_subtitle(panel, line, scale, muted, empty));
+        assert!(live_subtitle_over(
+            panel, line, scale, muted, with_text, empty
+        ));
+        assert!(!live_subtitle_over(
+            panel, line, scale, muted, with_text, with_text
+        ));
+        // An opaque decoration covers the Text. Three bars of changing
+        // widths can satisfy the stroke count even with no glyphs visible.
+        let bars = |x, y| {
+            let end = if y < px(44.) { 71. } else { 69. };
+            if (px(41.)..px(47.)).contains(&y)
+                && ((px(40.)..px(48.)).contains(&x)
+                    || (px(52.)..px(60.)).contains(&x)
+                    || (px(62.)..px(end)).contains(&x))
+            {
+                Some(muted)
+            } else {
+                empty(x, y)
+            }
+        };
+        assert!(!live_subtitle_over(panel, line, scale, muted, bars, bars));
         for (thickness, stray, taper) in [
             (1, false, false),
             (4, false, false),
