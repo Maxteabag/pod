@@ -172,6 +172,9 @@ impl Capture {
             self.emit("voice",at,||json!({"kind":"synthesis","bytes":bytes,"duration_ms":t.elapsed().as_millis(),"ok":ok}));
         }
     }
+    pub(crate) fn oracle_upstream(&self, at: i64, event: Value) {
+        self.emit("voice", at, || event);
+    }
     pub(crate) fn transcription(
         &self,
         at: i64,

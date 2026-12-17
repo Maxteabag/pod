@@ -30,10 +30,17 @@ impl Upstream {
             let value = match packet {
                 Message::Text(text) => serde_json::from_str::<Value>(text.as_str()).ok(),
                 Message::Binary(bytes) => serde_json::from_slice::<Value>(&bytes).ok(),
-                Message::Close(_) => break,
+                frame @ Message::Close(_) => {
+                    self.failures.extend(Failure::close(&frame));
+                    break;
+                }
                 _ => None,
             };
             if let Some(value) = value.filter(Value::is_object) {
+                if let Some(failure) = Failure::protocol(&value) {
+                    self.failures.push(failure);
+                    return Err(());
+                }
                 for effect in second.receive(value, second.now())? {
                     if let Effect::Event(event) = effect {
                         self.events.push_back(event);
@@ -110,6 +117,8 @@ mod tests {
                 microphone: Microphone::HeldWithInput,
             })),
             events: VecDeque::new(),
+            failures: Vec::new(),
+            secrets: Vec::new(),
         };
         let stale = json!({"toolCall":{"functionCalls":[{"id":"discarded","name":"delegate_to_agent"}]},
             "serverContent":{"inputTranscription":{"text":"late user fragment"}}});

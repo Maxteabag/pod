@@ -112,6 +112,10 @@ const FUNCTION_ID_BYTES: usize = 256;
 const FUNCTION_IDS: usize = 16_384;
 
 impl Gemini {
+    pub fn model(&self) -> &str {
+        &self.model
+    }
+
     pub fn new(model: String, voice: String, opened: f64) -> Self {
         Self {
             duplex: None,
@@ -520,6 +524,9 @@ impl Gemini {
     /// Check a frame while waiting for either handshake. Even on a replacement
     /// socket, a rejected call ID cannot be replayed once the socket is ready.
     pub fn accept_setup(&mut self, message: &Value) -> Result<bool, &'static str> {
+        if message.get("error").is_some_and(|error| !error.is_null()) {
+            return Err("Gemini provider error");
+        }
         if self.setup_sent() && !self.closed && setup_complete(message) {
             return Ok(true);
         }

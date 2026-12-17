@@ -47,7 +47,7 @@ mod session;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use session::{Voice, dial, dial_at};
+pub(crate) use session::{Voice, dial_at, dial_live};
 use session::socket;
 /// Where the voice of a live call is reached.
 const VOICE_URL: &str = "wss://api.openai.com/v1/live/sessions";

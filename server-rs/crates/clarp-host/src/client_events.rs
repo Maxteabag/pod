@@ -56,7 +56,7 @@ static SECRETS: LazyLock<[(Regex, &str); 4]> = LazyLock::new(|| {
     ]
 });
 
-fn redact_text(text: &str) -> String {
+pub(crate) fn redact_text(text: &str) -> String {
     let mut text = std::borrow::Cow::Borrowed(text);
     for (re, replacement) in SECRETS.iter() {
         if let std::borrow::Cow::Owned(replaced) = re.replace_all(&text, *replacement) {

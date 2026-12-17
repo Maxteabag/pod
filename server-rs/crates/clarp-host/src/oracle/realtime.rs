@@ -76,6 +76,13 @@ impl Session {
         }
     }
 
+    pub(super) fn provider(&self) -> &'static str {
+        match &self.provider {
+            Provider::ElevenLabs(_) => "elevenlabs",
+            Provider::OpenAI(_) => "openai",
+        }
+    }
+
     pub(super) fn model(&self) -> &str {
         match &self.provider {
             Provider::ElevenLabs(session) => &session.model,

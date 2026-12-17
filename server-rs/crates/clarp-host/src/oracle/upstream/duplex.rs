@@ -41,8 +41,12 @@ impl Upstream {
             return Ok(false);
         };
         let _ = tokio::time::timeout(Duration::from_secs(1), self.socket.close(None)).await;
-        let mut socket = connect(address).await.ok_or(())?;
-        handshake(&mut socket, attach, "interaction.connected").await?;
+        let mut socket = connect(address)
+            .await
+            .map_err(|error| self.failures.push(error))?;
+        handshake(&mut socket, attach, "interaction.connected")
+            .await
+            .map_err(|error| self.failures.push(error))?;
         self.socket = socket;
         s.machine.duplex_connected(s.now());
         self.events.push_back(s.machine.resumed(reason));
@@ -64,27 +68,37 @@ impl Upstream {
         else {
             return Err(());
         };
-        if let Ok(Ok(ack)) = tokio::time::timeout(
+        let completed = tokio::time::timeout(
             Duration::from_secs(2),
             handshake(&mut self.socket, complete, "interaction.completed"),
         )
-        .await
-        {
-            let now = s.now();
-            s.machine
-                .personal_message(ack, now, false, || ids::hex(16))
-                .map_err(|_| ())?;
+        .await;
+        match completed {
+            Ok(Ok(ack)) => {
+                let now = s.now();
+                s.machine
+                    .personal_message(ack, now, false, || ids::hex(16))
+                    .map_err(|why| self.failures.push(Failure::new(why)))?;
+            }
+            Ok(Err(error)) => self.failures.push(error),
+            Err(_) => self
+                .failures
+                .push(Failure::new("Live Interactions completion timed out")),
         }
         let _ = tokio::time::timeout(Duration::from_secs(1), self.socket.close(None)).await;
-        let mut socket = connect(address).await.ok_or(())?;
+        let mut socket = connect(address)
+            .await
+            .map_err(|error| self.failures.push(error))?;
         let create = s.machine.reset_duplex(&setup).ok_or(())?;
-        let ack = handshake(&mut socket, create, "interaction.created").await?;
+        let ack = handshake(&mut socket, create, "interaction.created")
+            .await
+            .map_err(|error| self.failures.push(error))?;
         let now = s.now();
         // The phone already has the capability flags from its original setup.
         // Only the upstream interaction and its input authority are replaced.
         s.machine
             .personal_message(ack, now, false, || ids::hex(16))
-            .map_err(|_| ())?;
+            .map_err(|why| self.failures.push(Failure::new(why)))?;
         s.microphone = Microphone::Held;
         self.socket = socket;
         self.events.push_back(s.machine.resumed("handoff_rollback"));
@@ -92,48 +106,66 @@ impl Upstream {
     }
 
     pub(in crate::oracle) async fn await_duplex_completion(&mut self, app: &App) {
-        while let Some(Ok(frame)) = self.socket.next().await {
-            if frame.is_close() {
-                break;
-            }
-            if let Some(value) = event(&frame)
-                && (self.receive(app, value).await.is_err()
-                    || self.machine().is_some_and(|machine| machine.closed))
-            {
-                break;
+        loop {
+            match self.socket.next().await {
+                Some(Ok(frame)) if !frame.is_close() => {
+                    if let Some(value) = event(&frame)
+                        && (self.receive(app, value).await.is_err()
+                            || self.machine().is_some_and(|machine| machine.closed))
+                    {
+                        break;
+                    }
+                }
+                terminal => {
+                    self.provider_departed(terminal);
+                    break;
+                }
             }
         }
     }
 }
 
-async fn handshake(socket: &mut Voice, request: Value, expected: &str) -> Result<Value, ()> {
+async fn handshake(socket: &mut Voice, request: Value, expected: &str) -> Result<Value, Failure> {
+    exchange(socket, request, |event| Ok(event["event_type"] == expected)).await
+}
+
+pub(super) async fn exchange(
+    socket: &mut Voice,
+    request: Value,
+    mut accepted: impl FnMut(&Value) -> Result<bool, &'static str>,
+) -> Result<Value, Failure> {
     let exchange = async {
         socket
             .send(Message::text(request.to_string()))
             .await
-            .map_err(|_| ())?;
-        while let Some(Ok(frame)) = socket.next().await {
+            .map_err(|_| Failure::new("Could not send the provider handshake"))?;
+        while let Some(frame) = socket.next().await {
+            let frame =
+                frame.map_err(|_| Failure::new("WebSocket failed during provider handshake"))?;
             if frame.is_close() {
-                break;
+                return Err(Failure::close(&frame).unwrap_or_else(|| {
+                    Failure::new("The provider closed before acknowledging setup")
+                }));
             }
             if let Some(event) = event(&frame) {
-                let kind = event["event_type"].as_str();
-                if kind == Some(expected) {
-                    return Ok(event);
+                if let Some(failure) = Failure::protocol(&event) {
+                    return Err(failure);
                 }
-                if kind == Some("error") {
-                    return Err(());
+                if accepted(&event).map_err(Failure::new)? {
+                    return Ok(event);
                 }
             }
         }
-        Err(())
+        Err(Failure::new(
+            "The provider disconnected before acknowledging setup",
+        ))
     };
     tokio::time::timeout(Duration::from_secs(gemini::SETUP_SECONDS), exchange)
         .await
-        .map_err(|_| ())?
+        .map_err(|_| Failure::new("Provider handshake timed out"))?
 }
 
-fn event(frame: &Message) -> Option<Value> {
+pub(in crate::oracle) fn event(frame: &Message) -> Option<Value> {
     match frame {
         Message::Text(raw) => serde_json::from_str(raw.as_str()).ok(),
         Message::Binary(raw) => serde_json::from_slice(raw).ok(),

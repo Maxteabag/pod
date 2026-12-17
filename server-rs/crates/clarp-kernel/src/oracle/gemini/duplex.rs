@@ -61,6 +61,7 @@ impl Duplex {
             "event_type": "interaction.create",
             "model": model,
             "store": false,
+            "response_modalities": ["audio"],
             "system_instruction": setup["systemInstruction"]["parts"][0]["text"],
             "tools": [{
                 "type": "function",
@@ -76,7 +77,6 @@ impl Duplex {
                 }
             }],
             "generation_config": {
-                "response_modalities": ["AUDIO"],
                 "speech_config": [{"voice": voice}],
                 "audio_config": {"input_stream": "audio/pcm;rate=16000"}
             }
@@ -338,8 +338,11 @@ impl Gemini {
 }
 
 fn voice_estimate(usage: &Value) -> Option<f64> {
-    let audio = usage["total_audio_seconds"].as_u64()? as f64;
-    let video = usage["total_audio_video_seconds"].as_u64()? as f64;
+    let audio = usage["total_audio_seconds"].as_u64();
+    let video = usage["total_audio_video_seconds"].as_u64();
+    audio.or(video)?;
+    let audio = audio.unwrap_or(0) as f64;
+    let video = video.unwrap_or(0) as f64;
     Some((audio * 0.09 + video * 0.105) / 60.)
 }
 
@@ -401,6 +404,7 @@ mod tests {
         assert_eq!(setup["event_type"], "interaction.create");
         assert_eq!(setup["model"], GEMINI_DUPLEX_MODEL);
         assert_eq!(setup["store"], false);
+        assert_eq!(setup["response_modalities"], json!(["audio"]));
         assert!(
             setup["system_instruction"]
                 .as_str()
@@ -409,8 +413,7 @@ mod tests {
         );
         assert_eq!(
             setup["generation_config"],
-            json!({"response_modalities":["AUDIO"],
-            "speech_config":[{"voice":"Kore"}],"audio_config":{"input_stream":"audio/pcm;rate=16000"}})
+            json!({"speech_config":[{"voice":"Kore"}],"audio_config":{"input_stream":"audio/pcm;rate=16000"}})
         );
         assert_eq!(setup["tools"][0]["type"], "function");
         assert_eq!(
@@ -461,6 +464,21 @@ mod tests {
             pcm
         );
         assert!(message(&mut session, json!({"event_type":"output.interrupted"})).is_empty());
+        assert!(
+            message(
+                &mut session,
+                json!({"event_type":"output.audio.start",
+            "stream_id":"out_0","mime_type":"audio/pcm;rate=24000"})
+            )
+            .is_empty()
+        );
+        assert_eq!(
+            wire(message(
+                &mut session,
+                json!({"event_type":"output.audio.stop","stream_id":"out_0"})
+            ))["type"],
+            "oracle_v2.gemini_audio_complete"
+        );
         for (source, key, kind) in [("user", "u", "input"), ("model", "m", "output")] {
             assert!(message(&mut session, json!({"event_type":"output.transcript.start","source":source,"transcript_id":key})).is_empty());
             assert!(message(&mut session, json!({"event_type":"output.transcript.delta","transcript_id":key,"transcription_type":"interim","text":"draft"})).is_empty());
@@ -518,12 +536,13 @@ mod tests {
         let effects = message(
             &mut session,
             json!({"event_type":"interaction.completed","usage":{
-                "total_audio_seconds":1,"total_audio_video_seconds":2
+                "total_audio_video_seconds":1
             }}),
         );
         assert!(
             matches!(&effects[..], [Effect::Event(usage), Effect::Event(end)]
-            if usage["usage"]["provider_usage"]["total_audio_video_seconds"] == 2
+            if usage["usage"]["provider_usage"]["total_audio_video_seconds"] == 1
+            && usage["usage"]["voice_estimate_usd"] == 0.00175
             && end["type"] == "session.closed")
         );
     }
