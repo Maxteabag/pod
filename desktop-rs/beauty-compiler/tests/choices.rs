@@ -517,7 +517,15 @@ fn accessory_gutters_leave_text_room_in_tiny_panes() {
     for (from, to) in [
         ("3 * ChatText.body", "ChatText.body"),
         ("root.action-size + Space.pin", "Grid.u14"),
+        (
+            "/ (Grid.u16 * ChatText.scale)",
+            "/ (Grid.u4 * ChatText.scale)",
+        ),
+        (") * root.prompt-fit;", ");"),
+        ("ChatText.scale * root.prompt-fit,", "ChatText.scale,"),
+        (") * root.prompt-fit : 0px", ") : 0px"),
     ] {
+        assert!(row.contains(from), "missing fixture: {from}");
         assert!(
             inspect(&row.replace(from, to))
                 .unwrap_err()

@@ -138,7 +138,14 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
         && get("narrow-prompt").is_some()
         && (!get("prompt-width")
             .is_some_and(|s| s.contains("root.envelope-root.action-size-3*ChatText.body"))
-            || !get("action-slot").is_some_and(|s| s.contains("root.action-size+Space.pin")))
+            || !get("action-slot").is_some_and(|s| s.contains("root.action-size+Space.pin"))
+            || get("prompt-fit").as_deref()
+                != Some(
+                    "!root.terminal-prompt?1:Math.clamp((root.envelope-Grid.u75*ChatText.scale)/(Grid.u16*ChatText.scale),0,1)",
+                )
+            || ["prompt-width", "side-pad", "icon-room"]
+                .into_iter()
+                .any(|key| !get(key).is_some_and(|s| s.contains("*root.prompt-fit"))))
     {
         report("let prompt and copy gutters yield before wrapping short words");
     }

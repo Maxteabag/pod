@@ -362,6 +362,12 @@ appears. The space for the rail grows from 4px to 10px as the reading
 lane approaches 150px. The lane uses spare room on the left first,
 keeping the clock and the leading edge of the tint inside the pane.
 
+Run `slint-app/tests/check.sh gallery-pair-width OUT` for the Hacker
+Pair byline. With a 16px scrollbar, a 229px pane becomes a 230px pane
+as the log prompt starts adding space around its chevron. The check
+widens that pane in steps through 262px. It verifies the same word still
+fits on one line and the sender, clock and Copy button stay separate.
+
 The `dashboard` walk checks fourteen metrics with and without deltas, scrolls
 to the last status badge, and presses Tab through the actual buttons. Return
 selects the last tab and sends one action to the fixture. The window then
