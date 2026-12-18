@@ -27,6 +27,8 @@ enum Pending {
 
 mod drive;
 mod readout;
+mod setup;
+pub(super) use setup::Prepared;
 use drive::drive;
 use readout::{DeferredReadout, Gather, readout_permitted, retain_after_hold, take_readout};
 
@@ -154,8 +156,19 @@ impl Session<'_> {
     }
 
     fn gather(&mut self, route: &mut Route, fed: Fed<'_>, rows: &[Delegation], now: Now) -> Step {
+        let before = self.said.0.len();
         let mut wire = Gather::route(&mut self.machine, route, &mut self.said, &mut self.buffered);
-        self.machine.route_step(route, fed, rows, &mut wire, now)
+        let step = self.machine.route_step(route, fed, rows, &mut wire, now);
+        if self.machine.live_webrtc() {
+            for output in &mut self.said.0[before..] {
+                if let Output::Voice(event) = output
+                    && matches!(event["type"].as_str(), Some("session.thinking.append" | "session.commentary.append"))
+                {
+                    event["delegation_id"] = json!(route.ident());
+                }
+            }
+        }
+        step
     }
 
     // No storage await between the input poll and route_step's binding check.
@@ -467,6 +480,9 @@ impl Session<'_> {
         let now = self.now();
         let looks = self.machine.tick(&mut self.said, now);
         let rows = self.rows().await;
+        if self.machine.live_webrtc() {
+            self.said.phone(webrtc::work(&rows));
+        }
         let waits = looks.then(|| {
             let listed = library::inbox(self.app, true, false);
             let mut listed = listed["items"].as_array().cloned().unwrap_or_default();
@@ -529,74 +545,48 @@ fn voice_lost() -> Value {
 
 /// Carries one call on its socket, from the voice's first word to the end, and lets the
 /// thread and the voice go as a call is to leave them.
-pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call: Call) {
-    // A relay may discard optional upgrade headers. The phone switches
-    // only after this in-band acknowledgement on this particular socket.
+fn stop_channel(app: &App, call: &Call) -> mpsc::UnboundedReceiver<()> {
+    let (stops, stopped) = mpsc::unbounded_channel();
+    app.oracle.calls.runs(&call.owner, stops);
+    stopped
+}
+
+pub(super) async fn carried(app: &App, line: Line, voice: Upstream, call: Call) {
+    // A relay may discard optional upgrade headers. Switch PCM only after
+    // the in-band acknowledgement on this particular connection.
     if call.binary_audio {
         line.tell(Told::Text(pcm::READY.into())).await;
     }
-    let (stops, stopped) = mpsc::unbounded_channel::<()>();
-    app.oracle.calls.runs(&call.owner, stops);
-    let (came, comes) = mpsc::unbounded_channel::<Came>();
-    let opened = Opened {
-        thread_id: &call.thread_id,
-        owner: &call.owner,
-        connection: &call.token,
-    };
-    // What was kept of the thread, with what its lost receipts are known to have come to.
-    let book = delegations::all(app).await.unwrap_or_default();
-    let now_ms = app.clock.now_ms();
-    let zone = threads::zone_named(&zone_of_this_machine());
-    // What the owner wrote for the Oracle: the languages its user speaks, and whether it
-    // plays cues.
-    let owners = OwnerFile::new(app.config.speech_keys.clone());
-    let file = owners.read().unwrap_or_default();
-    let written = file.get("oracle").and_then(|oracle| oracle.as_table());
-    let of_oracle = |name: &str| written.and_then(|oracle| oracle.get(name));
-    let codes = of_oracle("languages").and_then(|codes| serde_json::to_value(codes).ok());
-    let languages = voice::languages(&codes.unwrap_or(Value::Null));
-    let no_cues = of_oracle("earcons").and_then(toml::Value::as_bool) == Some(false);
-    let roster = {
-        let directory = app.fleet.directory();
-        tools::voice_roster(&directory, &call.asked.contact)
-    };
-    let direct = call.asked.strategy == Strategy::DirectContact;
-    let begun = with_memory(app, |memory| {
-        let _ = memory.reconcile(opened, &book, now_ms);
-        let saved = memory.load(opened).unwrap_or(Value::Null);
-        let work = memory.work(opened, &book).unwrap_or_default();
-        let told = memory.told_of(opened.thread_id);
-        let excerpt = Excerpt {
-            thread_id: opened.thread_id,
-            state: &saved,
-            work: &work,
-            contexts: &[],
-            roster: &roster,
-        };
-        let history = threads::history(&excerpt, now_ms, &zone);
-        let work: Vec<String> = work.iter().map(|row| row.delegation_id.clone()).collect();
-        let thread = Thread {
-            thread_id: opened.thread_id,
-            saved: &saved,
-            work: &work,
-            contexts: &[],
-            told: &told,
-        };
-        let begin = Begin {
-            provider_session: opened.connection,
-            principal: opened.owner,
-            strategy: call.asked.strategy,
-            contact: &call.asked.contact,
-            direct_prefix: &ids::hex(16),
-            thread,
-            ids: Ids::new(&ids::hex(12)),
-        };
-        (Conversation::begin(begin, now_ms), history)
-    });
-    let Ok((mut machine, history)) = begun.await else {
+    let stopped = stop_channel(app, &call);
+    let Some(prepared) = Prepared::read(app, &call).await else {
         line.tell(Told::Close(ENDED_WELL, String::new())).await;
         return;
     };
+    carry(app, line, voice, call, prepared, stopped).await;
+}
+
+pub(super) async fn carried_webrtc(app: &App, line: Line, voice: Upstream, call: Call, prepared: Prepared) {
+    let stopped = stop_channel(app, &call);
+    carry(app, line, voice, call, prepared, stopped).await;
+}
+
+async fn carry(
+    app: &App,
+    mut line: Line,
+    mut voice: Upstream,
+    call: Call,
+    prepared: Prepared,
+    stopped: mpsc::UnboundedReceiver<()>,
+) {
+    let (came, comes) = mpsc::unbounded_channel::<Came>();
+    let beginning = (!voice.sideband()).then(|| {
+        prepared.beginning(&call, voice.realtime_model().unwrap_or(app.config.live_model))
+    });
+    let Prepared { mut machine, languages, no_cues, .. } = prepared;
+    if voice.sideband() {
+        machine.use_live_webrtc(voice.video());
+    }
+    let direct = call.asked.strategy == Strategy::DirectContact;
     if let Some(second) = voice.machine() {
         second.languages = languages.clone();
         machine.use_gemini();
@@ -609,7 +599,7 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
             machine.use_elevenlabs();
         }
     }
-    if no_cues {
+    if no_cues || voice.sideband() {
         machine.without_earcons();
     }
     let mut session = Session {
@@ -658,20 +648,9 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
         }
         session.said.phone(frame);
     }
-    // Of what the owner prepared for the contact, the voice is told the words.
-    let prepared = call.asked.vocabulary.as_ref();
-    let beginning = Beginning {
-        // The model this Host advertises of its calls (`GET /oracle/status`): the same value.
-        model: voice.realtime_model().unwrap_or(app.config.live_model),
-        roster: Some(&roster),
-        direct,
-        vocabulary: prepared.map(|context| &context["terms"]),
-        history: history.as_array().map_or(&[][..], Vec::as_slice),
-        languages: &languages,
-    };
-    session
-        .said
-        .voice(json!({ "type": "session.start", "session": voice::beginning(&beginning) }));
+    if let Some(beginning) = beginning {
+        session.said.voice(json!({"type":"session.start","session":beginning}));
+    }
     let result = drive(
         &mut session,
         &mut line,
@@ -711,12 +690,31 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
         }
     };
     let close_by = Instant::now() + VOICE_ENDS_WITHIN;
-    if matches!(ending, Ending::Left) || (voice.duplex() && matches!(ending, Ending::Replaced)) {
+    if voice.sideband() {
+        if !session.machine.closed()
+            && let Some(event) = voice.finalize_sideband(app).await
+        {
+            let now = session.now();
+            session.machine.voice(&event, &mut session.said, now);
+            for output in std::mem::take(&mut session.said.0) {
+                if let Output::Phone(event) = output {
+                    line.tell(Told::Text(event.to_string())).await;
+                }
+            }
+        }
+        if !session.machine.closed() {
+            line.tell(Told::Text(json!({
+                "type":"oracle_v2.webrtc_failed",
+                "message":"Oracle Live sideband ended before OpenAI confirmed final usage"
+            }).to_string())).await;
+        }
+        close_socket = true;
+    } else if matches!(ending, Ending::Left) || (voice.duplex() && matches!(ending, Ending::Replaced)) {
         // The voice is told that the call is over, and given a moment to say that it took it.
         let bye = async {
             let _ = voice.send(app, json!({"type":"session.close"})).await;
             if voice.duplex() {
-                if voice.duplex_close_at().is_some() {
+                if voice.close_at().is_some() {
                     voice.await_duplex_completion(app).await;
                 }
                 return;
@@ -748,6 +746,10 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
         voice.failure_notice(app);
     }
     session.end(&ending).await;
+    if voice.sideband() {
+        let rows = session.rows().await;
+        line.tell(Told::Text(webrtc::work(&rows).to_string())).await;
+    }
     if let Some(used) = voice.used() {
         eprintln!(
             "oracleV2Close provider={} seconds={} voice_estimate_usd={} reconnects={}",
@@ -759,8 +761,9 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
             used["reconnects"]
         );
     }
-    if close_socket && !matches!(ending, Ending::Replaced) {
-        let _ = tokio::time::timeout_at(close_by, voice.socket.close(None)).await;
+    if close_socket && (voice.sideband() || !matches!(ending, Ending::Replaced)) {
+        let deadline = if voice.sideband() { Instant::now() + VOICE_ENDS_WITHIN } else { close_by };
+        let _ = tokio::time::timeout_at(deadline, voice.socket.close(None)).await;
     }
     let _ = line
         .teller()
@@ -769,7 +772,7 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
 }
 
 pub(in crate::oracle) fn routes() -> Router<App> {
-    Router::new().route("/oracle/v2", get(socket)).route("/oracle/realtime", get(socket))
+    Router::new().route("/oracle/v2", get(socket)).route("/oracle/realtime", get(socket)).merge(webrtc::routes())
 }
 
 #[cfg(test)]

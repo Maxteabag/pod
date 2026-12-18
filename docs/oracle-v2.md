@@ -126,10 +126,21 @@ do not identify the active protocol. The replay tests use a loopback provider
 with synthetic microphone frames and scripted acknowledgements. They do
 not exercise an external account, verify live model access or measure fees.
 
+## OpenAI WebRTC and camera
+
+With `oracle_openai_live_video` (contract 265), a personal Host with GPT-Live
+1.2 selected and an OpenAI key advertises WebRTC and H.264 camera support in
+`/oracle/v2/capability` and the v2 profiles in `/oracle/status`. The phone
+exchanges SDP with the Host and sends its media directly to OpenAI. The Host's
+sideband handles the same Oracle conversation, thread history, work and
+delegation flow as its WebSocket. Authenticated status polls keep the call alive.
+On close, the Host waits briefly for final usage and releases the sideband.
+See [the WebRTC wire contract](protocol.md#oracle-openai-gpt-live-webrtc).
+
 ## Historical WebRTC standby
 
 The retired Python Host supported standby on API-key WebRTC calls
-(`POST /oracle/v2/calls`). The Rust Host's Oracle uses WebSockets.
+(`POST /oracle/v2/calls`). This historical standby configuration was specific to that Host.
 On the Python Host, `[openai] live_idle_timeout_s = 0` was the default.
 A value from 5 to 60 sent `session.wake_policy {type: speech}` and `session.idle_timeout_s`; the
 provider then pauses the session after that many idle seconds and the app gets

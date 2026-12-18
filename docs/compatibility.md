@@ -22,6 +22,7 @@ listed below.
 
 | Host contract | Min iOS contract | Host release | What changed |
 |---|---|---|---|
+| `265` (Rust only) | 1 | Oracle OpenAI WebRTC video | `oracle_openai_live_video` adds authenticated GPT-Live 1.2 WebRTC signalling, sideband control and usage, and H.264 camera negotiation. |
 | `264` (Rust only) | 1 | GPT-Live 1.2 audio | `oracle_openai_live_model` exposes the configured OpenAI Live model and voice in the modern Oracle picker. OpenAI GPT-Live startup on the Oracle WebSocket reports `session.model` and `session.video: false`. |
 | `263` (Rust only) | 1 | Conversation forks | `conversation_fork_all_turns` lets default sends in Conversation view answer through a read-only fork beside a user or agent turn on Claude, Codex, OpenCode, DeepSeek, Grok, Antigravity ACP and Muse. |
 | `262` (Rust only) | 1 | Muse Realtime Voice | `oracle_muse_voice` adds personal Muse calls on `/oracle/v2` and `/oracle/realtime`, with optional input caption deltas `oracle_v2.input_transcript.partial` (`item_id`, `delta`). Use `provider_models=1` for `muse.model`, `muse.models`, `muse.voice`, and `muse.voices`. PUT or POST accepts `{"provider":"muse","model":"muse-realtime-voice-1.0","voice":"jade"}`. On personal Hosts with a speech configuration file, `muse_key_configurable` enables the owner-only, write-only `PUT /oracle/muse-key` with `{"api_key":"…"}`. |

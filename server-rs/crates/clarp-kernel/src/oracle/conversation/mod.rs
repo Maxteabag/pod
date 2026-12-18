@@ -69,6 +69,7 @@ pub struct Conversation {
     realtime_input: Option<realtime::Utterance>,
     seen_items: BTreeSet<String>,
     usage: super::usage::LiveUsage,
+    webrtc_video: Option<bool>,
     pub(super) provider_session: String,
     pub(super) principal: String,
     pub(super) thread_id: String,
@@ -216,6 +217,7 @@ impl Conversation {
             realtime_input: None,
             seen_items: BTreeSet::new(),
             usage: super::usage::LiveUsage::new(super::usage::Billing::Api),
+            webrtc_video: None,
             owned: BTreeSet::new(),
             background: BTreeSet::new(),
             results_sent: BTreeSet::new(),
@@ -346,8 +348,22 @@ impl Conversation {
         self.voice_protocol = VoiceProtocol::ElevenLabs;
     }
 
+    pub fn use_live_webrtc(&mut self, video: bool) {
+        self.webrtc_video = Some(video);
+    }
+
+    pub fn live_webrtc(&self) -> bool {
+        self.webrtc_video.is_some()
+    }
+
     pub fn usage(&self) -> Value {
-        self.usage.snapshot()
+        let mut usage = self.usage.snapshot();
+        if self.webrtc_video == Some(true) {
+            // The provider does not report the video portion of the
+            // session. An audio-only estimate would understate its cost.
+            usage["voice_estimate_usd"] = Value::Null;
+        }
+        usage
     }
 
     /// The Host's owner wants no cues, whatever was kept.
@@ -482,6 +498,12 @@ impl Conversation {
         if !silenced.is_empty() {
             kept["silenced_results"] = json!(silenced);
         }
+        if self.live_webrtc() {
+            kept["voice_usage"] = self.usage();
+        }
+        if !self.contexts.is_empty() {
+            kept["webrtc_context"] = json!(self.contexts);
+        }
         Some(kept)
     }
 
@@ -538,6 +560,29 @@ impl Conversation {
         })
     }
 
+    fn observe_microphone(&mut self, sound: &[u8], now: Now) -> bool {
+        let loud = audible(sound);
+        if loud {
+            self.direct_microphone_onset(now);
+            self.last_input = now.ms;
+            if let Some(reply) = &mut self.direct_reply {
+                // More sound cannot resolve an outstanding tail or
+                // retroactively separate words across the reply.
+                let pending = reply.revision > self.routed_revision
+                    && matches!(
+                        reply.audio,
+                        DirectAudio::Pending | DirectAudio::Uncertain
+                    );
+                reply.audio = if reply.revision != self.revision || pending {
+                    DirectAudio::Uncertain
+                } else {
+                    DirectAudio::Separate
+                };
+            }
+        }
+        loud
+    }
+
     /// What a phone sent.
     pub fn phone(&mut self, raw: &str, wire: &mut dyn Wire, now: Now) -> Phoned {
         self.phone_observing(raw, wire, now, |_, _| {})
@@ -555,14 +600,30 @@ impl Conversation {
         // Preserve command parsing and the provider close handshake.
         // Closing retires authority to act, even before session.closed.
         let parsed = serde_json::from_str::<Value>(raw).ok();
-        let Some(event) = parsed.as_ref().and_then(phone::event_value) else {
+        let Some(event) = parsed.as_ref().and_then(|event| {
+            if self.live_webrtc() { phone::webrtc_event(event) } else { phone::event_value(event) }
+        }) else {
             if parsed.is_some_and(|event| event["type"] == phone::VIDEO_APPEND) {
                 return Phoned::Taken;
             }
             wire.phone(json!({ "type": "oracle_v2.notice", "message": UNSUPPORTED }));
             return Phoned::Unsupported;
         };
+        if self.live_webrtc() && (self.closing || self.closed) {
+            return Phoned::Taken;
+        }
         match event["type"].as_str().unwrap_or("") {
+            "session.thinking.append" if self.live_webrtc() => {
+                if !self.held {
+                    let text = format!("The caller typed {}. Reply aloud now.", event["content"]);
+                    self.append("thinking", &text, wire);
+                }
+                Phoned::Taken
+            }
+            "oracle_v2.context.add" | "oracle_v2.context.remove" if self.live_webrtc() => {
+                self.webrtc_context(event, wire, now);
+                Phoned::Taken
+            }
             "oracle_v2.preferences" => {
                 if let Some(seconds) = event.get("progress_interval_seconds") {
                     self.progress_interval = whole(seconds);
@@ -651,25 +712,7 @@ impl Conversation {
             _ => {
                 let sound = python::b64decode(event["audio"].as_str().unwrap_or(""));
                 if let Some(sound) = sound {
-                    let loud = audible(&sound);
-                    if loud {
-                        self.direct_microphone_onset(now);
-                        self.last_input = now.ms;
-                        if let Some(reply) = &mut self.direct_reply {
-                            // More sound cannot resolve an outstanding tail or
-                            // retroactively separate words across the reply.
-                            let pending = reply.revision > self.routed_revision
-                                && matches!(
-                                    reply.audio,
-                                    DirectAudio::Pending | DirectAudio::Uncertain
-                                );
-                            reply.audio = if reply.revision != self.revision || pending {
-                                DirectAudio::Uncertain
-                            } else {
-                                DirectAudio::Separate
-                            };
-                        }
-                    }
+                    let loud = self.observe_microphone(&sound, now);
                     observe(&sound, loud);
                 }
                 wire.voice(event);
@@ -719,3 +762,4 @@ impl Conversation {
 mod turns;
 
 mod voice_events;
+mod webrtc;

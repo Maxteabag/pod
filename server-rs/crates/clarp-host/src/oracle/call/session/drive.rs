@@ -39,6 +39,7 @@ pub(super) async fn drive(
     let mut tick = tokio::time::interval(TICK);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut phone_spoke = Instant::now();
+    let sideband = voice.sideband();
     let mut signs_seen = line.signs_of_life();
     // The kinds of event of the voice no part of this Host reads, said once a call.
     let mut unread: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -162,6 +163,9 @@ pub(super) async fn drive(
                     connected_by(line, &mut stopped, deadline, voice.hook(hook)).await?
                 }
                 Output::Phone(event) => {
+                    if sideband && event["type"] == "session.output_audio.delta" {
+                        continue;
+                    }
                     let message = pcm::outgoing(&event, call.binary_audio);
                     connected_by(line, &mut stopped, deadline, async {
                         line.tell(message).await.then_some(()).ok_or(())
@@ -208,7 +212,8 @@ pub(super) async fn drive(
             // there itself (`oracle_v2.*`, as a second voice's reconnect) is no such event.
             let own = event["type"]
                 .as_str()
-                .is_some_and(|kind| kind.starts_with("oracle_v2."));
+                .is_some_and(|kind| kind.starts_with("oracle_v2.")
+                    || sideband && matches!(kind, "session.input_audio.append" | "session.input_audio.muted" | "session.input_audio.unmuted"));
             if !own
                 && let Some(kind) = clarp_kernel::live_call::unread_voice_event(&event)
                 && unread.insert(kind.clone())
@@ -291,12 +296,25 @@ pub(super) async fn drive(
         let draining = check_input || batch.is_some();
         let deadline = transfer_deadline(voice, batch.as_ref());
         let keepalive = voice.keepalive_at();
-        let completion = voice.duplex_close_at();
+        let completion = voice.close_at();
+        let idle_at = (sideband && completion.is_none()).then_some(phone_spoke + PHONE_IDLE);
         tokio::select! {
             biased;
             // A later call of the same phone takes this one's place.
             Some(()) = stopped.recv() => break Ending::Replaced,
             () = at(completion) => break Ending::Left,
+            // The RTC heartbeat must expire even if the sideband is
+            // continuously readable. Polling is the phone's sign of life.
+            () = at(idle_at) => {
+                let signs = line.signs_of_life();
+                if signs == signs_seen {
+                    let now = session.now();
+                    session.machine.phone(r#"{"type":"session.close"}"#, &mut session.said, now);
+                    app.oracle.calls.closing(&call.owner);
+                }
+                phone_spoke = Instant::now();
+                signs_seen = signs;
+            }
             () = at(keepalive) => {
                 connected_by(line, &mut stopped, deadline, voice.keepalive()).await?;
             }
@@ -352,7 +370,13 @@ pub(super) async fn drive(
                     }
                 }
             }
-            heard = tokio::time::timeout_at(phone_spoke + PHONE_IDLE, line.heard()), if !draining || (!read_phone && phone_ready) => {
+            heard = async {
+                if sideband {
+                    Ok(line.heard().await)
+                } else {
+                    tokio::time::timeout_at(phone_spoke + PHONE_IDLE, line.heard()).await
+                }
+            }, if !draining || (!read_phone && phone_ready) => {
                 read_phone = true;
                 if let Ok(Some(message)) = &heard {
                     if let Some(ready) = batch.as_mut() {

@@ -120,3 +120,37 @@ pub(super) fn event_value(value: &Value) -> Option<Value> {
         _ => None,
     }
 }
+
+/// Commands for a GPT-Live WebRTC call. Media is owned by the peer connection.
+pub fn webrtc_event(value: &Value) -> Option<Value> {
+    let kind = value["type"].as_str()?;
+    match kind {
+        "session.input_audio.mute" | "session.input_audio.unmute" => Some(json!({"type":kind})),
+        "session.thinking.append" => {
+            let text = webrtc_text(&value["content"])?;
+            Some(json!({"type":kind, "content":text, "delegation_id":null}))
+        }
+        "oracle_v2.context.add" | "oracle_v2.context.remove" => {
+            let id = value["context_id"].as_str()?;
+            if !(1..=80).contains(&id.len()) || !id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')) {
+                return None;
+            }
+            if kind == "oracle_v2.context.remove" {
+                return Some(json!({"type":kind,"context_id":id}));
+            }
+            if !value["image_base64"].is_null() {
+                return None;
+            }
+            Some(json!({"type":kind, "context_id":id, "text":webrtc_text(&value["text"])?,
+                "submit":value["submit"].as_bool().unwrap_or(false)}))
+        }
+        "session.close" | "oracle_v2.preferences" | "oracle_v2.interrupt" => event_value(value),
+        _ => None,
+    }
+}
+
+fn webrtc_text(value: &Value) -> Option<&str> {
+    let text = value.as_str()?.trim();
+    // Bound typed input before copying it into provider context.
+    (!text.is_empty() && text.len() <= 1200).then_some(text)
+}

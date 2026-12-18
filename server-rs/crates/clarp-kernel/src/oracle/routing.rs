@@ -631,7 +631,7 @@ impl Conversation {
             });
             let text = format!("{RECEIPT_ONLY}{quiet} {}", python::dumps(&facts));
             self.append("thinking", &text, wire);
-        } else if self.item_bound_realtime() && self.strategy == Strategy::Operator {
+        } else if (self.item_bound_realtime() || self.live_webrtc()) && self.strategy == Strategy::Operator {
             // The finish hook returns this route's context as the function
             // output. Include only Host receipt fields, never router arguments,
             // tool notes or a handoff file path.

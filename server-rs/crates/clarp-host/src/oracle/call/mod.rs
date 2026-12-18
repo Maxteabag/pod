@@ -21,6 +21,7 @@ mod input;
 mod pcm;
 mod session;
 mod tail;
+pub(super) mod webrtc;
 
 use session::carried;
 pub(super) use session::routes;
@@ -94,6 +95,7 @@ pub struct Calls {
     open: Mutex<HashMap<String, Open>>,
     freed: Notify,
     gemini_failed: Mutex<Option<Instant>>,
+    webrtc: webrtc::Attempts,
 }
 
 impl Calls {
@@ -172,15 +174,27 @@ struct Claimed {
     principal: String,
 }
 
+async fn release_voice(app: App, principal: String) {
+    app.oracle.calls.open().remove(&principal);
+    app.calls.release_voice(&principal).await;
+    app.oracle.calls.freed.notify_waiters();
+}
+
+impl Claimed {
+    async fn release(mut self) {
+        let principal = std::mem::take(&mut self.principal);
+        self.app.oracle.calls.closing(&principal);
+        release_voice(self.app.clone(), principal).await;
+    }
+}
+
 impl Drop for Claimed {
     fn drop(&mut self) {
-        let (app, principal) = (self.app.clone(), std::mem::take(&mut self.principal));
-        app.oracle.calls.closing(&principal);
-        tokio::spawn(async move {
-            app.oracle.calls.open().remove(&principal);
-            app.calls.release_voice(&principal).await;
-            app.oracle.calls.freed.notify_waiters();
-        });
+        if !self.principal.is_empty() {
+            let (app, principal) = (self.app.clone(), std::mem::take(&mut self.principal));
+            app.oracle.calls.closing(&principal);
+            tokio::spawn(release_voice(app, principal));
+        }
     }
 }
 
@@ -444,8 +458,25 @@ async fn reached(
     agent_id: Option<&str>,
     dial: Dial,
 ) -> Result<(String, Upstream), (StatusCode, &'static str)> {
-    const UNAVAILABLE: (StatusCode, &str) =
-        (StatusCode::BAD_GATEWAY, "Oracle v2 upstream unavailable");
+    let thread_id = open_thread(app, (owner, token), asked, agent_id).await?;
+    let voice = Upstream::open(
+        app,
+        dial,
+        asked.strategy == Strategy::DirectContact,
+        asked.transcription_language.as_deref(),
+    )
+    .await
+    .ok_or((StatusCode::BAD_GATEWAY, "Oracle v2 upstream unavailable"))?;
+    ensure_primary(app, asked).await?;
+    Ok((thread_id, voice))
+}
+
+async fn open_thread(
+    app: &App,
+    (owner, token): (&str, &str),
+    asked: &Asked,
+    agent_id: Option<&str>,
+) -> Result<String, (StatusCode, &'static str)> {
     let new_id = format!("oracle-{}", ids::hex(16));
     let now_ms = app.clock.now_ms();
     let opened = with_memory(app, |memory| {
@@ -474,19 +505,14 @@ async fn reached(
         };
         memory.open_for_agent(&opening, now_ms, contact)
     });
-    let thread_id = match opened.await {
-        Ok(Ok(thread_id)) => thread_id,
-        Ok(Err(why)) => return Err((StatusCode::BAD_REQUEST, why)),
-        Err(_) => return Err(UNAVAILABLE),
-    };
-    let voice = Upstream::open(
-        app,
-        dial,
-        asked.strategy == Strategy::DirectContact,
-        asked.transcription_language.as_deref(),
-    )
-    .await
-    .ok_or(UNAVAILABLE)?;
+    match opened.await {
+        Ok(Ok(thread_id)) => Ok(thread_id),
+        Ok(Err(why)) => Err((StatusCode::BAD_REQUEST, why)),
+        Err(_) => Err((StatusCode::BAD_GATEWAY, "Oracle v2 upstream unavailable")),
+    }
+}
+
+async fn ensure_primary(app: &App, asked: &Asked) -> Result<(), (StatusCode, &'static str)> {
     if asked.contact == rules::INTERNAL_PRIMARY_SESSION
         && super::ensure_internal_primary(app).await.is_err()
     {
@@ -495,7 +521,7 @@ async fn reached(
             "Internal Oracle primary agent unavailable",
         ));
     }
-    Ok((thread_id, voice))
+    Ok(())
 }
 
 // ---- the session of a call -------------------------------------------------------------
