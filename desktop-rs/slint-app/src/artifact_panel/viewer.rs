@@ -180,6 +180,8 @@ pub(super) fn propose_chat(engine: &Engine, session: &str) {
 }
 
 pub(super) fn clear_binding() {
+    #[cfg(feature = "embedded-webview")]
+    super::media::clear();
     super::external::retire();
     LOCAL_CHAT.with(|slot| slot.borrow_mut().take());
     HOST_REPORT.with(|slot| slot.borrow_mut().take());
@@ -226,12 +228,15 @@ impl HostReport {
         })
     }
 
-    fn marker(row: &Value) -> String {
+    pub(super) fn marker(row: &Value) -> String {
         // A grant or a file destination can change without a body edit.
         let base = (&row["type"], &row["version"], &row["revision"]);
         match row["type"].as_str() {
             Some("html_form") => serde_json::to_string(&(base, &row["read_only"], &row["answer_schema"], &row["connect_origins"])),
-            Some("file" | "video") => serde_json::to_string(&(base, &row["url"], &row["file_name"], &row["mime_type"], &row["updated_at"])),
+            Some("story") => serde_json::to_string(&(base, row)),
+            Some("render_spec") => serde_json::to_string(&(base, &row["catalog"])),
+            Some("file" | "pdf" | "video" | "audio" | "podcast" | "media" | "image") =>
+                serde_json::to_string(&(base, &row["url"], &row["file_name"], &row["mime_type"], &row["updated_at"], &row["asset_id"], &row["sha256"], &row["size_bytes"], &row["thumbnail_url"])),
             Some("directory") => serde_json::to_string(&(base, &row["root"], &row["relative_path"])),
             Some("workflow_run") => serde_json::to_string(&(base, &row["run_url"])),
             _ => serde_json::to_string(&base),
@@ -683,7 +688,23 @@ pub fn open_message(app: &App, window: &AppWindow, pane_id: &str, message_id: &s
     window.invoke_focus_report();
 }
 
+pub(super) fn artifact_current(app: &App, id: &str) -> bool {
+    let engine = app.engine.borrow();
+    panel_row(&engine, id).is_some_and(|row| {
+        if !crate::artifacts_view::can_use_id(&engine, id, &row) {
+            return false;
+        }
+        Owner::resolve(&engine, id, &row).and_then(|owner| owner.key(id, &row))
+            .is_some_and(|key| CURRENT_CANVAS_KEY.with_borrow(|current| current.as_ref() == Some(&key)))
+            && HOST_REPORT.with_borrow(|report| report.as_ref().is_none_or(|report|
+                report.marker == HostReport::marker(&row)))
+    })
+}
+
 fn reset_closed_panel(window: &AppWindow) {
+    clear_binding();
+    window.global::<ArtifactPanelBridge>().set_can_save_file(false);
+    window.global::<ArtifactPanelBridge>().set_form_item(crate::ArtifactItem::default());
     crate::updates_view::clear_current_report();
     let bridge = window.global::<ArtifactPanelBridge>();
     super::reader::reset(&bridge);

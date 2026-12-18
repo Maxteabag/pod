@@ -37,6 +37,44 @@ fn routing_uses_the_same_shapes_as_the_detail_viewer() {
 }
 
 #[test]
+fn canvas_routes_media_documents_and_binary_attachments() {
+    use clarp_presenter::artifact_panel::MediaKind::{Audio, Html, Image, Markdown, Text, Video};
+    use PanelRoute::{Form, ImageFile, Media, Pdf, Report, Summary};
+
+    for (row, route) in [
+        (json!({"type":"file","mime_type":"video/mp4","title":"Ringerikskraft-kort-v33.mp4"}), Media(Video)),
+        (json!({"type":"file","mime_type":"VIDEO/QUICKTIME; codecs=avc1"}), Media(Video)),
+        (json!({"type":"file","mime_type":"application/octet-stream","url":"/media/a.MKV?v=1#t=2"}), Media(Video)),
+        (json!({"type":"story","file_name":"excerpt.m4v"}), Media(Video)),
+        (json!({"type":"video"}), Media(Video)),
+        (json!({"type":"audio"}), Media(Audio)),
+        (json!({"type":"podcast"}), Media(Audio)),
+        (json!({"type":"file","mime_type":"audio/mpeg"}), Media(Audio)),
+        (json!({"type":"file","file_name":"voice.opus"}), Media(Audio)),
+        (json!({"type":"pdf"}), Pdf),
+        (json!({"type":"file","mime_type":"application/pdf"}), Pdf),
+        (json!({"type":"file","mime_type":"image/png"}), ImageFile),
+        (json!({"type":"image","mime_type":"image/webp"}), ImageFile),
+        (json!({"type":"file","mime_type":"image/svg+xml"}), Media(Image)),
+        (json!({"type":"file","mime_type":"image/gif"}), Media(Image)),
+        (json!({"type":"file","mime_type":"text/html"}), Media(Html)),
+        (json!({"type":"html_form","content":"<form>hello</form>"}), Report),
+        (json!({"type":"html_report","content":"<html><h1>Report</h1></html>"}), Report),
+        (json!({"type":"report","content":"# Report"}), Report),
+        (json!({"type":"render_spec","catalog":"clarp.form"}), Form),
+        (json!({"type":"document","content":"# Report"}), Report),
+        (json!({"type":"file","file_name":"readme.md"}), Media(Markdown)),
+        (json!({"type":"file","mime_type":"text/plain"}), Media(Text)),
+        (json!({"type":"file","mime_type":"application/json"}), Media(Text)),
+        (json!({"type":"file","file_name":"metrics.csv"}), Media(Text)),
+        (json!({"type":"file","file_name":"change.diff"}), Media(Text)),
+        (json!({"type":"file","file_name":"archive.zip"}), Summary),
+    ] {
+        assert_eq!(panel_route_for_artifact(&row, has_artifact_detail(&row)), route, "{row}");
+    }
+}
+
+#[test]
 fn switcher_is_scoped_and_skips_missing_ids_for_navigation() {
     use clarp_presenter::artifact_panel::{project_panel_artifacts, session_artifacts};
     let rows = [

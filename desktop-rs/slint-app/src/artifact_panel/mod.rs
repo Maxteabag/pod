@@ -24,6 +24,10 @@ mod canvas;
 mod citations;
 mod external;
 mod pdf;
+#[cfg(feature = "embedded-webview")]
+mod media;
+#[cfg(all(feature = "embedded-webview", feature = "e2e"))]
+pub(crate) use media::test_page as test_media_page;
 mod reader;
 mod viewer;
 mod zoom;
@@ -437,6 +441,43 @@ pub(crate) fn open_native(app: &App, window: &AppWindow, id: &str, session: &str
     crate::native_ui::show(app, window);
 }
 
+pub(crate) fn refresh_attachment(app: &App, window: &AppWindow) {
+    #[cfg(feature = "embedded-webview")]
+    if media::active() {
+        sync_webview(app, window);
+    }
+    refresh_form(app, window);
+}
+
+/// Project the existing native form into Canvas, using the same draft and
+/// submit state as its chat card.
+pub(crate) fn refresh_form(app: &App, window: &AppWindow) {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    if !bridge.get_open() || bridge.get_mode() != "form" {
+        return;
+    }
+    let id = CURRENT_ID.with_borrow(Clone::clone);
+    if !viewer::artifact_current(app, &id) {
+        bridge.set_form_item(crate::ArtifactItem::default());
+        return;
+    }
+    let engine = app.engine.borrow();
+    let mut item = crate::ArtifactItem { id: id.as_str().into(), ..Default::default() };
+    let row = crate::artifacts_view::panel_row(&engine, &id);
+    let label = row.as_ref().and_then(|row| row["answered_label"].as_str());
+    crate::form_view::spec_fields(&mut item, engine.render_spec(&id), label);
+    if bridge.get_form_item() != item {
+        bridge.set_form_item(item);
+    }
+}
+
+pub(crate) fn form_action_current(app: &App, window: &AppWindow, id: &str) -> bool {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    bridge.get_mode() != "form"
+        || !CURRENT_ID.with_borrow(|current| current == id)
+        || viewer::artifact_current(app, id)
+}
+
 /// Reconciles the lazy embedded `wry` WebView with the side panel's state,
 /// active tab, `inpanelwebview` setting, and covering
 /// Slint overlays.
@@ -454,19 +495,6 @@ pub fn sync_webview(app: &App, window: &AppWindow) {
         panel_webview::release_blank();
     }
 
-    let should_exist = open && is_report_mode && is_html && enabled
-        && report_is_current(app, window, &artifact_id);
-    if !should_exist {
-        panel_webview::teardown();
-        if bridge.get_webview_active() {
-            bridge.set_webview_active(false);
-        }
-        if !bridge.get_webview_hint().is_empty() {
-            bridge.set_webview_hint(SharedString::new());
-        }
-        return;
-    }
-
     let overlay = app.overlay.borrow().clone();
     let covered = panel_webview::is_covered(
         &overlay,
@@ -474,8 +502,23 @@ pub fn sync_webview(app: &App, window: &AppWindow) {
         window.get_surface().as_str(),
         window.global::<PlaybackBridge>().get_fullscreen(),
         window.global::<LinkHints>().get_active(),
-    );
+    ) || window.window().is_minimized();
     let visible = on_preview_tab && !covered && !bridge.get_reader_active();
+    let bounds = PREVIEW_BOUNDS.with(|b| b.get());
+
+    #[cfg(feature = "embedded-webview")]
+    if let Some(outcome) = media::sync(app, window, open && is_report_mode && visible, bounds) {
+        apply_webview_outcome(&bridge, outcome);
+        return;
+    }
+
+    let should_exist = open && is_report_mode && is_html && enabled
+        && report_is_current(app, window, &artifact_id);
+    if !should_exist {
+        panel_webview::teardown();
+        apply_webview_outcome(&bridge, MountOutcome::TornDown);
+        return;
+    }
 
     // A software display (including a headless viewer) cannot embed a
     // native child. Avoid opening a journal just to present a fallback.
@@ -492,15 +535,18 @@ pub fn sync_webview(app: &App, window: &AppWindow) {
     } else {
         String::new()
     };
-    let bounds = PREVIEW_BOUNDS.with(|b| b.get());
     let zoom = f64::from(normalize_zoom(bridge.get_zoom()));
     let outcome = panel_webview::sync(window, should_exist && (!url.is_empty() || !visible), visible, &url, bounds, zoom);
+    apply_webview_outcome(&bridge, outcome);
+}
+
+fn apply_webview_outcome(bridge: &ArtifactPanelBridge<'_>, outcome: MountOutcome) {
     let (next_active, next_hint) = match outcome {
         MountOutcome::Active => (true, ""),
         MountOutcome::Hidden | MountOutcome::TornDown => (false, ""),
         MountOutcome::Fallback(hint) => (false, hint),
     };
-    if next_active { reader::reset(&bridge); }
+    if next_active { reader::reset(bridge); }
     if bridge.get_webview_active() != next_active {
         bridge.set_webview_active(next_active);
     }

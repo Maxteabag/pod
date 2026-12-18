@@ -505,9 +505,20 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                             ArtifactPanelBridge.export-action("save-html");
                         }
                     }
-                    save := FlowAction {
+                    download := FlowAction {
                         room: formats.width;
                         after: html.position;
+                        visible: ArtifactPanelBridge.can-save-file;
+                        label: @tr("Download original");
+                        key-id: "export-download-original";
+                        clicked => {
+                            root.export-menu-open = false;
+                            ArtifactPanelBridge.export-action("download-original");
+                        }
+                    }
+                    save := FlowAction {
+                        room: formats.width;
+                        after: download.position;
                         visible: ArtifactPanelBridge.can-save-artifact;
                         // i18n: export menu item: save the inspected chat message as an artifact
                         label: ArtifactPanelBridge.saved-artifact ? @tr("Saved as artifact") : @tr("Save as artifact");

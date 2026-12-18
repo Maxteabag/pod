@@ -597,6 +597,12 @@ pub(super) fn run_export_action(app: &Rc<App>, window: &AppWindow, action: &str)
                 Err(err) => app.engine.borrow_mut().report_error(&format!("Export failed: {err}")),
             }
         }
+        "download-original" if bridge.get_can_save_file() => {
+            let id = super::CURRENT_ID.with_borrow(Clone::clone);
+            if super::viewer::artifact_current(app, &id) {
+                crate::artifacts_view::save_artifact_file(app, &id);
+            }
+        }
         "browser" => { open_panel_browser(app, window); }
         "external" => super::external::open_external(app, window),
         "save-artifact" => save_current_message_as_artifact(app, window),

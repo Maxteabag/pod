@@ -6,11 +6,20 @@ use clarp_net::{ApiClient, MediaRange};
 pub(super) const CHUNK: u64 = 512 * 1024;
 
 pub(crate) struct VideoSource {
-    api: ApiClient,
-    generation: u64,
-    path: String,
+    input: Input,
     filename: String,
+    mime_hint: Option<String>,
     metadata: tokio::sync::OnceCell<Metadata>,
+}
+
+enum Input {
+    Host { api: ApiClient, generation: u64, path: String },
+    #[cfg(feature = "embedded-webview")]
+    Local {
+        root: std::path::PathBuf,
+        path: std::path::PathBuf,
+        file: tokio::sync::OnceCell<tokio::sync::Mutex<tokio::fs::File>>,
+    },
 }
 
 pub(super) struct Metadata {
@@ -26,6 +35,19 @@ pub(super) struct Format {
 }
 
 const FORMATS: &[Format] = &[
+    Format { mime: "image/png", extension: "png" },
+    Format { mime: "image/jpeg", extension: "jpg" },
+    Format { mime: "image/webp", extension: "webp" },
+    Format { mime: "audio/mpeg", extension: "mp3" },
+    Format { mime: "audio/mp4", extension: "m4a" },
+    Format { mime: "audio/wav", extension: "wav" },
+    Format { mime: "audio/ogg", extension: "ogg" },
+    Format { mime: "audio/opus", extension: "opus" },
+    Format { mime: "audio/flac", extension: "flac" },
+    Format { mime: "audio/aac", extension: "aac" },
+    Format { mime: "image/gif", extension: "gif" },
+    Format { mime: "image/bmp", extension: "bmp" },
+    Format { mime: "image/svg+xml", extension: "svg" },
     Format {
         mime: "video/mp4",
         extension: "mp4",
@@ -77,7 +99,15 @@ fn format(content_type: Option<&str>, filename: &str, bytes: &[u8]) -> Option<Fo
     let ext = std::path::Path::new(filename)
         .extension()
         .and_then(|e| e.to_str());
-    let sniffed = if bytes.get(4..8) == Some(b"ftyp") {
+    let sniffed = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("png")
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        Some("jpg")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        Some("webp")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("gif")
+    } else if bytes.get(4..8) == Some(b"ftyp") {
         Some(if bytes.get(8..12) == Some(b"qt  ") {
             "mov"
         } else {
@@ -111,16 +141,73 @@ fn format(content_type: Option<&str>, filename: &str, bytes: &[u8]) -> Option<Fo
 impl VideoSource {
     pub fn new(api: ApiClient, path: String, filename: String) -> Self {
         Self {
-            generation: api.media_generation(),
-            api,
-            path,
+            input: Input::Host { generation: api.media_generation(), api, path },
             filename,
+            mime_hint: None,
             metadata: tokio::sync::OnceCell::new(),
         }
     }
 
+    #[cfg(feature = "embedded-webview")]
+    pub(crate) fn with_mime_hint(mut self, mime: String) -> Self {
+        self.mime_hint = Some(mime);
+        self
+    }
+
+    #[cfg(feature = "embedded-webview")]
+    pub(crate) fn local(root: std::path::PathBuf, path: std::path::PathBuf, filename: String) -> Self {
+        Self {
+            input: Input::Local { root, path, file: tokio::sync::OnceCell::new() },
+            filename,
+            mime_hint: None,
+            metadata: tokio::sync::OnceCell::new(),
+        }
+    }
+
+    #[cfg(feature = "embedded-webview")]
+    pub(crate) fn is_local(&self) -> bool {
+        matches!(self.input, Input::Local { .. })
+    }
+
     pub(super) fn current(&self) -> bool {
-        self.api.media_generation() == self.generation
+        match &self.input {
+            Input::Host { api, generation, .. } => api.media_generation() == *generation,
+            #[cfg(feature = "embedded-webview")]
+            Input::Local { .. } => true,
+        }
+    }
+
+    async fn read(&self, start: u64, length: u64, validator: Option<&str>) -> Result<MediaRange, String> {
+        match &self.input {
+            Input::Host { api, generation, path } => api
+                .playback_range(*generation, path, start, length, validator)
+                .await.map_err(|error| error.message()),
+            #[cfg(feature = "embedded-webview")]
+            Input::Local { root, path, file } => {
+                use tokio::io::{AsyncReadExt, AsyncSeekExt};
+                let file = file.get_or_try_init(|| async {
+                    let root = tokio::fs::canonicalize(root).await?;
+                    let path = tokio::fs::canonicalize(path).await?;
+                    if !path.starts_with(root) || !tokio::fs::metadata(&path).await?.is_file() {
+                        return Err(std::io::Error::other("File is outside the publishing workspace"));
+                    }
+                    tokio::fs::File::open(path).await.map(tokio::sync::Mutex::new)
+                }).await.map_err(|error| error.to_string())?;
+                let mut file = file.lock().await;
+                let metadata = file.metadata().await.map_err(|error| error.to_string())?;
+                let version = metadata.modified().ok().map(|time| format!("{time:?}-{}", metadata.len()));
+                if validator.is_some() && validator != version.as_deref() {
+                    return Err("The local file changed during playback".into());
+                }
+                let mut bytes = vec![0; metadata.len().saturating_sub(start).min(length) as usize];
+                file.seek(std::io::SeekFrom::Start(start)).await.map_err(|error| error.to_string())?;
+                file.read_exact(&mut bytes).await.map_err(|error| error.to_string())?;
+                Ok(MediaRange {
+                    start, bytes, total: Some(metadata.len()), content_type: None,
+                    validator: version, fresh_until: None, disk: false,
+                })
+            }
+        }
     }
 
     pub(super) async fn metadata(&self) -> Result<&Metadata, String> {
@@ -129,17 +216,16 @@ impl VideoSource {
         }
         self.metadata
             .get_or_try_init(|| async {
-                let first = self
-                    .api
-                    .media_range_at(self.generation, &self.path, 0, CHUNK)
-                    .await?;
+                let first = self.read(0, CHUNK, None).await?;
                 let total = first
                     .total
                     .or_else(|| {
                         (first.bytes.len() < CHUNK as usize).then_some(first.bytes.len() as u64)
                     })
                     .ok_or("The Host did not report the video size")?;
-                let format = format(first.content_type.as_deref(), &self.filename, &first.bytes);
+                let format = format(first.content_type.as_deref(), &self.filename, &[])
+                    .or_else(|| format(self.mime_hint.as_deref(), "", &[]))
+                    .or_else(|| format(None, "", &first.bytes));
                 Ok(Metadata {
                     total,
                     format,
@@ -163,17 +249,7 @@ impl VideoSource {
             let end = meta.first.bytes.len().min(start + length as usize);
             return Ok(meta.first.bytes[start..end].to_vec());
         }
-        let part = self
-            .api
-            .playback_range(
-                self.generation,
-                &self.path,
-                start,
-                length,
-                meta.first.validator.as_deref(),
-            )
-            .await
-            .map_err(|error| error.message())?;
+        let part = self.read(start, length, meta.first.validator.as_deref()).await?;
         if part.total.is_some_and(|total| total != meta.total)
             || part.bytes.len() as u64 != length
             || part.validator != meta.first.validator
@@ -187,7 +263,7 @@ impl VideoSource {
         use std::io::Write;
 
         let meta = self.metadata().await?;
-        let format = meta.format.ok_or("No known video file format")?;
+        let format = meta.format.ok_or("No known media file format")?;
         if meta.total == 0
             || !clarp_core::links::is_safe_openable_artifact(
                 &format!("video.{}", format.extension),

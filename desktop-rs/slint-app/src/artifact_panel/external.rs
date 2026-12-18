@@ -468,6 +468,10 @@ pub fn open_external(app: &App, window: &AppWindow) {
     }
 
     let artifact_id = CURRENT_ID.with_borrow(Clone::clone);
+    #[cfg(feature = "embedded-webview")]
+    if super::media::open_local_copy(app, window, &artifact_id) {
+        return;
+    }
     let source = if mode == "report" && !artifact_id.is_empty() {
         match host_action(app, &artifact_id, &bridge) {
             ReportOpen::Page => {

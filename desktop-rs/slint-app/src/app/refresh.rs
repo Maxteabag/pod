@@ -32,6 +32,7 @@ impl App {
             Change::Endpoint | Change::Hosts | Change::PeerRepaired(_) | Change::ServerInfo | Change::Publications));
         if route_changed || changes.contains(&Change::Updates) {
             crate::form_server::reconcile(&self.engine.borrow());
+            crate::artifact_panel::refresh_attachment(self, &window);
         }
         if route_changed || changes.contains(&Change::Updates) || changes.contains(&Change::Connection) {
             crate::artifacts_view::settle_files(self);

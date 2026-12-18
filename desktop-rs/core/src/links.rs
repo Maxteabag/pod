@@ -210,8 +210,8 @@ pub fn artifact_copy_path(
 const SAFE_ARTIFACT_EXTENSIONS: &[&str] = &[
     "pdf", "txt", "md", "csv", "tsv", "log", "json", "yaml", "yml", "xml",
     "png", "jpg", "jpeg", "gif", "webp", "bmp",
-    "mp4", "mov", "webm", "mkv", "m4v",
-    "mp3", "wav", "ogg", "m4a", "flac", "aac",
+    "mp4", "mov", "webm", "mkv", "m4v", "ogv",
+    "mp3", "wav", "ogg", "opus", "m4a", "flac", "aac",
     "rtf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "epub",
 ];
 

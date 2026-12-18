@@ -1,3 +1,4 @@
+import { FormBody } from "artifacts/forms.slint";
 import { ArtifactListRow } from "artifact_panel/list_row.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -608,6 +609,17 @@ export component ArtifactSidePanel inherits Rectangle {
                             }
                         }
                     }
+                }
+            }
+        }
+
+        if root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "form": ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding: Space.room;
+                if ArtifactPanelBridge.form-item.id != "": FormBody {
+                    artifact: ArtifactPanelBridge.form-item;
+                    measuring: false;
                 }
             }
         }

@@ -18,6 +18,8 @@ pub fn set_zoom(window: &AppWindow, zoom: f32) {
     }
     bridge.set_zoom_label(zoom_label(next).into());
     panel_webview::set_zoom(window, f64::from(next));
+    #[cfg(feature = "embedded-webview")]
+    super::media::set_zoom(window, f64::from(next));
 }
 
 pub fn step_zoom(window: &AppWindow, delta: i32) {
