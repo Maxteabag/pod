@@ -20,13 +20,15 @@ pub fn project_voice_picker(provider_models: Option<&str>, mut choice: Value) ->
     if provider_models == Some("1") {
         return choice;
     }
-    if choice["provider"] == "elevenlabs" {
-        choice["available"] = json!(["elevenlabs"]);
+    if matches!(choice["provider"].as_str(), Some("elevenlabs" | "muse")) {
+        choice["available"] = json!([choice["provider"]]);
     } else if let Some(available) = choice["available"].as_array_mut() {
-        available.retain(|provider| provider.as_str() != Some("elevenlabs"));
+        available.retain(|provider| !matches!(provider.as_str(), Some("elevenlabs" | "muse")));
     }
     if let Some(fields) = choice.as_object_mut() {
         fields.remove("elevenlabs");
+        fields.remove("muse");
+        fields.remove("muse_key_configurable");
     }
     choice
 }

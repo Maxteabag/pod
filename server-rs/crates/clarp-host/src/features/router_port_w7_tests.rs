@@ -381,6 +381,7 @@ impl OracleControlPort for MockOracleControlPort {
         &self,
         chosen: &'static str,
         model: Option<String>,
+        _voice: Option<String>,
     ) -> BoxFuture<'_, Result<Value, ApiError>> {
         Box::pin(async move {
             if chosen == "elevenlabs" && !self.eleven_enabled {

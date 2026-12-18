@@ -45,8 +45,8 @@ pub(super) async fn drive(
     let check_input = session.check_input;
     let mut batch: Option<PendingInput> = None;
     let mut deferred: Option<AfterInput> = None;
-    let mut awaiting_setup = voice.personal_gemini();
-    let mut tail = awaiting_setup.then(|| Box::new(SpeechTail::default()));
+    let mut awaiting_setup = voice.personal_gemini() || voice.is_muse();
+    let mut tail = voice.personal_gemini().then(|| Box::new(SpeechTail::default()));
     let mut before_setup = RetiredInput::default();
     let (mut read_voice, mut read_phone) = (false, false);
     let ending = loop {
@@ -187,7 +187,7 @@ pub(super) async fn drive(
             && voice.due()
             && (!voice.personal_gemini()
                 || PendingInput::before_departure(&mut batch, &mut voice.socket)?)
-            && connected(line, &mut stopped, voice.resume("go_away")).await?
+            && connected(line, &mut stopped, voice.resume("go_away", session.machine.fragments())).await?
         {
             // A resumed provider has a different receive buffer.
             voice.failure_notice(app);
@@ -327,9 +327,12 @@ pub(super) async fn drive(
                             break Ending::VoiceGone;
                         }
                         if !voice.managed()
-                            && connected(line, &mut stopped, voice.resume("connection_lost")).await?
+                            && connected(line, &mut stopped, voice.resume("connection_lost", session.machine.fragments())).await?
                         {
                             voice.failure_notice(app);
+                            if voice.is_muse() {
+                                before_setup.through(Some(line.markers().mark()));
+                            }
                             batch = None;
                             continue;
                         }
@@ -400,7 +403,7 @@ pub(super) async fn drive(
                 if session.pending.is_none() && deferred.is_none() {
                     if voice.ready_for_readouts() {
                         session.ticked().await;
-                    } else if session.machine.openai_realtime() && session.machine.speaking() {
+                    } else if session.machine.item_bound_realtime() && session.machine.speaking() {
                         // An unfinished response blocks new narration, but
                         // the player still needs its short audio drain.
                         let now = session.now();

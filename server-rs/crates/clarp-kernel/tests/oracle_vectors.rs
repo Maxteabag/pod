@@ -165,6 +165,7 @@ fn a_call_runs_on_the_voice_the_python_host_would_run_it_on() {
             of_oracle: settings["of_oracle"].as_str(),
             usual: text(settings, "usual"),
             elevenlabs: None,
+            muse: None,
         };
         assert_eq!(voices.status(), case["status"], "{case}");
         assert_eq!(json!(voices.effective()), case["effective"], "{case}");
@@ -177,13 +178,27 @@ fn a_call_runs_on_the_voice_the_python_host_would_run_it_on() {
             Ok(kept) => assert_eq!(json!(kept), case["kept"], "{case}"),
             Err(why) => {
                 let refused_by_reference = case["refused"].as_str().unwrap();
-                assert_eq!(why, format!("{refused_by_reference}, elevenlabs"), "{case}");
+                assert_eq!(why, format!("{refused_by_reference}, elevenlabs, muse"), "{case}");
                 assert_eq!(case["kept"], Value::Null, "{case}");
                 refused += 1;
             }
         }
     }
     assert_eq!((cases, fallen_back, refused), (112, 34, 5));
+}
+
+#[test]
+fn muse_catalogue_requires_a_personal_key_and_preserves_exact_voice_ids() {
+    let mut voices = Voices { kept: Some("muse"), ..Voices::default() };
+    assert_eq!(voices.status()["selected"], "muse");
+    assert!(!voices.available().contains(&"muse"));
+    assert!(!voices.status()["fallback_reason"].is_null());
+    voices.muse = oracle::muse_voice("rain");
+    let status = voices.status();
+    assert_eq!(status["provider"], "muse");
+    assert_eq!(status["muse"]["voice"], "rain");
+    assert_eq!(status["muse"]["models"], json!([oracle::MUSE_MODEL]));
+    assert!(oracle::muse_voice("RAIN").is_none());
 }
 
 #[test]

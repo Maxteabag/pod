@@ -178,6 +178,7 @@ pub struct Config {
     pub gemini_interactions_endpoint: String,
     /// A loopback stand-in for both Eleven Realtime credential minting and its socket.
     pub eleven_realtime_endpoint: String,
+    pub muse_realtime_endpoint: String,
     /// Where the router of the Oracle's calls is asked, in a test: an address on this machine.
     pub router_endpoint: String,
     /// The same for the engines that speak.
@@ -560,6 +561,10 @@ impl Config {
             },
         )?;
         let gemini_interactions_endpoint = here("CLARP_GEMINI_INTERACTIONS_ENDPOINT", Local { query: false, ..Local::SOCKET })?;
+        let muse_realtime_endpoint = here("CLARP_MUSE_REALTIME_ENDPOINT", Local {
+            query: false,
+            ..Local::SOCKET
+        })?;
         let eleven_realtime_endpoint = here(
             "CLARP_ELEVEN_REALTIME_ENDPOINT",
             Local {
@@ -732,6 +737,7 @@ impl Config {
             gemini_live_endpoint,
             gemini_interactions_endpoint,
             eleven_realtime_endpoint,
+            muse_realtime_endpoint,
             router_endpoint,
             cartesia_endpoint,
             deepgram_voice_endpoint,

@@ -8,6 +8,9 @@ impl Upstream {
     }
 
     pub(in crate::oracle) fn keepalive_at(&self) -> Option<tokio::time::Instant> {
+        if let Protocol::Muse(s) = &self.protocol {
+            return s.silence_at();
+        }
         let Protocol::Gemini(s) = &self.protocol else {
             return None;
         };
@@ -15,6 +18,10 @@ impl Upstream {
     }
 
     pub(in crate::oracle) async fn keepalive(&mut self) -> Result<(), ()> {
+        if let Protocol::Muse(s) = &mut self.protocol {
+            let effects = s.silence();
+            return self.apply(effects).await;
+        }
         if let Protocol::Gemini(s) = &mut self.protocol
             && let Some(frame) = s.machine.keepalive(s.now())
         {

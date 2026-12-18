@@ -349,7 +349,7 @@ impl Conversation {
         route.revision = self.revision;
         self.copy_for_routing(&mut route.talk);
         let mut current = current_requests(&route.talk, self.history_len, self.routed_revision);
-        if self.openai_realtime() {
+        if self.item_bound_realtime() {
             current.retain(|&i| route.talk[i].revision == Some(route.revision));
         }
         if current.is_empty()
@@ -631,7 +631,7 @@ impl Conversation {
             });
             let text = format!("{RECEIPT_ONLY}{quiet} {}", python::dumps(&facts));
             self.append("thinking", &text, wire);
-        } else if self.openai_realtime() && self.strategy == Strategy::Operator {
+        } else if self.item_bound_realtime() && self.strategy == Strategy::Operator {
             // The finish hook returns this route's context as the function
             // output. Include only Host receipt fields, never router arguments,
             // tool notes or a handoff file path.

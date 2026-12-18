@@ -97,7 +97,7 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
 .when_read()];
 
 /// The contract this Host speaks. Apps discover available features in `FEATURES`.
-pub const HOST_CONTRACT: u64 = 261;
+pub const HOST_CONTRACT: u64 = 262;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// Advertise optional capabilities only when this Host can serve them.
@@ -738,6 +738,7 @@ pub const FEATURES: &[(&str, u64)] = &[
     ("oracle_gemini_models", 260),
     ("oracle_live_video", 260),
     ("goals_module_janitor", 261),
+    ("oracle_muse_voice", 262),
 ];
 
 /// After this long without an event, a stream is sent a heartbeat.

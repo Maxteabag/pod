@@ -69,7 +69,7 @@ impl Conversation {
         // Even when the voice spoke last, the fallback must be one of
         // the eligible user fragments, never the newest row of history.
         let newest = current.last().map(|&at| route.talk[at].text.as_str());
-        let turn = if self.openai_realtime() {
+        let turn = if self.item_bound_realtime() {
             // One final transcript per confirmed input item. Older speech
             // stays in the transcript as context and cannot extend a command.
             newest.ok_or(Failed)?.to_owned()

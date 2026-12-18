@@ -367,7 +367,23 @@ pub const ORACLE_VOICE: Entry = e(
     en::tr!("Oracle call voice"),
     "audio",
     en::tr!("Which model answers new Oracle calls on this Host."),
-    &["oracle", "voice", "gemini", "duplex", "openai", "elevenlabs"],
+    &["oracle", "voice", "gemini", "duplex", "openai", "elevenlabs", "muse"],
+);
+
+pub const ORACLE_MUSE_KEY: Entry = e(
+    "oracle-muse-key",
+    en::tr!("Set Meta API key from clipboard"),
+    "audio",
+    en::tr!("Save a copied Meta Model API key on this personal Host."),
+    &["oracle", "muse", "key", "clipboard"],
+);
+
+pub const ORACLE_MUSE_VOICE: Entry = e(
+    "oracle-muse-voice",
+    en::tr!("Muse speaking voice"),
+    "audio",
+    en::tr!("Which Muse voice speaks on new Oracle calls."),
+    &["oracle", "muse", "voice"],
 );
 
 pub const VOICE_FALLBACK: Entry = e(
@@ -543,6 +559,8 @@ pub const ALL: &[Entry] = &[
     SPOKEN_REPLIES,
     VOICE_PROVIDER,
     ORACLE_VOICE,
+    ORACLE_MUSE_VOICE,
+    ORACLE_MUSE_KEY,
     VOICE_FALLBACK,
     TRANSCRIPTION_ENGINE,
     LIVE_TRANSCRIPTION,

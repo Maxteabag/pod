@@ -522,6 +522,40 @@ impl OwnerFile {
         }
     }
 
+    /// Store a key in the operator's existing speech file without exposing
+    /// its contents in errors or creating a readable intermediate file.
+    pub(crate) fn set_muse_key(&self, key: &str) -> std::io::Result<()> {
+        use std::io::{Error, ErrorKind, Write};
+        use std::os::unix::fs::OpenOptionsExt;
+        let path = self.path.as_ref().ok_or_else(|| Error::from(ErrorKind::NotFound))?;
+        let path = path.canonicalize()?;
+        let raw = std::fs::read_to_string(&path)?;
+        let mut document = raw.parse::<toml_edit::DocumentMut>()
+            .map_err(|_| Error::from(ErrorKind::InvalidData))?;
+        if !document.contains_key("muse") {
+            document.insert("muse", toml_edit::Item::Table(toml_edit::Table::new()));
+        }
+        let provider = document["muse"].as_table_like_mut()
+            .ok_or_else(|| Error::from(ErrorKind::InvalidData))?;
+        provider.insert("api_key", toml_edit::value(key));
+        let temporary = path.with_file_name(format!(".muse-config-{}", crate::ids::hex(12)));
+        let mut file = std::fs::OpenOptions::new().create_new(true).write(true)
+            .mode(0o600).open(&temporary)?;
+        let result = (|| {
+            file.write_all(document.to_string().as_bytes())?;
+            file.sync_all()?;
+            // An external editor may have updated the source while we were writing.
+            if std::fs::read_to_string(&path)? != raw {
+                return Err(Error::from(ErrorKind::WouldBlock));
+            }
+            std::fs::rename(&temporary, &path)
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(temporary);
+        }
+        result
+    }
+
     fn read_text(&self) -> Option<String> {
         std::fs::read_to_string(self.path.as_ref()?).ok()
     }
@@ -535,6 +569,7 @@ impl OwnerFile {
     pub(crate) fn key_from(file: Option<&Table>, provider: &str) -> Option<String> {
         let (path, variable): (&[&str], &str) = match provider {
             "typesafe" => (&["typesafe", "api_key"], "TYPESAFE_API_KEY"),
+            "muse" => (&["muse", "api_key"], "META_API_KEY"),
             "elevenlabs" => (&["elevenlabs", "api_key"], "ELEVEN_API_KEY"),
             "cartesia" => (&["cartesia", "api_key"], "CARTESIA_API_KEY"),
             "deepgram" => (&["deepgram", "api_key"], "DEEPGRAM_API_KEY"),
@@ -566,11 +601,15 @@ impl OwnerFile {
         }
         let written = file.and_then(|file| text_at(file, path));
         let own = || std::env::var(variable).ok();
-        written.or_else(|| {
-            own()
-                .map(|key| key.trim().to_string())
-                .filter(|key| !key.is_empty())
-        })
+        written
+            .or_else(|| own().map(|key| key.trim().to_string()).filter(|key| !key.is_empty()))
+            .or_else(|| {
+                if provider != "muse" {
+                    return None;
+                }
+                std::env::var("MODEL_API_KEY").ok()
+                    .map(|key| key.trim().to_owned()).filter(|key| !key.is_empty())
+            })
     }
 }
 

@@ -66,6 +66,7 @@ pub trait OracleControlPort: Clone + Send + Sync + 'static {
         &self,
         chosen: &'static str,
         model: Option<String>,
+        voice: Option<String>,
     ) -> BoxFuture<'_, Result<Value, ApiError>>;
 }
 
@@ -86,6 +87,16 @@ impl OracleControlPort for App {
                 && voice_choice["gemini"]["model"] == oracle::GEMINI_DUPLEX_MODEL
             {
                 status["v2"]["text_input"] = Value::Bool(false);
+            }
+            if voice_choice["selected"] == "muse" && voice_choice["provider"] != "muse" {
+                status["v2"]["available"] = Value::Bool(false);
+                status["v2"]["direct_contact_available"] = Value::Bool(false);
+            }
+            if voice_choice["provider"] == "muse" {
+                let v2 = &mut status["v2"];
+                v2["model"] = voice_choice["muse"]["model"].clone();
+                v2["voice"] = voice_choice["muse"]["voice"].clone();
+                v2["text_input"] = Value::Bool(false);
             }
             if let Ok(Some(_)) = selected {
                 let v2 = &mut status["v2"];
@@ -204,6 +215,7 @@ impl OracleControlPort for App {
         &self,
         chosen: &'static str,
         model: Option<String>,
+        voice: Option<String>,
     ) -> BoxFuture<'_, Result<Value, ApiError>> {
         Box::pin(async move {
             let selects_model = model.is_some();
@@ -213,6 +225,16 @@ impl OracleControlPort for App {
                 settings.push((key.to_string(), model));
             }
             let _turn = self.oracle.turn.lock().await;
+            if chosen == "muse" {
+                if voice_told(self, &self.fleet.directory())["muse"].is_null() {
+                    return Err(ApiError::new(
+                        StatusCode::CONFLICT, "Muse Realtime Voice unavailable on this Host",
+                    ));
+                }
+                if let Some(voice) = voice {
+                    settings.push((oracle::MUSE_VOICE_KEY.into(), voice));
+                }
+            }
             if chosen == "elevenlabs"
                 && !OwnerFile::new(self.config.speech_keys.clone())
                     .read()

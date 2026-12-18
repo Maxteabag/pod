@@ -97,3 +97,21 @@ to one frame per second. `mime_type` defaults to `image/jpeg`. Duplex calls
 also advertise `session.started.session.duplex` and can hear the user while
 speaking. Desktop provides the picker. Camera input requires an Oracle
 calling client that captures and sends frames.
+
+On Hosts advertising `oracle_muse_voice` (contract 262), personal Oracle calls
+can use Muse Realtime Voice. The Host owner supplies a Meta Model API key under
+`[muse] api_key` in the Host's config.toml or through `META_API_KEY` in its
+environment. Meta’s `MODEL_API_KEY` is also accepted. The Desktop action
+**Set Meta API key from clipboard** is available on personal Hosts with a
+speech configuration file. Oracle keeps its existing OpenAI routing key requirement. The
+Desktop Oracle call voice picker selects Muse for new calls and has a separate
+Muse voice picker. Use `GET /oracle/voice-provider?provider_models=1` and read
+`muse.model`, `muse.models`, `muse.voice`, and `muse.voices` when the Host
+offers `muse` in `available`. Select with
+`PUT /oracle/voice-provider?provider_models=1` and
+`{"provider":"muse","model":"muse-realtime-voice-1.0","voice":"jade"}`.
+Omitting the voice preserves its saved selection. The choice applies to the
+next call. Check `session.started.session.model` and `session.started.session.voice`
+for the active call. Muse uses speech input and does not advertise a typed turn
+or video capability. Meta lists 11 supported languages, including English and
+German. Billing is per connected second at USD 0.02 per minute.

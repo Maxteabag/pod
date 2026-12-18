@@ -371,6 +371,9 @@ async fn socket(
         return line::refused(StatusCode::UNAUTHORIZED, words);
     };
     let (choice, access) = super::voice_plan(&app, &app.fleet.directory());
+    if choice["selected"] == "muse" && choice["provider"] != "muse" {
+        return line::refused(StatusCode::SERVICE_UNAVAILABLE, "Muse Realtime Voice unavailable on this Host");
+    }
     let dial = match access.selected(&choice) {
         Err(()) => return line::refused(StatusCode::FORBIDDEN, "Cloud voice unavailable"),
         Ok(Some(lease)) => Dial::Managed(lease),

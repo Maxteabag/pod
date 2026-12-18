@@ -337,6 +337,11 @@ impl Conversation {
         self.voice_protocol = VoiceProtocol::OpenAIRealtime;
     }
 
+    pub fn use_muse(&mut self) {
+        self.voice_protocol = VoiceProtocol::Muse;
+        self.keep_as_history();
+    }
+
     pub fn use_elevenlabs(&mut self) {
         self.voice_protocol = VoiceProtocol::ElevenLabs;
     }
@@ -456,7 +461,7 @@ impl Conversation {
         // Only this socket can bind a Realtime request to its input item.
         // On any successor (including another provider), keep those words
         // as history. The active socket still needs its live routing boundary.
-        let boundary = if self.openai_realtime() {
+        let boundary = if self.item_bound_realtime() {
             self.revision
         } else {
             self.routed_revision
@@ -610,12 +615,12 @@ impl Conversation {
                 self.retire_input();
                 if matches!(
                     self.voice_protocol,
-                    VoiceProtocol::Gemini | VoiceProtocol::OpenAIRealtime
+                    VoiceProtocol::Gemini | VoiceProtocol::OpenAIRealtime | VoiceProtocol::Muse
                 ) {
                     // The phone already discarded the interrupted tail.
                     self.pending_drain = false;
                 }
-                if self.openai_realtime() && event.get("interrupt_id").is_some() {
+                if self.item_bound_realtime() && event.get("interrupt_id").is_some() {
                     wire.voice(event);
                 } else if self.voice_protocol.adapted() {
                     wire.hook(Hook::LocalInterrupt);
