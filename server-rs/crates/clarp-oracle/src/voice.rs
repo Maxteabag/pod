@@ -25,7 +25,11 @@ pub fn project_voice_picker(provider_models: Option<&str>, mut choice: Value) ->
     } else if let Some(available) = choice["available"].as_array_mut() {
         available.retain(|provider| !matches!(provider.as_str(), Some("elevenlabs" | "muse")));
     }
+    let legacy_openai = choice["openai"]["model"] == crate::realtime::MODEL;
     if let Some(fields) = choice.as_object_mut() {
+        if !legacy_openai {
+            fields.remove("openai");
+        }
         fields.remove("elevenlabs");
         fields.remove("muse");
         fields.remove("muse_key_configurable");

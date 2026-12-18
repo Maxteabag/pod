@@ -83,6 +83,7 @@ def test_optional_features_keep_their_introduction_contract():
         258: {"custom_widgets"},
         260: {"oracle_gemini_models", "oracle_live_video"},
         262: {"oracle_muse_voice"},
+        264: {"oracle_openai_live_model"},
     }
     offered = features()
     for number, names in expected.items():

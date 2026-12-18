@@ -33,10 +33,11 @@ mod live_models {
     use super::*;
 
     #[test]
-    fn the_owners_model_is_one_of_the_two_and_none_named_is_the_default() {
-        assert_eq!(live_model(None), Ok("gpt-live-1.1"));
+    fn the_owners_model_is_allowlisted_and_none_named_is_the_default() {
+        assert_eq!(live_model(None), Ok("gpt-live-1.2"));
         assert_eq!(live_model(Some("gpt-live-1")), Ok("gpt-live-1"));
         assert_eq!(live_model(Some("gpt-live-1.1")), Ok("gpt-live-1.1"));
+        assert_eq!(live_model(Some("gpt-live-1.2")), Ok("gpt-live-1.2"));
         for refused in [
             "gpt-live-2",
             "",
@@ -46,10 +47,41 @@ mod live_models {
         ] {
             assert_eq!(
                 live_model(Some(refused)),
-                Err("gpt-live-1.1"),
+                Err("gpt-live-1.2"),
                 "{refused:?}"
             );
         }
+    }
+
+    #[test]
+    fn live_1_2_preserves_the_models_existing_mobile_clients_accept() {
+        let minimums = [
+            ("ios".into(), 1),
+            ("android".into(), 1),
+            ("Desktop".into(), 3),
+        ];
+        for (header, expected) in [
+            ("ios/1 contract=74", "gpt-live-1"),
+            ("ios/1 contract=75", "gpt-live-1.1"),
+            ("ios/1 contract=128", "gpt-live-1.1"),
+            ("ios/1 contract=129", "gpt-live-1.2"),
+            ("android/1 contract=28", "gpt-live-1"),
+            ("android/1 contract=29", "gpt-live-1.1"),
+            ("android/1 contract=79", "gpt-live-1.1"),
+            ("android/1 contract=80", "gpt-live-1.2"),
+            ("Desktop/1 contract=3", "gpt-live-1.2"),
+        ] {
+            assert_eq!(
+                agent_live_model(Some(header), LIVE_MODEL_DEFAULT, &minimums),
+                expected,
+            );
+        }
+
+        let higher = [("ios".into(), 140)];
+        assert_eq!(
+            agent_live_model(Some("ios/1 contract=129"), LIVE_MODEL_DEFAULT, &higher),
+            "gpt-live-1",
+        );
     }
 
     #[test]

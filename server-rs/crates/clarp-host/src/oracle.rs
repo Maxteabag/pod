@@ -293,6 +293,12 @@ fn voice_plan(app: &App, directory: &Directory) -> (Value, managed::Access) {
     access.project(&mut choice);
     if matches!(access, managed::Access::Personal) {
         choice["gemini"]["models"] = json!(oracle::GEMINI_MODELS);
+        if choice["openai"].is_null() {
+            choice["openai"] = json!({
+                "model": app.config.live_model,
+                "voice": oracle::voice::voice(),
+            });
+        }
     }
     (choice, access)
 }

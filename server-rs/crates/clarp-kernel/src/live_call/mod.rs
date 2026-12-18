@@ -38,8 +38,8 @@ pub const CLASSIC: &str = "classic";
 pub const LIVE: &str = "agent_live_v1";
 /// The models of GPT-Live a Host may run, by the owner's word (`[openai] live_model` in his
 /// file, which both Hosts read), and the one it runs when he names none.
-pub const LIVE_MODELS: [&str; 2] = ["gpt-live-1", "gpt-live-1.1"];
-pub const LIVE_MODEL_DEFAULT: &str = "gpt-live-1.1";
+pub const LIVE_MODELS: [&str; 3] = ["gpt-live-1", "gpt-live-1.1", LIVE_MODEL_DEFAULT];
+pub const LIVE_MODEL_DEFAULT: &str = "gpt-live-1.2";
 /// The model an agent's live call runs on for a client that does not say it accepts another:
 /// the one every app has accepted from the first.
 pub const MODEL: &str = "gpt-live-1";
@@ -82,22 +82,31 @@ pub fn live_model(named: Option<&str>) -> Result<&'static str, &'static str> {
     }
 }
 
-/// The model an agent's live call runs on for the client that answers it (or asks for it):
-/// the owner's where the client says exactly a name of `minimums` and a contract at least its
-/// number (0 for a name: never); else [`MODEL`], as every app has always been given. No header, or one that says
-/// nothing exactly ([`crate::client::named`]), is the latter.
+/// The model an agent's live call runs on for the client that answers it (or asks for it).
+/// The owner's minimum determines who can run a model newer than the original.
+/// Built-in mobile clients also need an app version that accepts GPT-Live 1.2.
 pub fn agent_live_model(
     client: Option<&str>,
     configured: &'static str,
     minimums: &[(String, i64)],
 ) -> &'static str {
-    let named = client.and_then(crate::client::named);
-    let accepts = named.is_some_and(|(platform, contract)| {
-        minimums
-            .iter()
-            .any(|(name, minimum)| name == platform && *minimum >= 1 && contract >= *minimum)
-    });
-    if accepts { configured } else { MODEL }
+    let Some((platform, contract)) = client.and_then(crate::client::named) else {
+        return MODEL;
+    };
+    if !minimums
+        .iter()
+        .any(|(name, minimum)| name == platform && *minimum >= 1 && contract >= *minimum)
+    {
+        return MODEL;
+    }
+    if configured != "gpt-live-1.2" {
+        return configured;
+    }
+    match (platform, contract) {
+        ("ios", 0..=74) | ("android", 0..=28) => MODEL,
+        ("ios", 75..=128) | ("android", 29..=79) => "gpt-live-1.1",
+        _ => configured,
+    }
 }
 
 /// What the journal says of an event of the voice no part of this Host reads, once a call:

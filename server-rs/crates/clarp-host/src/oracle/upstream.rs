@@ -12,7 +12,7 @@ use clarp_kernel::oracle::conversation::{Fragment, Hook, ReadoutWrite};
 use clarp_kernel::oracle::gemini::{self, Effect, Gemini};
 use clarp_kernel::oracle::{GEMINI_DUPLEX_MODEL, GEMINI_LIVE_MODEL, MUSE_MODEL};
 use futures_util::{SinkExt, StreamExt};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 use tokio_tungstenite::tungstenite::Message;
@@ -629,10 +629,19 @@ impl Upstream {
         self.apply(effects).await?;
         Ok(true)
     }
-    pub async fn receive(&mut self, app: &App, event: Value) -> Result<(), ()> {
+    pub async fn receive(&mut self, app: &App, mut event: Value) -> Result<(), ()> {
         let failure = Failure::protocol(&event);
         let effects = match &mut self.protocol {
             Protocol::GptLive => {
+                if event["type"] == "session.started" {
+                    if !event["session"].is_object() {
+                        event["session"] = json!({});
+                    }
+                    if !event["session"]["model"].is_string() {
+                        event["session"]["model"] = json!(app.config.live_model);
+                    }
+                    event["session"]["video"] = json!(false);
+                }
                 let event = failure
                     .as_ref()
                     .map_or(event, |failure| self.report(app, failure));

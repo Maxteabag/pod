@@ -111,7 +111,9 @@ pod-admin call ring --reason "Possible water leak at pump 01" \
   conversation (feature `agent_ring_live`). Only for an agent with an
   operator-approved agent-live profile and a real event's context
   (CONTEXT-v1); anything else is refused, never downgraded. Never invent the
-  context.
+  context. Host contract 264 defaults to GPT-Live 1.2 where the receiving
+  client's Agent Live contract permits it. The grant names the model for
+  that client.
 
 The wire contracts are `docs/group-calls.md` and `docs/agent-rings.md` in the
 Pod repository.

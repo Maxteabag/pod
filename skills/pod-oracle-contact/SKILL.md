@@ -49,6 +49,14 @@ to the next call and uses the existing Oracle contact and routing.
 
 When the Host advertises `oracle_eleven_norwegian_transcription` (or `oracle_eleven_realtime`), an app with an explicit spoken-language selection can add `transcription_language=<lang>` (any ISO 639-1 / BCP-47 language code, e.g. `no`, `en`, `es`, `de`) to that call’s `/oracle/v2` socket URL. Omit it for automatic language detection.
 
+On a Host advertising `oracle_openai_live_model` (contract 264), the personal
+OpenAI picker reports the owner's GPT-Live model in
+`GET /oracle/voice-provider?provider_models=1` as `openai.model`. The default
+is `gpt-live-1.2`. The owner can choose `gpt-live-1` or `gpt-live-1.1` with
+`[openai] live_model`. Use `/oracle/v2` or `/oracle/realtime` for OpenAI audio.
+GPT-Live reports `session.video: false` on both. The Rust Host's Oracle video
+path uses supported Gemini Live models.
+
 On a Host advertising `oracle_openai_realtime` (contract 252), a personal
 OpenAI call on the Oracle v2 socket can use GPT-Realtime 2.1 when its owner
 sets `openai_model = "gpt-realtime-2.1"` in `[oracle]`. This is opt-in and

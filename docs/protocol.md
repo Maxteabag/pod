@@ -2305,11 +2305,52 @@ Acknowledge playback with `POST /clips/ack` `{"clip_id": …, "status":
 `GET /clips/recoverable?session=` returns recent clips a client that was
 suspended may still want to play.
 
-**Oracle standby: `oracle_v2.standby`** (Host contract 110). An Oracle call
-created over WebRTC with an API key may run with GPT-Live standby when the Host
-sets `[openai] live_idle_timeout_s` (5 to 60; it ships at 0, off). The Host then
-relays the provider's `session.paused` and `session.resumed` as one event on
-the call's event stream:
+#### Oracle OpenAI GPT-Live audio
+
+Host contract 264 advertises `oracle_openai_live_model` when the Oracle is enabled.
+On a personal Host, `GET /oracle/voice-provider?provider_models=1` adds
+`openai: {"model":"gpt-live-1.2","voice":"marin"}` for GPT-Live. The model
+reflects the owner's `[openai] live_model`, which also accepts `gpt-live-1` and
+`gpt-live-1.1`. Choose OpenAI with `{"provider":"openai"}` and display the
+model as read-only. The owner can separately opt into the OpenAI Realtime API
+for Oracle with `[oracle] openai_model = "gpt-realtime-2.1"`.
+
+Use the full-device WebSocket `GET /oracle/v2` (alias `/oracle/realtime`). For
+GPT-Live, wait for `{"type":"session.started","session":{"model":"gpt-live-1.2","video":false}}`.
+The Host keeps additional provider fields and fills in the selected model if
+the provider omits it. Continue with the existing Oracle audio and control
+frames. The Rust Host reports `webrtc: false` in `GET /oracle/status` and
+returns HTTP 501 for `POST /oracle/v2/calls`.
+
+For a future Pod WebRTC transport, the upstream
+[OpenAI WebRTC contract](https://developers.openai.com/api/docs/guides/voice-webrtc#add-video-to-an-existing-app)
+calls for a `sendonly` H.264 video transceiver in the initial audio SDP offer.
+OpenAI accepts the offer as `transport.sdp` with `transport.type: "webrtc"`
+and `session.model: "gpt-live-1.2"`. SDP negotiates the audio format and the
+ability to send video. After setting the SDP answer and receiving
+`session.started` on the data channel, enable camera sharing when the video
+transceiver's negotiated direction permits sending. Attach or detach the
+camera with `replaceTrack`. OpenAI documents live video over RTP and audio
+over the primary WebSocket. The HTTP create reference specifies 201 with
+`session.id` and `transport.sdp`. GPT-Live's event reference uses
+`session.started` and acknowledges accepted updates with `session.updated`.
+Both include `event_id`, `type`, `session`, and optional `client_event_id`.
+The documented Live session fields are `id`, `expires_at`, `model`,
+`speech_eagerness`, and `status`, with optional `audio`, `client`,
+`delegation`, `input`, `instructions`, `safety_identifier`, `store`, and
+`triggers`. The separate Realtime API uses `session.created`.
+[OpenAI Live API reference](https://developers.openai.com/api/reference/resources/live/)
+
+GPT-Live 1.2 costs $0.05 per active audio minute, $0.07 per active video
+minute, and $0.02 per standby minute. The published usage payload reports
+`seconds`, optional `active_seconds`, and optional `paused_seconds`. The
+Host's audio estimate uses the audio and standby rates.
+[OpenAI model pricing](https://developers.openai.com/api/docs/models/gpt-live-1.2)
+
+**Historical Oracle standby: `oracle_v2.standby`** (Python Host contract 110).
+The Python Host configured standby on API-key WebRTC calls with
+`[openai] live_idle_timeout_s` (5 to 60 seconds, or 0 for off). It relayed
+`session.paused` and `session.resumed` as this call event:
 
 ```json
 {"type": "oracle_v2.standby", "active": true}

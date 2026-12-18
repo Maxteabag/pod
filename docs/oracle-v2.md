@@ -8,8 +8,10 @@ apps can use the same socket and 24 kHz mono PCM16 frames.
 
 Personal Oracle calls require an OpenAI key on the Host. With the OpenAI
 provider, the default is the Host's configured GPT-Live model
-(`[openai] live_model`, normally `gpt-live-1.1` or explicitly `gpt-live-1`)
-and Marin. The owner can opt in to a separate Realtime protocol below.
+(`[openai] live_model`, default `gpt-live-1.2`, with `gpt-live-1.1` and
+`gpt-live-1` available as owner overrides) and Marin. The owner can opt in to
+a separate Realtime protocol below. See the [OpenAI audio client contract](protocol.md#oracle-openai-gpt-live-audio)
+for model discovery, session capabilities, and WebRTC availability.
 The Host owns the router. A phone can send bounded audio, interruption,
 preferences and close. It cannot change the model, tools or instructions through
 the call socket or submit arbitrary tool results.
@@ -124,11 +126,12 @@ do not identify the active protocol. The replay tests use a loopback provider
 with synthetic microphone frames and scripted acknowledgements. They do
 not exercise an external account, verify live model access or measure fees.
 
-## Standby
+## Historical WebRTC standby
 
-Standby is built for the WebRTC call creation (`POST /oracle/v2/calls`) in API
-mode only and ships off: `[openai] live_idle_timeout_s = 0`. Set to 5 to 60, it
-sends `session.wake_policy {type: speech}` and `session.idle_timeout_s`; the
+The retired Python Host supported standby on API-key WebRTC calls
+(`POST /oracle/v2/calls`). The Rust Host's Oracle uses WebSockets.
+On the Python Host, `[openai] live_idle_timeout_s = 0` was the default.
+A value from 5 to 60 sent `session.wake_policy {type: speech}` and `session.idle_timeout_s`; the
 provider then pauses the session after that many idle seconds and the app gets
 `oracle_v2.standby {active: true}` (and `{active: false}` on waking, see
 docs/protocol.md). The Host's own idle close is unchanged: 180 s after the last
