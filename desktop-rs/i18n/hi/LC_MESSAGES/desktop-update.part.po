@@ -1,0 +1,38 @@
+msgid "Auto-download updates"
+msgstr "अपडेट अपने आप डाउनलोड करें"
+
+msgid "Build {} is available"
+msgstr "बिल्ड {} उपलब्ध है"
+
+msgid "Check for updates"
+msgstr "अपडेट खोजें"
+
+msgid "Checking…"
+msgstr "अपडेट खोजे जा रहे हैं…"
+
+msgid "Checking for desktop updates…"
+msgstr "Pod Desktop के अपडेट खोजे जा रहे हैं…"
+
+msgid "Could not check for or download the desktop update."
+msgstr "Pod Desktop का अपडेट खोजा या डाउनलोड नहीं किया जा सका।"
+
+msgid "Could not start the desktop update installer."
+msgstr "Pod Desktop का अपडेट इंस्टॉलर शुरू नहीं हो सका।"
+
+msgid "Download update"
+msgstr "अपडेट डाउनलोड करें"
+
+msgid "Desktop Update"
+msgstr "Pod Desktop अपडेट"
+
+msgid "Pod Desktop is up to date"
+msgstr "Pod Desktop अप टू डेट है"
+
+msgid "Restart to update"
+msgstr "अपडेट करने के लिए फिर से शुरू करें"
+
+msgid "Settings · Desktop update ready"
+msgstr "सेटिंग्स · Pod Desktop अपडेट तैयार है"
+
+msgid "Update ready — Restart Pod"
+msgstr "अपडेट तैयार है — Pod फिर से शुरू करें"

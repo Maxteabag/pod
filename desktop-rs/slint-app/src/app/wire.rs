@@ -540,6 +540,7 @@ fn wire_settings_and_switcher(window: &AppWindow) {
     window.on_setting_reset(|id, section| {
         with_window(|app, window| settings_view::reset(app, window, &id, section))
     });
+    window.on_desktop_update_open(|| with_window(|app, window| settings_view::open_desktop_update(app, window)));
     window.on_surface_chosen(|surface| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window())
             && !commands::run(&app, &window, &surface)

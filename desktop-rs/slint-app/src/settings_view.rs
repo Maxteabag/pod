@@ -152,7 +152,7 @@ fn host_update_row(app: &App) -> Option<SettingRow> {
         label: tr!("Software Update").into(),
         scope: SettingScope::Host.wire().into(),
         scope_label: SettingScope::Host.badge_label().into(),
-        host_update: crate::HostUpdateCardData {
+        software_update: crate::SoftwareUpdateCardData {
             current: card.current.into(),
             release: card.release.into(),
             message: card.message.into(),
@@ -166,6 +166,7 @@ fn host_update_row(app: &App) -> Option<SettingRow> {
             auto_update: state.auto_update.unwrap_or_default(),
             can_auto_update: engine.connected() && !state.checking && !state.saving_auto_update,
             can_update: card.can_update,
+            restart_ready: false,
         },
         ..SettingRow::default()
     })
@@ -321,13 +322,24 @@ fn information(app: &App, section: &str, scope: SettingScope) -> Vec<SettingRow>
                 .map(|(label, detail)| info(label, detail, SettingScope::Host))
                 .collect()
         }
-        ("ABOUT", SettingScope::Client) => vec![info(
-            // i18n: Settings > About, information row label (noun): this desktop app; the value is its version
-            &tr!("Desktop client"),
-            // i18n: Settings > About, the desktop app's version; {} is the version number
-            &tr!("Pod Desktop {}", env!("CARGO_PKG_VERSION")),
-            SettingScope::Client,
-        ), changelog::row()],
+        ("ABOUT", SettingScope::Client) => {
+            let version = env!("CARGO_PKG_VERSION");
+            let build = crate::app_update::short_sha(crate::app_update::BUILD_SHA);
+            // i18n: Settings > About, the desktop app's version; {} is the version number.
+            let mut detail = tr!("Pod Desktop {}", version);
+            if !build.is_empty() {
+                detail.push_str(&format!(" · {build}"));
+            }
+            if let Some(update) = crate::app_update::row(engine.settings().boolean(crate::app_update::AUTO_SETTING, true)) {
+                vec![update, changelog::row()]
+            } else {
+                vec![
+                    // i18n: Settings > About, information row label (noun): this desktop app; the value is its version.
+                    info(&tr!("Desktop client"), &detail, SettingScope::Client),
+                    changelog::row(),
+                ]
+            }
+        }
         _ => Vec::new(),
     }
 }
@@ -535,6 +547,8 @@ pub fn filter(rows: Vec<SettingRow>, query: &str) -> Vec<SettingRow> {
             let entry = crate::catalogue::find(&row.id);
             let aliases = if row.id == HOST_UPDATE {
                 &["update", "software update", "Host version", "release"][..]
+            } else if row.id == crate::app_update::CHECK {
+                &["desktop update", "check for updates", "desktop build"][..]
             } else if row.id == changelog::ID {
                 &["changelog", "what’s new", "release notes"][..]
             } else if row.id.starts_with("connector:") {
@@ -642,6 +656,15 @@ pub fn open(app: &App, window: &AppWindow) {
     crate::motion::sync(app, window);
     window.invoke_focus_settings();
     watch_pressure();
+}
+
+pub(crate) fn open_desktop_update(app: &App, window: &AppWindow) {
+    open(app, window);
+    category_chosen(app, window, "client");
+    let rows = window.get_setting_rows();
+    if let Some(index) = rows.iter().position(|row| row.id == crate::app_update::CHECK) {
+        window.set_setting_current(index as i32);
+    }
 }
 
 /// Opens the surface searched for `query`, at the first of `ids` it lists
@@ -770,6 +793,12 @@ pub(crate) fn has_preset_picker(id: &str) -> bool {
 
 /// Space/Enter or click (delta 0), or Left/Right on a row.
 pub fn change(app: &Rc<App>, window: &AppWindow, id: &str, delta: i32) {
+    if matches!(id, crate::app_update::CHECK | crate::app_update::DOWNLOAD | crate::app_update::RESTART | crate::app_update::AUTO) {
+        if delta == 0 {
+            crate::app_update::action(app, window, id);
+        }
+        return;
+    }
     if id == "host-modules" {
         if delta == 0 {
             scope_chosen(app, window, "host");

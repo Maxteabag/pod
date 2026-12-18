@@ -12,7 +12,7 @@ import { Field } from "fields.slint";
 import { ToggleRow } from "agent_controls.slint";
 import { IconButton, TextButton } from "kit/buttons.slint";
 
-export struct HostUpdateCardData {
+export struct SoftwareUpdateCardData {
     current: string,
     release: string,
     message: string,
@@ -23,6 +23,7 @@ export struct HostUpdateCardData {
     can-check: bool,
     show-update: bool,
     can-update: bool,
+    restart-ready: bool,
     show-auto-update: bool,
     auto-update: bool,
     can-auto-update: bool,
@@ -54,14 +55,19 @@ export struct SettingRow {
     scope: string,
     // Short localized scope tag shown beside matches during unified search.
     scope-label: string,
-    host-update: HostUpdateCardData,
+    software-update: SoftwareUpdateCardData,
 }
 
 component SoftwareUpdateCard inherits Rectangle {
-    in property <HostUpdateCardData> update;
+    in property <SoftwareUpdateCardData> update;
     in property <string> title;
     in property <bool> keyboard-current;
     in property <bool> auto-selected;
+    in property <bool> desktop;
+    out property <string> update-id: root.desktop ? "desktop-software-update" : "host-software-update";
+    property <string> install-id: root.desktop
+        ? (root.update.restart-ready ? "desktop-update-restart" : "desktop-update-download") : "host-update-start";
+    out property <string> auto-id: root.desktop ? "desktop-update-auto" : "host-update-auto";
     callback action(string);
     preferred-height: body.preferred-height;
     border-radius: Look.r-card;
@@ -75,7 +81,7 @@ component SoftwareUpdateCard inherits Rectangle {
         Text {
             text: root.title;
             accessible-role: text;
-            accessible-id: "host-software-update";
+            accessible-id: root.update-id;
             accessible-label: self.text;
             color: Palette.chrome-text;
             font-size: ChromeText.heading;
@@ -132,31 +138,37 @@ component SoftwareUpdateCard inherits Rectangle {
         if root.update.show-auto-update: HorizontalLayout {
             alignment: start;
             ToggleRow {
-                label: @tr("Auto-update Host");
-                control-id: "host-update-auto";
+                // i18n: Settings > About, toggle for automatically downloading desktop updates.
+                label: root.desktop ? @tr("Auto-download updates") : @tr("Auto-update Host");
+                control-id: root.auto-id;
                 checked: root.update.auto-update;
                 enabled: root.update.can-auto-update;
                 keyboard-selected: root.keyboard-current && root.auto-selected;
-                toggled => { root.action("host-update-auto"); }
+                toggled => { root.action(root.auto-id); }
             }
         }
         HorizontalLayout {
             spacing: Space.normal;
             alignment: start;
             TextButton {
+                // i18n: Settings software update card, action to check for updates or indicate a check is in progress.
                 text: root.update.checking ? @tr("Checking…") : @tr("Check for updates");
-                accessible-id: "host-update-check";
+                accessible-id: root.desktop ? "desktop-update-check" : "host-update-check";
                 enabled: root.update.can-check;
-                clicked => { root.action("host-software-update"); }
+                clicked => { root.action(root.update-id); }
             }
             if root.update.show-update: TextButton {
-                text: root.update.updating ? @tr("Updating…") : @tr("Update Pod Host");
-                accessible-id: "host-update-start";
+                // i18n: Settings > About, action to restart Pod Desktop and install the verified update.
+                text: root.desktop ? (root.update.restart-ready ? @tr("Restart to update")
+                    // i18n: Settings > About, action to download an available desktop update.
+                    : @tr("Download update")) : root.update.updating ? @tr("Updating…") : @tr("Update Pod Host");
+                accessible-id: root.install-id;
                 primary: true;
                 enabled: root.update.can-update;
-                clicked => { root.action("host-update-start"); }
+                clicked => { root.action(root.install-id); }
             }
             if root.update.command != "": TextButton {
+                // i18n: Host software update card, action to copy the command that installs the update.
                 text: @tr("Copy command");
                 accessible-id: "host-update-copy";
                 clicked => { root.action("host-update-copy"); }
@@ -199,7 +211,8 @@ export component Settings inherits Rectangle {
     }
 
     function update-current() -> bool {
-        return root.actionable(root.current) && root.rows[root.current].kind == "host-software-update";
+        return root.actionable(root.current) && (root.rows[root.current].kind == "host-software-update"
+            || root.rows[root.current].kind == "desktop-software-update");
     }
 
     function actionable(index: int) -> bool {
@@ -307,11 +320,14 @@ export component Settings inherits Rectangle {
             if (event.text == Key.End) { root.navigate(root.next(root.rows.length, -1)); return accept; }
             if (event.text == Key.Return || event.text == " ") {
                 if (root.update-current() && root.update-action != 0) {
-                    let update = root.rows[root.current].host-update;
+                    let update = root.rows[root.current].software-update;
+                    let desktop = root.rows[root.current].kind == "desktop-software-update";
                     if (root.update-action == 2) {
-                        if (update.can-auto-update) { root.activated("host-update-auto"); }
-                    } else if (update.can-update) { root.activated("host-update-start"); }
-                    else if (update.command != "") { root.activated("host-update-copy"); }
+                        if (update.can-auto-update) { root.activated(desktop ? "desktop-update-auto" : "host-update-auto"); }
+                    } else if (update.can-update) {
+                        root.activated(desktop ? (update.restart-ready ? "desktop-update-restart" : "desktop-update-download")
+                            : "host-update-start");
+                    } else if (update.command != "") { root.activated("host-update-copy"); }
                 } else if (root.actionable(root.current)) {
                     root.activated(root.rows[root.current].id);
                 }
@@ -319,7 +335,7 @@ export component Settings inherits Rectangle {
             }
             if (event.text == Key.LeftArrow || event.text == Key.RightArrow || event.text == "+" || event.text == "=" || event.text == "-") {
                 if (root.update-current()) {
-                    let update = root.rows[root.current].host-update;
+                    let update = root.rows[root.current].software-update;
                     if (event.text == Key.RightArrow) {
                         if (root.update-action == 0 && (update.show-update || update.command != "")) {
                             root.update-action = 1;
@@ -669,7 +685,7 @@ export component Settings inherits Rectangle {
                         }
                     }
                 for row[index] in root.rows: setting := Rectangle {
-                    property <bool> is-update: row.kind == "host-software-update";
+                    property <bool> is-update: row.kind == "host-software-update" || row.kind == "desktop-software-update";
                     // Reserve the full title, scope and shortcut before placing a value beside them.
                     property <bool> has-value: (row.kind == "action" || row.kind == "info") && row.detail != "";
                     property <length> value-room: self.width - 2 * Space.medium - Space.gutter
@@ -745,7 +761,8 @@ export component Settings inherits Rectangle {
                         width: Math.max(0px, parent.width - Space.medium);
                         visible: parent.is-update;
                         height: self.preferred-height;
-                        update: row.host-update;
+                        update: row.software-update;
+                        desktop: row.kind == "desktop-software-update";
                         title: row.label;
                         keyboard-current: parent.is-current && keys.has-focus;
                         background: self.keyboard-current ? Focus.cursor : Palette.control;
@@ -753,7 +770,7 @@ export component Settings inherits Rectangle {
                         action(id) => {
                             root.moved(index);
                             keys.focus();
-                            root.update-action = id == "host-update-auto" ? 2 : id == "host-software-update" ? 0 : 1;
+                            root.update-action = id == self.auto-id ? 2 : id == self.update-id ? 0 : 1;
                             root.activated(id);
                         }
                     }

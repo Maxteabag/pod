@@ -278,6 +278,7 @@ pub(crate) fn run() {
     APP.with(|a| *a.borrow_mut() = Some(state.clone()));
     wire_window(&state, &window);
     crate::studio::wire(&window);
+    crate::app_update::start(&window, headless);
 
     // `--theme` is the reading theme from now on, like choosing it.
     if arg("--theme").is_some() && state.engine.borrow().reading_theme() != theme {
@@ -342,6 +343,7 @@ pub(crate) fn run() {
         eprintln!("clarp-slint: {error}");
         std::process::exit(1);
     }
+    crate::app_update::stop();
     crate::playback::shutdown();
     #[cfg(windows)]
     platform::diagnostics::stop();
