@@ -12,11 +12,17 @@ impl Conversation {
             wire.phone(frame);
         }
         match event["type"].as_str().unwrap_or("") {
-            "oracle_v2.realtime_input" if self.openai_realtime() => {
+            "oracle_v2.realtime_input" if self.item_bound_realtime() => {
                 self.realtime_changed(event["item_id"].as_str());
             }
-            "session.input_transcript.delta" if self.openai_realtime() => {
+            "session.input_transcript.delta" if self.item_bound_realtime() => {
                 self.realtime_words(event, wire, now);
+            }
+            "oracle_v2.usage" if self.muse_realtime() => wire.phone(event.clone()),
+            "oracle_v2.input_transcript.partial"
+                if self.muse_realtime() && !self.held && !self.closing && !self.closed =>
+            {
+                wire.phone(event.clone());
             }
             "session.output_audio.delta" => {
                 let sound = python::b64decode(event["delta"].as_str().unwrap_or(""));
@@ -33,9 +39,9 @@ impl Conversation {
             "oracle_v2.gemini_audio_complete" if self.voice_protocol == VoiceProtocol::Gemini => {
                 self.drain_audio(wire);
             }
-            "oracle_v2.interrupt_ack" if self.openai_realtime() => wire.phone(event.clone()),
+            "oracle_v2.interrupt_ack" if self.item_bound_realtime() => wire.phone(event.clone()),
             "oracle_v2.realtime_audio_complete"
-                if self.voice_protocol == VoiceProtocol::OpenAIRealtime =>
+                if self.item_bound_realtime() =>
             {
                 self.drain_audio(wire);
             }
@@ -172,7 +178,7 @@ impl Conversation {
         let session = self.provider_session.as_str();
         // Words go on where the same side last spoke on this connection, while those words
         // were not routed yet, soon enough after them, and not without end.
-        let realtime = self.openai_realtime();
+        let realtime = self.item_bound_realtime();
         let has_live_fragment = self.fragments.len() > self.history_len;
         let goes_on = self.fragments.last_mut().filter(|last| {
             has_live_fragment

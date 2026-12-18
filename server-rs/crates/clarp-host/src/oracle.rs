@@ -15,10 +15,10 @@
 use std::sync::Arc;
 
 use axum::body::Bytes;
-use axum::extract::{Query, State};
+use axum::extract::{DefaultBodyLimit, Query, State};
 use axum::http::StatusCode;
-use axum::routing::get;
-use axum::{Json, Router};
+use axum::routing::{get, put};
+use axum::{Extension, Json, Router};
 use clarp_kernel::oracle::{
     self, Agent, ELEVEN_MODEL_KEY, ElevenVoice, PRIMARY_BACKEND_KEY, PRIMARY_EFFORT_KEY,
     PRIMARY_MODEL_KEY, VOICE_KEY, Voices,
@@ -26,7 +26,7 @@ use clarp_kernel::oracle::{
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 
-use crate::edge::{ApiError, App};
+use crate::edge::{ApiError, App, Principal};
 use crate::fleet::{Directory, Member, NotMade};
 use crate::owner::{self, OwnerFile};
 use crate::personas::object;
@@ -231,6 +231,7 @@ fn voice_plan(app: &App, directory: &Directory) -> (Value, managed::Access) {
     let said = owner::voices(&file);
     let eleven_model = text("elevenlabs_model");
     let eleven_voice = text("elevenlabs_voice");
+    let muse_voice = text("muse_voice");
     // A managed Host should offer a callable default before a phone has ever
     // opened the picker. Explicit phone and file choices still win.
     let managed_default = matches!(access, managed::Access::Live(_))
@@ -263,6 +264,11 @@ fn voice_plan(app: &App, directory: &Directory) -> (Value, managed::Access) {
                 .unwrap_or(oracle::ELEVEN_MODELS[0]),
             voice: eleven_voice.as_deref().unwrap_or(oracle::ELEVEN_VOICE),
         }),
+        muse: (matches!(access, managed::Access::Personal) && owners.key("muse").is_some())
+            .then(|| directory.setting(oracle::MUSE_VOICE_KEY)
+                .and_then(oracle::muse_voice)
+                .or_else(|| muse_voice.as_deref().and_then(oracle::muse_voice))
+                .unwrap_or(oracle::MUSE_VOICE)),
     };
     let mut choice = voices.status();
     if managed_default {
@@ -279,6 +285,10 @@ fn voice_plan(app: &App, directory: &Directory) -> (Value, managed::Access) {
             "model": clarp_oracle::realtime::MODEL,
             "voice": clarp_oracle::realtime::VOICE,
         });
+    }
+    if matches!(access, managed::Access::Personal)
+        && app.config.speech_keys.as_ref().is_some_and(|path| path.is_file()) {
+        choice["muse_key_configurable"] = json!(true);
     }
     access.project(&mut choice);
     if matches!(access, managed::Access::Personal) {
@@ -336,9 +346,18 @@ async fn choose_voice<P: OracleControlPort>(
                 .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "Unknown Eleven Realtime model"))?
                 .to_owned(),
         ),
+        ("muse", Some(model)) if model != oracle::MUSE_MODEL => {
+            return Err(ApiError::new(StatusCode::BAD_REQUEST, "Unknown Muse Realtime Voice model"));
+        }
         _ => None,
     };
-    let told = port.voice_choose(chosen, model).await?;
+    let voice = match (chosen, said.get("voice")) {
+        ("muse", Some(voice)) => Some(voice.as_str().and_then(oracle::muse_voice)
+            .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "Invalid Muse voice ID"))?
+            .to_owned()),
+        _ => None,
+    };
+    let told = port.voice_choose(chosen, model, voice).await?;
     Ok(Json(picker.show(told)))
 }
 
@@ -365,8 +384,41 @@ pub fn control_routes_for<P: OracleControlPort>() -> Router<P> {
         )
 }
 
+async fn save_muse_key(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    headers: axum::http::HeaderMap,
+    body: Bytes,
+) -> Answered {
+    if app.config.auth_token.is_empty() {
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Host owner authentication required"));
+    }
+    if !principal.connector_owner(&app) || principal.is_agent_request(&headers) {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "Host owner access required"));
+    }
+    let request = serde_json::from_slice::<Value>(&body).ok();
+    let Some(key) = request.as_ref().and_then(|value| value["api_key"].as_str())
+        .map(str::trim).filter(|key| (16..=1024).contains(&key.len())
+            && key.bytes().all(|byte| byte.is_ascii_graphic()))
+    else {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Invalid Meta Model API key"));
+    };
+    let _turn = app.oracle.turn.lock().await;
+    let directory = app.fleet.directory();
+    let (choice, _) = voice_plan(&app, &directory);
+    if choice["muse_key_configurable"] != true {
+        return Err(ApiError::new(StatusCode::CONFLICT, "Meta API keys are configurable on personal Hosts with a speech configuration file"));
+    }
+    let file = OwnerFile::new(app.config.speech_keys.clone());
+    file.set_muse_key(key).map_err(|_| ApiError::new(
+        StatusCode::INTERNAL_SERVER_ERROR, "The Host could not update its speech configuration",
+    ))?;
+    Ok(Json(voice_told(&app, &directory)))
+}
+
 pub fn routes() -> Router<App> {
     control_routes_for::<App>()
+        .route("/oracle/muse-key", put(save_muse_key).layer(DefaultBodyLimit::max(4096)))
         .merge(delegations::routes())
         .merge(handoffs::routes())
         .merge(call::routes())

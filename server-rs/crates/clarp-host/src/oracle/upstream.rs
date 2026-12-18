@@ -8,9 +8,9 @@ use super::{
 };
 use crate::edge::App;
 use crate::ids;
-use clarp_kernel::oracle::conversation::{Hook, ReadoutWrite};
+use clarp_kernel::oracle::conversation::{Fragment, Hook, ReadoutWrite};
 use clarp_kernel::oracle::gemini::{self, Effect, Gemini};
-use clarp_kernel::oracle::{GEMINI_DUPLEX_MODEL, GEMINI_LIVE_MODEL};
+use clarp_kernel::oracle::{GEMINI_DUPLEX_MODEL, GEMINI_LIVE_MODEL, MUSE_MODEL};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -21,6 +21,7 @@ mod duplex;
 mod failure;
 pub(super) use failure::Failure;
 mod renewal;
+mod muse;
 pub(super) use duplex::event as provider_event;
 use duplex::exchange;
 
@@ -60,6 +61,7 @@ enum Protocol {
     GptLive,
     Gemini(Box<Second>),
     Realtime(realtime::Session),
+    Muse(Box<muse::Connection>),
 }
 struct Second {
     machine: Gemini,
@@ -92,6 +94,7 @@ fn discard_input_events(events: &mut VecDeque<Value>) {
             Some(
                 Gemini::MANAGED_INPUT_START
                     | "session.input_transcript.delta"
+                    | "oracle_v2.input_transcript.partial"
                     | "session.delegation.created"
             )
         )
@@ -318,6 +321,9 @@ impl Upstream {
                 secrets: vec![key],
             });
         }
+        if choice["provider"] == "muse" {
+            return muse::open(app, &choice, direct).await;
+        }
         if choice["provider"] == "elevenlabs" {
             let secret = app.ears.key("elevenlabs")?;
             let model = choice["elevenlabs"]["model"].as_str()?;
@@ -413,9 +419,14 @@ impl Upstream {
     fn identity<'a>(&'a self, app: &'a App) -> (&'static str, &'a str) {
         match &self.protocol {
             Protocol::GptLive => ("openai", app.config.live_model),
+            Protocol::Muse(_) => ("muse", MUSE_MODEL),
             Protocol::Gemini(gemini) => ("gemini", gemini.machine.model()),
             Protocol::Realtime(session) => (session.provider(), session.model()),
         }
+    }
+
+    pub fn provider_name(&self, app: &App) -> &str {
+        self.identity(app).0
     }
 
     fn report(&self, app: &App, failure: &Failure) -> Value {
@@ -493,6 +504,7 @@ impl Upstream {
             Protocol::Gemini(s) => s.machine.began && !s.machine.closed,
             Protocol::GptLive => true,
             Protocol::Realtime(s) => s.ready_for_readouts(),
+            Protocol::Muse(s) => s.session.ready(),
         }
     }
 
@@ -522,6 +534,7 @@ impl Upstream {
                 Some((s.opened + Duration::from_secs(gemini::SETUP_SECONDS)).into())
             }
             Protocol::Realtime(s) => s.deadline(),
+            Protocol::Muse(s) => s.setup_deadline(),
             _ => None,
         }
     }
@@ -530,11 +543,13 @@ impl Upstream {
             Protocol::Gemini(s) => s.setup_expired_at(s.now()),
             Protocol::GptLive => false,
             Protocol::Realtime(s) => s.expired(),
+            Protocol::Muse(s) => s.setup_deadline().is_some_and(|at| tokio::time::Instant::now() >= at),
         }
     }
     pub fn realtime_model(&self) -> Option<&str> {
         match &self.protocol {
             Protocol::Realtime(session) => Some(session.model()),
+            Protocol::Muse(_) => Some(MUSE_MODEL),
             _ => None,
         }
     }
@@ -544,6 +559,7 @@ impl Upstream {
     pub fn used(&self) -> Option<Value> {
         match &self.protocol {
             Protocol::Gemini(second) => Some(second.machine.usage(second.now())),
+            Protocol::Muse(s) => Some(s.usage()),
             _ => None,
         }
     }
@@ -578,7 +594,10 @@ impl Upstream {
         self.apply(vec![end]).await
     }
 
-    pub async fn resume(&mut self, reason: &str) -> Result<bool, ()> {
+    pub async fn resume(&mut self, reason: &str, fragments: &[Fragment]) -> Result<bool, ()> {
+        if self.is_muse() {
+            return self.reconnect_muse(fragments, false).await;
+        }
         if self.duplex() {
             return self.reconnect_duplex(reason).await;
         }
@@ -636,6 +655,18 @@ impl Upstream {
                     app.oracle.calls.health(true);
                 }
                 effects
+            }
+            Protocol::Muse(s) => {
+                if let Some(failure) = failure {
+                    if !s.session.ready() {
+                        self.failures.push(failure);
+                        return Err(());
+                    }
+                    let notice = self.report(app, &failure);
+                    self.events.push_back(notice);
+                    return Ok(());
+                }
+                s.receive(&event)
             }
             Protocol::Realtime(session) => {
                 let effects = session.receive(&event);
@@ -712,6 +743,12 @@ impl Upstream {
                 }
             }
             Protocol::Realtime(session) => session.send(&event),
+            Protocol::Muse(s) => {
+                if matches!(event["type"].as_str(), Some("oracle_v2.suspend_input" | "oracle_v2.interrupt")) {
+                    discard_input_events(&mut self.events);
+                }
+                s.send(&event, &self.secrets[0])
+            }
         };
         self.apply_output(effects, receipt).await
     }
@@ -730,6 +767,12 @@ impl Upstream {
         let effects = match &mut self.protocol {
             Protocol::GptLive => return Ok(()),
             Protocol::Realtime(session) => session.hook(hook),
+            Protocol::Muse(s) => {
+                if matches!(hook, Hook::LocalInterrupt) {
+                    discard_input_events(&mut self.events);
+                }
+                s.hook(hook)
+            }
             Protocol::Gemini(s) => match hook {
                 Hook::LocalInterrupt => {
                     discard_input_events(&mut self.events);

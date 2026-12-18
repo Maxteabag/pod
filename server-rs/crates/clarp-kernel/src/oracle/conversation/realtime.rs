@@ -43,8 +43,12 @@ pub(super) enum Withdrawal {
 }
 
 impl Conversation {
-    pub fn openai_realtime(&self) -> bool {
-        self.voice_protocol == VoiceProtocol::OpenAIRealtime
+    pub fn item_bound_realtime(&self) -> bool {
+        matches!(self.voice_protocol, VoiceProtocol::OpenAIRealtime | VoiceProtocol::Muse)
+    }
+
+    pub fn muse_realtime(&self) -> bool {
+        self.voice_protocol == VoiceProtocol::Muse
     }
 
     pub(super) fn retire_input(&mut self) {
@@ -139,7 +143,7 @@ impl Conversation {
             readout_owner,
         }));
         self.routing += 1;
-        if self.openai_realtime() && !self.bind_realtime_request(id, event) {
+        if self.item_bound_realtime() && !self.bind_realtime_request(id, event) {
             self.finish_request(id, wire);
             return;
         }
@@ -302,7 +306,7 @@ impl Conversation {
         }
         match self.voice_protocol {
             VoiceProtocol::Gemini => seen > self.routed_revision,
-            VoiceProtocol::OpenAIRealtime => self.realtime_input.as_ref().is_some_and(|input| {
+            VoiceProtocol::OpenAIRealtime | VoiceProtocol::Muse => self.realtime_input.as_ref().is_some_and(|input| {
                 input.request.as_deref() == Some(id) && input.words == Some(self.revision)
             }),
             _ => true,

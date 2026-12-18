@@ -570,12 +570,24 @@ pub fn oracle_voice_choices(status: &Object) -> Vec<Choice> {
                 choices.push(Choice::new(format!("{provider}/{model}"), oracle_voice_label(provider, model)));
             }
         }
-        if choices.len() == before && matches!(provider, "gemini" | "openai" | "elevenlabs") {
+        if choices.len() == before && matches!(provider, "gemini" | "openai" | "elevenlabs" | "muse") {
             let model = status.get(provider).and_then(|v| v["model"].as_str()).unwrap_or_default();
             choices.push(Choice::new(provider, oracle_voice_label(provider, model)));
         }
     }
     choices
+}
+
+pub fn oracle_muse_voices(status: &Object) -> Vec<Choice> {
+    status.get("muse").and_then(|muse| muse["voices"].as_array())
+        .into_iter().flatten().filter_map(Value::as_str)
+        .map(|voice| Choice::new(voice, voice))
+        .collect()
+}
+
+pub fn oracle_muse_voice(status: &Object) -> String {
+    status.get("muse").and_then(|muse| muse["voice"].as_str())
+        .unwrap_or_default().to_owned()
 }
 
 pub fn oracle_voice_selection(status: &Object) -> Choice {
@@ -598,6 +610,7 @@ fn oracle_voice_label(provider: &str, model: &str) -> String {
         ("elevenlabs", "eleven_realtime_v1_mini") => "Eleven Realtime v1 Mini",
         ("elevenlabs", "eleven_realtime_v1_max") => "Eleven Realtime v1 Max",
         ("elevenlabs", _) => "ElevenLabs",
+        ("muse", _) => "Muse Realtime Voice",
         _ => model,
     }.into()
 }

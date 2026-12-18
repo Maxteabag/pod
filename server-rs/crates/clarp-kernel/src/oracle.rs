@@ -44,7 +44,60 @@ pub const PRIMARY_EFFORT_KEY: &str = "oracle.primary_effort";
 /// Under what the choice of a voice is kept, and the voices there are.
 pub const VOICE_KEY: &str = "oracle.voice_provider";
 pub const ELEVEN_MODEL_KEY: &str = "oracle.elevenlabs_model";
-pub const VOICES: [&str; 3] = ["openai", "gemini", "elevenlabs"];
+pub const VOICES: [&str; 4] = ["openai", "gemini", "elevenlabs", "muse"];
+pub const MUSE_MODEL: &str = "muse-realtime-voice-1.0";
+pub const MUSE_VOICE: &str = "jade";
+pub const MUSE_VOICE_KEY: &str = "oracle.muse_voice";
+
+// The published voice IDs accepted by the Muse Realtime Voice handshake.
+pub const MUSE_VOICES: &[&str] = &[
+    "album", "alloy", "almanac", "amber", "anchor", "andes", "anthem",
+    "apricot", "aquamarine", "aspen", "atlas", "autumn", "balloon", "banner",
+    "barometer", "basalt", "basket", "bay", "bedrock", "bell", "bicycle",
+    "birch", "bison", "blanket", "bluebird", "blues", "bolt", "bonfire",
+    "boulder", "brass", "breeze", "bronze", "brush", "cabin", "canary",
+    "canoe", "canopy", "canyon", "cape", "cedar", "cello", "ceramic",
+    "chamomile", "chess", "chrome", "cinder", "cirrus", "citrus", "clarinet",
+    "clay", "clef", "cliff", "clock", "clover", "coast", "coat",
+    "cobalt", "cobblestone", "cocoon", "coffee", "comet", "concerto", "copper",
+    "cornerstone", "cottage", "countryside", "courtyard", "cove", "crimson", "crown",
+    "crystal", "cup", "cymbal", "dawn", "daylight", "denim", "desert",
+    "diamond", "dome", "dove", "drum", "dusk", "easel", "elm",
+    "emerald", "evergreen", "facet", "felt", "fern", "fieldstone", "fireplace",
+    "firework", "fjord", "flagpole", "flannel", "flare", "flash", "flint",
+    "flute", "forest", "fort", "fountain", "frost", "garden", "gate",
+    "glacier", "glider", "gold", "granite", "graphite", "gravel", "groove",
+    "grove", "guitar", "hammock", "harp", "haven", "hawk", "haze",
+    "hazel", "hearth", "heather", "hill", "hillside", "holly", "honeycomb",
+    "ink", "iris", "iron", "island", "ivy", "jade", "jazz",
+    "juniper", "kettle", "kite", "ladder", "lake", "lakeshore", "lakeside",
+    "lamp", "landmark", "lantern", "laurel", "leaf", "leather", "legend",
+    "letter", "lighthouse", "linden", "linen", "lounge", "lyric", "magnolia",
+    "mandolin", "maple", "marble", "marina", "medal", "medley", "melody",
+    "meridian", "merino", "midnight", "mint", "molecule", "monument", "moon",
+    "moonlight", "moss", "mountain", "mural", "nebula", "nickel", "nimbus",
+    "nocturne", "north", "oak", "oasis", "ocean", "olive", "opal",
+    "orbit", "orchard", "orchid", "palette", "patio", "peak", "pearl",
+    "pen", "pendulum", "piano", "pier", "pillar", "planet", "plateau",
+    "plume", "podium", "poppy", "prairie", "prism", "puzzle", "quartz",
+    "quill", "rain", "rainfall", "rapids", "redwood", "reef", "rhythm",
+    "ridge", "ripple", "river", "riverbank", "robin", "rocket", "rowan",
+    "ruler", "sage", "sail", "sand", "sandstone", "sapphire", "satellite",
+    "saxophone", "scooter", "seashore", "seaside", "sequoia", "shelter", "sienna",
+    "silk", "silver", "skateboard", "skylark", "skyline", "slate", "snow",
+    "snowfall", "solstice", "sonata", "spire", "spring", "spruce", "stamp",
+    "star", "starlight", "station", "statue", "steel", "stone", "summer",
+    "summit", "sun", "sunlight", "sunrise", "sunshine", "swan", "tambourine",
+    "tangerine", "teal", "tent", "terrace", "thistle", "thunder", "tide",
+    "timber", "tower", "trail", "truck", "tuba", "tugboat", "tulip",
+    "turbine", "tweed", "valley", "velvet", "vinyl", "violin", "wagon",
+    "walnut", "waltz", "wave", "whistle", "wind", "winter", "woodland",
+    "wool", "zenith",
+];
+
+pub fn muse_voice(value: &str) -> Option<&str> {
+    MUSE_VOICES.contains(&value).then_some(value)
+}
 pub const ELEVEN_MODELS: [&str; 2] = ["eleven_realtime_v1_mini", "eleven_realtime_v1_max"];
 pub const ELEVEN_VOICE: &str = "brian";
 /// The model of the second voice, where the owner names no other.
@@ -265,6 +318,7 @@ pub struct Voices<'a> {
     pub usual: &'a str,
     /// Eleven Realtime uses its own model and voice names.
     pub elevenlabs: Option<ElevenVoice<'a>>,
+    pub muse: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -307,6 +361,7 @@ impl Voices<'_> {
             .into_iter()
             .chain(second)
             .chain(elevenlabs)
+            .chain(self.muse.map(|_| "muse"))
             .collect()
     }
 
@@ -329,6 +384,7 @@ impl Voices<'_> {
         let fallback = (choice != current).then_some(match choice {
             "elevenlabs" if self.elevenlabs.is_none() => "Eleven Realtime is disabled on this Host",
             "elevenlabs" => "Eleven Realtime needs an ElevenLabs API key on this Host",
+            "muse" => "Muse Realtime Voice needs a Meta Model API key on this personal Host",
             _ => "Gemini Live needs a Gemini API key on this Host",
         });
         let mut status = json!({
@@ -339,6 +395,12 @@ impl Voices<'_> {
         if let Some(elevenlabs) = self.elevenlabs.filter(|voice| voice.has_key) {
             status["elevenlabs"] = json!({
                 "model": elevenlabs.model, "voice": elevenlabs.voice, "models": ELEVEN_MODELS,
+            });
+        }
+        if let Some(voice) = self.muse {
+            status["muse"] = json!({
+                "model": MUSE_MODEL, "models": [MUSE_MODEL],
+                "voice": voice, "voices": MUSE_VOICES
             });
         }
         status

@@ -488,6 +488,38 @@ fn voice() -> Vec<Setting> {
         )
         .detail(|app| presenter::oracle_voice_selection(app.engine.borrow().oracle_voice_status()).label)
         .when(|app| !app.engine.borrow().oracle_voice_status().is_empty()),
+        Setting::action(entry::ORACLE_MUSE_KEY, "VOICE & AUDIO", |app, _| {
+            use crate::platform::clipboard::{self, Contents, Request};
+            let Some(pairing) = app.engine.borrow().media_pairing_for("") else { return };
+            let app = Rc::downgrade(app);
+            clipboard::read(Request::Text, move |contents| {
+                let Some(app) = app.upgrade() else { return };
+                let mut engine = app.engine.borrow_mut();
+                if engine.media_pairing_for("").as_ref() != Some(&pairing) {
+                    engine.report_error(&tr!("The paired Host changed before the key could be saved"));
+                    return;
+                }
+                match contents {
+                    Contents::Text(key) if !key.trim().is_empty() => engine.set_oracle_muse_key(key.trim()),
+                    _ => engine.report_error(&tr!("Copy a Meta Model API key first")),
+                }
+            });
+        })
+        .when(|app| app.engine.borrow().oracle_voice_status().get("muse_key_configurable")
+            .and_then(serde_json::Value::as_bool) == Some(true)),
+        Setting::choice(
+            entry::ORACLE_MUSE_VOICE,
+            "VOICE & AUDIO",
+            |app| presenter::oracle_muse_voices(app.engine.borrow().oracle_voice_status()),
+            |app| presenter::oracle_muse_voice(app.engine.borrow().oracle_voice_status()),
+            |app, _, value| app.engine.borrow_mut().set_oracle_muse_voice(value),
+        )
+        .when(|app| {
+            let engine = app.engine.borrow();
+            let status = engine.oracle_voice_status();
+            status.get("selected").and_then(serde_json::Value::as_str) == Some("muse")
+                && status.get("muse").is_some()
+        }),
         Setting::choice(
             entry::VOICE_FALLBACK,
             "VOICE & AUDIO",

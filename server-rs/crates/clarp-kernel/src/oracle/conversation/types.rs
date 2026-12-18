@@ -239,6 +239,7 @@ pub(in crate::oracle) enum VoiceProtocol {
     Gemini,
     ElevenLabs,
     OpenAIRealtime,
+    Muse,
 }
 
 impl VoiceProtocol {
@@ -247,6 +248,6 @@ impl VoiceProtocol {
     }
 
     pub(in crate::oracle) fn isolates_input(self) -> bool {
-        matches!(self, Self::Gemini | Self::OpenAIRealtime)
+        matches!(self, Self::Gemini | Self::OpenAIRealtime | Self::Muse)
     }
 }

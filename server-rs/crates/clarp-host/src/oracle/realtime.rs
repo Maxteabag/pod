@@ -36,7 +36,7 @@ pub(super) struct Session {
     input: (usize, bool),
 }
 
-fn convert_effects(effects: Vec<ElevenEffect>) -> Vec<Effect> {
+pub(super) fn convert_effects(effects: Vec<ElevenEffect>) -> Vec<Effect> {
     effects
         .into_iter()
         .map(|effect| match effect {

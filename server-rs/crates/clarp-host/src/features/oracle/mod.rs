@@ -29,6 +29,7 @@ pub const CAPABILITIES: &[&str] = &[
     "oracle_openai_realtime",
     "oracle_internal_primary",
     "oracle_eleven_realtime",
+    "oracle_muse_voice",
     "oracle_eleven_norwegian_transcription",
 ];
 

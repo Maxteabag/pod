@@ -3,12 +3,12 @@
 //! forwarding any new microphone packet. The phone stays on its original call.
 
 use super::*;
-use clarp_kernel::oracle::conversation::Fragment;
 use serde_json::json;
 
 impl Upstream {
     pub fn needs_fresh_input(&self) -> bool {
-        matches!(&self.protocol, Protocol::Gemini(s)
+        matches!(&self.protocol, Protocol::Muse(s) if s.session.held())
+            || matches!(&self.protocol, Protocol::Gemini(s)
             if s.personal() && s.microphone == Microphone::HeldWithInput)
     }
 
@@ -18,6 +18,11 @@ impl Upstream {
         fragments: &[Fragment],
         waiting: VecDeque<Message>,
     ) -> Result<(), ()> {
+        if self.is_muse() {
+            // A held Muse socket can still have uncommitted samples. A new
+            // handshake fences them before the phone's microphone resumes.
+            return self.reconnect_muse(fragments, true).await?.then_some(()).ok_or(());
+        }
         let Protocol::Gemini(second) = &mut self.protocol else {
             return Err(());
         };

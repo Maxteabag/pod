@@ -447,7 +447,7 @@ impl Session<'_> {
             ToCall::Resume => {
                 if machine.held() && self.check_input {
                     self.retired.through(boundary);
-                    if !machine.openai_realtime() {
+                    if !machine.item_bound_realtime() || machine.muse_realtime() {
                         said.voice(json!({"type":"oracle_v2.resume_input"}));
                     }
                 }
@@ -603,6 +603,8 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
     } else if let Some(model) = voice.realtime_model() {
         if model == clarp_oracle::realtime::MODEL {
             machine.use_openai_realtime();
+        } else if model == clarp_kernel::oracle::MUSE_MODEL {
+            machine.use_muse();
         } else {
             machine.use_elevenlabs();
         }
@@ -613,7 +615,7 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
     let mut session = Session {
         app,
         call: &call,
-        check_input: machine.openai_realtime() || voice.personal_gemini() || voice.managed(),
+        check_input: machine.item_bound_realtime() || voice.personal_gemini() || voice.managed(),
         machine,
         began: Instant::now(),
         said: Said::default(),
@@ -748,9 +750,12 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
     session.end(&ending).await;
     if let Some(used) = voice.used() {
         eprintln!(
-            "oracleV2Close provider=gemini seconds={} voice_estimate_usd={} reconnects={}",
+            "oracleV2Close provider={} seconds={} voice_estimate_usd={} reconnects={}",
+            voice.provider_name(app),
             used["seconds"],
-            session.machine.usage()["voice_estimate_usd"],
+            if voice.is_muse() { used["voice_estimate_usd"].clone() } else {
+                session.machine.usage()["voice_estimate_usd"].clone()
+            },
             used["reconnects"]
         );
     }

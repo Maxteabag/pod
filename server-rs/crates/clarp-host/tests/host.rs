@@ -203,6 +203,8 @@ mod oracle_direct;
 mod oracle_eleven;
 #[path = "host/oracle_gemini_models.rs"]
 mod oracle_gemini_models;
+#[path = "host/oracle_muse.rs"]
+mod oracle_muse;
 #[path = "host/oracle_openai_realtime.rs"]
 mod oracle_openai_realtime;
 #[path = "host/oracle_internal_primary.rs"]
@@ -40353,7 +40355,7 @@ fn the_oracles_contact_and_its_voice_are_chosen_kept_and_held_against_the_agents
     );
     assert_eq!(voice(&host), told("openai", "openai", &["openai"], None));
     // What is none of the voices is refused in words, and the choice stays.
-    let one_of = "voice provider must be one of: openai, gemini, elevenlabs";
+    let one_of = "voice provider must be one of: openai, gemini, elevenlabs, muse";
     for body in [
         json!({ "provider": "gemini live" }),
         json!({ "provider": 5 }),

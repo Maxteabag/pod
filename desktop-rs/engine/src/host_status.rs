@@ -97,18 +97,34 @@ impl Engine {
     }
 
     pub fn set_oracle_voice(&mut self, choice: &str) {
-        if !self.host_status.oracle_supported || self.host_status.oracle_saving {
-            return;
-        }
         let (provider, model) = choice.split_once('/').map_or((choice, None), |(p, m)| (p, Some(m)));
         let mut body = json!({"provider":provider});
         if let Some(model) = model {
             body["model"] = json!(model);
         }
+        self.save_oracle_voice("/oracle/voice-provider?provider_models=1", body);
+    }
+
+    pub fn set_oracle_muse_voice(&mut self, voice: &str) {
+        if self.host_status.oracle_voice.get("selected").and_then(Value::as_str) == Some("muse") {
+            self.save_oracle_voice("/oracle/voice-provider?provider_models=1", json!({"provider":"muse","voice":voice}));
+        }
+    }
+
+    pub fn set_oracle_muse_key(&mut self, key: &str) {
+        if self.host_status.oracle_voice.get("muse_key_configurable").and_then(Value::as_bool) == Some(true) {
+            self.save_oracle_voice("/oracle/muse-key", json!({"api_key":key}));
+        }
+    }
+
+    fn save_oracle_voice(&mut self, route: &str, body: Value) {
+        if !self.host_status.oracle_supported || self.host_status.oracle_saving {
+            return;
+        }
         self.host_status.oracle_saving = true;
         self.host_status.oracle_generation += 1;
         let tag = format!("oracle-voice:{}", self.host_status.oracle_generation);
-        self.api.put_json(&tag, "/oracle/voice-provider?provider_models=1", body);
+        self.api.put_json(&tag, route, body);
     }
 
     /// Asks the Host for status routes whose modules are enabled; older answers are ignored.
