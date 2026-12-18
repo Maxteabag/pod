@@ -637,14 +637,22 @@ fn default_user_sends_fork_beside_a_user_turn_in_conversation_view() {
                 .iter()
                 .any(|op| op["op"] == "main_turn" && op["main_turn"]["audience"] == "user")
         });
+        waited(host, "the fork process and its answer", || {
+            forking.at("fork-running").exists()
+                && host.get("/log?session=oak&limit=30")["turns"]
+                    .as_array()
+                    .is_some_and(|rows| rows.iter().any(|row| row["text"] == "Here, from the fork."))
+        });
         if mode.is_some() {
-            host.post("/stop", json!({"session":"oak","target":"main"}));
+            let stopped = host.post("/stop", json!({"session":"oak","target":"main"}));
+            assert_eq!(stopped["terminated"], 1, "{stopped:#}");
             waited(host, "main process stopped", || {
                 forking.at("main-gone").exists()
             });
             assert!(!forking.at("fork-gone").exists());
         } else {
-            host.post("/stop", json!({"session":"oak"}));
+            let stopped = host.post("/stop", json!({"session":"oak"}));
+            assert_eq!(stopped["terminated"], 1, "{stopped:#}");
             waited(host, "fork process stopped", || {
                 forking.at("fork-gone").exists()
             });
