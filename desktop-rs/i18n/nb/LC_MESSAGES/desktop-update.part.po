@@ -1,0 +1,38 @@
+msgid "Auto-download updates"
+msgstr "Last ned oppdateringer automatisk"
+
+msgid "Build {} is available"
+msgstr "Versjon {} er tilgjengelig"
+
+msgid "Check for updates"
+msgstr "Se etter oppdateringer"
+
+msgid "Checking…"
+msgstr "Ser etter oppdateringer…"
+
+msgid "Checking for desktop updates…"
+msgstr "Ser etter oppdateringer for Pod Desktop…"
+
+msgid "Could not check for or download the desktop update."
+msgstr "Kunne ikke se etter eller laste ned oppdateringen for Pod Desktop."
+
+msgid "Could not start the desktop update installer."
+msgstr "Kunne ikke starte installeringen av oppdateringen for Pod Desktop."
+
+msgid "Download update"
+msgstr "Last ned oppdateringen"
+
+msgid "Desktop Update"
+msgstr "Oppdatering for Pod Desktop"
+
+msgid "Pod Desktop is up to date"
+msgstr "Pod Desktop er oppdatert"
+
+msgid "Restart to update"
+msgstr "Start på nytt for å oppdatere"
+
+msgid "Settings · Desktop update ready"
+msgstr "Innstillinger · Oppdatering for Pod Desktop er klar"
+
+msgid "Update ready — Restart Pod"
+msgstr "Oppdateringen er klar — start Pod på nytt"

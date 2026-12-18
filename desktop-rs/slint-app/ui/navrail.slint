@@ -111,6 +111,7 @@ export component NavRail inherits Rectangle {
     in property <int> attention;
     in property <int> intentions-attention;
     in property <bool> host-update-available;
+    in property <bool> desktop-update-ready;
     in property <bool> artifacts-open;
     in property <int> artifacts-count;
     in property <bool> muted;
@@ -242,10 +243,12 @@ export component NavRail inherits Rectangle {
             shortcut-action: item.action;
             muted: root.muted;
             accessible-id: item.action == "settings" ? "rail-settings" : item.accessible-id;
-            property <bool> update-badge: item.action == "settings" && root.host-update-available;
+            property <bool> update-badge: item.action == "settings" && (root.host-update-available || root.desktop-update-ready);
             badge: self.update-badge ? 1 : item.badge;
             alert-badge: self.update-badge;
-            tip: self.update-badge ? @tr("Settings · Host update available") : item.icon-key == "voice" ? (root.muted
+            // i18n: navigation rail, tooltip shown when a desktop update is staged and Settings opens its update card.
+            tip: self.update-badge && root.desktop-update-ready ? @tr("Settings · Desktop update ready")
+                : self.update-badge ? @tr("Settings · Host update available") : item.icon-key == "voice" ? (root.muted
 
                     ? @tr("Voice replies muted (Ctrl+M)")
 

@@ -38,7 +38,7 @@ import { FindBridge } from "find_bar.slint";
 import { ThemeSample } from "theme-sample.slint";
 export { ThemeSample }
 import { Switcher, SwitcherRow } from "switcher.slint";
-import { Settings, SettingRow, HostUpdateCardData } from "settings.slint";
+import { Settings, SettingRow, SoftwareUpdateCardData } from "settings.slint";
 import { ModulesBridge, ModuleSummary, ModuleDetail, ModuleLine, ModuleJanitor, ModuleJanitorEdit, ModuleJanitorDraft } from "modules_panel.slint";
 export { ModulesBridge, ModuleSummary, ModuleDetail, ModuleLine, ModuleJanitor, ModuleJanitorEdit, ModuleJanitorDraft }
 import { KeymapRow, SavedHostRow } from "dialogs.slint";
@@ -100,7 +100,7 @@ import { PrefEditor, Swatch } from "prefs.slint";
 export { PrefEditor, Swatch }
 export { ProfileBridge, ProfileInfo, PlanItem, PromptItem, NamedItem, NotifyChoice, ProfileArtifact, TransitChoice, MediaItem, VoiceBridge, VoiceItem, OrchestratorBridge, DisplayCell, CellLine, ArtifactItem, ArtifactBridge, CardHint, FormLeaf, FormRow, FormChart, FormChartMark, FormChartTick, FormChartDot, FormChartKey, FormTable, FormTableColumn, FormTableCell, FormTableRow }
 export { ScrollBook, MeasureRow, DraftMirror, ChatMenu, ChatChoice, BranchLink, FindBridge, RowMenu, RowChoice }
-export { Palette, Focus, ChatLook, Motion, SendFlight, Look, ChatRow, MessageRow, ErrorCard, ErrorAction, ReceiptRow, MessageBlock, CodeMark, MessageImage, TableRow, ToolRow, WidgetPalette, Attachment, PaneView, SplitView, WorkspaceTab, SwitcherRow, SettingRow, HostUpdateCardData, PreviewWindow, PreviewVersion }
+export { Palette, Focus, ChatLook, Motion, SendFlight, Look, ChatRow, MessageRow, ErrorCard, ErrorAction, ReceiptRow, MessageBlock, CodeMark, MessageImage, TableRow, ToolRow, WidgetPalette, Attachment, PaneView, SplitView, WorkspaceTab, SwitcherRow, SettingRow, SoftwareUpdateCardData, PreviewWindow, PreviewVersion }
 export { AttentionView, JobView, ArtifactView, ProcessJob, ProcessHelper }
 
 export component AppWindow inherits Window {
@@ -286,6 +286,8 @@ export component AppWindow inherits Window {
     in-out property <string> settings-scope: "client";
     in property <string> settings-host-label;
     in property <bool> host-update-available;
+    in property <bool> desktop-update-ready;
+    callback desktop-update-open();
     in-out property <string> settings-category: "all";
     out property <bool> settings-search-focused: settings.search-focused;
     public function focus-settings-search() { settings.focus-search(); }
@@ -448,6 +450,7 @@ export component AppWindow inherits Window {
                     attention: root.attention;
                     intentions-attention: root.intentions-attention;
                     host-update-available: root.host-update-available;
+                    desktop-update-ready: root.desktop-update-ready;
                     artifacts-open: ArtifactPanelBridge.open;
                     artifacts-count: ArtifactsLibraryBridge.total-count;
                     muted: root.muted;
@@ -455,7 +458,9 @@ export component AppWindow inherits Window {
                     primary-items: NavBridge.primary-items;
                     footer-items: NavBridge.footer-items;
                     item-clicked(kind, action) => {
-                        if (kind == "surface") {
+                        if (action == "settings" && root.desktop-update-ready) {
+                            root.desktop-update-open();
+                        } else if (kind == "surface") {
                             root.surface-chosen(action);
                         } else if (action == "toggle-artifacts") {
                             ArtifactPanelBridge.toggle-panel();

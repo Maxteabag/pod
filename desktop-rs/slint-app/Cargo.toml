@@ -76,11 +76,22 @@ gtk = { version = "0.18", optional = true }
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 fontdb = { version = "0.24", default-features = false, features = ["std", "fs"] }
 
+[target.'cfg(any(all(target_os = "macos", target_arch = "aarch64"), all(windows, target_arch = "x86_64")))'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+sha2 = "0.10"
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+sha2 = "0.10"
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 backtrace = { version = "0.3", features = ["cpp_demangle"] }
 
 [target.'cfg(windows)'.dependencies]
+base64 = "0.22"
 windows-sys = { version = "0.61", features = [
     "Win32_Graphics_Gdi", "Win32_System_Console", "Win32_System_Pipes",
     "Win32_System_Threading", "Win32_System_ProcessStatus",
