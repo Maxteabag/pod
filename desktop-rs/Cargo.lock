@@ -1107,6 +1107,7 @@ dependencies = [
  "clarp-input",
  "serde_json",
  "url",
+ "uuid",
 ]
 
 [[package]]

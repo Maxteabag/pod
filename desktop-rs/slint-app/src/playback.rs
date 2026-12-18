@@ -33,7 +33,7 @@ pub(crate) use client::discard_waveform;
 mod waveform;
 pub(crate) mod video_source;
 #[cfg(any(feature = "embedded-webview", test))]
-mod video_server;
+pub(crate) mod video_server;
 #[cfg(feature = "embedded-webview")]
 mod video_web;
 mod floating;
@@ -613,7 +613,7 @@ pub fn toggle_fullscreen() {
 }
 
 /// A video about to sound: speech and a chat's audio clip stop.
-fn quiet_other_sound() {
+pub(crate) fn quiet_other_sound() {
     platform::audio::with(|audio| {
         audio.quiet();
         if let Some(artifact) = audio.media().map(|m| m.artifact.clone()) {

@@ -33,7 +33,7 @@ PY
         ;;
     # The full scroll walk spans hundreds of rows and multiple slow
     # pages. Each individual stage keeps its 15-second deadline.
-    web-timings|artifacts|artifact-open|scroll|scroll-jump|live|row-overlap|frame-budget) limit=300 ;;
+    web-timings|canvas-media|artifacts|artifact-open|scroll|scroll-jump|live|row-overlap|frame-budget) limit=300 ;;
     artifact-keys|scrollbar) limit=600 ;;
     *) limit=120 ;;
 esac
@@ -187,6 +187,14 @@ if [[ "$name" == playback || "$name" == playback-audio || "$name" == playback-fa
         if [ "$name" = playback ]; then export CLARP_TEST_VIDEO_SOUND_FILE="$out/playback-sound.wav"; fi
     fi
 fi
+if [ "$name" = canvas-media ]; then
+    ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=480x270:rate=24 \
+        -f lavfi -i sine=frequency=440:sample_rate=48000 -t 12 \
+        -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags +faststart "$scratch/canvas.mp4" || exit 1
+    ffmpeg -loglevel error -y -f lavfi -i sine=frequency=660:sample_rate=48000 \
+        -t 12 "$scratch/canvas.mp3" || exit 1
+    export CLARP_TEST_VIDEO="$scratch/canvas.mp4" CLARP_TEST_AUDIO="$scratch/canvas.mp3"
+fi
 if [ "$name" = web-video ]; then
     ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=320x240:rate=25 -f lavfi -i sine=frequency=440:sample_rate=48000 \
         -t 12 -c:v libvpx -c:a libvorbis "$scratch/clip.webm" || exit 1
@@ -333,7 +341,7 @@ fi
 wrap=(); [ -n "${CLARP_CHECK_WRAP:-}" ] && read -ra wrap <<< "$CLARP_CHECK_WRAP"
 # A real native child needs a parent on a display. The outer env below
 # removes both inherited displays before xvfb-run creates the private one.
-if [[ "$name" == web-timings || "$name" == web-video ]]; then
+if [[ "$name" == web-timings || "$name" == web-video || "$name" == canvas-media ]]; then
     export CLARP_TEST_PRIVATE_X11=1 GDK_BACKEND=x11 WINIT_UNIX_BACKEND=x11
     export SLINT_BACKEND=winit-software XDG_SESSION_TYPE=x11
     wrap=(xvfb-run -a --server-args="-screen 0 1280x800x24 -nolisten tcp" "${wrap[@]}")

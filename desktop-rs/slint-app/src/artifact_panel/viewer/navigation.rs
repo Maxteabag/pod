@@ -88,6 +88,7 @@ pub(in crate::artifact_panel) fn mark_panel_open(app: &App, window: &AppWindow) 
     if !bridge.get_open() || !file {
         super::super::pdf::cancel_open();
     }
+    bridge.set_can_save_file(false);
     if bridge.get_aux_tab() == "canvas" {
         if file {
             // A file can replace a still-hydrating report in the same overlay.
@@ -157,10 +158,12 @@ pub(in crate::artifact_panel) fn open_list_item(app: &App, window: &AppWindow, i
 
 enum Item {
     Native,
+    Form(Value),
     Report,
     Pdf,
     Image,
     Summary(Value),
+    Media(Value, clarp_presenter::artifact_panel::MediaKind),
 }
 
 /// Only an inline summary needs an owned payload to choose the route.
@@ -180,8 +183,10 @@ pub(in crate::artifact_panel) fn open_item(app: &App, window: &AppWindow, id: &s
                 PanelRoute::Report => Some(Item::Report),
                 // File previews and direct summaries still use bare-ID APIs.
                 _ if !crate::artifacts_view::can_use_id(&engine, id, &row) => None,
+                PanelRoute::Form => Some(Item::Form(row.into_owned())),
                 PanelRoute::Pdf => Some(Item::Pdf),
                 PanelRoute::ImageFile => Some(Item::Image),
+                PanelRoute::Media(kind) => Some(Item::Media(row.into_owned(), kind)),
                 PanelRoute::Summary => Some(Item::Summary(row.into_owned())),
             }
         })
@@ -189,9 +194,24 @@ pub(in crate::artifact_panel) fn open_item(app: &App, window: &AppWindow, id: &s
     match route {
         Some(Item::Native) => super::super::open_native(app, window, id, session),
         Some(Item::Report) => crate::updates_view::open_report(app, window, id, session),
+        Some(Item::Form(row)) => {
+            show_inline_summary(app, window, &row, false);
+            let bridge = window.global::<ArtifactPanelBridge>();
+            bridge.set_form_item(crate::ArtifactItem::default());
+            bridge.set_mode("form".into());
+            crate::form_view::want(app, &[row]);
+            super::super::refresh_form(app, window);
+        }
         Some(Item::Pdf) => open_pdf(app, window, id),
         Some(Item::Image) => open_image_file(app, window, id),
-        Some(Item::Summary(row)) => show_inline_summary(app, window, &row),
+        Some(Item::Summary(row)) => show_inline_summary(app, window, &row, true),
+        Some(Item::Media(row, kind)) => {
+            show_inline_summary(app, window, &row, !cfg!(feature = "embedded-webview"));
+            #[cfg(feature = "embedded-webview")]
+            super::super::media::open(app, window, &row, kind);
+            #[cfg(not(feature = "embedded-webview"))]
+            let _ = kind;
+        }
         None => unavailable(app),
     }
 }

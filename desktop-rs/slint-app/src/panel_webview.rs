@@ -24,6 +24,15 @@ use slint::ComponentHandle;
 
 use crate::AppWindow;
 
+#[cfg(any(feature = "embedded-webview", test))]
+fn player_navigation(target: &str, page: &str) -> bool {
+    // The media URL is a subresource. A top-level visit may only open the
+    // exact page issued to this child, with no arbitrary query or fragment.
+    target == page
+        && clarp_core::links::classify_webview_navigation(target, page)
+            == clarp_core::links::WebViewNavigation::Allow
+}
+
 /// Logical pixel rectangle of the side panel's preview body in Slint window
 /// coordinates (scaled by `window.window().scale_factor()`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -588,7 +597,7 @@ mod imp {
             let ipc_page = allowed.clone();
             let webview = build_child(window, geometry.phys, page, false, |builder| {
                 builder.with_background_color((0, 0, 0, 255))
-                    .with_navigation_handler(move |url| url == allowed)
+                    .with_navigation_handler(move |url| player_navigation(&url, &allowed))
                     .with_ipc_handler(move |request| {
                         if request.uri() == ipc_page.as_str() {
                             receive(request.body());
@@ -616,6 +625,10 @@ mod imp {
                 hide(&self.webview);
                 self.visible = false;
             }
+        }
+
+        pub fn set_zoom(&self, window: &AppWindow, zoom: f64) {
+            apply_zoom(window, &self.webview, zoom);
         }
 
         pub fn script(&self, script: &str) {

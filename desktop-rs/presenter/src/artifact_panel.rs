@@ -7,18 +7,17 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
+mod routing;
+
+pub use routing::{
+    MediaKind, PanelRoute, artifact_file_url, inline_media_kind, is_image_file_artifact,
+    is_pdf_artifact, panel_route_for_artifact,
+};
+use routing::{FileCheck, file_route};
+
 pub const ZOOM_MIN: f32 = 0.5;
 pub const ZOOM_MAX: f32 = 3.0;
 pub const ZOOM_STEP: f32 = 0.1;
-
-/// How an artifact item should open when selected inside `ArtifactSidePanel`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PanelRoute {
-    Report,
-    Pdf,
-    ImageFile,
-    Summary,
-}
 
 /// One extracted citation reference (web URL or local `file://` line range)
 /// collected from an assistant reply for inline chips and the Sources drawer.
@@ -70,105 +69,6 @@ pub struct PanelArtifactListVm {
 
 pub fn one_line(text: &str) -> String {
     clarp_core::text::simplified(text)
-}
-
-fn ends_with_ignore_ascii_case(s: &str, suffix: &str) -> bool {
-    s.as_bytes()[s.len().saturating_sub(suffix.len())..].eq_ignore_ascii_case(suffix.as_bytes())
-}
-
-// The switcher checks suffixes on every refresh, including very long URLs.
-// Scan whole blocks without short-circuiting so the compiler can vectorize
-// the search. Only the first matching block or the tail needs a byte index.
-// A '?' is ASCII, so the resulting slice always ends on a UTF-8 boundary.
-#[inline]
-fn before_query(s: &str) -> &str {
-    const BLOCK: usize = 128;
-    if s.len() < BLOCK {
-        return s.split_once('?').map_or(s, |(path, _)| path);
-    }
-    let bytes = s.as_bytes();
-    let (blocks, _) = bytes.as_chunks::<BLOCK>();
-    let block = blocks
-        .iter()
-        .position(|chunk| chunk.iter().fold(false, |found, &b| found | (b == b'?')))
-        .unwrap_or(blocks.len());
-    // A block can start in a multibyte character. The preceding bytes
-    // were already checked and cannot contain a query delimiter.
-    let start = s.floor_char_boundary(block * BLOCK);
-    s[start..].find('?').map_or(s, |i| &s[..start + i])
-}
-
-// The panel prefers PDF in a conflict, but callers also ask about each
-// format independently. Keep those checks lazy even on a very long URL.
-#[derive(Clone, Copy, PartialEq)]
-enum FileCheck {
-    Pdf,
-    Image,
-    Panel,
-}
-
-#[inline]
-fn file_route(artifact: &Value, check: FileCheck) -> Option<PanelRoute> {
-    if artifact.get("type").and_then(Value::as_str) != Some("file") {
-        return None;
-    }
-    let mime = artifact.get("mime_type").and_then(Value::as_str).unwrap_or_default();
-    if check != FileCheck::Image && ends_with_ignore_ascii_case(mime, "/pdf") {
-        return Some(PanelRoute::Pdf);
-    }
-    let mut image = check != FileCheck::Pdf
-        && mime.get(..6).is_some_and(|s| s.eq_ignore_ascii_case("image/"))
-        && !mime.eq_ignore_ascii_case("image/svg+xml");
-    for key in ["file_name", "url"] {
-        if image && check == FileCheck::Image {
-            return Some(PanelRoute::ImageFile);
-        }
-        if let Some(path) = artifact.get(key).and_then(Value::as_str).map(before_query) {
-            if check != FileCheck::Image && ends_with_ignore_ascii_case(path.trim_end(), ".pdf") {
-                return Some(PanelRoute::Pdf);
-            }
-            if !image && check != FileCheck::Pdf {
-                image = [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]
-                    .iter()
-                    .any(|ext| ends_with_ignore_ascii_case(path, ext));
-            }
-        }
-    }
-    if check != FileCheck::Image
-        && let Some(title) = artifact.get("title").and_then(Value::as_str)
-        && ends_with_ignore_ascii_case(before_query(title).trim_end(), ".pdf")
-    {
-        return Some(PanelRoute::Pdf);
-    }
-    image.then_some(PanelRoute::ImageFile)
-}
-
-/// True when `artifact` is a PDF `file` artifact that renders inline.
-pub fn is_pdf_artifact(artifact: &Value) -> bool {
-    file_route(artifact, FileCheck::Pdf).is_some()
-}
-
-/// True when `artifact` is a raster image `file` artifact (PNG/JPEG/WebP/GIF/BMP).
-pub fn is_image_file_artifact(artifact: &Value) -> bool {
-    file_route(artifact, FileCheck::Image).is_some()
-}
-
-/// Pure routing decision for opening an artifact inside `ArtifactSidePanel`.
-pub fn panel_route_for_artifact(artifact: &Value, has_detail: bool) -> PanelRoute {
-    let kind = artifact.get("type").and_then(Value::as_str).unwrap_or_default();
-    if let Some(route) = file_route(artifact, FileCheck::Panel) {
-        return route;
-    }
-    if (matches!(kind, "plan" | "code_change" | "data" | "release") && has_detail)
-        || (kind == "plan" && clarp_core::artifact_summary::plan_marker(artifact).is_some())
-        || kind == "html_form"
-        || artifact
-            .as_object()
-            .is_some_and(clarp_core::text::artifact_is_viewable_report)
-    {
-        return PanelRoute::Report;
-    }
-    PanelRoute::Summary
 }
 
 pub fn kind_badge(artifact: &Value) -> String {

@@ -1,0 +1,51 @@
+<!doctype html>
+<html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src 'self'; img-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-CLARP_NONCE'; base-uri 'none'; form-action 'none'">
+<style nonce="CLARP_NONCE">
+:root { color-scheme: dark; background: #111; color: #eee; font: 16px system-ui, sans-serif; }
+body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+video, img { display: block; max-width: 100%; max-height: 82vh; object-fit: contain; }
+video { width: 100%; }
+audio { width: min(92%, 36rem); }
+p { margin: .8em 1em; white-space: pre-wrap; overflow-wrap: anywhere; }
+p:empty { display: none; }
+.document { box-sizing: border-box; width: 100%; padding: 1rem; flex: 1; }
+.document pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+<script nonce="CLARP_NONCE">
+document.addEventListener('error', event => {
+    if (event.target.matches?.('video, audio, img')) {
+        event.target.addEventListener('loadeddata', () => {
+            document.querySelector('#error').hidden = true;
+        }, {once: true});
+        document.addEventListener('DOMContentLoaded', showError, {once: true});
+        showError();
+    }
+}, true);
+function showError() {
+    const error = document.querySelector('#error');
+    if (error) error.hidden = false;
+}
+document.addEventListener('playing', () => window.ipc?.postMessage(JSON.stringify('playing')), true);
+document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+        window.ipc?.postMessage(JSON.stringify('escape'));
+        event.preventDefault();
+        return;
+    }
+    const media = document.querySelector('video, audio');
+    if (!media || event.target === media || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (!['ArrowLeft', 'ArrowRight', ' '].includes(event.key)) return;
+    if (event.key === ' ') {
+        if (media.paused) media.play().catch(() => {});
+        else media.pause();
+    } else {
+        media.currentTime += event.key === 'ArrowLeft' ? -5 : 5;
+    }
+    event.preventDefault();
+});
+</script>
+<body tabindex="0">
+CLARP_ELEMENT

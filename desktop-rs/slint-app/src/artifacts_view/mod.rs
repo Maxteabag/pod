@@ -39,7 +39,7 @@ pub use browser::{
 };
 pub(crate) use browser::{cancel_hidden_open, open_report_in_browser, open_row, unavailable};
 pub use downloads::settle_downloads;
-pub(crate) use downloads::{open_artifact_externally, settle_files};
+pub(crate) use downloads::{open_artifact_externally, save_artifact_file, settle_files};
 pub use navigation::{
     COORDINATION_PREFIX, activate, card_rect, has_cards, image_key,
     image_view_moved, leave, nudge, on_screen, receipt_linked, seeking,
@@ -606,6 +606,15 @@ pub(crate) fn can_use_id(engine: &Engine, id: &str, row: &Value) -> bool {
         return false;
     }
     row_owner(engine, id, row).is_some()
+}
+
+/// Attachment bytes may be addressed relative to the Host or by its own URL.
+pub(crate) fn artifact_host_url<'a>(owner: &Engine, raw: &'a str) -> Option<&'a str> {
+    host_path(raw).or_else(|| {
+        let base = url::Url::parse(owner.base_url()).ok()?;
+        let url = url::Url::parse(raw).ok()?;
+        clarp_core::endpoint::same_origin(&url, &base).then_some(raw)
+    })
 }
 
 /// The active chat can change as the artifact pane takes focus. Resolve a

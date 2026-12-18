@@ -11,7 +11,7 @@ use tokio::task::{JoinHandle, JoinSet};
 
 use super::video_source::{CHUNK, VideoSource};
 
-pub(super) struct Server {
+pub(crate) struct Server {
     pub page: String,
     task: JoinHandle<()>,
 }
@@ -27,11 +27,102 @@ struct Route {
     origin: String,
     player: String,
     media: String,
+    poster: String,
     token: String,
+    canvas: Option<CanvasPage>,
+}
+
+pub(crate) struct CanvasPage {
+    pub kind: clarp_presenter::artifact_panel::MediaKind,
+    pub caption: String,
+    pub error: String,
+    pub poster: Option<Arc<VideoSource>>,
+}
+
+impl CanvasPage {
+    async fn html(&self, route: &Route, source: &VideoSource) -> String {
+        use clarp_presenter::artifact_panel::MediaKind;
+
+        let path = &route.media;
+        let element = match self.kind {
+            MediaKind::Video => {
+                let poster = self.poster.as_ref().map_or_else(String::new, |_| {
+                    format!(r#" poster="{}""#, route.poster)
+                });
+                format!(r#"<video controls playsinline preload="metadata"{poster} src="{path}"></video>"#)
+            }
+            MediaKind::Audio => format!(r#"<audio controls preload="metadata" src="{path}"></audio>"#),
+            MediaKind::Image => format!(r#"<img alt="" src="{path}">"#),
+            MediaKind::Html => match read_text(source).await {
+                Ok(text) => return text,
+                Err(()) => format!(r#"<main class="document" role="alert">{}</main>"#, escape(&self.error)),
+            },
+            MediaKind::Markdown | MediaKind::Text => {
+                match read_text(source).await {
+                    Ok(text) => {
+                        let body = match self.kind {
+                            MediaKind::Markdown => clarp_core::markdown_style::styled_markdown_html(
+                                &text, &clarp_core::markdown_style::StyleOptions::default()
+                            ),
+                            _ => {
+                                let pretty = serde_json::from_str::<serde_json::Value>(&text)
+                                    .ok().and_then(|value| serde_json::to_string_pretty(&value).ok())
+                                    .unwrap_or(text);
+                                format!("<pre>{}</pre>", escape(&pretty))
+                            }
+                        };
+                        format!(r#"<main class="document">{body}</main>"#)
+                    }
+                    Err(()) => format!(r#"<main class="document" role="alert">{}</main>"#, escape(&self.error)),
+                }
+            }
+        };
+        let caption = escape(&self.caption);
+        let error = escape(&self.error);
+        let template = include_str!("canvas_media.html")
+            .replace("CLARP_NONCE", &route.token)
+            .replace("CLARP_ELEMENT", &element);
+        // User text is interpolated only after all template substitutions.
+        format!("{template}<p id=caption>{caption}</p><p id=error hidden role=alert>{error}</p>")
+    }
+}
+
+async fn read_text(source: &VideoSource) -> Result<String, ()> {
+    let metadata = source.metadata().await.map_err(|_| ())?;
+    if metadata.total > clarp_core::media::MAX_INLINE_MEDIA_BYTES as u64 {
+        return Err(());
+    }
+    let mut bytes = Vec::with_capacity(metadata.total as usize);
+    while (bytes.len() as u64) < metadata.total {
+        let start = bytes.len() as u64;
+        bytes.extend(source.part(metadata, start, (metadata.total - start).min(CHUNK)).await.map_err(|_| ())?);
+    }
+    let text = String::from_utf8(bytes).map_err(|_| ())?;
+    if text.contains('\0') {
+        return Err(());
+    }
+    Ok(text)
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
 impl Server {
     pub fn start(runtime: &tokio::runtime::Handle, source: Arc<VideoSource>) -> io::Result<Self> {
+        Self::start_route(runtime, source, None)
+    }
+
+    #[cfg(feature = "embedded-webview")]
+    pub(crate) fn start_canvas(
+        runtime: &tokio::runtime::Handle,
+        source: Arc<VideoSource>,
+        canvas: CanvasPage,
+    ) -> io::Result<Self> {
+        Self::start_route(runtime, source, Some(canvas))
+    }
+
+    fn start_route(runtime: &tokio::runtime::Handle, source: Arc<VideoSource>, canvas: Option<CanvasPage>) -> io::Result<Self> {
         let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
         listener.set_nonblocking(true)?;
         let authority = listener.local_addr()?.to_string();
@@ -41,7 +132,9 @@ impl Server {
             authority,
             player: format!("/player/{token}"),
             media: format!("/media/{token}"),
+            poster: format!("/poster/{token}"),
             token,
+            canvas,
         });
         let page = format!("{}{}", route.origin, route.player);
         let listener = {
@@ -77,15 +170,28 @@ async fn serve(socket: TcpStream, route: Arc<Route>, source: Arc<VideoSource>) {
         return;
     }
     if request.player {
-        let page = include_str!("video_player.html")
-            .replace("CLARP_MEDIA", &route.media)
-            .replace("CLARP_NONCE", &route.token);
+        let page = if let Some(page) = &route.canvas {
+            page.html(&route, &source).await
+        } else {
+            include_str!("video_player.html")
+                .replace("CLARP_MEDIA", &route.media)
+                .replace("CLARP_NONCE", &route.token)
+        };
+        // Raw HTML files are static documents. Interactive HTML forms are
+        // served separately by the Host-bound form journal.
+        let headers = if route.canvas.as_ref().is_some_and(|page|
+            page.kind == clarp_presenter::artifact_panel::MediaKind::Html)
+        {
+            "Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'\r\n"
+        } else {
+            ""
+        };
         if reply(
             socket,
             "200 OK",
             "text/html; charset=utf-8",
             page.len() as u64,
-            "",
+            headers,
         )
         .await
         .is_ok()
@@ -95,12 +201,21 @@ async fn serve(socket: TcpStream, route: Arc<Route>, source: Arc<VideoSource>) {
         }
         return;
     }
-    let _ = serve_media(socket, request, &source).await;
+    let (source, kind) = if request.poster {
+        let Some(poster) = route.canvas.as_ref().and_then(|page| page.poster.as_ref()) else {
+            return;
+        };
+        (poster.as_ref(), Some(clarp_presenter::artifact_panel::MediaKind::Image))
+    } else {
+        (source.as_ref(), route.canvas.as_ref().map(|page| page.kind))
+    };
+    let _ = serve_media(socket, request, source, kind).await;
 }
 
 struct Request {
     head: bool,
     player: bool,
+    poster: bool,
     range: Option<String>,
 }
 
@@ -117,7 +232,8 @@ impl Request {
         };
         let path = words.next()?;
         let player = path == route.player;
-        if !player && path != route.media {
+        let poster = path == route.poster && route.canvas.as_ref().is_some_and(|page| page.poster.is_some());
+        if !player && !poster && path != route.media {
             return None;
         }
         if !matches!(words.next(), Some("HTTP/1.1" | "HTTP/1.0")) || words.next().is_some() {
@@ -149,6 +265,7 @@ impl Request {
         host.then_some(Self {
             head,
             player,
+            poster,
             range,
         })
     }
@@ -186,6 +303,7 @@ async fn serve_media(
     socket: &mut TcpStream,
     request: Request,
     source: &VideoSource,
+    kind: Option<clarp_presenter::artifact_panel::MediaKind>,
 ) -> io::Result<()> {
     let Ok(meta) = source.metadata().await else {
         return reply(socket, "502 Bad Gateway", "text/plain", 0, "").await;
@@ -213,6 +331,23 @@ async fn serve_media(
     let mime = meta
         .format
         .map_or("application/octet-stream", |format| format.mime);
+    let headers = if let Some(kind) = kind {
+        use clarp_presenter::artifact_panel::MediaKind;
+        let prefix = match kind {
+            MediaKind::Video => "video/",
+            MediaKind::Audio => "audio/",
+            MediaKind::Image => "image/",
+            MediaKind::Html | MediaKind::Markdown | MediaKind::Text => {
+                return reply(socket, "404 Not Found", "text/plain", 0, "").await;
+            }
+        };
+        if !mime.starts_with(prefix) {
+            return reply(socket, "415 Unsupported Media Type", "text/plain", 0, "").await;
+        }
+        format!("{headers}Content-Security-Policy: default-src 'none'; sandbox\r\n")
+    } else {
+        headers
+    };
     reply(socket, status, mime, len, &headers).await?;
     if !request.head {
         let end = offset + len;

@@ -372,7 +372,7 @@ fn artifact_panel_routing_diff_citations_zoom_and_export() {
     assert!(!is_image_file_artifact(&svg));
     assert_eq!(panel_route_for_artifact(&pdf, false), PanelRoute::Pdf);
     assert_eq!(panel_route_for_artifact(&img, false), PanelRoute::ImageFile);
-    assert_eq!(panel_route_for_artifact(&svg, false), PanelRoute::Summary);
+    assert_eq!(panel_route_for_artifact(&svg, false), PanelRoute::Media(clarp_presenter::artifact_panel::MediaKind::Image));
     assert_eq!(kind_badge(&pdf), "PDF");
     assert_eq!(format_file_size(2 * (1 << 20)), "2.0 MB");
 

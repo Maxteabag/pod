@@ -86,7 +86,9 @@ impl Selection {
         let id = clarp_core::links::validate_artifact_id(field(row, "artifact_id")).ok()?;
         let (pairing, scope) = engine.artifact_preview_source(id)?;
         let session = field(row, "session");
-        let url = crate::artifacts_view::host_path(field(row, "url"))?;
+        let owner = engine.form_owner(id)?;
+        let raw = clarp_presenter::artifact_panel::artifact_file_url(row)?;
+        let url = crate::artifacts_view::artifact_host_url(owner, raw)?;
         Some(Self {
             id: id.into(),
             session: session.into(),
@@ -114,7 +116,7 @@ impl Selection {
             pairing == self.pairing && scope == self.scope.as_deref()
         }) && engine.artifact_row(&self.id).is_some_and(|row| {
             field(&row, "session") == self.session
-                && field(&row, "url") == self.url
+                && clarp_presenter::artifact_panel::artifact_file_url(&row) == Some(self.url.as_str())
                 && filename(&row, self.kind) == self.name
                 && revision(&row) == self.revision.each_ref()
         })
@@ -297,6 +299,7 @@ fn open_inline(app: &App, window: &AppWindow, artifact_id: &str, kind: Kind) {
             })
         });
     if !same {
+        super::viewer::clear_binding();
         cancel_open();
         retire();
         clear_pdf_bridge(&bridge);
@@ -356,6 +359,7 @@ fn open_inline(app: &App, window: &AppWindow, artifact_id: &str, kind: Kind) {
     // Opening a split can pump the engine and consume an Updates change.
     // Check the row after that pump and only then start a new request.
     mark_panel_open(app, window);
+    bridge.set_can_save_file(selection.is_some());
     if same {
         validate(app, &bridge);
     } else if let Some(selection) = selection.filter(|s| s.current(app, &bridge)) {
@@ -699,7 +703,7 @@ fn selected(ticket: &Ticket, stage: Stage) -> Option<Rc<Selection>> {
 mod delivery;
 pub use delivery::settle_inline_fetches;
 
-pub(super) fn show_inline_summary(app: &App, window: &AppWindow, artifact: &Value) {
+pub(super) fn show_inline_summary(app: &App, window: &AppWindow, artifact: &Value, external_hint: bool) {
     crate::updates_view::clear_current_report();
     panel_webview::teardown();
     let id = artifact
@@ -741,9 +745,9 @@ pub(super) fn show_inline_summary(app: &App, window: &AppWindow, artifact: &Valu
             .get("type")
             .and_then(Value::as_str)
             .unwrap_or_default(),
-        "file" | "video" | "directory" | "workflow_run"
+        "file" | "video" | "audio" | "podcast" | "story" | "image" | "media" | "directory" | "workflow_run"
     );
-    if can_external {
+    if can_external && external_hint {
         // i18n: PDF viewer, guidance for switching to an external application
         lines.push(clarp_core::tr!(
             "Use the header button to open this artifact in an external application."
@@ -773,6 +777,11 @@ pub(super) fn show_inline_summary(app: &App, window: &AppWindow, artifact: &Valu
     let bridge = window.global::<ArtifactPanelBridge>();
     bridge.set_read_only(true);
     bridge.set_can_open_external(can_external);
+    let engine = app.engine.borrow();
+    bridge.set_can_save_file(can_external && engine.form_owner(id).is_some_and(|owner| {
+        clarp_presenter::artifact_panel::artifact_file_url(artifact)
+            .and_then(|url| crate::artifacts_view::artifact_host_url(owner, url)).is_some()
+    }));
 }
 
 pub(super) fn sanitize_path_part(s: &str) -> String {

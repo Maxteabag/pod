@@ -261,6 +261,11 @@ pub fn spec_fields(item: &mut ArtifactItem, view: Option<FormView>, answered_lab
 
 fn press(id: &str, action: &str) {
     let Some(app) = crate::app() else { return };
+    if let Some(window) = crate::window()
+        && !crate::artifact_panel::form_action_current(&app, &window, id)
+    {
+        return;
+    }
     let outcome = {
         let engine = app.engine.borrow();
         let Some(view) = engine.render_spec(id) else {
@@ -270,7 +275,7 @@ fn press(id: &str, action: &str) {
     };
     match outcome {
         ButtonPressOutcome::Ignore => {}
-        ButtonPressOutcome::SendDirectly => with_engine(|e| e.press_render_spec_button(id, action)),
+        ButtonPressOutcome::SendDirectly => with_engine(id, |e| e.press_render_spec_button(id, action)),
         ButtonPressOutcome::Confirm {
             question,
             destructive,
@@ -295,7 +300,7 @@ fn confirmed(ok: bool) {
         crate::commands::close_overlay(&app, &window);
     }
     if let (true, Some((id, action))) = (ok, pending) {
-        with_engine(|e| e.press_render_spec_button(&id, &action));
+        with_engine(&id, |e| e.press_render_spec_button(&id, &action));
     }
 }
 
@@ -315,8 +320,13 @@ pub fn want(app: &App, artifacts: &[serde_json::Value]) {
     }
 }
 
-fn with_engine(change: impl FnOnce(&mut clarp_engine::Engine)) {
+fn with_engine(id: &str, change: impl FnOnce(&mut clarp_engine::Engine)) {
     if let Some(app) = crate::app() {
+        if let Some(window) = crate::window()
+            && !crate::artifact_panel::form_action_current(&app, &window, id)
+        {
+            return;
+        }
         change(&mut app.engine.borrow_mut());
         app.refresh(&[Change::Updates]);
         crate::pump_now(&app);
@@ -326,17 +336,17 @@ fn with_engine(change: impl FnOnce(&mut clarp_engine::Engine)) {
 pub fn bind(window: &AppWindow) {
     let bridge = window.global::<ArtifactBridge>();
     bridge.on_form_text(|id, key, text| {
-        with_engine(|e| e.set_render_spec_value(&id, &key, Answer::Str(text.to_string())))
+        with_engine(&id, |e| e.set_render_spec_value(&id, &key, Answer::Str(text.to_string())))
     });
     bridge.on_form_toggle(|id, key, on| {
-        with_engine(|e| e.set_render_spec_value(&id, &key, Answer::Bool(on)))
+        with_engine(&id, |e| e.set_render_spec_value(&id, &key, Answer::Bool(on)))
     });
     bridge.on_form_choose(|id, key, value| {
-        with_engine(|e| e.set_render_spec_value(&id, &key, Answer::Str(value.to_string())))
+        with_engine(&id, |e| e.set_render_spec_value(&id, &key, Answer::Str(value.to_string())))
     });
-    bridge.on_form_send(|id| with_engine(|e| e.send_render_spec(&id)));
+    bridge.on_form_send(|id| with_engine(&id, |e| e.send_render_spec(&id)));
     bridge.on_form_rows(|id| model_of(&id));
-    bridge.on_form_retry(|id| with_engine(|e| e.retry_render_spec(&id)));
+    bridge.on_form_retry(|id| with_engine(&id, |e| e.retry_render_spec(&id)));
     bridge.on_form_press(|id, action| press(&id, &action));
     bridge.on_form_confirm_answer(confirmed);
 }

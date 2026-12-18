@@ -41,3 +41,14 @@ Stop before the protected action. A decision resolution is delivered back to
 the same agent as a durable Pod message. Revalidate recipients, content,
 permissions, cost, and external state after approval, then act once. Rejection
 does not authorize a modified action; revise and create a new decision.
+
+## Pod Desktop Canvas
+
+Desktop Canvas previews Host-backed video and audio attachments, including
+`file` artifacts with matching MIME types, using the installed web engine's media
+decoders. It also previews PDF, images, and supported text files. Provide
+`mime_type` and a filename with an extension when publishing a file. For
+interactive HTML use an `html_form`; an attached HTML file is a read-only
+document preview. Canvas offers the original Host file under **Download original**
+and **Open externally** where the file has an associated application. Linux
+embedded previews use X11 or XWayland.

@@ -179,7 +179,7 @@ pub fn markdown_display_blocks(markdown: &str) -> Vec<String> {
 
 /// Report artifacts whose body the desktop shows itself.
 pub fn report_type_has_body(kind: &str) -> bool {
-    matches!(kind, "document" | "research" | "html_form")
+    matches!(kind, "document" | "research" | "html_form" | "html_report" | "report" | "markdown")
 }
 
 pub fn artifact_is_viewable_report(artifact: &Object) -> bool {

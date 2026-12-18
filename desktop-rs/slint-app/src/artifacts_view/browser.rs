@@ -87,7 +87,7 @@ pub(super) fn open_card(app: &App, window: &AppWindow, id: &str, target: Option<
     };
     let moved = *app.artifact_cursor.borrow() != id;
     *app.artifact_cursor.borrow_mut() = id.to_owned();
-    let viewer = matches!(action, CardAction::Native | CardAction::Report | CardAction::Pdf);
+    let viewer = matches!(action, CardAction::Native | CardAction::Report | CardAction::Pdf | CardAction::Canvas(_));
     let return_to_chat = window.get_surface() == "chats"
         && window.get_overlay() != crate::publications_view::OVERLAY;
     match action {
@@ -109,6 +109,7 @@ pub(super) fn open_card(app: &App, window: &AppWindow, id: &str, target: Option<
         }
         CardAction::Focus => app.focus_transcript(),
         CardAction::Pdf => crate::artifact_panel::open_pdf(app, window, id),
+        CardAction::Canvas(row) => crate::artifact_panel::open_artifact_row(app, window, id, row),
         CardAction::Download(row, kind) => download(app, &row, kind),
         CardAction::Directory(row) => open_directory(app, &row),
         CardAction::Link(url) => crate::open_link(&url),
@@ -134,6 +135,7 @@ enum CardAction {
     Browser,
     Focus,
     Pdf,
+    Canvas(Value),
     Download(Value, &'static str),
     Directory(Value),
     Link(String),
@@ -154,7 +156,14 @@ fn card_action(row: Cow<'_, Value>, embedded: bool) -> CardAction {
         }
         "decision" | "question" => Focus,
         "video" => Download(row.into_owned(), "video"),
+        "pdf" => Pdf,
         "file" if embedded && crate::artifact_panel::is_pdf_artifact(&row) => Pdf,
+        "file" | "image" | "media" | "podcast" | "story"
+            if embedded && matches!(clarp_presenter::artifact_panel::inline_media_kind(&row),
+                Some(clarp_presenter::artifact_panel::MediaKind::Video
+                    | clarp_presenter::artifact_panel::MediaKind::Audio
+                    | clarp_presenter::artifact_panel::MediaKind::Image)) =>
+                Canvas(row.into_owned()),
         "file" => Download(row.into_owned(), "file"),
         "directory" => Directory(row.into_owned()),
         "workflow_run" => Link(text(&row, "run_url")),
@@ -258,7 +267,7 @@ fn page_url(app: &App, id: &str, session: &str, embedded: bool) -> Option<String
         }
         let svg = starts_with_svg(trimmed);
         if kind != "html_form" && !svg
-            && !(matches!(kind, "document" | "research" | "file") && clarp_core::text::looks_like_html_report(trimmed))
+            && !(matches!(kind, "document" | "research" | "file" | "html_report" | "report") && clarp_core::text::looks_like_html_report(trimmed))
         {
             return None;
         }
@@ -599,7 +608,8 @@ pub(crate) fn unavailable(app: &App) {
 /// it held the window for seconds.
 pub fn html_report(artifact: &Value, id: &str) -> Option<clarp_core::json::Object> {
     let content = artifact.get("content").and_then(Value::as_str)?;
-    if artifact["artifact_id"] != id || artifact["type"] != "html_form"
+    if artifact["artifact_id"] != id
+        || !matches!(artifact["type"].as_str(), Some("html_form" | "html_report" | "report"))
         || content.trim().is_empty() || !clarp_core::text::looks_like_html_report(content)
     {
         return None;
@@ -608,7 +618,7 @@ pub fn html_report(artifact: &Value, id: &str) -> Option<clarp_core::json::Objec
     row.insert("artifact_id".into(), id.into());
     row.insert("title".into(), text(artifact, "title").into());
     row.insert("summary".into(), text(artifact, "summary").into());
-    row.insert("type".into(), "html_form".into());
+    row.insert("type".into(), artifact["type"].clone());
     row.insert("isHtml".into(), true.into());
     row.insert("converted".into(), true.into());
     row.insert("body".into(), crate::updates_view::html_markdown(content).into());

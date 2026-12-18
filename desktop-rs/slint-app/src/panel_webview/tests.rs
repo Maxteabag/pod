@@ -81,3 +81,21 @@ fn child_geometry_clips_both_edges_and_preserves_the_native_dpi_units() {
     let offscreen = PreviewBounds { x: 800.0, ..stage };
     assert!(!to_physical_bounds(offscreen, 1.5, 400, 300).is_usable());
 }
+
+
+#[test]
+fn player_navigation_is_limited_to_the_issued_page() {
+    let page = "http://127.0.0.1:19283/player/visit";
+    assert!(super::player_navigation(page, page));
+    for target in [
+        "http://127.0.0.1:19283/player/other",
+        "http://127.0.0.1:19283/player/visit?token=other",
+        "http://127.0.0.1:19283/media/visit",
+        "http://127.0.0.1:19284/player/visit",
+        "https://other.invalid/",
+        "file:///tmp/clip.mp4",
+        "javascript:void(0)",
+    ] {
+        assert!(!super::player_navigation(target, page), "{target}");
+    }
+}

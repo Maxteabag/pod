@@ -19,7 +19,7 @@ struct FileSource {
     scope: Option<String>,
     name: String,
     url: String,
-    revision: [Value; 12],
+    revision: [Value; 13],
 }
 
 impl FileSource {
@@ -40,7 +40,7 @@ impl FileSource {
             pairing,
             scope: scope.map(str::to_owned),
             name,
-            url: host_path(row["url"].as_str()?)?.to_owned(),
+            url: artifact_host_url(engine.form_owner(id)?, clarp_presenter::artifact_panel::artifact_file_url(row)?)?.to_owned(),
             revision: [
                 "type",
                 "agent_id",
@@ -54,6 +54,7 @@ impl FileSource {
                 "size_bytes",
                 "sha256",
                 "etag",
+                "payload",
             ]
             .map(|k| row[k].clone()),
         })
@@ -73,6 +74,7 @@ struct OpenFile {
     request: Option<TranscriptImageRequest>,
     ticket: Uuid,
     video: bool,
+    save: bool,
     transfer: Option<tokio::task::AbortHandle>,
 }
 
@@ -134,18 +136,71 @@ pub(crate) fn settle_files(app: &App) {
                     let id = id.clone();
                     let name = file.source.name.clone();
                     let ticket = file.ticket;
+                    let save = file.save;
                     let owner = file.source.scope.clone().unwrap_or_else(|| ticket.to_string());
                     crate::platform::runtime::handle().spawn_blocking(move || {
-                        let result = save_copy(&owner, &id, &name, &bytes);
-                        drop(bytes);
-                        let _ =
-                            slint::invoke_from_event_loop(move || finish_open(&id, ticket, result));
+                        if save {
+                            let result = stage_download(&name, &bytes);
+                            let _ = slint::invoke_from_event_loop(move || finish_save(&id, ticket, result));
+                        } else {
+                            let result = save_copy(&owner, &id, &name, &bytes);
+                            let _ = slint::invoke_from_event_loop(move || finish_open(&id, ticket, result));
+                        }
                     });
                     true
                 }
             }
         })
     });
+}
+
+fn stage_download(name: &str, bytes: &[u8]) -> Result<(tempfile::TempPath, PathBuf), String> {
+    use std::io::Write;
+
+    let directory = clarp_core::dirs::downloads();
+    std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    let path = directory.join(clarp_core::links::safe_cache_filename(name, "artifact"));
+    let mut file = tempfile::NamedTempFile::new_in(directory).map_err(|error| error.to_string())?;
+    file.write_all(bytes).map_err(|error| error.to_string())?;
+    Ok((file.into_temp_path(), path))
+}
+
+fn finish_save(id: &str, ticket: Uuid, result: Result<(tempfile::TempPath, PathBuf), String>) {
+    let Some(app) = crate::app() else { return };
+    let file = FETCHING.with_borrow_mut(|pending| {
+        pending.get(id).filter(|job| job.ticket == ticket)?;
+        pending.remove(id)
+    });
+    let Some(file) = file else { return };
+    if !file.source.current(&app.engine.borrow(), id) {
+        return;
+    }
+    let result = result.and_then(|(staged, path)| {
+        match staged.persist_noclobber(&path) {
+            Ok(()) => Ok(path),
+            Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                let stem = path.file_stem().and_then(|name| name.to_str()).unwrap_or("artifact");
+                let mut name = format!("{stem}-{}", ticket.simple());
+                if let Some(extension) = path.extension().and_then(|ext| ext.to_str()) {
+                    name.push('.');
+                    name.push_str(extension);
+                }
+                let path = path.with_file_name(name);
+                error.path.persist_noclobber(&path).map_err(|error| error.to_string())?;
+                Ok(path)
+            }
+            Err(error) => Err(error.to_string()),
+        }
+    });
+    let message = match result {
+        Ok(path) => tr!("Saved {}", path.file_name().unwrap_or_default().to_string_lossy()),
+        Err(error) => tr!("Couldn't download it: {}", error),
+    };
+    app.engine.borrow_mut().set_artifact_status(id, &message);
+    if let Some(window) = crate::window() {
+        crate::artifact_panel::show_save_toast(&window, &message);
+    }
+    crate::pump_now(&app);
 }
 
 fn finish_open(id: &str, ticket: Uuid, result: Result<PathBuf, String>) {
@@ -206,15 +261,14 @@ fn reveal(target: PathBuf) -> Result<(), String> {
 fn save_video(engine: &Engine, id: &str, source: &FileSource, ticket: Uuid) -> Option<tokio::task::AbortHandle> {
     use crate::playback::video_source::VideoSource;
 
-    let (base, token) = engine.endpoint_for(&source.session)?;
-    if engine.media_pairing_for(&source.session).as_ref() != Some(&source.pairing) {
+    let (base, token) = engine.form_owner(id)?.endpoint()?;
+    if engine.artifact_preview_source(id)?.0 != source.pairing {
         return None;
     }
     let runtime = crate::platform::runtime::handle();
     let api = clarp_net::ApiClient::new(runtime.clone(), |_| {});
     api.set_endpoint(base, &token);
-    let (_, path) = clarp_engine::publications::host_media_path(&source.url)?;
-    let video = VideoSource::new(api, path, source.name.clone());
+    let video = VideoSource::new(api, source.url.clone(), source.name.clone());
     let id = id.to_owned();
     let weak = crate::window()?.as_weak();
     let task = runtime.spawn(async move {
@@ -245,8 +299,9 @@ pub(super) fn download(app: &App, row: &Value, purpose: &str) {
         unavailable(app);
         return;
     };
+    let save = purpose == "save";
     FETCHING.with_borrow_mut(|pending| {
-        if pending.get(&id).is_some_and(|file| file.source == source) {
+        if pending.get(&id).is_some_and(|file| file.source == source && file.save == save) {
             return;
         }
         if let Some(old) = pending.remove(&id) {
@@ -277,6 +332,7 @@ pub(super) fn download(app: &App, row: &Value, purpose: &str) {
                 request,
                 ticket,
                 video,
+                save,
                 transfer,
             },
         );
@@ -300,12 +356,20 @@ mod tests {
     }
 }
 
+pub(crate) fn save_artifact_file(app: &App, id: &str) {
+    if let Some(row) = artifact(app, id) {
+        download(app, &row, "save");
+    }
+}
+
 /// Explicitly opens a file/video/directory/workflow artifact outside the side
 /// panel when the user clicks "Open in external app".
 pub(crate) fn open_artifact_externally(app: &App, id: &str) {
     let Some(artifact) = artifact(app, id) else { return };
     match text(&artifact, "type").as_str() {
-        "file" => download(app, &artifact, "file"),
+        "file" | "story" | "media" if clarp_presenter::artifact_panel::inline_media_kind(&artifact)
+            == Some(clarp_presenter::artifact_panel::MediaKind::Video) => download(app, &artifact, "video"),
+        "file" | "audio" | "podcast" | "story" | "media" | "image" | "pdf" => download(app, &artifact, "file"),
         "video" => download(app, &artifact, "video"),
         "directory" => open_directory(app, &artifact),
         "workflow_run" => crate::open_link(&text(&artifact, "run_url")),

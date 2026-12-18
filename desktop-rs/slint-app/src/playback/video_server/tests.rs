@@ -94,6 +94,8 @@ fn loopback_serves_a_scoped_video_and_revokes_it_on_close() {
         assert!(!page.contains(url.as_str()) && !page.contains("test-secret"));
         for denied in [
             req("GET", "media/unsigned", ""),
+            req("GET", &format!("player/../{media}"), ""),
+            req("GET", &format!("media/%2e%2e/{player}"), ""),
             req("GET", &media, "Origin: https://other.invalid\r\n"),
             format!("GET /{media} HTTP/1.1\r\nHost: other.invalid\r\n\r\n"),
         ] {
@@ -113,7 +115,9 @@ fn loopback_serves_a_scoped_video_and_revokes_it_on_close() {
         assert_eq!(split(&response).1, &data[data.len() - 20..]);
         let response = raw_request(authority, &req("GET", &media, "Range: bytes=9999999-\r\n")).await;
         assert!(split(&response).0.starts_with("HTTP/1.1 416"));
+        assert!(split(&response).0.contains(&format!("Content-Range: bytes */{}", data.len())));
         let response = raw_request(authority, &req("GET", &media, "")).await;
+        assert!(split(&response).0.starts_with("HTTP/1.1 200"));
         assert_eq!(split(&response).1, data.as_slice());
         api.retire_media();
         let response = raw_request(authority, &req("GET", &media, "")).await;
