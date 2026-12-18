@@ -90,13 +90,16 @@ impl World {
     }
 
     fn open(&mut self) -> Actor {
+        self.open_backend(Arc::new(Claude::new()))
+    }
+
+    fn open_backend(&mut self, backend: Arc<dyn clarp_backend::Backend>) -> Actor {
         let log = self
             .engine
             .open(&self.profile.dir, standard_set("zstd").unwrap())
             .unwrap();
         let now = self.tick();
-        let (mut actor, out) =
-            Actor::open(self.profile.clone(), Arc::new(Claude::new()), log, now).unwrap();
+        let (mut actor, out) = Actor::open(self.profile.clone(), backend, log, now).unwrap();
         self.carry_out(&mut actor, out);
         actor
     }
@@ -468,13 +471,22 @@ fn a_fork_not_yet_answering_when_the_agent_is_free_is_stopped_and_its_message_ru
 }
 
 #[test]
-fn only_a_turn_for_other_agents_is_forked() {
+fn a_users_turn_can_be_forked() {
     let mut world = World::new("users-turn");
     let mut actor = world.open();
     world.user(&mut actor, "u-1", "Do the thing");
+    let spool = world.main(1);
+    let session = world.profile.conversation_id.clone();
+    bind(&mut world, &spool, "claude", &session);
+    world.hint(&mut actor);
     assert!(actor.status().live.is_some());
-    assert!(!world.user(&mut actor, "u-2", "And another"));
-    assert!(world.forks.is_empty());
+    assert!(world.user(&mut actor, "u-2", "And another"));
+    assert_eq!(world.forks.len(), 1);
+    assert!(
+        world
+            .stdin(2, FORK_ATTEMPT)
+            .contains("busy with the user's task")
+    );
 }
 
 #[test]
@@ -866,7 +878,7 @@ fn only_the_forks_tool_is_refused_file_edits() {
     let guard: serde_json::Value = serde_json::from_str(settings).unwrap();
     let entry = &guard["hooks"]["PreToolUse"][0];
     assert_eq!(entry["matcher"], clarp_actor::fork::EDIT_TOOLS);
-    for tool in ["Edit", "Write", "MultiEdit", "NotebookEdit"] {
+    for tool in ["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash"] {
         assert!(
             clarp_actor::fork::EDIT_TOOLS
                 .split('|')
@@ -879,7 +891,7 @@ fn only_the_forks_tool_is_refused_file_edits() {
             .is_some_and(|command| command.ends_with("exit 2"))
     );
     let stdin = world.stdin(2, FORK_ATTEMPT);
-    assert!(stdin.contains("refuses you file edits"), "{stdin}");
+    assert!(stdin.contains("Do not edit files"), "{stdin}");
 
     // The agent's own turn is started as ever.
     let main = world.main(1);
@@ -1160,4 +1172,221 @@ fn a_lost_fork_connection_cannot_return_work_while_the_shim_still_owns_it() {
         1
     );
     assert!(!world.took.contains(&world.main(2)));
+}
+
+fn bind(world: &mut World, spool: &PathBuf, backend: &str, session: &str) {
+    let event = match backend {
+        "claude" => json!({"type":"system", "subtype":"init", "session_id":session}),
+        "codex" => json!({"type":"thread.started", "thread_id":session}),
+        "opencode" | "deepseek" => json!({"type":"session", "sessionID":session}),
+        "grok" => json!({"type":"turn_started", "sessionId":session}),
+        "agy-acp" => json!({"clarp":"bound", "session":session}),
+        "muse" => json!({
+            "stream":{"kind":"session","id":session}, "payload_type":"runtime.command.accepted"
+        }),
+        _ => unreachable!(),
+    };
+    world.says(spool, event);
+}
+
+fn finish(world: &mut World, spool: &PathBuf, backend: &str, text: &str) {
+    let event = match backend {
+        "claude" => {
+            world.answers(spool, "answered", text);
+            world.ends(spool, text);
+            return;
+        }
+        "codex" => {
+            world.says(spool, json!({
+                "type":"item.completed", "item":{"id":"answer","type":"agent_message","text":text}
+            }));
+            json!({"type":"turn.completed"})
+        }
+        "opencode" | "deepseek" => json!({"type":"text","part":{"id":"answer","text":text}}),
+        "grok" => json!({"type":"text","data":text}),
+        "agy-acp" => {
+            world.says(
+                spool,
+                json!({"method":"session/update","params":{"update":{
+                    "sessionUpdate":"agent_message_chunk","content":{"type":"text","text":text}
+                }}}),
+            );
+            json!({"clarp":"prompted","result":{"stopReason":"end_turn"}})
+        }
+        "muse" => {
+            world.says(
+                spool,
+                json!({"payload_type":"run.output.delta","payload":{"text":text}}),
+            );
+            json!({"payload_type":"run.terminal.completed","payload":{"terminal":"completed","text":text}})
+        }
+        _ => unreachable!(),
+    };
+    world.says(spool, event);
+    world.exits(spool, Some(0));
+}
+
+#[test]
+fn every_backend_resumes_its_own_fork_and_keeps_the_main_session() {
+    for backend in [
+        "claude", "codex", "opencode", "deepseek", "grok", "agy-acp", "muse",
+    ] {
+        let mut world = World::new(backend);
+        let adapter = clarp_backend::by_id(backend).unwrap();
+        let native = adapter.native_session_fork();
+        let mut actor = world.open_backend(adapter);
+        assert!(!world.user(&mut actor, "main", "The original task"));
+        let main = world.main(1);
+        let parent = "11111111-1111-4111-8111-111111111111";
+        if native {
+            bind(&mut world, &main, backend, parent);
+            world.hint(&mut actor);
+            assert_eq!(
+                actor.status().backend_session.as_deref(),
+                Some(parent),
+                "{backend}"
+            );
+        } else {
+            assert!(actor.status().backend_session.is_none(), "{backend}");
+        }
+        assert_eq!(actor.fork_beside().unwrap(), Some(TurnId(1)), "{backend}");
+        assert!(
+            world.user(&mut actor, "first", "The first question"),
+            "{backend}"
+        );
+        let first = &world.forks[0];
+        let input = world.stdin(2, FORK_ATTEMPT);
+        let launch = format!("{:?} {input}", first.args);
+        assert_eq!(
+            launch.contains("Recent conversation from the main session"),
+            !native,
+            "{backend}"
+        );
+        assert_eq!(launch.contains("The original task"), !native, "{backend}");
+
+        match backend {
+            "claude" => assert!(
+                arg_after(first, "--settings")
+                    .unwrap()
+                    .contains("NotebookEdit|Bash")
+            ),
+            "codex" => {
+                assert_eq!(arg_after(first, "--sandbox"), Some("read-only"));
+                assert_eq!(arg_after(first, "-a"), Some("never"));
+                assert_eq!(arg_after(first, "fork"), Some(parent));
+                assert!(
+                    !launch.contains("--dangerously-bypass") && !launch.contains("--full-auto")
+                );
+            }
+            "opencode" | "deepseek" => {
+                let permissions = first
+                    .env
+                    .iter()
+                    .find(|(name, _)| name == "OPENCODE_PERMISSION")
+                    .unwrap();
+                let policy: serde_json::Value = serde_json::from_str(&permissions.1).unwrap();
+                assert_eq!(policy["*"], "deny");
+                assert_eq!(policy["read"], "allow");
+                if first.args[0] == "opencode-turn" {
+                    let order: serde_json::Value = serde_json::from_str(&input).unwrap();
+                    assert_eq!(order["session"], parent);
+                    assert_eq!(order["fork"], true);
+                } else {
+                    assert!(first.args.iter().any(|arg| arg == "--fork"));
+                }
+            }
+            "grok" => {
+                assert_eq!(arg_after(first, "--permission-mode"), Some("plan"));
+                assert!(first.args.iter().any(|arg| arg == "--fork-session"));
+                assert!(!launch.contains("--always-approve"));
+            }
+            "agy-acp" => {
+                let order: serde_json::Value = serde_json::from_str(&input).unwrap();
+                assert_eq!(order["session"], "");
+                assert!(
+                    first
+                        .env
+                        .iter()
+                        .any(|(key, value)| key == FORK_ENV && value == "1")
+                );
+            }
+            "muse" => {
+                assert!(arg_after(first, "--session-id").is_none());
+                assert!(launch.contains("--disable-write") && launch.contains("--disable-shell"));
+                assert!(!launch.contains("--yolo"));
+            }
+            _ => unreachable!(),
+        }
+
+        let generated = "22222222-2222-4222-8222-222222222222";
+        let fork_session = if backend == "claude" {
+            arg_after(first, "--session-id").unwrap().to_string()
+        } else {
+            generated.to_string()
+        };
+        let spool = world.fork(2);
+        bind(&mut world, &spool, backend, &fork_session);
+        finish(&mut world, &spool, backend, "First fork reply");
+        world.hint(&mut actor);
+        assert!(
+            chat(&actor).iter().any(|(_, text, session)| {
+                text.contains("First fork reply") && session == &fork_session
+            }),
+            "{backend}, {:?}",
+            chat(&actor)
+        );
+        assert_eq!(
+            actor.status().backend_session.as_deref(),
+            native.then_some(parent),
+            "{backend}"
+        );
+
+        assert!(
+            world.user(&mut actor, "second", "The follow-up"),
+            "{backend}"
+        );
+        let second = &world.forks[1];
+        let input = world.stdin(3, FORK_ATTEMPT);
+        let launch = format!("{:?} {input}", second.args);
+        assert!(launch.contains(&fork_session), "{backend}: {launch}");
+        assert!(!launch.contains(parent), "{backend}: {launch}");
+        assert!(
+            !launch.contains("Recent conversation") && !launch.contains("The original task"),
+            "{backend}"
+        );
+        assert!(
+            !second
+                .args
+                .iter()
+                .any(|arg| matches!(arg.as_str(), "fork" | "--fork" | "--fork-session")),
+            "{backend}"
+        );
+        if let Ok(order) = serde_json::from_str::<serde_json::Value>(&input) {
+            assert_ne!(order["fork"], true, "{backend}");
+        }
+
+        let spool = world.fork(3);
+        bind(&mut world, &spool, backend, &fork_session);
+        finish(&mut world, &spool, backend, "Second fork reply");
+        world.hint(&mut actor);
+        if !native {
+            bind(&mut world, &main, backend, parent);
+        }
+        finish(&mut world, &main, backend, "Main reply");
+        world.hint(&mut actor);
+        assert!(
+            !world.user(&mut actor, "next", "The next main turn"),
+            "{backend}"
+        );
+        let next = format!("{:?} {}", world.launched.last().unwrap(), world.stdin(4, 1));
+        assert!(
+            next.contains("First fork reply") && next.contains("Second fork reply"),
+            "{backend}: {next}"
+        );
+        assert_eq!(
+            actor.status().backend_session.as_deref(),
+            Some(parent),
+            "{backend}"
+        );
+    }
 }

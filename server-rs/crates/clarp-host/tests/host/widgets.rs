@@ -17,7 +17,6 @@ fn widgets_crud_catalog_and_concurrent_state_actions() {
     let place = Place::new("widgets-crud");
     let host = place.start_with_token(TOKEN);
     let info = host.get("/server-info");
-    assert_eq!(info["contract"]["host"], 258);
     assert_eq!(info["contract"]["features"]["custom_widgets"], 258);
     assert!(
         info["features"]

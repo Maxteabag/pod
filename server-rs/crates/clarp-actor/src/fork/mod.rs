@@ -1,12 +1,9 @@
 //! The agent's conversation fork (issue 718).
 //!
-//! In Conversation view, while the agent's own session works on a turn for other agents, a
-//! message of the user's need not wait for it. The Host copies the tool's session (Claude
-//! Code's `--fork-session`, which keeps the context the provider has cached) and that copy,
-//! the fork, answers the user at once in the same chat, as the agent. Further messages of the
-//! user's go to the same fork. The agent's own session's next turn opens with a short note of
-//! what the user said and what the fork answered and did; the fork's session is then closed
-//! and never used again.
+//! In Conversation view, a fork answers the user in the same chat while the main session
+//! works. It starts from a copy of the provider session or a recent journal snapshot.
+//! Further messages go to the same fork. The main session's next turn opens with a note
+//! of what the user said and what the fork answered and did. The fork is then closed.
 //!
 //! The kernel knows a message the fork takes as a follow-up reserved for another process of
 //! the agent (`Command::Join`, as a steered message is): it waits in the queue, no turn of the
@@ -53,20 +50,17 @@ const SHORT: usize = 600;
 
 /// What a fork's turn is told after the user's words. After them, so that everything before
 /// is what the agent's own session has cached.
-pub const BRIEF: &str = "<system-reminder>\nYou are a short-lived fork of your own session. \
-Your main session is busy with a turn for other agents; the user wrote to you meanwhile, and \
-you answer them now, here, as yourself. Keep it short. You may read files and state, tell the \
-user with clarp-admin tell-user, and relay work to other agents with clarp-admin prompt. The \
-Host refuses you file edits, helpers, background jobs and new agents. Do not start builds, \
-installs or other long work either. If something needs them, say so: your main session is told \
-what was said and done here before its next turn, and takes it up then.\n</system-reminder>";
+pub const BRIEF: &str = "You are a short-lived fork of your own session. Answer the user here, \
+as yourself. Keep it short. You may read files and state. Do not edit files, run mutating \
+commands, or start agents, jobs, builds or installs. If work needs any of these, say so. \
+Your main session is told what was said and done here before its next turn.";
 
 /// The tools of Claude Code that change files. A fork's are refused by a hook of its own: two
 /// sessions editing one working tree is what a fork must never do. A hook, and not a list of
 /// tools the tool is not given (`--disallowedTools`): that list changes the request, and the
 /// fork would read its whole conversation again without the provider's cache, the opposite of
 /// answering at once (`skills/clarp-status-fork`).
-pub const EDIT_TOOLS: &str = "Edit|Write|MultiEdit|NotebookEdit";
+pub const EDIT_TOOLS: &str = "Edit|Write|MultiEdit|NotebookEdit|Bash";
 
 /// The settings a fork's tool is started with on top of the agent's own: a hook that refuses
 /// every tool of [`EDIT_TOOLS`] (exit 2 tells Claude Code why, and the tool does not run). The
@@ -150,8 +144,8 @@ enum State {
 struct Record {
     /// The agent's own turn it was forked beside.
     from: u64,
-    /// The fork's own session with its tool.
-    session: String,
+    /// The fork's own provider session, once named by the Host or confirmed by the tool.
+    session: Option<String>,
     /// The fork's session exists: its next turn takes it up instead of forking again.
     #[serde(default)]
     begun: bool,
@@ -239,6 +233,8 @@ impl Lane {
             return Ok(None);
         };
         record.state = State::Merged { into: turn.0 };
+        record.session = None;
+        self.primed = None;
         lane_item(record, t).map(Some)
     }
 }
@@ -284,7 +280,7 @@ fn note(record: &Record) -> Option<String> {
         return None;
     }
     Some(format!(
-        "<system-reminder>\nWhile you were busy with a turn for other agents, a short-lived fork \
+        "<system-reminder>\nWhile you were busy on your main turn, a short-lived fork \
 of this session answered the user in this chat, as you. What it said and did is yours: do not \
 answer it again unless something is left to do.\n{}\n</system-reminder>",
         told.join("\n")
@@ -301,7 +297,7 @@ fn lane_item(record: &Record, now_ms: i64) -> Result<clarp_ports::log::NewItem, 
 fn read_now(
     batch: &mut Batch<'_>,
     asked: &mut Asked,
-    (message, session): (&Message, &str),
+    (message, session): (&Message, Option<&str>),
     out: &mut Outputs,
     t: i64,
 ) -> Result<bool, ActorError> {
@@ -333,7 +329,7 @@ impl Actor {
         &self,
         mut page: conversation::Page,
     ) -> Result<conversation::Page, ActorError> {
-        let mut forked: HashMap<u64, Option<String>> = HashMap::new();
+        let mut sessions: HashMap<u64, Option<String>> = HashMap::new();
         for row in &mut page.entries {
             if let Entry::Reply(reply) = &row.entry
                 && let Some(session) = &reply.backend_session
@@ -347,19 +343,20 @@ impl Actor {
             // A turn the fork answered has its key only where the agent ever had a fork: its
             // record is written before any such key and never taken away. An agent without
             // one is asked nothing.
-            if let std::collections::hash_map::Entry::Vacant(slot) = forked.entry(turn) {
+            if let std::collections::hash_map::Entry::Vacant(slot) = sessions.entry(turn) {
                 let session = match self.fork.record.as_ref() {
                     Some(_) => self.recorder.log().find(&turn_key(turn))?,
                     None => None,
                 };
-                let session =
-                    session.and_then(|item| serde_json::from_slice::<String>(&item.body).ok());
+                let session = match session {
+                    Some(item) => serde_json::from_slice::<Option<String>>(&item.body)
+                        .ok()
+                        .flatten(),
+                    None => self.recorder.turn_session(turn).map(str::to_owned),
+                };
                 slot.insert(session);
             }
-            row.session = match &forked[&turn] {
-                Some(session) => Some(session.clone()),
-                None => self.recorder.turn_session(turn).map(str::to_owned),
-            };
+            row.session.clone_from(&sessions[&turn]);
         }
         Ok(page)
     }
@@ -385,27 +382,27 @@ impl Actor {
         (running.turn.0 == turn).then(|| running.message.trace_id.clone().unwrap_or_default())
     }
 
-    /// The agent's own turn beside which a fork could answer the user now: one whose tool
-    /// runs and works for other agents, of an agent whose tool is Claude Code, with a session
-    /// to copy and a fork that did not break. `None`: no fork answers now.
+    /// The running main turn beside which this backend can answer through a fork.
     pub fn fork_beside(&self) -> Result<Option<TurnId>, ActorError> {
-        if self.backend.id() != "claude" {
+        if !self.backend.supports_conversation_fork() || self.transit_holds_queue() {
             return Ok(None);
         }
         let agent = self.recorder.agent();
-        let Some(live) = agent.live().filter(|live| live.has_process()) else {
+        let Some(Turn::Running(live)) = agent.live() else {
             return Ok(None);
         };
-        if agent.stopping().is_some() || agent.backend_session().is_none() {
-            return Ok(None);
-        }
-        if self.audience_of(live.id())? != clarp_kernel::coordination::AGENTS {
+        if agent.stopping().is_some()
+            || agent.moved().is_some()
+            || !agent.live_cuttable()
+            || matches!(live.activity, Activity::Compacting)
+            || (self.backend.native_session_fork() && agent.backend_session().is_none())
+        {
             return Ok(None);
         }
         let broken = self.fork.record.as_ref().is_some_and(|record| {
             record.broken && matches!(record.state, State::Open | State::Offered { .. })
         });
-        Ok((!broken).then_some(live.id()))
+        Ok((!broken).then_some(live.id))
     }
 
     /// Whether a fork can answer this message: words, and not said in a call.
@@ -414,8 +411,7 @@ impl Actor {
     }
 
     /// Whether a message of the user's that waits is taken by the agent's fork, which answers
-    /// it at once: only while the agent's own turn works for other agents, and only for an
-    /// agent whose tool is Claude Code. The Host decides beforehand whether the agent may fork
+    /// it during a running main turn. The Host decides beforehand whether the agent may fork
     /// at all (its setting, the chat's view). `false`: nothing changed, and the message is
     /// what it would have been without a fork.
     pub fn fork_take(&mut self, turn: TurnId, now_ms: i64) -> Result<(bool, Outputs), ActorError> {
@@ -448,8 +444,10 @@ impl Actor {
                     "fork:{}:{}:{}:{}",
                     self.profile.agent_id, self.profile.conversation_id, main.0, turn.0
                 );
-                let Some(session) = clarp_kernel::takeover::prompt_uuid(&name) else {
-                    return no();
+                let session = if self.backend.names_fork_session() {
+                    clarp_kernel::takeover::prompt_uuid(&name)
+                } else {
+                    None
                 };
                 Record {
                     from: main.0,
@@ -502,6 +500,47 @@ impl Actor {
         Ok((true, out))
     }
 
+    fn fork_prompt(&self, record: &Record, message: &Message) -> Result<String, ActorError> {
+        let main = self.live_turn().unwrap_or(TurnId(record.from));
+        let audience = self.audience_of(main)?;
+        let work = if audience == clarp_kernel::coordination::AGENTS {
+            "work for other agents"
+        } else {
+            "the user's task"
+        };
+        let activity = match super::told_activity(self.recorder.agent()) {
+            Some(Activity::Tool { name }) => {
+                let tool: String = name
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .chars()
+                    .take(120)
+                    .collect();
+                format!("using {tool}")
+            }
+            Some(Activity::Responding) => "responding".into(),
+            Some(Activity::Waiting) => "waiting".into(),
+            Some(Activity::Retrying(_)) => "retrying".into(),
+            Some(Activity::Compacting) => "compacting".into(),
+            Some(Activity::Thinking) | None => "thinking".into(),
+        };
+        let prompt = format!(
+            "{}\n\n<system-reminder>\n{BRIEF}\nYour main session is busy with {work}. \
+             Current activity: {activity}.\n</system-reminder>",
+            message.text
+        );
+        if record.begun || self.backend.native_session_fork() {
+            return Ok(prompt);
+        }
+        let said = self.said_before(&message.id)?;
+        let said: Vec<_> = said
+            .iter()
+            .map(|(user, text)| (*user, text.as_str()))
+            .collect();
+        Ok(clarp_kernel::told::fork_opening(&said, &prompt))
+    }
+
     /// Starts the fork's next turn, when it has a message waiting and nothing runs.
     fn fork_next(&mut self, out: &mut Outputs, now_ms: i64) -> Result<(), ActorError> {
         if self.fork.running.is_some() {
@@ -528,19 +567,29 @@ impl Actor {
         let message = self.message_at(record.asked[index].message_seq)?;
         // The first turn copies the agent's own session; the next take up the copy.
         let resumed = if record.begun {
-            Some(record.session.clone())
+            record.session.clone()
+        } else if self.backend.native_session_fork() {
+            let Some(parent) = self.recorder.agent().backend_session() else {
+                return Ok(());
+            };
+            Some(parent.to_owned())
         } else {
-            self.recorder.agent().backend_session().map(str::to_owned)
+            None
         };
+        let prompt = self.fork_prompt(&record, &message)?;
         let told = self.profile.told.as_ref();
         let (include_guidance, include_whose) = if !record.begun {
             (true, true)
         } else if let Some(told) = told {
             match &self.fork.primed {
-                Some((fork_session, persona, session)) if fork_session == &record.session => (
-                    false,
-                    persona != &told.persona || session != &self.profile.session,
-                ),
+                Some((fork_session, persona, session))
+                    if Some(fork_session) == record.session.as_ref() =>
+                {
+                    (
+                        false,
+                        persona != &told.persona || session != &self.profile.session,
+                    )
+                }
                 _ => (true, true),
             }
         } else {
@@ -557,7 +606,7 @@ impl Actor {
             trace_id: message.trace_id.clone(),
             takeover: None,
             cwd: self.profile.cwd.clone(),
-            prompt: format!("{}\n\n{BRIEF}", message.text),
+            prompt,
             backend_session: resumed,
             new_session: None,
             model: preferences.model.clone(),
@@ -576,7 +625,7 @@ impl Actor {
         self.backend.apply_conversation_fork(
             &mut launch,
             !record.begun,
-            &record.session,
+            record.session.as_deref().unwrap_or_default(),
             &edit_guard().to_string(),
         );
         let stdin_file = self.profile.stdin_path_of(turn, FORK_ATTEMPT);
@@ -599,10 +648,12 @@ impl Actor {
             stopped: false,
             primed_with,
         });
-        let env = launch
-            .env
-            .into_iter()
-            .chain(self.profile.tool_env.iter().cloned())
+        let env = self
+            .profile
+            .tool_env
+            .iter()
+            .cloned()
+            .chain(launch.env)
             .chain([(FORK_ENV.to_owned(), "1".to_owned())])
             .collect();
         out.actions.push(Action::Fork(Box::new(ShimOrder {
@@ -626,7 +677,6 @@ impl Actor {
         out.changed.status = true;
         Ok(())
     }
-
 }
 
 mod pump;

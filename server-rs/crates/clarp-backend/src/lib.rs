@@ -347,6 +347,16 @@ pub trait Backend: Send + Sync {
         false
     }
 
+    /// Whether a fork starts by copying the live provider session.
+    fn native_session_fork(&self) -> bool {
+        true
+    }
+
+    /// Whether the backend can name a fork's new session before its process starts.
+    fn names_fork_session(&self) -> bool {
+        false
+    }
+
     /// Plain reason conversation forks are unavailable on this backend, if unsupported.
     fn conversation_fork_unsupported_reason(&self) -> Option<&'static str> {
         if self.supports_conversation_fork() {

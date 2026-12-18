@@ -134,6 +134,42 @@ fn updates<'a>(printed: &'a [Value], kind: &str) -> Vec<&'a Value> {
 }
 
 #[test]
+fn conversation_forks_start_sandboxed_and_answer_each_permission() {
+    let place = Place::new("conversation-fork", "fork-permissions");
+    let done = place
+        .start(&place.order(""), &[("CLARP_FORK", "1")])
+        .wait_with_output()
+        .unwrap();
+    let printed = lines(&done.stdout);
+    assert!(done.status.success(), "{printed:?}");
+    let launch: Value = serde_json::from_str(
+        std::fs::read_to_string(place.dir.join("argv"))
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap(),
+    )
+    .unwrap();
+    let argv = launch["argv"].as_array().unwrap();
+    assert!(argv.iter().any(|arg| arg == "--sandbox"));
+    assert!(
+        !argv
+            .iter()
+            .any(|arg| arg == "--dangerously-skip-permissions")
+    );
+    let options: Vec<Value> = place
+        .sent()
+        .into_iter()
+        .filter(|line| line["id"] == "perm-1" && line.get("result").is_some())
+        .map(|line| line["result"]["outcome"]["optionId"].clone())
+        .collect();
+    assert_eq!(
+        options,
+        ["yes", "yes", "no", "no", "no", "no"].map(|option| json!(option))
+    );
+}
+
+#[test]
 fn a_turn_opens_a_conversation_chooses_its_model_and_streams_what_antigravity_says() {
     let place = Place::new("turn", "turn");
     let (printed, status) = place.run(&place.order(""));

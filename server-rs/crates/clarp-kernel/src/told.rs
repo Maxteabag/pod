@@ -276,6 +276,15 @@ pub const RESTORED_OF_ONE: usize = 4_000;
 pub const CARRIED_MOST: usize = RESTORED_MOST;
 pub const CARRIED_OF_ONE: usize = 16_000;
 
+/// The recent journal carried into a fresh session that will answer beside the main turn.
+pub fn fork_opening(said: &[(bool, &str)], message: &str) -> String {
+    let note = "Recent conversation from the main session, most recent last. This is context;                 the new message follows the record.";
+    opened(
+        record(note, None, said, RESTORED_OF_ONE, RESTORED_MOST).as_deref(),
+        message,
+    )
+}
+
 /// A turn's message with the most recent part of its conversation before it, as the Host
 /// recorded it: for a tool that no longer has the conversation and continues it in a new
 /// one. `said`: what was said, the oldest first, each with whether the user said it. Of

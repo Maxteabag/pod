@@ -23,9 +23,9 @@ impl Named {
     }
 
     /// Whether this agent may fork: a backend that supports conversation forks (Claude, Codex,
-    /// OpenCode, DeepSeek, Grok; issue 891), and permitted by `[conversation_forks]` (on by
-    /// default unless `enabled = false` or narrowed by `agents`). What the apps are told per
-    /// agent (`conversation_fork` in the snapshot).
+    /// OpenCode, DeepSeek, Grok, Antigravity ACP and Muse), enabled by default unless
+    /// `[conversation_forks]` disables it or narrows `agents`. This is the snapshot's
+    /// per-agent `conversation_fork` flag.
     pub(crate) fn allows(&self, backend: &str, agent_id: &str, session: &str) -> bool {
         clarp_backend::supports_conversation_fork(backend)
             && allows_agent(self.0.as_ref(), agent_id, session)
@@ -34,7 +34,8 @@ impl Named {
     /// Whether a message of the user's to this agent may go to its fork under this setting:
     /// a compatible backend, Conversation view (Session view is the one session, and is never
     /// forked), and permitted by `[conversation_forks]`.
-    pub(crate) fn may_fork(&self, backend: &str, view: View, agent_id: &str, session: &str) -> bool {
+    #[cfg(test)]
+    fn may_fork(&self, backend: &str, view: View, agent_id: &str, session: &str) -> bool {
         view == View::Conversation && self.allows(backend, agent_id, session)
     }
 }
@@ -67,10 +68,10 @@ fn allows_agent(section: Option<&toml::Value>, agent_id: &str, session: &str) ->
 /// Whether a message of the user's to this agent may go to its fork: a backend that supports
 /// conversation forks, the chat seen in Conversation view (Session view is the one session, and
 /// is never forked), and permitted by the owner's `[conversation_forks]` setting (enabled by
-/// default). Whether its own turn works for other agents is the actor's to say
+/// default). Whether its own turn can run alongside a fork is the actor's to say
 /// ([`clarp_actor::Actor::fork_take`]).
 pub(crate) fn may_fork(backend: &str, view: View, agent_id: &str, session: &str) -> bool {
-    Named::read().may_fork(backend, view, agent_id, session)
+    view == View::Conversation && Named::read().allows(backend, agent_id, session)
 }
 
 /// Puts `extra` (Claude Code settings, JSON) into the turn's arguments: into the `--settings`
@@ -118,7 +119,9 @@ mod tests {
     #[test]
     fn absent_setting_enables_compatible_backends_in_conversation_view_only() {
         let absent = Named(None);
-        for backend in ["claude", "codex", "opencode", "deepseek", "grok"] {
+        for backend in [
+            "claude", "codex", "opencode", "deepseek", "grok", "agy-acp", "muse",
+        ] {
             assert!(absent.allows(backend, "a-1", "oak"), "{backend}");
             assert!(
                 absent.may_fork(backend, View::Conversation, "a-1", "oak"),
@@ -129,7 +132,7 @@ mod tests {
                 "{backend} must not fork in Session view"
             );
         }
-        for backend in ["muse", "agy-acp"] {
+        for backend in ["gateway", "unknown"] {
             assert!(!absent.allows(backend, "a-1", "oak"), "{backend}");
             assert!(
                 !absent.may_fork(backend, View::Conversation, "a-1", "oak"),
@@ -176,8 +179,8 @@ mod tests {
                 !all.may_fork("claude", View::Session, "a-1", "oak"),
                 "{text}"
             );
-            assert!(!all.allows("muse", "a-1", "oak"), "{text}");
-            assert!(!all.allows("agy-acp", "a-1", "oak"), "{text}");
+            assert!(all.allows("muse", "a-1", "oak"), "{text}");
+            assert!(all.allows("agy-acp", "a-1", "oak"), "{text}");
         }
     }
 
@@ -187,7 +190,8 @@ mod tests {
         assert!(narrow.allows("claude", "a-1", "oak"));
         assert!(narrow.may_fork("claude", View::Conversation, "a-1", "oak"));
         assert!(!narrow.may_fork("claude", View::Session, "a-1", "oak"));
-        assert!(!narrow.allows("muse", "a-1", "oak"));
+        assert!(narrow.allows("muse", "a-1", "oak"));
+        assert!(!narrow.allows("muse", "a-3", "birch"));
         assert!(narrow.allows("claude", "a-2", "other"));
         assert!(!narrow.allows("claude", "a-3", "birch"));
         assert!(!narrow.may_fork("claude", View::Conversation, "a-3", "birch"));
@@ -208,16 +212,18 @@ mod tests {
 
     #[test]
     fn session_view_and_unsupported_tools_never_fork() {
-        assert!(!may_fork("muse", View::Conversation, "a-1", "x"));
-        assert!(!may_fork("agy-acp", View::Conversation, "a-1", "x"));
+        assert!(!Named(None).may_fork("gateway", View::Conversation, "a-1", "x"));
+        assert!(!Named(None).may_fork("muse", View::Session, "a-1", "x"));
+        assert!(!Named(None).may_fork("agy-acp", View::Session, "a-1", "x"));
         assert!(!may_fork("claude", View::Session, "a-1", "x"));
         assert!(!may_fork("codex", View::Session, "a-1", "x"));
         assert!(clarp_backend::supports_conversation_fork("claude"));
         assert!(clarp_backend::supports_conversation_fork("codex"));
         assert!(clarp_backend::supports_conversation_fork("opencode"));
         assert!(clarp_backend::supports_conversation_fork("grok"));
-        assert!(!clarp_backend::supports_conversation_fork("muse"));
-        assert!(!clarp_backend::supports_conversation_fork("agy-acp"));
+        assert!(clarp_backend::supports_conversation_fork("deepseek"));
+        assert!(clarp_backend::supports_conversation_fork("muse"));
+        assert!(clarp_backend::supports_conversation_fork("agy-acp"));
     }
 
     #[test]

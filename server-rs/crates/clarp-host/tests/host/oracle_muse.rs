@@ -19,7 +19,7 @@ fn oracle_muse_picker_persists_voice_and_projects_legacy_settings() {
     {
         let host = place.start_in("admin", &[], &env);
         let info = host.get("/server-info");
-        assert_eq!(info["contract"]["host"], 262);
+        assert_eq!(info["contract"]["features"]["oracle_muse_voice"], 262);
         assert!(
             info["capabilities"]["features"]
                 .as_array()

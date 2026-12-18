@@ -332,9 +332,9 @@ def steering(mid, sid, words):
     result(second["id"], {"stopReason": "end_turn", "usage": {"inputTokens": 10, "outputTokens": 5}})
 
 
-def ask(sid, options, title):
+def ask(sid, options, title, kind=None):
     send({"jsonrpc": "2.0", "id": "perm-1", "method": "session/request_permission", "params": {
-        "sessionId": sid, "toolCall": {"toolCallId": "t-2", "title": title}, "options": options}})
+        "sessionId": sid, "toolCall": {"toolCallId": "t-2", "title": title, "kind": kind}, "options": options}})
     while True:
         answer = read()
         if answer.get("id") == "perm-1" and "method" not in answer:
@@ -400,6 +400,11 @@ def prompt(mid, sid, words=""):
                   {"optionId": "no", "name": "Reject", "kind": "reject_once"}], "Run ls?")
         update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": "t-1", "status": "completed",
                      "rawOutput": {"combinedOutput": "Output:\na\nb"}})
+    if scenario == "fork-permissions":
+        options = [{"optionId": "yes", "name": "Allow", "kind": "allow_once"},
+                   {"optionId": "no", "name": "Reject", "kind": "reject_once"}]
+        for kind in ("read", "search", "edit", "write", "execute", "other"):
+            ask(sid, options, "Tool permission", kind)
     if scenario == "question":
         ask(sid, [{"optionId": "red", "name": "Red", "kind": "reject_once"}], "Which colour?")
     if scenario == "cancel":

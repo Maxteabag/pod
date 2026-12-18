@@ -493,7 +493,7 @@ fn conversation_forks_are_enabled_by_default_and_honor_opt_out_and_allowlist_con
         );
         assert_eq!(row(host, "oak")["conversation_fork"], true);
         assert_eq!(row(host, "birch")["conversation_fork"], true);
-        assert_eq!(row(host, "muse-one")["conversation_fork"], false);
+        assert_eq!(row(host, "muse-one")["conversation_fork"], true);
 
         // Oak (Conversation view) actually forks without any config.toml entry.
         forking.busy_for_an_agent();
@@ -563,7 +563,7 @@ fn conversation_forks_are_enabled_by_default_and_honor_opt_out_and_allowlist_con
         );
         assert_eq!(row(host, "oak")["conversation_fork"], true);
         assert_eq!(row(host, "birch")["conversation_fork"], true);
-        assert_eq!(row(host, "muse-one")["conversation_fork"], false);
+        assert_eq!(row(host, "muse-one")["conversation_fork"], true);
     }
 
     // 4. agents = ["oak"] -> only "oak" enabled; "birch" disabled.
@@ -595,4 +595,162 @@ fn conversation_forks_are_enabled_by_default_and_honor_opt_out_and_allowlist_con
         assert_eq!(row(host, "oak")["conversation_fork"], false);
         assert_eq!(row(host, "birch")["conversation_fork"], false);
     }
+}
+
+#[test]
+fn default_user_sends_fork_beside_a_user_turn_in_conversation_view() {
+    for mode in [None, Some("steer")] {
+        let forking = Forking::new(mode.unwrap_or("implicit-user-fork"));
+        let host = &forking.host;
+        assert_eq!(
+            host.get("/server-info")["contract"]["features"]["conversation_fork_all_turns"],
+            263
+        );
+        host.send("oak", "U: main user task", "main");
+        waited(host, "main session to be bound", || {
+            log_row(host, "oak", "u-main").is_some_and(|row| row["session_id"].is_string())
+        });
+        let before = live(host, "oak");
+        assert_eq!(before["turn"]["audience"], "user");
+        assert_eq!(row(host, "oak")["availability"]["state"], "ok");
+        let heard = follow(host, "/events?live=oak");
+        wait_for("the live subscription to open", || {
+            !heard.lock().unwrap().is_empty()
+        });
+        let mut send =
+            json!({"session":"oak","text":"U: question while busy","client_msg_id":"question"});
+        if let Some(mode) = mode {
+            send["while_busy"] = json!(mode);
+        }
+        let receipt = host.post("/send", send);
+        assert_eq!(receipt["ok"], true, "{receipt:#}");
+        assert!(receipt.get("fallback").is_none(), "{receipt:#}");
+        waited(host, "fork beside the user turn", || {
+            live(host, "oak")["main_turn"]["audience"] == "user"
+        });
+        assert_eq!(
+            live(host, "oak")["main_turn"]["turn_id"],
+            before["turn"]["turn_id"]
+        );
+        waited(host, "main_turn op for the user turn", || {
+            live_ops(&heard, "oak")
+                .iter()
+                .any(|op| op["op"] == "main_turn" && op["main_turn"]["audience"] == "user")
+        });
+        if mode.is_some() {
+            host.post("/stop", json!({"session":"oak","target":"main"}));
+            waited(host, "main process stopped", || {
+                forking.at("main-gone").exists()
+            });
+            assert!(!forking.at("fork-gone").exists());
+        } else {
+            host.post("/stop", json!({"session":"oak"}));
+            waited(host, "fork process stopped", || {
+                forking.at("fork-gone").exists()
+            });
+            assert!(!forking.at("main-gone").exists());
+        }
+    }
+}
+
+#[test]
+fn explicit_busy_choices_and_session_view_keep_the_main_lane() {
+    for (view, mode) in [
+        ("conversation", "after_turn"),
+        ("conversation", "take_over"),
+        ("session", "after_turn"),
+        ("session", "take_over"),
+        ("session", "steer"),
+    ] {
+        let forking = Forking::new(&format!("{view}-{mode}"));
+        let host = &forking.host;
+        host.post(
+            "/agent-chat-view",
+            json!({"session":"oak","chat_view":view}),
+        );
+        host.send("oak", "U: main user task", "main");
+        waited(host, "main session to be bound", || {
+            log_row(host, "oak", "u-main").is_some_and(|row| row["session_id"].is_string())
+        });
+        let receipt = host.post("/send", json!({
+            "session":"oak","text":"U: second user task","client_msg_id":"second","while_busy":mode
+        }));
+        assert_eq!(receipt["while_busy"], mode, "{view}: {receipt:#}");
+        if mode == "take_over" {
+            waited(host, "takeover starts the second main turn", || {
+                forking
+                    .launches()
+                    .contains(&("main".into(), "U: second user task".into()))
+            });
+        } else {
+            assert!(!forking.at("main-gone").exists());
+        }
+        assert!(!forking.at("fork-running").exists(), "{view} {mode}");
+    }
+}
+
+#[test]
+fn a_default_send_forks_a_backend_that_cannot_steer_instead_of_cutting_main() {
+    const CODEX: &str = r#"#!/usr/bin/env python3
+import json
+import pathlib
+import sys
+import time
+
+root = pathlib.Path(__file__).resolve().parent
+if "--version" in sys.argv:
+    print("codex-cli 0.100.0")
+    raise SystemExit(0)
+fork = "fork" in sys.argv
+sid = "22222222-2222-4222-8222-222222222222" if fork else "11111111-1111-4111-8111-111111111111"
+
+def emit(event):
+    print(json.dumps(event), flush=True)
+
+emit({"type":"thread.started","thread_id":sid})
+if fork:
+    emit({"type":"item.completed","item":{"id":"answer","type":"agent_message","text":"From Codex fork"}})
+else:
+    while root.is_dir() and not (root / "finish").exists():
+        time.sleep(0.02)
+emit({"type":"turn.completed"})
+"#;
+    let place = Place::new("codex-fork-before-takeover");
+    let codex = place.root.join("codex");
+    program(&codex, CODEX);
+    let _finish = Finish(place.root.join("finish"));
+    let host = place.start_in(
+        OWNER,
+        &[],
+        &[("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())],
+    );
+    host.post(
+        "/agents",
+        json!({"name":"Oak","session":"oak","backend":"codex"}),
+    );
+    host.post(
+        "/agent-chat-view",
+        json!({"session":"oak","chat_view":"conversation"}),
+    );
+    host.send("oak", "Main Codex task", "main");
+    waited(&host, "Codex main session to bind", || {
+        row(&host, "oak")["backend_session_id"] == "11111111-1111-4111-8111-111111111111"
+    });
+    let main = live(&host, "oak")["turn"]["turn_id"].clone();
+    assert_eq!(host.get("/turn-queue?session=oak")["steerable"], false);
+    let receipt = host.post("/send", json!({
+        "session":"oak","text":"Question during main","client_msg_id":"question","while_busy":"steer"
+    }));
+    assert_eq!(receipt["while_busy"], "steer", "{receipt:#}");
+    assert!(receipt.get("fallback").is_none(), "{receipt:#}");
+    waited(&host, "the fork reply appears", || {
+        host.get("/log?session=oak&limit=30")["turns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["text"] == "From Codex fork")
+    });
+    waited(&host, "main is foregrounded after fork exit", || {
+        live(&host, "oak")["turn"]["turn_id"] == main
+    });
 }

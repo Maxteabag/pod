@@ -157,9 +157,15 @@ impl Backend for Codex {
         _edit_guard: &str,
     ) {
         // Enforce read-only sandbox on conversation forks (issue 891).
+        launch.args.retain(|arg| {
+            !matches!(
+                arg.as_str(),
+                "--dangerously-bypass-approvals-and-sandbox" | "--full-auto"
+            )
+        });
         launch
             .args
-            .retain(|arg| arg != "--dangerously-bypass-approvals-and-sandbox");
+            .splice(..0, ["-a".to_owned(), "never".to_owned()]);
         if !launch.args.iter().any(|arg| arg == "--sandbox") {
             let insert_at = launch
                 .args

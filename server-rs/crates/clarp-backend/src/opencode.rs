@@ -42,7 +42,11 @@ impl Backend for OpenCode {
         _edit_guard: &str,
     ) {
         // Enforce read-only permissions via OPENCODE_PERMISSION (issue 891).
-        let readonly = r#"{"edit":"deny","write":"deny","bash":"deny"}"#.to_owned();
+        let readonly = concat!(
+            r#"{"*":"deny","edit":"deny","write":"deny","bash":"deny","#,
+            r#""read":"allow","glob":"allow","grep":"allow","list":"allow","lsp":"allow"}"#
+        )
+        .to_owned();
         if let Some((_, val)) = launch
             .env
             .iter_mut()

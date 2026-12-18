@@ -6,7 +6,8 @@ use super::{AskOutcome, MadeWay};
 impl Worker {
     pub(super) fn prepare_send_while_busy(&mut self, ask: &mut Ask) -> Result<(), ActorError> {
         // What the owner's send does while the agent works is read against the turn as its
-        // spool says it is now (feature `send_while_busy`). A take-over is said direct from
+        // spool says it is now. This also catches a provider binding or exit before a send
+        // that could fork without a `while_busy` setting. A take-over is said direct from
         // here on, so that what holds the turn for the tool's own takeover lets it go first.
         if let Ask::Send {
             message,
@@ -16,7 +17,17 @@ impl Worker {
             while_busy,
             ..
         } = ask
-            && let Busy::Asked(asked) = *while_busy
+            && (matches!(*while_busy, Busy::Asked(_))
+                || (*while_busy == Busy::Unasked
+                    && *admission == Admission::Queue
+                    && marks.coordination.is_none()
+                    && message.origin.is_user_send()
+                    && Actor::fork_answers(message)
+                    && self
+                        .actor
+                        .as_ref()
+                        .is_some_and(|actor| actor.live_turn().is_some())
+                    && self.fork_allowed()))
         {
             loop {
                 let (read, more) = self.spool_step()?;
@@ -26,12 +37,14 @@ impl Worker {
                     break;
                 }
             }
-            let plan =
-                self.plan_while_busy(asked, message, *admission, marks.coordination.is_some());
-            if matches!(plan, Plan::Direct(_)) {
-                *admission = Admission::Direct;
+            if let Busy::Asked(asked) = *while_busy {
+                let plan =
+                    self.plan_while_busy(asked, message, *admission, marks.coordination.is_some())?;
+                if matches!(plan, Plan::Direct(_)) {
+                    *admission = Admission::Direct;
+                }
+                *while_busy = Busy::Planned(plan);
             }
-            *while_busy = Busy::Planned(plan);
         }
         Ok(())
     }
@@ -73,7 +86,7 @@ impl Worker {
         } && !matches!(
             &*ask,
             Ask::Send {
-                while_busy: Busy::Planned(Plan::Wait(_)),
+                while_busy: Busy::Planned(Plan::Wait(_) | Plan::Direct(_)),
                 ..
             }
         );
@@ -114,15 +127,10 @@ impl Worker {
             && !matches!(while_busy, Busy::Planned(Plan::Wait(_) | Plan::Steer))
             && let Some(actor) = self.actor.as_ref()
             && let Some(goes) = actor.owner_goes_first(&message.origin)?
-            && !(can_offer_steering && actor.can_steer(message))
             && !(Actor::fork_answers(message)
-                && actor.fork_beside()?.is_some()
-                && crate::conversation_forks::may_fork(
-                    &self.setup.record.backend,
-                    chat_view(&self.setup),
-                    &self.setup.record.agent_id,
-                    &self.setup.record.session,
-                ))
+                && self.fork_allowed()
+                && actor.fork_beside()?.is_some())
+            && !(can_offer_steering && actor.can_steer(message))
         {
             *admission = Admission::Direct;
             made_way = goes.note.map(|note| (note, goes.coordination));
@@ -152,6 +160,7 @@ impl Worker {
         can_offer_steering: bool,
         made_way: &mut MadeWay,
     ) -> Result<AskOutcome, ActorError> {
+        let forks_allowed = matches!(&ask, Ask::Send { .. }) && self.fork_allowed();
         let Some(actor) = self.actor.as_mut() else {
             return Ok(None);
         };
@@ -247,8 +256,8 @@ impl Worker {
                     if let Some(c) = &self.setup.hub.capture {
                         c.turn(now, "accepted", &self.setup.record.agent_id, turn.0);
                     }
-                    // In Conversation view, a message of the user's to an agent whose own turn
-                    // works for other agents is answered at once by its fork (issue 718).
+                    // A Conversation fork gets the user's send before steering or waiting
+                    // behind the main turn.
                     let direct_user = admission == Admission::Queue
                         && message.origin.is_user_send()
                         && marks.coordination.is_none();
@@ -257,12 +266,8 @@ impl Worker {
                         && !transit_holds_queue
                         && direct_user
                         && !waits
-                        && crate::conversation_forks::may_fork(
-                            &self.setup.record.backend,
-                            chat_view(&self.setup),
-                            &self.setup.record.agent_id,
-                            &self.setup.record.session,
-                        ) {
+                        && forks_allowed
+                    {
                         let (taken, fork) = actor.fork_take(turn, now)?;
                         if taken {
                             out.actions.extend(fork.actions);

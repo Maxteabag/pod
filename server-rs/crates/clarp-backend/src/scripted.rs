@@ -68,6 +68,10 @@ impl Backend for Scripted {
         true
     }
 
+    fn names_fork_session(&self) -> bool {
+        true
+    }
+
     fn apply_conversation_fork(
         &self,
         launch: &mut Launch,

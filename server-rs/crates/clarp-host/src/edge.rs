@@ -97,7 +97,7 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
 .when_read()];
 
 /// The contract this Host speaks. Apps discover available features in `FEATURES`.
-pub const HOST_CONTRACT: u64 = 262;
+pub const HOST_CONTRACT: u64 = 263;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// Advertise optional capabilities only when this Host can serve them.
@@ -361,10 +361,7 @@ pub const FEATURES: &[(&str, u64)] = &[
     // `delivery-updated` hint: in the in-process mode, the Host owning its turns itself.
     ("send_delivery_state", 81),
     ("chat_view", 145),
-    // In Conversation view, an agent the owner names (`[conversation_forks]`, the snapshot's
-    // `conversation_fork`) answers at once through a fork of its session while its own works
-    // for other agents (issue 718). `GET /log` rows say which session they came from
-    // (`session_id`) and the conversation, which a fork or a relaunch never changes.
+    // Fork replies share the same conversation and carry their provider session ID.
     ("conversation_fork", 153),
     ("helper_ended_unreported", 155),
     ("agent_api_status", 154),
@@ -739,6 +736,7 @@ pub const FEATURES: &[(&str, u64)] = &[
     ("oracle_live_video", 260),
     ("goals_module_janitor", 261),
     ("oracle_muse_voice", 262),
+    ("conversation_fork_all_turns", 263),
 ];
 
 /// After this long without an event, a stream is sent a heartbeat.
