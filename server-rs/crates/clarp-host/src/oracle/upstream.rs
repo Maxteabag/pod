@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use tokio_tungstenite::tungstenite::Message;
 
 mod duplex;
+mod sideband;
 mod failure;
 pub(super) use failure::Failure;
 mod renewal;
@@ -58,7 +59,7 @@ pub(super) use readout::ReadoutReceipt;
 use readout::write_frame;
 
 enum Protocol {
-    GptLive,
+    GptLive(Option<Box<sideband::Attached>>),
     Gemini(Box<Second>),
     Realtime(realtime::Session),
     Muse(Box<muse::Connection>),
@@ -409,7 +410,7 @@ impl Upstream {
                     failure.record(app, "openai", app.config.live_model, &[]);
                 })
                 .ok()?,
-            protocol: Protocol::GptLive,
+            protocol: Protocol::GptLive(None),
             events: VecDeque::new(),
             failures: Vec::new(),
             secrets: vec![key],
@@ -418,7 +419,7 @@ impl Upstream {
 
     fn identity<'a>(&'a self, app: &'a App) -> (&'static str, &'a str) {
         match &self.protocol {
-            Protocol::GptLive => ("openai", app.config.live_model),
+            Protocol::GptLive(_) => ("openai", app.config.live_model),
             Protocol::Muse(_) => ("muse", MUSE_MODEL),
             Protocol::Gemini(gemini) => ("gemini", gemini.machine.model()),
             Protocol::Realtime(session) => (session.provider(), session.model()),
@@ -502,7 +503,7 @@ impl Upstream {
     pub fn ready_for_readouts(&self) -> bool {
         match &self.protocol {
             Protocol::Gemini(s) => s.machine.began && !s.machine.closed,
-            Protocol::GptLive => true,
+            Protocol::GptLive(_) => true,
             Protocol::Realtime(s) => s.ready_for_readouts(),
             Protocol::Muse(s) => s.session.ready(),
         }
@@ -541,7 +542,7 @@ impl Upstream {
     pub fn setup_expired(&self) -> bool {
         match &self.protocol {
             Protocol::Gemini(s) => s.setup_expired_at(s.now()),
-            Protocol::GptLive => false,
+            Protocol::GptLive(_) => false,
             Protocol::Realtime(s) => s.expired(),
             Protocol::Muse(s) => s.setup_deadline().is_some_and(|at| tokio::time::Instant::now() >= at),
         }
@@ -554,7 +555,7 @@ impl Upstream {
         }
     }
     pub fn adapted(&self) -> bool {
-        !matches!(&self.protocol, Protocol::GptLive)
+        !matches!(&self.protocol, Protocol::GptLive(_))
     }
     pub fn used(&self) -> Option<Value> {
         match &self.protocol {
@@ -632,7 +633,10 @@ impl Upstream {
     pub async fn receive(&mut self, app: &App, mut event: Value) -> Result<(), ()> {
         let failure = Failure::protocol(&event);
         let effects = match &mut self.protocol {
-            Protocol::GptLive => {
+            Protocol::GptLive(attached) => {
+                if attached.as_mut().is_some_and(|sideband| !sideband.receive(&mut event)) {
+                    return Ok(());
+                }
                 if event["type"] == "session.started" {
                     if !event["session"].is_object() {
                         event["session"] = json!({});
@@ -640,7 +644,7 @@ impl Upstream {
                     if !event["session"]["model"].is_string() {
                         event["session"]["model"] = json!(app.config.live_model);
                     }
-                    event["session"]["video"] = json!(false);
+                    event["session"]["video"] = json!(attached.as_ref().is_some_and(|s| s.video));
                 }
                 let event = failure
                     .as_ref()
@@ -707,7 +711,15 @@ impl Upstream {
         receipt: Option<&mut ReadoutReceipt<'_>>,
     ) -> Result<(), ()> {
         let effects = match &mut self.protocol {
-            Protocol::GptLive => {
+            Protocol::GptLive(Some(attached)) => {
+                if !attached.accepts(&event) {
+                    return Ok(());
+                }
+                let message = Message::text(clarp_kernel::python::dumps_ascii(&event));
+                return tokio::time::timeout(sideband::WRITE, write_frame(&event, receipt, self.socket.send(message)))
+                    .await.map_err(|_| ())?.map_err(|_| ());
+            }
+            Protocol::GptLive(None) => {
                 let message = Message::text(clarp_kernel::python::dumps_ascii(&event));
                 return write_frame(&event, receipt, self.socket.send(message))
                     .await
@@ -774,7 +786,7 @@ impl Upstream {
             return Ok(());
         }
         let effects = match &mut self.protocol {
-            Protocol::GptLive => return Ok(()),
+            Protocol::GptLive(_) => return Ok(()),
             Protocol::Realtime(session) => session.hook(hook),
             Protocol::Muse(s) => {
                 if matches!(hook, Hook::LocalInterrupt) {

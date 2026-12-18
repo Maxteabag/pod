@@ -174,6 +174,7 @@ pub struct Config {
     pub flux_endpoint: String,
     /// The same for the voice of a ring held as a live voice call, which is a socket too.
     pub live_endpoint: String,
+    pub openai_base_url: String,
     pub gemini_live_endpoint: String,
     pub gemini_interactions_endpoint: String,
     /// A loopback stand-in for both Eleven Realtime credential minting and its socket.
@@ -553,6 +554,7 @@ impl Config {
         // The engine of a stream is reached by a socket: its stand-in is one on this machine.
         let flux_endpoint = here("CLARP_FLUX_ENDPOINT", Local::SOCKET)?;
         let live_endpoint = here("CLARP_LIVE_ENDPOINT", Local::SOCKET)?;
+        let openai_base_url = here("CLARP_OPENAI_BASE_URL", Local { query: false, ..Local::WEB })?;
         let gemini_live_endpoint = here(
             "CLARP_GEMINI_LIVE_ENDPOINT",
             Local {
@@ -734,6 +736,7 @@ impl Config {
             nova_endpoint,
             flux_endpoint,
             live_endpoint,
+            openai_base_url,
             gemini_live_endpoint,
             gemini_interactions_endpoint,
             eleven_realtime_endpoint,

@@ -28,6 +28,7 @@ pub const CAPABILITIES: &[&str] = &[
     "oracle_managed_model_receipt",
     "oracle_openai_realtime",
     "oracle_openai_live_model",
+    "oracle_openai_live_video",
     "oracle_internal_primary",
     "oracle_eleven_realtime",
     "oracle_muse_voice",

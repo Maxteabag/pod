@@ -2319,19 +2319,49 @@ Use the full-device WebSocket `GET /oracle/v2` (alias `/oracle/realtime`). For
 GPT-Live, wait for `{"type":"session.started","session":{"model":"gpt-live-1.2","video":false}}`.
 The Host keeps additional provider fields and fills in the selected model if
 the provider omits it. Continue with the existing Oracle audio and control
-frames. The Rust Host reports `webrtc: false` in `GET /oracle/status` and
-returns HTTP 501 for `POST /oracle/v2/calls`.
+frames.
 
-For a future Pod WebRTC transport, the upstream
-[OpenAI WebRTC contract](https://developers.openai.com/api/docs/guides/voice-webrtc#add-video-to-an-existing-app)
+#### Oracle OpenAI GPT-Live WebRTC
+
+Host contract 265 advertises `oracle_openai_live_video`. With full-device or
+owner authentication, `GET /oracle/v2/capability` returns the Oracle v2 profile.
+A personal Host using GPT-Live 1.2 with an OpenAI key returns
+`available: true`, `transport: "webrtc"`, `webrtc: true`, `video: true`,
+`mode: "api"`, and its configured `model` and `voice`. The existing
+`GET /oracle/status` also exposes this profile in `v2` and `v2_tinkered`.
+The top-level fields describe the legacy call transport.
+
+- `POST /oracle/v2/calls` takes `attempt_id`, `sdp`, `mode`, and optional
+  `oracle_session`, `thread_id`, `new_conversation` and `delegation_strategy`.
+  It returns `attempt_id`, `session_id`, `sdp`, `mode`, `model`, `voice`
+  and `video`. Podcast detours are unavailable.
+- `GET /oracle/v2/calls/status?attempt_id=…&after=…` polls for a snapshot and
+  keeps the call alive. The snapshot contains `attempt_id`, `cursor`, `gap`,
+  `events` (each with a numeric `cursor` and a `json` string), `closed`,
+  nullable `error` and `usage`, and `work`.
+- `POST /oracle/v2/calls/control` takes `{attempt_id, event}` and returns
+  `{"accepted":true}` when queued. Supported types include `session.close`,
+  `session.input_audio.mute`, `session.input_audio.unmute`,
+  `session.thinking.append` (typed text), `oracle_v2.interrupt`,
+  `oracle_v2.preferences`, and text-only `oracle_v2.context.add` and
+  `oracle_v2.context.remove`.
+- `POST /oracle/v2/calls/close` takes `{attempt_id}` and returns the final
+  snapshot. `usage.usage_final` confirms a provider close with final seconds.
+  Call attempts belong to the authenticated caller. Use a fresh ID after a
+  failed or closed attempt. Unknown or expired attempts return HTTP 410.
+
+The [OpenAI WebRTC contract](https://developers.openai.com/api/docs/guides/voice-webrtc#add-video-to-an-existing-app)
 calls for a `sendonly` H.264 video transceiver in the initial audio SDP offer.
 OpenAI accepts the offer as `transport.sdp` with `transport.type: "webrtc"`
 and `session.model: "gpt-live-1.2"`. SDP negotiates the audio format and the
-ability to send video. After setting the SDP answer and receiving
+ability to send video. The Host reports `video: true` when the offer and
+answer negotiate H.264 in the sending and receiving directions. After setting the SDP answer and receiving
 `session.started` on the data channel, enable camera sharing when the video
 transceiver's negotiated direction permits sending. Attach or detach the
-camera with `replaceTrack`. OpenAI documents live video over RTP and audio
-over the primary WebSocket. The HTTP create reference specifies 201 with
+camera with `replaceTrack`. The peer connection carries media directly to
+OpenAI. The Host attaches its authenticated sideband at
+`/v1/live/sessions/{session_id}/attach` and uses it for conversation events
+and graceful close. The HTTP create reference specifies 201 with
 `session.id` and `transport.sdp`. GPT-Live's event reference uses
 `session.started` and acknowledges accepted updates with `session.updated`.
 Both include `event_id`, `type`, `session`, and optional `client_event_id`.
@@ -2344,7 +2374,9 @@ The documented Live session fields are `id`, `expires_at`, `model`,
 GPT-Live 1.2 costs $0.05 per active audio minute, $0.07 per active video
 minute, and $0.02 per standby minute. The published usage payload reports
 `seconds`, optional `active_seconds`, and optional `paused_seconds`. The
-Host's audio estimate uses the audio and standby rates.
+Host's audio estimate uses the audio and standby rates. A video-negotiated
+call reports duration and finalization without a dollar estimate because
+the usage payload does not separate audio and video time.
 [OpenAI model pricing](https://developers.openai.com/api/docs/models/gpt-live-1.2)
 
 **Historical Oracle standby: `oracle_v2.standby`** (Python Host contract 110).

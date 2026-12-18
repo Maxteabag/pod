@@ -30,7 +30,10 @@ impl Upstream {
         Ok(())
     }
 
-    pub(in crate::oracle) fn duplex_close_at(&self) -> Option<tokio::time::Instant> {
+    pub(in crate::oracle) fn close_at(&self) -> Option<tokio::time::Instant> {
+        if let Protocol::GptLive(Some(attached)) = &self.protocol {
+            return attached.close_at;
+        }
         let Protocol::Gemini(s) = &self.protocol else {
             return None;
         };

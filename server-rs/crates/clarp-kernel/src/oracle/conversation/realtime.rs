@@ -147,6 +147,14 @@ impl Conversation {
             self.finish_request(id, wire);
             return;
         }
+        if self.live_webrtc() {
+            // The provider can keep speaking while the Host prepares its
+            // result. Acknowledge the delegation before waiting for work.
+            wire.voice(serde_json::json!({
+                "type":"session.thinking.append", "content":"",
+                "delegation_id":id, "event_id":self.ids.next(),
+            }));
+        }
         // Gemini still needs an ordered finish hook for a retired function.
         // The queue alone never authorizes a routing.
         self.wanted.push(id.to_owned());

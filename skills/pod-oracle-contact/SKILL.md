@@ -57,6 +57,13 @@ is `gpt-live-1.2`. The owner can choose `gpt-live-1` or `gpt-live-1.1` with
 GPT-Live reports `session.video: false` on both. The Rust Host's Oracle video
 path uses supported Gemini Live models.
 
+With `oracle_openai_live_video` (contract 265), a personal Host using
+GPT-Live 1.2 advertises `webrtc: true` and `video: true` in the Oracle v2
+capability. A compatible iOS client can negotiate microphone audio and a
+send-only H.264 camera track in its initial WebRTC offer. Camera sharing
+requires a video-capable client and a receiving SDP answer. The Oracle
+WebSocket remains available for audio calls.
+
 On a Host advertising `oracle_openai_realtime` (contract 252), a personal
 OpenAI call on the Oracle v2 socket can use GPT-Realtime 2.1 when its owner
 sets `openai_model = "gpt-realtime-2.1"` in `[oracle]`. This is opt-in and

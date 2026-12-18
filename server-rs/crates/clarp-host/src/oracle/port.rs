@@ -108,6 +108,12 @@ impl OracleControlPort for App {
                 v2["text_input"] = Value::Bool(true);
                 v2["source"] = voice_choice["gemini"]["source"].clone();
             }
+            let webrtc = has_openai_key && super::call::webrtc::selected(&voice_choice);
+            super::call::webrtc::capability_fields(&mut status["v2"], webrtc);
+            if webrtc {
+                status["v2_tinkered"] = status["v2"].clone();
+                status["v2_tinkered"]["router"] = Value::String("api".into());
+            }
             status
         })
     }

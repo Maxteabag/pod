@@ -3,11 +3,11 @@ use super::*;
 impl Conversation {
     /// What the voice sent.
     pub fn voice(&mut self, event: &Value, wire: &mut dyn Wire, now: Now) {
-        if event["type"] != "session.started"
+        if (event["type"] != "session.started" || self.live_webrtc())
             && self.usage.observe(event)
-            && self.voice_protocol == VoiceProtocol::Gemini
+            && (self.voice_protocol == VoiceProtocol::Gemini || self.live_webrtc())
         {
-            let mut frame = self.usage.snapshot();
+            let mut frame = self.usage();
             frame["type"] = json!("oracle_v2.usage");
             wire.phone(frame);
         }
@@ -22,6 +22,16 @@ impl Conversation {
             "oracle_v2.input_transcript.partial"
                 if self.muse_realtime() && !self.held && !self.closing && !self.closed =>
             {
+                wire.phone(event.clone());
+            }
+            "session.input_audio.append"
+                if self.live_webrtc() && !self.held && !self.closing && !self.closed =>
+            {
+                if let Some(sound) = event["audio"].as_str().and_then(python::b64decode) {
+                    self.observe_microphone(&sound, now);
+                }
+            }
+            "session.input_audio.muted" | "session.input_audio.unmuted" if self.live_webrtc() => {
                 wire.phone(event.clone());
             }
             "session.output_audio.delta" => {

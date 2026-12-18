@@ -207,6 +207,8 @@ mod oracle_gemini_models;
 mod oracle_muse;
 #[path = "host/oracle_openai_realtime.rs"]
 mod oracle_openai_realtime;
+#[path = "host/oracle_webrtc.rs"]
+mod oracle_webrtc;
 #[path = "host/oracle_internal_primary.rs"]
 mod oracle_internal_primary;
 #[path = "host/outside_signal.rs"]
@@ -24965,8 +24967,6 @@ fn a_change_the_python_host_has_a_route_for_is_not_built_here_and_any_other_is_n
     for (path, what) in [
         ("/oracle/calls", "The Oracle is"),
         ("/oracle/calls/close", "The Oracle is"),
-        ("/oracle/v2/calls", "The Oracle is"),
-        ("/oracle/v2/calls/control", "The Oracle is"),
     ] {
         let (status, said) = change(path);
         let words = format!("{what} not built on this Host yet");
@@ -25002,7 +25002,6 @@ fn a_change_the_python_host_has_a_route_for_is_not_built_here_and_any_other_is_n
         "/oracle/nothing-there",
         "/oracle/vo%69ce-provider",
         "/oracle/calls/x",
-        "/oracle/v2/calls/status",
         "/oracle/realtime",
     ] {
         assert_eq!(change(path), (404, "not found".to_string()), "{path}");
@@ -40236,16 +40235,12 @@ fn the_oracles_contact_and_its_voice_are_chosen_kept_and_held_against_the_agents
         host.get("/oracle/calls/status"),
         json!({ "delegations": [] })
     );
-    // What a call is steered with while it is carried is not built, and says so. What a call
-    // was put through to is read, not written: the Python Host has no such route either.
-    let (status, said) = host.ask(
+    let (status, _) = host.ask(
         "POST",
         "/oracle/v2/calls/control",
-        Some(&json!({ "action": "end" })),
+        Some(&json!({"attempt_id":"stale", "event":{"type":"session.close"}})),
     );
-    let why = said["error"].as_str().unwrap_or("");
-    assert_eq!(status, 501, "{said}");
-    assert!(why.ends_with("not built on this Host yet"), "{why}");
+    assert_eq!(status, 410);
     let written = host.ask(
         "POST",
         "/oracle/handoff",
@@ -41372,6 +41367,7 @@ fn a_call_of_the_oracle_is_carried_between_a_phone_a_voice_and_the_fleet() {
             "context_memory": true, "context_reset": true, "direct_contact": true,
             "direct_contact_available": true, "internal_primary": true, "available": true,
             "model": clarp_kernel::live_call::LIVE_MODEL_DEFAULT, "voice": words::voice(),
+            "webrtc": true, "video": true, "transport":"webrtc", "mode":"api",
             "podcast": false, "podcast_history": false,
             "voice_provider": "openai", "voice_providers": ["openai"],
         })
@@ -41382,7 +41378,7 @@ fn a_call_of_the_oracle_is_carried_between_a_phone_a_voice_and_the_fleet() {
             &can["webrtc"],
             &can["v2_tinkered"]["available"]
         ),
-        (&json!(false), &json!(false), &json!(false))
+        (&json!(false), &json!(false), &json!(true))
     );
 
     // And the Oracle is among what this Host has, by the numbers of the contract: its calls,
@@ -41512,7 +41508,12 @@ fn a_call_of_the_oracle_is_carried_between_a_phone_a_voice_and_the_fleet() {
         (&call.told()[0]["type"], &call.told()[0]["thread_id"]),
         (&json!("oracle_v2.session"), &json!(thread))
     );
-    assert_eq!(call.told()[1], json!({ "type": "session.started" }));
+    assert_eq!(
+        call.told()[1],
+        json!({"type":"session.started", "session":{
+            "model":clarp_kernel::live_call::LIVE_MODEL_DEFAULT, "video":false
+        }})
+    );
 
     // Sound goes from the phone to the voice, and what is no command of a phone's is said
     // to be none.
@@ -44537,7 +44538,12 @@ fn a_call_of_the_oracle_is_carried_through_the_relay_as_it_is_at_the_door() {
         session.tell(relay_rules::frame(relay_rules::WS_MSG, of, &message));
     };
     // The voice began: the phone is told so, and which thread its call is in.
-    assert_eq!(told(&mut session), json!({ "type": "session.started" }));
+    assert_eq!(
+        told(&mut session),
+        json!({"type":"session.started", "session":{
+            "model":clarp_kernel::live_call::LIVE_MODEL_DEFAULT, "video":false
+        }})
+    );
     let context = told(&mut session);
     assert_eq!(
         (&context["type"], &context["revision"]),
