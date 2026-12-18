@@ -22,7 +22,7 @@ clarp-core = { path = "../core" }
 clarp-net = { path = "../net" }
 clru = "0.6"
 # io-std, signal and sync: the agent terminal (`--agent-terminal`).
-tokio = { version = "1", features = ["rt-multi-thread", "time", "io-std", "io-util", "signal", "sync"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "io-std", "io-util", "signal", "sync", "fs", "net"] }
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 rodio = "0.22"
