@@ -344,7 +344,7 @@ fn missing_gemini_credentials_do_not_change_the_fallback_model() {
     );
     let next = host.get("/oracle/status");
     assert_eq!(next["v2"]["voice_provider"], "openai");
-    assert_eq!(next["v2"]["model"], "gpt-live-1.1");
+    assert_eq!(next["v2"]["model"], "gpt-live-1.2");
     let (phone, _) = pair(&host, "Full phone", "full");
     let device = End::of_a_phone(socket_at(&host, &phone, "/oracle/v2").unwrap());
     let started = ordinary.call(0).told_of("session.start", 1);

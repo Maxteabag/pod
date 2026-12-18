@@ -120,8 +120,9 @@ impl LiveUsage {
     }
 }
 
-/// GPT-Live's price in USD a minute, billed by the second, for either model; standby (paused
-/// inference) only on a WebRTC session asked for it, which this Host does not hold.
+/// GPT-Live's audio price in USD per minute, billed by the second. GPT-Live 1.2 charges
+/// $0.07 per active video minute over WebRTC. The Live usage snapshots currently expose
+/// only total, active and paused seconds.
 pub const ACTIVE_USD_PER_MINUTE: f64 = 0.05;
 pub const STANDBY_USD_PER_MINUTE: f64 = 0.02;
 

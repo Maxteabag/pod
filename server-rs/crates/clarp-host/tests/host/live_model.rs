@@ -2,8 +2,8 @@
 
 use super::*;
 
-/// The model the owner names in his file (`[openai] live_model`, read once), one of the two
-/// there are, or the default: what the Host advertises of the Oracle's calls and what a call
+/// The model the owner names in his file (`[openai] live_model`, read once), one of the supported
+/// models, or the default: what the Host advertises of the Oracle's calls and what a call
 /// opens its voice with are one value from one place, whatever the file says. Another name is
 /// refused when the file is read, in one line, and the default runs.
 #[test]
@@ -12,9 +12,10 @@ fn the_oracles_model_is_the_owners_and_what_is_advertised_is_what_a_call_opens_w
     for (named, runs, refused) in [
         (Some("\"gpt-live-1\""), "gpt-live-1", false),
         (Some("\"gpt-live-1.1\""), "gpt-live-1.1", false),
-        (None, "gpt-live-1.1", false),
-        (Some("\"gpt-live-2\""), "gpt-live-1.1", true),
-        (Some("11"), "gpt-live-1.1", true),
+        (Some("\"gpt-live-1.2\""), "gpt-live-1.2", false),
+        (None, "gpt-live-1.2", false),
+        (Some("\"gpt-live-2\""), "gpt-live-1.2", true),
+        (Some("11"), "gpt-live-1.2", true),
     ] {
         let place = Place::new("live-model");
         let owners = place.root.join("owners.toml");
@@ -36,9 +37,22 @@ fn the_oracles_model_is_the_owners_and_what_is_advertised_is_what_a_call_opens_w
             (&json!(runs), &json!(runs)),
             "{named:?}"
         );
+        let picker = host.get("/oracle/voice-provider?provider_models=1");
+        assert_eq!(picker["openai"], json!({"model": runs, "voice": "marin"}));
+        assert!(host.get("/oracle/voice-provider").get("openai").is_none());
+
         let (phone, _) = pair(&host, "Phone", "full");
-        let door = socket_at(&host, &phone, "/oracle/v2?new_conversation=1");
-        let _call = End::of_a_phone(door.expect("a call is opened"));
+        let path = if named.is_none() {
+            "/oracle/realtime?new_conversation=1"
+        } else {
+            "/oracle/v2?new_conversation=1"
+        };
+        let door = socket_at(&host, &phone, path);
+        let call = End::of_a_phone(door.expect("a call is opened"));
+        assert_eq!(
+            call.told_of("session.started", 1)[0]["session"],
+            json!({"model": runs, "video": false}),
+        );
         let begun = voice.call(0).told_of("session.start", 1)[0]["session"].clone();
         assert_eq!(
             begun["model"], can["v2"]["model"],
@@ -50,10 +64,9 @@ fn the_oracles_model_is_the_owners_and_what_is_advertised_is_what_a_call_opens_w
     }
 }
 
-/// An agent's live call runs on the owner's model only for a client that says it accepts it:
-/// exactly `ios` from contract 75, exactly `android` from 29, or what the owner's file says of a
-/// name; every other client (below its number, another name, a name in other letters, no
-/// header, a malformed one) is given `gpt-live-1`, as every app always was. The model is chosen
+/// An agent's live call runs the owner's model when the client's contract allows it.
+/// Current mobile clients can run GPT-Live 1.1. Older clients still get GPT-Live 1.
+/// The model is chosen
 /// when the grant is made, for the client that asks, and kept with the call: the grant, a repeat
 /// of it, the session's frame on the socket and the voice's own session name the same model, and
 /// the grant differs in that alone.
@@ -63,6 +76,7 @@ fn an_agents_live_call_runs_the_owners_model_only_for_a_client_that_accepts_it()
     const LIVE: &str = "agent_live_v1";
     let owned = "[openai]\nlive_model_min_client = { ios = 80 }\n";
     let older = "[openai]\nlive_model = \"gpt-live-1\"\n";
+    let previous = "[openai]\nlive_model = \"gpt-live-1.1\"\n";
     // The table may name any client, by the header's name exactly as written (the release owner's
     // ruling): `Desktop` admits `Desktop/...`, never `desktop/...`.
     let named = "[openai]\nlive_model_min_client = { Desktop = 3 }\n";
@@ -72,8 +86,12 @@ fn an_agents_live_call_runs_the_owners_model_only_for_a_client_that_accepts_it()
     for (file, client, runs) in [
         ("", Some("ios/2985 contract=75"), "gpt-live-1.1"),
         ("", Some("ios/2984 contract=74"), "gpt-live-1"),
+        ("", Some("ios/2985 contract=128"), "gpt-live-1.1"),
+        ("", Some("ios/2985 contract=129"), "gpt-live-1.2"),
         ("", Some("android/120 contract=29"), "gpt-live-1.1"),
         ("", Some("android/119 contract=28"), "gpt-live-1"),
+        ("", Some("android/120 contract=79"), "gpt-live-1.1"),
+        ("", Some("android/120 contract=80"), "gpt-live-1.2"),
         ("", Some("IOS/2985 contract=99"), "gpt-live-1"),
         ("", Some("desktop/1 contract=200"), "gpt-live-1"),
         ("", None, "gpt-live-1"),
@@ -82,10 +100,12 @@ fn an_agents_live_call_runs_the_owners_model_only_for_a_client_that_accepts_it()
         (owned, Some("ios/2991 contract=80"), "gpt-live-1.1"),
         (owned, Some("android/120 contract=29"), "gpt-live-1.1"),
         (older, Some("ios/2985 contract=75"), "gpt-live-1"),
-        (named, Some("Desktop/1 contract=3"), "gpt-live-1.1"),
+        (previous, Some("ios/2985 contract=75"), "gpt-live-1.1"),
+        (previous, Some("ios/2984 contract=74"), "gpt-live-1"),
+        (named, Some("Desktop/1 contract=3"), "gpt-live-1.2"),
         (named, Some("Desktop/1 contract=2"), "gpt-live-1"),
         (named, Some("desktop/1 contract=3"), "gpt-live-1"),
-        (slips, Some("Ios/1 contract=75"), "gpt-live-1.1"),
+        (slips, Some("Ios/1 contract=75"), "gpt-live-1.2"),
         (slips, Some("ios/2985 contract=75"), "gpt-live-1.1"),
         (slips, Some("android/120 contract=29"), "gpt-live-1.1"),
         (slips, Some("desktop/1 contract=99"), "gpt-live-1"),
@@ -171,6 +191,7 @@ fn a_rings_model_is_chosen_for_the_client_that_answers_it() {
     const LIVE: &str = "agent_live_v1";
     for (client, runs) in [
         (Some("ios/2985 contract=75"), "gpt-live-1.1"),
+        (Some("ios/2985 contract=129"), "gpt-live-1.2"),
         (Some("android/119 contract=28"), "gpt-live-1"),
         (None, "gpt-live-1"),
     ] {

@@ -27,6 +27,7 @@ pub const CAPABILITIES: &[&str] = &[
     "oracle_gemini_playback_drain",
     "oracle_managed_model_receipt",
     "oracle_openai_realtime",
+    "oracle_openai_live_model",
     "oracle_internal_primary",
     "oracle_eleven_realtime",
     "oracle_muse_voice",

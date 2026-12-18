@@ -606,6 +606,9 @@ fn oracle_voice_label(provider: &str, model: &str) -> String {
         ("gemini", "gemini-live-1") => "Gemini Live 1",
         ("gemini", "gemini-live-duplex-1") => return tr!("Gemini Live Duplex 1 (Beta)"),
         ("gemini", _) => "Gemini",
+        ("openai", "gpt-live-1") => "GPT-Live 1",
+        ("openai", "gpt-live-1.1") => "GPT-Live 1.1",
+        ("openai", "gpt-live-1.2") => "GPT-Live 1.2",
         ("openai", _) => "OpenAI",
         ("elevenlabs", "eleven_realtime_v1_mini") => "Eleven Realtime v1 Mini",
         ("elevenlabs", "eleven_realtime_v1_max") => "Eleven Realtime v1 Max",
@@ -619,6 +622,19 @@ fn oracle_voice_label(provider: &str, model: &str) -> String {
 mod oracle_voice_tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn oracle_openai_picker_displays_the_host_model_without_sending_a_model_override() {
+        let status = json!({
+            "selected": "openai",
+            "available": ["openai"],
+            "openai": {"model": "gpt-live-1.2", "voice": "marin"},
+        });
+        let status = status.as_object().unwrap();
+        let choice = Choice::new("openai", "GPT-Live 1.2");
+        assert_eq!(oracle_voice_choices(status), vec![choice.clone()]);
+        assert_eq!(oracle_voice_selection(status), choice);
+    }
 
     #[test]
     fn oracle_voice_picker_uses_host_models_and_keeps_provider_choices() {

@@ -143,10 +143,15 @@ pushed as VoIP:
 A ring may instead be held as a live voice call on OpenAI GPT-Live
 (voice `marin`, public API only; never another voice or provider, never a silent
 fallback). The model is chosen when the grant is made, for the answering client:
-the Host's `[openai] live_model` (default `gpt-live-1.1`) when that client's
-`X-Clarp-Client` contract is at least its platform's number in
-`AGENT_LIVE_MODEL_MIN_CLIENT` in `config.py` (iOS 75, Android 29; exact platform name;
-overridable with `[openai] live_model_min_client`, which may also name any other client by its exact name as sent, capitals included; 0 means never for that name), otherwise `gpt-live-1`. The grant, the
+the client's platform and contract come from `X-Clarp-Client`. The owner's
+`[openai] live_model_min_client` sets the minimum contract for each exact
+platform name (defaults iOS 75 and Android 29, 0 disables newer models for
+that name). A client below its configured minimum or without a recognized
+header gets `gpt-live-1`. With `[openai] live_model = "gpt-live-1.2"` (the
+default), eligible clients at iOS contracts 75–128 or Android contracts 29–79
+get `gpt-live-1.1`. iOS 129 and Android 80 are the first contracts that can
+receive `gpt-live-1.2` for Agent Live and must include that ID in their grant
+allowlists. The grant, the
 `agent_live.session` frame and the upstream session all name that one model;
 the owner's repeat of the answer keeps it. The wire is WIRE-v2; the compatibility row
 lists every field and fixed string.
