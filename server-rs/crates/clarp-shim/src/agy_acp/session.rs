@@ -163,7 +163,11 @@ impl Handler for Record {
         }
         let options = schema::permission_options(params);
         // After a Stop, nothing more is allowed: the request is answered as cancelled.
-        let chosen = if self.stopping || self.read_only {
+        let chosen = if self.stopping {
+            None
+        } else if self.conversation_fork {
+            fork_permission(params, &options)
+        } else if self.read_only {
             None
         } else {
             schema::chosen(&options)
@@ -183,6 +187,20 @@ impl Handler for Record {
     }
 }
 
+/// Use the ACP tool kind, which describes the operation. A tool title is display text.
+fn fork_permission<'a>(
+    params: &Value,
+    options: &'a [schema::PermissionOption],
+) -> Option<&'a schema::PermissionOption> {
+    let read = matches!(
+        params["toolCall"]["kind"].as_str(),
+        Some("read" | "search" | "view")
+    );
+    let kind = if read { "allow_once" } else { "reject_once" };
+    options
+        .iter()
+        .find(|option| option.kind == kind && !option.option_id.trim().is_empty())
+}
 
 impl Turn {
     /// A request answered within the setup bound. A Stop before the prompt ends the turn; a
@@ -295,3 +313,51 @@ fn holders(ours: &[std::path::PathBuf]) -> Vec<Pid> {
         .collect()
 }
 
+#[cfg(test)]
+mod fork_tests {
+    use super::*;
+
+    #[test]
+    fn fork_permissions_are_one_shot_and_deny_unknown_or_mutating_tools() {
+        let options = [
+            schema::PermissionOption {
+                kind: "allow_always".into(),
+                option_id: "always".into(),
+                ..Default::default()
+            },
+            schema::PermissionOption {
+                kind: "allow_once".into(),
+                option_id: "yes".into(),
+                ..Default::default()
+            },
+            schema::PermissionOption {
+                kind: "reject_once".into(),
+                option_id: "no".into(),
+                ..Default::default()
+            },
+        ];
+        for (kind, expected) in [
+            ("read", "yes"),
+            ("search", "yes"),
+            ("view", "yes"),
+            ("edit", "no"),
+            ("write", "no"),
+            ("delete", "no"),
+            ("execute", "no"),
+            ("other", "no"),
+            ("", "no"),
+        ] {
+            let request = json!({"toolCall":{"kind":kind,"title":"Read a file"}});
+            let choice = fork_permission(&request, &options);
+            assert_eq!(
+                schema::permission_outcome(choice)["outcome"]["optionId"],
+                expected
+            );
+        }
+        let execute = json!({"toolCall":{"kind":"execute"}});
+        assert_eq!(
+            schema::permission_outcome(fork_permission(&execute, &options[..2]))["outcome"]["outcome"],
+            "cancelled"
+        );
+    }
+}

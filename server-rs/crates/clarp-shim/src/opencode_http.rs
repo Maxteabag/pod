@@ -227,6 +227,16 @@ impl Client {
         Ok((old.to_string(), folder(&result)))
     }
 
+    pub(crate) fn fork_session(&self, parent: &str) -> Result<String> {
+        let path = format!("/session/{}/fork", component(parent));
+        let result = self.post(&path, Some(&json!({})), 30)?;
+        result["id"]
+            .as_str()
+            .filter(|id| *id != parent && clarp_tool_args::native_session_name(id))
+            .map(str::to_owned)
+            .ok_or_else(|| "OpenCode did not return a distinct fork session".into())
+    }
+
     /// The client of the same server for the folder a session runs in, where that is another
     /// folder than this client's (issue 921). OpenCode runs a session's prompts in the folder it
     /// was made in and tells their events, and lists its status, only there: a session made in
@@ -346,6 +356,28 @@ mod tests {
             },
             server,
         )
+    }
+
+    #[test]
+    fn session_fork_requires_a_distinct_provider_session() {
+        for (returned, accepted) in [("ses_parent", false), ("ses_child", true)] {
+            let body = json!({"id": returned}).to_string();
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            );
+            let (client, server) = answering(reply.into_bytes());
+            assert_eq!(
+                client.fork_session("ses_parent").ok().as_deref(),
+                accepted.then_some(returned)
+            );
+            assert!(
+                server
+                    .join()
+                    .unwrap()
+                    .starts_with("POST /session/ses_parent/fork?directory=")
+            );
+        }
     }
 
     #[test]

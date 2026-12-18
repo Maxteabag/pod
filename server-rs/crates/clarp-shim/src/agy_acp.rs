@@ -97,8 +97,9 @@ fn ms(since: Instant) -> u64 {
 
 /// What the driver does with what Antigravity says besides its answers.
 struct Record {
-    /// A janitor's question is asked in a sandbox and has no tool permissions.
+    /// Read-only turns are sandboxed. Only conversation forks may approve read tools.
     read_only: bool,
+    conversation_fork: bool,
     /// What Antigravity says now is the replay of a conversation it loaded, not the turn's.
     quiet: bool,
     /// When agy was started, and when it first said something of the prompt.
@@ -514,6 +515,8 @@ fn run_turn(turn: &mut Turn, order: &Order, cwd: &str) -> Result<Outcome> {
 }
 
 pub fn run(program: &str, read_only: bool) -> Result<u8> {
+    let conversation_fork = std::env::var("CLARP_FORK").as_deref() == Ok("1");
+    let read_only = read_only || conversation_fork;
     let (inbound, received) = mpsc::channel();
     // Before any thread starts: the threads take the mask, and only the watch takes SIGUSR1.
     stop_watch(inbound.clone())?;
@@ -580,6 +583,7 @@ pub fn run(program: &str, read_only: bool) -> Result<u8> {
         reusable: None,
         record: Record {
             read_only,
+            conversation_fork,
             quiet: false,
             launched,
             prompting: false,

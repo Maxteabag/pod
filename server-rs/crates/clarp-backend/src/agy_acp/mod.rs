@@ -162,8 +162,12 @@ impl Backend for AgyAcp {
         ID
     }
 
-    fn conversation_fork_unsupported_reason(&self) -> Option<&'static str> {
-        Some("agy-acp does not support session forking")
+    fn supports_conversation_fork(&self) -> bool {
+        true
+    }
+
+    fn native_session_fork(&self) -> bool {
+        false
     }
 
     /// The `agy` card's binary, login and conversations.

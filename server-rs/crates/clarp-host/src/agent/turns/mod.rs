@@ -387,10 +387,12 @@ impl Worker {
         mut order: clarp_actor::ShimOrder,
         tx: mpsc::Sender<Ask>,
     ) -> std::io::Result<std::thread::JoinHandle<()>> {
-        if let Some(settings) = self
-            .setup
-            .launcher
-            .claude_settings(&self.setup.record.agent_id)
+        let claude = self.setup.record.backend == "claude";
+        if claude
+            && let Some(settings) = self
+                .setup
+                .launcher
+                .claude_settings(&self.setup.record.agent_id)
         {
             // Into the fork's own settings, which carry its edit guard: one `--settings`.
             crate::conversation_forks::add_settings(&mut order.args, &settings);
@@ -426,7 +428,11 @@ impl Worker {
                 if let Some(pool) = pool {
                     pool.guard_turn(&mut order, launcher.shim());
                 }
-                let _mcp = crate::mcp::configure(&mut order, strict, servers.as_deref());
+                let _mcp = if claude {
+                    crate::mcp::configure(&mut order, strict, servers.as_deref())
+                } else {
+                    None
+                };
                 launcher
                     .launch_and_follow(&order, &starting, &|told| tell(&tx, turn, attempt, told));
             })

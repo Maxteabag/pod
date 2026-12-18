@@ -99,7 +99,8 @@ fn emit(value: &Value) -> Result<()> {
 }
 
 fn serve(client: Client, request: &Value, stop: &Mutex<Stop>) -> Result<()> {
-    let (sid, folder) = client.open_session(request["session"].as_str().unwrap_or_default())?;
+    let prior = request["session"].as_str().unwrap_or_default();
+    let (sid, folder) = client.open_session(prior)?;
     // A session made in another folder is run, and heard from, only there (issue 921).
     let client = match client.for_session(&folder) {
         Some(moved) => {
@@ -110,6 +111,11 @@ fn serve(client: Client, request: &Value, stop: &Mutex<Stop>) -> Result<()> {
             moved
         }
         None => client,
+    };
+    let sid = if request["fork"] == true {
+        client.fork_session(&sid)?
+    } else {
+        sid
     };
     emit(&json!({"type":"session", "sessionID":sid}))?;
     let session = format!("/session/{}", component(&sid));

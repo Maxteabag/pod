@@ -765,12 +765,15 @@ Rules:
   own, or its conversation fork's (below). It is absent where the Host does not know it
   (rows written before its tool named a session, rows brought from another Host).
 - **Conversation forks (feature `conversation_fork`, Rust Host contract 153, issue 718).**
-  In Conversation view, an agent the owner names in the Host's `[conversation_forks]
-  agents` setting answers a message of the user's at once while its own session works on
-  a turn whose audience is agents: the Host copies the agent's Claude Code session, and
-  that copy (the fork) answers in the same chat. Apps draw nothing new unless both the
-  feature is listed in `/server-info` and the agent's row in `/agents/snapshot` has
-  `conversation_fork: true` (the setting allows that agent to fork).
+  Apps draw the fork when the feature is listed in `/server-info` and the agent's row
+  in `/agents/snapshot` has `conversation_fork: true`. The Host enables eligible agents
+  by default. The owner can disable forks or limit them with `[conversation_forks]`.
+  From contract 263 (`conversation_fork_all_turns`), a default send in Conversation view
+  can go straight to a read-only fork beside a running main turn with either `user` or
+  `agents` audience. Claude, Codex, OpenCode, DeepSeek and Grok copy the main provider
+  session. Antigravity ACP and Muse open a separate session with bounded recent journal
+  context. The fork resumes its own provider session on subsequent messages. Session
+  view keeps one session.
   - `/log?session=X` returns the fork's rows in the main chat's order, as ordinary rows
     with `audience: "user"`; their `session_id` is the fork's, for every row of a turn the
     fork answered (the user's message included). The fork never appears as a chat or
@@ -1863,8 +1866,8 @@ Rules:
   fork answers beside the running turn as before. A Host from contract 187
   before 192 cuts the turn whatever its tool; an older Host still lets the
   send wait or steers it as below.
-- If the agent is busy, a user's send is steered into the running turn when
-  its backend can take it. A Codex turn takes it at once, and its `/log` row
+- When a Conversation fork is unavailable, a user's send is steered into the
+  running turn if its backend can take it. A Codex turn takes it at once, and its `/log` row
   follows at once. An OpenCode or DeepSeek turn on its chat lane (issue 784) takes it at once
   too, and its `/log` row follows when OpenCode reads it, at its next step after the running
   tool, answering it in the same turn; words still unread when that turn ends, or is stopped,
@@ -2138,7 +2141,10 @@ a move, where `POST /turn-queue/<id>/take-over` refuses `turn_not_cuttable`) and
 send now is waited for, whatever was asked: `steer` or `take_over` answer `while_busy:
 "after_turn"` with reason `turn_not_cuttable`. Where such a turn takes words now, `steer` reads
 the send in as usual. Where a conversation fork answers the user beside
-the agent's own turn (feature `conversation_fork`), `steer` keeps that; `after_turn` waits.
+the agent's own turn (feature `conversation_fork_all_turns`, contract 263), `steer` and
+an omitted `while_busy` prefer the fork to steering or waiting on the main turn. An explicit
+`after_turn` or `take_over` acts on the main turn. Session view keeps its usual busy-send
+behavior.
 
 While backend Transit holds the queue, sends wait in ordinary queue order. The Host suspends
 automatic steering and take-over at the source, including pending steering retries. A send

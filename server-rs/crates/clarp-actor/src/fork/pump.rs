@@ -32,7 +32,7 @@ impl Actor {
                 return Ok(());
             }
             out.damaged_lines += read.damaged.len();
-            let session = record.session.clone();
+            let main_session = self.recorder.agent().backend_session().map(str::to_owned);
             // Where the fork's tool is told to stop when its interpreter says it must not go on.
             let (halt_at, grace_ms) = (self.fork_socket(turn), self.profile.stop_grace_ms);
             let Some(running) = self.fork.running.as_mut() else {
@@ -58,9 +58,19 @@ impl Actor {
                 for signal in signals.drain(..) {
                     let message = &running.message;
                     let piece = match signal {
-                        Signal::Bound { backend_session } if !backend_session.is_empty() => {
-                            if record.session != backend_session {
-                                record.session = backend_session;
+                        Signal::Bound { backend_session }
+                            if !backend_session.is_empty()
+                                && Some(&backend_session) != main_session.as_ref()
+                                && record.session.is_none() =>
+                        {
+                            record.session = Some(backend_session);
+                            if asked.read {
+                                batch.item(record_item(
+                                    kind::FORK,
+                                    turn_key(turn.0),
+                                    &record.session,
+                                    t,
+                                )?);
                             }
                             continue;
                         }
@@ -77,13 +87,19 @@ impl Actor {
                             continue;
                         }
                         Signal::Reply(mut reply) => {
-                            if !read_now(&mut batch, asked, (message, &session), out, t)? {
+                            if !read_now(
+                                &mut batch,
+                                asked,
+                                (message, record.session.as_deref()),
+                                out,
+                                t,
+                            )? {
                                 continue;
                             }
                             reply.turn = turn.0;
                             reply.trace_id.clone_from(&message.trace_id);
                             reply.origin = message.origin.clone();
-                            reply.backend_session = Some(session.clone());
+                            reply.backend_session.clone_from(&record.session);
                             reply.text = kept(std::mem::take(&mut reply.text), &reply.origin);
                             // Those who watch are shown the fork's turn while it is the one shown.
                             let shown = self
@@ -115,7 +131,13 @@ impl Actor {
                             Entry::Reply(reply)
                         }
                         Signal::Tool(mut call) => {
-                            if !read_now(&mut batch, asked, (message, &session), out, t)? {
+                            if !read_now(
+                                &mut batch,
+                                asked,
+                                (message, record.session.as_deref()),
+                                out,
+                                t,
+                            )? {
                                 continue;
                             }
                             call.turn = turn.0;
@@ -188,22 +210,37 @@ impl Actor {
                 // its end, and is not given back to run later.
                 let answered = asked.read;
                 if !answered && running.stopped {
-                    read_now(&mut batch, asked, (&running.message, &session), out, now_ms)?;
+                    read_now(
+                        &mut batch,
+                        asked,
+                        (&running.message, record.session.as_deref()),
+                        out,
+                        now_ms,
+                    )?;
                 }
                 if asked.read {
                     if answered {
-                        record.begun = true;
+                        record.begun = record.session.is_some();
+                        // A provider that replied without naming its session cannot be resumed.
+                        record.broken |= !record.begun;
                         if matches!(outcome, RunOutcome::Completed)
+                            && let Some(fork_session) = &record.session
                             && let Some((persona, session)) = &running.primed_with
                         {
                             self.fork.primed =
-                                Some((record.session.clone(), persona.clone(), session.clone()));
+                                Some((fork_session.clone(), persona.clone(), session.clone()));
                         }
                     } else if !record.begun {
-                        // Whether the copy was made is not known: the next turn makes a new one.
-                        let fresh = format!("{}:{}", record.session, turn.0);
-                        if let Some(session) = clarp_kernel::takeover::prompt_uuid(&fresh) {
-                            record.session = session;
+                        if self.backend.names_fork_session() {
+                            // The copy may have been made before Stop. Name a fresh one.
+                            let fresh = format!(
+                                "{}:{}",
+                                record.session.as_deref().unwrap_or_default(),
+                                turn.0
+                            );
+                            record.session = clarp_kernel::takeover::prompt_uuid(&fresh);
+                        } else {
+                            record.session = None;
                         }
                     }
                     asked.stage = Stage::Answered;
@@ -467,7 +504,11 @@ impl Actor {
         let mut record = record.clone();
         record.state = match told {
             Some(_) => State::Offered { into: turn.0 },
-            None => State::Closed,
+            None => {
+                record.session = None;
+                self.fork.primed = None;
+                State::Closed
+            }
         };
         let mut batch = self.recorder.batch();
         batch.item(lane_item(&record, now_ms)?);

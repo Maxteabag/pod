@@ -17,3 +17,10 @@ What stays, as the record:
 The fixtures under `server-rs/crates/*/tests/fixtures` whose header names a `server-rs/tools/*-vectors.py`
 were generated from the Python Host, now retired; those generators were removed with it, and the
 fixtures stay as the Rust tests read them.
+
+
+Contract 263's Conversation view behavior is covered by the Rust Host HTTP tests in
+[conversation_fork.rs](../crates/clarp-host/tests/host/conversation_fork.rs). They
+cover both main-turn audiences, busy-send choices, Session view, and the live and Stop
+projections. [The actor fixtures](../crates/clarp-actor/tests/forks.rs) exercise
+provider-session identity and merge notes.

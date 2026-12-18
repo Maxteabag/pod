@@ -43,46 +43,53 @@ impl Backend for Adapter {
     }
 
     fn supports_conversation_fork(&self) -> bool {
-        matches!(self.tool, Tool::Grok)
+        true
     }
 
-    fn conversation_fork_unsupported_reason(&self) -> Option<&'static str> {
-        match self.tool {
-            Tool::Grok => None,
-            Tool::Muse => Some("muse CLI does not support session forking"),
-        }
+    fn native_session_fork(&self) -> bool {
+        self.tool == Tool::Grok
     }
 
     fn apply_conversation_fork(
         &self,
         launch: &mut Launch,
         first_turn: bool,
-        fork_session: &str,
+        _fork_session: &str,
         _edit_guard: &str,
     ) {
-        if !matches!(self.tool, Tool::Grok) {
-            return;
-        }
-        // Enforce read-only plan mode on Grok conversation forks (issue 891).
-        launch.args.retain(|arg| {
-            arg != "--dangerously-skip-permissions" && arg != "--no-plan"
-        });
-        if let Some(pos) = launch.args.iter().position(|arg| arg == "--permission-mode") {
-            if pos + 1 < launch.args.len() {
-                launch.args[pos + 1] = "plan".to_owned();
+        let args = &mut launch.args;
+        // The arguments after the prompt flag belong to the user.
+        let prompt = args
+            .iter()
+            .position(|arg| arg == self.tool.prompt_flag() || arg == "--prompt-file")
+            .unwrap_or(args.len());
+        let tail = args.split_off(prompt);
+        match self.tool {
+            Tool::Grok => {
+                args.retain(|arg| {
+                    !matches!(
+                        arg.as_str(),
+                        "--always-approve" | "--no-plan" | "--dangerously-skip-permissions"
+                    )
+                });
+                args.extend(["--permission-mode".into(), "plan".into()]);
+                if first_turn {
+                    args.push("--fork-session".into());
+                }
             }
-        } else {
-            launch
-                .args
-                .extend(["--permission-mode".to_owned(), "plan".to_owned()]);
+            Tool::Muse => {
+                args.retain(|arg| {
+                    !matches!(arg.as_str(), "--yolo" | "--disable-approval" | "--disable-sandbox")
+                });
+                args.extend([
+                    "--disable-write".into(),
+                    "--disable-shell".into(),
+                    "--approval-mode".into(),
+                    "never".into(),
+                ]);
+            }
         }
-        if first_turn {
-            launch.args.extend([
-                "--fork-session".to_owned(),
-                "--session-id".to_owned(),
-                fork_session.to_owned(),
-            ]);
-        }
+        args.extend(tail);
     }
 
     fn binds_at_spawn(&self) -> bool {
@@ -427,6 +434,23 @@ impl Interpreter for Stream {
                 let Ok(e) = serde_json::from_str::<Value>(line) else {
                     return;
                 };
+                // Exec may mint its own session, so there is no shim-assigned ID.
+                let session = match self.tool {
+                    Tool::Grok => e["params"]["sessionId"]
+                        .as_str()
+                        .or_else(|| e["sessionId"].as_str())
+                        .or_else(|| e["session_id"].as_str()),
+                    Tool::Muse if e["stream"]["kind"] == "session" => e["stream"]["id"].as_str(),
+                    Tool::Muse => None,
+                };
+                if self.session.is_none()
+                    && let Some(id) = session.filter(|id| clarp_kernel::native_session_name(id))
+                {
+                    self.session = Some(id.to_owned());
+                    out.push(Signal::Bound {
+                        backend_session: id.to_owned(),
+                    });
+                }
                 match self.tool {
                     Tool::Grok => self.grok(&e, record.t, out),
                     Tool::Muse => self.muse(&e, record.t, out),

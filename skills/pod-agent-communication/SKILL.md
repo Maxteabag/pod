@@ -140,10 +140,19 @@ newer message, as above, and their message runs next. Those are the user's actio
 from the app; do not call them for the user, and do not use them for your own
 messages, which they refuse.
 
+On a Host advertising `conversation_fork_all_turns` (contract 263), in Conversation
+view the user's default Send can reach a read-only conversation fork while the main
+session works on their own turn or on another agent's turn. This works on Claude,
+Codex, OpenCode, DeepSeek, Grok, Antigravity ACP and Muse when the agent's
+`conversation_fork` is enabled. The fork answers in the same chat. The main session
+receives a merge note at its next turn. Session view keeps its single-session behavior.
+Explicit `after_turn` and `take_over` act on the main turn.
+
 What the user's Send does while an agent works is one owner setting on a Rust Host
 from contract 208 (feature `send_while_busy`): `GET /send-settings` says `while_busy`,
 `steer` (the default), `after_turn` or `take_over`; the apps send it with the user's
-messages. With `steer`, a user message the running turn's tool cannot take at all
+messages. When a fork is unavailable, with `steer`, a user message the running turn's tool
+cannot take at all
 (no steering for that backend, a turn running beside its lane, a terminal open on the
 tool, a turn whose input already ended) stops that turn and runs next, just like a take-over,
 so you can get a turn ended as stopped for a newer message even behind the user's own
