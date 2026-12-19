@@ -1,6 +1,6 @@
 use serde_json::{Map, Value, json};
 
-use super::super::packet::{self, Pending, Said, Shown};
+use super::super::packet::{self, History, Pending, Said, Shown};
 use super::super::{CLARIFY, Decision, ERROR, JOB, Settings, asks_again, should_run};
 use super::helpers::{answerable, lookup, name_of, request_id, settings_of, sha256};
 use super::{
@@ -35,21 +35,25 @@ impl Book {
         settings: &Settings,
         scope_all: bool,
         around: &Around<'_>,
+        history: &History,
     ) -> Value {
-        packet::packet(&Shown {
-            utterance: message.text,
-            requested_session: message.requested_session,
-            trace_id: message.trace_id,
-            hands_free: message.hands_free,
-            settings,
-            scope_all,
-            fallback_request: message.fallback_request,
-            only_sessions: message.only_sessions,
-            focus: around.focus,
-            agents: around.agents,
-            pending: &self.held,
-            now_ms: around.now_ms,
-        })
+        packet::packet_with_history(
+            &Shown {
+                utterance: message.text,
+                requested_session: message.requested_session,
+                trace_id: message.trace_id,
+                hands_free: message.hands_free,
+                settings,
+                scope_all,
+                fallback_request: message.fallback_request,
+                only_sessions: message.only_sessions,
+                focus: around.focus,
+                agents: around.agents,
+                pending: &self.held,
+                now_ms: around.now_ms,
+            },
+            history,
+        )
     }
 
     /// Keeps a decision. Answers its number.
@@ -438,7 +442,7 @@ impl Book {
         if !should_run(&settings, message.hands_free, message.fallback_request) {
             return Begun::NotMine;
         }
-        let mut packet = self.packet_for(message, &settings, false, around);
+        let mut packet = self.packet_for(message, &settings, false, around, &History::default());
         let now = around.now_ms;
         let begun = around.janitors.begin_run(
             JOB,
@@ -496,6 +500,7 @@ impl Book {
             run_id,
             settings,
             packet,
+            history: History::default(),
             wider: None,
             widening: false,
             decided: None,
@@ -567,10 +572,33 @@ impl Book {
         if !again {
             return Next::Decided;
         }
-        let wider = self.packet_for(&routing.message(), &routing.settings, true, around);
+        let wider = self.packet_for(
+            &routing.message(),
+            &routing.settings,
+            true,
+            around,
+            &routing.history,
+        );
         routing.wider = Some(wider);
         routing.widening = true;
         Next::AskAgain
+    }
+
+    /// Rebuilds the packet with transcript evidence and the roster that may use it.
+    pub fn enrich(&self, routing: &mut Routing, around: &Around<'_>, history: History) {
+        let shown = self.packet_for(
+            &routing.message(),
+            &routing.settings,
+            routing.widening,
+            around,
+            &history,
+        );
+        if routing.widening {
+            routing.wider = Some(shown);
+        } else {
+            routing.packet = shown;
+        }
+        routing.history = history;
     }
 
     /// Makes the packet with every agent in view anew, from agents that are given whole.
@@ -579,7 +607,13 @@ impl Book {
     /// the others' only when a model is in fact asked a second time.
     pub fn widen(&self, routing: &mut Routing, around: &Around<'_>) {
         if routing.widening {
-            let wider = self.packet_for(&routing.message(), &routing.settings, true, around);
+            let wider = self.packet_for(
+                &routing.message(),
+                &routing.settings,
+                true,
+                around,
+                &routing.history,
+            );
             routing.wider = Some(wider);
         }
     }

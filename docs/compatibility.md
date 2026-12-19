@@ -22,6 +22,7 @@ listed below.
 
 | Host contract | Min iOS contract | Host release | What changed |
 |---|---|---|---|
+| `267` (Rust only) | 1 | Delegator history | `delegator_history` lets the Message Delegator consider transcript matches from idle agents and cross-machine recall. Its model timeout can be set up to 180,000 ms. |
 | `266` (Rust only) | 1 | Oracle GPT-Live 1.2 | `oracle_openai_live_1_2_pack` adds Instant Connect prepare, refresh and attach, negotiated data channels, speech eagerness, standby, the OpenAI voice catalog, silent delegation acknowledgement, and opt-in stored WebRTC forks for iOS contract 130. |
 | `265` (Rust only) | 1 | Oracle OpenAI WebRTC video | `oracle_openai_live_video` adds authenticated GPT-Live 1.2 WebRTC signalling, sideband control and usage, and H.264 camera negotiation. |
 | `264` (Rust only) | 1 | GPT-Live 1.2 audio | `oracle_openai_live_model` exposes the configured OpenAI Live model and voice in the modern Oracle picker. OpenAI GPT-Live startup on the Oracle WebSocket reports `session.model` and `session.video: false`. |

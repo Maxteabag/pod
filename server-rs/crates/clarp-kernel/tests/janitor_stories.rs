@@ -11,7 +11,37 @@ use clarp_kernel::janitors::{self, Attachment, Refused};
 use serde_json::{Map, Value, json};
 
 fn vectors() -> Value {
-    serde_json::from_str(include_str!("fixtures/janitor-vectors.json")).unwrap()
+    let mut vectors: Value =
+        serde_json::from_str(include_str!("fixtures/janitor-vectors.json")).unwrap();
+    // The Goals module added a check interval after these janitor snapshots were recorded.
+    let add_goal_interval = |row: &mut Value| {
+        if row["template_id"] == "goal-keeper" {
+            row["options"]["interval_seconds"] = json!(15);
+        }
+    };
+    for row in vectors["first_day"].as_array_mut().unwrap() {
+        add_goal_interval(row);
+    }
+    for story in vectors["stories"].as_array_mut().unwrap() {
+        let mut goal_interval_configured = false;
+        for step in story["steps"].as_array_mut().unwrap() {
+            let reset = step["ask"] == "reset";
+            if let Some(row) = step
+                .get_mut("taken")
+                .filter(|row| row["template_id"] == "goal-keeper")
+            {
+                add_goal_interval(row);
+                goal_interval_configured |= reset;
+                if goal_interval_configured {
+                    row["configured_option_keys"]
+                        .as_array_mut()
+                        .unwrap()
+                        .insert(0, json!("interval_seconds"));
+                }
+            }
+        }
+    }
+    vectors
 }
 
 const NOW: i64 = 1_800_000_000_000;

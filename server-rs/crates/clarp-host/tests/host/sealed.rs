@@ -34,5 +34,7 @@ pub(crate) fn sealed(
     let mut given = clarp_sealed::sealed(runner, place, &programs(), named);
     // Keep the background provider catalogue worker off in test Hosts.
     given.insert("CLARP_VOICE_NAMES_WORKER".into(), "0".into());
+    // Router tests use explicit recall fixtures instead of the machine's transcript index.
+    given.insert("CLARP_DELEGATOR_RECALL".into(), "0".into());
     given
 }

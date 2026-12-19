@@ -118,3 +118,19 @@ fn a_provider_is_known_by_the_names_the_python_host_knows_it_by() {
     }
     assert_eq!(rows.len(), 20);
 }
+
+#[test]
+fn the_delegator_allows_a_three_minute_model_budget() {
+    use clarp_kernel::janitors::option_values;
+    use serde_json::json;
+
+    assert_eq!(
+        option_values(router::JOB, None).unwrap()["timeout_ms"],
+        30_000
+    );
+    for ms in [90_000, 180_000] {
+        let values = option_values(router::JOB, Some(&json!({"timeout_ms":ms}))).unwrap();
+        assert_eq!(values["timeout_ms"], ms);
+    }
+    assert!(option_values(router::JOB, Some(&json!({"timeout_ms":180_001}))).is_err());
+}

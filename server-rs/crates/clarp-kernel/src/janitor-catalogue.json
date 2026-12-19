@@ -335,7 +335,7 @@
      "type": "integer",
      "default": 30000,
      "min": 250,
-     "max": 60000,
+     "max": 180000,
      "step": 250
     },
     {

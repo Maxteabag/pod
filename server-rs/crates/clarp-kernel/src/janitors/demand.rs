@@ -24,7 +24,7 @@ use super::book::{Agent, Book, World, model_fits, refused};
 use super::runs::{Run, activity_values};
 use super::{Refused, demand_roles, execution, option_values, template};
 
-/// How long a run that answers a request may be out before it is given up.
+/// Default time a run that answers a request may be out before it is given up.
 pub const GIVEN_UP_AFTER_MS: i64 = 180_000;
 /// How long the id of a request and a text of what is kept may be, and how large a number.
 const REQUEST_MOST: usize = 160;
@@ -123,7 +123,22 @@ pub fn in_scope(scope: &Map<String, Value>, target: &Agent) -> bool {
     !target.is_janitor && !target.archived && only && !left_out
 }
 
-/// When a run that answers a request is given up.
+/// Time allowed for a demand run from admission to completion.
+fn demand_budget(role: &str, options: &Map<String, Value>, chain: &Value) -> i64 {
+    if role != crate::router::JOB {
+        return GIVEN_UP_AFTER_MS;
+    }
+    let timeout = options["timeout_ms"]
+        .as_i64()
+        .unwrap_or(crate::router::DEFAULT_TIMEOUT_MS);
+    let (_, alternates) = super::fallbacks::choices(super::fallbacks::Pick::default(), chain);
+    let attempts = i64::try_from(alternates.len()).unwrap_or_default() + 1;
+    // The focused and broad questions can each use their fallback chain. Leave time
+    // for transcript search and for recording and applying the final answer.
+    let budget = 2 * attempts * timeout + crate::router::HISTORY_BUDGET_MS as i64 + 15_000;
+    budget.max(GIVEN_UP_AFTER_MS)
+}
+
 fn expires_at(run: &Run) -> i64 {
     let said = run.configuration.get("expires_at").and_then(Value::as_i64);
     said.unwrap_or(run.created_at + GIVEN_UP_AFTER_MS)
@@ -284,15 +299,17 @@ impl Book {
             return Ok(None);
         };
         let kept = Value::Object(config.options.clone());
+        let options = option_values(role, Some(&kept))?;
+        let chain = self.model_policy.effective(&agent.session, &agent, config);
         let frozen = json!({
             "template_id": role, "executor": EPHEMERAL, "provider": word("provider"),
             "isolated": config.execution.get("isolated") == Some(&json!(true)),
             "backend": agent.backend, "model": agent.model, "effort": agent.effort,
-            "scope": config.scope, "options": option_values(role, Some(&kept))?,
+            "scope": config.scope, "options": options,
             "trigger_id": trigger.trigger_id, "trigger_version": trigger.trigger_version,
             "config": trigger.config, "context": context, "target_agent_id": target,
-            "expires_at": now_ms + GIVEN_UP_AFTER_MS,
-            "effective_chain": self.model_policy.effective(&agent.session,&agent,config),
+            "expires_at": now_ms + demand_budget(role, &options, &chain),
+            "effective_chain": chain,
         });
         let run = Run {
             run_id: run_id.clone(),

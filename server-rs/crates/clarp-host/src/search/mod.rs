@@ -267,7 +267,7 @@ impl Desk {
     }
 
     /// A search, on a read-only connection of its own, off the runtime.
-    async fn search(
+    pub(crate) async fn search(
         &self,
         words: String,
         agents: Vec<String>,

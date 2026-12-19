@@ -351,6 +351,7 @@ pub struct Routing {
     pub settings: Settings,
     /// What the decision is held against: the packet the model answered to.
     packet: Value,
+    history: super::packet::History,
     /// The packet with every agent in view, while the model is asked once more.
     wider: Option<Value>,
     /// The model is being asked that second time.

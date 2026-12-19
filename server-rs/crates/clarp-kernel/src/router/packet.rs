@@ -125,6 +125,40 @@ pub struct Shown<'a> {
     pub now_ms: i64,
 }
 
+/// Historical evidence selected for this request by the Host.
+#[derive(Debug, Clone, Default)]
+pub struct History {
+    pub promoted_agent_ids: Vec<String>,
+    pub history_matches: Vec<HistoryMatch>,
+    pub recall_matches: Vec<RecallMatch>,
+}
+
+impl History {
+    pub fn is_empty(&self) -> bool {
+        self.history_matches.is_empty() && self.recall_matches.is_empty()
+    }
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct HistoryMatch {
+    pub session: String,
+    pub name: String,
+    pub role: String,
+    pub timestamp: i64,
+    pub snippet: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct RecallMatch {
+    pub host: String,
+    pub source: String,
+    pub ts: String,
+    pub project: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub matched_session: Option<String>,
+    pub snippet: String,
+}
+
 /// A text on one line, cut to so many signs with three dots where something was left out.
 pub fn compact(text: &str, most: usize) -> String {
     let words: Vec<&str> = text
@@ -237,6 +271,14 @@ pub struct InView<'a> {
 /// as [`BROAD_DETAIL_MOST`]; of those equally recent, the first listed. The Host reads the last
 /// words of these and of no other.
 pub fn in_view<'a>(view: &InView<'a>) -> Vec<(&'a Member, bool)> {
+    in_view_with_promotions(view, &[])
+}
+
+pub fn in_view_with_promotions<'a>(
+    view: &InView<'a>,
+    promoted_agent_ids: &[String],
+) -> Vec<(&'a Member, bool)> {
+    let promoted = |agent: &Member| promoted_agent_ids.contains(&agent.agent_id);
     let focus = view.focus.and_then(|id| {
         let mut all = view.agents.iter();
         all.find(|agent| agent.agent_id == id)
@@ -259,7 +301,7 @@ pub fn in_view<'a>(view: &InView<'a>) -> Vec<(&'a Member, bool)> {
             // An app that could place the message by no name is shown the agents of the last
             // half hour, and the two the message may have been meant for anyway.
             let recent = detailed.contains(&agent.session.as_str()) || active(agent) >= recent_from;
-            spoken_to && in_call && (!view.fallback_request || recent)
+            spoken_to && in_call && (!view.fallback_request || recent || promoted(agent))
         })
         .collect();
     // With everyone in view, the most recently active of the others are shown in detail too;
@@ -269,13 +311,14 @@ pub fn in_view<'a>(view: &InView<'a>) -> Vec<(&'a Member, bool)> {
         others = listed
             .iter()
             .copied()
-            .filter(|agent| !detailed.contains(&agent.session.as_str()))
+            .filter(|agent| !detailed.contains(&agent.session.as_str()) && !promoted(agent))
             .collect();
         others.sort_by_key(|agent| std::cmp::Reverse(active(agent)));
         others.truncate(BROAD_DETAIL_MOST);
     }
     let in_detail = |agent: &Member| {
         detailed.contains(&agent.session.as_str())
+            || promoted(agent)
             || others.iter().any(|other| other.agent_id == agent.agent_id)
     };
     listed
@@ -286,20 +329,27 @@ pub fn in_view<'a>(view: &InView<'a>) -> Vec<(&'a Member, bool)> {
 
 /// The packet for one asking of a model.
 pub fn packet(shown: &Shown<'_>) -> Value {
+    packet_with_history(shown, &History::default())
+}
+
+pub fn packet_with_history(shown: &Shown<'_>, history: &History) -> Value {
     let focus = shown.focus.and_then(|id| {
         let mut all = shown.agents.iter();
         all.find(|agent| agent.agent_id == id)
     });
     let focus_session = focus.map_or(shown.requested_session, |focus| focus.session.as_str());
-    let listed = in_view(&InView {
-        agents: shown.agents,
-        requested_session: shown.requested_session,
-        focus: shown.focus,
-        only_sessions: shown.only_sessions,
-        fallback_request: shown.fallback_request,
-        scope_all: shown.scope_all,
-        now_ms: shown.now_ms,
-    });
+    let listed = in_view_with_promotions(
+        &InView {
+            agents: shown.agents,
+            requested_session: shown.requested_session,
+            focus: shown.focus,
+            only_sessions: shown.only_sessions,
+            fallback_request: shown.fallback_request,
+            scope_all: shown.scope_all,
+            now_ms: shown.now_ms,
+        },
+        &history.promoted_agent_ids,
+    );
     let mut message_count = 0;
     let mut agents: Vec<Value> = Vec::new();
     for (agent, detail) in listed {
@@ -355,6 +405,12 @@ pub fn packet(shown: &Shown<'_>) -> Value {
         "fallback_request": shown.fallback_request, "agents": agents, "pending": held,
         "candidate_name_matches": alike,
     });
+    if !history.history_matches.is_empty() {
+        whole["history_matches"] = json!(history.history_matches);
+    }
+    if !history.recall_matches.is_empty() {
+        whole["recall_matches"] = json!(history.recall_matches);
+    }
     // The mark of what was shown: the same for the same message among the same agents.
     let mark = Sha1::digest(python::sorted_ascii(&whole).as_bytes());
     let mark: String = mark.iter().map(|byte| format!("{byte:02x}")).collect();
