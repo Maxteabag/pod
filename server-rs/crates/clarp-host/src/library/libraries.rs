@@ -239,9 +239,10 @@ fn counts(directory: &Directory, reader: &Reader) -> BTreeMap<String, (usize, i6
             continue;
         }
         let view = member.agent.view();
+        // `artifact.archived_at` marks an item read/dismissed from the Attention Inbox,
+        // not removed from its library — `/artifacts` still lists it via `artifact_is_listed`.
         for artifact in view.books.artifacts.artifacts().filter(|a| {
             artifact_is_listed(a)
-                && a.archived_at.is_none()
                 && (a.in_custom_library()
                     || (member.record.archived_at_ms.is_none() && !member.record.is_janitor))
         }) {
