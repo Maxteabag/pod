@@ -38,14 +38,30 @@ pub(crate) async fn posted(
     turn: Option<&str>,
     tools: bool,
 ) -> Result<(StatusCode, Value), ApiError> {
+    posted_with_library(app, body, validate_only, capable, turn, tools, None).await
+}
+
+pub(crate) async fn posted_with_library(
+    app: &App,
+    body: &[u8],
+    validate_only: bool,
+    capable: render_spec::Access,
+    turn: Option<&str>,
+    tools: bool,
+    library: Option<&str>,
+) -> Result<(StatusCode, Value), ApiError> {
     // A render spec is read as the Python Host reads it: the rules see what that reader
     // sees (a key twice, a number's spelling).
     if let Some(J::Object(data)) = render_spec::body(body)
         && render_spec::is_spec(&data)
     {
-        return render_spec::publish(app, &data, validate_only, capable, turn).await;
+        return render_spec::publish(app, &data, validate_only, capable, turn, library).await;
     }
-    let artifact = made(app, &object(body)?, validate_only, capable, turn, tools).await?;
+    let mut data = object(body)?;
+    if let Some(library) = library {
+        data.insert("library_id".into(), json!(library));
+    }
+    let artifact = made(app, &data, validate_only, capable, turn, tools).await?;
     if validate_only && artifact["valid"] == true {
         return Ok((StatusCode::OK, artifact));
     }
@@ -82,6 +98,7 @@ pub(crate) async fn label_document(member: &Member, row: &Value) -> Result<(), A
         expected_version: None,
         validate_only: false,
         // The Host's own: published in no turn.
+        library_id: None,
         source_trace_id: String::new(),
     };
     ask_agent(
@@ -109,7 +126,7 @@ pub(in crate::library) async fn made(
     if let J::Object(fields) = J::of(&Value::Object(data.clone()))
         && render_spec::is_spec(&fields)
     {
-        let (_, answer) = render_spec::publish(app, &fields, validate_only, capable, turn).await?;
+        let (_, answer) = render_spec::publish(app, &fields, validate_only, capable, turn, None).await?;
         return Ok(answer.get("artifact").cloned().unwrap_or(answer));
     }
     let mut kind = said(data, "type", "");
@@ -132,6 +149,7 @@ pub(in crate::library) async fn made(
         artifact_id: said(data, "artifact_id", ""),
         expected_version: data.get("expected_version").cloned(),
         validate_only,
+        library_id: None,
         source_trace_id: String::new(),
     };
     let session = said(data, "session", "");
@@ -190,6 +208,9 @@ pub(in crate::library) async fn made(
         }
     }
     let id = new.artifact_id.trim();
+    if !id.is_empty() {
+        libraries::load_owners(app, &crate::bound_privacy::Reader::Owner, "").await?;
+    }
     let claim = claims::reserve(app, id, &member.record.agent_id)?;
     let fleet = Fleet::of(app);
     let elsewhere = |has: &dyn Fn(&ArtifactBook) -> bool| {
@@ -202,6 +223,14 @@ pub(in crate::library) async fn made(
         elsewhere(&|book| book.any(id).is_some()),
         elsewhere(&|book| book.get(id).is_some()),
     );
+    let requested = match data.get("library_id") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(id)) => Some(id.clone()),
+        Some(_) => return Err(refused(StatusCode::BAD_REQUEST, "library_id must be a string")),
+    };
+    let (library_id, library_guard) =
+        libraries::assignment(app, requested, &member.record.agent_id, !new.validate_only).await?;
+    new.library_id = library_id;
     if new.kind == clarp_artifacts::native_ui::KIND && new.validate_only {
         return native_ui::preview(app, &member, new, taken_elsewhere);
     }
@@ -210,7 +239,7 @@ pub(in crate::library) async fn made(
         taken_elsewhere,
         live_elsewhere,
     };
-    let made = claims::publish(member, want, claim)
+    let made = claims::publish(member, want, claim, library_guard)
         .await?
         .map_err(conflict)?
         .artifact;
@@ -228,6 +257,9 @@ pub(in crate::library) async fn post_artifact(
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
     let path = rest.trim_matches('/');
+    if let Some((id, "library")) = artifact_routes::artifact_rest_param(&rest).and_then(|path| path.split_once('/')) {
+        return libraries::move_artifact(&app, id, &body, &principal, &headers).await.map(Json);
+    }
     if principal == Principal::Tools {
         if path.ends_with("/submit") {
             eprintln!("clarp-host: agent token submitted form /artifacts/{path}");
@@ -376,7 +408,8 @@ pub(in crate::library) async fn take_back(app: &App, artifact_id: &str, submissi
         artifact_id: artifact_id.to_string(),
         submission_id: submission_id.to_string(),
     };
-    let done = ask_agent(&member, want).await?;
+    let mut done = ask_agent(&member, want).await?;
+    libraries::name_row(&app.fleet.directory(), &mut done.artifact);
     Ok(json!({ "artifact": done.artifact, "undone": done.changed }))
 }
 

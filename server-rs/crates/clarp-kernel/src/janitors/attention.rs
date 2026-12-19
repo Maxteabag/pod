@@ -283,6 +283,7 @@ impl Book {
                 let alert = Artifact {
                     artifact_id: artifact_id.clone(),
                     agent_id: agent_id.to_string(),
+                    library_id: format!("agent:{agent_id}"),
                     session,
                     kind: "document".to_string(),
                     title,

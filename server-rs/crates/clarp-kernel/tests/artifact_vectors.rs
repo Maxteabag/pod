@@ -31,6 +31,8 @@ fn differences(path: &str, ours: &Value, theirs: &Value, found: &mut Vec<String>
                     // Rust exposes a receipt on the single read of a reusable HTML form (#279).
                     None if key == "latest_submission"
                         && a.get("type").and_then(Value::as_str) == Some("html_form") => {}
+                    None if matches!(key.as_str(), "library_id" | "library_name")
+                        && a.contains_key("artifact_id") && a.contains_key("agent_id") => {}
                     None => found.push(format!("{path}.{key}: only here: {value}")),
                 }
             }
@@ -381,6 +383,7 @@ impl Fleet {
                     artifact_id: text(args, "artifact_id"),
                     expected_version: args.get("expected_version").cloned(),
                     validate_only: false,
+                    library_id: None,
                     source_trace_id: String::new(),
                 };
                 let nobody = || artifacts::create_of_nobody(&new);
@@ -472,6 +475,7 @@ impl Fleet {
             "list" => {
                 self.expire(now);
                 let listing = Listing {
+                    library_id: String::new(),
                     session: text(args, "session"),
                     agent_id: text(args, "agent_id"),
                     kind: text(args, "type"),

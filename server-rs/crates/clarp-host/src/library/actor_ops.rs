@@ -235,6 +235,20 @@ pub fn carry_out(
                     taken_back: None,
                 });
             }
+            Want::MoveLibrary { artifact_id, library_id } => {
+                book.any(artifact_id).ok_or_else(|| Refused {
+                    why: Why::Value,
+                    message: "artifact not found".to_owned(),
+                }).map(|current| {
+                    let mut artifact = current.clone();
+                    let changed = artifact.effective_library_id() != *library_id;
+                    if changed {
+                        artifact.library_id.clone_from(library_id);
+                        artifact.updated_at = now.max(current.updated_at.saturating_add(1));
+                    }
+                    (artifact, changed, None)
+                })
+            }
             Want::Update { artifact_id, data } => {
                 let mut ctx = Ctx {
                     now_ms: now,

@@ -542,7 +542,8 @@ async fn finish_action(
         .fleet
         .decision_step(agent_id, &decision_id, Step::AfterAction)
         .await;
-    let done = result?;
+    let mut done = result?;
+    libraries::name_row(&app.fleet.directory(), &mut done.artifact);
     if undo {
         indexed?;
         // Too late is a conflict like the others: `{"error": "too_late"}`.

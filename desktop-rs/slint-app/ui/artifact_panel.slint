@@ -1,3 +1,5 @@
+import { ArtifactsLibraryBridge, MoveLibraryEditor } from "artifacts_library.slint";
+import { TextButton } from "kit/buttons.slint";
 import { FormBody } from "artifacts/forms.slint";
 import { ArtifactListRow } from "artifact_panel/list_row.slint";
 import { Design } from "design.slint";
@@ -385,6 +387,19 @@ export component ArtifactSidePanel inherits Rectangle {
             show-tabs: root.show-tabs;
             show-toolbar: root.show-toolbar;
             show-switcher: root.show-switcher;
+        }
+        if root.on-canvas && ArtifactPanelBridge.can-move-library: VerticalLayout {
+            padding-left: Space.normal;
+            padding-right: Space.normal;
+            HorizontalLayout {
+                alignment: start;
+                TextButton {
+                    text: @tr("Move to Library…");
+                    enabled: !ArtifactsLibraryBridge.library-pending;
+                    clicked => { ArtifactPanelBridge.move-library(); }
+                }
+            }
+            if ArtifactsLibraryBridge.moving-in-detail && ArtifactsLibraryBridge.moving-title != "": MoveLibraryEditor { }
         }
         if root.on-canvas: Rectangle { height: Grid.pixel; background: Palette.rule; }
 

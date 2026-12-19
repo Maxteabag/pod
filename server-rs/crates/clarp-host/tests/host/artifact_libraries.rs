@@ -1,0 +1,283 @@
+use super::*;
+
+fn publish(host: &Host, session: &str, id: &str, library: Option<&str>) -> (u16, Value) {
+    let mut body = json!({
+        "session": session, "type": "document", "title": id,
+        "artifact_id": id, "payload": {"content": "a document"}
+    });
+    if let Some(library) = library {
+        body["library_id"] = json!(library);
+    }
+    host.ask("POST", "/artifacts", Some(&body))
+}
+
+fn ids(body: &Value) -> Vec<&str> {
+    body["artifacts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|artifact| artifact["artifact_id"].as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn artifact_library_crud_keeps_assignments_and_cache_keys_consistent() {
+    let place = Place::new("artifact-libraries");
+    let host = place.start();
+    let author = host.new_agent("Library Author");
+    let other = host.new_agent("Other Author");
+    let own = format!("agent:{}", bound_privacy::agent_id(&host, &author));
+    let foreign = format!("agent:{}", bound_privacy::agent_id(&host, &other));
+    let stream = host.listen();
+
+    let creation = json!({"name": " Recipes ", "description": " Saved recipes "});
+    let (status, created) = host.ask("POST", "/artifact-libraries", Some(&creation));
+    assert_eq!(status, 201, "{created}");
+    assert_eq!(created["library"]["library_id"], "lib-recipes");
+    assert_eq!(created["library"]["name"], "Recipes");
+    assert_eq!(created["library"]["description"], "Saved recipes");
+    assert_eq!(created["library"]["icon"], "folder");
+    assert_eq!(created["library"]["color"], "moss");
+    assert_eq!(created["library"]["agent_id"], Value::Null);
+    assert_eq!(created["library"]["session"], Value::Null);
+    assert_eq!(created["library"]["artifact_count"], 0);
+    assert_eq!(created["library"]["latest_artifact_at"], Value::Null);
+    wait_for("artifact_libraries_changed", || {
+        stream
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|event| event["type"] == "artifact_libraries_changed")
+    });
+    assert_eq!(
+        host.ask(
+            "POST",
+            "/artifact-libraries",
+            Some(&json!({
+                "name":"Duplicate","library_id":"lib-recipes"
+            }))
+        )
+        .0,
+        409
+    );
+    for invalid in [
+        json!({"name":" "}),
+        json!({"name":"No","library_id":"agent:mine"}),
+        json!({"name":"No","library_id":"Uppercase"}),
+        json!({"name":"n".repeat(81)}),
+    ] {
+        assert_eq!(
+            host.ask("POST", "/artifact-libraries", Some(&invalid)).0,
+            400
+        );
+    }
+    let (status, collision) = host.ask("POST", "/artifact-libraries", Some(&creation));
+    assert_eq!(status, 201, "{collision}");
+    assert!(
+        collision["library"]["library_id"]
+            .as_str()
+            .unwrap()
+            .starts_with("lib-recipes-")
+    );
+
+    let (status, original) = publish(&host, &author, "ordinary", None);
+    assert_eq!(status, 201, "{original}");
+    assert_eq!(original["artifact"]["library_id"], own);
+    assert_eq!(original["artifact"]["library_name"], "Library Author");
+    assert_eq!(publish(&host, &author, "invalid", Some(&foreign)).0, 400);
+    assert_eq!(
+        publish(&host, &author, "missing", Some("missing-lib")).0,
+        404
+    );
+    let (status, custom) = publish(&host, &author, "custom-document", Some("lib-recipes"));
+    assert_eq!(status, 201, "{custom}");
+    assert_eq!(custom["artifact"]["library_name"], "Recipes");
+    assert_eq!(custom["artifact"]["library_id"], "lib-recipes");
+    let custom_path = "/artifacts?library_id=lib-recipes";
+    let agent_path = format!("/artifacts?library_id={own}");
+    for _ in 0..2 {
+        assert_eq!(ids(&host.get(custom_path)), ["custom-document"]);
+        assert_eq!(ids(&host.get(&agent_path)), ["ordinary"]);
+    }
+    let catalogs = host.get("/artifact-libraries");
+    let libraries = catalogs["libraries"].as_array().unwrap();
+    assert_eq!(libraries[0]["kind"], "custom");
+    assert_eq!(libraries[0]["artifact_count"], 1);
+    assert_eq!(
+        libraries[0]["latest_artifact_at"],
+        custom["artifact"]["updated_at"]
+    );
+    assert_eq!(libraries.last().unwrap()["kind"], "agent");
+    assert_eq!(libraries.last().unwrap()["library_id"], own);
+    assert_eq!(
+        host.get("/artifact-libraries?include_agents=0")["libraries"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        host.get("/artifact-libraries?include_agents=false")["libraries"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+
+    let move_path = "/artifacts/ordinary/library";
+    assert_eq!(
+        host.ask("POST", move_path, Some(&json!({"library_id":foreign})))
+            .0,
+        400
+    );
+    assert_eq!(
+        host.ask(
+            "POST",
+            move_path,
+            Some(&json!({"library_id":"missing-lib"}))
+        )
+        .0,
+        404
+    );
+    assert_eq!(
+        host.ask(
+            "POST",
+            "/artifacts/absent/library",
+            Some(&json!({"library_id":""}))
+        )
+        .0,
+        404
+    );
+    let moved = host.post(move_path, json!({"library_id":"lib-recipes"}));
+    assert_eq!(moved["library_name"], "Recipes");
+    assert_eq!(ids(&host.get(custom_path)).len(), 2);
+    assert!(ids(&host.get(&agent_path)).is_empty());
+    assert_eq!(
+        host.post(move_path, json!({"library_id":""}))["library_id"],
+        own
+    );
+    host.post(move_path, json!({"library_id":"lib-recipes"}));
+    host.post("/artifacts/ordinary/pin", json!({"pinned":true}));
+
+    let (status, patched) = host.ask(
+        "PATCH",
+        "/artifact-libraries/lib-recipes",
+        Some(&json!({"name":" Cookbooks ","icon":"book"})),
+    );
+    assert_eq!(status, 200, "{patched}");
+    assert_eq!(patched["library"]["name"], "Cookbooks");
+    assert_eq!(patched["library"]["artifact_count"], 2);
+    assert_eq!(
+        host.get("/pinned-artifacts")["artifacts"][0]["library_name"],
+        "Cookbooks"
+    );
+    assert_eq!(
+        host.get("/artifacts/ordinary")["artifact"]["library_name"],
+        "Cookbooks"
+    );
+    assert_eq!(
+        host.get(custom_path)["artifacts"][0]["library_name"],
+        "Cookbooks"
+    );
+    assert_eq!(
+        host.post("/artifact-libraries/lib-recipes", json!({"color":"ink"}))["library"]["color"],
+        "ink"
+    );
+    assert_eq!(
+        host.ask(
+            "PATCH",
+            &format!("/artifact-libraries/{own}"),
+            Some(&json!({"name":"Other"}))
+        )
+        .0,
+        400
+    );
+    assert_eq!(
+        host.ask("DELETE", &format!("/artifact-libraries/{own}"), None)
+            .0,
+        400
+    );
+    let (status, removed) = host.ask("DELETE", "/artifact-libraries/lib-recipes", None);
+    assert_eq!(status, 200, "{removed}");
+    assert_eq!(removed["reassigned_count"], 2);
+    assert_eq!(
+        host.ask("DELETE", "/artifact-libraries/lib-recipes", None)
+            .0,
+        404
+    );
+    assert_eq!(ids(&host.get(&agent_path)).len(), 2);
+    assert!(ids(&host.get(custom_path)).is_empty());
+    assert_eq!(
+        host.get("/artifacts/ordinary")["artifact"]["library_id"],
+        own
+    );
+}
+
+#[test]
+fn artifact_library_dormant_archives_remain_visible_and_obey_bound_privacy() {
+    let place = Place::new("artifact-libraries-archive");
+    let token = "artifact-library-owner";
+    let host = place.start_with_token(token);
+    let bound = bound_privacy::bound_agent(
+        &host,
+        "Private Author",
+        &bound_privacy::own_home(&place, "private"),
+    );
+    let regular = host.new_agent("Public Author");
+    let (status, _) = host.ask(
+        "POST",
+        "/artifact-libraries",
+        Some(&json!({"name":"Shelf","library_id":"my-shelf"})),
+    );
+    assert_eq!(status, 201);
+    assert_eq!(
+        publish(&host, &bound, "private-item", Some("my-shelf")).0,
+        201
+    );
+    assert_eq!(
+        publish(&host, &regular, "public-item", Some("my-shelf")).0,
+        201
+    );
+    assert_eq!(publish(&host, &regular, "agent-item", None).0, 201);
+    for session in [&bound, &regular] {
+        host.post("/agent-archive", json!({"session":session,"archived":true}));
+    }
+    drop(host);
+
+    let host = place.start_with_token(token);
+    let as_peer = |path| {
+        let response = fetch(
+            &host,
+            token,
+            "GET",
+            path,
+            &[("X-Clarp-Peer", "elsewhere")],
+            b"",
+        );
+        assert_eq!(response.status, 200);
+        serde_json::from_slice::<Value>(&response.body).unwrap()
+    };
+    let filtered = "/artifacts?library_id=my-shelf";
+    assert_eq!(ids(&as_peer(filtered)), ["public-item"]);
+    assert_eq!(
+        as_peer("/artifact-libraries")["libraries"][0]["artifact_count"],
+        1
+    );
+    assert_eq!(
+        host.get("/artifact-libraries")["libraries"][0]["artifact_count"],
+        2
+    );
+    assert_eq!(ids(&host.get(filtered)).len(), 2);
+    assert_eq!(ids(&host.get("/artifacts")).len(), 2);
+    assert_eq!(
+        host.get("/artifacts/public-item")["artifact"]["library_name"],
+        "Shelf"
+    );
+    let (status, removed) = host.ask("DELETE", "/artifact-libraries/my-shelf", None);
+    assert_eq!(status, 200, "{removed}");
+    assert_eq!(removed["reassigned_count"], 2);
+    assert_eq!(
+        host.get("/artifacts/private-item")["artifact"]["library_name"],
+        "Private Author"
+    );
+}

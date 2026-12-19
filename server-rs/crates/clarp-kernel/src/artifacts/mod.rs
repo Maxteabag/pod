@@ -244,6 +244,8 @@ fn taken<T>(what: &str) -> Result<T, Refused> {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Artifact {
     pub artifact_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub library_id: String,
     pub agent_id: String,
     pub session: String,
     /// Its kind: `document`, `data`, `plan`, `decision` and the others.
@@ -394,6 +396,7 @@ pub struct Ctx<'a> {
 /// What an artifact is to be made from.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct New {
+    pub library_id: Option<String>,
     pub kind: String,
     pub title: String,
     pub summary: String,
@@ -414,6 +417,7 @@ pub struct New {
 /// Which artifacts are listed.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Listing {
+    pub library_id: String,
     pub session: String,
     pub agent_id: String,
     pub kind: String,
@@ -591,6 +595,7 @@ pub fn list(shelves: &[Shelf<'_>], listing: &Listing, now: i64) -> Vec<Value> {
                 .created_from
                 .is_none_or(|from| artifact.created_at >= from)
             && listing.created_to.is_none_or(|to| artifact.created_at < to)
+            && (listing.library_id.is_empty() || artifact.effective_library_id() == listing.library_id)
     };
     let mut found: Vec<(&Shelf<'_>, &Artifact)> = shelves
         .iter()

@@ -55,6 +55,7 @@ pub trait ArtifactsPort: Clone + Send + Sync + 'static {
 
     fn pinned_artifacts(
         &self,
+        principal: Principal,
         query: HashMap<String, String>,
         headers: HeaderMap,
     ) -> BoxFuture<'_, Result<Response, ApiError>>;
@@ -148,10 +149,11 @@ impl ArtifactsPort for App {
 
     fn pinned_artifacts(
         &self,
+        principal: Principal,
         query: HashMap<String, String>,
         headers: HeaderMap,
     ) -> BoxFuture<'_, Result<Response, ApiError>> {
-        Box::pin(pinned_artifacts(State(self.clone()), Query(query), headers))
+        Box::pin(pinned_artifacts(State(self.clone()), Extension(principal), Query(query), headers))
     }
 
     fn create_decision(&self, body: Bytes) -> BoxFuture<'_, Result<Response, ApiError>> {
@@ -245,10 +247,11 @@ async fn h_post_artifact<P: ArtifactsPort>(
 
 async fn h_pinned_artifacts<P: ArtifactsPort>(
     State(port): State<P>,
+    Extension(principal): Extension<Principal>,
     Query(query): Query<HashMap<String, String>>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    port.pinned_artifacts(query, headers).await
+    port.pinned_artifacts(principal, query, headers).await
 }
 
 async fn h_create_decision<P: ArtifactsPort>(

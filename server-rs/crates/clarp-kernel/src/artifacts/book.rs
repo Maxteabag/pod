@@ -9,6 +9,18 @@ use crate::goals::{GoalBook, Plan};
 use super::*;
 
 impl Artifact {
+    pub fn effective_library_id(&self) -> String {
+        if self.library_id.is_empty() {
+            format!("agent:{}", self.agent_id)
+        } else {
+            self.library_id.clone()
+        }
+    }
+
+    pub fn in_custom_library(&self) -> bool {
+        !self.library_id.is_empty() && !self.library_id.starts_with("agent:")
+    }
+
     /// The most recently accepted submission of a reusable HTML form.
     pub fn latest_html_submission(&self) -> Option<&forms::Submission> {
         self.submissions.last().filter(|_| self.kind == "html_form")
@@ -17,7 +29,11 @@ impl Artifact {
     /// The artifact as it is shown: its own fields, what of its payload its kind shows, and
     /// its request or its plan.
     pub fn public(&self, persona: &str, goals: &GoalBook, now: i64) -> Value {
+        let library_id = self.effective_library_id();
+        let library_name = if self.in_custom_library() { &library_id } else { persona };
         let mut item = json!({
+            "library_id": library_id,
+            "library_name": library_name,
             "artifact_id": self.artifact_id,
             "agent_id": self.agent_id,
             "session": self.session,
@@ -279,6 +295,8 @@ impl ArtifactBook {
         Ok(Artifact {
             artifact_id,
             agent_id: maker.agent_id.to_string(),
+            library_id: new.library_id.clone().filter(|id| !id.is_empty())
+                .unwrap_or_else(|| format!("agent:{}", maker.agent_id)),
             session: maker.session.to_string(),
             completed_at: OVER.contains(&status.as_str()).then_some(now),
             kind,

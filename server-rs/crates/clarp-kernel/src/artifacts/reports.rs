@@ -390,7 +390,15 @@ pub(crate) fn published(
         {
             data["expected_version"] = expected.clone();
         }
-        return revised(current, &data, true, ctx);
+        let mut revised = revised(current, &data, true, ctx)?;
+        if let Some(id) = &new.library_id
+            && revised.artifact.effective_library_id() != *id
+        {
+            revised.artifact.library_id = id.clone();
+            revised.artifact.updated_at = ctx.now_ms.max(current.updated_at + 1);
+            revised.changed = true;
+        }
+        return Ok(revised);
     }
     if (ctx.elsewhere)(&opening.artifact_id) {
         return refuse("report artifact belongs to another agent");

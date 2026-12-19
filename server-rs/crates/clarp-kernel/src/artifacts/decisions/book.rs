@@ -71,6 +71,7 @@ impl ArtifactBook {
             expected_version: None,
             validate_only: false,
             // A request to the user names no turn (it does not pass `POST /artifacts`).
+            library_id: None,
             source_trace_id: String::new(),
         };
         let mut artifact = self.make(maker, &new, ctx)?;

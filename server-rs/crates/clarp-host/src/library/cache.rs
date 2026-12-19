@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub(super) fn select_artifacts(fleet: &Fleet, listing: &Listing) -> Vec<PreparedArtifact> {
+pub(super) fn select_artifacts(fleet: &Fleet, listing: &Listing, reader: &crate::bound_privacy::Reader) -> Vec<PreparedArtifact> {
     let needle_owned: String = listing.search.to_lowercase().chars().take(200).collect();
     let needle = needle_owned.as_str();
     let mut found: Vec<(&Arc<Member>, &Arc<View>, &Artifact)> = fleet
@@ -14,6 +14,12 @@ pub(super) fn select_artifacts(fleet: &Fleet, listing: &Listing) -> Vec<Prepared
                 .artifacts()
                 .filter(move |artifact| {
                     artifact_is_listed(artifact)
+                        && (if artifact.in_custom_library() {
+                            crate::bound_privacy::may_read(reader, &member.record)
+                        } else {
+                            member.record.archived_at_ms.is_none()
+                        })
+                        && (listing.library_id.is_empty() || artifact.effective_library_id() == listing.library_id)
                         && (listing.session.is_empty() || artifact.session == listing.session)
                         && (listing.agent_id.is_empty() || artifact.agent_id == listing.agent_id)
                         && (listing.kind.is_empty() || artifact.kind == listing.kind)
@@ -51,13 +57,14 @@ pub(super) fn select_artifacts(fleet: &Fleet, listing: &Listing) -> Vec<Prepared
             view: Arc::clone(view),
             artifact_id: artifact.artifact_id.clone(),
             page_content: None,
+            library_name: None,
             attention_bucket: None,
             hydrated_plan: None,
         })
         .collect()
 }
 
-pub(super) fn select_pinned(fleet: &Fleet, limit: i64) -> Vec<PreparedArtifact> {
+pub(super) fn select_pinned(fleet: &Fleet, limit: i64, reader: &crate::bound_privacy::Reader) -> Vec<PreparedArtifact> {
     let mut found: Vec<(&Arc<Member>, &Arc<View>, &Artifact, i64)> = fleet
         .0
         .iter()
@@ -68,7 +75,8 @@ pub(super) fn select_pinned(fleet: &Fleet, limit: i64) -> Vec<PreparedArtifact> 
                 .filter_map(move |artifact| {
                     let pinned_at = artifact
                         .pinned_at
-                        .filter(|_| artifact_is_listed(artifact))?;
+                        .filter(|_| artifact_is_listed(artifact)
+                            && (!artifact.in_custom_library() || crate::bound_privacy::may_read(reader, &member.record)))?;
                     Some((member, view, artifact, pinned_at))
                 })
         })
@@ -86,6 +94,7 @@ pub(super) fn select_pinned(fleet: &Fleet, limit: i64) -> Vec<PreparedArtifact> 
             view: Arc::clone(view),
             artifact_id: artifact.artifact_id.clone(),
             page_content: None,
+            library_name: None,
             attention_bucket: None,
             hydrated_plan: None,
         })
@@ -286,6 +295,7 @@ pub(super) fn select_inbox_page(
             view: Arc::clone(view),
             artifact_id: artifact.artifact_id.clone(),
             page_content: None,
+            library_name: None,
             attention_bucket: Some(bucket),
             hydrated_plan: None,
         })
@@ -312,6 +322,7 @@ pub(crate) struct ArtifactsCacheKey {
     pub(super) full: bool,
     pub(super) session: String,
     pub(super) agent_id: String,
+    pub(super) library_id: String,
     pub(super) kind: String,
     pub(super) search: String,
     pub(super) created_from: Option<i64>,
@@ -435,6 +446,7 @@ pub(super) fn books_match(kept: &[Weak<Books>], directory: &Directory) -> bool {
 #[derive(Default)]
 pub struct LibraryCache {
     pub(super) details: Mutex<detail::DetailCache>,
+    pub(super) library_writes: Arc<tokio::sync::Mutex<()>>,
     pub(super) pending_ids: Mutex<HashMap<String, (String, usize)>>,
     pub(super) artifacts: Mutex<Vec<CachedArtifactsEntry>>,
     pub(super) scoped_artifacts: Mutex<Vec<ScopedArtifactsEntry>>,
@@ -578,6 +590,7 @@ pub(crate) fn parse_artifacts_cache_key(
         full,
         session: text("session"),
         agent_id: text("agent_id"),
+        library_id: text("library_id"),
         kind: text("type"),
         search: text("search"),
         created_from,

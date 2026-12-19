@@ -39,6 +39,8 @@ mod agy_acp;
 mod agy_acp_steer;
 #[path = "host/agy_own_provider.rs"]
 mod agy_own_provider;
+#[path = "host/artifact_libraries.rs"]
+mod artifact_libraries;
 #[path = "host/archived_dormant.rs"]
 mod archived_dormant;
 #[path = "host/backend_auth.rs"]

@@ -21,7 +21,7 @@ use crate::tools::{ToolAnswer, ToolCall};
 
 pub(crate) use clarp_artifacts::cli::{Parsed, parse};
 
-const USAGE: &str = "usage: agent_artifacts.py create SESSION TYPE TITLE [SUMMARY] [JSON_PAYLOAD] | \
+const USAGE: &str = "usage: agent_artifacts.py create SESSION TYPE TITLE [SUMMARY] [JSON_PAYLOAD] [--library ID] | \
 create-ui SESSION TITLE (JSON|@FILE|--type ID [--org]) [--data JSON] [--validate-only] | \
 update-ui ARTIFACT_ID JSON [--expected-revision N] [--replace|--layout|--desktop-layout] [--desktop-only|--universal] [--validate-only] | \
 promote-type ARTIFACT_ID TYPE_ID [--name NAME] [--expected-revision N] [--validate-only] | \
@@ -249,7 +249,7 @@ async fn create_form(app: &App, call: &ToolCall, rest: &[String]) -> Result<Valu
     let names = ["session", "title", "html_file", "schema_file"];
     let parsed = parse(
         &others,
-        &["--summary", "--artifact-id", "--version"],
+        &["--summary", "--artifact-id", "--version", clarp_artifacts::cli::LIBRARY_OPTION],
         &["--dry-run"],
         &["[session]", "[title]", "[html_file]", "[schema_file]"],
     )?;
@@ -280,11 +280,12 @@ async fn create_form(app: &App, call: &ToolCall, rest: &[String]) -> Result<Valu
     if !connect.is_empty() {
         payload["connect_origins"] = json!(network);
     }
-    let body = json!({
+    let mut body = json!({
         "session": session, "title": title, "type": "html_form",
         "summary": parsed.option("--summary").unwrap_or(""),
         "artifact_id": parsed.option("--artifact-id").unwrap_or(""), "payload": payload,
     });
+    parsed.apply_library(&mut body);
     if parsed.flags.contains("--dry-run") {
         return Ok(json!({ "method": "POST", "path": "/artifacts", "body": body }));
     }
@@ -302,7 +303,7 @@ async fn create_report(app: &App, call: &ToolCall, rest: &[String]) -> Result<Va
     let (connect, others) = connects(rest)?;
     let parsed = parse(
         &others,
-        &["--summary", "--artifact-id", "--version"],
+        &["--summary", "--artifact-id", "--version", clarp_artifacts::cli::LIBRARY_OPTION],
         &["--dry-run"],
         &["session", "title", "html_file"],
     )?;
@@ -330,6 +331,7 @@ async fn create_report(app: &App, call: &ToolCall, rest: &[String]) -> Result<Va
         "summary": parsed.option("--summary").unwrap_or(""),
         "artifact_id": artifact_id, "payload": payload,
     });
+    parsed.apply_library(&mut body);
     if parsed.flags.contains("--dry-run") {
         return Ok(json!({ "method": "POST", "path": "/artifacts", "body": body }));
     }
@@ -415,7 +417,7 @@ async fn publish_render_spec(
     owner: bool,
 ) -> ToolAnswer {
     let failed = |why: String| ToolAnswer::said(1, format!("agent_artifacts: {why}"));
-    let parsed = match parse(rest, &[], &["--validate-only"], &["request_file"]) {
+    let parsed = match parse(rest, &[clarp_artifacts::cli::LIBRARY_OPTION], &["--validate-only"], &["request_file"]) {
         Ok(parsed) => parsed,
         Err(why) => return failed(why),
     };
@@ -426,7 +428,10 @@ async fn publish_render_spec(
     };
     let validate_only = parsed.flags.contains("--validate-only");
     let access = crate::render_spec::Access::default();
-    match library::posted(app, &bytes, validate_only, access, turn(call), !owner).await {
+    match library::posted_with_library(
+        app, &bytes, validate_only, access, turn(call), !owner,
+        parsed.option(clarp_artifacts::cli::LIBRARY_OPTION),
+    ).await {
         Ok((_, answer)) => ToolAnswer::printed(0, answer.to_string()),
         Err(error) => {
             let response = error.into_response();
@@ -567,7 +572,13 @@ pub async fn run(app: &App, call: &ToolCall, owner: bool) -> ToolAnswer {
         ("create-form", _) => create_form(app, call, rest).await,
         ("create-report", _) => create_report(app, call, rest).await,
         ("report-history", _) => report_history(app, rest).await,
-        ("create", 3..=5) => {
+        ("create", _) => {
+            let args = match parse(rest, &[clarp_artifacts::cli::LIBRARY_OPTION], &[],
+                &["session", "type", "title", "[summary]", "[payload]"]) {
+                Ok(args) => args,
+                Err(why) => return failed(why),
+            };
+            let rest = &args.positional;
             let payload = match rest.get(4) {
                 Some(given) => serde_json::from_str(given).map_err(|error| error.to_string()),
                 None => Ok(json!({})),
@@ -575,10 +586,11 @@ pub async fn run(app: &App, call: &ToolCall, owner: bool) -> ToolAnswer {
             match payload {
                 Err(why) => Err(why),
                 Ok(payload) => {
-                    let body = json!({
+                    let mut body = json!({
                         "session": rest[0], "type": rest[1], "title": rest[2],
                         "summary": rest.get(3).map_or("", String::as_str), "payload": payload,
                     });
+                    args.apply_library(&mut body);
                     library::posted(app, body.to_string().as_bytes(), false,
                         crate::render_spec::Access::default(), turn(call), !owner)
                         .await

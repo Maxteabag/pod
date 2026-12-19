@@ -801,6 +801,7 @@ impl ArtifactsPort for MockArtifactsPort {
 
     fn pinned_artifacts(
         &self,
+        _principal: Principal,
         _query: HashMap<String, String>,
         _headers: HeaderMap,
     ) -> BoxFuture<'_, Result<Response, ApiError>> {

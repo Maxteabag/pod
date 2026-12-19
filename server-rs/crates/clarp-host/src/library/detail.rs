@@ -193,27 +193,41 @@ pub(super) struct Source {
     pub(super) artifact: Arc<Artifact>,
     books: Arc<Books>,
     persona: String,
+    library_name: String,
 }
 
 impl Source {
     pub(super) fn find(app: &App, id: &str) -> Option<Self> {
-        app.fleet.directory().members.iter().find_map(|member| {
+        let directory = app.fleet.directory();
+        directory.members.iter().find_map(|member| {
             let view = member.agent.view();
             let artifact = view.books.artifacts.shared(id)?;
             Some(Self {
                 artifact: Arc::clone(artifact),
                 books: Arc::clone(&view.books),
                 persona: member.record.persona.clone(),
+                library_name: libraries::name(&directory, &artifact.effective_library_id(), &member.record.persona),
             })
         })
     }
 
     pub(super) fn row(&self, now: i64) -> Value {
         let mut row = self.artifact.public(&self.persona, &self.books.goals, now);
+        row["library_name"] = json!(self.library_name);
         if let Some(submission) = self.artifact.latest_html_submission() {
             row["latest_submission"] = submission.receipt(&self.artifact.artifact_id);
         }
         row
+    }
+
+    // Include both display names in the representation identity. A library
+    // rename can leave the underlying immutable artifact unchanged.
+    fn names_key(&self) -> std::borrow::Cow<'_, str> {
+        if self.artifact.in_custom_library() {
+            format!("{}:{}{}", self.persona.len(), self.persona, self.library_name).into()
+        } else {
+            self.persona.as_str().into()
+        }
     }
 
     // Plans and decisions may change as time passes. Render specs depend on negotiation.
@@ -257,10 +271,10 @@ impl Source {
                 .details
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            if let Some(hit) = cache.hit(&self.artifact, &self.persona, format) {
+            if let Some(hit) = cache.hit(&self.artifact, &self.names_key(), format) {
                 return Ok(hit.response(format));
             }
-            cache.join(&self.artifact, &self.persona, format)
+            cache.join(&self.artifact, &self.names_key(), format)
         };
         let body = fill
             .result
@@ -313,9 +327,9 @@ impl Source {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
             if Self::find(app, &source.artifact.artifact_id).is_some_and(|live| {
-                Arc::ptr_eq(&live.artifact, &source.artifact) && live.persona == source.persona
+                Arc::ptr_eq(&live.artifact, &source.artifact) && live.names_key() == source.names_key()
             }) {
-                cache.remember(&source.artifact, &source.persona, format, encoded.clone());
+                cache.remember(&source.artifact, &source.names_key(), format, encoded.clone());
             }
         }
         Ok(encoded)

@@ -102,6 +102,7 @@ impl Engine {
         self.queue_server_info(object);
         self.send_while_working_server_info(object);
         self.artifact_summary_server_info(object);
+        self.note_artifact_libraries(object);
     }
 
     /// Apply a capability refresh only after the live stream's Host has been

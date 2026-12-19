@@ -81,6 +81,13 @@ async fn judged(
         }
         Stream => next.run(request).await,
         Words(names) => {
+            if let Artifact(at) = names
+                && let Some(id) = path_segments(uri.path()).get(at)
+                && crate::library::maker_of(app, id).is_none()
+                && let Err(error) = crate::library::libraries::load_owners(app, reader, "").await
+            {
+                return error.into_response();
+            }
             let about = named(app, &uri, names, &withheld).await;
             if let About::Withheld(persona) = &about {
                 return refused(persona);

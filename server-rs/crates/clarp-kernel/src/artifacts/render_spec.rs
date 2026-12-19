@@ -549,6 +549,7 @@ pub fn opened(row: &mut Value, artifact: &Artifact) {
 /// A render spec to be published, or checked without being kept.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Publish {
+    pub library_id: Option<String>,
     /// The id it is to have: empty for a new one.
     pub artifact_id: String,
     pub title: String,
@@ -623,6 +624,7 @@ impl ArtifactBook {
                 status: asked.status.clone(),
                 reference_id: asked.reference_id.clone(),
                 source_trace_id: asked.source_trace_id.clone(),
+                library_id: asked.library_id.clone(),
                 ..New::default()
             };
             let opening = Opening {
@@ -650,6 +652,7 @@ impl ArtifactBook {
             });
         }
         Ok(Some(Artifact {
+            library_id: asked.library_id.clone().unwrap_or_else(|| old.library_id.clone()),
             title: clip(&asked.title, 300),
             summary: clip(strip_hidden_blocks(&asked.summary).trim(), 4_000),
             status: asked.status.clone(),

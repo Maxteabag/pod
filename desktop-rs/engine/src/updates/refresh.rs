@@ -21,6 +21,9 @@ impl Engine {
             self.load_updates();
             return;
         }
+        for peer in &mut self.peers.list {
+            peer.engine.load_artifacts_library();
+        }
         self.request_library();
     }
 
@@ -141,6 +144,7 @@ impl Engine {
             Feed::Attention => "/attention".to_owned(),
             Feed::Jobs => "/background-jobs".to_owned(),
             Feed::Artifacts => {
+                self.refresh_artifact_libraries();
                 self.updates.item_overrides.clear();
                 let plain = update_feeds::artifact_list_path(!self.updates.plain_artifacts);
                 self.artifact_list_path(&tag, &plain)

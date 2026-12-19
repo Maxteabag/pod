@@ -31,6 +31,10 @@ impl Engine {
         }
         if let SseSignal::Event(event) = &signal {
             let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
+            if kind == clarp_core::artifact_libraries::CHANGED {
+                self.artifact_libraries_changed();
+                return;
+            }
             if !self.features.is_sse_event_allowed(kind) {
                 // The core library's open canvas follows its own Host even
                 // when the optional Updates feed is off.

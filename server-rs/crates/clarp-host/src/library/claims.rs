@@ -55,14 +55,16 @@ pub(crate) async fn publish(
     member: Arc<Member>,
     want: Want,
     claim: Option<Claim>,
+    library_guard: Option<tokio::sync::OwnedMutexGuard<()>>,
 ) -> Result<Result<Done, Refused>, ApiError> {
-    let Some(claim) = claim else {
+    if claim.is_none() && library_guard.is_none() {
         return Ok(member.agent.artifact(want).await?);
-    };
+    }
     // Once sent, a disconnected HTTP client cannot cancel an actor append.
     // Keep the reservation until its answer, even when that client has gone.
     tokio::spawn(async move {
         let _claim = claim;
+        let _library_guard = library_guard;
         member.agent.artifact(want).await
     })
     .await

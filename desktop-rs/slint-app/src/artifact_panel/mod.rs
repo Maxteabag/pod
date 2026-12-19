@@ -346,6 +346,13 @@ pub fn bind(window: &AppWindow) {
             }
         }
     });
+    bridge.on_move_library(|| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window())
+            && let Some((id, session)) = library_target(&app, &window)
+        {
+            crate::artifacts_library_view::choose_move(&app, &window, &id, &session, true);
+        }
+    });
     bridge.on_open_source(|kind, target| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             open_source_target(&app, &window, kind.as_str(), target.as_str());
@@ -471,6 +478,21 @@ pub(crate) fn refresh_form(app: &App, window: &AppWindow) {
     }
 }
 
+pub(crate) fn library_target(app: &App, window: &AppWindow) -> Option<(String, String)> {
+    if !is_open(window) {
+        return None;
+    }
+    let id = CURRENT_ID.with_borrow(Clone::clone);
+    if id.is_empty() || !viewer::artifact_current(app, &id) {
+        return None;
+    }
+    let engine = app.engine.borrow();
+    let row = crate::artifacts_view::panel_row(&engine, &id)?;
+    let session = row["session"].as_str()?;
+    (engine.can_move_artifact_to_library(session) && engine.library_action_row(session, &id).is_some())
+        .then(|| (id, session.to_owned()))
+}
+
 pub(crate) fn form_action_current(app: &App, window: &AppWindow, id: &str) -> bool {
     let bridge = window.global::<ArtifactPanelBridge>();
     bridge.get_mode() != "form"
@@ -484,6 +506,7 @@ pub(crate) fn form_action_current(app: &App, window: &AppWindow, id: &str) -> bo
 pub fn sync_webview(app: &App, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
     let open = bridge.get_open();
+    bridge.set_can_move_library(library_target(app, window).is_some());
     let is_report_mode = bridge.get_mode() == "report";
     let on_preview_tab =
         bridge.get_aux_tab() == "canvas" && bridge.get_tab() == "preview" && !bridge.get_editing();
