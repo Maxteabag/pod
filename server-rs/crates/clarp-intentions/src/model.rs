@@ -51,6 +51,8 @@ pub struct StatusHistoryEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TrackedIntentionRecord {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source_kind: String,
     #[serde(default = "default_kind")]
     pub kind: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -100,6 +102,7 @@ pub struct TrackedIntentionRecord {
 impl Default for TrackedIntentionRecord {
     fn default() -> Self {
         Self {
+            source_kind: String::new(),
             kind: default_kind(),
             answer: Default::default(),
             answered_at: Default::default(),
@@ -144,7 +147,31 @@ pub fn default_captured_status() -> String {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct IntentionLiveWorker {
+    pub session: String,
+    pub name: String,
+    pub state: String,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct IntentionLiveJob {
+    pub id: String,
+    pub label: String,
+    pub state: String,
+    pub progress: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct IntentionView {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source_kind: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub active_workers: Vec<IntentionLiveWorker>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub active_jobs: Vec<IntentionLiveJob>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub live_summary: String,
     #[serde(default = "default_kind")]
     pub kind: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]

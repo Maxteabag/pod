@@ -80,6 +80,17 @@ pub(crate) fn sender(app: &App, named: Option<&Value>) -> Option<Sender> {
     })
 }
 
+fn is_user_send(request: &SendRequest, made: &crate::coordination::Made) -> bool {
+    !made.peer
+        && made.turn.is_none()
+        && sender_named(request.sender.as_ref()).is_none_or(|name| python::strip(name).is_empty())
+        && coordination::origin(
+            request.origin.as_deref(),
+            &coordination::Principal::default(),
+            false,
+        ) == "user"
+}
+
 pub(crate) async fn send(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
@@ -91,14 +102,7 @@ pub(crate) async fn send(
         Ok(made) => made,
         Err(why) => return why.into_response(),
     };
-    let user_send = !made.peer
-        && made.turn.is_none()
-        && sender_named(request.sender.as_ref()).is_none_or(|name| python::strip(name).is_empty())
-        && coordination::origin(
-            request.origin.as_deref(),
-            &coordination::Principal::default(),
-            false,
-        ) == "user";
+    let user_send = is_user_send(&request, &made);
     made.text_chat = user_send
         && !principal.is_agent_request(&headers)
         && crate::text_turn_ack::is_text(&request);
@@ -180,6 +184,11 @@ pub(super) async fn sent_from(
     made: &crate::coordination::Made,
     mut recipient: Option<&mut String>,
 ) -> Response {
+    let mut delivery = crate::features::intentions::Delivery::new(
+        app,
+        &request,
+        is_user_send(&request, made) && !matches!(principal, Principal::Tools),
+    );
     let voice = crate::voice_timeline::Sent::read(&request);
     let call_id: String = python::strip(request.call_id.as_deref().unwrap_or(""))
         .chars()
@@ -266,6 +275,7 @@ pub(super) async fn sent_from(
         }
         return match sent {
             Ok(answer) => {
+                delivery.answered(&answer);
                 if let Some(voice) = &voice {
                     voice.posted(app, &answer);
                 }
@@ -348,6 +358,7 @@ pub(super) async fn sent_from(
         {
             Ok(crate::router::Routed::NotMine) => {}
             Ok(crate::router::Routed::Answered(status, answer)) => {
+                delivery.answered(&answer);
                 if let (Some((caller, _)), true) = (&in_call, answer.ok) {
                     // Another agent of the call got it: the floor is that agent's.
                     if !answer.session.is_empty() && answer.session != asked {
@@ -366,6 +377,7 @@ pub(super) async fn sent_from(
     }
     match send_as(app, request, false, None, made, recipient).await {
         Ok(sent) => {
+            delivery.answered(&sent);
             if let Some(voice) = &voice {
                 voice.posted(app, &sent);
             }

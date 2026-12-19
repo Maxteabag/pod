@@ -23,6 +23,12 @@ thread_local! {
 
 fn to_slint_row(r: IntentionRowVm) -> IntentionRow {
     IntentionRow {
+        question: r.question,
+        actionable: r.actionable,
+        unrouted: r.unrouted,
+        live_summary: r.live_summary.into(),
+        active_workers: r.active_workers,
+        active_jobs: r.active_jobs,
         id: r.id.into(),
         title: r.title.into(),
         status: r.status.into(),
@@ -126,6 +132,12 @@ pub fn wire(window: &AppWindow) {
             pump_now(&app);
         }
     });
+    bridge.on_triage(|id, action, target| {
+        if let Some(app) = crate::app() {
+            app.engine.borrow_mut().intention_action(&id, &action, &target);
+            pump_now(&app);
+        }
+    });
     bridge.on_dismiss_item(|id| {
         if let Some(app) = crate::app() {
             app.engine.borrow_mut().dismiss_intention(&id);
@@ -201,6 +213,12 @@ pub fn show(app: &App, window: &AppWindow) {
     bridge.set_show_uncaptured(SHOW_UNCAPTURED.with(Cell::get));
     {
         let engine = app.engine.borrow();
+        bridge.set_actions_available(engine.intentions_actions_available());
+        let mut targets: Vec<SharedString> = engine.roster().agents().iter()
+            .filter(|agent| !agent.janitor && !agent.archived && !agent.session.is_empty())
+            .map(|agent| agent.session.as_str().into()).collect();
+        targets.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+        model_sync::sync_model_rc(&bridge.get_targets(), targets, |m| bridge.set_targets(m));
         let questions = engine
             .intentions()
             .iter()

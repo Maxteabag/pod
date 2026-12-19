@@ -49,6 +49,7 @@ impl Intentions {
     fn reset_for_host(&mut self, host: &str) {
         self.payload = IntentionsPayload::default();
         self.kind = None;
+        self.filter = IntentionFilter::default();
         self.selected_id.clear();
         self.loading = false;
         self.mutating = false;
@@ -451,6 +452,27 @@ impl Engine {
             .merge_intentions(&format!("intentions-action:merge:{target_id}"), body);
     }
 
+    pub fn intentions_actions_available(&self) -> bool {
+        self.server_contract.is_some_and(|version| version >= 271)
+            && self.module_enabled(ClarpModule::Intentions)
+    }
+
+    pub fn intention_action(&mut self, id: &str, action: &str, target: &str) {
+        if self.intentions.mutating || !self.intentions_actions_available() || id.is_empty() {
+            return;
+        }
+        self.intentions.mutating = true;
+        self.intentions.error.clear();
+        self.intentions.notice.clear();
+        self.changes.push(Change::Intentions);
+        let path = format!("/intentions/{}/action", clarp_core::endpoint::percent_encode_segment(id));
+        let mut body = json!({"action": action});
+        if !target.is_empty() {
+            body["target_session"] = json!(target);
+        }
+        self.api.post_json(&format!("intentions-action:{action}:{id}"), &path, body, None);
+    }
+
     // ---- replies & SSE ---------------------------------------------------
 
     pub(crate) fn intentions_json(&mut self, tag: &str, object: &Object) -> bool {
@@ -494,6 +516,7 @@ impl Engine {
                 self.intentions.selected_id = new_id.to_owned();
             }
             self.intentions.notice = match kind {
+                "resume" | "reask" => format!("Follow-up sent to {}", object.get("dispatched_session").and_then(Value::as_str).unwrap_or("agent")),
                 "dismiss" => "Intention dismissed".to_owned(),
                 "delete" => "Intention deleted".to_owned(),
                 "triage" => "Intention triaged".to_owned(),
@@ -612,6 +635,7 @@ mod tests {
             ],
             "uncaptured_activity":[{"id":"u","title":"Plan"}]
         }).as_object().unwrap());
+        assert_eq!(engine.filtered_intentions().len(), 2);
         engine.set_intentions_kind("question");
         engine.set_intentions_filter(IntentionFilter::NeedsCheck);
         assert_eq!(engine.filtered_intentions()[0].id, "q");

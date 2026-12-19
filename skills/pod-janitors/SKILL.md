@@ -245,3 +245,17 @@ tests rather than starting a second listener or custom scheduler.
 ## Janitors owned by a module
 
 Host contract 257 with `first_class_modules` includes these janitors in the owner's module catalogue. An Intentions janitor evaluates committed chat activity outside the agent's prompt. Its Rust idle check records a zero-token flag when an open intention has gone quiet. Module settings report the trigger, execution mode, and run receipts. The owner can edit or reset them through the module API described in `pod-server-admin`. The host-wide janitor commands above continue to inspect janitor agents.
+
+With Intentions enabled and `intentions_transparency` (Host contract 271),
+Desktop opens on Open. Undelivered Quick-Chat messages appear under Needs
+check with `source_kind=quick_chat_unrouted`. Sending the same message to an
+agent within 24 hours links it automatically. GET /intentions can include
+`live_summary`, up to six `active_workers` and six `active_jobs` per open
+item. These describe current activity across the owner and helpers. They
+are not proof of completion for a particular task.
+
+Desktop lets the user select a session for unassigned work and Resume or
+Re-ask. These actions send a real follow-up in chat. POST /intentions/{id}/action
+takes `action` (resume, reask, done or dismiss), optional `target_session`
+and optional `note`. Done overrides the evidence check. Leave these actions
+to the user. On earlier Hosts use the existing chat and evidence workflow.

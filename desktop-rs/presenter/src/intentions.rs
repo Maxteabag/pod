@@ -7,6 +7,12 @@ use crate::ports::{IntentionsDataPort, Presenter};
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct IntentionRowVm {
+    pub unrouted: bool,
+    pub question: bool,
+    pub actionable: bool,
+    pub live_summary: String,
+    pub active_workers: i32,
+    pub active_jobs: i32,
     pub id: String,
     pub title: String,
     pub status: String,
@@ -159,7 +165,15 @@ pub fn project_intention_row(
     now: DateTime<Utc>,
 ) -> IntentionRowVm {
     let (progress, progress_label) = progress_parts(item);
+    let unrouted = item.source_kind == "quick_chat_unrouted" && item.owner_session.is_empty();
     IntentionRowVm {
+        unrouted,
+        question: item.question,
+        actionable: item.is_tracked() && !item.status.is_finished()
+            && (unrouted || item.status.needs_attention() || (item.question && item.answer.trim().is_empty())),
+        live_summary: item.live_summary.clone(),
+        active_workers: item.active_workers as i32,
+        active_jobs: item.active_jobs as i32,
         id: item.id.clone(),
         title: item.title.clone(),
         status: item.status.as_str().to_owned(),

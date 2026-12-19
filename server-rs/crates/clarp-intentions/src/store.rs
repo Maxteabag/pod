@@ -22,13 +22,24 @@ pub fn lock_store() -> MutexGuard<'static, ()> {
 /// Loads saved tracked intentions from `<root>/items.json` ONLY.
 /// Never auto-seeds phantom records from `issue_register.json` on a fresh Host.
 pub fn load_tracked_records(root: &Path, now_ms: i64) -> Vec<TrackedIntentionRecord> {
-    let items_path = root.join(ITEMS_FILE);
-    if let Ok(bytes) = std::fs::read(&items_path)
-        && let Ok(records) = parse_import_payload(&bytes, now_ms)
-    {
-        return records;
+    try_load_tracked_records(root, now_ms).unwrap_or_default()
+}
+
+/// Mutations must not replace an unreadable or invalid store with an empty list.
+pub fn try_load_tracked_records(
+    root: &Path,
+    now_ms: i64,
+) -> Result<Vec<TrackedIntentionRecord>, Error> {
+    match std::fs::read(root.join(ITEMS_FILE)) {
+        Ok(bytes) => {
+            parse_import_payload(&bytes, now_ms).map_err(|e| Error::new(ErrorKind::Internal, e))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(Error::new(
+            ErrorKind::Internal,
+            format!("failed reading intentions: {e}"),
+        )),
     }
-    Vec::new()
 }
 
 pub fn save_tracked_records(root: &Path, records: &[TrackedIntentionRecord]) -> Result<(), Error> {

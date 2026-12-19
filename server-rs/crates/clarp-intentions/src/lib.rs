@@ -22,6 +22,7 @@ mod id;
 pub mod model;
 pub mod ops;
 pub mod payload;
+pub mod quick_chat;
 pub mod record;
 pub mod store;
 pub mod text;

@@ -271,6 +271,10 @@ async fn dashboards_router_zero_disk_mock_port_contract() {
 
 fn sample_intention_view(id: &str, title: &str) -> IntentionView {
     IntentionView {
+        source_kind: String::new(),
+        active_jobs: vec![],
+        active_workers: vec![],
+        live_summary: String::new(),
         kind: "task".into(),
         answer: String::new(),
         answered_at: None,
@@ -301,11 +305,42 @@ fn sample_intention_view(id: &str, title: &str) -> IntentionView {
 
 #[derive(Clone, Default)]
 struct MockIntentionsPort {
+    fail_save: bool,
     items: Arc<Mutex<BTreeMap<String, IntentionView>>>,
     uncaptured: Arc<Mutex<Vec<IntentionView>>>,
 }
 
 impl IntentionsPort for MockIntentionsPort {
+    fn dispatch_follow_up(
+        &self,
+        target: String,
+        text: String,
+    ) -> BoxFuture<'_, Result<(String, String), ApiError>> {
+        Box::pin(async move {
+            assert!(text.contains("Ship Wave 5"));
+            Ok((target, "Alpha".into()))
+        })
+    }
+
+    fn save_action(
+        &self,
+        id: String,
+        patch: UpsertIntentionRequest,
+    ) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            if self.fail_save {
+                return Err(ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "write failed"));
+            }
+            let mut items = self.items.lock().unwrap();
+            let item = items.get_mut(&id).unwrap();
+            item.status = patch.status.unwrap();
+            if let Some(session) = patch.owner_session {
+                item.owner_session = session;
+            }
+            Ok(())
+        })
+    }
+
     fn now_ms(&self) -> i64 {
         1_700_000_000_000
     }
@@ -408,6 +443,23 @@ impl IntentionsPort for MockIntentionsPort {
 }
 
 #[tokio::test]
+async fn intentions_follow_up_reports_delivery_even_when_the_store_fails() {
+    let port = MockIntentionsPort { fail_save: true, ..Default::default() };
+    port.items.lock().unwrap().insert("ship".into(), sample_intention_view("ship", "Ship Wave 5"));
+    let router = intention_routes_for::<MockIntentionsPort>().with_state(port);
+    let (status, body) = send_with_principal(
+        &router,
+        Method::POST,
+        "/intentions/ship/action",
+        Principal::Administrator,
+        Some(r#"{"action":"resume"}"#),
+    ).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(body["dispatched_session"], "alpha");
+    assert!(body["error"].as_str().unwrap().contains("Follow-up sent"));
+}
+
+#[tokio::test]
 async fn intentions_router_zero_disk_mock_port_contract() {
     let port = MockIntentionsPort::default();
     let long_title = "x".repeat(UNCAPTURED_TITLE_MAX_CHARS + 50);
@@ -435,6 +487,34 @@ async fn intentions_router_zero_disk_mock_port_contract() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["id"], "ship-w5");
     assert_eq!(body["title"], "Ship Wave 5");
+
+    for (action, expected) in [
+        ("done", "done"),
+        ("resume", "active"),
+        ("dismiss", "closed"),
+        ("reask", "active"),
+    ] {
+        let (status, body) = send_with_principal(
+            &router,
+            Method::POST,
+            "/intentions/ship-w5/action",
+            Principal::Administrator,
+            Some(&json!({"action":action}).to_string()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["intention"]["status"], expected);
+        assert_eq!(body["dispatched_session"] == "alpha", expected == "active");
+    }
+    let (status, _) = send_with_principal(
+        &router,
+        Method::POST,
+        "/intentions/ship-w5/action",
+        Principal::Tools,
+        Some(r#"{"action":"resume"}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
 
     // List clips uncaptured titles and honors include_uncaptured=false.
     let (status, body) = send_json(&router, Method::GET, "/intentions", None).await;

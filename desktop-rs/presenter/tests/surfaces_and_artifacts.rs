@@ -640,6 +640,21 @@ fn intentions_and_org_presenters_format_stamps_progress_and_governance() {
     };
     let vm = IntentionsPresenter.project((&port, now));
     assert_eq!(vm.items[0].owner_label, "Agent(s-owner)");
+    assert!(!vm.items[0].actionable);
+    let mut question = IntentionItem {
+        question: true,
+        source_kind: "quick_chat_unrouted".into(),
+        status: IntentionStatus::Blocked,
+        ..Default::default()
+    };
+    let row = clarp_presenter::intentions::project_intention_row(&port, &question, "", now);
+    assert!(row.unrouted && row.actionable && row.question);
+    question.owner_session = "ada".into();
+    question.status = IntentionStatus::Active;
+    let row = clarp_presenter::intentions::project_intention_row(&port, &question, "", now);
+    assert!(!row.unrouted && row.actionable);
+    question.status = IntentionStatus::Closed;
+    assert!(!clarp_presenter::intentions::project_intention_row(&port, &question, "", now).actionable);
     assert!(vm.items[0].selected);
     assert!(vm.selected.as_ref().unwrap().evidence[0].clickable);
 

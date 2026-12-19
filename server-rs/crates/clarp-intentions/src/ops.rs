@@ -179,6 +179,7 @@ pub fn apply_upsert_record(
             );
         }
         records.push(TrackedIntentionRecord {
+            source_kind: String::new(),
             kind: kind.into(),
             answer,
             answered_at,

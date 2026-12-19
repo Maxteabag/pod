@@ -17,6 +17,8 @@
 //! saved tracked intentions via `POST /intentions/promote`.
 
 mod cli;
+mod delivery;
+pub(crate) use delivery::Delivery;
 mod live;
 mod inference;
 mod janitor;
@@ -53,10 +55,12 @@ pub fn build(build: &FeatureBuild<'_>) -> Result<Arc<dyn PodHostFeature>, String
     Ok(Arc::new(Intentions {
         auto_capture: build.config.intentions_auto_capture,
         observer: OnceLock::new(),
+        deliveries: Arc::default(),
     }))
 }
 
 struct Intentions {
+    deliveries: Arc<delivery::Deliveries>,
     /// `intentions.auto_capture`: whether the observer runs at all.
     auto_capture: bool,
     /// The running observer's inbox, once its worker started.
@@ -88,6 +92,10 @@ impl PodHostFeature for Intentions {
             && !inference::has_personal_codex_subscription_lane();
         self.observer.get_or_init(|| observer::start(ctx.app, legacy));
         tokio::spawn(janitor::idle_loop(ctx.app.clone()));
+    }
+
+    fn service(&self) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
+        Some(self.deliveries.clone())
     }
 
     fn listens(&self) -> bool {

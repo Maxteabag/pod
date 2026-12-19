@@ -88,6 +88,7 @@ def test_optional_features_keep_their_introduction_contract():
         268: {"artifact_libraries"},
         269: {"audio_chapters"},
         270: {"intentions_qa"},
+        271: {"intentions_transparency"},
     }
     offered = features()
     for number, names in expected.items():
