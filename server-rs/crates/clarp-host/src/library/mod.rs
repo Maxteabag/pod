@@ -80,7 +80,7 @@ pub(crate) use cache::{
     lookup_scoped_artifacts, parse_artifacts_cache_key, store_scoped_artifacts,
 };
 pub(crate) use decision_routes::KEPT as DECISION_OWNERS;
-pub(crate) use decision_routes::{asked_of, decide, decision_notice, request};
+pub(crate) use decision_routes::{DecisionRequest, asked_of, decide, decision_notice, request};
 pub(crate) use pages::shown;
 pub use port::{ArtifactsPort, routes_for};
 pub use type_routes::{ArtifactTypesPort, routes_for as artifact_type_routes_for};
@@ -113,6 +113,27 @@ pub struct Books {
     pub media: Arc<MediaBook>,
 }
 
+/// A decision inferred from a reply must still be current when the actor writes it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DecisionGuard {
+    pub conversation: String,
+    pub head: u64,
+    pub queue_revision: u64,
+    pub since_ms: i64,
+}
+
+impl DecisionGuard {
+    pub(crate) fn covered(&self, book: &ArtifactBook, reference: &str, now: i64) -> bool {
+        book.artifacts().any(|item| {
+            item.decision.as_ref().is_some_and(|decision| {
+                item.reference_id == reference
+                    || (item.deleted_at.is_none() && item.created_at >= self.since_ms
+                        && decision.open(now))
+            })
+        })
+    }
+}
+
 /// What is asked of one agent's artifacts.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Want {
@@ -138,7 +159,7 @@ pub enum Want {
         revision: u64,
     },
     /// A request to the user.
-    Request(Box<Ask>),
+    Request(Box<Ask>, Option<DecisionGuard>),
     Resolve {
         decision_id: String,
         expected_revision: i64,

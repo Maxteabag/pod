@@ -34,6 +34,16 @@ the keeper's Global-residency model lane.
 
 ## Intentions and Q&A
 
+With `decision_catcher_janitor` (Host contract 272), **Intentions → Decision
+catcher** is on by default when Intentions is installed. It waits six seconds
+after a user-facing reply, then checks for an unanswered question or approval.
+It skips helpers, internal turns, newer user replies and decisions already
+published for the turn. It uses the same inference and residency controls as
+capture. Edit its switch, debounce, prompt or model independently in Modules
+or via `PATCH /modules/intentions/janitors/decision_catcher`. Inspect its
+run log in `GET /modules/intentions`. Cards appear in chat and Attention
+with a `decision-catcher:<agent_id>:<message_id>` reference.
+
 With Intentions enabled and `intentions_qa` (Host contract 270), Desktop
 can filter Intentions by Tasks or Q&A and show answers. Use
 `pod-admin intention list --kind question` or `--kind task` (default all).

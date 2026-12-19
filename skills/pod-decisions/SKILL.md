@@ -4,6 +4,10 @@ description: Ask a durable native multiple-choice question with a custom answer,
 ---
 # Native questions and approvals
 
+Keep using this workflow directly. On Hosts advertising `decision_catcher_janitor`
+(contract 272), the optional Intentions module can catch a missed question
+after the turn ends. This safety net may be disabled or lack an eligible model.
+
 Use this skill when an important unknown would materially change the work or
 when the user must authorize an action. Make routine implementation choices
 yourself. A question is useful when the cost of a wrong assumption exceeds the

@@ -34,6 +34,7 @@ fn eligible(tier: Tier, ceiling: Tier, policy: &ModulePolicy) -> bool {
 
 pub(super) async fn evaluate(
     app: &App,
+    janitor: &'static str,
     chat: &AgentRecord,
     cfg: &JanitorConfig,
     policy: &ModulePolicy,
@@ -82,6 +83,7 @@ pub(super) async fn evaluate(
             .ok_or(Failure::Skipped("org_gateway_unavailable"))?;
         let tier = profile_tier(profile);
         return post(
+            janitor,
             base,
             Some(key),
             profile.id.clone(),
@@ -110,7 +112,7 @@ pub(super) async fn evaluate(
         } else {
             cfg.model.clone()
         };
-        return post(url, None, model, None, cfg, input).await;
+        return post(janitor, url, None, model, None, cfg, input).await;
     }
     let restricted_profile = chat.backend == clarp_backend::gateway::ID
         && app
@@ -138,7 +140,7 @@ pub(super) async fn evaluate(
         } else {
             cfg.model.clone()
         };
-        return post(url, Some(key), model, None, cfg, input).await;
+        return post(janitor, url, Some(key), model, None, cfg, input).await;
     }
     subscription(app, cfg, input).await
 }
@@ -156,6 +158,7 @@ fn parse_json_verdict(text: &str) -> Option<Value> {
 }
 
 async fn post(
+    janitor: &'static str,
     base: String,
     key: Option<String>,
     model: String,
@@ -175,7 +178,10 @@ async fn post(
             .build()
             .into();
         let root = base.strip_suffix("/v1").unwrap_or(&base);
-        let mut request = agent.post(format!("{root}/v1/chat/completions"));
+        let mut request = agent
+            .post(format!("{root}/v1/chat/completions"))
+            .header("X-Pod-Module-Id", "intentions")
+            .header("X-Pod-Janitor-Id", janitor);
         if let Some(key) = key {
             request = request.header("Authorization", format!("Bearer {key}"));
         }
@@ -186,8 +192,6 @@ async fn post(
                 Tier::Global => "global",
             };
             request = request
-                .header("X-Pod-Module-Id", "intentions")
-                .header("X-Pod-Janitor-Id", "capture")
                 .header("X-Pod-Janitor-Tier", header(tier))
                 .header("X-Pod-Janitor-Ceiling", header(ceiling));
         }

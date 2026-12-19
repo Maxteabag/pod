@@ -6,7 +6,7 @@
 //! module joins it to the Host and is registered only when the `intentions` module is enabled:
 //!
 //! - `routes`: the `/intentions*` routes;
-//! - `observer`: the opt-in auto-capture (`intentions.auto_capture`, off by default), fed by
+//! - `observer`: committed messages for capture and decision checks, fed by
 //!   the Host's events through [`PodHostFeature::on_event`];
 //! - `cli`: the `clarp-admin intention ...` command;
 //! - `live`: the fleet's members and live goals, joined into `GET /intentions`.
@@ -17,6 +17,7 @@
 //! saved tracked intentions via `POST /intentions/promote`.
 
 mod cli;
+mod decision_catcher;
 mod delivery;
 pub(crate) use delivery::Delivery;
 mod live;
@@ -61,7 +62,7 @@ pub fn build(build: &FeatureBuild<'_>) -> Result<Arc<dyn PodHostFeature>, String
 
 struct Intentions {
     deliveries: Arc<delivery::Deliveries>,
-    /// `intentions.auto_capture`: whether the observer runs at all.
+    /// `intentions.auto_capture`: allow legacy capture without a model.
     auto_capture: bool,
     /// The running observer's inbox, once its worker started.
     observer: OnceLock<observer::Inbox>,
