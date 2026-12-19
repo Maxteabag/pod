@@ -441,12 +441,13 @@ pub fn shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
     if let Some(start) = start {
         let handler_us = start.elapsed().as_micros();
         let held = keyboard::Modifiers { control, alt, shift, meta };
-        let chord = keymap::chord(text, held.shortcut_control(), alt, shift).unwrap_or_default();
+        let effective = keyboard::effective_modifiers(held);
+        let chord = keymap::chord(text, effective.shortcut_control(), effective.alt, effective.shift).unwrap_or_default();
         let (state, focus) = match (crate::app(), crate::window()) {
             (Some(app), Some(window)) => (context(&app, &window).to_string(), keyboard::focus_described(window.window())),
             _ => (String::new(), String::new()),
         };
-        eprintln!("key-trace: pressed {} {held:?} repeat={repeat} chord={chord:?} state={state} -> {} handler_us={handler_us} (keyboard: {focus})", keyboard::code_points(text), if used { "taken" } else { "passed on" });
+        eprintln!("key-trace: pressed {} {held:?} effective={effective:?} repeat={repeat} chord={chord:?} state={state} -> {} handler_us={handler_us} (keyboard: {focus})", keyboard::code_points(text), if used { "taken" } else { "passed on" });
     }
     used
 }
@@ -462,14 +463,47 @@ pub fn key_released(text: &str, control: bool, alt: bool, shift: bool, meta: boo
 fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, repeat: bool) -> bool {
     // Every key is someone at this window (headless too, where winit is not).
     crate::platform::desktop::note_input();
-    let held = crate::platform::keyboard::Modifiers { control, alt, shift, meta };
-    // A modifier whose release the window never saw: the key comes again without it.
-    if crate::platform::keyboard::correct(text, held) {
+    use crate::platform::{clipboard::Request, keyboard};
+    let held = keyboard::Modifiers { control, alt, shift, meta };
+    if keyboard::is_modifier(text) {
+        keyboard::modifier_key_seen();
+        return false;
+    }
+    let effective = keyboard::effective_modifiers(held);
+    let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return false };
+    let control = effective.shortcut_control();
+    let keyboard::Modifiers { alt, shift, .. } = effective;
+
+    // Copy a selection before stop-agent, even if only the compositor saw Ctrl.
+    let is_insert = text == slint::SharedString::from(slint::platform::Key::Insert).as_str();
+    let copy = control && !alt && (text.eq_ignore_ascii_case("c") || is_insert);
+    let paste = effective.control && !alt && !shift && text.eq_ignore_ascii_case("v");
+    let paste_text = shift && !control && !alt && is_insert;
+    let cut = effective.control && !alt && !shift && text.eq_ignore_ascii_case("x");
+    let handled = if copy {
+        keyboard::copy_focused_selection(window.window())
+    } else if paste || paste_text {
+        let request = if paste && app.active_report().composer_focused { Request::ImageOrText } else { Request::Text };
+        keyboard::paste_into_focused_text(window.window(), &app, request)
+    } else {
+        cut && keyboard::cut_focused_selection(window.window())
+    };
+    if handled {
+        keyboard::release_stale(held, effective);
         return true;
     }
-    // On macOS Cmd and the Control key are both Ctrl here.
-    let control = held.shortcut_control();
-    let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return false };
+    if keyboard::correct(text, held, effective) {
+        return true;
+    }
+    // Give Ctrl+C without a selection its normal binding. If no binding
+    // takes an injected clipboard chord, don't type its letter into a draft.
+    route_shortcut(app, window, text, effective, repeat)
+        || (!held.control && effective.control && (copy || paste || cut))
+}
+
+fn route_shortcut(app: std::rc::Rc<App>, window: AppWindow, text: &str, effective: crate::platform::keyboard::Modifiers, repeat: bool) -> bool {
+    let control = effective.shortcut_control();
+    let crate::platform::keyboard::Modifiers { alt, shift, meta, .. } = effective;
     if crate::modules_view::visible(&window)
         && !window.global::<crate::ModulesBridge>().get_editor().id.is_empty()
         && !control && !alt && !meta
@@ -482,22 +516,6 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
         }
         // Keep normal text, Tab, and selector navigation with the editor.
         return false;
-    }
-    // A selection takes precedence over stop-agent. Each copy has one
-    // owner, including Ctrl+Insert from a desktop universal-copy binding.
-    let is_insert = text == slint::SharedString::from(slint::platform::Key::Insert).as_str();
-    let is_copy_chord = control && !alt && (text.eq_ignore_ascii_case("c") || is_insert);
-    if is_copy_chord && crate::platform::keyboard::copy_focused_selection(window.window()) {
-        return true;
-    }
-    let paste = held.control && !alt && !shift && text.eq_ignore_ascii_case("v");
-    let paste_text = shift && !control && !alt && is_insert;
-    if paste || paste_text {
-        use crate::platform::clipboard::Request;
-        let request = if paste && app.active_report().composer_focused { Request::ImageOrText } else { Request::Text };
-        if crate::platform::keyboard::paste_into_focused_text(window.window(), &app, request) {
-            return true;
-        }
     }
     let Some(chord) = keymap::chord(text, control, alt, shift) else { return false };
     // While editing a reader query the field owns movement, deletion,
@@ -535,7 +553,7 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
         }
     }
     // Cmd+C, Cmd+V, Cmd+Q... on a Mac are the text field's and the system's.
-    if crate::platform::keyboard::left_to_the_system(&chord, held) {
+    if crate::platform::keyboard::left_to_the_system(&chord, effective) {
         return false;
     }
     // Ctrl+C on an idle agent passes through instead of firing stop-agent.

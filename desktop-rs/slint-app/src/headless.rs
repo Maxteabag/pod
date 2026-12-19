@@ -460,6 +460,16 @@ pub fn press_with(modifiers: &[slint::platform::Key], key: impl Into<SharedStrin
     }
 }
 
+/// A compositor remaps Super to Ctrl without sending a Ctrl press.
+/// Leave Meta down in Slint so the shortcut has to repair it.
+pub fn injected_control(key: impl Into<SharedString>) {
+    use crate::platform::keyboard::Modifiers;
+    hold(slint::platform::Key::Meta);
+    modifiers_changed(Modifiers { control: true, ..Default::default() });
+    press(key);
+    modifiers_changed(Modifiers::default());
+}
+
 /// Puts one key down and leaves it there (no release), as when the window
 /// loses the keyboard while the key is still held.
 pub fn hold(key: impl Into<SharedString>) {

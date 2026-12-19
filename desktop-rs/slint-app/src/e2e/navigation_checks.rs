@@ -264,6 +264,30 @@ pub(super) fn select_text_check(out: String) {
             if !rows(window).iter().any(|r| r.id == "s2") {
                 return false;
             }
+            use i_slint_core::{input::FocusReason, items::{ItemRc, TextInput}, window::WindowInner};
+            let inner = WindowInner::from_pub(window.window());
+            let mut field = None;
+            row_overlap_checks::visit(&ItemRc::new_root(inner.component()), &mut |item| {
+                if item.is_visible() && item.downcast::<TextInput>().is_some_and(|input| {
+                    input.as_pin_ref().read_only() && input.as_pin_ref().text() == "Step one, then step two."
+                }) {
+                    field = Some(item.clone());
+                }
+                field.is_some()
+            });
+            let Some(item) = field else { return false };
+            inner.set_focus_item(&item, true, FocusReason::Programmatic);
+            let input = item.downcast::<TextInput>().unwrap();
+            input.as_pin_ref().set_selection_offsets(&inner.window_adapter(), &item, 8, 5);
+            headless::injected_control("c");
+            check(crate::platform::clipboard::text().as_deref() == Some("one"),
+                "injected Ctrl+C copies a reverse selection from a read-only transcript TextInput");
+            headless::injected_control("x");
+            check(input.as_pin_ref().text() == "Step one, then step two.",
+                "injected Ctrl+X cannot delete read-only text");
+            true
+        })),
+        ("open selection", Box::new(|_, window, _| {
             window.invoke_select_message(app_now().active_id(), "s2".into());
             true
         })),
@@ -300,9 +324,18 @@ pub(super) fn select_text_check(out: String) {
                 check(crate::platform::clipboard::text().as_deref() == body.get(from..to),
                     "the alternate copy chord copies the same selection");
             }
+            for key in [slint::SharedString::from("c"), Key::Insert.into()] {
+                crate::platform::clipboard::copy("before").unwrap();
+                headless::injected_control(key);
+                check(crate::platform::clipboard::text().as_deref() == body.get(from..to),
+                    "injected Ctrl+C and Ctrl+Insert copy the focused read-only TextEdit selection immediately");
+            }
             check(backend.clipboard_text(DefaultClipboard) == before,
                 "copy never also publishes to the platform clipboard");
             shot(&out, "select-text-01");
+            true
+        })),
+        ("close selection", Box::new(|_, _, _| {
             headless::press(slint::platform::Key::Escape);
             true
         })),
