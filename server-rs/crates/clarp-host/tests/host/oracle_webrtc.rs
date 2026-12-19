@@ -13,6 +13,8 @@ struct Live {
     sockets: Receiver<End>,
     status: Arc<AtomicU64>,
     attach: Arc<AtomicBool>,
+    unavailable: Arc<AtomicU64>,
+    fail_finalization: Arc<AtomicBool>,
 }
 
 fn stand_in() -> Live {
@@ -23,15 +25,20 @@ fn stand_in() -> Live {
     let status = Arc::new(AtomicU64::new(201));
     let attach = Arc::new(AtomicBool::new(true));
     let (reply_status, accept_attach) = (status.clone(), attach.clone());
+    let unavailable = Arc::new(AtomicU64::new(0));
+    let retry = unavailable.clone();
+    let fail_finalization = Arc::new(AtomicBool::new(false));
+    let failed = fail_finalization.clone();
     std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
+        for mut stream in listener.incoming().flatten() {
             let mut first = [0_u8; 1];
             stream.peek(&mut first).unwrap();
             if first == [b'P'] {
                 let mut read = BufReader::new(stream);
                 let mut line = String::new();
                 read.read_line(&mut line).unwrap();
-                assert_eq!(line.trim_end(), "POST /v1/live/sessions HTTP/1.1");
+                let path = line.split_whitespace().nth(1).unwrap().to_owned();
+                assert!(!path.contains('?'));
                 let mut size = 0;
                 let mut local_bearer = false;
                 loop {
@@ -52,17 +59,37 @@ fn stand_in() -> Live {
                 assert!(local_bearer);
                 let mut bytes = vec![0; size];
                 read.read_exact(&mut bytes).unwrap();
-                let body: Value = serde_json::from_slice(&bytes).unwrap();
+                let mut body: Value = serde_json::from_slice(&bytes).unwrap();
                 let answer = body["transport"]["sdp"]
                     .as_str()
                     .unwrap()
                     .replace("a=sendonly", "a=recvonly");
+                body["upstream_path"] = json!(path);
                 requests.send(body).unwrap();
+                let transport = json!({"type":"webrtc","sdp":answer});
                 let (status, response) = match reply_status.load(Ordering::SeqCst) {
-                    201 => (
-                        "201 Created",
-                        json!({"session":{"id":"live_canonical-id"}, "transport":{"type":"webrtc","sdp":answer}}),
-                    ),
+                    200 => ("200 OK", json!({"expires_at": 2_000_000_001_i64})),
+                    201 => {
+                        let response = match path.as_str() {
+                            "/v1/live/connections" => json!({
+                                "id":"ticket_1", "expires_at":2_000_000_000_i64,"transport":transport,
+                            }),
+                            "/v1/live/connections/ticket_1" => json!({
+                                "id":"ticket_2", "expires_at":2_000_000_002_i64,"transport":transport,
+                            }),
+                            "/v1/live/sessions" => {
+                                json!({"session":{"id":"live_canonical-id"}, "transport":transport})
+                            }
+                            "/v1/live/sessions/live_instant/fork" => {
+                                json!({"session":{"id":"live_fork"}, "transport":transport})
+                            }
+                            _ => panic!("Unexpected upstream request {path}"),
+                        };
+                        ("201 Created", response)
+                    }
+                    404 => ("404 Not Found", json!({})),
+                    409 => ("409 Conflict", json!({})),
+                    410 => ("410 Gone", json!({})),
                     429 => (
                         "429 Too Many Requests",
                         json!({"error":{"code":"credit_balance_exhausted"}}),
@@ -81,12 +108,34 @@ fn stand_in() -> Live {
                 drop(stream);
                 continue;
             }
+            let remaining = retry.load(Ordering::SeqCst);
+            if let Some(next) = remaining.checked_sub(1)
+                && retry
+                    .compare_exchange(remaining, next, Ordering::SeqCst, Ordering::SeqCst)
+                    .is_ok()
+            {
+                let mut reader = BufReader::new(&mut stream);
+                let mut line = String::new();
+                while reader.read_line(&mut line).unwrap() > 0 && line != "\r\n" {
+                    line.clear();
+                }
+                stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                continue;
+            }
+            let mut session_id = String::new();
             #[allow(clippy::result_large_err)]
             let check = |req: &tungstenite::handshake::server::Request, response| {
-                assert_eq!(
-                    req.uri().path(),
-                    "/v1/live/sessions/live_canonical-id/attach"
-                );
+                let path = req.uri().path();
+                let id = path
+                    .strip_prefix("/v1/live/sessions/")
+                    .unwrap()
+                    .strip_suffix("/attach")
+                    .unwrap();
+                assert!(matches!(
+                    id,
+                    "live_canonical-id" | "live_instant" | "live_fork"
+                ));
+                session_id = id.to_owned();
                 assert!(req.uri().query().is_none());
                 assert!(req.headers()["authorization"] == "Bearer local-live-key");
                 Ok(response)
@@ -94,9 +143,13 @@ fn stand_in() -> Live {
             let Ok(socket) = tungstenite::accept_hdr(stream, check) else {
                 continue;
             };
+            let failed = failed.clone();
             let end = End::of(
                 socket,
-                Arc::new(|event| match event["type"].as_str() {
+                Arc::new(move |event| match event["type"].as_str() {
+                    Some("session.close") if failed.load(Ordering::SeqCst) => {
+                        Some(json!({"type":"session.closed", "reason":"finalization_failed"}))
+                    }
                     Some("session.close") => Some(json!({
                         "type":"session.closed", "reason":"close_requested",
                         "usage":{"seconds":49.5,"active_seconds":45,"paused_seconds":4.5}
@@ -110,7 +163,7 @@ fn stand_in() -> Live {
                     _ => None,
                 }),
             );
-            end.says(&json!({"type":"session.started", "session":{"id":"live_canonical-id","expires_at":2_000_000_000}}));
+            end.says(&json!({"type":"session.started", "session":{"id":session_id,"expires_at":2_000_000_000}}));
             if sockets.send(end).is_err() {
                 break;
             }
@@ -122,6 +175,8 @@ fn stand_in() -> Live {
         sockets: socket,
         status,
         attach,
+        unavailable,
+        fail_finalization,
     }
 }
 
@@ -202,7 +257,13 @@ fn oracle_webrtc_exchanges_sdp_and_runs_the_canonical_conversation() {
         posted["session"]["audio"],
         json!({"output":{"voice":"marin"}})
     );
-    assert_eq!(posted["session"]["delegation"], json!({"type":"client"}));
+    assert_eq!(
+        posted["session"]["delegation"],
+        json!({"type":"client","acknowledgement_delay_ms":800})
+    );
+    for omitted in ["store", "idle_timeout_s", "wake_policy"] {
+        assert!(posted["session"].get(omitted).is_none());
+    }
     assert!(
         posted["session"]["instructions"]
             .as_str()
@@ -484,4 +545,346 @@ fn oracle_webrtc_reaps_a_phone_that_never_polls() {
         host.get(&status)["closed"] == true
     });
     assert_eq!(host.get(&status)["usage"]["usage_final"], true);
+}
+
+const PICKER: &str = "/oracle/voice-provider?provider_models=1";
+const PREPARE: &str = "/oracle/v2/calls/prepare";
+const REFRESH: &str = "/oracle/v2/calls/refresh";
+const ATTACH: &str = "/oracle/v2/calls/attach";
+const FORK: &str = "/oracle/v2/calls/fork";
+const CAPABILITY: &str = "/oracle/v2/capability";
+const CONTROL: &str = "/oracle/v2/calls/control";
+const CLOSE: &str = "/oracle/v2/calls/close";
+
+#[test]
+fn oracle_webrtc_pack_settings_are_validated_and_persisted() {
+    let place = Place::new("oracle-pack-settings");
+    let owners = place.root.join("owners.toml");
+    std::fs::write(&owners, "# Operator notes\n[muse]\nvoice = 'jade'\n").unwrap();
+    let start = || {
+        place.start_without(
+            ADMIN,
+            &["--speech-keys", owners.to_str().unwrap()],
+            &[("OPENAI_API_KEY", "local-live-key")],
+            &["CLARP_OPENAI_BASE_URL", "GEMINI_API_KEY"],
+        )
+    };
+    let host = start();
+    let info = host.get("/server-info");
+    assert_eq!(info["contract"]["host"], 266);
+    assert_eq!(
+        info["contract"]["features"]["oracle_openai_live_1_2_pack"],
+        266
+    );
+    let defaults = host.get(PICKER);
+    let openai = &defaults["openai"];
+    assert_eq!(openai["model"], "gpt-live-1.2");
+    assert_eq!(
+        openai["models"],
+        json!(["gpt-live-1.2", "gpt-live-1.1", "gpt-live-1"])
+    );
+    assert_eq!(openai["voice"], "marin");
+    assert_eq!(openai["speech_eagerness"], "medium");
+    assert!(openai["standby_idle_timeout_s"].is_null());
+    assert_eq!(openai["standby_vad_threshold"], 0.5);
+    assert_eq!(openai["store_sessions"], false);
+    let voices = "marin aabha bailin beacon bossa brise calandria cinder compas delta destello flitz gleam halo harema hornero juni lino luciernaga meridian nader nira noeul nuri orkun pearl quartz ripple sandeul senda shida sillage stone tanyang tempo vesper willow yaz yomna";
+    assert_eq!(
+        openai["voices"],
+        json!(voices.split_whitespace().collect::<Vec<_>>())
+    );
+    for (index, voice) in voices.split_whitespace().enumerate() {
+        let method = if index % 2 == 0 { "PUT" } else { "POST" };
+        let (status, saved) = host.ask(
+            method,
+            PICKER,
+            Some(&json!({
+                "provider":"openai", "voice": format!(" {} ", voice.to_ascii_uppercase()),
+            })),
+        );
+        assert_eq!(status, 200, "{saved}");
+        assert_eq!(saved["openai"]["voice"], voice);
+    }
+    host.post(
+        PICKER,
+        json!({
+            "provider":"openai","speech_eagerness":"high","standby_idle_timeout_s":60,
+            "standby_vad_threshold":1,"store_sessions":true,
+        }),
+    );
+    for (field, value) in [
+        ("voice", json!("unknown")),
+        ("voice", Value::Null),
+        ("speech_eagerness", json!("fast")),
+        ("standby_idle_timeout_s", json!(4)),
+        ("standby_idle_timeout_s", json!(61)),
+        ("standby_idle_timeout_s", json!(5.5)),
+        ("standby_vad_threshold", json!(-0.1)),
+        ("standby_vad_threshold", json!(1.1)),
+        ("store_sessions", json!("true")),
+    ] {
+        let mut request = json!({"provider":"openai", "voice":"marin"});
+        request[field] = value;
+        assert_eq!(host.ask("PUT", PICKER, Some(&request)).0, 400, "{request}");
+    }
+    drop(host);
+    let host = start();
+    let saved = host.get(PICKER);
+    assert_eq!(saved["openai"]["voice"], "yomna");
+    assert_eq!(saved["openai"]["speech_eagerness"], "high");
+    assert_eq!(saved["openai"]["standby_idle_timeout_s"], 60);
+    assert_eq!(saved["openai"]["standby_vad_threshold"], 1.0);
+    assert_eq!(saved["openai"]["store_sessions"], true);
+    let partial = host.post(
+        PICKER,
+        json!({"provider":"openai", "speech_eagerness":"low"}),
+    );
+    assert_eq!(partial["openai"]["standby_idle_timeout_s"], 60);
+    let cleared = host.post(
+        PICKER,
+        json!({"provider":"openai","standby_idle_timeout_s":null}),
+    );
+    assert!(cleared["openai"]["standby_idle_timeout_s"].is_null());
+    assert!(
+        std::fs::read_to_string(owners)
+            .unwrap()
+            .contains("# Operator notes")
+    );
+}
+
+#[test]
+fn oracle_webrtc_pack_prepares_refreshes_attaches_and_forks() {
+    let live = stand_in();
+    let place = Place::new("oracle-pack-instant");
+    let owners = place.root.join("owners.toml");
+    std::fs::write(&owners, "").unwrap();
+    let host = place.start_without(
+        ADMIN,
+        &["--speech-keys", owners.to_str().unwrap()],
+        &[
+            ("OPENAI_API_KEY", "local-live-key"),
+            ("CLARP_OPENAI_BASE_URL", &live.address),
+        ],
+        &["GEMINI_API_KEY", "CLARP_LIVE_ENDPOINT"],
+    );
+    let theo = host.new_agent("Theo");
+    let (phone, _) = pair(&host, "Instant phone", "full");
+    let (other, _) = pair(&host, "Other phone", "full");
+    let read = || live.requests.recv_timeout(Duration::from_secs(2)).unwrap();
+    let post = |path, request: &Value| {
+        let (status, body, headers) = host.ask_as_headers(&phone, "POST", path, Some(request));
+        assert_eq!(status, 200, "{path}: {body}");
+        if matches!(path, PREPARE | REFRESH) {
+            assert!(
+                headers
+                    .to_ascii_lowercase()
+                    .contains("\r\ncache-control: private, no-store")
+            );
+        }
+        body
+    };
+    let capability = || host.ask_as(&phone, "GET", CAPABILITY, None).1;
+    for flag in [
+        "instant_connect",
+        "warp_dcid",
+        "fork_reconnect",
+        "screen_share",
+    ] {
+        assert_eq!(capability()[flag], true);
+        assert_eq!(host.get("/oracle/status")["v2_tinkered"][flag], true);
+    }
+    host.post(
+        PICKER,
+        json!({
+            "provider":"openai","voice":"vesper","speech_eagerness":"low",
+            "standby_idle_timeout_s":5,"standby_vad_threshold":0.25,"store_sessions":true,
+        }),
+    );
+    let sdp = format!("{AUDIO}{VIDEO}");
+    let mut offer = offer("instant", &sdp, &theo);
+    offer["dcid"] = json!(65534);
+    let mut refresh = offer.clone();
+    refresh["ticket_id"] = json!("ticket_1");
+    let attach = json!({"attempt_id":"instant","ticket_id":"ticket_2","session_id":"live_instant"});
+    let fork = json!({"attempt_id":"fork","source_session_id":"live_instant","sdp":sdp,"dcid":0,
+        "oracle_session":theo,"delegation_strategy":"direct_contact"});
+    for (path, request) in [
+        (PREPARE, &offer),
+        (REFRESH, &refresh),
+        (ATTACH, &attach),
+        (FORK, &fork),
+    ] {
+        assert_eq!(
+            host.ask_as(&clarp_host::tool_token(ADMIN), "POST", path, Some(request))
+                .0,
+            403
+        );
+    }
+    for (path, request) in [
+        (PATH, &offer),
+        (PREPARE, &offer),
+        (REFRESH, &refresh),
+        (FORK, &fork),
+    ] {
+        let mut bad = request.clone();
+        bad["dcid"] = json!(65535);
+        assert_eq!(host.ask_as(&phone, "POST", path, Some(&bad)).0, 400);
+    }
+    for (path, request, field) in [
+        (ATTACH, &attach, "session_id"),
+        (ATTACH, &attach, "ticket_id"),
+        (REFRESH, &refresh, "ticket_id"),
+        (FORK, &fork, "source_session_id"),
+    ] {
+        let mut bad = request.clone();
+        bad[field] = json!("../live_instant");
+        assert_eq!(host.ask_as(&phone, "POST", path, Some(&bad)).0, 400);
+    }
+    let mut direct = offer.clone();
+    direct["attempt_id"] = json!("direct");
+    assert_eq!(post(PATH, &direct)["video"], true);
+    let body = read();
+    assert_eq!(body["upstream_path"], "/v1/live/sessions");
+    assert_eq!(body["transport"]["dcid"], 65534);
+    assert_eq!(
+        body["session"]["audio"],
+        json!({"output":{"voice":"vesper"}})
+    );
+    assert_eq!(
+        body["session"]["wake_policy"],
+        json!({"type":"speech","vad_threshold":0.25})
+    );
+    assert_eq!(body["session"]["idle_timeout_s"], 5);
+    assert_eq!(body["session"]["speech_eagerness"], "low");
+    assert_eq!(
+        body["session"]["delegation"]["acknowledgement_delay_ms"],
+        800
+    );
+    assert_eq!(body["session"]["store"], true);
+    let direct_socket = live.sockets.recv_timeout(Duration::from_secs(2)).unwrap();
+
+    assert_eq!(
+        post(PREPARE, &offer),
+        json!({
+            "attempt_id":"instant","ticket_id":"ticket_1","expires_at":2_000_000_000_i64,
+            "sdp":sdp.replace("a=sendonly","a=recvonly"),"mode":"api","model":"gpt-live-1.2",
+            "voice":"vesper","video":true,"speech_eagerness":"low",
+        })
+    );
+    let prepared = read();
+    assert_eq!(prepared["upstream_path"], "/v1/live/connections");
+    assert_eq!(prepared["session"], body["session"]);
+    assert_eq!(prepared["transport"], body["transport"]);
+    let mute = |attempt_id: &str| json!({"attempt_id":attempt_id,"event":{"type":"session.input_audio.mute"}});
+    assert_eq!(post(CONTROL, &mute("direct"))["accepted"], true);
+    direct_socket.told_of("session.input_audio.mute", 1);
+    live.fail_finalization.store(true, Ordering::SeqCst);
+    assert_eq!(post(CLOSE, &json!({"attempt_id":"direct"}))["closed"], true);
+    assert!(capability()["last_stored_session_id"].is_null());
+    live.fail_finalization.store(false, Ordering::SeqCst);
+
+    assert_eq!(host.ask_as(&other, "POST", REFRESH, Some(&refresh)).0, 404);
+    live.status.store(200, Ordering::SeqCst);
+    refresh["sdp"] = json!(AUDIO);
+    refresh["dcid"] = json!(0);
+    assert_eq!(
+        post(REFRESH, &refresh),
+        json!({
+            "attempt_id":"instant","ticket_id":"ticket_1","expires_at":2_000_000_001_i64,
+            "replaced":false,"sdp":null,"video":true,
+        })
+    );
+    let kept = read();
+    assert_eq!(kept["upstream_path"], "/v1/live/connections/ticket_1");
+    assert_eq!(kept["transport"]["dcid"], 0);
+
+    live.status.store(201, Ordering::SeqCst);
+    assert_eq!(
+        post(REFRESH, &refresh),
+        json!({
+            "attempt_id":"instant","ticket_id":"ticket_2","expires_at":2_000_000_002_i64,
+            "replaced":true,"sdp":AUDIO,"video":false,
+        })
+    );
+    assert_eq!(read()["transport"]["sdp"], AUDIO);
+    assert_eq!(host.ask_as(&phone, "POST", REFRESH, Some(&refresh)).0, 404);
+    assert_eq!(host.ask_as(&other, "POST", ATTACH, Some(&attach)).0, 404);
+    live.unavailable.store(2, Ordering::SeqCst);
+    let attached = post(ATTACH, &attach);
+    assert_eq!(
+        attached,
+        json!({
+            "attempt_id":"instant","session_id":"live_instant","attached":true,"mode":"api",
+            "model":"gpt-live-1.2","voice":"vesper","video":false,
+        })
+    );
+    assert_eq!(post(ATTACH, &attach), attached);
+    assert_eq!(live.unavailable.load(Ordering::SeqCst), 0);
+    let socket = live.sockets.recv_timeout(Duration::from_secs(2)).unwrap();
+    let status_path = format!("{PATH}/status?attempt_id=instant");
+    let status = || host.ask_as(&phone, "GET", &status_path, None).1;
+    socket.says(&json!({"type":"session.paused"}));
+    socket.says(&json!({"type":"session.resumed"}));
+    wait_for("both standby events", || {
+        let state = status();
+        let events = incoming(&state);
+        assert_eq!(state["closed"], false);
+        assert!(state["error"].is_null());
+        ["session.paused", "session.resumed"]
+            .iter()
+            .all(|kind| events.iter().any(|event| event["type"] == *kind))
+    });
+    post(
+        CONTROL,
+        &json!({"attempt_id":"instant","event":{"type":"oracle_v2.preferences","narration":"off"}}),
+    );
+    socket.told_of("session.instructions.append", 1);
+    socket.says(&json!({"type":"session.delegation.created","delegation":{"id":"quiet"}}));
+    let thinking = socket.told_of("session.thinking.append", 1);
+    assert_eq!(thinking[0]["delegation_id"], "quiet");
+    assert_eq!(thinking[0]["content"], "");
+    assert!(thinking[0]["event_id"].is_string());
+    assert_eq!(
+        post(CLOSE, &json!({"attempt_id":"instant"}))["closed"],
+        true
+    );
+    assert_eq!(post(ATTACH, &attach), attached);
+    assert_eq!(capability()["last_stored_session_id"], "live_instant");
+    assert!(host.ask_as(&other, "GET", CAPABILITY, None).1["last_stored_session_id"].is_null());
+    assert_eq!(
+        host.ask_as(&phone, "GET", "/oracle/status", None).1["v2"]["last_stored_session_id"],
+        "live_instant"
+    );
+    assert_eq!(host.ask_as(&other, "POST", FORK, Some(&fork)).0, 409);
+    for (code, expected) in [(404, 410), (409, 409), (410, 410), (400, 400)] {
+        let mut failure = fork.clone();
+        failure["attempt_id"] = json!(format!("fork-{code}"));
+        live.status.store(code, Ordering::SeqCst);
+        assert_eq!(
+            host.ask_as(&phone, "POST", FORK, Some(&failure)).0,
+            expected
+        );
+        assert_eq!(
+            read()["upstream_path"],
+            "/v1/live/sessions/live_instant/fork"
+        );
+    }
+    live.status.store(201, Ordering::SeqCst);
+    let forked = post(FORK, &fork);
+    assert_eq!(forked["forked_from"], "live_instant");
+    assert_eq!(forked["session_id"], "live_fork");
+    assert_eq!(forked["voice"], "vesper");
+    assert_eq!(forked["video"], true);
+    let upstream = read();
+    assert_eq!(
+        upstream["transport"],
+        json!({"type":"webrtc","sdp":sdp,"dcid":0})
+    );
+    assert!(upstream.get("session").is_none());
+    let fork_socket = live.sockets.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert_eq!(post(CLOSE, &json!({"attempt_id":"fork"}))["closed"], true);
+    fork_socket.told_of("session.close", 1);
+    assert_eq!(capability()["last_stored_session_id"], "live_fork");
+    host.post(PICKER, json!({"provider":"openai","store_sessions":false}));
+    assert!(capability()["last_stored_session_id"].is_null());
 }

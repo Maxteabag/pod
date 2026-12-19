@@ -91,6 +91,8 @@ pub struct Thread {
     contact_agent_id: String,
     /// The connection that has it; none when no call has.
     pub active_connection: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stored_live_session: Option<StoredLiveSession>,
     /// The first excluded read on managed calls still represented in the talk.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     filtered_from: BTreeMap<String, i64>,
@@ -102,6 +104,13 @@ pub struct Thread {
     pub state: Value,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoredLiveSession {
+    pub id: String,
+    pub voice: String,
+    finalized_at: i64,
 }
 
 /// An action that was begun for the user's words, as it is kept.
@@ -430,6 +439,54 @@ impl Memory {
         now_ms: i64,
         contact: ContactIdentity<'_>,
     ) -> Result<String, &'static str> {
+        let found = self.preview(opening, contact)?;
+        let of_these = |thread: &Thread| {
+            thread.owner_principal == opening.owner && thread.contact == opening.contact
+        };
+        for thread in self.threads.iter_mut().filter(|thread| of_these(thread)) {
+            if !thread.active_connection.is_empty() {
+                thread.active_connection.clear();
+                self.changed.insert((THREADS, thread.thread_id.clone()));
+            }
+        }
+        let thread_id = match found {
+            Some(thread_id) => thread_id,
+            None => {
+                self.threads.push(Thread {
+                    thread_id: opening.new_id.to_string(),
+                    owner_principal: opening.owner.to_string(),
+                    contact: opening.contact.to_string(),
+                    contact_agent_id: String::new(),
+                    active_connection: String::new(),
+                    stored_live_session: None,
+                    filtered_from: BTreeMap::new(),
+                    setup_filter: None,
+                    revision: 0,
+                    state: json!({}),
+                    created_at: now_ms,
+                    updated_at: now_ms,
+                });
+                opening.new_id.to_string()
+            }
+        };
+        let chosen = |thread: &&mut Thread| thread.thread_id == thread_id;
+        if let Some(thread) = self.threads.iter_mut().find(chosen) {
+            thread.contact_agent_id = contact.agent_id.to_string();
+            thread.active_connection = opening.connection.to_string();
+            thread.setup_filter = None;
+            thread.filtered_from.remove(opening.connection);
+            thread.updated_at = now_ms;
+        }
+        self.changed.insert((THREADS, thread_id.clone()));
+        Ok(thread_id)
+    }
+
+    /// Resolve an offer's history without transferring the thread to a new connection.
+    pub fn preview(
+        &self,
+        opening: &Opening<'_>,
+        contact: ContactIdentity<'_>,
+    ) -> Result<Option<String>, &'static str> {
         if opening.owner.is_empty() {
             return Err(NO_OWNER);
         }
@@ -445,7 +502,7 @@ impl Memory {
             of_these(thread) && matches_id
         };
         let named = opening.thread_id.filter(|thread_id| !thread_id.is_empty());
-        let found = match named {
+        Ok(match named {
             Some(thread_id) => {
                 if !name(thread_id) {
                     return Err(NO_NAME);
@@ -477,42 +534,34 @@ impl Memory {
                 }
                 last.map(|(_, thread)| thread.thread_id.clone())
             }
-        };
-        for thread in self.threads.iter_mut().filter(|thread| of_these(thread)) {
-            if !thread.active_connection.is_empty() {
-                thread.active_connection.clear();
-                self.changed.insert((THREADS, thread.thread_id.clone()));
-            }
-        }
-        let thread_id = match found {
-            Some(thread_id) => thread_id,
-            None => {
-                self.threads.push(Thread {
-                    thread_id: opening.new_id.to_string(),
-                    owner_principal: opening.owner.to_string(),
-                    contact: opening.contact.to_string(),
-                    contact_agent_id: String::new(),
-                    active_connection: String::new(),
-                    filtered_from: BTreeMap::new(),
-                    setup_filter: None,
-                    revision: 0,
-                    state: json!({}),
-                    created_at: now_ms,
-                    updated_at: now_ms,
-                });
-                opening.new_id.to_string()
-            }
-        };
-        let chosen = |thread: &&mut Thread| thread.thread_id == thread_id;
-        if let Some(thread) = self.threads.iter_mut().find(chosen) {
-            thread.contact_agent_id = contact.agent_id.to_string();
-            thread.active_connection = opening.connection.to_string();
-            thread.setup_filter = None;
-            thread.filtered_from.remove(opening.connection);
-            thread.updated_at = now_ms;
-        }
-        self.changed.insert((THREADS, thread_id.clone()));
-        Ok(thread_id)
+        })
+    }
+
+    pub fn record_live_session(
+        &mut self,
+        opened: Opened<'_>,
+        id: String,
+        voice: String,
+        finalized_at: i64,
+    ) -> Result<(), &'static str> {
+        let thread = self.active_mut(opened)?;
+        thread.stored_live_session = Some(StoredLiveSession { id, voice, finalized_at });
+        self.changed.insert((THREADS, opened.thread_id.to_owned()));
+        Ok(())
+    }
+
+    /// Latest finalized recording for this owner, or the thread and voice of a known source.
+    pub fn stored_live_session(
+        &self,
+        owner: &str,
+        source: Option<&str>,
+    ) -> Option<(&str, &StoredLiveSession)> {
+        self.threads.iter().filter(|thread| thread.owner_principal == owner)
+            .filter_map(|thread| {
+                let stored = thread.stored_live_session.as_ref()?;
+                source.is_none_or(|id| stored.id == id).then_some((thread.thread_id.as_str(), stored))
+            })
+            .max_by_key(|(_, stored)| stored.finalized_at)
     }
 
     /// The thread a connection opened, where it is still its owner's. `active`: and where

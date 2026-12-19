@@ -1,6 +1,8 @@
 //! Pure Oracle voice-provider projection, transcription language normalization, and
 //! upstream realtime request/URL builders.
 
+pub mod openai;
+
 use serde_json::{Value, json};
 
 use crate::elevenlabs::eleven_tools_schema;

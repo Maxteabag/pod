@@ -1,7 +1,7 @@
 //! Authenticated WebRTC signalling. The HTTP client supplies a carrier for
 //! the same Oracle conversation task as the audio WebSocket.
 use super::*;
-use axum::{Json, extract::DefaultBodyLimit, routing::post};
+use axum::{Json, extract::DefaultBodyLimit, response::IntoResponse, routing::post};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -11,6 +11,8 @@ use crate::edge::ApiError;
 type Answered = Result<Json<Value>, ApiError>;
 
 mod attempts;
+mod instant;
+pub(super) use instant::Tickets;
 pub(in crate::oracle) mod provider;
 use attempts::Attempt;
 pub(super) use attempts::Attempts;
@@ -36,7 +38,38 @@ pub(in crate::oracle) fn selected(choice: &Value) -> bool {
         && choice["openai"]["model"] == MODEL
 }
 
-pub(in crate::oracle) fn capability_fields(profile: &mut Value, available: bool) {
+pub(in crate::oracle) fn pack_fields(
+    profile: &mut Value,
+    available: bool,
+    settings: &Value,
+    stored: Option<&str>,
+) {
+    for flag in [
+        "instant_connect",
+        "warp_dcid",
+        "fork_reconnect",
+        "screen_share",
+    ] {
+        profile[flag] = json!(available);
+    }
+    for setting in [
+        "speech_eagerness",
+        "standby_idle_timeout_s",
+        "standby_vad_threshold",
+        "store_sessions",
+    ] {
+        profile[setting] = settings[setting].clone();
+    }
+    profile["last_stored_session_id"] = json!(stored);
+}
+
+pub(in crate::oracle) fn capability_fields(
+    profile: &mut Value,
+    available: bool,
+    settings: &Value,
+    stored: Option<&str>,
+) {
+    pack_fields(profile, available, settings, stored);
     profile["webrtc"] = json!(available);
     profile["video"] = json!(available);
     profile["transport"] = json!(if available {
@@ -50,10 +83,13 @@ pub(in crate::oracle) fn capability_fields(profile: &mut Value, available: bool)
 async fn capability(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
-) -> Answered {
-    owner(&principal)?;
+) -> Result<impl IntoResponse, ApiError> {
+    let owner = owner(&principal)?;
     use crate::oracle::port::OracleControlPort;
-    Ok(Json(app.status_payload().await["v2"].clone()))
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "private, no-store")],
+        Json(app.status_payload(Some(owner)).await["v2"].clone()),
+    ))
 }
 
 fn owner(principal: &Principal) -> Result<String, ApiError> {
@@ -70,7 +106,9 @@ fn owner(principal: &Principal) -> Result<String, ApiError> {
 struct Offer {
     attempt_id: String,
     sdp: String,
+    #[serde(default = "api_mode")]
     mode: String,
+    dcid: Option<u16>,
     #[serde(default)]
     oracle_session: String,
     thread_id: Option<String>,
@@ -80,7 +118,29 @@ struct Offer {
     podcast: Option<Value>,
 }
 
+fn api_mode() -> String {
+    "api".into()
+}
+
 impl Offer {
+    fn validate(&self) -> Result<(), Refusal> {
+        if !opaque_id(&self.attempt_id) || !valid_sdp(&self.sdp) || self.dcid == Some(u16::MAX) {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "Invalid Oracle attempt ID, SDP offer or dcid",
+            ));
+        }
+        Ok(())
+    }
+
+    fn transport(&self) -> Value {
+        let mut transport = json!({"type": "webrtc", "sdp": self.sdp});
+        if let Some(dcid) = self.dcid {
+            transport["dcid"] = json!(dcid);
+        }
+        transport
+    }
+
     fn query(&self) -> Vec<(String, String)> {
         let mut query = vec![("oracle_session".to_owned(), self.oracle_session.clone())];
         if let Some(strategy) = &self.delegation_strategy {
@@ -102,14 +162,11 @@ async fn create(
 ) -> Answered {
     let owner = owner(&principal)?;
     let fingerprint = Sha256::digest(python::canonical(&raw)).into();
-    let offer: Offer = serde_json::from_value(raw)
-        .map_err(|_| error((StatusCode::BAD_REQUEST, "Invalid Oracle WebRTC request")))?;
-    if !opaque_id(&offer.attempt_id) || !valid_sdp(&offer.sdp) {
-        return Err(error((
-            StatusCode::BAD_REQUEST,
-            "Invalid Oracle attempt ID or SDP offer",
-        )));
+    if raw.get("mode").is_none() {
+        return Err(error(BAD_REQUEST));
     }
+    let offer: Offer = decode(raw)?;
+    offer.validate().map_err(error)?;
     let attempts = &app.oracle.calls.webrtc;
     let (attempt, started) = attempts
         .reserve(&owner, &offer.attempt_id, fingerprint)
@@ -135,49 +192,41 @@ async fn run(
     attempt: Arc<Attempt>,
     reply: oneshot::Sender<Start>,
 ) {
-    let (call, prepared, key, voice, claimed) = match prepare(&app, owner, &offer).await {
-        Ok(prepared) => prepared,
-        Err(why) => return attempt.failed(reply, why),
-    };
-    if attempt.closing() {
-        claimed.release().await;
-        return attempt.failed(reply, STALE);
-    }
-    let Ok(provider) = Provider::new(&app, key.clone()) else {
-        claimed.release().await;
-        return attempt.failed(reply, UNAVAILABLE);
-    };
-    let mut config = prepared.beginning(&call, MODEL);
-    config["audio"] = json!({"output":{"voice":voice}});
-    let offered_video = h264(&offer.sdp, "a=sendonly");
-    let (id, sdp, socket) = match provider.negotiate(config, offer.sdp).await {
-        Ok(answer) => answer,
-        Err(why) => {
-            claimed.release().await;
-            return attempt.failed(reply, why);
+    let started = async {
+        let (provider, key, settings) = provider_for(&app, &offer)?;
+        let claimed = claim(&app, &owner).await?;
+        let asked = read_offer(&app, &offer).await?;
+        let setup = setup(&app, owner, asked, key, true).await?;
+        if attempt.closing() {
+            return Err(STALE);
         }
-    };
-    let video = offered_video && h264(&sdp, "a=recvonly");
-    let result = json!({
-        "attempt_id": offer.attempt_id, "session_id": id, "sdp": sdp,
-        "mode": "api", "model": MODEL, "voice": voice, "video": video,
-    });
-    let (line, carrier) = Line::new();
-    attempt.connected(carrier.heard, result, reply);
-    let upstream = Upstream::attached(socket, key, id, provider, video);
-    tokio::join!(
-        session::carried_webrtc(&app, line, upstream, call, prepared),
-        attempt.collect(carrier.told),
-    );
-    claimed.release().await;
-    attempt.finished();
+        let config = setup.config(&settings);
+        let (id, answer, socket) = provider.negotiate(offer.transport(), config).await?;
+        let video = video(&offer.sdp, &answer);
+        let voice = settings["voice"].as_str().ok_or(UNAVAILABLE)?.to_owned();
+        let result = json!({
+            "attempt_id": offer.attempt_id, "session_id": id, "sdp": answer,
+            "mode": "api", "model": MODEL, "voice": voice, "video": video,
+        });
+        let upstream = Upstream::attached(socket, setup.key()?.to_owned(), id, provider, video);
+        let stored_voice = (settings["store_sessions"] == true).then_some(voice);
+        Ok((setup, claimed, result, upstream, stored_voice))
+    }
+    .await;
+    carry_started(&app, attempt, reply, started).await;
 }
 
-async fn prepare(
-    app: &App,
-    owner: String,
-    offer: &Offer,
-) -> Result<(Call, session::Prepared, String, String, Claimed), Refusal> {
+const BAD_REQUEST: Refusal = (StatusCode::BAD_REQUEST, "Invalid Oracle WebRTC request");
+
+fn decode<T: serde::de::DeserializeOwned>(raw: Value) -> Result<T, ApiError> {
+    serde_json::from_value(raw).map_err(|_| error(BAD_REQUEST))
+}
+
+fn video(offer: &str, answer: &str) -> bool {
+    h264(offer, "a=sendonly") && h264(answer, "a=recvonly")
+}
+
+fn provider_for(app: &App, offer: &Offer) -> Result<(Provider, String, Value), Refusal> {
     let (choice, access) = super::super::voice_plan(app, &app.fleet.directory());
     let Some(key) = app
         .ears
@@ -201,42 +250,111 @@ async fn prepare(
             "Oracle WebRTC podcast context is unavailable on this Host",
         ));
     }
-    let voice = choice["openai"]["voice"]
-        .as_str()
-        .ok_or(UNAVAILABLE)?
-        .to_owned();
-    let (asked, agent_id) = Asked::read(app, &offer.query(), false).await.map_err(|_| {
+    let provider = Provider::new(app, key.clone()).map_err(|_| UNAVAILABLE)?;
+    Ok((provider, key, choice["openai"].clone()))
+}
+
+type Selection = (Asked, Option<String>);
+
+async fn read_offer(app: &App, offer: &Offer) -> Result<Selection, Refusal> {
+    Asked::read(app, &offer.query(), false).await.map_err(|_| {
         (
             StatusCode::BAD_REQUEST,
             "Invalid Oracle contact or thread selection",
         )
-    })?;
-    let claimed = app
-        .oracle
+    })
+}
+
+async fn claim(app: &App, owner: &str) -> Result<Claimed, Refusal> {
+    app.oracle
         .calls
-        .claim(app, &owner)
+        .claim(app, owner)
         .await
-        .ok_or((StatusCode::CONFLICT, "An Oracle session is already active"))?;
+        .ok_or((StatusCode::CONFLICT, "An Oracle session is already active"))
+}
+
+struct Setup {
+    call: Call,
+    prepared: session::Prepared,
+    agent: Option<String>,
+}
+
+impl Setup {
+    fn key(&self) -> Result<&str, Refusal> {
+        self.call.key.as_deref().ok_or(UNAVAILABLE)
+    }
+
+    fn config(&self, settings: &Value) -> Value {
+        let mut config = self.prepared.beginning(&self.call, MODEL);
+        clarp_oracle::openai::configure_session(&mut config, settings, true);
+        config
+    }
+}
+
+async fn setup(
+    app: &App,
+    owner: String,
+    (mut asked, agent): Selection,
+    key: String,
+    activate: bool,
+) -> Result<Setup, Refusal> {
     let token = ids::hex(16);
-    let thread_id = open_thread(app, (&owner, &token), &asked, agent_id.as_deref()).await?;
-    ensure_primary(app, &asked).await?;
+    let agent_id = agent.as_deref();
+    let thread_id = if activate {
+        let thread_id = open_thread(app, (&owner, &token), &asked, agent_id).await?;
+        ensure_primary(app, &asked).await?;
+        thread_id
+    } else {
+        let existing = resolve_thread(app, (&owner, &token), &asked, agent_id, None).await?;
+        // Bind prepared history to the same thread when the client attaches.
+        asked.thread_id = existing.clone();
+        asked.fresh = existing.is_none();
+        existing.unwrap_or_default()
+    };
+    if let Some(id) = agent_id
+        && tools::pinned_contact(app, &asked.contact, id).is_none()
+    {
+        return Err((StatusCode::BAD_REQUEST, asked.contact_changed()));
+    }
     let call = Call {
         binary_audio: false,
         owner,
         token,
         thread_id,
-        key: Some(key.clone()),
+        key: Some(key),
         asked,
     };
-    let prepared = session::Prepared::read(app, &call)
+    let prepared = session::Prepared::read_for(app, &call, activate)
         .await
         .ok_or(UNAVAILABLE)?;
-    if let Some(id) = agent_id.as_deref()
-        && tools::pinned_contact(app, &call.asked.contact, id).is_none()
-    {
-        return Err((StatusCode::BAD_REQUEST, call.asked.contact_changed()));
-    }
-    Ok((call, prepared, key, voice, claimed))
+    Ok(Setup {
+        call,
+        prepared,
+        agent,
+    })
+}
+
+type Started = Result<(Setup, Claimed, Value, Upstream, Option<String>), Refusal>;
+
+async fn carry_started(
+    app: &App,
+    attempt: Arc<Attempt>,
+    reply: oneshot::Sender<Start>,
+    started: Started,
+) {
+    let (setup, claimed, result, mut upstream, stored_voice) = match started {
+        Ok(started) => started,
+        Err(why) => return attempt.failed(reply, why),
+    };
+    upstream.store_recording(stored_voice);
+    let (line, carrier) = Line::new();
+    attempt.connected(carrier.heard, result, reply);
+    tokio::join!(
+        session::carried_webrtc(app, line, upstream, setup.call, setup.prepared),
+        attempt.collect(carrier.told),
+    );
+    claimed.release().await;
+    attempt.finished();
 }
 
 #[derive(Deserialize)]
@@ -302,6 +420,10 @@ pub(super) fn routes() -> Router<App> {
     Router::new()
         .route("/oracle/v2/capability", get(capability))
         .route("/oracle/v2/calls", post(create))
+        .route("/oracle/v2/calls/prepare", post(instant::prepare))
+        .route("/oracle/v2/calls/refresh", post(instant::refresh))
+        .route("/oracle/v2/calls/attach", post(instant::attach))
+        .route("/oracle/v2/calls/fork", post(instant::fork))
         .route("/oracle/v2/calls/status", get(status))
         .route("/oracle/v2/calls/control", post(control))
         .route("/oracle/v2/calls/close", post(close))

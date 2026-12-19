@@ -11,6 +11,7 @@ pub mod muse;
 pub mod realtime;
 pub mod session;
 pub mod voice;
+pub use voice::openai;
 
 #[cfg(test)]
 mod tests;

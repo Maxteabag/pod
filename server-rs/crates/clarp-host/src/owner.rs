@@ -525,6 +525,28 @@ impl OwnerFile {
     /// Store a key in the operator's existing speech file without exposing
     /// its contents in errors or creating a readable intermediate file.
     pub(crate) fn set_muse_key(&self, key: &str) -> std::io::Result<()> {
+        self.edit_speech_section("muse", |provider| {
+            provider.insert("api_key", toml_edit::value(key));
+            Ok(())
+        })
+    }
+
+    pub(crate) fn writable_oracle_file(&self) -> std::io::Result<()> {
+        use std::io::{Error, ErrorKind};
+        use std::os::unix::fs::OpenOptionsExt;
+        let path = self.path.as_ref().ok_or_else(|| Error::from(ErrorKind::NotFound))?;
+        match std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(path) {
+            Ok(_) => Ok(()),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
+    pub(crate) fn edit_speech_section(
+        &self,
+        section: &str,
+        edit: impl FnOnce(&mut dyn toml_edit::TableLike) -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
         use std::io::{Error, ErrorKind, Write};
         use std::os::unix::fs::OpenOptionsExt;
         let path = self.path.as_ref().ok_or_else(|| Error::from(ErrorKind::NotFound))?;
@@ -532,13 +554,13 @@ impl OwnerFile {
         let raw = std::fs::read_to_string(&path)?;
         let mut document = raw.parse::<toml_edit::DocumentMut>()
             .map_err(|_| Error::from(ErrorKind::InvalidData))?;
-        if !document.contains_key("muse") {
-            document.insert("muse", toml_edit::Item::Table(toml_edit::Table::new()));
+        if !document.contains_key(section) {
+            document.insert(section, toml_edit::Item::Table(toml_edit::Table::new()));
         }
-        let provider = document["muse"].as_table_like_mut()
+        let table = document[section].as_table_like_mut()
             .ok_or_else(|| Error::from(ErrorKind::InvalidData))?;
-        provider.insert("api_key", toml_edit::value(key));
-        let temporary = path.with_file_name(format!(".muse-config-{}", crate::ids::hex(12)));
+        edit(table)?;
+        let temporary = path.with_file_name(format!(".speech-config-{}", crate::ids::hex(12)));
         let mut file = std::fs::OpenOptions::new().create_new(true).write(true)
             .mode(0o600).open(&temporary)?;
         let result = (|| {

@@ -100,6 +100,14 @@ impl Attempt {
             .is_some_and(|ended| ended.elapsed() >= RETAIN)
     }
 
+    pub(super) fn attached_result(&self, fingerprint: [u8; 32]) -> Start {
+        if self.fingerprint != fingerprint {
+            return Err((StatusCode::CONFLICT, "Oracle attempt ID reused with different parameters"));
+        }
+        self.state().response.clone()
+            .ok_or((StatusCode::CONFLICT, "Oracle attachment is still connecting or failed"))
+    }
+
     pub(super) fn closing(&self) -> bool {
         self.state().closing
     }
@@ -138,7 +146,9 @@ impl Attempt {
     pub(super) fn finished(&self) {
         let mut state = self.state();
         state.heard = None;
-        state.response = None;
+        if !state.response.as_ref().is_some_and(|response| response["attached"] == true) {
+            state.response = None;
+        }
         state.finished_at = Some(Instant::now());
         self.changed.notify_waiters();
     }

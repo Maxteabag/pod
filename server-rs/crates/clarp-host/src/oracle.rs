@@ -218,6 +218,23 @@ fn voice_told(app: &App, directory: &Directory) -> Value {
     voice_plan(app, directory).0
 }
 
+fn openai_settings(file: &toml::Table, model: &str) -> Value {
+    let saved = file.get("oracle").and_then(|section| section.get("openai_live"))
+        .and_then(|saved| serde_json::to_value(saved).ok()).unwrap_or_default();
+    clarp_oracle::openai::settings(&saved, model)
+}
+
+fn oracle_voice_file(app: &App) -> OwnerFile {
+    // An environment-supplied API key can be used without a named speech file.
+    OwnerFile::new(Some(app.config.speech_keys.clone()
+        .unwrap_or_else(|| app.config.data_dir.join("oracle-voice.toml"))))
+}
+
+fn live_settings(app: &App) -> Value {
+    let file = oracle_voice_file(app).read().unwrap_or_default();
+    openai_settings(&file, app.config.live_model)
+}
+
 fn voice_plan(app: &App, directory: &Directory) -> (Value, managed::Access) {
     let access = managed::Access::resolve(app, directory);
     let owners = OwnerFile::new(app.config.speech_keys.clone());
@@ -294,10 +311,11 @@ fn voice_plan(app: &App, directory: &Directory) -> (Value, managed::Access) {
     if matches!(access, managed::Access::Personal) {
         choice["gemini"]["models"] = json!(oracle::GEMINI_MODELS);
         if choice["openai"].is_null() {
-            choice["openai"] = json!({
-                "model": app.config.live_model,
-                "voice": oracle::voice::voice(),
-            });
+            choice["openai"] = if app.config.speech_keys.is_some() {
+                openai_settings(&file, app.config.live_model)
+            } else {
+                live_settings(app)
+            };
         }
     }
     (choice, access)
@@ -363,13 +381,29 @@ async fn choose_voice<P: OracleControlPort>(
             .to_owned()),
         _ => None,
     };
-    let told = port.voice_choose(chosen, model, voice).await?;
+    let openai = if chosen == "openai" {
+        clarp_oracle::openai::patch(&said).map_err(|field| {
+            ApiError::new(StatusCode::BAD_REQUEST, format!("Invalid OpenAI {field}"))
+        })?
+    } else {
+        Default::default()
+    };
+    let told = port.voice_choose(chosen, model, voice, openai).await?;
     Ok(Json(picker.show(told)))
 }
 
 /// `GET /oracle/status`: what calls of the Oracle this Host can hold.
-async fn status<P: OracleControlPort>(State(port): State<P>) -> Json<Value> {
-    Json(port.status_payload().await)
+async fn status<P: OracleControlPort>(
+    State(port): State<P>,
+    principal: Option<Extension<Principal>>,
+) -> impl axum::response::IntoResponse {
+    let owner = principal.and_then(|Extension(principal)| {
+        if matches!(principal, Principal::Tools) {
+            return None;
+        }
+        crate::calls::caller(&principal).ok()
+    });
+    ([(axum::http::header::CACHE_CONTROL, "private, no-store")], Json(port.status_payload(owner).await))
 }
 
 /// Generic SOLID router for the Oracle control-plane routes.

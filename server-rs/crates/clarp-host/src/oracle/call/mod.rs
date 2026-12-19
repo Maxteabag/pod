@@ -96,6 +96,7 @@ pub struct Calls {
     freed: Notify,
     gemini_failed: Mutex<Option<Instant>>,
     webrtc: webrtc::Attempts,
+    tickets: webrtc::Tickets,
 }
 
 impl Calls {
@@ -201,6 +202,7 @@ impl Drop for Claimed {
 // ---- what a phone asks a call with -----------------------------------------------------
 
 /// What a phone asked its call with, as the Host takes it.
+#[derive(Clone)]
 struct Asked {
     transcription_language: Option<String>,
     strategy: Strategy,
@@ -478,6 +480,17 @@ async fn open_thread(
     agent_id: Option<&str>,
 ) -> Result<String, (StatusCode, &'static str)> {
     let new_id = format!("oracle-{}", ids::hex(16));
+    resolve_thread(app, (owner, token), asked, agent_id, Some(&new_id)).await
+        .map(|thread| thread.unwrap_or(new_id))
+}
+
+async fn resolve_thread(
+    app: &App,
+    (owner, token): (&str, &str),
+    asked: &Asked,
+    agent_id: Option<&str>,
+    new_id: Option<&str>,
+) -> Result<Option<String>, (StatusCode, &'static str)> {
     let now_ms = app.clock.now_ms();
     let opened = with_memory(app, |memory| {
         let opening = Opening {
@@ -486,24 +499,28 @@ async fn open_thread(
             thread_id: asked.thread_id.as_deref(),
             connection: token,
             fresh: asked.fresh,
-            new_id: &new_id,
+            new_id: new_id.unwrap_or_default(),
         };
-        let Some(id) = agent_id else {
-            return memory.open(&opening, now_ms);
-        };
-        let directory = app.fleet.directory();
-        if tools::live_contact(&directory, &asked.contact)
-            .is_none_or(|member| member.record.agent_id != id)
-        {
-            return Err(asked.contact_changed());
+        let mut contact = threads::ContactIdentity::default();
+        if let Some(id) = agent_id {
+            let directory = app.fleet.directory();
+            if tools::live_contact(&directory, &asked.contact)
+                .is_none_or(|member| member.record.agent_id != id)
+            {
+                return Err(asked.contact_changed());
+            }
+            contact = threads::ContactIdentity {
+                agent_id: id,
+                session_reused: port::session_reused(&directory, &asked.contact),
+                selected: directory.setting(CONTACT_KEY) == Some(asked.contact.as_str())
+                    && directory.setting(rules::CONTACT_AGENT_KEY) == Some(id),
+            };
         }
-        let contact = threads::ContactIdentity {
-            agent_id: id,
-            session_reused: port::session_reused(&directory, &asked.contact),
-            selected: directory.setting(CONTACT_KEY) == Some(asked.contact.as_str())
-                && directory.setting(rules::CONTACT_AGENT_KEY) == Some(id),
-        };
-        memory.open_for_agent(&opening, now_ms, contact)
+        if new_id.is_some() {
+            memory.open_for_agent(&opening, now_ms, contact).map(Some)
+        } else {
+            memory.preview(&opening, contact)
+        }
     });
     match opened.await {
         Ok(Ok(thread_id)) => Ok(thread_id),

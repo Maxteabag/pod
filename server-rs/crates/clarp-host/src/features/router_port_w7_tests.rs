@@ -312,7 +312,7 @@ struct MockOracleControlPort {
 }
 
 impl OracleControlPort for MockOracleControlPort {
-    fn status_payload(&self) -> BoxFuture<'_, Value> {
+    fn status_payload(&self, _owner: Option<String>) -> BoxFuture<'_, Value> {
         Box::pin(async move {
             json!({
                 "available": true,
@@ -382,6 +382,7 @@ impl OracleControlPort for MockOracleControlPort {
         chosen: &'static str,
         model: Option<String>,
         _voice: Option<String>,
+        _openai: serde_json::Map<String, Value>,
     ) -> BoxFuture<'_, Result<Value, ApiError>> {
         Box::pin(async move {
             if chosen == "elevenlabs" && !self.eleven_enabled {

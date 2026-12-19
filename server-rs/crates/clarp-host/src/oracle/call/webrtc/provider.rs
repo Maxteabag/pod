@@ -5,6 +5,7 @@ use url::Url;
 
 use crate::calls::{Voice, dial_at};
 
+pub(super) const CONNECTIONS: &str = "/v1/live/connections";
 const SESSIONS: &str = "/v1/live/sessions";
 const SDP_MOST: usize = 240 * 1024;
 const NEGOTIATION: Duration = Duration::from_secs(15);
@@ -36,16 +37,58 @@ impl Provider {
 
     pub(super) async fn negotiate(
         &self,
+        transport: Value,
         session: Value,
-        offer: String,
     ) -> Result<(String, String, Voice), Refusal> {
+        let (_, response) = self
+            .post(&[], json!({"session": session, "transport": transport}))
+            .await?;
+        self.connect_response(response).await
+    }
+
+    pub(super) async fn fork(
+        &self,
+        source: &str,
+        transport: Value,
+    ) -> Result<(String, String, Voice), Refusal> {
+        let (_, response) = self
+            .post(&[source, "fork"], json!({"transport": transport}))
+            .await?;
+        self.connect_response(response).await
+    }
+
+    pub(super) async fn ticket(
+        &self,
+        refresh: Option<&str>,
+        transport: Value,
+        session: &Value,
+    ) -> Result<(StatusCode, Value), Refusal> {
+        let mut provider = self.clone();
+        provider.create.set_path(CONNECTIONS);
+        let segments: Vec<_> = refresh.into_iter().collect();
+        provider
+            .post(
+                &segments,
+                json!({"transport": transport, "session": session}),
+            )
+            .await
+    }
+
+    async fn post(&self, segments: &[&str], body: Value) -> Result<(StatusCode, Value), Refusal> {
         let provider = self.clone();
-        let response = tokio::task::spawn_blocking(move || {
-            provider
-                .exchange(json!({"session": session, "transport":{"type":"webrtc","sdp":offer}}))
-        })
-        .await
-        .map_err(|_| UNAVAILABLE)??;
+        let mut address = self.create.clone();
+        address
+            .path_segments_mut()
+            .map_err(|_| UNAVAILABLE)?
+            .extend(segments.iter().copied());
+        let fork = segments.last() == Some(&"fork");
+        let refresh = self.create.path() == CONNECTIONS && !segments.is_empty();
+        tokio::task::spawn_blocking(move || provider.exchange(address, body, fork, refresh))
+            .await
+            .map_err(|_| UNAVAILABLE)?
+    }
+
+    async fn connect_response(&self, response: Value) -> Result<(String, String, Voice), Refusal> {
         let id = response["session"]["id"]
             .as_str()
             .filter(|id| {
@@ -55,26 +98,41 @@ impl Provider {
                     && !id.contains(&self.key)
             })
             .ok_or(UNAVAILABLE)?;
-        let answer = response["transport"]["sdp"].as_str().filter(|answer| {
-            response["transport"]["type"] == "webrtc"
-                && valid_sdp(answer)
-                && !answer.contains(&self.key)
-        });
+        let answer = self.answer(&response);
         let Some(answer) = answer else {
             self.cleanup(id).await;
             return Err(UNAVAILABLE);
         };
-        let Ok(socket) = tokio::time::timeout(NEGOTIATION, self.attach(id))
-            .await
-            .unwrap_or(Err(()))
-        else {
+        let Ok(socket) = self.attach_ready(id).await else {
             self.cleanup(id).await;
             return Err((StatusCode::BAD_GATEWAY, "Oracle Live sideband unavailable"));
         };
         Ok((id.to_owned(), answer.to_owned(), socket))
     }
 
-    fn exchange(&self, body: Value) -> Result<Value, Refusal> {
+    pub(super) fn same_account(&self, previous: &Self) -> bool {
+        self.create == previous.create && self.key == previous.key
+    }
+
+    pub(super) fn accepts_id(&self, id: &str) -> bool {
+        opaque_id(id) && !id.contains(&self.key)
+    }
+
+    pub(super) fn answer<'a>(&self, response: &'a Value) -> Option<&'a str> {
+        response["transport"]["sdp"].as_str().filter(|answer| {
+            response["transport"]["type"] == "webrtc"
+                && valid_sdp(answer)
+                && !answer.contains(&self.key)
+        })
+    }
+
+    fn exchange(
+        &self,
+        address: Url,
+        body: Value,
+        fork: bool,
+        refresh: bool,
+    ) -> Result<(StatusCode, Value), Refusal> {
         let config = ureq::Agent::config_builder()
             .timeout_global(Some(NEGOTIATION))
             .max_redirects(0)
@@ -84,13 +142,21 @@ impl Provider {
         let agent: ureq::Agent = config.into();
         let bearer = format!("Bearer {}", self.key);
         let mut response = agent
-            .post(self.create.as_str())
+            .post(address.as_str())
             .header("Authorization", &bearer)
             .header("Content-Type", "application/json")
             .send(body.to_string())
             .map_err(|_| UNAVAILABLE)?;
-        match response.status() {
+        let status = response.status();
+        match status {
             StatusCode::CREATED => {}
+            StatusCode::OK if refresh => {}
+            StatusCode::NOT_FOUND | StatusCode::GONE if fork || refresh => {
+                return Err((StatusCode::GONE, "OpenAI Live source or connection expired"));
+            }
+            StatusCode::BAD_REQUEST | StatusCode::CONFLICT if fork || refresh => {
+                return Err((status, "OpenAI Live source or connection cannot be used"));
+            }
             StatusCode::TOO_MANY_REQUESTS => {
                 let rejected = response
                     .body_mut()
@@ -120,19 +186,45 @@ impl Provider {
             .with_config()
             .limit(256 * 1024)
             .read_json()
+            .map(|body| (status, body))
             .map_err(|_| UNAVAILABLE)
     }
 
-    async fn attach(&self, id: &str) -> Result<Voice, ()> {
+    pub(super) async fn attach_ready(&self, id: &str) -> Result<Voice, ()> {
+        tokio::time::timeout(NEGOTIATION, async {
+            for delay in [Some(100), Some(250), None] {
+                match self.attach(id).await {
+                    Ok(socket) => return Ok(socket),
+                    Err(tokio_tungstenite::tungstenite::Error::Http(response))
+                        if response.status() == StatusCode::SERVICE_UNAVAILABLE =>
+                    {
+                        let delay = delay.ok_or(())?;
+                        tokio::time::sleep(Duration::from_millis(delay)).await;
+                    }
+                    Err(_) => return Err(()),
+                }
+            }
+            Err(())
+        })
+        .await
+        .map_err(|_| ())?
+    }
+
+    async fn attach(&self, id: &str) -> Result<Voice, tokio_tungstenite::tungstenite::Error> {
         let mut attach = self.create.clone();
         let scheme = if attach.scheme() == "https" {
             "wss"
         } else {
             "ws"
         };
-        attach.set_scheme(scheme)?;
-        attach.path_segments_mut()?.push(id).push("attach");
-        dial_at(attach.as_str(), &self.key).await.map_err(|_| ())
+        let invalid = |_| std::io::Error::from(std::io::ErrorKind::InvalidInput);
+        attach.set_scheme(scheme).map_err(invalid)?;
+        attach
+            .path_segments_mut()
+            .map_err(invalid)?
+            .push(id)
+            .push("attach");
+        dial_at(attach.as_str(), &self.key).await
     }
 
     /// Try the documented sideband close if the original attachment could
@@ -144,7 +236,7 @@ impl Provider {
                 .send(Message::text(r#"{"type":"session.close"}"#))
                 .await
                 .ok()?;
-            let closed = final_event(&mut socket).await;
+            let closed = final_event(&mut socket).await.ok().flatten();
             let _ = socket.close(None).await;
             closed
         })
@@ -154,18 +246,20 @@ impl Provider {
     }
 }
 
-pub(in crate::oracle) async fn final_event(socket: &mut Voice) -> Option<Value> {
+pub(in crate::oracle) async fn final_event(socket: &mut Voice) -> Result<Option<Value>, ()> {
     while let Some(Ok(frame)) = socket.next().await {
         if frame.is_close() {
             break;
         }
-        if let Some(event) = super::super::super::upstream::provider_event(&frame)
-            && event["type"] == "session.closed"
-        {
-            return Some(event);
+        if let Some(event) = super::super::super::upstream::provider_event(&frame) {
+            match event["type"].as_str() {
+                Some("session.closed") => return Ok(Some(event)),
+                Some("error") => return Err(()),
+                _ => {}
+            }
         }
     }
-    None
+    Ok(None)
 }
 
 pub(super) fn valid_sdp(sdp: &str) -> bool {

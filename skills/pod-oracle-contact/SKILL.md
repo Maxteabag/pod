@@ -130,3 +130,17 @@ next call. Check `session.started.session.model` and `session.started.session.vo
 for the active call. Muse uses speech input and does not advertise a typed turn
 or video capability. Meta lists 11 supported languages, including English and
 German. Billing is per connected second at USD 0.02 per minute.
+
+With `oracle_openai_live_1_2_pack` (Host contract 266), iOS client
+contract 130 can prepare and refresh a WebRTC ticket, attach its Oracle
+sideband after connection, or fork a finalized stored call. Read
+`GET /oracle/v2/capability` before choosing those paths. The negotiated
+data channel ID goes in `dcid` on the offer. Standby is opt-in. The client
+can observe `session.paused` and `session.resumed` through call status.
+
+The modern voice picker lists the OpenAI voices, speech eagerness, standby
+timeout and threshold, and whether OpenAI session storage is enabled.
+Leave those preferences unchanged unless the user asks. Storage is off by
+default. When enabled, the capability can report a finalized recording for
+the authenticated owner. If the recording is unavailable, the client can
+open a fresh call. Older iOS clients can keep using the existing call paths.
