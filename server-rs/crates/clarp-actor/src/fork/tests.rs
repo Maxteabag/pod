@@ -21,3 +21,19 @@ fn a_question_written_before_keeps_its_open_replies() {
     let asked: Asked = serde_json::from_value(first).unwrap();
     assert!(asked.open.is_empty());
 }
+
+#[test]
+fn a_mixed_reminder_never_claims_every_message_was_answered() {
+    let mut record: Record = serde_json::from_value(json!({
+        "from":1, "state":"open", "asked":[
+            {"turn":2, "message_seq":4, "stage":"answered", "replied":"Yes."},
+            {"turn":3, "message_seq":6, "stage":"answered", "replied":"  "}
+        ]
+    }))
+    .unwrap();
+    let reminder = note(&record).unwrap();
+    assert!(reminder.contains("MUST answer the user now"));
+    assert!(!reminder.contains("answered the user in this chat"));
+    record.asked[1].stopped = true;
+    assert!(!note(&record).unwrap().contains("MUST answer"));
+}

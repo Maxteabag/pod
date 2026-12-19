@@ -27,7 +27,7 @@ sid = after("--session-id") or after("--resume") or "stand-in"
 root = pathlib.Path(__file__).resolve().parent
 incoming = json.loads(sys.stdin.readline())
 prompt = incoming["message"]["content"][0]["text"]
-whose = "fork" if "short-lived fork" in prompt else "main"
+whose = "fork" if "You are a short-lived fork" in prompt else "main"
 said = next((line for line in prompt.splitlines() if line.startswith("U:")), "")
 with (root / "launches").open("a") as lines:
     lines.write(json.dumps({"whose": whose, "said": said, "session": sid}) + "\n")
@@ -44,7 +44,15 @@ def send(kind, **fields):
     print(json.dumps({"type": kind, "session_id": sid, **fields}), flush=True)
 
 send("system", subtype="init")
-if whose == "fork" and "QUIET" not in prompt:
+denied = whose == "fork" and "DENIED" in said
+if denied:
+    send("assistant", message={"id":"msg_tool","content":[
+        {"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"rg -n test"}}]})
+    send("user", message={"content":[
+        {"type":"tool_result","tool_use_id":"toolu_1","is_error":True,"content":"Denied"}]})
+elif whose == "main" and "MUST answer the user now" in prompt:
+    send("assistant", message={"id":"msg_main","content":[{"type":"text","text":"Recovered."}]})
+elif whose == "fork" and "QUIET" not in prompt:
     # Streamed, as Claude Code streams: the reply is whole at its message_stop.
     def event(body):
         send("stream_event", event=body)
@@ -57,7 +65,7 @@ for _ in range(3000):
     if (root / "finish").exists() or (root / f"finish-{whose}").exists():
         break
     time.sleep(0.02)
-send("result", subtype="success", is_error=False, result="done")
+send("result", subtype="success", is_error=False, result="" if denied else "done")
 (root / f"{whose}-gone").write_text("finished")
 "#;
 
@@ -761,4 +769,32 @@ emit({"type":"turn.completed"})
     waited(&host, "main is foregrounded after fork exit", || {
         live(&host, "oak")["turn"]["turn_id"] == main
     });
+}
+
+#[test]
+fn tool_only_completion_runs_the_original_prompt_on_main_without_another_bubble() {
+    let forking = Forking::new("fork-denied");
+    let host = &forking.host;
+    forking.busy_for_an_agent();
+    host.send("oak", "U: DENIED", "u-1");
+    waited(host, "the tool and user row", || {
+        log_row(host, "oak", "u-1").is_some()
+    });
+    std::fs::write(forking.at("finish-fork"), "").unwrap();
+    waited(host, "the main turn to be shown again", || {
+        live(host, "oak")["turn"]["audience"] == "agents"
+    });
+    std::fs::write(forking.at("finish-main"), "").unwrap();
+    waited(host, "the main reply in the chat", || {
+        host.get("/log?session=oak&limit=100")["turns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["text"] == "Recovered." && row["audience"] == "user")
+    });
+    let log = host.get("/log?session=oak&limit=100");
+    let rows = log["turns"].as_array().unwrap();
+    assert_eq!(rows.iter().filter(|row| row["id"] == "u-1").count(), 1);
+    assert_eq!(forking.launches().len(), 3);
+    assert_eq!(forking.launches()[2], ("main".into(), "U: DENIED".into()));
 }

@@ -3,6 +3,47 @@
 use super::*;
 
 impl Actor {
+    /// A note can be the fork's first and only visible output. Admit the message
+    /// before the note in the same transaction, even if no tool event has arrived.
+    pub(crate) fn write_fork_note(
+        &mut self,
+        turn: u64,
+        note: &Entry,
+        out: &mut Outputs,
+        now_ms: i64,
+    ) -> Result<bool, ActorError> {
+        let Some(running) = self.fork.running.as_ref().filter(|r| r.turn.0 == turn) else {
+            return Ok(false);
+        };
+        let mut record = self
+            .fork
+            .record
+            .clone()
+            .ok_or_else(|| ActorError::Corrupt("missing fork".into()))?;
+        let asked = record
+            .asked
+            .iter_mut()
+            .find(|a| a.turn == turn)
+            .ok_or_else(|| ActorError::Corrupt("missing fork message".into()))?;
+        let mut batch = self.recorder.batch();
+        if !read_now(
+            &mut batch,
+            asked,
+            (&running.message, record.session.as_deref()),
+            out,
+            now_ms,
+        )? {
+            return Ok(false);
+        }
+        asked.note_count += 1;
+        asked.last_row = note.id().to_owned();
+        batch.item(written(note, now_ms)?);
+        batch.item(lane_item(&record, now_ms)?);
+        batch.commit()?;
+        self.fork.record = Some(record);
+        Ok(true)
+    }
+
     /// Reads on in the spool of the fork's turn that runs.
     pub(crate) fn pump_fork(&mut self, out: &mut Outputs, now_ms: i64) -> Result<(), ActorError> {
         loop {
@@ -200,6 +241,13 @@ impl Actor {
                     _ if running.stopped => RunOutcome::Stopped {
                         by: clarp_kernel::control::USER.to_owned(),
                     },
+                    Some(RunOutcome::Completed | RunOutcome::Stopped { .. })
+                        if asked.read && !asked.replied_visibly() =>
+                    {
+                        RunOutcome::Interrupted {
+                            reason: "the fork ended without sending a reply".to_owned(),
+                        }
+                    }
                     Some(outcome) => outcome,
                     None => RunOutcome::Interrupted {
                         reason: "the fork's tool ended and nothing said how".to_owned(),
@@ -208,8 +256,8 @@ impl Actor {
                 // A message the user stopped before the fork began to answer is settled as
                 // stopped, as a stopped turn's message is: it enters the conversation now, with
                 // its end, and is not given back to run later.
-                let answered = asked.read;
-                if !answered && running.stopped {
+                let admitted = asked.read;
+                if !admitted && running.stopped {
                     read_now(
                         &mut batch,
                         asked,
@@ -219,7 +267,7 @@ impl Actor {
                     )?;
                 }
                 if asked.read {
-                    if answered {
+                    if admitted {
                         record.begun = record.session.is_some();
                         // A provider that replied without naming its session cannot be resumed.
                         record.broken |= !record.begun;
@@ -243,7 +291,7 @@ impl Actor {
                             record.session = None;
                         }
                     }
-                    asked.stage = Stage::Answered;
+                    asked.stage = Stage::Finished;
                     asked.stopped = running.stopped;
                     let (status, failed) = match &outcome {
                         RunOutcome::Completed => ("completed", None),
@@ -301,7 +349,7 @@ impl Actor {
                         cost_so_far: None,
                         total: None,
                         limits: None,
-                        note_count: 0,
+                        note_count: asked.note_count,
                         reason: match &outcome {
                             RunOutcome::Completed => None,
                             RunOutcome::Stopped { by } => {
@@ -322,6 +370,27 @@ impl Actor {
                     self.fork.ended = Some((turn, status, failed.map(str::to_owned)));
                     // The agent's own turn may have settled it already, when it ended first.
                     let _ = batch.command(Command::JoinSettled { turn }, now_ms);
+                    if asked.needs_answer() {
+                        // Reserve a separate main turn in this very append. Reuse the
+                        // original WAITING item (including trace and speech settings).
+                        // Batch::enter sees its MESSAGE key and writes no second bubble.
+                        // Later keeps it out of steering and gathering. User priority
+                        // puts it ahead of background coordination without preemption.
+                        record.broken = true;
+                        record.handback = Some(batch.agent().next_turn().0);
+                        batch
+                            .command(
+                                Command::Accept {
+                                    message_seq: asked.message_seq,
+                                    origin: running.message.origin.clone(),
+                                    admission: clarp_kernel::turn::Admission::Later,
+                                    coordination: None,
+                                    user_word: true,
+                                },
+                                now_ms,
+                            )
+                            .map_err(clarp_kernel::journal::JournalError::Refused)?;
+                    }
                 } else if running.stopped {
                     // The agent's own turn took it back already: a Stop still means it does
                     // not run.
@@ -338,6 +407,8 @@ impl Actor {
                         self.profile.session, turn.0
                     );
                     record.broken = true;
+                }
+                if record.broken {
                     for asked in &mut record.asked {
                         if matches!(asked.stage, Stage::Waiting | Stage::Running) && !asked.read {
                             asked.stage = Stage::GivenBack;
@@ -346,7 +417,7 @@ impl Actor {
                 }
             }
             batch.item(lane_item(&record, now_ms)?);
-            batch.commit()?;
+            let committed = batch.commit()?;
             self.fork.record = Some(record);
             for said in &aloud {
                 self.speech.apply(said);
@@ -361,6 +432,9 @@ impl Actor {
                     let _ = std::fs::remove_file(self.profile.spool_path_of(turn, FORK_ATTEMPT));
                     let _ = std::fs::remove_file(self.profile.stdin_path_of(turn, FORK_ATTEMPT));
                 }
+                // The original main turn may already have ended. In that case
+                // Accept started the recovery immediately.
+                self.carry_out(committed.effects, out, now_ms)?;
                 self.fork_next(out, now_ms)?;
                 return Ok(());
             }
@@ -422,16 +496,26 @@ impl Actor {
         out: &mut Outputs,
         now_ms: i64,
     ) -> Result<(), ActorError> {
-        let Some(mut record) = self
-            .fork
-            .record
-            .clone()
-            .filter(|record| record.state == State::Open)
-        else {
+        let Some(mut record) = self.fork.record.clone().filter(|record| {
+            record.state == State::Open
+                || (record.handback.is_some() && matches!(record.state, State::Offered { .. }))
+        }) else {
             return Ok(());
         };
-        let joins = self.recorder.agent().joins();
+        let agent = self.recorder.agent();
+        let joins = agent.joins();
         let mut changed = false;
+        // A withdrawn handback or one stopped before spawn must not leave
+        // the lane permanently broken, or ask another turn to answer it.
+        if let Some(target) = record.handback
+            && agent.live().map(Turn::id) != Some(TurnId(target))
+            && !agent.waiting().any(|queued| queued.id.0 == target)
+        {
+            record.state = State::Closed;
+            record.session = None;
+            self.fork.primed = None;
+            changed = true;
+        }
         for asked in &mut record.asked {
             if matches!(asked.stage, Stage::Waiting | Stage::Running)
                 && !asked.read
@@ -483,6 +567,14 @@ impl Actor {
         let Some(record) = self.fork.record.as_ref() else {
             return Ok(None);
         };
+        // A different turn can already be starting when the fork finishes.
+        // Its prompt must never consume a handback, even if it too is public.
+        if record.asked.iter().any(Asked::needs_answer)
+            && (record.handback.is_some_and(|target| target != turn.0)
+                || self.audience_of(turn)? != clarp_kernel::coordination::USER)
+        {
+            return Ok(None);
+        }
         match record.state {
             // Another attempt of the turn that has it is told it again.
             State::Merged { into } | State::Offered { into } if into == turn.0 => {

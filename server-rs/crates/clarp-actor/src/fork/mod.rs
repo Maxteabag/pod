@@ -10,7 +10,8 @@
 //! agent's own takes it, and the agent's own turn gives it back when it ends. The fork reads
 //! it (`JoinRead`, which writes it into the conversation) only once its tool has begun to
 //! answer. A fork that cannot start, or fails before that, leaves the message where it was:
-//! it runs as it would have without a fork. Nothing is lost and nothing runs twice.
+//! it runs as it would have without a fork. If the fork already admitted it but
+//! did not finish answering, the same message backs a new user turn on main.
 //!
 //! What the fork is, is one record of the log (`kind::FORK`, keyed [`kind::FORK_LANE`]),
 //! written in the same append as what the fork said and how far its spool was read, so a
@@ -51,7 +52,8 @@ const SHORT: usize = 600;
 /// What a fork's turn is told after the user's words. After them, so that everything before
 /// is what the agent's own session has cached.
 pub const BRIEF: &str = "You are a short-lived fork of your own session. Answer the user here, \
-as yourself. Keep it short. You may read files and state. Do not edit files, run mutating \
+as yourself. Keep it short. Prefer dedicated read and search tools for inspection. If a tool is denied, \
+answer in text with what you know and explain any limits. Do not edit files, run mutating \
 commands, or start agents, jobs, builds or installs. If work needs any of these, say so. \
 Your main session is told what was said and done here before its next turn.";
 
@@ -83,8 +85,9 @@ enum Stage {
     Waiting,
     /// The fork's tool runs for it.
     Running,
-    /// The fork answered it, or began to: it is in the conversation, and in the note.
-    Answered,
+    /// The admitted turn ended. Its reply, failure or Stop is in the note.
+    #[serde(rename = "answered")] // Keep the persisted spelling for older Hosts.
+    Finished,
     /// The fork gave it back unread: it is the agent's own again.
     GivenBack,
 }
@@ -117,6 +120,9 @@ struct Asked {
     did: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     failed: Option<String>,
+    /// User-facing notes are independent of the main turn's note count.
+    #[serde(default)]
+    note_count: u32,
     /// The user stopped the fork's turn for it.
     #[serde(default)]
     stopped: bool,
@@ -149,7 +155,10 @@ struct Record {
     /// The fork's session exists: its next turn takes it up instead of forking again.
     #[serde(default)]
     begun: bool,
-    /// One of its turns failed before it read its message: it takes no more.
+    /// Only this main turn may take the reminder for an unfinished answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    handback: Option<u64>,
+    /// A failed fork takes no more messages.
     #[serde(default)]
     broken: bool,
     asked: Vec<Asked>,
@@ -248,30 +257,52 @@ fn shortened(text: &str) -> String {
     format!("{cut}…")
 }
 
+impl Asked {
+    fn replied_visibly(&self) -> bool {
+        self.note_count > 0 || !self.replied.trim().is_empty()
+    }
+
+    fn needs_answer(&self) -> bool {
+        self.stage == Stage::Finished
+            && !self.stopped
+            && (!self.replied_visibly() || self.failed.is_some())
+    }
+}
+
 /// The note that opens the agent's own next turn: what the fork was told, said and did.
 fn note(record: &Record) -> Option<String> {
     let told: Vec<String> = record
         .asked
         .iter()
-        .filter(|asked| asked.stage == Stage::Answered)
+        .filter(|asked| asked.stage == Stage::Finished)
         .map(|asked| {
             let mut line = format!("- The user said: \"{}\"", asked.said);
-            if !asked.replied.is_empty() {
+            if !asked.replied.trim().is_empty() {
                 line.push_str(&format!("\n  The fork replied: \"{}\"", asked.replied));
             }
+            if asked.note_count > 0 {
+                line.push_str("\n  The fork sent the user a note.");
+            }
             if !asked.did.is_empty() {
-                line.push_str(&format!("\n  It did: {}", asked.did.join("; ")));
+                line.push_str(&format!("\n  Tools attempted: {}", asked.did.join("; ")));
             }
             if asked.stopped {
-                line.push_str(if asked.replied.is_empty() && asked.did.is_empty() {
+                line.push_str(if !asked.replied_visibly() && asked.did.is_empty() {
                     "\n  The user stopped it before the fork answered."
                 } else {
                     "\n  The user stopped the fork while it answered."
                 });
-            } else if let Some(why) = &asked.failed {
-                line.push_str(&format!(
-                    "\n  It could not finish ({why}): this message is yours to answer."
-                ));
+            } else if asked.needs_answer() {
+                if let Some(why) = &asked.failed {
+                    line.push_str(&format!("\n  It could not finish ({why})."));
+                }
+                line.push_str(if asked.replied_visibly() {
+                    "\n  Finish answering the user directly now without repeating what was sent."
+                } else {
+                    "\n  The fork ended without replying to the user — you MUST answer the user now."
+                });
+            } else {
+                line.push_str("\n  Do not answer this again unless something is left to do.");
             }
             line
         })
@@ -279,10 +310,19 @@ fn note(record: &Record) -> Option<String> {
     if told.is_empty() {
         return None;
     }
+    let summary = if record
+        .asked
+        .iter()
+        .filter(|a| a.stage == Stage::Finished)
+        .all(|a| !a.stopped && a.failed.is_none() && !a.replied.trim().is_empty())
+    {
+        "answered the user in this chat, as you."
+    } else {
+        "worked on the following messages."
+    };
     Some(format!(
         "<system-reminder>\nWhile you were busy on your main turn, a short-lived fork \
-of this session answered the user in this chat, as you. What it said and did is yours: do not \
-answer it again unless something is left to do.\n{}\n</system-reminder>",
+of this session {summary}\n{}\n</system-reminder>",
         told.join("\n")
     ))
 }
@@ -454,6 +494,7 @@ impl Actor {
                     session,
                     begun: false,
                     broken: false,
+                    handback: None,
                     asked: Vec::new(),
                     state: State::Open,
                 }
@@ -486,6 +527,7 @@ impl Actor {
             replied: String::new(),
             did: Vec::new(),
             failed: None,
+            note_count: 0,
             stopped: false,
         });
         let mut batch = self.recorder.batch();
