@@ -147,7 +147,7 @@ impl Conversation {
             self.finish_request(id, wire);
             return;
         }
-        if self.live_webrtc() {
+        if self.live_webrtc() || (self.live_1_2 && self.narration == "off") {
             // The provider can keep speaking while the Host prepares its
             // result. Acknowledge the delegation before waiting for work.
             wire.voice(serde_json::json!({

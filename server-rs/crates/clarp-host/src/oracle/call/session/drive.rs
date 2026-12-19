@@ -207,13 +207,14 @@ pub(super) async fn drive(
             session.machine.withdraw_gemini_request(route.ident(), now);
         }
         if let Some(event) = voice.events.pop_front() {
-            // A kind of event of the voice nothing here reads (a session's standby, a kind to
-            // come) is passed over, and said once a call by its type alone. What the Host put
-            // there itself (`oracle_v2.*`, as a second voice's reconnect) is no such event.
-            let own = event["type"]
-                .as_str()
-                .is_some_and(|kind| kind.starts_with("oracle_v2.")
-                    || sideband && matches!(kind, "session.input_audio.append" | "session.input_audio.muted" | "session.input_audio.unmuted"));
+            // Log unknown provider event types once per call. Host events and
+            // WebRTC events handled by the call do not need that diagnostic.
+            let own = event["type"].as_str().is_some_and(|kind| {
+                kind.starts_with("oracle_v2.")
+                    || sideband && matches!(kind,
+                        "session.input_audio.append" | "session.input_audio.muted"
+                        | "session.input_audio.unmuted" | "session.paused" | "session.resumed")
+            });
             if !own
                 && let Some(kind) = clarp_kernel::live_call::unread_voice_event(&event)
                 && unread.insert(kind.clone())

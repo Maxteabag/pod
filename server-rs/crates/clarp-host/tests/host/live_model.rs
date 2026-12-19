@@ -38,7 +38,9 @@ fn the_oracles_model_is_the_owners_and_what_is_advertised_is_what_a_call_opens_w
             "{named:?}"
         );
         let picker = host.get("/oracle/voice-provider?provider_models=1");
-        assert_eq!(picker["openai"], json!({"model": runs, "voice": "marin"}));
+        assert_eq!(picker["openai"]["model"], runs);
+        assert_eq!(picker["openai"]["voice"], "marin");
+        assert_eq!(picker["openai"]["voices"].as_array().unwrap().len(), 39);
         assert!(host.get("/oracle/voice-provider").get("openai").is_none());
 
         let (phone, _) = pair(&host, "Phone", "full");
@@ -388,4 +390,49 @@ fn a_user_can_pick_live_or_normal_independently_of_the_profile_default() {
     let (status, grant) = call_live(&theo_id, "choose-live");
     assert_eq!(status, 200, "{grant}");
     assert_eq!(grant["live"]["provider"], "openai");
+}
+
+#[test]
+fn live_model_oracle_websocket_suppresses_acknowledgements_when_narration_is_off() {
+    const ADMIN: &str = "oracle-live-ws-admin";
+    let place = Place::new("live-model-narration");
+    let voice = stand_in_oracle_voice();
+    let host = place.start_without(
+        ADMIN,
+        &[],
+        &[
+            ("CLARP_LIVE_ENDPOINT", voice.address.as_str()),
+            ("OPENAI_API_KEY", "a-key-of-the-test"),
+        ],
+        &["GEMINI_API_KEY"],
+    );
+    let saved = host.post(
+        "/oracle/voice-provider?provider_models=1",
+        json!({
+            "provider":"openai", "voice":"tempo", "speech_eagerness":"high",
+            "standby_idle_timeout_s":15, "store_sessions":true,
+        }),
+    );
+    assert_eq!(saved["openai"]["voice"], "tempo");
+    let (phone, _) = pair(&host, "WebSocket phone", "full");
+    let oracle = End::of_a_phone(socket_at(&host, &phone, "/oracle/v2").unwrap());
+    oracle.told_of("session.started", 1);
+    let upstream = voice.call(0);
+    let beginning = &upstream.told_of("session.start", 1)[0]["session"];
+    assert_eq!(beginning["speech_eagerness"], "high");
+    assert_eq!(beginning["audio"]["output"]["voice"], "tempo");
+    assert_eq!(
+        beginning["delegation"],
+        json!({"type":"client","acknowledgement_delay_ms":800})
+    );
+    for omitted in ["store", "idle_timeout_s", "wake_policy"] {
+        assert!(beginning.get(omitted).is_none());
+    }
+    oracle.says(&json!({"type":"oracle_v2.preferences","narration":"off"}));
+    oracle.told_of("oracle_v2.preferences", 1);
+    upstream.says(&json!({"type":"session.delegation.created","delegation":{"id":"del_quiet"}}));
+    let ack = &upstream.told_of("session.thinking.append", 1)[0];
+    assert_eq!(ack["delegation_id"], "del_quiet");
+    assert_eq!(ack["content"], "");
+    assert!(ack["event_id"].as_str().is_some_and(|id| !id.is_empty()));
 }

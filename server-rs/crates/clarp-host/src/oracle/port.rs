@@ -56,7 +56,7 @@ pub(super) fn saved_contact(directory: &Directory) -> Result<Option<&Member>, &s
 /// Narrow port backing `/oracle/status`, `/oracle/contact`, `/oracle/primary`,
 /// and `/oracle/voice-provider`.
 pub trait OracleControlPort: Clone + Send + Sync + 'static {
-    fn status_payload(&self) -> BoxFuture<'_, Value>;
+    fn status_payload(&self, owner: Option<String>) -> BoxFuture<'_, Value>;
     fn contact_read(&self) -> BoxFuture<'_, Result<Value, ApiError>>;
     fn contact_choose(&self, named: Value) -> BoxFuture<'_, Result<Value, ApiError>>;
     fn primary_read(&self) -> BoxFuture<'_, Value>;
@@ -67,11 +67,12 @@ pub trait OracleControlPort: Clone + Send + Sync + 'static {
         chosen: &'static str,
         model: Option<String>,
         voice: Option<String>,
+        openai: Map<String, Value>,
     ) -> BoxFuture<'_, Result<Value, ApiError>>;
 }
 
 impl OracleControlPort for App {
-    fn status_payload(&self) -> BoxFuture<'_, Value> {
+    fn status_payload(&self, owner: Option<String>) -> BoxFuture<'_, Value> {
         Box::pin(async move {
             let (voice_choice, access) = voice_plan(self, &self.fleet.directory());
             let selected = access.selected(&voice_choice);
@@ -109,10 +110,27 @@ impl OracleControlPort for App {
                 v2["source"] = voice_choice["gemini"]["source"].clone();
             }
             let webrtc = has_openai_key && super::call::webrtc::selected(&voice_choice);
-            super::call::webrtc::capability_fields(&mut status["v2"], webrtc);
+            let settings = super::live_settings(self);
+            let stored = if webrtc && settings["store_sessions"] == true {
+                if let Some(owner) = owner {
+                    super::memory::with_memory(self, |memory| {
+                        memory.stored_live_session(&owner, None).map(|(_, stored)| stored.id.clone())
+                    }).await.ok().flatten()
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            if webrtc {
+                status["v2"]["voice"] = voice_choice["openai"]["voice"].clone();
+            }
+            super::call::webrtc::capability_fields(&mut status["v2"], webrtc, &settings, stored.as_deref());
             if webrtc {
                 status["v2_tinkered"] = status["v2"].clone();
                 status["v2_tinkered"]["router"] = Value::String("api".into());
+            } else {
+                super::call::webrtc::pack_fields(&mut status["v2_tinkered"], false, &settings, None);
             }
             status
         })
@@ -222,6 +240,7 @@ impl OracleControlPort for App {
         chosen: &'static str,
         model: Option<String>,
         voice: Option<String>,
+        openai: Map<String, Value>,
     ) -> BoxFuture<'_, Result<Value, ApiError>> {
         Box::pin(async move {
             let selects_model = model.is_some();
@@ -268,6 +287,37 @@ impl OracleControlPort for App {
                     }
                 };
                 settings.push((managed::BILLING.into(), billing.into()));
+            }
+            if !openai.is_empty() {
+                let owners = super::oracle_voice_file(self);
+                owners.writable_oracle_file().and_then(|()| {
+                    owners.edit_speech_section("oracle", |oracle| {
+                        if !oracle.contains_key("openai_live") {
+                            oracle.insert("openai_live", toml_edit::Item::Table(toml_edit::Table::new()));
+                        }
+                        let live = oracle.get_mut("openai_live")
+                            .and_then(toml_edit::Item::as_table_like_mut)
+                            .ok_or(std::io::ErrorKind::InvalidData)?;
+                        for (field, value) in openai {
+                            let value = match value {
+                                Value::String(s) => toml_edit::value(s),
+                                Value::Bool(b) => toml_edit::value(b),
+                                Value::Number(n) => {
+                                    if let Some(i) = n.as_i64() { toml_edit::value(i) }
+                                    else { toml_edit::value(n.as_f64().ok_or(std::io::ErrorKind::InvalidData)?) }
+                                }
+                                _ => {
+                                    live.remove(&field);
+                                    continue;
+                                }
+                            };
+                            live.insert(&field, value);
+                        }
+                        Ok(())
+                    })
+                }).map_err(|_| ApiError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR, "The Host could not update its speech configuration",
+                ))?;
             }
             self.fleet.set(settings).await?;
             let told = voice_told(self, &self.fleet.directory());

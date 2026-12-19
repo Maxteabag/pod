@@ -580,9 +580,16 @@ async fn carry(
 ) {
     let (came, comes) = mpsc::unbounded_channel::<Came>();
     let beginning = (!voice.sideband()).then(|| {
-        prepared.beginning(&call, voice.realtime_model().unwrap_or(app.config.live_model))
+        let mut config = prepared.beginning(&call, voice.realtime_model().unwrap_or(app.config.live_model));
+        if voice.live_1_2(app) {
+            clarp_oracle::openai::configure_session(&mut config, &super::super::live_settings(app), false);
+        }
+        config
     });
     let Prepared { mut machine, languages, no_cues, .. } = prepared;
+    if voice.live_1_2(app) {
+        machine.use_live_1_2();
+    }
     if voice.sideband() {
         machine.use_live_webrtc(voice.video());
     }
@@ -746,6 +753,17 @@ async fn carry(
         voice.failure_notice(app);
     }
     session.end(&ending).await;
+    if let Some((id, recorded_voice)) = voice.finalized_recording() {
+        let opened = session.opened();
+        let at = app.clock.now_ms();
+        let kept = with_memory(app, |memory| memory.record_live_session(opened, id, recorded_voice, at)).await;
+        if !matches!(kept, Ok(Ok(()))) {
+            line.tell(Told::Text(json!({
+                "type":"oracle_v2.webrtc_failed",
+                "message":"The Host could not record the finalized Oracle session"
+            }).to_string())).await;
+        }
+    }
     if voice.sideband() {
         let rows = session.rows().await;
         line.tell(Told::Text(webrtc::work(&rows).to_string())).await;

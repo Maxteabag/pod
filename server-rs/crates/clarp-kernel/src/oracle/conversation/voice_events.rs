@@ -87,6 +87,7 @@ impl Conversation {
             "session.delegation.created" if !self.closing && !self.closed => {
                 self.requested(event, wire);
             }
+            "session.paused" | "session.resumed" if self.live_webrtc() => wire.phone(event.clone()),
             "session.closed" => {
                 self.readouts.clear();
                 self.retire_input();

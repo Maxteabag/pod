@@ -11,6 +11,10 @@ pub(in crate::oracle::call) struct Prepared {
 
 impl Prepared {
     pub(in crate::oracle::call) async fn read(app: &App, call: &Call) -> Option<Self> {
+        Self::read_for(app, call, true).await
+    }
+
+    pub(in crate::oracle::call) async fn read_for(app: &App, call: &Call, activate: bool) -> Option<Self> {
         let opened = Opened {
             thread_id: &call.thread_id,
             owner: &call.owner,
@@ -34,7 +38,9 @@ impl Prepared {
             tools::voice_roster(&directory, &call.asked.contact)
         };
         let (machine, history) = with_memory(app, |memory| {
-            let _ = memory.reconcile(opened, &book, now_ms);
+            if activate {
+                let _ = memory.reconcile(opened, &book, now_ms);
+            }
             let saved = memory.load(opened).unwrap_or(Value::Null);
             let contexts = saved["webrtc_context"]
                 .as_array()

@@ -70,6 +70,7 @@ pub struct Conversation {
     seen_items: BTreeSet<String>,
     usage: super::usage::LiveUsage,
     webrtc_video: Option<bool>,
+    live_1_2: bool,
     pub(super) provider_session: String,
     pub(super) principal: String,
     pub(super) thread_id: String,
@@ -218,6 +219,7 @@ impl Conversation {
             seen_items: BTreeSet::new(),
             usage: super::usage::LiveUsage::new(super::usage::Billing::Api),
             webrtc_video: None,
+            live_1_2: false,
             owned: BTreeSet::new(),
             background: BTreeSet::new(),
             results_sent: BTreeSet::new(),
@@ -350,6 +352,10 @@ impl Conversation {
 
     pub fn use_live_webrtc(&mut self, video: bool) {
         self.webrtc_video = Some(video);
+    }
+
+    pub fn use_live_1_2(&mut self) {
+        self.live_1_2 = true;
     }
 
     pub fn live_webrtc(&self) -> bool {

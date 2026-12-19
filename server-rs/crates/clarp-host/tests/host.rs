@@ -667,6 +667,13 @@ impl Host {
 
     /// A request that presents this token, or none when it is empty.
     fn ask_as(&self, token: &str, method: &str, path: &str, body: Option<&Value>) -> (u16, Value) {
+        let (status, body, _) = self.ask_as_headers(token, method, path, body);
+        (status, body)
+    }
+
+    fn ask_as_headers(
+        &self, token: &str, method: &str, path: &str, body: Option<&Value>,
+    ) -> (u16, Value, String) {
         let mut stream = TcpStream::connect(&self.address).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(20)))
@@ -690,7 +697,7 @@ impl Host {
             .nth(1)
             .and_then(|code| code.parse().ok())
             .unwrap_or_else(|| panic!("no status in: {head}"));
-        (status, serde_json::from_str(body).unwrap_or(Value::Null))
+        (status, serde_json::from_str(body).unwrap_or(Value::Null), head.to_owned())
     }
 
     fn get(&self, path: &str) -> Value {

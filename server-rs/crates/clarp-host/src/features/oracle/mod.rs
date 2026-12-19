@@ -29,6 +29,7 @@ pub const CAPABILITIES: &[&str] = &[
     "oracle_openai_realtime",
     "oracle_openai_live_model",
     "oracle_openai_live_video",
+    "oracle_openai_live_1_2_pack",
     "oracle_internal_primary",
     "oracle_eleven_realtime",
     "oracle_muse_voice",
