@@ -114,6 +114,11 @@ fn disabled_intentions_is_never_registered_mounts_nothing_and_starts_no_observer
         ("GET", "/intentions/int-x", None),
         ("PUT", "/intentions/int-x", Some(json!({ "title": "x" }))),
         ("DELETE", "/intentions/int-x", None),
+        (
+            "POST",
+            "/intentions/int-x/action",
+            Some(json!({"action":"done"})),
+        ),
         ("POST", "/intentions/merge", Some(json!({}))),
         ("POST", "/intentions/promote", Some(json!({}))),
         ("POST", "/intentions/import", Some(json!([]))),
@@ -153,6 +158,9 @@ fn disabled_intentions_is_never_registered_mounts_nothing_and_starts_no_observer
 fn intentions_qa_filters_summaries_but_keeps_both_badges() {
     let place = Place::new("intentions-qa");
     let host = place.start_with("", &["--modules-preset", "full"]);
+    let info = host.get("/server-info");
+    assert_eq!(info["contract"]["host"], 271);
+    assert_eq!(info["contract"]["features"]["intentions_transparency"], 271);
     assert_eq!(
         host.get("/server-info")["contract"]["features"]["intentions_qa"],
         270
@@ -244,4 +252,201 @@ fn intentions_qa_filters_summaries_but_keeps_both_badges() {
     assert_eq!(answered["kind"], "question");
     assert_eq!(answered["answer"], "Janitor");
     assert!(answered["answered_at"].as_i64().unwrap() > 0);
+}
+
+#[test]
+fn intentions_unrouted_disabled_and_clarify_link_to_real_sends() {
+    let place = Place::new("intentions-unrouted");
+    let (_, claude, _) = routing_model(
+        &place,
+        &json!([["review",{"kind":"clarify","confidence":0.99,"reason":"No owner","spoken_text":"Who?"}]]),
+    );
+    let host = place.start_in(
+        "",
+        &["--modules-preset", "full"],
+        &[("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())],
+    );
+    let alpha = host.new_agent("Alpha");
+    let events = host.listen();
+    let route = |text: &str, id: &str| {
+        host.post(
+            "/orchestrator/route-delegation",
+            json!({
+                "session":alpha,"hands_free":true,"text":text,"client_msg_id":id
+            }),
+        )
+    };
+    for _ in 0..2 {
+        assert_eq!(
+            route("Who owns this", "quick1")["orchestrator"]["action"],
+            "disabled"
+        );
+    }
+    wait_for("capture", || {
+        host.get("/intentions")["summary"]["total"] == 1
+    });
+    let question = &host.get("/intentions")["items"][0];
+    assert_eq!(question["source_kind"], "quick_chat_unrouted");
+    assert_eq!(question["kind"], "question");
+    assert_eq!(question["status"], "waiting_on_you");
+    assert_eq!(question["owner_session"], "");
+    assert_eq!(question["prompt_entries"][0]["message_id"], "quick1");
+    let path = format!("/intentions/{}", question["id"].as_str().unwrap());
+    host.send(&alpha, "who  OWNS this", "picked1");
+    wait_for("linked", || host.get(&path)["owner_session"] == alpha);
+    let linked = host.get(&path);
+    assert_eq!(linked["status"], "active");
+    assert_eq!(linked["summary"], "");
+    assert_eq!(linked["status_history"][1]["actor"], "user");
+    wait_for("refresh", || {
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| e["type"] == "intention-updated" && e["id"] == question["id"])
+    });
+    host.post(
+        "/orchestrator/settings",
+        json!({"enabled":true,"provider":"claude"}),
+    );
+    assert_eq!(
+        route("Please review this", "quick2")["orchestrator"]["action"],
+        "clarify"
+    );
+    wait_for("clarify capture", || {
+        host.get("/intentions")["summary"]["total"] == 2
+    });
+    let task = &host.get("/intentions?kind=task")["items"][0];
+    assert_eq!(task["status"], "waiting_on_you");
+    host.send(&alpha, "Changed wording", "quick2");
+    wait_for("linked by id", || {
+        host.get("/intentions?kind=task")["items"][0]["owner_session"] == alpha
+    });
+}
+
+#[test]
+fn intentions_actions_dispatch_and_record_explicit_user_choices() {
+    let place = Place::new("intentions-actions");
+    let host = place.start_with("", &["--modules-preset", "full"]);
+    let agent = host.new_agent("Ada");
+    host.post("/orchestrator/route-delegation", json!({
+        "session":agent,"hands_free":true,"text":"Why did this fail?","client_msg_id":"unanswered"
+    }));
+    wait_for("unassigned question", || {
+        host.get("/intentions")["summary"]["total"] == 1
+    });
+    let id = host.get("/intentions")["items"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let routed = host.post(
+        &format!("/intentions/{id}/action"),
+        json!({"action":"reask","target_session":agent}),
+    );
+    assert_eq!(routed["intention"]["owner_session"], agent);
+    assert_eq!(routed["intention"]["summary"], "");
+    assert_eq!(routed["intention"]["status"], "active");
+    wait_for("question in chat", || {
+        host.conversation(&agent).iter().any(|(role, text)| {
+            role == "user" && text.contains("[From Q&A]") && text.contains("Why did this fail?")
+        }) && host.state(&agent) == "done"
+    });
+    let act = |body: Value| host.ask("POST", "/intentions/example/action", Some(&body));
+    assert_eq!(act(json!({"action":"done"})).0, 404);
+    assert_eq!(
+        host.ask(
+            "PUT",
+            "/intentions/example",
+            Some(&json!({"title":"Ship","source_prompts":["Ship the build"],"status":"blocked"}))
+        )
+        .0,
+        200
+    );
+    assert_eq!(act(json!({"action":"bogus"})).0, 400);
+    assert_eq!(act(json!({"action":"resume"})).0, 400);
+    assert_eq!(
+        act(json!({"action":"resume","target_session":"missing-agent"})).0,
+        404
+    );
+    assert_eq!(host.get("/intentions/example")["status"], "blocked");
+    let (code, answer) =
+        act(json!({"action":"resume","target_session":agent,"note":"Send results"}));
+    assert_eq!(code, 200, "{answer}");
+    assert_eq!(answer["dispatched_session"], agent);
+    assert_eq!(answer["intention"]["status"], "active");
+    assert_eq!(answer["intention"]["owner_name"], "Ada");
+    wait_for("resume in chat", || {
+        host.conversation(&agent).iter().any(|(role, text)| {
+            role == "user"
+                && text.contains("[From Intentions]")
+                && text.contains("Ship the build")
+                && text.contains("Send results")
+        })
+    });
+    wait_for("first turn finished", || host.state(&agent) == "done");
+    let answer = act(json!({"action":"reask"})).1;
+    assert_eq!(answer["dispatched_session"], agent);
+    assert_eq!(
+        answer["intention"]["status_history"][2]["note"],
+        "Re-asked from Q&A"
+    );
+    wait_for("reask in chat", || {
+        host.conversation(&agent).iter().any(|(role, text)| {
+            role == "user" && text.contains("[From Q&A]") && text.contains("Ship")
+        })
+    });
+    for (action, status, note) in [
+        ("done", "done", "Marked done by user"),
+        ("dismiss", "closed", "Dismissed by user"),
+    ] {
+        let (code, answer) = act(json!({"action":action}));
+        assert_eq!(code, 200, "{answer}");
+        assert_eq!(answer["intention"]["status"], status);
+        let saved = host.get("/intentions/example");
+        let last = saved["status_history"].as_array().unwrap().last().unwrap();
+        assert_eq!(last["actor"], "user");
+        assert_eq!(last["note"], note);
+    }
+}
+
+#[test]
+fn intentions_show_owner_and_helper_jobs() {
+    let place = Place::new("intentions-jobs");
+    let host = place.start_with("", &["--modules-preset", "full"]);
+    let owner = host.new_agent("Owner");
+    host.post("/agents",json!({"name":"Builder","backend":"scripted","parent":owner,"role":"helper","session":"builder-1"}));
+    assert_eq!(
+        host.ask(
+            "PUT",
+            "/intentions/build",
+            Some(&json!({"title":"Build","owner_session":owner}))
+        )
+        .0,
+        200
+    );
+    let mut worker = place.command("sleep").arg("60").spawn().unwrap();
+    for (session, id) in [(owner.as_str(), "owner-job"), ("builder-1", "helper-job")] {
+        let (code, _, said) = tool(
+            &host,
+            &place.root,
+            Some(worker.id()),
+            &[
+                "clarp-agent-bg",
+                session,
+                "job-upsert",
+                id,
+                "build",
+                "Compile",
+                "detail",
+            ],
+        );
+        assert_eq!(code, 0, "{said}");
+    }
+    let item = host.get("/intentions/build");
+    worker.kill().unwrap();
+    worker.wait().unwrap();
+    assert_eq!(item["active_jobs"][0]["id"], "owner-job", "{item}");
+    assert_eq!(item["active_jobs"][1]["id"], "helper-job");
+    assert_eq!(item["active_workers"][0]["session"], "builder-1");
+    assert_eq!(item["live_summary"], "Running: Compile");
 }

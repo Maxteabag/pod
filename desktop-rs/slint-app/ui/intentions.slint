@@ -154,8 +154,8 @@ export component Intentions inherits Rectangle {
                 alignment: start;
                 FilterChip {
                     y: Grid.u4;
-                    // i18n: Intentions list, filter showing requests currently in progress
-                    label: @tr("Active");
+                    // i18n: Intentions list, filter showing all unfinished requests
+                    label: @tr("Open");
                     count: IntentionsBridge.count-active;
                     selected: IntentionsBridge.filter == "active";
                     clicked => { IntentionsBridge.set-filter("active"); }

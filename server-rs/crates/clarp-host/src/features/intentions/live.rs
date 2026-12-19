@@ -3,9 +3,11 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use clarp_intentions::model::{IntentionView, IntentionsPayload};
+use clarp_intentions::model::{
+    IntentionLiveJob, IntentionLiveWorker, IntentionView, IntentionsPayload,
+};
 use clarp_intentions::ops::LiveGoalInfo;
-use clarp_intentions::payload::{LiveMemberMeta, assemble_payload};
+use clarp_intentions::payload::{LIVE_LIMIT, LiveMemberMeta, assemble_payload, clip_chars};
 use clarp_intentions::store::{load_tracked_records, lock_store};
 use clarp_intentions::text::normalize_status;
 use serde_json::Value;
@@ -98,6 +100,29 @@ fn extract_plan_checkpoint(plan: &clarp_kernel::goals::Plan) -> (usize, usize, S
     (completed, total, checkpoint)
 }
 
+fn collect_jobs(member: &Member, jobs: &mut Vec<IntentionLiveJob>) {
+    if member.agent.is_dormant() || jobs.len() >= LIVE_LIMIT {
+        return;
+    }
+    let view = member.agent.view();
+    jobs.extend(
+        view.jobs
+            .iter()
+            .filter(|job| job.status.is_active())
+            .take(LIVE_LIMIT - jobs.len())
+            .map(|job| IntentionLiveJob {
+                id: job.id.clone(),
+                label: if job.title.trim().is_empty() {
+                    job.kind.clone()
+                } else {
+                    clip_chars(&job.title, 120)
+                },
+                state: job.status.as_str().into(),
+                progress: clip_chars(&job.progress_text, 180),
+            }),
+    );
+}
+
 pub(super) fn collect_fleet_live_state(
     app: &App,
     now_ms: i64,
@@ -134,17 +159,35 @@ pub(super) fn collect_fleet_live_state(
             .get(member.record.agent_id.as_str())
             .cloned()
             .unwrap_or_default();
-        let has_active_helper = children.iter().any(|child| {
-            if child.agent.is_dormant() {
-                matches!(
-                    clarp_kernel::helpers::shown_state(child.record.helper_state.as_deref(), false),
-                    Some("running" | "working")
-                )
-            } else {
-                child.agent.view().status.live.is_some()
-                    || matches!(child.shown_helper_state(), Some("running" | "working"))
+        let mut active_workers = Vec::new();
+        let mut active_jobs = Vec::new();
+        collect_jobs(member, &mut active_jobs);
+        for child in &children {
+            let state = member_live_state(child, false);
+            if matches!(state.as_str(), "running" | "working" | "job_running") {
+                collect_jobs(child, &mut active_jobs);
+                if active_workers.len() < LIVE_LIMIT {
+                    let session = child.record.session.clone();
+                    let name = if child.record.persona.is_empty() {
+                        session.clone()
+                    } else {
+                        child.record.persona.clone()
+                    };
+                    let summary = if child.agent.is_dormant() {
+                        String::new()
+                    } else {
+                        clip_chars(&child.agent.view().status.label, 120)
+                    };
+                    active_workers.push(IntentionLiveWorker {
+                        session,
+                        name,
+                        state,
+                        summary,
+                    });
+                }
             }
-        });
+        }
+        let has_active_helper = !active_workers.is_empty();
         let worker_sessions: Vec<String> = children
             .iter()
             .map(|child| child.record.session.clone())
@@ -156,6 +199,8 @@ pub(super) fn collect_fleet_live_state(
             member.record.persona.clone()
         };
         let meta = LiveMemberMeta {
+            active_workers,
+            active_jobs,
             session: member.record.session.clone(),
             owner_name: owner_name.clone(),
             worker_sessions: worker_sessions.clone(),

@@ -2,7 +2,8 @@ import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Palette, Look, ChromeText } from "../theme.slint";
 import { TextButton } from "../kit/buttons.slint";
-import { IntentionRow } from "models.slint";
+import { SelectBox } from "../agent_controls.slint";
+import { IntentionRow, IntentionsBridge } from "models.slint";
 
 // i18n-screen: intentions
 
@@ -108,6 +109,13 @@ export component StatusChoiceChip inherits Rectangle {
 
 export component IntentionCard inherits Rectangle {
     in property <IntentionRow> item;
+    property <bool> triage: root.item.actionable && IntentionsBridge.actions-available;
+    property <string> target;
+    property <int> target-index: -1;
+    property <string> row-id: root.item.id;
+    changed row-id => { root.target = ""; root.target-index = -1; }
+    property <bool> target-valid: root.target-index >= 0 && root.target-index < IntentionsBridge.targets.length
+        && IntentionsBridge.targets[root.target-index] == root.target;
     callback select(string);
     callback open-chat(string);
     callback dismiss(string);
@@ -167,7 +175,32 @@ export component IntentionCard inherits Rectangle {
             font-weight: 600;
             wrap: word-wrap;
         }
-        if root.item.checkpoint != "": Text {
+        if root.item.unrouted || root.item.active-workers > 0 || root.item.active-jobs > 0: HorizontalLayout {
+            spacing: Space.normal;
+            alignment: start;
+            if root.item.unrouted: TonePill {
+                // i18n: Quick-Chat did not find an agent
+                label: @tr("Unrouted Quick-Chat");
+                tone: "warning";
+            }
+            if root.item.active-workers > 0: TonePill {
+                // i18n: Helpers currently working for this agent
+                label: @tr("{n} helper" | "{n} helpers" % root.item.active-workers);
+                tone: "accent";
+            }
+            if root.item.active-jobs > 0: TonePill {
+                // i18n: Background jobs for the agent and helpers
+                label: @tr("{n} job" | "{n} jobs" % root.item.active-jobs);
+                tone: "accent";
+            }
+        }
+        if root.item.live-summary != "": Text {
+            text: root.item.live-summary;
+            overflow: elide;
+            color: Palette.chrome-text;
+            font-size: ChromeText.hint;
+        }
+        if root.item.checkpoint != "" && root.item.checkpoint != root.item.live-summary: Text {
             text: root.item.checkpoint;
             color: Palette.muted;
             font-size: ChromeText.hint;
@@ -237,13 +270,43 @@ export component IntentionCard inherits Rectangle {
                 text: @tr("Chat");
                 clicked => { root.open-chat(root.item.owner-session); }
             }
-            if root.item.tracked && root.item.status != "closed" && root.item.status != "dismissed": TextButton {
+            if !root.triage && root.item.tracked && root.item.status != "closed" && root.item.status != "dismissed": TextButton {
                 height: Grid.u13;
                 // i18n: Intention cards, button removing a suggestion from view
                 text: @tr("Dismiss");
                 clicked => { root.dismiss(root.item.id); }
             }
         }
+        if root.triage && root.item.owner-session == "": SelectBox {
+            model: IntentionsBridge.targets;
+            current-index <=> root.target-index;
+            source-id: root.item.id;
+            // i18n: Choose where to send an unassigned intention
+            placeholder-text: @tr("Select an agent");
+            selected(session) => { root.target = session; }
+        }
+        if root.triage: HorizontalLayout {
+            alignment: start;
+            spacing: Space.normal;
+            TextButton {
+                primary: true;
+                // i18n: Send a follow-up to the selected agent
+                text: root.item.question ? @tr("Re-ask") : @tr("Resume");
+                enabled: !IntentionsBridge.mutating && (root.item.owner-session != "" || root.target-valid);
+                clicked => { IntentionsBridge.triage(root.item.id, root.item.question ? "reask" : "resume", root.item.owner-session == "" ? root.target : ""); }
+            }
+            TextButton {
+                // i18n: User marks this intention complete
+                text: @tr("Done");
+                enabled: !IntentionsBridge.mutating;
+                clicked => { IntentionsBridge.triage(root.item.id, "done", ""); }
+            }
+            TextButton {
+                // i18n: Close this intention
+                text: @tr("Dismiss");
+                enabled: !IntentionsBridge.mutating;
+                clicked => { IntentionsBridge.triage(root.item.id, "dismiss", ""); }
+            }
+        }
     }
 }
-

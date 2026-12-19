@@ -1,4 +1,10 @@
 export struct IntentionRow {
+    actionable: bool,
+    question: bool,
+    unrouted: bool,
+    live-summary: string,
+    active-workers: int,
+    active-jobs: int,
     id: string,
     title: string,
     status: string,
@@ -41,6 +47,9 @@ export struct IntentionHistoryView {
 }
 
 export global IntentionsBridge {
+    in property <bool> actions-available;
+    in property <[string]> targets;
+    callback triage(string, string, string);
     in property <[IntentionRow]> items;
     in property <[IntentionRow]> uncaptured;
     in property <bool> show-uncaptured;

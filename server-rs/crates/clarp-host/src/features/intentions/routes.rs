@@ -4,9 +4,12 @@
 //! - `GET /intentions/{id}` — load a single intention by id.
 //! - `PUT /intentions/{id}` — create or update a tracked intention (evidence-gated `done`).
 //! - `DELETE /intentions/{id}` — remove a tracked intention.
+//! - `POST /intentions/{id}/action` — user follow-up, completion or dismissal.
 //! - `POST /intentions/merge` — merge a fragment/duplicate intention into a target intention.
 //! - `POST /intentions/promote` — promote an uncaptured live goal/plan into a tracked intention.
 //! - `POST /intentions/import` — explicitly import tracked intentions (canonical or register JSON).
+
+mod action;
 
 use axum::body::Bytes;
 use axum::extract::{Path as AxumPath, Query, State};
@@ -42,6 +45,16 @@ pub(super) struct IntentionsQuery {
 /// Narrow SOLID port inverting the `/intentions*` HTTP router from concrete Host disk
 /// storage and fleet live-state lookups so routes can be tested in-memory with zero disk I/O.
 pub(crate) trait IntentionsPort: Clone + Send + Sync + 'static {
+    fn dispatch_follow_up(
+        &self,
+        target: String,
+        text: String,
+    ) -> BoxFuture<'_, Result<(String, String), ApiError>>;
+    fn save_action(
+        &self,
+        id: String,
+        patch: UpsertIntentionRequest,
+    ) -> BoxFuture<'_, Result<(), ApiError>>;
     fn now_ms(&self) -> i64;
     fn list_payload(&self) -> BoxFuture<'_, Result<IntentionsPayload, ApiError>>;
     fn find_intention(&self, id: String) -> BoxFuture<'_, Result<Option<IntentionView>, ApiError>>;
@@ -67,6 +80,22 @@ pub(crate) trait IntentionsPort: Clone + Send + Sync + 'static {
 }
 
 impl IntentionsPort for App {
+    fn dispatch_follow_up(
+        &self,
+        target: String,
+        text: String,
+    ) -> BoxFuture<'_, Result<(String, String), ApiError>> {
+        Box::pin(action::dispatch(self, target, text))
+    }
+
+    fn save_action(
+        &self,
+        id: String,
+        patch: UpsertIntentionRequest,
+    ) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(action::save(self, id, patch))
+    }
+
     fn now_ms(&self) -> i64 {
         self.clock.now_ms()
     }
@@ -293,6 +322,7 @@ async fn import_intentions<P: IntentionsPort>(
 pub(crate) fn routes_for<P: IntentionsPort>() -> Router<P> {
     Router::new()
         .route("/intentions", get(list_intentions::<P>))
+        .route("/intentions/{id}/action", post(action::act::<P>))
         .route("/intentions/import", post(import_intentions::<P>))
         .route("/intentions/merge", post(merge_intentions::<P>))
         .route("/intentions/promote", post(promote_intention::<P>))

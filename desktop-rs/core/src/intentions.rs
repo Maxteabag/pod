@@ -149,7 +149,7 @@ impl IntentionFilter {
 
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Active => "Active",
+            Self::Active => "Open",
             Self::NeedsCheck => "Needs check",
             Self::All => "All",
             Self::Done => "Done",
@@ -229,6 +229,10 @@ pub struct IntentionItem {
     pub owner_name: String,
     pub worker_sessions: Vec<String>,
     pub live_state: String,
+    pub source_kind: String,
+    pub live_summary: String,
+    pub active_workers: usize,
+    pub active_jobs: usize,
     pub progress: Option<f64>,
     pub completed_steps: usize,
     pub total_steps: usize,
@@ -250,7 +254,7 @@ impl IntentionItem {
     }
 
     pub fn is_live_working(&self) -> bool {
-        matches!(
+        !self.status.is_finished() && matches!(
             self.live_state.trim().to_ascii_lowercase().as_str(),
             "working" | "running" | "helper_working" | "job_running"
         )
@@ -538,6 +542,10 @@ pub fn parse_item(value: &Value) -> Option<IntentionItem> {
         owner_name: json::string(obj, "owner_name"),
         worker_sessions: string_list(obj, "worker_sessions"),
         live_state: json::string(obj, "live_state"),
+        source_kind: json::string(obj, "source_kind"),
+        live_summary: json::string(obj, "live_summary"),
+        active_workers: obj.get("active_workers").and_then(Value::as_array).map_or(0, Vec::len),
+        active_jobs: obj.get("active_jobs").and_then(Value::as_array).map_or(0, Vec::len),
         progress,
         completed_steps,
         total_steps,
@@ -709,6 +717,9 @@ mod tests {
                     "owner_name": "Builder",
                     "worker_sessions": ["builder-worker-1"],
                     "live_state": "working",
+                    "live_summary": "Running: Build",
+                    "active_workers": [{"session":"helper"}],
+                    "active_jobs": [{"id":"build"}, {"id":"deploy"}],
                     "completed_steps": 2,
                     "total_steps": 4,
                     "checkpoint": "Core models done",
@@ -745,6 +756,11 @@ mod tests {
         assert_eq!(payload.items[0].id, "int-101");
         assert_eq!(payload.items[0].effective_progress(), Some(0.5));
         assert!(payload.items[0].is_live_working());
+        assert_eq!(payload.items[0].live_summary, "Running: Build");
+        assert_eq!(payload.items[0].active_workers, 1);
+        assert_eq!(payload.items[0].active_jobs, 2);
+        assert_eq!(payload.items[1].active_jobs, 0);
+        assert_eq!(IntentionFilter::default().label(), "Open");
         assert_eq!(payload.items[0].all_prompt_entries().len(), 1);
         assert_eq!(payload.items[0].evidence[0].web_url(), Some("https://github.com/Maxteabag/clarp/commit/abc1234"));
         assert_eq!(payload.items[1].effective_progress(), None);

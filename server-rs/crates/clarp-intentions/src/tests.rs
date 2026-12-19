@@ -1194,3 +1194,120 @@ fn legacy_items_and_question_metadata_round_trip_without_weakening_tasks() {
     save_tracked_records(dir.path(), &records).unwrap();
     assert_eq!(load_tracked_records(dir.path(), 20), records);
 }
+
+#[test]
+fn quick_chat_retries_and_delivery_windows() {
+    use crate::quick_chat::{capture, link};
+    let mut records = Vec::new();
+    assert!(capture(&mut records, "   ", "", 0).is_none());
+    let id = capture(&mut records, " Når starter vi ", "a", 1).unwrap();
+    assert_eq!(records[0].kind, "question");
+    assert_eq!(
+        capture(&mut records, "når  starter VI", "b", 600_001).unwrap(),
+        id
+    );
+    assert_eq!(capture(&mut records, "Edited", "b", 600_002).unwrap(), id);
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].prompt_entries[1].message_id, "b");
+    assert_ne!(capture(&mut records, "Edited", "c", 1_200_003).unwrap(), id);
+    assert_eq!(records[1].kind, "task");
+    assert_eq!(
+        link(&mut records, "Edited", "a", 1_200_004, "ada", "Ada").unwrap(),
+        id
+    );
+    assert_eq!(records[0].status, "active");
+    assert!(records[0].summary.is_empty());
+    assert_eq!(records[0].owner_name, "Ada");
+    assert!(
+        link(
+            &mut records,
+            "Edited",
+            "c",
+            1_200_003 + 86_400_001,
+            "ben",
+            "Ben"
+        )
+        .is_none()
+    );
+    records[1].status = "closed".into();
+    assert!(link(&mut records, "Edited", "c", 1_200_005, "ben", "Ben").is_none());
+    assert_eq!(records[0].owner_session, "ada");
+}
+
+#[test]
+fn live_receipts_are_bounded_and_only_for_open_work() {
+    let mut meta = LiveMemberMeta {
+        session: "a".into(),
+        owner_name: "Ada".into(),
+        worker_sessions: vec![],
+        live_state: "idle".into(),
+        active_workers: vec![],
+        active_jobs: vec![],
+    };
+    let view = |meta: &LiveMemberMeta, status: &str, checkpoint: &str| {
+        let tracked = TrackedIntentionRecord {
+            owner_session: "a".into(),
+            status: status.into(),
+            checkpoint: checkpoint.into(),
+            ..Default::default()
+        };
+        assemble_payload(
+            vec![tracked],
+            &HashMap::from([("a".into(), meta.clone())]),
+            &HashMap::new(),
+            BTreeMap::new(),
+            1,
+        )
+        .items
+        .remove(0)
+    };
+    let idle = json!(view(&meta, "active", ""));
+    for key in [
+        "live_summary",
+        "active_workers",
+        "active_jobs",
+        "source_kind",
+    ] {
+        assert!(idle.get(key).is_none());
+    }
+    assert_eq!(view(&meta, "active", "Next step").live_summary, "Next step");
+    meta.live_state = "working".into();
+    assert_eq!(view(&meta, "active", "").live_summary, "Working now");
+    meta.active_workers = vec![
+        IntentionLiveWorker {
+            session: "h".into(),
+            name: "Helper".into(),
+            state: "running".into(),
+            summary: "Reading".into()
+        };
+        7
+    ];
+    assert!(
+        view(&meta, "active", "")
+            .live_summary
+            .contains("6 helpers: Helper")
+    );
+    meta.active_jobs = vec![
+        IntentionLiveJob {
+            id: "j".into(),
+            label: "Build".into(),
+            state: "running".into(),
+            progress: "50%".into()
+        };
+        8
+    ];
+    let active = view(&meta, "active", "Step");
+    assert_eq!(active.live_summary, "Running: Build");
+    assert_eq!(
+        (active.active_workers.len(), active.active_jobs.len()),
+        (6, 6)
+    );
+    for status in ["done", "verified_done", "closed"] {
+        let finished = view(&meta, status, "Step");
+        assert!(
+            finished.active_workers.is_empty()
+                && finished.active_jobs.is_empty()
+                && finished.live_summary.is_empty()
+        );
+    }
+}

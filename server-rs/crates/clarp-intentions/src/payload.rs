@@ -85,6 +85,40 @@ pub struct LiveMemberMeta {
     pub owner_name: String,
     pub worker_sessions: Vec<String>,
     pub live_state: String,
+    pub active_workers: Vec<IntentionLiveWorker>,
+    pub active_jobs: Vec<IntentionLiveJob>,
+}
+
+pub const LIVE_LIMIT: usize = 6;
+
+fn project_activity(item: &mut IntentionView, member: Option<&LiveMemberMeta>) {
+    if matches!(item.status.as_str(), "done" | "verified_done" | "closed") {
+        return;
+    }
+    if let Some(meta) = member {
+        item.active_workers
+            .extend(meta.active_workers.iter().take(LIVE_LIMIT).cloned());
+        item.active_jobs
+            .extend(meta.active_jobs.iter().take(LIVE_LIMIT).cloned());
+    }
+    let summary = if let Some(job) = item.active_jobs.first() {
+        format!("Running: {}", job.label)
+    } else if !item.active_workers.is_empty() {
+        let names = item
+            .active_workers
+            .iter()
+            .map(|w| w.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let count = item.active_workers.len();
+        let noun = if count == 1 { "helper" } else { "helpers" };
+        format!("Working · {count} {noun}: {names}")
+    } else if item.live_state == "working" {
+        "Working now".into()
+    } else {
+        clip_chars(item.checkpoint.trim(), 180)
+    };
+    item.live_summary = clip_chars(&summary.replace(['\r', '\n'], " "), 180);
 }
 
 pub fn summarize_payload(items: &[IntentionView], uncaptured_count: usize) -> IntentionsSummary {
@@ -142,7 +176,9 @@ pub fn assemble_payload(
                 owner_name = meta.owner_name.clone();
             }
             live_state = meta.live_state.clone();
-            if worker_sessions.is_empty() && !matches!(status.as_str(), "done" | "verified_done" | "closed") {
+            if worker_sessions.is_empty()
+                && !matches!(status.as_str(), "done" | "verified_done" | "closed")
+            {
                 for worker in &meta.worker_sessions {
                     if !worker_sessions.contains(worker) {
                         worker_sessions.push(worker.clone());
@@ -175,7 +211,9 @@ pub fn assemble_payload(
             if live_state == "idle" {
                 live_state = live_goal.live_state.clone();
             }
-            if worker_sessions.is_empty() && !matches!(status.as_str(), "done" | "verified_done" | "closed") {
+            if worker_sessions.is_empty()
+                && !matches!(status.as_str(), "done" | "verified_done" | "closed")
+            {
                 for worker in &live_goal.worker_sessions {
                     if !worker_sessions.contains(worker) {
                         worker_sessions.push(worker.clone());
@@ -192,7 +230,11 @@ pub fn assemble_payload(
             !rec.evidence.is_empty() || (rec.kind == "question" && !rec.answer.trim().is_empty()),
         );
 
-        items.push(IntentionView {
+        let mut item = IntentionView {
+            source_kind: rec.source_kind,
+            live_summary: String::new(),
+            active_workers: Vec::new(),
+            active_jobs: Vec::new(),
             kind: normalized_kind(&rec.kind).unwrap_or("task").into(),
             answer: rec.answer,
             answered_at: rec.answered_at,
@@ -218,7 +260,9 @@ pub fn assemble_payload(
             superseded_by: rec.superseded_by,
             created_at: rec.created_at,
             updated_at,
-        });
+        };
+        project_activity(&mut item, matched_meta);
+        items.push(item);
     }
 
     let mut uncaptured_activity: Vec<IntentionView> = Vec::new();
@@ -233,7 +277,11 @@ pub fn assemble_payload(
             None,
             false,
         );
-        uncaptured_activity.push(IntentionView {
+        let mut item = IntentionView {
+            source_kind: String::new(),
+            live_summary: String::new(),
+            active_workers: Vec::new(),
+            active_jobs: Vec::new(),
             kind: "task".into(),
             answer: String::new(),
             answered_at: None,
@@ -259,7 +307,10 @@ pub fn assemble_payload(
             superseded_by: None,
             created_at: goal.created_at,
             updated_at: goal.updated_at,
-        });
+        };
+        let member = meta_by_session.get(&item.owner_session.to_ascii_lowercase());
+        project_activity(&mut item, member);
+        uncaptured_activity.push(item);
     }
 
     let sort_views = |list: &mut [IntentionView]| {
