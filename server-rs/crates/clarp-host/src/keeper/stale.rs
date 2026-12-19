@@ -3,21 +3,57 @@ use super::{clip, rules};
 use crate::agent::{plan_shown, with_goals};
 use crate::edge::App;
 use crate::features::goals::module_janitor;
-use crate::fleet::{AgentRecord, Member};
+use crate::fleet::{AgentRecord, Directory, Member};
 use crate::library::{self, Want};
 use clarp_actor::{Actor, ActorError, Kept, Outputs};
 use clarp_kernel::artifacts::{Artifact, ArtifactBook, Refused, Why, decisions::Ask};
 use clarp_kernel::goals::{GoalBook, Plan, ledger::Author};
 use clarp_protocol::module_policy::ModulePolicy;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 pub(crate) const KEY: &str = "goal_stale_triage";
 const DAY: i64 = 86_400_000;
+const MAX_STALE_AGE_MS: i64 = 14 * DAY;
+const MAX_PENDING_STALE_DECISIONS_GLOBAL: usize = 3;
+const MAX_PENDING_STALE_DECISIONS_PER_AGENT: usize = 1;
+
+fn eligible(record: &AgentRecord) -> bool {
+    record.archived_at_ms.is_none()
+        && record.deleted_at_ms.is_none()
+        && !record.bound()
+        && !record.is_janitor
+        && !record.is_oracle_internal
+        && !record.is_test
+        && !record.is_helper_chat()
+        && record.parent_agent_id.is_none()
+}
+
+// Snoozing hides a pending decision temporarily. It still occupies a slot.
+fn pending(book: &ArtifactBook, now: i64) -> usize {
+    book.artifacts()
+        .filter(|a| {
+            is_card(a)
+                && a.archived_at.is_none()
+                && a.deleted_at.is_none()
+                && a.decision.as_ref().is_some_and(|d| d.open(now))
+        })
+        .count()
+}
+
+pub(super) fn capacity(directory: &Directory, now: i64) -> usize {
+    let total = directory
+        .all()
+        .map(|m| pending(&m.agent.view().books.artifacts, now))
+        .sum::<usize>();
+    MAX_PENDING_STALE_DECISIONS_GLOBAL.saturating_sub(total)
+}
 
 fn reference(plan: &Plan) -> String {
     format!("goal-stale:{}:r{}", plan.plan_id, plan.revision)
 }
 
+// A reference stays spent even when archived, dismissed, withdrawn or answered.
 fn covered(book: &ArtifactBook, reference: &str) -> bool {
     book.artifacts()
         .any(|a| a.reference_id == reference && a.decision.is_some())
@@ -34,14 +70,13 @@ fn current<'a>(goals: &'a GoalBook, meta: &Value, id: &str) -> Option<&'a Plan> 
         .then_some(plan)
 }
 
-pub(crate) fn can_ask(actor: &Actor, record: &AgentRecord, ask: &Ask) -> bool {
+pub(crate) fn can_ask(actor: &Actor, record: &AgentRecord, ask: &Ask, now: i64) -> bool {
     let Some(meta) = ask.payload.as_ref().and_then(|v| v.get(KEY)) else {
         return false;
     };
     actor.moved().is_none()
-        && record.archived_at_ms.is_none()
-        && record.deleted_at_ms.is_none()
-        && !record.bound()
+        && eligible(record)
+        && pending(actor.artifacts(), now) < MAX_PENDING_STALE_DECISIONS_PER_AGENT
         && current(actor.goals(), meta, &ask.reference_id)
             .is_some_and(|p| p.agent_id == record.agent_id)
         && !covered(actor.artifacts(), &ask.reference_id)
@@ -157,7 +192,7 @@ fn stale_since<'a>(
         _ => return None,
     };
     let elapsed = now.saturating_sub(since);
-    (elapsed >= DAY).then_some((status, elapsed, why))
+    ((DAY..=MAX_STALE_AGE_MS).contains(&elapsed)).then_some((status, since, why))
 }
 
 fn question(plan: &Plan, status: &str, elapsed: i64, reason: &str) -> Ask {
@@ -213,16 +248,74 @@ pub(super) struct Sweep<'a> {
     pub generation: u64,
     pub policy: &'a ModulePolicy,
     pub now: i64,
+    pub remaining: &'a mut usize,
+    /// Owner id to stale timestamp and question for its freshest eligible goal.
+    pub candidates: HashMap<String, (i64, Ask)>,
 }
 
 impl Sweep<'_> {
-    pub async fn check(&self, owner: &Member, plan: &Plan, world: Option<&rules::World<'_>>) {
-        let Some((status, age, why)) = stale_since(plan, world, self.now) else {
-            return;
-        };
-        if covered(&owner.agent.view().books.artifacts, &reference(plan)) {
+    pub fn consider(&mut self, owner: &Member, plan: &Plan, world: Option<&rules::World<'_>>) {
+        if *self.remaining == 0 || !eligible(&owner.record) {
             return;
         }
+        let Some((status, since, why)) = stale_since(plan, world, self.now) else {
+            return;
+        };
+        let view = owner.agent.view();
+        let id = &owner.record.agent_id;
+        if self.now.saturating_sub(view.last_activity_ms) > MAX_STALE_AGE_MS
+            || self
+                .candidates
+                .get(id)
+                .is_some_and(|(best, _)| *best >= since)
+            || covered(&view.books.artifacts, &reference(plan))
+        {
+            return;
+        }
+        // Only the freshest uncovered goal of each owner can win a slot.
+        self.candidates.insert(
+            id.clone(),
+            (since, question(plan, status, self.now - since, why)),
+        );
+    }
+
+    pub async fn publish(mut self) {
+        let mut candidates: Vec<_> = self.candidates.drain().collect();
+        candidates.sort_unstable_by(|(a, (at_a, _)), (b, (at_b, _))| at_b.cmp(at_a).then(a.cmp(b)));
+        for (id, (since, ask)) in candidates {
+            if *self.remaining == 0 || !self.enabled().await {
+                break;
+            }
+            let directory = self.app.fleet.directory();
+            let Some(owner) = directory.by_id(&id) else {
+                continue;
+            };
+            let now = self.app.clock.now_ms();
+            let view = owner.agent.view();
+            if !eligible(&owner.record)
+                || !(DAY..=MAX_STALE_AGE_MS).contains(&now.saturating_sub(since))
+                || now.saturating_sub(view.last_activity_ms) > MAX_STALE_AGE_MS
+                || pending(&view.books.artifacts, now) >= MAX_PENDING_STALE_DECISIONS_PER_AGENT
+            {
+                continue;
+            }
+            if capacity(&directory, now) == 0 {
+                break;
+            }
+            let request = Want::GoalQuestion(Box::new(ask));
+            match library::publish_request(self.app, owner, request).await {
+                Ok(_) => *self.remaining -= 1,
+                Err(error) if error.message() == "decision source changed" => {}
+                Err(_) => {
+                    // The owner may have committed before the reply failed.
+                    *self.remaining = 0;
+                    eprintln!("clarp-host: Goal keeper could not publish a goal decision");
+                }
+            }
+        }
+    }
+
+    async fn enabled(&self) -> bool {
         let app = self.app;
         let enabled = app
             .janitors
@@ -237,15 +330,7 @@ impl Sweep<'_> {
             })
             .await
             .unwrap_or(false);
-        if !enabled || module_janitor::runtime_policy(app).as_ref() != Some(self.policy) {
-            return;
-        }
-        let request = Want::GoalQuestion(Box::new(question(plan, status, age, why)));
-        if let Err(error) = library::publish_request(app, owner, request).await
-            && error.message() != "decision source changed"
-        {
-            eprintln!("clarp-host: Goal keeper could not publish a goal decision");
-        }
+        enabled && module_janitor::runtime_policy(app).as_ref() == Some(self.policy)
     }
 
     pub async fn reconcile(&self, owner: &Member) {

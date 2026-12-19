@@ -326,7 +326,7 @@ struct Open {
 async fn open_goals(
     directory: &Directory,
     scope: &Map<String, Value>,
-    sweep: &stale::Sweep<'_>,
+    sweep: &mut stale::Sweep<'_>,
 ) -> Vec<Open> {
     let mut open = Vec::new();
     for member in &directory.members {
@@ -348,7 +348,7 @@ async fn open_goals(
         sweep.reconcile(member).await;
         for plan in view.books.goals.plans() {
             if matches!(plan.status.as_str(), "paused" | "blocked") {
-                sweep.check(member, plan, None).await;
+                sweep.consider(member, plan, None);
                 continue;
             }
             let Some(goal) = plan.goal.as_ref().filter(|_| plan.status == "active") else {
@@ -373,6 +373,7 @@ async fn keep_goals(
     config: &Value,
     scope: &Map<String, Value>,
     policy: &ModulePolicy,
+    remaining: &mut usize,
 ) -> (bool, bool) {
     let mut watch = rules::watch(config);
     let (_, effective) = module_janitor::effective(config, module_janitor::base_seconds(app), policy);
@@ -392,14 +393,16 @@ async fn keep_goals(
         progress = fresh();
     }
     let directory = app.fleet.directory();
-    let sweep = stale::Sweep {
+    let mut sweep = stale::Sweep {
+        remaining,
+        candidates: HashMap::new(),
         app,
         janitor,
         policy,
         now,
         generation: generation.as_u64().unwrap_or_default(),
     };
-    let open = open_goals(&directory, scope, &sweep).await;
+    let open = open_goals(&directory, scope, &mut sweep).await;
     let has_open = !open.is_empty();
     let ids: Vec<String> = open.iter().map(|goal| goal.plan_id.clone()).collect();
     app.keeper.forget_all_but(&ids);
@@ -422,7 +425,7 @@ async fn keep_goals(
             if let Some(plan) = view.books.goals.plan(plan_id)
                 && plan.revision == read.revision
             {
-                sweep.check(&goal.owner, plan, Some(&read.world())).await;
+                sweep.consider(&goal.owner, plan, Some(&read.world()));
             }
             worlds.insert(plan_id, read);
         }
@@ -431,6 +434,7 @@ async fn keep_goals(
             needs_catch_up: goal.needs_catch_up,
         });
     }
+    sweep.publish().await;
     let mut ready = {
         let mut look = |plan_id: &str, _: bool| match worlds.get(plan_id) {
             Some(read) => rules::watched(read.activity(), &watch),
@@ -595,6 +599,7 @@ pub(super) async fn pass(
     checks.retain(|id, _| keepers.iter().any(|(keeper, _, _)| keeper == id));
     let mut has_active_work = false;
     let mut wait = every;
+    let mut budget = None;
     for (janitor, config, scope) in keepers {
         let (_, cfg) = module_janitor::effective(&config, module_janitor::base_seconds(app), &policy);
         if !cfg.enabled {
@@ -616,7 +621,12 @@ pub(super) async fn pass(
             }
             wait = wait.min(cadence);
         }
-        let (ran, has_open) = keep_goals(app, &janitor, &config, &scope, &policy).await;
+        // The pass lock serializes all GoalQuestion writers. Share the initial
+        // budget across keepers and never refill it from this pass's withdrawals.
+        let remaining = budget
+            .get_or_insert_with(|| stale::capacity(&app.fleet.directory(), app.clock.now_ms()));
+        let (ran, has_open) =
+            keep_goals(app, &janitor, &config, &scope, &policy, remaining).await;
         if let Some(seconds) = interval {
             checks.insert(janitor, (checked, generation, seconds, has_open));
         }
