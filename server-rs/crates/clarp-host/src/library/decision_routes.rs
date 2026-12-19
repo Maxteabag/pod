@@ -49,9 +49,15 @@ pub(crate) async fn asked_of<'a>(
     data: impl Into<DecisionRequest<'a>>,
 ) -> Result<Value, ApiError> {
     let DecisionRequest { fields, guard } = data.into();
-    let asked = ask_agent(member, Want::Request(Box::new(ask_of(fields)), guard))
-        .await?
-        .artifact;
+    publish_request(app, member, Want::Request(Box::new(ask_of(fields)), guard)).await
+}
+
+pub(crate) async fn publish_request(
+    app: &App,
+    member: &Member,
+    request: Want,
+) -> Result<Value, ApiError> {
+    let asked = ask_agent(member, request).await?.artifact;
     if let Some(id) = asked["decision"]["decision_id"].as_str()
         && asked["decision"]["status"] == "pending"
         && let Err(why) = app
@@ -457,6 +463,16 @@ pub(crate) async fn decide(
         .artifacts
         .of_decision(&decision_id)
         .is_some_and(|card| card.payload.contains_key("oauth_connector"));
+    // A goal override can only come from the owner. Free text keeps the
+    // ordinary delivery, delegation and undo rules.
+    if let Want::Resolve { answer: Some(answer), .. } = &want
+        && answer.get("option_id").is_some()
+        && view.books.artifacts.of_decision(&decision_id)
+            .is_some_and(crate::keeper::stale::is_card)
+        && (!principal.is_some_and(|p| p.connector_owner(app)) || turn.is_some() || on_behalf.is_some())
+    {
+        return Err(refused(StatusCode::FORBIDDEN, "goal actions require the user"));
+    }
     if connector {
         if matches!(want, Want::Undo { .. }) {
             return Err(refused(StatusCode::CONFLICT, "too_late"));

@@ -349,17 +349,44 @@ impl GoalBook {
         if status == "completed" {
             require_completion(plan)?;
         }
+        Ok(Self::finished(plan, status, reason, now))
+    }
+
+    /// Explicit user closeout. Keep missing evidence and unfinished steps visible.
+    /// Ordinary tool completion still requires every criterion and required step.
+    pub fn complete_by_user(
+        &self,
+        plan_id: &str,
+        revision: i64,
+        reason: &str,
+        now: i64,
+    ) -> Result<Change, Refused> {
+        let Some(plan) = self.plan(plan_id).filter(|plan| {
+            plan.goal.is_some() && matches!(plan.status.as_str(), "active" | "paused" | "blocked")
+        }) else {
+            return refuse("goal is closed");
+        };
+        check_revision(plan, Some(revision), || format!("get {plan_id}"))?;
+        Ok(Self::finished(plan, "completed", reason, now))
+    }
+
+    fn finished(plan: &Plan, status: &str, reason: &str, now: i64) -> Change {
         let mut plan = plan.clone();
         note(&mut plan, status, json!({ "reason": reason }), now);
-        close_running(&mut plan, status, now);
+        if status == "completed" {
+            // An override ends the clock without claiming a running step succeeded.
+            freeze_running(&mut plan, now);
+        } else {
+            close_running(&mut plan, status, now);
+        }
         plan.status = status.to_string();
         plan.updated_at = now;
         plan.completed_at = Some(now);
         plan.revision += 1;
-        Ok(Change {
+        Change {
             plan,
             documents: Vec::new(),
-        })
+        }
     }
 
     /// The versions a list of document changes makes, each on top of the newest there is.

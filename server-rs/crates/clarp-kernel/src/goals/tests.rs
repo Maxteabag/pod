@@ -903,3 +903,25 @@ fn dormant_slim_shrinks_snapshot_preserves_digest_and_reads_legacy_v1() {
     assert_eq!(v1_loaded, book);
     assert!(!v1_loaded.is_dehydrated());
 }
+
+#[test]
+fn explicit_user_completion_preserves_evidence_and_checks_the_revision() {
+    let mut ids = counter();
+    let mut book = GoalBook::new();
+    let id = a_goal(&mut book, &mut ids);
+    assert!(book.finish(&id, "completed", "", Some(0), 2_000).is_err());
+    let change = book
+        .act_for_user(&id, 0, "pause", &json!({"reason":"Stop"}), &mut world(2_000, &mut ids))
+        .unwrap();
+    keep(&mut book, &change, 2_000);
+    assert!(book.complete_by_user(&id, 0, "Mark done", 3_000).is_err());
+    let change = book.complete_by_user(&id, 1, "Mark done", 3_000).unwrap();
+    keep(&mut book, &change, 3_000);
+    let plan = book.get(&id, 3_000).unwrap();
+    assert_eq!(plan["status"], "completed");
+    assert_eq!(plan["goal"]["continuation"]["state"], "completed");
+    assert_eq!(plan["goal"]["continuation"]["reason"], "Mark done");
+    assert_eq!(plan["goal"]["criteria"][0]["evidence"], "");
+    assert_eq!(plan["items"][0]["status"], "pending");
+    assert!(book.complete_by_user(&id, 2, "Mark done", 4_000).is_err());
+}
