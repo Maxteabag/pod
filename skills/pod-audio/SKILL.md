@@ -24,6 +24,13 @@ with client contract 132 and Desktop Canvas with chapter support display
 the chapter list. Desktop streams published audio and cover media from
 the artifact's Host.
 
+- **Cover art (required for audiobooks / long-form audio).** Always attach
+  high-resolution square cover art (`thumbnail_url`, at least `1024×1024`
+  JPEG/PNG) when publishing audiobooks or long-form audio so the Lock Screen
+  and player never fall back to a placeholder. Prefer real cover artwork
+  extracted from the source/workbook PDF when available; otherwise generate
+  clean, high-resolution square cover art and publish it via
+  `pod-media-publish`.
 - **One file.** Publish the recording as usual. Add `chapters` with a
   `title` and `start_ms` for each chapter, plus optional `end_ms` or
   `duration_ms`. Each timestamp is relative to the recording. When
