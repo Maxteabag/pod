@@ -94,18 +94,27 @@ pub fn tracing() -> bool {
 
 /// Consume a selection before shortcut lookup, even when copying fails or
 /// the field masks its value. Falling through could stop a busy agent.
-fn with_selection(window: &slint::Window, copy: impl FnOnce(&str)) -> bool {
+fn with_selection(window: &slint::Window, cut: bool, copy: impl FnOnce(&str) -> Result<(), String>) -> bool {
+    use i_slint_core::items::TextChangeNotify;
     let inner = i_slint_core::window::WindowInner::from_pub(window);
     let Some(item) = inner.focus_item.borrow().upgrade() else { return false };
     let Some(input) = item.downcast::<i_slint_core::items::TextInput>() else { return false };
     let pin = input.as_pin_ref();
+    if cut && (pin.read_only() || !pin.enabled()) {
+        return false;
+    }
+    // Slint orders the byte offsets even when the drag went backwards.
     let (start, end) = pin.selection_anchor_and_cursor();
     if start == end {
         return false;
     }
     // Respect TextInput's password guard even for alternate copy chords.
     if !pin.is_password() && let Some(selected) = pin.text().get(start..end) {
-        copy(selected);
+        match copy(selected) {
+            Ok(()) if cut => pin.delete_selection(&inner.window_adapter(), &item, TextChangeNotify::TriggerCallbacks),
+            Ok(()) => {}
+            Err(error) => eprintln!("clarp-slint: could not copy selection: {error}"),
+        }
     }
     true
 }
@@ -113,16 +122,19 @@ fn with_selection(window: &slint::Window, copy: impl FnOnce(&str)) -> bool {
 #[cfg(feature = "e2e")]
 pub fn focused_selected_text(window: &slint::Window) -> Option<String> {
     let mut selected = None;
-    with_selection(window, |text| selected = Some(text.to_owned()));
+    with_selection(window, false, |text| {
+        selected = Some(text.to_owned());
+        Ok(())
+    });
     selected
 }
 
 pub fn copy_focused_selection(window: &slint::Window) -> bool {
-    with_selection(window, |selected| {
-        if let Err(error) = super::clipboard::copy_in(Some(window), selected) {
-            eprintln!("clarp-slint: could not copy selection: {error}");
-        }
-    })
+    with_selection(window, false, |text| super::clipboard::copy_in(Some(window), text))
+}
+
+pub fn cut_focused_selection(window: &slint::Window) -> bool {
+    with_selection(window, true, |text| super::clipboard::copy_in(Some(window), text))
 }
 
 /// Deliver to the same editable item only. A pane can be reused for a
@@ -272,48 +284,55 @@ pub fn release_all_modifiers(window: &slint::Window) {
     }
 }
 
-/// A key Slint read with `read` held: when the window system says some of
-/// them are up, they are released and the key is sent again without them
-/// (true: the key is taken). Modifier keys themselves pass.
-pub fn correct(text: &str, read: Modifiers) -> bool {
-    if is_modifier(text) {
-        modifier_key_seen();
+/// A compositor can change the mask without sending a modifier key press.
+/// Trust the whole mask, including keys Slint never saw go down.
+pub fn effective_modifiers(read: Modifiers) -> Modifiers {
+    if let Some(reported) = REPORTED.with(Cell::get) {
+        return reported;
+    }
+    // A physical key may precede its report. Recover from a lost release
+    // after the grace period, but keep headless input without reports intact.
+    if MODIFIER_SEEN_AT.with(Cell::get).is_some_and(|at| at.elapsed() > std::time::Duration::from_millis(250)) {
+        Modifiers::default()
+    } else {
+        read
+    }
+}
+
+/// A handled shortcut must never be typed a second time.
+pub fn release_stale(read: Modifiers, effective: Modifiers) {
+    schedule_release(stale_against(read, effective), None);
+}
+
+/// Replay only when removing stale keys will give Slint the right mask.
+/// Otherwise the caller must route the injected shortcut synchronously.
+pub fn correct(text: &str, read: Modifiers, effective: Modifiers) -> bool {
+    let missing = stale_against(effective, read);
+    if missing.any() {
+        release_stale(read, effective);
         return false;
     }
-    let reported = match REPORTED.with(Cell::get) {
-        Some(mods) => mods,
-        None => {
-            // If a modifier key arrived more than 250ms ago with no follow-up
-            // `ModifiersChanged` (e.g. XWayland swallowed the release across a
-            // compositor workspace switch), fall back to empty modifiers so
-            // stale Ctrl/Alt/Meta cannot lock out the keyboard forever.
-            let expired = MODIFIER_SEEN_AT
-                .with(Cell::get)
-                .is_some_and(|at| at.elapsed() > std::time::Duration::from_millis(250));
-            if expired {
-                Modifiers::default()
-            } else {
-                return false;
-            }
-        }
-    };
-    let stale = stale_against(read, reported);
+    schedule_release(stale_against(read, effective), Some(text))
+}
+
+fn schedule_release(stale: Modifiers, text: Option<&str>) -> bool {
     if !stale.any() {
         return false;
     }
-    eprintln!("clarp-slint: keyboard: {stale:?} still down in the window but up in the window system; releasing");
-    let text = slint::SharedString::from(text);
+    let text = text.map(slint::SharedString::from);
     // After this event: Slint is still delivering it.
-    let replay = move || {
+    let release = move || {
         use slint::ComponentHandle;
         let Some(window) = crate::window() else { return };
         for key in stale.keys() {
             window.window().dispatch_event(WindowEvent::KeyReleased { text: key.into() });
         }
-        window.window().dispatch_event(WindowEvent::KeyPressed { text });
+        if let Some(text) = text {
+            window.window().dispatch_event(WindowEvent::KeyPressed { text });
+        }
     };
-    if let Err(error) = slint::invoke_from_event_loop(replay) {
-        eprintln!("clarp-slint: keyboard: cannot send the key again: {error}");
+    if let Err(error) = slint::invoke_from_event_loop(release) {
+        eprintln!("clarp-slint: keyboard: cannot release stale modifiers: {error}");
         return false;
     }
     true
@@ -325,6 +344,21 @@ mod tests {
 
     fn held(control: bool, alt: bool, shift: bool, meta: bool) -> Modifiers {
         Modifiers { control, alt, shift, meta }
+    }
+
+    #[test]
+    fn reported_mask_replaces_slints_keys_in_both_directions() {
+        let meta = held(false, false, false, true);
+        assert_eq!(effective_modifiers(meta), meta);
+        for mask in [held(true, false, false, false), held(false, true, true, false)] {
+            reported(mask);
+            assert_eq!(effective_modifiers(meta), mask);
+            assert_eq!(effective_modifiers(Modifiers::default()), mask);
+        }
+        modifier_key_seen();
+        assert_eq!(effective_modifiers(meta), meta);
+        MODIFIER_SEEN_AT.with(|t| t.set(Some(std::time::Instant::now() - std::time::Duration::from_secs(1))));
+        assert_eq!(effective_modifiers(meta), Modifiers::default());
     }
 
     #[test]
@@ -366,11 +400,11 @@ mod tests {
         // read the same way, agrees, so the key is not sent again bare.
         let slint_read = if cfg!(target_os = "macos") { held(true, false, false, false) } else { held(false, false, false, true) };
         reported(Modifiers::from_window_system(false, false, false, true));
-        assert!(!correct("k", slint_read), "Cmd+K stays Cmd+K");
+        assert!(!correct("k", slint_read, effective_modifiers(slint_read)), "Cmd+K stays Cmd+K");
         // And the real Control key.
         let slint_read = if cfg!(target_os = "macos") { held(false, false, false, true) } else { held(true, false, false, false) };
         reported(Modifiers::from_window_system(true, false, false, false));
-        assert!(!correct("k", slint_read), "Ctrl+K stays Ctrl+K");
+        assert!(!correct("k", slint_read, effective_modifiers(slint_read)), "Ctrl+K stays Ctrl+K");
     }
 
     #[test]
@@ -397,10 +431,10 @@ mod tests {
     fn a_modifier_key_waits_for_the_window_systems_report() {
         reported(Modifiers::default());
         // Ctrl goes down: until the window system reports it, nothing is stale.
-        assert!(!correct(&slint::SharedString::from(Key::Control), held(true, false, false, false)));
+        assert!(!crate::commands::shortcut(&slint::SharedString::from(Key::Control), true, false, false, false, false));
         assert_eq!(REPORTED.with(Cell::get), None);
-        assert!(!correct("k", held(true, false, false, false)), "Ctrl+K before the report is Ctrl+K");
+        assert_eq!(effective_modifiers(held(true, false, false, false)), held(true, false, false, false), "Ctrl+K before the report is Ctrl+K");
         reported(held(true, false, false, false));
-        assert!(!correct("k", held(true, false, false, false)), "and after a report that Ctrl is held");
+        assert_eq!(effective_modifiers(held(true, false, false, false)), held(true, false, false, false), "and after a report that Ctrl is held");
     }
 }

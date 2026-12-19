@@ -7,6 +7,8 @@ use super::*;
 pub(super) fn composer_check(out: String) {
     use slint::platform::Key;
     let out2 = out.clone();
+    let released = Rc::new(Cell::new(false));
+    let saw_release = released.clone();
     let stages: Vec<Stage> = vec![
         ("rachel open", Box::new(|app, _, _| {
             let open = app.engine.borrow().conversation("rachel").is_some_and(|c| !c.loading() && !c.rows().is_empty());
@@ -33,7 +35,7 @@ pub(super) fn composer_check(out: String) {
             headless::type_text("draft one");
             true
         })),
-        ("typed", Box::new(move |app, window, _| {
+        ("typed", Box::new(move |app, _, _| {
             if app_now().active_draft() != "draft one" {
                 return false;
             }
@@ -50,6 +52,35 @@ pub(super) fn composer_check(out: String) {
             crate::platform::clipboard::copy("draft one").unwrap();
             headless::press_with(&[Key::Shift], Key::Insert);
             check(app_now().active_draft() == "draft one", "Shift+Insert uses the same private clipboard");
+            headless::press_with(&[Key::Control], "a");
+            crate::platform::clipboard::copy("første").unwrap();
+            headless::injected_control("v");
+            check(app_now().active_draft() == "første", "injected Ctrl+V replaces the selection immediately");
+            true
+        })),
+        ("cut draft", Box::new(|app, _, _| {
+            check(app.active_draft() == "første", "no bare v was replayed");
+            headless::press_with(&[Key::Control], "a");
+            crate::platform::clipboard::copy("before").unwrap();
+            headless::injected_control("x");
+            check(app.active_draft().is_empty() && crate::platform::clipboard::text().as_deref() == Some("første"),
+                "injected Ctrl+X copies and deletes the focused draft selection");
+            true
+        })),
+        ("restore draft", Box::new(|app, window, _| {
+            check(app.active_draft().is_empty(), "no bare x was replayed");
+            headless::modifiers_changed(crate::platform::keyboard::Modifiers { control: true, ..Default::default() });
+            headless::press("c");
+            headless::modifiers_changed(Default::default());
+            check(app.active_draft().is_empty(), "an idle injected Ctrl+C without a selection never types c");
+            headless::press_with(&[Key::Control], "z");
+            check(app.active_draft() == "første", "undo restores the cut text");
+            headless::press_with(&[Key::Control], "a");
+            crate::platform::clipboard::copy("draft one").unwrap();
+            headless::modifiers_changed(crate::platform::keyboard::Modifiers { shift: true, ..Default::default() });
+            headless::press(Key::Insert);
+            headless::modifiers_changed(Default::default());
+            check(app.active_draft() == "draft one", "injected Shift+Insert pastes text");
             window.invoke_chat_chosen("mike".into());
             true
         })),
@@ -122,7 +153,7 @@ pub(super) fn composer_check(out: String) {
             check(app.engine.borrow().draft("rachel").is_empty(), "and the saved draft");
             true
         })),
-        ("working", Box::new(|app, _window, _| {
+        ("working", Box::new(move |app, window, _| {
             let state = app.engine.borrow().roster().find("rachel").map(|a| a.latest_state.clone()).unwrap_or_default();
             if state != "thinking" {
                 return false;
@@ -132,6 +163,22 @@ pub(super) fn composer_check(out: String) {
             headless::press_with(&[Key::Control], "c");
             check(crate::platform::clipboard::text().as_deref() == Some("keep running"),
                 "Ctrl+C on a selection copies while the agent works");
+            let released = released.clone();
+            window.on_key_released(move |text, control, alt, shift, meta| {
+                if text == slint::SharedString::from(Key::Meta) && !meta {
+                    released.set(true);
+                }
+                crate::commands::key_released(&text, control, alt, shift, meta);
+            });
+            crate::platform::clipboard::copy("before").unwrap();
+            headless::injected_control("c");
+            check(crate::platform::clipboard::text().as_deref() == Some("keep running"),
+                "injected Ctrl+C copies before stop-agent while busy");
+            true
+        })),
+        ("after injected copy", Box::new(move |app, _, _| {
+            check(saw_release.get(), "the shortcut released stale Meta");
+            check(app.active_draft() == "keep running", "no bare c was replayed");
             headless::press(Key::Backspace);
             headless::press(Key::Escape);
             true

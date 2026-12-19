@@ -182,6 +182,8 @@ pub fn refocus_check(out: String) {
             }
             check(true, "J moves the cursor once the window system says Alt is up");
             shot(&out4, "refocus-04-lost-release");
+            headless::injected_control("k");
+            check(window.get_switcher_open(), "injected Ctrl+K opens the switcher synchronously");
             true
         })),
     ];
