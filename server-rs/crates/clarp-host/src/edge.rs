@@ -97,7 +97,7 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
 .when_read()];
 
 /// The contract this Host speaks. Apps discover available features in `FEATURES`.
-pub const HOST_CONTRACT: u64 = 266;
+pub const HOST_CONTRACT: u64 = 267;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// Advertise optional capabilities only when this Host can serve them.
@@ -105,6 +105,7 @@ const CHIP: &str = "live_activity_push";
 const SEATS: &str = "hotseat_desk";
 
 pub const FEATURES: &[(&str, u64)] = &[
+    ("delegator_history", 267),
     ("e2e_tunnel_v1", 256),
     // What agents make and ask: the library, the inbox, requests and every way they end.
     // `GET /attention/inbox`: what agents made, a page at a time.

@@ -59,7 +59,22 @@ fn held(row: &Value, ours: Result<Value, Refused>, what: &str) -> (usize, usize)
 #[test]
 fn the_catalogue_matches_the_contract_fixture() {
     let vectors = vectors();
-    assert_eq!(json!(janitors::templates()), vectors["templates"]);
+    let mut templates = vectors["templates"].clone();
+    // The Delegator still defaults to the recorded timeout and now accepts a larger ceiling.
+    let delegator = templates
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|template| template["id"] == "message-delegator")
+        .unwrap();
+    let timeout = delegator["options"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|option| option["key"] == "timeout_ms")
+        .unwrap();
+    timeout["max"] = json!(180_000);
+    assert_eq!(json!(janitors::templates()), templates);
     assert_eq!(json!(janitors::triggers()), vectors["triggers"]);
     assert_eq!(json!(janitors::turn_templates()), vectors["turn_templates"]);
     assert_eq!(json!(janitors::roles()), vectors["roles"]);

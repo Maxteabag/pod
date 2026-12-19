@@ -265,6 +265,8 @@ mod render_spec_export;
 mod report_recovery;
 #[path = "host/roster_fields.rs"]
 mod roster_fields;
+#[path = "host/router_history.rs"]
+mod router_history;
 #[path = "host/router_phrases.rs"]
 mod router_phrases;
 #[path = "host/send_while_busy.rs"]

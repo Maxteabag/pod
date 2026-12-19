@@ -32,6 +32,17 @@ usage where available. Use `pod-admin janitor inspect clarp-goal-keeper` to see
 its backend, scope, and attachments. Organization tier policy can suppress
 the keeper's Global-residency model lane.
 
+## Message Delegator
+
+On a Host advertising `delegator_history` (contract 267), Message Delegator
+uses the Host's transcript index to find relevant existing agents, including
+idle agents. If the Host can run `recall-fast` or `recall`, it also considers
+matches from earlier conversations across the owner's machines. Call routing
+uses transcript evidence from call participants, and bound-provider chats are
+excluded. Set `timeout_ms` from the Message Delegator's Janitor options. It
+defaults to 30,000 ms and accepts up to 180,000 ms per model attempt. Transcript
+search has a separate budget of up to 25 seconds.
+
 ## Visual identity
 
 Janitors are rusty metal maintenance robots, not ordinary human portraits.

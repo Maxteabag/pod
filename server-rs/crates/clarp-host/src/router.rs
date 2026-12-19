@@ -24,6 +24,7 @@
 //! words are shown of the twenty that were last active, and always of the agent the
 //! message was said to and of the one that is open.
 
+mod history;
 pub(crate) mod phrases;
 
 use std::collections::BTreeMap;
@@ -39,7 +40,9 @@ use clarp_kernel::python;
 use clarp_kernel::router::flow::{
     self, Begun, Book, Done, Effect, Give, Next, Outcome, Routing, Say, Start,
 };
-use clarp_kernel::router::packet::{Came, InView, Member, Said, State as Doing, in_view};
+use clarp_kernel::router::packet::{
+    Came, InView, Member, Said, State as Doing, in_view_with_promotions,
+};
 use clarp_kernel::router::{self as rules, JOB, POLICY};
 use clarp_protocol::requests::SendRequest;
 use clarp_protocol::responses::SendResponse;
@@ -217,6 +220,7 @@ async fn members(
     only: Option<&[String]>,
     asked_for: bool,
     whole: bool,
+    promoted_agent_ids: &[String],
 ) -> Vec<Member> {
     let directory = app.fleet.directory();
     let open = directory.focus.as_deref();
@@ -258,7 +262,7 @@ async fn members(
         scope_all: whole,
         now_ms: app.clock.now_ms(),
     };
-    let chosen: Vec<String> = in_view(&view)
+    let chosen: Vec<String> = in_view_with_promotions(&view, promoted_agent_ids)
         .into_iter()
         .filter(|(_, detail)| *detail)
         .map(|(member, _)| member.agent_id.clone())
@@ -604,7 +608,7 @@ pub(crate) async fn route(
     }
     let text = python::strip(&request.text);
     let given = desk.read(app, |book| book.given.clone()).await?;
-    let mut agents = members(app, &given, requested, only, asked_for, false).await;
+    let mut agents = members(app, &given, requested, only, asked_for, false, &[]).await;
     let message = flow::Message {
         text,
         requested_session: requested,
@@ -627,6 +631,25 @@ pub(crate) async fn route(
             (kept.await?, moved)
         }
         Begun::Ask(mut routing) => {
+            let evidence = history::collect(app, text, only).await;
+            let history = evidence.for_directory(&app.fleet.directory(), only);
+            if !history.is_empty() {
+                agents = members(
+                    app,
+                    &given,
+                    requested,
+                    only,
+                    asked_for,
+                    false,
+                    &history.promoted_agent_ids,
+                )
+                .await;
+                desk.step(app, &agents, |book, around| {
+                    let history = evidence.for_directory(&app.fleet.directory(), only);
+                    book.enrich(&mut routing, around, history);
+                })
+                .await?;
+            }
             let first = ask(app, &routing, "initial").await;
             let answered = desk.step(app, &agents, |book, around| {
                 book.answered(&mut routing, first, around)
@@ -634,9 +657,20 @@ pub(crate) async fn route(
             let mut next = answered.await?;
             if next == Next::AskAgain {
                 // Everyone is put in view: now the others' last words are read too.
-                agents = members(app, &given, requested, only, asked_for, true).await;
+                let history = evidence.for_directory(&app.fleet.directory(), only);
+                agents = members(
+                    app,
+                    &given,
+                    requested,
+                    only,
+                    asked_for,
+                    true,
+                    &history.promoted_agent_ids,
+                )
+                .await;
                 let widened = desk.step(app, &agents, |book, around| {
-                    book.widen(&mut routing, around)
+                    let history = evidence.for_directory(&app.fleet.directory(), only);
+                    book.enrich(&mut routing, around, history);
                 });
                 widened.await?;
                 let second = ask(app, &routing, "broad").await;
