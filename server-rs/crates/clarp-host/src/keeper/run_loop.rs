@@ -323,7 +323,11 @@ struct Open {
 
 /// The open goals of the agents a keeper with this scope keeps for: durable goals that are
 /// active, of agents that are no janitors and were not put away.
-fn open_goals(directory: &Directory, scope: &Map<String, Value>, now: i64) -> Vec<Open> {
+async fn open_goals(
+    directory: &Directory,
+    scope: &Map<String, Value>,
+    sweep: &stale::Sweep<'_>,
+) -> Vec<Open> {
     let mut open = Vec::new();
     for member in &directory.members {
         let record = &member.record;
@@ -334,20 +338,27 @@ fn open_goals(directory: &Directory, scope: &Map<String, Value>, now: i64) -> Ve
             bound: record.bound(),
             ..Agent::default()
         };
-        if !in_scope(scope, &target) {
+        if record.deleted_at_ms.is_some() || !in_scope(scope, &target) {
             continue;
         }
         let view = member.agent.view();
+        if view.status.moved.is_some() || view.books.goals.is_empty() {
+            continue;
+        }
+        sweep.reconcile(member).await;
         for plan in view.books.goals.plans() {
-            let open_now = plan.status == "active";
-            let Some(goal) = plan.goal.as_ref().filter(|_| open_now) else {
+            if matches!(plan.status.as_str(), "paused" | "blocked") {
+                sweep.check(member, plan, None).await;
+                continue;
+            }
+            let Some(goal) = plan.goal.as_ref().filter(|_| plan.status == "active") else {
                 continue;
             };
             let read = light(goal);
             open.push(Open {
                 owner: member.clone(),
                 plan_id: plan.plan_id.clone(),
-                needs_catch_up: rules::needs_catch_up(&read, &plan.status, plan.created_at, now),
+                needs_catch_up: rules::needs_catch_up(&read, &plan.status, plan.created_at, sweep.now),
             });
         }
     }
@@ -381,7 +392,14 @@ async fn keep_goals(
         progress = fresh();
     }
     let directory = app.fleet.directory();
-    let open = open_goals(&directory, scope, now);
+    let sweep = stale::Sweep {
+        app,
+        janitor,
+        policy,
+        now,
+        generation: generation.as_u64().unwrap_or_default(),
+    };
+    let open = open_goals(&directory, scope, &sweep).await;
     let has_open = !open.is_empty();
     let ids: Vec<String> = open.iter().map(|goal| goal.plan_id.clone()).collect();
     app.keeper.forget_all_but(&ids);
@@ -400,6 +418,12 @@ async fn keep_goals(
             let Some(read) = read else {
                 continue;
             };
+            let view = goal.owner.agent.view();
+            if let Some(plan) = view.books.goals.plan(plan_id)
+                && plan.revision == read.revision
+            {
+                sweep.check(&goal.owner, plan, Some(&read.world())).await;
+            }
             worlds.insert(plan_id, read);
         }
         listed.push(rules::Open {
@@ -547,7 +571,7 @@ async fn keep_goals(
 
 /// One pass over the keepers that are on. One run is made at most, as on the Python Host.
 /// Returns `true` when at least one enabled keeper is watching active durable goals.
-async fn pass(
+pub(super) async fn pass(
     app: &App,
     checks: &mut HashMap<String, (Instant, u64, u64, bool)>,
     every: Duration,

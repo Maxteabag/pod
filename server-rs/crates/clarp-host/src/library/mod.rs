@@ -80,7 +80,9 @@ pub(crate) use cache::{
     lookup_scoped_artifacts, parse_artifacts_cache_key, store_scoped_artifacts,
 };
 pub(crate) use decision_routes::KEPT as DECISION_OWNERS;
-pub(crate) use decision_routes::{DecisionRequest, asked_of, decide, decision_notice, request};
+pub(crate) use decision_routes::{
+    DecisionRequest, asked_of, decide, decision_notice, publish_request, request,
+};
 pub(crate) use pages::shown;
 pub use port::{ArtifactsPort, routes_for};
 pub use type_routes::{ArtifactTypesPort, routes_for as artifact_type_routes_for};
@@ -160,6 +162,7 @@ pub enum Want {
     },
     /// A request to the user.
     Request(Box<Ask>, Option<DecisionGuard>),
+    GoalQuestion(Box<Ask>),
     Resolve {
         decision_id: String,
         expected_revision: i64,

@@ -245,7 +245,7 @@ pub(super) fn kept_goal(change: &GoalChange) -> Kept<'_> {
 
 /// The artifact a plan is shown as in the apps, as a change of the plan leaves it: made
 /// with the plan, under the title the plan was given, and following its state from then on.
-pub(super) fn plan_shown(
+pub(crate) fn plan_shown(
     actor: &Actor,
     record: &AgentRecord,
     change: &GoalChange,
@@ -298,7 +298,7 @@ pub(super) const CARRIED: &str = "Antigravity pruned the conversation; Clarp con
                        opens with its record of the old one";
 
 /// Asks an agent's book of goals something, with the world around it as its actor has it.
-pub(super) fn with_goals<T>(
+pub(crate) fn with_goals<T>(
     actor: &Actor,
     now_ms: i64,
     ask: impl FnOnce(&GoalBook, &mut World<'_>) -> T,

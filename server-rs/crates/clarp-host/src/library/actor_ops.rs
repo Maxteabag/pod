@@ -1,6 +1,7 @@
 //! Actor-thread artifact settlement and mutation execution.
 
 use super::*;
+use crate::keeper::stale;
 
 fn kept(artifacts: &[Artifact]) -> Kept<'_> {
     Kept {
@@ -193,15 +194,18 @@ pub fn carry_out(
                 };
                 made(book.create(maker, new, &mut ctx))
             }
-            Want::Request(ask, guard) => {
+            Want::Request(ask, _) | Want::GoalQuestion(ask) => {
                 // Close the gap between the observer's last read and this actor command.
-                if let Some(guard) = guard
-                    && (record.conversation_id != guard.conversation
+                let stale_source = match want {
+                    Want::Request(_, Some(guard)) => record.conversation_id != guard.conversation
                         || actor.head_revision() != guard.head
                         || actor.queue_state().revision != guard.queue_revision
                         || actor.moved().is_some()
-                        || guard.covered(book, &ask.reference_id, now))
-                {
+                        || guard.covered(book, &ask.reference_id, now),
+                    Want::GoalQuestion(_) => !stale::can_ask(actor, record, ask),
+                    _ => false,
+                };
+                if stale_source {
                     return Ok(Carried {
                         said: Err(Refused {
                             why: Why::Value,
@@ -220,8 +224,18 @@ pub fn carry_out(
                     page: &page,
                 };
                 changed(
-                    book.ask(maker, ask, &mut ctx)
-                        .map(|artifact| (artifact, true)),
+                    book.ask(maker, ask, &mut ctx).and_then(|artifact| {
+                        // An ordinary request cannot designate itself as a Host action.
+                        if !matches!(want, Want::GoalQuestion(_))
+                            && artifact.payload.contains_key(stale::KEY)
+                        {
+                            return Err(Refused {
+                                why: Why::Value,
+                                message: "reserved goal decision payload".into(),
+                            });
+                        }
+                        Ok((artifact, true))
+                    }),
                 )
             }
             Want::CheckNativeAction {
@@ -301,7 +315,13 @@ pub fn carry_out(
                     designated,
                     verified,
                 };
-                changed(book.resolve(decision_id, &given, &by, &|_| *known, now))
+                if let Some(card) = book.of_decision(decision_id)
+                    && stale::withdrawn(card)
+                {
+                    Ok((card.clone(), false, None))
+                } else {
+                    changed(book.resolve(decision_id, &given, &by, &|_| *known, now))
+                }
             }
             Want::Dismiss {
                 decision_id,
@@ -395,7 +415,7 @@ pub fn carry_out(
             }
         }
     };
-    let (artifact, changed, page) = match decided {
+    let (mut artifact, changed, page) = match decided {
         Ok(decided) => decided,
         Err(refused) => {
             return Ok(Carried {
@@ -413,7 +433,18 @@ pub fn carry_out(
             .map_err(|error| ActorError::Io(format!("a report's page was not kept: {error}")))?;
     }
     if changed {
-        outs.push(actor.keep(&kept(std::slice::from_ref(&artifact)), now)?);
+        if matches!(want, Want::Resolve { .. }) && stale::is_card(&artifact) {
+            match stale::resolve(actor, record, &mut artifact, now)? {
+                Ok(out) => outs.push(out),
+                Err(why) => return Ok(Carried {
+                    said: Err(why),
+                    outs,
+                    taken_back: None,
+                }),
+            }
+        } else {
+            outs.push(actor.keep(&kept(std::slice::from_ref(&artifact)), now)?);
+        }
     }
     // The artifact is shown as the change left it; then an answer is told to its agent.
     let shown = artifact.public(&record.persona, actor.goals(), now);

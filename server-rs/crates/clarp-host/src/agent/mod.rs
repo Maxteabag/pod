@@ -235,8 +235,9 @@ mod services;
 mod setup;
 use setup::{
     CARRIED, SpeaksGuard, Stall, ToldArtifact, apply_record_to_setup, chat_view, keep_goal,
-    kept_goal, plan_shown, seen_end, told_artifact, unavailable, wake_message_id, with_goals,
+    kept_goal, seen_end, told_artifact, unavailable, wake_message_id,
 };
+pub(crate) use setup::{plan_shown, with_goals};
 mod turns;
 mod unopened;
 mod view;
