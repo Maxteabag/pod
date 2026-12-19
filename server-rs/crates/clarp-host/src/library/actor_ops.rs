@@ -202,7 +202,7 @@ pub fn carry_out(
                         || actor.queue_state().revision != guard.queue_revision
                         || actor.moved().is_some()
                         || guard.covered(book, &ask.reference_id, now),
-                    Want::GoalQuestion(_) => !stale::can_ask(actor, record, ask),
+                    Want::GoalQuestion(_) => !stale::can_ask(actor, record, ask, now),
                     _ => false,
                 };
                 if stale_source {
