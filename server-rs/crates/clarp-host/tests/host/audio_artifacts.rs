@@ -31,7 +31,7 @@ fn artifact_audio_chapters_are_normalized_owned_and_projected() {
     let place = Place::new("audio-artifacts");
     let host = place.start_with_token(TOKEN);
     let contract = &host.get("/server-info")["contract"];
-    assert_eq!(contract["host"], 269);
+    assert_eq!(contract["host"], clarp_host::edge::HOST_CONTRACT);
     assert_eq!(contract["features"]["audio_chapters"], 269);
     let author = host.new_agent("Audiobook publisher");
     let other = host.new_agent("Other publisher");

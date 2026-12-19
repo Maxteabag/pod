@@ -264,7 +264,15 @@ impl IntentionsDataPort for Engine {
     }
 
     fn uncaptured_count(&self) -> usize {
-        Engine::uncaptured_intentions(self).len()
+        if self.intentions_kind() == "question" {
+            0
+        } else {
+            Engine::uncaptured_intentions(self).len()
+        }
+    }
+
+    fn intentions_kind_summary(&self) -> IntentionsSummary {
+        Engine::intentions_kind_summary(self)
     }
 
     fn intentions_summary(&self) -> &IntentionsSummary {

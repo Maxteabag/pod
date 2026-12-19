@@ -49,8 +49,16 @@ pub struct StatusHistoryEntry {
     pub note: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TrackedIntentionRecord {
+    #[serde(default = "default_kind")]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub answer: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub answer_message_id: String,
     pub id: String,
     pub title: String,
     #[serde(default)]
@@ -89,12 +97,62 @@ pub struct TrackedIntentionRecord {
     pub updated_at: i64,
 }
 
+impl Default for TrackedIntentionRecord {
+    fn default() -> Self {
+        Self {
+            kind: default_kind(),
+            answer: Default::default(),
+            answered_at: Default::default(),
+            answer_message_id: Default::default(),
+            id: Default::default(),
+            title: Default::default(),
+            summary: Default::default(),
+            status: Default::default(),
+            source_prompts: Default::default(),
+            prompt_entries: Default::default(),
+            status_history: Default::default(),
+            owner_session: Default::default(),
+            owner_name: Default::default(),
+            worker_sessions: Default::default(),
+            progress: Default::default(),
+            completed_steps: Default::default(),
+            total_steps: Default::default(),
+            checkpoint: Default::default(),
+            evidence: Default::default(),
+            linked_plan_id: Default::default(),
+            superseded_by: Default::default(),
+            created_at: Default::default(),
+            updated_at: Default::default(),
+        }
+    }
+}
+
+pub fn default_kind() -> String {
+    "task".into()
+}
+
+pub fn normalized_kind(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "task" => Some("task"),
+        "question" => Some("question"),
+        _ => None,
+    }
+}
+
 pub fn default_captured_status() -> String {
     "captured".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct IntentionView {
+    #[serde(default = "default_kind")]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub answer: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub answer_message_id: String,
     pub id: String,
     pub title: String,
     pub summary: String,
@@ -136,6 +194,8 @@ pub struct IntentionsSummary {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct IntentionsPayload {
+    #[serde(default)]
+    pub by_kind: KindCounts,
     pub items: Vec<IntentionView>,
     pub uncaptured_activity: Vec<IntentionView>,
     pub summary: IntentionsSummary,
@@ -180,6 +240,10 @@ pub struct RegisterSeedItem {
 
 #[derive(Debug, Deserialize, Default)]
 pub struct UpsertIntentionRequest {
+    pub kind: Option<String>,
+    pub answer: Option<String>,
+    pub answered_at: Option<i64>,
+    pub answer_message_id: Option<String>,
     #[serde(default)]
     pub title: Option<String>,
     #[serde(default)]
@@ -250,4 +314,10 @@ pub struct PromoteIntentionRequest {
     pub status: Option<String>,
     #[serde(default)]
     pub actor: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct KindCounts {
+    pub task: usize,
+    pub question: usize,
 }

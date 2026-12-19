@@ -109,6 +109,9 @@ pub trait IntentionsDataPort {
     fn filtered_uncaptured_intentions(&self) -> Vec<&IntentionItem>;
     fn uncaptured_count(&self) -> usize;
     fn intentions_summary(&self) -> &IntentionsSummary;
+    fn intentions_kind_summary(&self) -> IntentionsSummary {
+        self.intentions_summary().clone()
+    }
     fn selected_intention_id(&self) -> &str;
     fn selected_intention(&self) -> Option<&IntentionItem>;
     fn intentions_filter(&self) -> IntentionFilter;

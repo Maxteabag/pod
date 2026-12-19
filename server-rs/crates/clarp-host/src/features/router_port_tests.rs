@@ -271,6 +271,10 @@ async fn dashboards_router_zero_disk_mock_port_contract() {
 
 fn sample_intention_view(id: &str, title: &str) -> IntentionView {
     IntentionView {
+        kind: "task".into(),
+        answer: String::new(),
+        answered_at: None,
+        answer_message_id: String::new(),
         id: id.to_string(),
         title: title.to_string(),
         summary: "summary".to_string(),
@@ -316,6 +320,10 @@ impl IntentionsPort for MockIntentionsPort {
                 ..IntentionsSummary::default()
             };
             Ok(IntentionsPayload {
+                by_kind: clarp_intentions::model::KindCounts {
+                    task: items.len(),
+                    question: 0,
+                },
                 items,
                 uncaptured_activity: uncaptured,
                 summary,

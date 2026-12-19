@@ -23,32 +23,66 @@ pub fn apply_upsert_record(
     let note = req.note.as_deref().map(str::trim).unwrap_or("").to_string();
     let force_without_evidence = req.force_without_evidence.unwrap_or(false);
 
-    if let Some(existing) = records
+    let current = records
         .iter_mut()
-        .find(|rec| rec.id.eq_ignore_ascii_case(id))
-    {
-        let old_status = normalize_status(&existing.status).to_string();
-        let target_status = req
-            .status
-            .as_deref()
-            .map(normalize_status)
-            .unwrap_or(old_status.as_str())
-            .to_string();
-
-        // Merge incoming evidence with existing evidence before checking the evidence gate.
-        let mut merged_evidence = existing.evidence.clone();
-        if let Some(incoming) = req.evidence {
-            merged_evidence = merge_evidence(&merged_evidence, incoming);
-        }
-        if let Some(incoming) = req.append_evidence {
-            merged_evidence = merge_evidence(&merged_evidence, incoming);
-        }
-
-        if merged_evidence.is_empty()
-            && (target_status == "verified_done" || (target_status == "done" && !force_without_evidence)) {
-            return Err(evidence_required_error());
-        }
-
+        .find(|rec| rec.id.eq_ignore_ascii_case(id));
+    let kind = match req.kind.as_deref() {
+        Some(raw) => normalized_kind(raw)
+            .ok_or_else(|| Error::new(ErrorKind::BadRequest, "kind must be task or question"))?,
+        None => current
+            .as_ref()
+            .and_then(|r| normalized_kind(&r.kind))
+            .unwrap_or("task"),
+    };
+    let old_status = current
+        .as_ref()
+        .map_or("captured", |r| normalize_status(&r.status));
+    let status = req
+        .status
+        .as_deref()
+        .map(normalize_status)
+        .unwrap_or(old_status);
+    let mut evidence = current
+        .as_ref()
+        .map(|r| r.evidence.clone())
+        .unwrap_or_default();
+    for incoming in [req.evidence, req.append_evidence].into_iter().flatten() {
+        evidence = merge_evidence(&evidence, incoming);
+    }
+    let answer = req
+        .answer
+        .as_deref()
+        .or_else(|| current.as_ref().map(|r| r.answer.as_str()))
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    let answered = kind == "question" && !answer.is_empty();
+    let complete = matches!(status, "done" | "verified_done");
+    let override_needed = complete && evidence.is_empty() && !answered;
+    if override_needed && (status == "verified_done" || !force_without_evidence) {
+        return Err(evidence_required_error());
+    }
+    let history_note = if note.is_empty() && override_needed {
+        "Marked done without evidence (explicit override)".to_string()
+    } else {
+        note
+    };
+    let answered_at = req
+        .answered_at
+        .or_else(|| current.as_ref().and_then(|r| r.answered_at))
+        .or_else(|| (kind == "question" && complete && !override_needed).then_some(now_ms));
+    let answer_message_id = req
+        .answer_message_id
+        .as_deref()
+        .or_else(|| current.as_ref().map(|r| r.answer_message_id.as_str()))
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    if let Some(existing) = current {
+        existing.kind = kind.into();
+        existing.answer = answer;
+        existing.answered_at = answered_at;
+        existing.answer_message_id = answer_message_id;
         if let Some(title) = req.title {
             let trimmed = title.trim();
             if !trimmed.is_empty() {
@@ -99,24 +133,14 @@ pub fn apply_upsert_record(
         if let Some(checkpoint) = req.checkpoint {
             existing.checkpoint = checkpoint.trim().to_string();
         }
-        existing.evidence = merged_evidence;
+        existing.evidence = evidence;
         if let Some(plan_id) = req.linked_plan_id {
             existing.linked_plan_id = plan_id.trim().to_string();
         }
-        if target_status != old_status {
-            let history_note = if !note.is_empty() {
-                note
-            } else if matches!(target_status.as_str(), "done" | "verified_done")
-                && existing.evidence.is_empty()
-                && force_without_evidence
-            {
-                "Marked done without evidence (explicit override)".to_string()
-            } else {
-                String::new()
-            };
-            existing.status = target_status.clone();
+        if status != old_status {
+            existing.status = status.into();
             existing.status_history.push(StatusHistoryEntry {
-                status: target_status,
+                status: status.into(),
                 at_ms: now_ms,
                 actor,
                 note: history_note,
@@ -132,20 +156,7 @@ pub fn apply_upsert_record(
             .filter(|t| !t.is_empty())
             .ok_or_else(|| Error::new(ErrorKind::BadRequest, "title is required"))?
             .to_string();
-        let status = req
-            .status
-            .as_deref()
-            .map(normalize_status)
-            .unwrap_or("captured")
-            .to_string();
-        let mut evidence = clean_evidence(req.evidence.unwrap_or_default());
-        if let Some(extra) = req.append_evidence {
-            evidence = merge_evidence(&evidence, extra);
-        }
-        if evidence.is_empty()
-            && (status == "verified_done" || (status == "done" && !force_without_evidence)) {
-            return Err(evidence_required_error());
-        }
+        let status = status.to_string();
         let owner_session = req.owner_session.unwrap_or_default().trim().to_string();
         let mut prompt_entries = Vec::new();
         let mut source_prompts = Vec::new();
@@ -167,14 +178,11 @@ pub fn apply_upsert_record(
                 now_ms,
             );
         }
-        let history_note = if !note.is_empty() {
-            note
-        } else if matches!(status.as_str(), "done" | "verified_done") && evidence.is_empty() && force_without_evidence {
-            "Marked done without evidence (explicit override)".to_string()
-        } else {
-            String::new()
-        };
         records.push(TrackedIntentionRecord {
+            kind: kind.into(),
+            answer,
+            answered_at,
+            answer_message_id,
             id: id.to_string(),
             title,
             summary: req.summary.unwrap_or_default().trim().to_string(),
@@ -478,9 +486,9 @@ pub fn apply_promote_record(
         checkpoint: live_goal.map(|g| g.checkpoint.clone()).unwrap_or_default(),
         evidence: Vec::new(),
         linked_plan_id,
-        superseded_by: None,
         created_at: now_ms,
         updated_at: now_ms,
+        ..Default::default()
     });
     Ok(id)
 }
@@ -534,6 +542,16 @@ pub fn merge_imported(
                 now_ms,
             );
             prev.evidence = merge_evidence(&prev.evidence, rec.evidence);
+            if rec.kind == "question" {
+                prev.kind = rec.kind;
+                if !rec.answer.is_empty() {
+                    prev.answer = rec.answer;
+                }
+                prev.answered_at = rec.answered_at.or(prev.answered_at);
+                if !rec.answer_message_id.is_empty() {
+                    prev.answer_message_id = rec.answer_message_id;
+                }
+            }
             if !rec.title.is_empty() {
                 prev.title = rec.title;
             }

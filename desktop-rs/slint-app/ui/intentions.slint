@@ -112,6 +112,37 @@ export component Intentions inherits Rectangle {
             }
         }
 
+        HorizontalLayout {
+            height: Grid.u23;
+            padding-left: Space.large;
+            spacing: Space.normal;
+            alignment: start;
+            FilterChip {
+                y: Grid.u4;
+                // i18n: Intentions filter including tasks and questions
+                label: @tr("All requests");
+                count: IntentionsBridge.count-tasks + IntentionsBridge.count-questions;
+                selected: IntentionsBridge.kind == "all";
+                clicked => { IntentionsBridge.choose-kind("all"); }
+            }
+            FilterChip {
+                y: Grid.u4;
+                // i18n: Intentions filter for action requests
+                label: @tr("Tasks");
+                count: IntentionsBridge.count-tasks;
+                selected: IntentionsBridge.kind == "task";
+                clicked => { IntentionsBridge.choose-kind("task"); }
+            }
+            FilterChip {
+                y: Grid.u4;
+                // i18n: Intentions filter for questions and answers
+                label: @tr("Q&A");
+                count: IntentionsBridge.count-questions;
+                selected: IntentionsBridge.kind == "question";
+                clicked => { IntentionsBridge.choose-kind("question"); }
+            }
+        }
+
         // Filter bar
         Rectangle {
             height: Grid.u23;
@@ -490,6 +521,13 @@ export component Intentions inherits Rectangle {
                                     // i18n: Intention details, state option for a request that is no longer open
                                     StatusChoiceChip { label: @tr("Closed"); status-code: "closed"; active: IntentionsBridge.sel-status == "closed"; enabled: !IntentionsBridge.mutating; picked(s) => { IntentionsBridge.set-status(IntentionsBridge.sel-id, s); } }
                                 }
+                            }
+
+                            if IntentionsBridge.sel-answer != "": VerticalLayout {
+                                spacing: Space.small;
+                                // i18n: Intentions detail, saved answer to the user's question
+                                Text { text: @tr("Answer"); color: Palette.muted; font-size: ChromeText.small; }
+                                Text { text: IntentionsBridge.sel-answer; color: Palette.text; font-size: ChromeText.hint; wrap: word-wrap; }
                             }
 
                             // Owner & Checkpoint

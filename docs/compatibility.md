@@ -22,6 +22,7 @@ listed below.
 
 | Host contract | Min iOS contract | Host release | What changed |
 |---|---|---|---|
+| `270` (Rust only) | 1 | Questions and answers in Intentions | `intentions_qa` adds `kind` (default `task`), `answer`, `answered_at` (epoch ms) and `answer_message_id`. GET /intentions accepts kind=task, question or all and returns a filtered summary plus unfiltered tracked counts in `by_kind`. Uncaptured activity is task-only. A question can finish with an answer or evidence. |
 | `269` (Rust only) | 1 | Chaptered audio | `audio_chapters` adds audio artifact authors, timestamp chapters, published chapter tracks and embedded chapter discovery. |
 | `268` (Rust only) | 1 | Artifact libraries | `artifact_libraries` adds named Host libraries, library IDs and names on artifact rows, library filtering, and create and move operations. |
 | `267` (Rust only) | 1 | Delegator history | `delegator_history` lets the Message Delegator consider transcript matches from idle agents and cross-machine recall. Its model timeout can be set up to 180,000 ms. |
