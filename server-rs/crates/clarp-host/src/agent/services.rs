@@ -637,7 +637,7 @@ impl Worker {
                 actor.artifacts().any(id).is_some()
                     || arrived.iter().any(|artifact| artifact.artifact_id == id)
             };
-            let came = match actor.artifacts().taken_over(maker, shown, revisions, &here) {
+            let came = match actor.artifacts().taken_over(maker, shown, revisions, &here, actor.media()) {
                 Ok(came) => came,
                 Err(refused) => {
                     let _ = answer.send(Ok(Err(refused.message)));

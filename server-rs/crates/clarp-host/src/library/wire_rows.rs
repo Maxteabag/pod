@@ -66,6 +66,7 @@ impl Serialize for WireArtifactRow<'_> {
             }
             return row.serialize(serializer);
         }
+        let payload = self.artifact.public_payload();
         let is_html_form = self.artifact.kind == "html_form";
         let omit_page = self.artifact.page.as_ref().is_some_and(|page| {
             self.representation == "summary-v1"
@@ -120,7 +121,7 @@ impl Serialize for WireArtifactRow<'_> {
                 map.serialize_entry(
                     "payload",
                     &SlimPayload {
-                        payload: &self.artifact.payload,
+                        payload: &payload,
                         page_content: (!omit_page).then_some(self.page_content).flatten(),
                         omit_content: omit_html_content,
                         omit_large_duplicates: true,
@@ -130,12 +131,12 @@ impl Serialize for WireArtifactRow<'_> {
                 map.serialize_entry(
                     "payload",
                     &PayloadWithContent {
-                        payload: &self.artifact.payload,
+                        payload: &payload,
                         content,
                     },
                 )?;
             } else {
-                map.serialize_entry("payload", &self.artifact.payload)?;
+                map.serialize_entry("payload", &*payload)?;
             }
         }
         let mut version_for_omitted: Option<&Value> = None;
@@ -175,6 +176,11 @@ impl Serialize for WireArtifactRow<'_> {
                     }
                     map.serialize_entry(key, value)?;
                 }
+            }
+        }
+        if self.artifact.kind == "audio" {
+            for (key, value) in clarp_artifacts::model::audio_fields(&payload) {
+                map.serialize_entry(key, value)?;
             }
         }
         match self.artifact.kind.as_str() {

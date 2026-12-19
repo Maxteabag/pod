@@ -122,6 +122,20 @@ fn summary_source(artifact: &Value) -> &str {
         .unwrap_or_default()
 }
 
+/// The Host projects chapters after checking their media links during publication.
+/// Payload extensions from older Hosts might use the same name without those checks.
+pub fn audio_chapters(row: &serde_json::Map<String, Value>) -> &[Value] {
+    row.get("chapters")
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+
+pub fn audio_author(row: &serde_json::Map<String, Value>) -> &str {
+    row.get("author").and_then(Value::as_str)
+        .or_else(|| row.get("payload")?.get("author")?.as_str())
+        .unwrap_or_default()
+}
+
 pub fn artifact_summary(artifact: &Value) -> String {
     one_line(summary_source(artifact))
 }

@@ -5,7 +5,7 @@ use std::{
     sync::Arc,
 };
 
-use clarp_presenter::artifact_panel::{MediaKind, artifact_file_url, artifact_summary};
+use clarp_presenter::artifact_panel::{MediaKind, artifact_file_url, artifact_summary, audio_author, audio_chapters};
 use serde_json::Value;
 use slint::ComponentHandle;
 
@@ -14,7 +14,7 @@ use crate::{
     artifacts_view::{artifact_host_url, can_use_id, panel_row, row_owner},
     panel_webview::{self, MountOutcome, PreviewBounds, VideoChild, to_physical_bounds},
     playback::{
-        video_server::{CanvasPage, Server},
+        video_server::{Audiobook, CanvasPage, Chapter, Resume, Server},
         video_source::VideoSource,
     },
 };
@@ -32,9 +32,21 @@ struct Visit {
     caption: String,
     source: Option<Arc<VideoSource>>,
     poster: Option<Arc<VideoSource>>,
+    audiobook: Option<Audiobook>,
     server: Option<Server>,
     child: Option<VideoChild>,
     failed: bool,
+}
+
+#[derive(serde::Deserialize)]
+struct ResumeMessage {
+    resume: Resume,
+}
+
+enum MediaEvent {
+    Playing,
+    Escape,
+    Resume(Resume),
 }
 
 thread_local! {
@@ -61,18 +73,13 @@ pub(super) fn open(app: &App, window: &AppWindow, row: &Value, kind: MediaKind) 
     let Some(key) = Owner::from_engine(&engine, owner, row).key(id, row) else {
         return;
     };
-    let endpoint = owner.endpoint();
-    let source_for = |field: &str, name: &str, mime: &str| {
-        let raw = if field == "url" {
-            artifact_file_url(row)?
-        } else {
-            row[field]
-                .as_str()
-                .or_else(|| row["poster_url"].as_str())
-                .or_else(|| row["payload"]["thumbnail_url"].as_str())
-                .or_else(|| row["payload"]["poster_url"].as_str())?
-        };
-        if field == "url" && raw.starts_with("file://") && owner.shared_filesystem() {
+    let api = owner.endpoint().map(|(base, token)| {
+        let api = clarp_net::ApiClient::new(crate::platform::runtime::handle(), |_| {});
+        api.set_endpoint(base, &token);
+        api
+    });
+    let source_for = |raw: &str, name: &str, mime: &str, allow_local: bool| {
+        if allow_local && raw.starts_with("file://") && owner.shared_filesystem() {
             let path = url::Url::parse(raw).ok()?.to_file_path().ok()?;
             let session = row["session"].as_str()?;
             let local =
@@ -86,11 +93,8 @@ pub(super) fn open(app: &App, window: &AppWindow, row: &Value, kind: MediaKind) 
             }
             return None;
         }
-        let (base, token) = endpoint.as_ref()?;
+        let api = api.as_ref()?.clone();
         let path = artifact_host_url(owner, raw)?;
-        let runtime = crate::platform::runtime::handle();
-        let api = clarp_net::ApiClient::new(runtime, |_| {});
-        api.set_endpoint(base.clone(), token);
         let name = if name.is_empty() {
             path.split(['?', '#']).next().unwrap_or(path)
         } else {
@@ -104,10 +108,57 @@ pub(super) fn open(app: &App, window: &AppWindow, row: &Value, kind: MediaKind) 
         .into_iter()
         .find_map(|field| row[field].as_str().filter(|name| !name.is_empty()))
         .unwrap_or_default();
-    let source = source_for("url", name, row["mime_type"].as_str().unwrap_or_default());
-    let poster = (kind == MediaKind::Video)
-        .then(|| source_for("thumbnail_url", "", ""))
-        .flatten();
+    let source = artifact_file_url(row)
+        .and_then(|raw| source_for(raw, name, row["mime_type"].as_str().unwrap_or_default(), true));
+    let audiobook = if kind == MediaKind::Audio && row["type"] == "audio" && let Some(fields) = row.as_object() {
+        let chapters: Vec<_> = audio_chapters(fields).iter().filter_map(|value| {
+            let source = match value["url"].as_str().filter(|url| !url.is_empty()) {
+                Some(raw) => {
+                    // Use only the published media path syntax accepted by the Host.
+                    let asset = raw.strip_prefix("/media/")?;
+                    if !(1..=180).contains(&asset.len())
+                        || !asset.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+                    {
+                        return None;
+                    }
+                    Some(source_for(
+                        raw,
+                        value["file_name"].as_str().unwrap_or_default(),
+                        value["mime_type"].as_str().unwrap_or_default(),
+                        false,
+                    )?)
+                }
+                None => None,
+            };
+            let start_ms = value["start_ms"].as_u64()?;
+            let end_ms = value["end_ms"].as_u64().filter(|end| *end >= start_ms);
+            Some(Chapter {
+                source,
+                title: value["title"].as_str()?.to_owned(),
+                start_ms,
+                end_ms,
+                duration_ms: value["duration_ms"].as_u64().or_else(|| end_ms.map(|end| end - start_ms)),
+            })
+        }).collect();
+        (!chapters.is_empty()).then(|| Audiobook {
+            artifact_id: id.to_owned(),
+            title: row["title"].as_str().unwrap_or(name).to_owned(),
+            author: audio_author(fields).to_owned(),
+            chapters,
+            resume: None,
+        })
+    } else {
+        None
+    };
+    let poster = if kind == MediaKind::Video || audiobook.is_some() {
+        row["thumbnail_url"].as_str()
+            .or_else(|| row["poster_url"].as_str())
+            .or_else(|| row["payload"]["thumbnail_url"].as_str())
+            .or_else(|| row["payload"]["poster_url"].as_str())
+            .and_then(|raw| source_for(raw, "", "", false))
+    } else {
+        None
+    };
     drop(engine);
     VISIT.set(Some(Visit {
         key,
@@ -116,6 +167,7 @@ pub(super) fn open(app: &App, window: &AppWindow, row: &Value, kind: MediaKind) 
         caption: artifact_summary(row),
         source,
         poster,
+        audiobook,
         server: None,
         child: None,
         failed: false,
@@ -182,6 +234,10 @@ pub(super) fn sync(
     } else {
         let result = (|| -> Result<(), String> {
             if visit.server.is_none() {
+                let audiobook = visit.audiobook.clone().map(|mut book| {
+                    book.resume = Resume::load(&visit.key.scope);
+                    book
+                });
                 visit.server = Some(Server::start_canvas(
                     &crate::platform::runtime::handle(),
                     visit.source.as_ref().ok_or(FAILED)?.clone(),
@@ -189,6 +245,7 @@ pub(super) fn sync(
                         kind: visit.kind,
                         caption: visit.caption.clone(),
                         poster: visit.poster.clone(),
+                        audiobook,
                         // i18n: shown when the embedded player reports a load or codec error
                         error: clarp_core::tr!("Couldn't preview this media. Use Open externally to open the original file."),
                     },
@@ -198,35 +255,50 @@ pub(super) fn sync(
                 let page = visit.server.as_ref().ok_or(FAILED)?.page.clone();
                 let issuing_page = page.clone();
                 visit.child = Some(VideoChild::new(native, bounds, &page, move |body| {
+                    #[cfg(feature = "e2e")]
+                    if let Some(probe) = body.strip_prefix("canvas-probe ") {
+                        let probe = probe.to_owned();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            crate::e2e::canvas_media::probe(&probe);
+                        });
+                        return;
+                    }
                     let event = match body {
-                        "\"playing\"" => true,
-                        "\"escape\"" => false,
-                        _ => {
-                            #[cfg(feature = "e2e")]
-                            if let Some(probe) = body.strip_prefix("canvas-probe ") {
-                                let probe = probe.to_owned();
-                                let _ = slint::invoke_from_event_loop(move || {
-                                    crate::e2e::canvas_media::probe(&probe);
-                                });
-                            }
-                            return;
+                        "\"playing\"" => MediaEvent::Playing,
+                        "\"escape\"" => MediaEvent::Escape,
+                        _ if body.len() <= 256 => {
+                            let Ok(message) = serde_json::from_str::<ResumeMessage>(body) else { return };
+                            MediaEvent::Resume(message.resume)
                         }
+                        _ => return,
                     };
                     let issuing_page = issuing_page.clone();
                     let _ = slint::invoke_from_event_loop(move || {
-                        let active = GENERATION.get() == generation
-                            && VISIT.with_borrow(|slot| {
-                                slot.as_ref()
-                                    .and_then(|visit| visit.server.as_ref())
-                                    .is_some_and(|server| server.page == issuing_page)
-                            });
-                        if active {
-                            if event {
-                                crate::playback::quiet_other_sound();
-                            } else if let (Some(app), Some(window)) =
-                                (crate::app(), crate::window())
+                        let scope = VISIT.with_borrow(|slot| {
+                            let visit = slot.as_ref()?;
+                            let server = visit.server.as_ref()?;
+                            if GENERATION.get() != generation || server.page != issuing_page {
+                                return None;
+                            }
+                            if let MediaEvent::Resume(resume) = &event
+                                && !visit.audiobook.as_ref().is_some_and(|book| resume.valid(book.chapters.len()))
                             {
-                                super::close(&app, &window);
+                                return None;
+                            }
+                            Some(visit.key.scope.clone())
+                        });
+                        let Some(scope) = scope else { return };
+                        match event {
+                            MediaEvent::Playing => crate::playback::quiet_other_sound(),
+                            MediaEvent::Escape => {
+                                if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+                                    super::close(&app, &window);
+                                }
+                            }
+                            MediaEvent::Resume(resume) => {
+                                if let Err(error) = resume.save(&scope) {
+                                    eprintln!("clarp-slint: could not save audiobook position: {error}");
+                                }
                             }
                         }
                     });

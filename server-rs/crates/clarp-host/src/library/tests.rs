@@ -127,6 +127,7 @@ fn wire_artifact_row_matches_reference_public_and_represented_across_representat
     payload.insert("read_only".to_owned(), json!(true));
     payload.insert("answer_schema".to_owned(), reports::read_only_schema());
     let html_artifact = Artifact {
+        audio_chapters_validated: false,
         library_id: String::new(),
         artifact_id: "art-html-1".to_owned(),
         agent_id: "agent-1".to_owned(),
@@ -285,4 +286,39 @@ fn scoped_artifacts_entries_never_share_across_privacy_scopes() {
     assert!(matches(&agent_a));
     assert!(!matches(&agent_b));
     assert!(!matches(&unknown));
+}
+
+#[test]
+fn legacy_audio_chapters_need_publication_validation_before_projection() {
+    let legacy = json!({
+        "artifact_id": "old-audio", "agent_id": "owner", "session": "owner",
+        "type": "audio", "title": "Old audio", "summary": "", "status": "ready",
+        "reference_id": "", "created_at": 1, "updated_at": 1,
+        "payload": {
+            "author": "Author",
+            "chapters": [{"index": 0, "title": "Unvalidated", "start_ms": 0, "url": "/media/another-agent"}]
+        }
+    });
+    let artifact: Artifact = serde_json::from_value(legacy).unwrap();
+    let goals = GoalBook::new();
+    let public = artifact.public("Owner", &goals, 1);
+    assert!(public.get("chapters").is_none());
+    assert!(public["payload"].get("chapters").is_none());
+    assert_eq!(public["author"], "Author");
+    assert!(artifact.payload.contains_key("chapters"));
+
+    let wire = serde_json::to_value(WireArtifactRow {
+        artifact: &artifact,
+        persona: "Owner",
+        library_name: "Owner",
+        goals: &goals,
+        now_ms: 1,
+        representation: "",
+        full: false,
+        capable: render_spec::Access::default(),
+        page_content: None,
+        attention_bucket: None,
+        hydrated_plan: None,
+    }).unwrap();
+    assert_eq!(wire, public);
 }

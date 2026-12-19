@@ -8,7 +8,7 @@ use clarp_core::json::{self, Object};
 use clarp_core::tr;
 use serde_json::Value;
 
-use crate::artifact_panel::{is_image_file_artifact, is_pdf_artifact};
+use crate::artifact_panel::{audio_author, audio_chapters, is_image_file_artifact, is_pdf_artifact};
 use crate::artifacts::{card_label, is_report};
 use crate::intentions::format_relative_stamp;
 use crate::ports::{ArtifactsLibraryDataPort, Presenter};
@@ -257,19 +257,20 @@ fn resolve_agent_name(port: &(impl ArtifactsLibraryDataPort + ?Sized), artifact:
     String::new()
 }
 
-fn matches_query(item: &ArtifactLibraryItemVm, file_name: &str, tokens: &[String]) -> bool {
+fn matches_query(item: &ArtifactLibraryItemVm, file_name: &str, author: &str, tokens: &[String]) -> bool {
     if tokens.is_empty() {
         return true;
     }
     let haystacks = [
-        item.title.to_ascii_lowercase(),
-        item.summary.to_ascii_lowercase(),
-        item.agent_name.to_ascii_lowercase(),
-        item.library_name.to_ascii_lowercase(),
-        item.session.to_ascii_lowercase(),
-        item.kind.to_ascii_lowercase(),
-        item.raw_kind.to_ascii_lowercase(),
-        file_name.to_ascii_lowercase(),
+        item.title.to_lowercase(),
+        item.summary.to_lowercase(),
+        item.agent_name.to_lowercase(),
+        item.library_name.to_lowercase(),
+        item.session.to_lowercase(),
+        item.kind.to_lowercase(),
+        item.raw_kind.to_lowercase(),
+        file_name.to_lowercase(),
+        author.to_lowercase(),
     ];
     tokens
         .iter()
@@ -403,7 +404,7 @@ pub fn project_library_selection(
 ) -> ArtifactLibrarySurfaceVm {
     let tokens: Vec<String> = query
         .split_whitespace()
-        .map(str::to_ascii_lowercase)
+        .map(str::to_lowercase)
         .filter(|t| !t.is_empty())
         .collect();
 
@@ -426,10 +427,20 @@ pub fn project_library_selection(
 
     for (_, _, artifact) in ordered {
         let category = classify_artifact(artifact);
-        let vm = project_item(port, artifact, category, armed_delete, now);
+        let mut vm = project_item(port, artifact, category, armed_delete, now);
         let file_name = text(artifact, "file_name");
+        let mut author = "";
+        if vm.raw_kind == "audio" {
+            author = audio_author(artifact);
+            match audio_chapters(artifact).len() {
+                0 => {}
+                // i18n: Artifacts Library, audiobook chapter count.
+                1 => vm.progress = tr!("1 chapter"),
+                count => vm.progress = tr!("{} chapters", count),
+            }
+        }
         if library.is_some_and(|(host, id)| vm.library_id != id || port.artifact_library_host(&vm.session) != host)
-            || !matches_query(&vm, &file_name, &tokens)
+            || !matches_query(&vm, &file_name, author, &tokens)
         {
             continue;
         }

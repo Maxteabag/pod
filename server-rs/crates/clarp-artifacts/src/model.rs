@@ -14,6 +14,21 @@ pub const RETIRED_ARTIFACT_TYPES: [&str; 4] = ["image", "image_gallery", "live_t
 /// Largest exact IEEE-754 integer accepted as a scalar cell value (`2^53 - 1`).
 pub const SAFE_INTEGER: i64 = 9_007_199_254_740_991;
 
+/// Maximum chapters in a single audio artifact.
+pub const MAX_AUDIO_CHAPTERS: usize = 500;
+
+/// Audio metadata promoted alongside the standard public payload fields.
+pub fn audio_fields(payload: &serde_json::Map<String, Value>) -> impl Iterator<Item = (&'static str, &Value)> {
+    ["author", "chapters"].into_iter().filter_map(|key| {
+        let value = payload.get(key)?;
+        let present = match key {
+            "author" => value.as_str().is_some_and(|text| !text.trim().is_empty()),
+            _ => value.as_array().is_some_and(|items| !items.is_empty()),
+        };
+        present.then_some((key, value))
+    })
+}
+
 /// Payload keys promoted to top-level wire rows when they hold a JSON integer.
 pub const INTEGER_FIELDS: [&str; 9] = [
     "duration_ms",

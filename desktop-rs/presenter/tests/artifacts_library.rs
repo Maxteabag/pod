@@ -353,3 +353,25 @@ fn choices_keep_empty_custom_libraries_and_synthesize_legacy_agent_counts() {
     assert_eq!(choices[1].row.library_id, "agent:a");
     assert_eq!(choices[1].row.artifact_count, 2);
 }
+
+#[test]
+fn audio_cards_show_chapter_count_and_match_author_search() {
+    let port = FakeArtifactsPort {
+        artifacts: vec![json!({
+            "type": "audio", "artifact_id": "book", "title": "Voice lessons",
+            "chapters": [{"title":"Intro"}, {"title":"Lesson"}], "author": "Síle Author"
+        }), json!({
+            "type": "audio", "artifact_id": "clip", "title": "Plain clip",
+            "payload": {"chapters": [{"title":"Legacy extension","url":"/media/foreign"}]}
+        })],
+        ..Default::default()
+    };
+    let now = Utc::now();
+    let book = project_artifacts_library(&port, ArtifactFilter::Media, "SÍLE lessons", None, now);
+    assert_eq!(book.items.len(), 1);
+    assert_eq!(book.items[0].id, "book");
+    assert_eq!(book.items[0].progress, "2 chapters");
+    let plain = project_artifacts_library(&port, ArtifactFilter::Media, "plain", None, now);
+    assert_eq!(plain.items.len(), 1);
+    assert!(plain.items[0].progress.is_empty());
+}

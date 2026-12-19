@@ -132,3 +132,83 @@ fn loopback_serves_a_scoped_video_and_revokes_it_on_close() {
         host_task.abort();
     });
 }
+
+#[cfg(feature = "embedded-webview")]
+#[test]
+fn audiobook_page_and_tracks_are_scoped_to_the_canvas_visit() {
+    use clarp_presenter::artifact_panel::MediaKind;
+
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let handle = runtime.handle();
+    let folder = tempfile::tempdir().unwrap();
+    let source = |name: &str, bytes: &[u8]| {
+        let file = folder.path().join(name);
+        std::fs::write(&file, bytes).unwrap();
+        Arc::new(VideoSource::local(folder.path().to_owned(), file, name.to_owned()))
+    };
+    let first = source("book.mp3", b"ID3A");
+    let separate = source("track.mp3", b"ID3XYZ");
+    let artwork = source("artwork.png", b"\x89PNG\r\n\x1a\n");
+    let server = Server::start_canvas(handle, first, CanvasPage {
+        kind: MediaKind::Audio,
+        caption: String::new(),
+        error: "Could not play".into(),
+        poster: Some(artwork),
+        audiobook: Some(Audiobook {
+            artifact_id: "book-id".into(),
+            title: "</script><b>Still a title</b>".into(),
+            author: "The author".into(),
+            chapters: vec![
+                Chapter { title: "Intro".into(), start_ms: 0, end_ms: Some(25_000), duration_ms: Some(25_000), source: None },
+                Chapter { title: "Separate track".into(), start_ms: 0, end_ms: None, duration_ms: None, source: Some(separate) },
+            ],
+            resume: Some(Resume { chapter_index: 1, position: 30.5 }),
+        }),
+    }).unwrap();
+    let (authority, player) = server.page.strip_prefix("http://").unwrap().split_once('/').unwrap();
+    let media = player.replacen("player/", "media/", 1);
+    let poster = player.replacen("player/", "poster/", 1);
+    let req = |path: &str, extra: &str| {
+        format!("GET /{path} HTTP/1.1\r\nHost: {authority}\r\n{extra}\r\n")
+    };
+    runtime.block_on(async {
+        let response = raw_request(authority, &req(player, "")).await;
+        let page = std::str::from_utf8(split(&response).1).unwrap();
+        assert!(!page.contains("<b>Still a title</b>"));
+        assert!(page.contains("The author"));
+        assert!(page.contains(&format!(r#""path":"/{media}/1""#)));
+        assert!(page.contains(&format!(r#""path":"/{media}""#)));
+        assert!(page.contains(&format!(r#""poster":"/{poster}""#)));
+        assert!(page.contains(r#""resume":{"chapterIndex":1,"position":30.5}"#));
+        assert!(page.contains("Previous chapter"));
+        assert!(page.contains("localStorage.setItem"));
+        let track = format!("{media}/1");
+        let response = raw_request(authority, &req(&track, "Range: bytes=3-5\r\n")).await;
+        let (headers, data) = split(&response);
+        assert!(headers.starts_with("HTTP/1.1 206"));
+        assert!(headers.contains("Content-Type: audio/mpeg"));
+        assert_eq!(data, b"XYZ");
+
+        let cover = raw_request(authority, &req(&poster, "")).await;
+        assert!(split(&cover).0.contains("Content-Type: image/png"));
+        for denied in [
+            req(&format!("{media}/0"), ""),
+            req(&format!("{media}/2"), ""),
+            req(&format!("{media}/01"), ""),
+            req(&format!("{media}/1/../1"), ""),
+            req("media/wrong/1", ""),
+            req(&track, "Origin: https://other.invalid\r\n"),
+        ] {
+            assert!(raw_request(authority, &denied).await.is_empty(), "{denied}");
+        }
+    });
+    let authority = authority.to_owned();
+    let task = server.task.abort_handle();
+    drop(server);
+    runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while !task.is_finished() { tokio::task::yield_now().await; }
+        }).await.unwrap();
+        assert!(TcpStream::connect(authority).await.is_err());
+    });
+}

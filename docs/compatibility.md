@@ -22,6 +22,7 @@ listed below.
 
 | Host contract | Min iOS contract | Host release | What changed |
 |---|---|---|---|
+| `269` (Rust only) | 1 | Chaptered audio | `audio_chapters` adds audio artifact authors, timestamp chapters, published chapter tracks and embedded chapter discovery. |
 | `268` (Rust only) | 1 | Artifact libraries | `artifact_libraries` adds named Host libraries, library IDs and names on artifact rows, library filtering, and create and move operations. |
 | `267` (Rust only) | 1 | Delegator history | `delegator_history` lets the Message Delegator consider transcript matches from idle agents and cross-machine recall. Its model timeout can be set up to 180,000 ms. |
 | `266` (Rust only) | 1 | Oracle GPT-Live 1.2 | `oracle_openai_live_1_2_pack` adds Instant Connect prepare, refresh and attach, negotiated data channels, speech eagerness, standby, the OpenAI voice catalog, silent delegation acknowledgement, and opt-in stored WebRTC forks for iOS contract 130. |

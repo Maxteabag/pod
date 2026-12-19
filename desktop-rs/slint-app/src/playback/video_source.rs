@@ -96,9 +96,17 @@ const FORMATS: &[Format] = &[
 
 fn format(content_type: Option<&str>, filename: &str, bytes: &[u8]) -> Option<Format> {
     let mime = content_type.unwrap_or_default().split(';').next()?.trim();
+    let mime = if mime.eq_ignore_ascii_case("audio/x-m4b") || mime.eq_ignore_ascii_case("audio/x-m4a") {
+        "audio/mp4"
+    } else if mime.eq_ignore_ascii_case("audio/x-wav") {
+        "audio/wav"
+    } else {
+        mime
+    };
     let ext = std::path::Path::new(filename)
         .extension()
-        .and_then(|e| e.to_str());
+        .and_then(|e| e.to_str())
+        .map(|ext| if ext.eq_ignore_ascii_case("m4b") { "m4a" } else { ext });
     let sniffed = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("png")
     } else if bytes.starts_with(b"\xff\xd8\xff") {

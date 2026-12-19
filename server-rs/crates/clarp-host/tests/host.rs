@@ -43,6 +43,8 @@ mod agy_own_provider;
 mod artifact_libraries;
 #[path = "host/archived_dormant.rs"]
 mod archived_dormant;
+#[path = "host/audio_artifacts.rs"]
+mod audio_artifacts;
 #[path = "host/backend_auth.rs"]
 mod backend_auth;
 #[path = "host/body_text.rs"]

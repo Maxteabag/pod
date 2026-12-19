@@ -91,9 +91,10 @@ pub const MAX_STORY_VIDEO_DURATION_SECS: i64 = 90;
 pub const MAX_STORY_VIDEO_DURATION_MS: i64 = MAX_STORY_VIDEO_DURATION_SECS * 1_000;
 
 /// The fields of a payload that must be text, and are shown on the artifact itself.
-const STRING_FIELDS: [&str; 30] = [
+const STRING_FIELDS: [&str; 31] = [
     "url",
     "thumbnail_url",
+    "author",
     "mime_type",
     "file_name",
     "content",
@@ -193,6 +194,8 @@ const PUBLIC_FIELDS: [&str; 51] = [
 /// or because what it names is taken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Why {
+    /// An invalid request body.
+    BadRequest,
     /// A mistake in what was asked: the Python Host's `ValueError`.
     Value,
     /// Not this caller's to do: `PermissionError`.
@@ -257,6 +260,9 @@ pub struct Artifact {
     /// What it is about, in the agent's own naming: a plan's id, a deployment.
     pub reference_id: String,
     pub payload: Map<String, Value>,
+    /// Earlier Hosts could store arbitrary payload extensions under this name.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub audio_chapters_validated: bool,
     pub created_at: i64,
     pub updated_at: i64,
     #[serde(default)]

@@ -162,19 +162,26 @@ pub(in crate::library) async fn made(
     }
     new.source_trace_id =
         crate::turn_identity::publishing_trace(app, turn, &member.record.agent_id).await?;
-    // Auto-probe duration_ms for audio/video/video-story artifacts referencing /media/<asset_id>
-    // when omitted or 0 (and always for video stories so the 90s story cap is enforced).
+    // Fill missing media metadata from the publishing agent's own asset. The kernel
+    // validates the submitted payload and computes multi-track duration separately.
     let kind_lower = new.kind.trim().to_lowercase();
     if matches!(kind_lower.as_str(), "audio" | "video" | "story")
         && let Some(Value::Object(ref mut payload)) = new.payload
     {
+        let needs_chapters = kind_lower == "audio" && !payload.contains_key("chapters");
+        let multi_track = kind_lower == "audio"
+            && payload.get("chapters").and_then(Value::as_array).is_some_and(|chapters| {
+                chapters.iter().any(|chapter| {
+                    chapter["url"].as_str().is_some_and(|url| !url.is_empty())
+                })
+            });
         let needs_duration = kind_lower == "story"
-            || match payload.get("duration_ms") {
+            || !multi_track && match payload.get("duration_ms") {
                 None | Some(Value::Null) => true,
                 Some(Value::Number(n)) => n.as_i64() == Some(0) || n.as_u64() == Some(0),
                 _ => false,
             };
-        if needs_duration
+        if (needs_duration || needs_chapters)
             && let Some(asset_id) = payload
                 .get("url")
                 .and_then(Value::as_str)
@@ -199,11 +206,18 @@ pub(in crate::library) async fn made(
                 .own(asset_id)
                 .filter(|a| a.mime_type.to_lowercase().starts_with(expected_prefix))
                 .cloned();
-            if let Some(asset) = asset
-                && let Some(duration_ms) = crate::media::probe_duration_ms(app, &asset).await
-                && duration_ms > 0
-            {
-                payload.insert("duration_ms".to_string(), json!(duration_ms));
+            if let Some(asset) = asset {
+                if needs_duration
+                    && let Some(duration_ms) = crate::media::probe_duration_ms(app, &asset).await
+                    && duration_ms > 0
+                {
+                    payload.insert("duration_ms".to_string(), json!(duration_ms));
+                }
+                if needs_chapters
+                    && let Some(chapters) = crate::media::probe_chapters(app, &asset).await
+                {
+                    payload.insert("chapters".to_string(), Value::Array(chapters));
+                }
             }
         }
     }

@@ -9,6 +9,8 @@
 
 use serde_json::Value;
 
+use crate::media::MediaBook;
+
 use super::decisions::{Decision, Delivery};
 use super::reports::{self, Page, Revision};
 use super::{Artifact, ArtifactBook, Maker, Refused, STATUSES, TYPES, refuse, valid_id};
@@ -102,6 +104,7 @@ impl ArtifactBook {
         shown: &Value,
         revisions: &[Value],
         taken: &dyn Fn(&str) -> bool,
+        published: &MediaBook,
     ) -> Result<Arrived, Refused> {
         let artifact_id = text(shown, "artifact_id");
         if !valid_id(&artifact_id) {
@@ -160,7 +163,16 @@ impl ArtifactBook {
             }
             _ => None,
         };
+        let mut audio_chapters_validated = false;
+        if kind == "audio" && payload.contains_key("chapters") {
+            let mut checked = payload.clone();
+            if super::validate::normalize_audio(&kind, &mut checked, published).is_ok() {
+                payload = checked;
+                audio_chapters_validated = true;
+            }
+        }
         let mut artifact = Artifact {
+            audio_chapters_validated,
             artifact_id,
             agent_id: maker.agent_id.to_string(),
             library_id: format!("agent:{}", maker.agent_id),

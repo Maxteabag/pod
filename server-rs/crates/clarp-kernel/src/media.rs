@@ -111,7 +111,7 @@ fn type_of_extension(extension: &str) -> Option<&'static str> {
         ".htm" | ".html" => "text/html",
         ".jpe" | ".jpeg" | ".jpg" => "image/jpeg",
         ".json" => "application/json",
-        ".m4a" => "audio/mp4",
+        ".m4a" | ".m4b" => "audio/mp4",
         ".markdown" | ".md" => "text/markdown",
         ".mov" => "video/quicktime",
         ".mp3" => "audio/mpeg",
@@ -219,6 +219,12 @@ pub fn upload_id(given: &str) -> Option<&str> {
 /// that kind is nothing that is taken.
 pub fn detect_mime(blob: &[u8], content_type: &str, name: &str) -> String {
     let mut declared = primary_type(content_type);
+    if declared == "audio/x-m4b"
+        || (suffix(name).eq_ignore_ascii_case(".m4b")
+            && matches!(declared.as_str(), "" | "application/octet-stream" | "audio/x-m4a" | "video/mp4"))
+    {
+        declared = "audio/mp4".into();
+    }
     let says_nothing = matches!(
         declared.as_str(),
         "" | "application/octet-stream" | "text/x-markdown"

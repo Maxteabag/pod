@@ -1,3 +1,4 @@
+use clarp_artifacts::model::MAX_AUDIO_CHAPTERS;
 use serde_json::{Map, Value};
 
 use crate::media::MediaBook;
@@ -5,18 +6,22 @@ use crate::python;
 
 use super::{
     INTEGER_FIELDS, MAX_STORY_VIDEO_DURATION_MS, MAX_STORY_VIDEO_DURATION_SECS, Refused,
-    SAFE_INTEGER, STRING_FIELDS, countdown, is_true, refuse, reports, sanitized, whole,
+    SAFE_INTEGER, STRING_FIELDS, Why, countdown, is_true, refuse, reports, sanitized, whole,
 };
 
 /// Checks a payload and makes it what is kept: no hidden blocks, and the fields every kind
 /// shares of the type they must be.
-pub(super) fn payload(value: Option<&Value>) -> Result<Map<String, Value>, Refused> {
-    payload_as(value, false)
+pub(super) fn payload(value: Option<&Value>, kind: &str) -> Result<Map<String, Value>, Refused> {
+    checked_payload(value, false, kind == "audio")
 }
 
 /// The same, for a page of HTML when `page` is set: its `content` is kept as it was
 /// written, since what is a hidden block in a text is markup in a page.
 pub(crate) fn payload_as(value: Option<&Value>, page: bool) -> Result<Map<String, Value>, Refused> {
+    checked_payload(value, page, false)
+}
+
+fn checked_payload(value: Option<&Value>, page: bool, audio: bool) -> Result<Map<String, Value>, Refused> {
     let given = match value {
         None | Some(Value::Null) => return Ok(Map::new()),
         Some(Value::Object(_)) => value.map(sanitized),
@@ -29,13 +34,18 @@ pub(crate) fn payload_as(value: Option<&Value>, page: bool) -> Result<Map<String
     if let Some(written) = written.filter(|written| page && !written.is_null()) {
         payload.insert("content".to_string(), written.clone());
     }
-    let limit = if payload.contains_key("answer_schema") {
+    let chaptered = audio && payload.contains_key("chapters");
+    let limit = if payload.contains_key("answer_schema") || chaptered {
         4 * 1024 * 1024
     } else {
         131_072
     };
     if python::dumps(&Value::Object(payload.clone())).len() > limit {
-        return refuse("artifact payload too large");
+        return if chaptered {
+            Err(bad_chapters("artifact payload too large"))
+        } else {
+            refuse("artifact payload too large")
+        };
     }
     for key in STRING_FIELDS {
         if payload.get(key).is_some_and(|value| !value.is_string()) {
@@ -207,27 +217,95 @@ fn required_fields(kind: &str) -> &'static [&'static str] {
     }
 }
 
-/// Refuses a recording, a film or a file that does not name a file its agent published, as
-/// what that file is.
-pub(super) fn require_published(
+fn bad_chapters(message: impl Into<String>) -> Refused {
+    Refused { why: Why::BadRequest, message: message.into() }
+}
+
+pub(super) fn normalize_audio(
     kind: &str,
-    payload: &Map<String, Value>,
+    payload: &mut Map<String, Value>,
     published: &MediaBook,
 ) -> Result<(), Refused> {
-    let field = |name: &str| payload.get(name).map(text_of).unwrap_or_default();
-    let mime = field("mime_type");
+    if kind != "audio" {
+        return Ok(());
+    }
+    let Some(chapters) = payload.get_mut("chapters") else {
+        return Ok(());
+    };
+    let chapters = chapters.as_array_mut()
+        .filter(|items| items.len() <= MAX_AUDIO_CHAPTERS)
+        .ok_or_else(|| bad_chapters(format!("payload chapters must be an array of at most {MAX_AUDIO_CHAPTERS} items")))?;
+    let mut multi_track = false;
+    let mut total = Some(0_i64);
+    for (index, chapter) in chapters.iter_mut().enumerate() {
+        let invalid = |field: &str| bad_chapters(format!("invalid payload chapters[{index}].{field}"));
+        let chapter = chapter.as_object_mut()
+            .ok_or_else(|| bad_chapters(format!("payload chapters[{index}] must be an object")))?;
+        let string = |field: &str| chapter.get(field)
+            .map(|value| value.as_str().ok_or_else(|| invalid(field)))
+            .transpose();
+        let integer = |field: &str, min: i64| chapter.get(field)
+            .map(|value| value.as_i64()
+                .filter(|number| (min..=SAFE_INTEGER).contains(number))
+                .ok_or_else(|| invalid(field)))
+            .transpose();
+        let title = string("title")?.map(str::trim)
+            .filter(|title| !title.is_empty() && title.chars().count() <= 240)
+            .ok_or_else(|| invalid("title"))?.to_owned();
+        let start = integer("start_ms", 0)?.ok_or_else(|| invalid("start_ms"))?;
+        let end = integer("end_ms", start)?;
+        let duration = integer("duration_ms", 0)?.or_else(|| end.map(|end| end - start));
+        let mime = string("mime_type")?;
+        if mime.is_some_and(|mime| !mime.starts_with("audio/")) {
+            return Err(invalid("mime_type"));
+        }
+        let name = string("file_name")?;
+        if name.is_some_and(|name| name.chars().count() > 260) {
+            return Err(invalid("file_name"));
+        }
+        if let Some(url) = string("url")?.filter(|url| !url.is_empty()) {
+            require_published("audio", url, mime, name, published)
+                .map_err(|why| bad_chapters(format!("payload chapters[{index}]: {}", why.message)))?;
+            multi_track = true;
+        }
+        chapter.insert("index".into(), Value::from(index));
+        chapter.insert("title".into(), Value::from(title));
+        if let Some(duration) = duration {
+            chapter.insert("duration_ms".into(), Value::from(duration));
+        }
+        total = total.zip(duration).map(|(sum, duration)| sum + duration);
+    }
+    if multi_track && !payload.contains_key("duration_ms")
+        && let Some(total) = total
+    {
+        if total > SAFE_INTEGER {
+            return Err(bad_chapters("total chapter duration is outside the supported range"));
+        }
+        payload.insert("duration_ms".into(), Value::from(total));
+    }
+    Ok(())
+}
+
+/// Refuses a recording, a film or a file that does not name a file its agent published, as
+/// what that file is. A chapter may leave the media's MIME and filename implicit.
+fn require_published(
+    kind: &str,
+    url: &str,
+    mime: Option<&str>,
+    name: Option<&str>,
+    published: &MediaBook,
+) -> Result<(), Refused> {
     let begins = match kind {
         "audio" => "audio/",
         "video" => "video/",
         _ => "",
     };
-    if !mime.to_lowercase().starts_with(begins) {
+    if mime.is_some_and(|mime| !mime.to_lowercase().starts_with(begins)) {
         return refuse(format!(
             "{kind} artifact mime_type must start with {begins}"
         ));
     }
     // Where this Host serves a published file, and nowhere else.
-    let url = field("url");
     let plain = |id: &&str| {
         (1..=180).contains(&id.len())
             && id
@@ -244,12 +322,14 @@ pub(super) fn require_published(
             "{kind} artifact media asset not found for this session"
         ));
     };
-    if asset.mime_type != mime {
+    if !asset.mime_type.to_lowercase().starts_with(begins)
+        || mime.is_some_and(|mime| asset.mime_type != mime)
+    {
         return refuse(format!(
             "{kind} artifact mime_type must match its media asset"
         ));
     }
-    if asset.source_name != field("file_name") {
+    if name.is_some_and(|name| asset.source_name != name) {
         return refuse(format!(
             "{kind} artifact file_name must match its media asset"
         ));
@@ -351,7 +431,13 @@ pub(super) fn require_payload(
             }
             Ok(())
         }
-        "audio" | "video" | "file" => require_published(kind, payload, published),
+        "audio" | "video" | "file" => require_published(
+            kind,
+            payload["url"].as_str().unwrap_or_default(),
+            payload["mime_type"].as_str(),
+            payload["file_name"].as_str(),
+            published,
+        ),
         "story" => {
             if let Some(url) = payload.get("url").filter(|url| is_true(url)) {
                 safe_url(&text_of(url), "url", true)?;

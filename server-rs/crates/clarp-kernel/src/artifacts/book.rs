@@ -9,6 +9,18 @@ use crate::goals::{GoalBook, Plan};
 use super::*;
 
 impl Artifact {
+    /// Older audio payloads could carry chapter links that were never checked
+    /// against the publishing agent's media book.
+    pub fn public_payload(&self) -> std::borrow::Cow<'_, Map<String, Value>> {
+        if self.kind == "audio" && !self.audio_chapters_validated && self.payload.contains_key("chapters") {
+            let mut payload = self.payload.clone();
+            payload.remove("chapters");
+            std::borrow::Cow::Owned(payload)
+        } else {
+            std::borrow::Cow::Borrowed(&self.payload)
+        }
+    }
+
     pub fn effective_library_id(&self) -> String {
         if self.library_id.is_empty() {
             format!("agent:{}", self.agent_id)
@@ -31,6 +43,7 @@ impl Artifact {
     pub fn public(&self, persona: &str, goals: &GoalBook, now: i64) -> Value {
         let library_id = self.effective_library_id();
         let library_name = if self.in_custom_library() { &library_id } else { persona };
+        let payload = self.public_payload();
         let mut item = json!({
             "library_id": library_id,
             "library_name": library_name,
@@ -53,7 +66,7 @@ impl Artifact {
             "pinned_at": self.pinned_at,
             "agent_name": persona,
             "pinned": self.pinned_at.is_some(),
-            "payload": self.payload,
+            "payload": &*payload,
         });
         if self.kind == native_ui::KIND {
             native_ui::redact(&mut item["payload"]);
@@ -81,6 +94,11 @@ impl Artifact {
                 .get(key)
                 .filter(|value| shown_as_it_is(key, value))
             {
+                item[key] = value.clone();
+            }
+        }
+        if self.kind == "audio" {
+            for (key, value) in clarp_artifacts::model::audio_fields(&payload) {
                 item[key] = value.clone();
             }
         }
@@ -233,7 +251,7 @@ impl ArtifactBook {
             return refuse("invalid artifact id");
         }
         let page = kind == "html_form";
-        let payload = if kind == native_ui::KIND {
+        let mut payload = if kind == native_ui::KIND {
             let Some(template) = new.payload.as_ref().and_then(Value::as_object) else {
                 return refuse("native UI payload required");
             };
@@ -253,8 +271,9 @@ impl ArtifactBook {
         } else if kind == "widget" {
             validate::widget_preview(new.payload.as_ref())?
         } else {
-            payload(new.payload.as_ref())?
+            payload(new.payload.as_ref(), &kind)?
         };
+        validate::normalize_audio(&kind, &mut payload, ctx.published)?;
         require_payload(&kind, &payload, ctx.published)?;
         let opening = Opening {
             kind,
@@ -299,6 +318,7 @@ impl ArtifactBook {
                 .unwrap_or_else(|| format!("agent:{}", maker.agent_id)),
             session: maker.session.to_string(),
             completed_at: OVER.contains(&status.as_str()).then_some(now),
+            audio_chapters_validated: kind == "audio" && payload.contains_key("chapters"),
             kind,
             title: clip(&title, 300),
             summary: clip(strip_hidden_blocks(&new.summary).trim(), 4_000),
@@ -347,20 +367,26 @@ impl ArtifactBook {
             return reports::revised(current, data, false, ctx);
         }
         let status = status_asked(current, data)?;
-        let new_payload = match (whole, patch) {
+        let mut new_payload = match (whole, patch) {
             (Some(_), Some(_)) => return refuse("provide payload or payload_patch, not both"),
             (None, Some(patch)) => {
                 let mut merged = current.payload.clone();
-                merged.extend(payload(Some(patch))?);
-                payload(Some(&Value::Object(merged)))?
+                merged.extend(payload(Some(patch), &current.kind)?);
+                payload(Some(&Value::Object(merged)), &current.kind)?
             }
-            (Some(whole), None) => payload(Some(whole))?,
+            (Some(whole), None) => payload(Some(whole), &current.kind)?,
             (None, None) => current.payload.clone(),
         };
-        if whole.is_some() || patch.is_some() {
+        let payload_changed = whole.is_some() || patch.is_some();
+        if payload_changed {
+            validate::normalize_audio(&current.kind, &mut new_payload, ctx.published)?;
             require_payload(&current.kind, &new_payload, ctx.published)?;
         }
-        applied(current, data, status, new_payload, ctx.now_ms).map(Made::of)
+        let mut changed = applied(current, data, status, new_payload, ctx.now_ms)?;
+        if payload_changed {
+            changed.audio_chapters_validated = changed.kind == "audio" && changed.payload.contains_key("chapters");
+        }
+        Ok(Made::of(changed))
     }
 
     /// Hides an artifact from the inbox, or shows it there again. Answers the artifact and
