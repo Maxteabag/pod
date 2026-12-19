@@ -1390,3 +1390,193 @@ fn every_backend_resumes_its_own_fork_and_keeps_the_main_session() {
         );
     }
 }
+
+#[test]
+fn denied_acp_tool_then_empty_completion_returns_one_public_turn_even_after_restart() {
+    let mut world = World::new("denied-acp");
+    let backend = clarp_backend::by_id("agy-acp").unwrap();
+    let mut actor = world.open_backend(backend.clone());
+    world.agent_writes(&mut actor, "u-a1");
+    let main = world.main(1);
+    bind(&mut world, &main, "agy-acp", "main-session");
+    world.hint(&mut actor);
+    assert!(world.user(&mut actor, "u-1", "What changed?"));
+    let fork = world.fork(2);
+    bind(&mut world, &fork, "agy-acp", "fork-session");
+    world.says(
+        &fork,
+        json!({"method":"session/update","params":{"update":{
+            "sessionUpdate":"tool_call","toolCallId":"t-1","title":"Bash","kind":"execute",
+            "status":"pending","rawInput":{"CommandLine":"rg -n test"}
+        }}}),
+    );
+    world.hint(&mut actor);
+    assert_eq!(chat(&actor)[0].0, "u-1");
+    world.agent_writes(&mut actor, "u-a2");
+    world.says(
+        &fork,
+        json!({"clarp":"permission","answer":"Deny","toolCallId":"t-1"}),
+    );
+    world.says(
+        &fork,
+        json!({"method":"session/update","params":{"update":{
+            "sessionUpdate":"tool_call_update","toolCallId":"t-1","status":"failed",
+            "rawOutput":{"combinedOutput":"user denied permission to run command"}
+        }}}),
+    );
+    finish(&mut world, &fork, "agy-acp", "   ");
+    world.hint(&mut actor);
+    assert_eq!(actor.fork_beside().unwrap(), None);
+    let end = actor
+        .tail(20)
+        .unwrap()
+        .entries
+        .into_iter()
+        .find_map(|row| row.turn.filter(|end| end.turn == 2))
+        .unwrap();
+    assert_eq!(end.status, "interrupted");
+    assert!(end.reason.unwrap().contains("without sending a reply"));
+    drop(actor);
+    let mut actor = world.open_backend(backend);
+    finish(&mut world, &main, "agy-acp", "Private reply");
+    world.hint(&mut actor);
+    let prompt = world.stdin(4, 1);
+    assert!(
+        prompt.contains("MUST answer the user now")
+            && prompt.contains("What changed?")
+            && prompt.contains("Bash"),
+        "{prompt}"
+    );
+    assert!(!prompt.contains("answered the user in this chat"));
+    assert_eq!(actor.shown_whole(world.tick())["turn"]["audience"], "user");
+    let retry = world.main(4);
+    finish(&mut world, &retry, "agy-acp", "Public reply");
+    world.hint(&mut actor);
+    let rows = chat(&actor);
+    assert_eq!(
+        rows.iter().filter(|row| row.0 == "u-1").count(),
+        1,
+        "{rows:?}"
+    );
+    assert_eq!(
+        rows.iter()
+            .filter(|row| row.1 == "agent: Public reply")
+            .count(),
+        1,
+        "{rows:?}"
+    );
+    assert!(!world.stdin(3, 1).contains("MUST answer"));
+    assert_eq!(
+        actor.shown_whole(world.tick())["turn"]["audience"],
+        "agents"
+    );
+}
+
+#[test]
+fn failed_fork_runs_on_main_even_when_main_finishes_first() {
+    for (partial, queued) in [(false, false), (false, true), (true, true)] {
+        let mut world = World::new("failed-after-tool");
+        let mut actor = world.open();
+        busy_for_an_agent(&mut world, &mut actor);
+        assert!(world.user(&mut actor, "u-1", "List the files"));
+        let fork = world.fork(2);
+        calls_a_tool(&mut world, &fork, "f1", "toolu_1");
+        world.says(
+            &fork,
+            json!({"type":"user","message":{"content":[
+                {"type":"tool_result","tool_use_id":"toolu_1","is_error":true,"content":"Denied"}
+            ]}}),
+        );
+        if partial {
+            world.answers(&fork, "f2", "Looking.");
+        }
+        world.hint(&mut actor);
+        assert_eq!(chat(&actor)[0].0, "u-1");
+        if queued {
+            world.agent_writes(&mut actor, "u-a2");
+        }
+        world.answers(&world.main(1), "m1", "done");
+        world.ends(&world.main(1), "done");
+        world.hint(&mut actor);
+        world.exits(&fork, Some(1));
+        world.hint(&mut actor);
+        let end = actor
+            .tail(20)
+            .unwrap()
+            .entries
+            .into_iter()
+            .find_map(|row| row.turn.filter(|end| end.turn == 2))
+            .unwrap();
+        assert_eq!(end.status, "failed");
+        if queued {
+            assert!(!world.stdin(3, 1).contains("List the files"));
+            world.answers(&world.main(3), "m3", "private");
+            world.ends(&world.main(3), "private");
+            world.hint(&mut actor);
+        }
+        let turn = if queued { 4 } else { 3 };
+        assert!(
+            world.took.contains(&world.main(turn)),
+            "{:?} {:?}",
+            world.took,
+            actor.status()
+        );
+        let prompt = world.stdin(turn, 1);
+        assert!(
+            prompt.contains("List the files") && prompt.contains("could not finish"),
+            "{prompt}"
+        );
+        assert!(!prompt.contains("answered the user in this chat"));
+        assert_eq!(actor.shown_whole(world.tick())["turn"]["audience"], "user");
+        let retry = world.main(turn);
+        world.answers(&retry, "main", "The list.");
+        world.ends(&retry, "The list.");
+        world.hint(&mut actor);
+        assert_eq!(chat(&actor).iter().filter(|row| row.0 == "u-1").count(), 1);
+        assert!(!actor.status().live.is_some());
+    }
+}
+
+#[test]
+fn a_fork_can_answer_with_a_note_alone() {
+    let mut world = World::new("note-only");
+    let mut actor = world.open();
+    busy_for_an_agent(&mut world, &mut actor);
+    assert!(world.user(&mut actor, "u-1", "Are you there?"));
+    actor.leave_note(2, "n-1", "Yes.", world.tick()).unwrap();
+    world.ends(&world.fork(2), "");
+    world.hint(&mut actor);
+    world.ends(&world.main(1), "done");
+    world.hint(&mut actor);
+    assert_eq!(world.took.len(), 2);
+    let end = actor
+        .tail(20)
+        .unwrap()
+        .entries
+        .into_iter()
+        .find_map(|row| row.turn.filter(|end| end.turn == 2))
+        .unwrap();
+    assert_eq!(end.note_count, 1);
+    assert_eq!(end.status, "completed");
+}
+
+#[test]
+fn withdrawing_the_handback_releases_the_lane_without_leaking_the_reminder() {
+    let mut world = World::new("withdraw-recovery");
+    let mut actor = world.open();
+    busy_for_an_agent(&mut world, &mut actor);
+    assert!(world.user(&mut actor, "u-1", "List the files"));
+    let fork = world.fork(2);
+    calls_a_tool(&mut world, &fork, "f1", "toolu_1");
+    world.ends(&fork, "");
+    world.hint(&mut actor);
+    assert_eq!(actor.fork_beside().unwrap(), None);
+    let (withdrawn, out) = actor.withdraw(TurnId(3), "user", world.tick()).unwrap();
+    assert!(withdrawn);
+    world.carry_out(&mut actor, out);
+    world.ends(&world.main(1), "done");
+    world.hint(&mut actor);
+    world.agent_writes(&mut actor, "u-a2");
+    assert!(!world.stdin(4, 1).contains("List the files"));
+    assert_eq!(actor.fork_beside().unwrap(), Some(TurnId(4)));
+}

@@ -470,11 +470,24 @@ impl Actor {
             text: text.to_string(),
             trace_id: Some(trace.clone()).filter(|trace| !trace.is_empty()),
         });
-        let mut batch = self.recorder.batch();
-        batch.item(written(&note, now_ms)?);
-        batch.commit()?;
+        let mut out = Outputs {
+            changed: Changed {
+                conversation: true,
+                ..Changed::default()
+            },
+            ..Outputs::default()
+        };
+        if self.fork_trace(turn).is_some() {
+            if !self.write_fork_note(turn, &note, &mut out, now_ms)? {
+                return Ok((Noted::NotRunning, Outputs::default()));
+            }
+        } else {
+            let mut batch = self.recorder.batch();
+            batch.item(written(&note, now_ms)?);
+            batch.commit()?;
+            self.turn_notes = (turn, notes_of(self.turn_notes, TurnId(turn)) + 1);
+        }
         self.unstored_changes = 0;
-        self.turn_notes = (turn, notes_of(self.turn_notes, TurnId(turn)) + 1);
         // A turn for another agent that the user wrote into is the user's until a note answers
         // them: what it says after is the agents' again, shown neither in the conversation nor
         // while it is written (rule FU).
@@ -486,13 +499,6 @@ impl Actor {
                 .set_turn_audience(clarp_kernel::coordination::AGENTS, now_ms);
             self.shown_events.extend(events);
         }
-        let out = Outputs {
-            changed: Changed {
-                conversation: true,
-                ..Changed::default()
-            },
-            ..Outputs::default()
-        };
         Ok((
             Noted::Written {
                 id: id.to_string(),
