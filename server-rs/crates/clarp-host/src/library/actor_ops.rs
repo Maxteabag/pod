@@ -193,7 +193,24 @@ pub fn carry_out(
                 };
                 made(book.create(maker, new, &mut ctx))
             }
-            Want::Request(ask) => {
+            Want::Request(ask, guard) => {
+                // Close the gap between the observer's last read and this actor command.
+                if let Some(guard) = guard
+                    && (record.conversation_id != guard.conversation
+                        || actor.head_revision() != guard.head
+                        || actor.queue_state().revision != guard.queue_revision
+                        || actor.moved().is_some()
+                        || guard.covered(book, &ask.reference_id, now))
+                {
+                    return Ok(Carried {
+                        said: Err(Refused {
+                            why: Why::Value,
+                            message: "decision source changed".to_owned(),
+                        }),
+                        outs,
+                        taken_back: None,
+                    });
+                }
                 let mut ctx = Ctx {
                     now_ms: now,
                     token_hex: &mut ids::hex,

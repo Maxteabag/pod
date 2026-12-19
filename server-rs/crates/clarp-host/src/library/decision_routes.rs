@@ -30,14 +30,26 @@ pub(crate) async fn request(app: &App, data: &Map<String, Value>) -> Result<Valu
     asked_of(app, &member, data).await
 }
 
+pub(crate) struct DecisionRequest<'a> {
+    pub fields: &'a Map<String, Value>,
+    pub guard: Option<DecisionGuard>,
+}
+
+impl<'a> From<&'a Map<String, Value>> for DecisionRequest<'a> {
+    fn from(fields: &'a Map<String, Value>) -> Self {
+        Self { fields, guard: None }
+    }
+}
+
 /// Asks the user something for this agent or janitor, from what a request says: the
 /// artifact the request is, as it is shown. The Quota keeper asks its owner so.
-pub(crate) async fn asked_of(
+pub(crate) async fn asked_of<'a>(
     app: &App,
     member: &Member,
-    data: &Map<String, Value>,
+    data: impl Into<DecisionRequest<'a>>,
 ) -> Result<Value, ApiError> {
-    let asked = ask_agent(member, Want::Request(Box::new(ask_of(data))))
+    let DecisionRequest { fields, guard } = data.into();
+    let asked = ask_agent(member, Want::Request(Box::new(ask_of(fields)), guard))
         .await?
         .artifact;
     if let Some(id) = asked["decision"]["decision_id"].as_str()

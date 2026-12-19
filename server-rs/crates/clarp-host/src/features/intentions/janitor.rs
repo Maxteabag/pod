@@ -183,7 +183,7 @@ async fn run_batch(app: &App, agent: &str, rows: &[Row]) {
         "open_intentions":open_items,
     });
     let start = Instant::now();
-    let evaluated = inference::evaluate(app, chat, &config, &policy, &input).await;
+    let evaluated = inference::evaluate(app, "capture", chat, &config, &policy, &input).await;
     let latency = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
     match evaluated {
         Err(Failure::Skipped(reason)) => {
@@ -219,7 +219,7 @@ async fn run_batch(app: &App, agent: &str, rows: &[Row]) {
     }
 }
 
-fn clip(text: &str, count: usize) -> &str {
+pub(super) fn clip(text: &str, count: usize) -> &str {
     text.char_indices()
         .nth(count)
         .map_or(text, |(end, _)| &text[..end])

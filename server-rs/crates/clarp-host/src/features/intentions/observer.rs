@@ -1,7 +1,5 @@
-//! The opt-in out-of-band observer (`intentions.auto_capture`): reads the committed human
-//! messages of awake agents as their transcripts move, and captures the ones that ask for work.
-//! Never on the `/send` hot path, never a word added to a worker's prompt, and never started
-//! unless the feature is registered and auto-capture is on.
+//! Observe committed messages of awake agents outside the send path.
+//! Capture and decision checks share a transcript cursor but run independently.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -14,6 +12,7 @@ use clarp_intentions::text::agent_message_asks_question;
 use clarp_kernel::conversation::Entry;
 use tokio::sync::mpsc;
 
+use super::decision_catcher;
 use super::janitor::{self, Row};
 use crate::edge::App;
 use crate::features::HostEvent;
@@ -324,12 +323,16 @@ impl Observer {
                 .as_ref()
                 .is_some_and(|(turn, _)| *turn <= settled.id.0)
             && let Some((turn, row)) = cursor.pending_reply.take()
-            && !cursor.ack_turns.remove(&turn)
             && self
                 .seen
                 .insert(format!("{}:reply:{}", member.record.agent_id, row.id))
         {
-            self.queue(&member.record.agent_id, row);
+            // A short acknowledgement suppresses intention capture only. The
+            // assistant may still need authorization for the next step.
+            decision_catcher::schedule(&self.app, &member.record.agent_id, &row, turn);
+            if !self.legacy && !cursor.ack_turns.remove(&turn) {
+                self.queue(&member.record.agent_id, row);
+            }
         }
     }
 
@@ -353,10 +356,7 @@ impl Observer {
                 Entry::Reply(reply) => {
                     cursor.last_agent_message_was_question =
                         agent_message_asks_question(&reply.text);
-                    if !self.legacy
-                        && version.coordination.is_none()
-                        && version.ts_ms >= self.started_ms
-                    {
+                    if version.coordination.is_none() && version.ts_ms >= self.started_ms {
                         cursor.pending_reply = Some((
                             reply.turn,
                             Row {

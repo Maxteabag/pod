@@ -159,7 +159,8 @@ fn intentions_qa_filters_summaries_but_keeps_both_badges() {
     let place = Place::new("intentions-qa");
     let host = place.start_with("", &["--modules-preset", "full"]);
     let info = host.get("/server-info");
-    assert_eq!(info["contract"]["host"], 271);
+    assert_eq!(info["contract"]["host"], 272);
+    assert_eq!(info["contract"]["features"]["decision_catcher_janitor"], 272);
     assert_eq!(info["contract"]["features"]["intentions_transparency"], 271);
     assert_eq!(
         host.get("/server-info")["contract"]["features"]["intentions_qa"],
@@ -449,4 +450,159 @@ fn intentions_show_owner_and_helper_jobs() {
     assert_eq!(item["active_jobs"][1]["id"], "helper-job");
     assert_eq!(item["active_workers"][0]["session"], "builder-1");
     assert_eq!(item["live_summary"], "Running: Compile");
+}
+
+#[test]
+fn decision_catcher_publishes_once_and_rechecks_before_writing() {
+    let place = Place::new("decision-catcher");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let host = place.start_in(
+        "modules-owner-token",
+        &[],
+        &[
+            ("CLARP_MODULES_ENABLE", "intentions"),
+            ("POD_JANITOR_LOCAL_URL", &url),
+            ("POD_JANITOR_LOCAL_MODEL", "fixture"),
+        ],
+    );
+    let catcher = || {
+        host.get("/modules/intentions")["janitors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|j| j["id"] == "decision_catcher")
+            .unwrap()
+            .clone()
+    };
+    let defaults = catcher()["current_config"].clone();
+    assert_eq!(defaults["enabled"], true);
+    assert_eq!(defaults["debounce_seconds"], 6);
+    assert_eq!(defaults["hook"], "on_turn_finished");
+    let patch = |id: &str, settings: Value| {
+        let (status, body) = host.ask(
+            "PATCH",
+            &format!("/modules/intentions/janitors/{id}"),
+            Some(&settings),
+        );
+        assert_eq!(status, 200, "{body}");
+    };
+    patch("capture", json!({"enabled":false}));
+    patch("decision_catcher", json!({"debounce_seconds":0}));
+    let logged = |reason: &str, n| {
+        wait_for(reason, || {
+            catcher()["run_log"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|r| {
+                    r["reason"] == reason && r["outcome"] == "skipped" && r["tokens_used"] == 0
+                })
+                .count()
+                >= n
+        });
+    };
+    // The scripted backend echoes the text. Hold inference until a competing
+    // write is visible, without depending on scheduling or a fixed sleep.
+    let pending = |session: &str, id: &str| {
+        host.send(session, "Should I deploy now?", id);
+        let mut connection = None;
+        wait_for("classifier request", || {
+            connection = listener.accept().ok();
+            connection.is_some()
+        });
+        let (mut socket, _) = connection.unwrap();
+        socket.set_nonblocking(false).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let request = whole_request(&mut socket);
+        assert!(
+            request
+                .to_lowercase()
+                .contains("x-pod-janitor-id: decision_catcher"),
+            "{request}"
+        );
+        assert!(request.contains("Should I deploy now?"), "{request}");
+        socket
+    };
+    let respond = |mut socket: TcpStream| {
+        let verdict = json!({"action":"create_decision","response_type":"approval",
+            "title":"Deploy the service","question":"Should I deploy now?",
+            "context":"The release is ready.","yes_label":"Deploy","no_label":"Wait",
+            "blocks_progress":true,"urgency":"normal"});
+        let body = json!({"choices":[{"message":{"content":verdict.to_string()}}],
+            "usage":{"total_tokens":33}})
+        .to_string();
+        write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+    };
+    let cards = |session: &str| {
+        host.get(&format!("/artifacts?session={session}&type=decision"))["artifacts"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let first = host.new_agent("Catcher");
+    respond(pending(&first, "first"));
+    wait_for("native decision", || host.get("/attention")["count"] == 1);
+    let made = cards(&first);
+    assert_eq!(made.len(), 1);
+    let card = &made[0];
+    assert_eq!(card["decision"]["status"], "pending");
+    assert_eq!(card["payload"]["source"], "decision_catcher");
+    assert_eq!(
+        card["reference_id"],
+        format!(
+            "decision-catcher:{}:{}",
+            card["agent_id"].as_str().unwrap(),
+            card["payload"]["source_message_id"].as_str().unwrap()
+        )
+    );
+    assert_eq!(
+        host.get("/attention")["items"][0]["decision_id"],
+        card["decision"]["decision_id"]
+    );
+    wait_for("recorded usage", || {
+        catcher()["run_log"][0]["tokens_used"] == 33
+    });
+    host.send(&first, "Should I deploy now?", "first");
+    host.send(&first, "Should I deploy now?", "second");
+    logged("already_asked", 1);
+    assert_eq!(cards(&first).len(), 1);
+
+    let manual = host.new_agent("Manual");
+    let held = pending(&manual, "manual");
+    let (status, response) = host.ask(
+        "POST",
+        "/decisions",
+        Some(&json!({
+            "session":manual,"title":"Native request","question":"Deploy now?"
+        })),
+    );
+    assert_eq!(status, 201, "{response}");
+    respond(held);
+    logged("already_asked", 2);
+    assert_eq!(cards(&manual).len(), 1);
+
+    let replied = host.new_agent("Replied");
+    let held = pending(&replied, "ask");
+    host.send(&replied, "No, wait.", "answer");
+    respond(held);
+    logged("user_replied", 1);
+    assert!(cards(&replied).is_empty());
+
+    let disabled = host.new_agent("Disabled");
+    let held = pending(&disabled, "ask-before");
+    patch("decision_catcher", json!({"enabled":false}));
+    respond(held);
+    logged("disabled", 1);
+    host.send(&disabled, "Should I deploy now?", "ask-after");
+    logged("disabled", 2);
+    assert!(cards(&disabled).is_empty());
+    assert_eq!(host.get("/attention")["count"], 2);
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
 }
