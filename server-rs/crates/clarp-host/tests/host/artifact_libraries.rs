@@ -281,3 +281,51 @@ fn artifact_library_dormant_archives_remain_visible_and_obey_bound_privacy() {
         "Private Author"
     );
 }
+
+#[test]
+fn inbox_archived_deliverables_remain_counted_in_library_totals() {
+    let place = Place::new("artifact-libraries-inbox-read");
+    let host = place.start();
+    let author = host.new_agent("Librarian");
+    let own = format!("agent:{}", bound_privacy::agent_id(&host, &author));
+
+    let (status, _) = host.ask(
+        "POST",
+        "/artifact-libraries",
+        Some(&json!({"name": "Audiobooks", "library_id": "lib-audiobooks"})),
+    );
+    assert_eq!(status, 201);
+    let (status, custom_created) = publish(&host, &author, "custom-book", Some("lib-audiobooks"));
+    assert_eq!(status, 201, "{custom_created}");
+    let (status, agent_created) = publish(&host, &author, "agent-note", None);
+    assert_eq!(status, 201, "{agent_created}");
+
+    // Marking deliverables as read from the Attention Inbox sets `archived_at` on the artifact,
+    // which must not drop them from either custom or agent library counts.
+    for (id, created) in [("custom-book", &custom_created), ("agent-note", &agent_created)] {
+        let updated_at = created["artifact"]["updated_at"].as_i64().unwrap();
+        let (status, body) = host.ask(
+            "POST",
+            &format!("/artifacts/{id}/archive"),
+            Some(&json!({"archived": true, "expected_updated_at": updated_at})),
+        );
+        assert_eq!(status, 200, "{body}");
+        assert!(body["artifact"]["archived_at"].is_i64(), "{body}");
+    }
+
+    assert_eq!(ids(&host.get("/artifacts?library_id=lib-audiobooks")), ["custom-book"]);
+    assert_eq!(ids(&host.get(&format!("/artifacts?library_id={own}"))), ["agent-note"]);
+
+    let libraries = host.get("/artifact-libraries")["libraries"]
+        .as_array()
+        .cloned()
+        .unwrap();
+    let count_for = |library_id: &str| {
+        libraries
+            .iter()
+            .find(|row| row["library_id"] == library_id)
+            .and_then(|row| row["artifact_count"].as_u64())
+    };
+    assert_eq!(count_for("lib-audiobooks"), Some(1));
+    assert_eq!(count_for(&own), Some(1));
+}
