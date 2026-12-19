@@ -1,12 +1,78 @@
 use std::process::Stdio;
 use std::sync::PoisonError;
 
+use clarp_artifacts::model::{MAX_AUDIO_CHAPTERS, SAFE_INTEGER};
 use clarp_kernel::media::Asset;
+use serde_json::{Value, json};
+use tokio::io::AsyncReadExt as _;
 
 use super::cache::media_cache;
 use super::serve::slice_from_slabs;
 use super::{ISO_MAX_BOXES, MOOV_HEAD_READ, PROBE_TIMEOUT};
 use crate::edge::App;
+
+/// Read embedded chapter metadata from an already-published audio blob.
+pub(crate) async fn probe_chapters(app: &App, asset: &Asset) -> Option<Vec<Value>> {
+    let (_, extension) = asset.source_name.rsplit_once('.')?;
+    let format = match (extension.to_ascii_lowercase().as_str(), asset.mime_type.as_str()) {
+        ("m4a" | "m4b", "audio/mp4" | "audio/x-m4a") => "mov",
+        ("mp3", "audio/mpeg") => "mp3",
+        _ => return None,
+    };
+    let path = clarp_store_files::blob_path(&app.config.data_dir.join("media"), &asset.blob())?;
+    let mut cmd = crate::child::asynchronous("ffprobe");
+    // Only the selected local audio container is opened. Bound output as well as runtime.
+    let mut child = cmd.args([
+        "-v", "quiet", "-protocol_whitelist", "file", "-f", format,
+        "-print_format", "json", "-show_chapters", "--",
+    ])
+    .arg(path)
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null())
+    .kill_on_drop(true)
+    .spawn()
+    .ok()?;
+    let mut stdout = child.stdout.take()?.take(2 * 1024 * 1024 + 1);
+    let mut bytes = Vec::new();
+    tokio::time::timeout(PROBE_TIMEOUT, async {
+        stdout.read_to_end(&mut bytes).await.ok()?;
+        if stdout.limit() == 0 || !child.wait().await.ok()?.success() {
+            return None;
+        }
+        chapters_from_probe(serde_json::from_slice(&bytes).ok()?)
+    }).await.ok().flatten()
+}
+
+fn chapters_from_probe(output: Value) -> Option<Vec<Value>> {
+    let ms = |value: &Value| {
+        let seconds: f64 = value.as_str()?.parse().ok()?;
+        let milliseconds = (seconds * 1000.0).round();
+        (seconds >= 0.0 && milliseconds <= SAFE_INTEGER as f64).then_some(milliseconds as i64)
+    };
+    let chapters: Vec<_> = output["chapters"].as_array()?.iter()
+        .filter_map(|chapter| {
+            let start = ms(&chapter["start_time"])?;
+            let end = ms(&chapter["end_time"])?;
+            let title = chapter["tags"].as_object()?.iter()
+                .find(|(key, _)| key.eq_ignore_ascii_case("title"))?.1.as_str()?;
+            let title = clarp_speech::markup::strip_hidden_blocks(title);
+            let title = title.trim();
+            if end < start || title.is_empty() {
+                return None;
+            }
+            let title: String = title.chars().take(240).collect();
+            Some(json!({"title": title, "start_ms": start, "end_ms": end, "duration_ms": end - start}))
+        })
+        .take(MAX_AUDIO_CHAPTERS)
+        .enumerate()
+        .map(|(index, mut chapter)| {
+            chapter["index"] = json!(index);
+            chapter
+        })
+        .collect();
+    (!chapters.is_empty()).then_some(chapters)
+}
 
 /// Best-effort server-side duration probe for audio/video artifacts.
 /// Tries pure-Rust WAV and ISO-BMFF (`mvhd`) parsing from cached slabs or a single open file

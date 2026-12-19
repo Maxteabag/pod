@@ -1,4 +1,4 @@
-//! A per-player loopback capability for a single video. Dropping the server
+//! A per-player loopback capability for the media in one player. Dropping the server
 //! aborts its listener and all in-flight browser requests.
 
 use std::io;
@@ -10,6 +10,9 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::task::{JoinHandle, JoinSet};
 
 use super::video_source::{CHUNK, VideoSource};
+
+mod audiobook;
+pub(crate) use audiobook::{Audiobook, Chapter, Resume};
 
 pub(crate) struct Server {
     pub page: String,
@@ -37,12 +40,16 @@ pub(crate) struct CanvasPage {
     pub caption: String,
     pub error: String,
     pub poster: Option<Arc<VideoSource>>,
+    pub audiobook: Option<Audiobook>,
 }
 
 impl CanvasPage {
     async fn html(&self, route: &Route, source: &VideoSource) -> String {
         use clarp_presenter::artifact_panel::MediaKind;
 
+        if self.kind == MediaKind::Audio && let Some(book) = &self.audiobook {
+            return book.html(route, self);
+        }
         let path = &route.media;
         let element = match self.kind {
             MediaKind::Video => {
@@ -169,7 +176,7 @@ async fn serve(socket: TcpStream, route: Arc<Route>, source: Arc<VideoSource>) {
         let _ = reply(socket, "410 Gone", "text/plain", 0, "").await;
         return;
     }
-    if request.player {
+    if request.target == Target::Player {
         let page = if let Some(page) = &route.canvas {
             page.html(&route, &source).await
         } else {
@@ -201,21 +208,62 @@ async fn serve(socket: TcpStream, route: Arc<Route>, source: Arc<VideoSource>) {
         }
         return;
     }
-    let (source, kind) = if request.poster {
-        let Some(poster) = route.canvas.as_ref().and_then(|page| page.poster.as_ref()) else {
-            return;
-        };
-        (poster.as_ref(), Some(clarp_presenter::artifact_panel::MediaKind::Image))
-    } else {
-        (source.as_ref(), route.canvas.as_ref().map(|page| page.kind))
+    use clarp_presenter::artifact_panel::MediaKind;
+    let canvas = route.canvas.as_ref();
+    let (source, kind) = match request.target {
+        Target::Player => return,
+        Target::Poster => {
+            let Some(poster) = canvas.and_then(|page| page.poster.as_deref()) else { return };
+            (poster, Some(MediaKind::Image))
+        }
+        Target::Chapter(index) => {
+            let Some(source) = canvas.and_then(|page| page.audiobook.as_ref())
+                .and_then(|book| book.chapters.get(index))
+                .and_then(|chapter| chapter.source.as_deref())
+            else { return };
+            (source, Some(MediaKind::Audio))
+        }
+        Target::Media => (source.as_ref(), canvas.map(|page| page.kind)),
     };
     let _ = serve_media(socket, request, source, kind).await;
 }
 
+#[derive(PartialEq, Eq)]
+enum Target {
+    Player,
+    Media,
+    Poster,
+    Chapter(usize),
+}
+
+impl Route {
+    fn target(&self, path: &str) -> Option<Target> {
+        if path == self.player {
+            return Some(Target::Player);
+        }
+        if path == self.media {
+            return Some(Target::Media);
+        }
+        let canvas = self.canvas.as_ref()?;
+        if path == self.poster && canvas.poster.is_some() {
+            return Some(Target::Poster);
+        }
+        let (prefix, index) = path.rsplit_once('/')?;
+        if prefix != self.media {
+            return None;
+        }
+        let number: usize = index.parse().ok()?;
+        if number.to_string() != index {
+            return None;
+        }
+        canvas.audiobook.as_ref()?.chapters.get(number)?.source.as_ref()?;
+        Some(Target::Chapter(number))
+    }
+}
+
 struct Request {
     head: bool,
-    player: bool,
-    poster: bool,
+    target: Target,
     range: Option<String>,
 }
 
@@ -230,12 +278,7 @@ impl Request {
             "GET" => false,
             _ => return None,
         };
-        let path = words.next()?;
-        let player = path == route.player;
-        let poster = path == route.poster && route.canvas.as_ref().is_some_and(|page| page.poster.is_some());
-        if !player && !poster && path != route.media {
-            return None;
-        }
+        let target = route.target(words.next()?)?;
         if !matches!(words.next(), Some("HTTP/1.1" | "HTTP/1.0")) || words.next().is_some() {
             return None;
         }
@@ -264,8 +307,7 @@ impl Request {
         }
         host.then_some(Self {
             head,
-            player,
-            poster,
+            target,
             range,
         })
     }

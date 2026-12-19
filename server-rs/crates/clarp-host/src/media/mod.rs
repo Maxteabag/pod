@@ -70,7 +70,7 @@ mod tests;
 pub(crate) use cache::on_media_deleted;
 use cache::{hex_lower, warm_published_slabs};
 pub use port::{MediaPort, PublishRequest, routes_for};
-pub(crate) use probe::{probe_duration_ms, probe_local_video_duration_ms};
+pub(crate) use probe::{probe_chapters, probe_duration_ms, probe_local_video_duration_ms};
 pub(crate) use serve::{if_none_match, send_kept_async};
 
 pub fn routes() -> Router<App> {

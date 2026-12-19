@@ -397,6 +397,7 @@ fn refused(status: StatusCode, message: impl Into<String>) -> ApiError {
 /// everything else is a conflict with what is there.
 fn conflict(why: Refused) -> ApiError {
     let status = match why.why {
+        Why::BadRequest => StatusCode::BAD_REQUEST,
         Why::Permission => StatusCode::FORBIDDEN,
         Why::Value | Why::Integrity => StatusCode::CONFLICT,
         Why::Spec(_) => return render_spec::said(why),

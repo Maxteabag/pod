@@ -281,6 +281,7 @@ impl Book {
             }
             None => {
                 let alert = Artifact {
+                    audio_chapters_validated: false,
                     artifact_id: artifact_id.clone(),
                     agent_id: agent_id.to_string(),
                     library_id: format!("agent:{agent_id}"),

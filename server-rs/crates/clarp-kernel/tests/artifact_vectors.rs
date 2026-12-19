@@ -895,7 +895,7 @@ fn artifacts_and_decisions_answer_as_the_python_hosts_do() {
                         Why::Value if ours.message == forms::READ_ONLY => "ReadOnlyForm",
                         // And a cursor of a list that is no longer the list.
                         Why::Value if ours.message == updates::STALE => "StaleCursor",
-                        Why::Value => "ValueError",
+                        Why::Value | Why::BadRequest => "ValueError",
                         Why::Permission => "PermissionError",
                         Why::Integrity => "IntegrityError",
                         Why::Spec(code) => code,
