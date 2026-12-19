@@ -78,6 +78,13 @@ pub trait UpdatesDataPort {
 /// Read-only port for projecting the global cross-agent Artifacts Library surface.
 pub trait ArtifactsLibraryDataPort {
     fn update_artifacts(&self) -> &[Value];
+    fn selected_library_artifacts(&self, _host: &str, _id: &str) -> Option<&[Value]> {
+        None
+    }
+
+    fn artifact_library_host<'a>(&'a self, session: &'a str) -> &'a str {
+        clarp_core::all_hosts::split(session).map_or("", |(host, _)| host)
+    }
     fn chat_name(&self, session: &str) -> String;
     fn update_action_pending(&self, kind: &str, id: &str) -> bool;
     fn artifact_is_viewable_report(&self, artifact: &Object) -> bool;

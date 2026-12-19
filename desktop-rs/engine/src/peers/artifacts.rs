@@ -68,7 +68,12 @@ impl Engine {
             if selected.as_ref().is_some_and(|s| s.peer == peer) {
                 continue;
             }
-            if let Some(row) = engine.local_publication_artifact(id) {
+            if let Some(row) = engine.local_filtered_library_artifact(id) {
+                if selected.is_some() {
+                    return Err(Unavailable);
+                }
+                selected = Some(Selection { peer, row, publication: false });
+            } else if let Some(row) = engine.local_publication_artifact(id) {
                 if selected.is_some() {
                     return Err(Unavailable);
                 }

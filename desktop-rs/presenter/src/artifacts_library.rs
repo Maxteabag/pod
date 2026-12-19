@@ -1,6 +1,9 @@
 //! Pure headless presenter for the global cross-agent Artifacts Library surface.
 
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, Utc};
+use clarp_core::artifact_libraries::{Kind, Library};
 use clarp_core::json::{self, Object};
 use clarp_core::tr;
 use serde_json::Value;
@@ -53,6 +56,8 @@ impl ArtifactFilter {
 /// View-model for one artifact row/card in the global Artifacts Library.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ArtifactLibraryItemVm {
+    pub library_id: String,
+    pub library_name: String,
     pub id: String,
     pub kind: String,
     pub raw_kind: String,
@@ -260,6 +265,7 @@ fn matches_query(item: &ArtifactLibraryItemVm, file_name: &str, tokens: &[String
         item.title.to_ascii_lowercase(),
         item.summary.to_ascii_lowercase(),
         item.agent_name.to_ascii_lowercase(),
+        item.library_name.to_ascii_lowercase(),
         item.session.to_ascii_lowercase(),
         item.kind.to_ascii_lowercase(),
         item.raw_kind.to_ascii_lowercase(),
@@ -311,6 +317,9 @@ fn project_item(
     let id = text(artifact, "artifact_id");
     let session = text(artifact, "session");
     let agent_name = resolve_agent_name(port, artifact, &session);
+    let owner_id = first(artifact, &["agent_id"], &session);
+    let library_id = first(artifact, &["library_id"], &format!("agent:{owner_id}"));
+    let library_name = first(artifact, &["library_name"], &agent_name);
     let title = if raw_kind == "file" {
         // i18n: Artifacts Library, fallback card title when an artifact has none
         first(artifact, &["file_name", "title"], &tr!("Artifact"))
@@ -349,6 +358,8 @@ fn project_item(
             ));
 
     ArtifactLibraryItemVm {
+        library_id,
+        library_name,
         id,
         kind: kind_display(artifact, &raw_kind),
         raw_kind,
@@ -379,19 +390,32 @@ pub fn project_artifacts_library(
     armed_delete: Option<&str>,
     now: DateTime<Utc>,
 ) -> ArtifactLibrarySurfaceVm {
+    project_library_selection(port, filter, query, armed_delete, now, None)
+}
+
+pub fn project_library_selection(
+    port: &(impl ArtifactsLibraryDataPort + ?Sized),
+    filter: ArtifactFilter,
+    query: &str,
+    armed_delete: Option<&str>,
+    now: DateTime<Utc>,
+    library: Option<(&str, &str)>,
+) -> ArtifactLibrarySurfaceVm {
     let tokens: Vec<String> = query
         .split_whitespace()
         .map(str::to_ascii_lowercase)
         .filter(|t| !t.is_empty())
         .collect();
 
-    let mut ordered: Vec<(i64, usize, &Object)> = updates_listed(port.update_artifacts())
+    let feed = library.and_then(|(host, id)| port.selected_library_artifacts(host, id))
+        .unwrap_or_else(|| port.update_artifacts());
+    let mut ordered: Vec<(i64, usize, &Object)> = updates_listed(feed)
         .enumerate()
         .map(|(idx, artifact)| (artifact_timestamp_ms(artifact), idx, artifact))
         .collect();
     ordered.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
 
-    let total_count = ordered.len() as i32;
+    let total_count = updates_listed(port.update_artifacts()).count() as i32;
     let mut count_all = 0;
     let mut count_reports = 0;
     let mut count_plans = 0;
@@ -404,7 +428,9 @@ pub fn project_artifacts_library(
         let category = classify_artifact(artifact);
         let vm = project_item(port, artifact, category, armed_delete, now);
         let file_name = text(artifact, "file_name");
-        if !matches_query(&vm, &file_name, &tokens) {
+        if library.is_some_and(|(host, id)| vm.library_id != id || port.artifact_library_host(&vm.session) != host)
+            || !matches_query(&vm, &file_name, &tokens)
+        {
             continue;
         }
         count_all += 1;
@@ -435,4 +461,53 @@ pub fn project_artifacts_library(
         loading: port.updates_loading(),
         error: port.updates_error().to_owned(),
     }
+}
+
+
+#[derive(Clone, Debug)]
+pub struct LibraryChoice {
+    pub host: String,
+    pub row: Library,
+}
+
+/// Prefer Host counts and retain empty custom libraries. Older Hosts have only
+/// agent libraries, which can be projected from their visible artifact rows.
+pub fn library_choices<'a>(
+    port: &(impl ArtifactsLibraryDataPort + ?Sized),
+    catalogs: impl IntoIterator<Item = (&'a str, &'a Library)>,
+) -> Vec<LibraryChoice> {
+    let catalog: BTreeMap<_, _> = catalogs.into_iter().map(|(host, row)| (
+        (host.to_owned(), row.library_id.clone()),
+        row.clone(),
+    )).collect();
+    let mut fallback = BTreeMap::<_, Library>::new();
+    for artifact in updates_listed(port.update_artifacts()) {
+        if artifact.get("archived_at").is_some_and(|at| !at.is_null())
+            || !text(artifact, "library_id").is_empty()
+        {
+            continue;
+        }
+        let session = text(artifact, "session");
+        let owner = first(artifact, &["agent_id"], &session);
+        if owner.is_empty() {
+            continue;
+        }
+        let host = port.artifact_library_host(&session);
+        let id = format!("agent:{owner}");
+        let key = (host.to_owned(), id.clone());
+        if !catalog.contains_key(&key) {
+            fallback.entry(key).or_insert_with(|| Library {
+                library_id: id,
+                kind: Kind::Agent,
+                name: resolve_agent_name(port, artifact, &session),
+                artifact_count: 0,
+            }).artifact_count += 1;
+        }
+    }
+    let mut choices: Vec<_> = catalog.into_iter().chain(fallback)
+        .map(|((host, _), row)| LibraryChoice { host, row }).collect();
+    choices.sort_by_cached_key(|choice| (
+        choice.row.kind, choice.row.name.to_lowercase(), choice.host.clone(), choice.row.library_id.clone(),
+    ));
+    choices
 }

@@ -191,6 +191,14 @@ impl UpdatesDataPort for Engine {
 }
 
 impl ArtifactsLibraryDataPort for Engine {
+    fn selected_library_artifacts(&self, host: &str, id: &str) -> Option<&[Value]> {
+        Engine::selected_library_artifacts(self, host, id)
+    }
+
+    fn artifact_library_host<'a>(&'a self, session: &'a str) -> &'a str {
+        clarp_core::all_hosts::split(session).map_or(self.server_id(), |(host, _)| host)
+    }
+
     fn update_artifacts(&self) -> &[Value] {
         Engine::update_artifacts(self)
     }

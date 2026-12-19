@@ -68,6 +68,8 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/artifact-types", NoWords),
     ("/artifact-types/{type_id}", NoWords),
     ("/artifacts", Words(Query)),
+    ("/artifact-libraries", NoWords),
+    ("/artifact-libraries/{library_id}", NoWords),
     ("/artifacts/{*rest}", Words(Artifact(1))),
     ("/attention", Words(Query)),
     ("/attention/inbox", Words(Query)),

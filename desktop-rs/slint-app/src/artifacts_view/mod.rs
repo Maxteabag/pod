@@ -570,7 +570,7 @@ pub(crate) fn scoped_row<'a>(engine: &'a Engine, id: &str, session: &str) -> Opt
         return None;
     }
     let local = clarp_core::all_hosts::split(session).map_or(session, |(_, local)| local);
-    if row["session"].as_str().is_some_and(|s| !s.is_empty() && s != local) {
+    if row["session"].as_str().is_some_and(|s| !s.is_empty() && s != local && s != session) {
         return None;
     }
     if row["session"] == session {

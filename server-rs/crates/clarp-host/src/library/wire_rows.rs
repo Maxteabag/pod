@@ -37,6 +37,7 @@ pub(super) fn sha256_hex(bytes: &[u8]) -> String {
 pub(super) struct WireArtifactRow<'a> {
     pub(super) artifact: &'a Artifact,
     pub(super) persona: &'a str,
+    pub(super) library_name: &'a str,
     pub(super) goals: &'a GoalBook,
     pub(super) now_ms: i64,
     pub(super) representation: &'a str,
@@ -51,6 +52,7 @@ impl Serialize for WireArtifactRow<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         if self.artifact.kind == spec::KIND {
             let mut row = self.artifact.public(self.persona, self.goals, self.now_ms);
+            row["library_name"] = json!(self.library_name);
             if self.capable.allows(self.artifact) {
                 spec::marked(&mut row, self.artifact);
             }
@@ -81,6 +83,8 @@ impl Serialize for WireArtifactRow<'_> {
         let mut map = serializer.serialize_map(None)?;
         map.serialize_entry("artifact_id", &self.artifact.artifact_id)?;
         map.serialize_entry("agent_id", &self.artifact.agent_id)?;
+        map.serialize_entry("library_id", &self.artifact.effective_library_id())?;
+        map.serialize_entry("library_name", self.library_name)?;
         map.serialize_entry("session", &self.artifact.session)?;
         map.serialize_entry("type", &self.artifact.kind)?;
         map.serialize_entry("title", &self.artifact.title)?;
@@ -242,6 +246,7 @@ pub(super) struct PreparedArtifact {
     pub(super) view: Arc<View>,
     pub(super) artifact_id: String,
     pub(super) page_content: Option<Arc<String>>,
+    pub(super) library_name: Option<String>,
     pub(super) attention_bucket: Option<&'static str>,
     pub(super) hydrated_plan: Option<Value>,
 }
@@ -269,6 +274,10 @@ impl Serialize for WireArtifactSlice<'_> {
                 seq.serialize_element(&WireArtifactRow {
                     artifact,
                     persona: &item.member.record.persona,
+                    library_name: item.library_name.as_deref().unwrap_or_else(|| {
+                        if artifact.in_custom_library() { &artifact.library_id }
+                        else { &item.member.record.persona }
+                    }),
                     goals: &item.view.books.goals,
                     now_ms: self.now_ms,
                     representation: self.representation,

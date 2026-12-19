@@ -4,6 +4,7 @@
 
 pub mod agent_prompt;
 pub mod all_hosts;
+pub mod artifact_libraries;
 pub mod artifact_summary;
 pub mod attachments;
 pub mod audio;

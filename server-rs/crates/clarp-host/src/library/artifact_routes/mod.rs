@@ -2,7 +2,7 @@
 
 mod mutations;
 
-pub(crate) use mutations::{change, create, label_document, posted};
+pub(crate) use mutations::{change, create, label_document, posted, posted_with_library};
 pub(super) use mutations::{create_artifact, post_artifact};
 
 use super::*;
@@ -29,6 +29,7 @@ pub(super) async fn list_artifacts(
     let listing = Listing {
         session: text("session"),
         agent_id: text("agent_id"),
+        library_id: text("library_id"),
         kind: text("type"),
         search: text("search"),
         created_from: number("created_from", None)?,
@@ -46,6 +47,8 @@ pub(super) async fn list_artifacts(
         }
     );
     let owner_reader = crate::edge::is_owner_reader(&principal, &headers);
+    let reader = crate::bound_privacy::reader_of(&app, Some(&principal), &headers).await?;
+    libraries::load_owners(&app, &reader, &listing.library_id).await?;
     let now_ms = app.clock.now_ms();
     if owner_reader {
         let key = ArtifactsCacheKey {
@@ -55,6 +58,7 @@ pub(super) async fn list_artifacts(
             full,
             session: listing.session.clone(),
             agent_id: listing.agent_id.clone(),
+            library_id: listing.library_id.clone(),
             kind: listing.kind.clone(),
             search: listing.search.clone(),
             created_from: listing.created_from,
@@ -76,7 +80,7 @@ pub(super) async fn list_artifacts(
         }
         let (fleet, books) =
             Fleet::scoped_with_books(&directory, &listing.session, &listing.agent_id);
-        let selected = select_artifacts(&fleet, &listing);
+        let selected = select_artifacts(&fleet, &listing, &reader);
         drop(fleet);
         let mut selected = load_pages_for_selected(&app, selected, representation, full).await;
         hydrate_plans_for_selected(&mut selected, now_ms, representation, full).await;
@@ -146,7 +150,7 @@ pub(super) async fn list_artifacts(
     }
     let directory = app.fleet.directory();
     let (fleet, books) = Fleet::scoped_with_books(&directory, &listing.session, &listing.agent_id);
-    let selected = select_artifacts(&fleet, &listing);
+    let selected = select_artifacts(&fleet, &listing, &reader);
     drop(fleet);
     let mut selected = load_pages_for_selected(&app, selected, representation, full).await;
     hydrate_plans_for_selected(&mut selected, now_ms, representation, full).await;
@@ -196,18 +200,22 @@ pub(super) async fn list_artifacts(
 
 pub(super) async fn pinned_artifacts(
     State(app): State<App>,
+    Extension(principal): Extension<Principal>,
     Query(query): Params,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let representation = representation(&query)?;
     let capable = render_spec::capable(&app, &headers);
+    let reader = crate::bound_privacy::reader_of(&app, Some(&principal), &headers).await?;
+    libraries::load_owners(&app, &reader, "").await?;
+    let owner_reader = reader == crate::bound_privacy::Reader::Owner;
     let now_ms = app.clock.now_ms();
     let directory = app.fleet.directory();
     let key = PinnedCacheKey {
         capable,
         representation: representation.to_owned(),
     };
-    {
+    if owner_reader {
         let entries = app
             .library_cache
             .pinned
@@ -228,7 +236,7 @@ pub(super) async fn pinned_artifacts(
         }
     }
     let (fleet, miss_books) = Fleet::with_books(&directory);
-    let selected = select_pinned(&fleet, 100);
+    let selected = select_pinned(&fleet, 100, &reader);
     drop(fleet);
     let mut selected = load_pages_for_selected(&app, selected, representation, false).await;
     hydrate_plans_for_selected(&mut selected, now_ms, representation, false).await;
@@ -257,7 +265,7 @@ pub(super) async fn pinned_artifacts(
     .await
     .flatten();
     if let Some((bytes, exact_digest)) = built {
-        if ttl_ms > 0 && bytes.len() <= LIBRARY_CACHE_MAX_BYTES {
+        if owner_reader && ttl_ms > 0 && bytes.len() <= LIBRARY_CACHE_MAX_BYTES {
             let mut entries = app
                 .library_cache
                 .pinned
@@ -364,6 +372,10 @@ pub(super) async fn get_artifact(
     let flat = query
         .get("representation")
         .is_some_and(|given| given == "flat-v1");
+    if !rest.contains('/') && maker_of(&app, rest).is_none() {
+        let reader = crate::bound_privacy::reader_of(&app, Some(&principal), &headers).await?;
+        libraries::load_owners(&app, &reader, "").await?;
+    }
     let mut row = match detail::Source::find(&app, rest) {
         Some(source)
             if source.large_static_body() && crate::edge::is_owner_reader(&principal, &headers) =>
@@ -410,6 +422,7 @@ pub(super) async fn get_artifact(
             found.ok_or_else(|| refused(StatusCode::NOT_FOUND, "artifact not found"))?
         }
     };
+    libraries::name_row(&app.fleet.directory(), &mut row);
     hydrate_plan_row(&app, &mut row).await;
     // A render spec is read whole only by a client that can see it.
     if row["type"] == spec::KIND {

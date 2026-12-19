@@ -163,6 +163,7 @@ impl ArtifactBook {
         let mut artifact = Artifact {
             artifact_id,
             agent_id: maker.agent_id.to_string(),
+            library_id: format!("agent:{}", maker.agent_id),
             session: maker.session.to_string(),
             kind,
             title: text(shown, "title"),

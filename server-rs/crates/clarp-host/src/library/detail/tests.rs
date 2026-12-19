@@ -244,6 +244,7 @@ fn native_detail_reuses_only_the_bound_revision_and_redacted_representation() {
         Source {
             artifact: Arc::new(serde_json::from_value(row).unwrap()),
             persona: "Maker".into(),
+        library_name: "Maker".into(),
             books: Arc::default(),
         }
     };
@@ -297,6 +298,7 @@ fn exact_json_and_browser_policy_match_the_uncached_representation() {
     let source = Source {
         artifact: report(),
         persona: "Maker".into(),
+        library_name: "Maker".into(),
         books: Arc::default(),
     };
     assert!(source.large_static_body());

@@ -52,3 +52,30 @@ interactive HTML use an `html_form`; an attached HTML file is a read-only
 document preview. Canvas offers the original Host file under **Download original**
 and **Open externally** where the file has an associated application. Linux
 embedded previews use X11 or XWayland.
+
+## Artifact libraries
+
+On a Rust Host advertising `artifact_libraries` (contract 268), artifacts have
+`library_id` and `library_name`. A publication defaults to `agent:<agent_id>`.
+Custom libraries are shared on this Host. Moving a publication keeps its
+original agent, chat, and access rules. Compatible Pod Desktop builds list
+custom and agent libraries in the global Artifacts Library.
+
+- `GET /artifact-libraries` lists libraries and live counts. Use
+  `?include_agents=false` for custom libraries only.
+- `POST /artifact-libraries` creates a custom library. Send `{"name":"Recipes"}`
+  and use the returned `library.library_id` to publish or move artifacts.
+  Optional fields are `library_id`, `description`, `icon`, and `color`.
+- `PATCH /artifact-libraries/<library_id>` updates the name or description,
+  icon, or color. Deleting a custom library returns its artifacts to their
+  owning agents' libraries.
+- `GET /artifacts?library_id=<library_id>` lists publications in that library.
+  `POST /artifacts/<artifact_id>/library` with `{"library_id":"lib-recipes"}`
+  moves an artifact. Send an empty string to return it to its owning agent.
+- Publish directly to a library by passing `--library <library_id>` to
+  `pod-agent-artifacts create`, `create-form`, `create-report`, `create-ui`, or
+  `publish-render-spec`.
+  With `POST /artifacts` or a render-spec publication request file, set the
+  top-level `library_id` field.
+
+On earlier Hosts, publish using the agent's session and omit the library option.

@@ -91,6 +91,8 @@ export global ArtifactPanelBridge {
     in property <string> kind;
     in property <string> title;
     in property <string> subtitle;
+    in property <bool> can-move-library;
+    callback move-library();
     in property <bool> has-source;
     in property <string> source-text;
     in property <string> copy-text;

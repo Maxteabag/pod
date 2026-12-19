@@ -19,7 +19,7 @@ pub(super) async fn run(
 ) -> Result<Value, String> {
     let (options, flags, names): (&[&str], &[&str], &[&str]) = match cmd {
         "create-ui" => (
-            &["--type", "--data", "--summary"],
+            &["--type", "--data", "--summary", clarp_artifacts::cli::LIBRARY_OPTION],
             &["--org", "--json", "--validate-only"],
             &["session", "title", "[payload]"],
         ),
@@ -86,8 +86,9 @@ pub(super) async fn run(
             }
             payload["data"] = argument(call, input)?;
         }
-        let request = json!({"type":"native_ui","session":first,"title":args.positional[1],
+        let mut request = json!({"type":"native_ui","session":first,"title":args.positional[1],
             "summary":args.option("--summary").unwrap_or(""),"payload":payload});
+        args.apply_library(&mut request);
         return library::posted(
             app,
             request.to_string().as_bytes(),

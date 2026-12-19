@@ -22,6 +22,7 @@ const MAX_JOB_DETAILS_ENTRIES: usize = 32;
 const MAX_STATUS_ENTRIES: usize = 256;
 
 mod artifact_media;
+mod libraries;
 mod refresh;
 
 // i18n-screen: updates
@@ -115,6 +116,7 @@ pub(crate) struct Updates {
     snooze_error: String,
     background_jobs: Vec<Value>,
     artifacts: Vec<Value>,
+    libraries: libraries::Libraries,
     media: Option<media::Watch>,
     /// Attention, jobs, artifacts (`Feed` order). A busy fleet's events
     /// used to reload all three each (2026-10-09: 36 a minute, a 9.8 MB
@@ -292,6 +294,7 @@ impl Updates {
     pub(crate) fn retire_reads(&mut self) -> bool {
         self.media = None;
         self.host_epoch += 1;
+        self.libraries.retire();
         self.retire_snoozes();
         // A stale reply can no longer release the card. Refresh the list
         // after verification, but never replay a discard or an answer.
@@ -549,7 +552,7 @@ impl Engine {
     /// A library row carries its qualified session. Two Hosts may issue the
     /// same artifact ID, so never fall back to another Host after selection.
     pub fn library_artifact(&self, id: &str, session: &str) -> Option<&Value> {
-        self.artifact_host(session)?;
+        let owner = self.artifact_host(session)?;
         // A peer without a chat has no qualified session. An empty session
         // must never turn that peer's row into a primary confirmation.
         if session.is_empty() && !self.peers.list.is_empty()
@@ -560,6 +563,9 @@ impl Engine {
         self.update_artifacts()
             .iter()
             .find(|row| row["artifact_id"] == id && row["session"].as_str().unwrap_or_default() == session)
+            .or_else(|| owner.updates.libraries.filtered_rows()?.iter().find(|row| {
+                row["artifact_id"] == id && row["session"].as_str().unwrap_or_default() == session
+            }))
     }
 
     pub(crate) fn artifact_host(&self, session: &str) -> Option<&Engine> {
@@ -588,7 +594,12 @@ impl Engine {
         let row = match owner.updates.artifacts().iter().find(|a| a["artifact_id"] == id) {
             Some(row) if row["session"].as_str().unwrap_or_default() == local => row,
             Some(_) => return None,
-            None => owner.publication_row(local, id)?,
+            None => match owner.updates.libraries.filtered_rows().and_then(|rows| rows.iter().find(|row| {
+                row["artifact_id"] == id && row["session"].as_str().unwrap_or_default() == session
+            })) {
+                Some(row) => row,
+                None => owner.publication_row(local, id)?,
+            },
         };
         Some((owner, row))
     }

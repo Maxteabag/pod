@@ -63,6 +63,17 @@ impl Parsed {
     }
 }
 
+pub const LIBRARY_OPTION: &str = "--library";
+
+impl Parsed {
+    /// Pass through an explicit destination on artifact publishing commands.
+    pub fn apply_library(&self, body: &mut Value) {
+        if let Some(id) = self.option(LIBRARY_OPTION) {
+            body["library_id"] = Value::String(id.to_owned());
+        }
+    }
+}
+
 /// Parses CLI arguments into positional values, valued options, and boolean flags.
 /// Positional names wrapped in `[...]` are optional.
 pub fn parse(

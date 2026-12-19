@@ -303,6 +303,7 @@ struct Envelope {
     artifact_id: String,
     payload: J,
     expected: Option<J>,
+    library_id: Option<String>,
 }
 
 /// `POST /artifacts` of a render spec, or of its check alone (`?validate_only=1`).
@@ -313,6 +314,7 @@ pub(crate) async fn publish(
     validate_only: bool,
     capable: Access,
     turn: Option<&str>,
+    library: Option<&str>,
 ) -> Result<(StatusCode, Value), ApiError> {
     let catalog = catalog_for(data.get("payload").unwrap_or(&J::Null));
     if data.duplicate {
@@ -327,7 +329,13 @@ pub(crate) async fn publish(
     if let Err(refusal) = spec::envelope(&texts) {
         return Err(answer(&refusal, catalog.as_ref().map_err(|e| *e)));
     }
+    let library_id = match data.get("library_id") {
+        None | Some(J::Null) => None,
+        Some(J::Text(_)) => Some(field(data, "library_id", "")),
+        Some(_) => return Err(ApiError::new(StatusCode::BAD_REQUEST, "library_id must be a string")),
+    };
     let envelope = Envelope {
+        library_id: library.map(str::to_owned).or(library_id),
         session: field(data, "session", ""),
         title: field(data, "title", ""),
         summary: field(data, "summary", ""),
@@ -374,6 +382,7 @@ pub(crate) async fn update(
     }
     let or = |key: &str, otherwise: &str| data.get(key).map_or(otherwise.to_string(), python_str);
     let envelope = Envelope {
+        library_id: None,
         session: current.session.clone(),
         title: or("title", &current.title),
         summary: or("summary", &current.summary),
@@ -417,6 +426,9 @@ async fn published(
     let fail = |refusal: Refusal| answer(&refusal, Ok(catalog));
     spec::validate(catalog, &envelope.payload).map_err(fail)?;
     let stored = spec::stored(catalog, &envelope.payload).map_err(fail)?;
+    if !artifact_id.is_empty() {
+        library::libraries::load_owners(app, &crate::bound_privacy::Reader::Owner, "").await?;
+    }
     let claim = library::claims::reserve(app, &artifact_id, &member.record.agent_id)?;
     let elsewhere = !artifact_id.is_empty()
         && app.fleet.directory().members.iter().any(|other| {
@@ -429,7 +441,11 @@ async fn published(
                     .any(&artifact_id)
                     .is_some()
         });
+    let (library_id, library_guard) = library::libraries::assignment(
+        app, envelope.library_id, &member.record.agent_id, !validate_only,
+    ).await?;
     let asked = Publish {
+        library_id,
         artifact_id,
         title,
         summary: envelope.summary,
@@ -447,7 +463,7 @@ async fn published(
         checked(app, &member, &asked).map_err(|why| refused(why, Ok(catalog)))?;
         return Ok(None);
     }
-    let done = library::claims::publish(member, Want::SpecPublish(Box::new(asked)), claim).await?;
+    let done = library::claims::publish(member, Want::SpecPublish(Box::new(asked)), claim, library_guard).await?;
     let done = done.map_err(|why| refused(why, Ok(catalog)))?;
     Ok(Some(library::shown(app, done.artifact, "", capable).await))
 }

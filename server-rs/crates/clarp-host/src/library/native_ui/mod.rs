@@ -233,7 +233,7 @@ pub(crate) async fn update(
             .map_err(conflict)?;
         return Ok(json!({"valid":true,"revision":next.artifact.payload.get("revision")}));
     }
-    let done = ask_agent(
+    let mut done = ask_agent(
         member,
         Want::Update {
             artifact_id: id.to_owned(),
@@ -241,6 +241,7 @@ pub(crate) async fn update(
         },
     )
     .await?;
+    libraries::name_row(&app.fleet.directory(), &mut done.artifact);
     Ok(json!({"artifact":done.artifact,"changed":done.changed}))
 }
 

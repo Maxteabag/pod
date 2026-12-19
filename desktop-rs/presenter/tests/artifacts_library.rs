@@ -303,3 +303,53 @@ fn parses_rfc3339_seconds_and_millis_timestamps() {
             .timestamp_millis()
     );
 }
+
+#[test]
+fn library_filter_combines_host_category_and_library_name_search() {
+    use clarp_presenter::artifacts_library::project_library_selection;
+
+    let port = FakeArtifactsPort {
+        artifacts: vec![
+            json!({"artifact_id":"guide", "type":"document", "title":"Guide",
+                "session":"@home/ada", "library_id":"lib-study", "library_name":"Study notes"}),
+            json!({"artifact_id":"scan", "type":"file", "title":"Scan",
+                "session":"@home/ada", "library_id":"lib-study", "library_name":"Study notes"}),
+            json!({"artifact_id":"remote", "type":"document", "title":"Guide",
+                "session":"@work/ada", "library_id":"lib-study", "library_name":"Study notes"}),
+            json!({"artifact_id":"default", "type":"document", "title":"Guide",
+                "session":"@home/ada", "agent_id":"ada-id", "agent_name":"Ada"}),
+        ],
+        ..Default::default()
+    };
+    let vm = project_library_selection(
+        &port, ArtifactFilter::Reports, "study notes", None, Utc::now(), Some(("home", "lib-study")),
+    );
+    assert_eq!(vm.items.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), ["guide"]);
+    assert_eq!(vm.count_all, 2);
+    assert_eq!(vm.count_files, 1);
+    let fallback = project_library_selection(
+        &port, ArtifactFilter::Reports, "ada", None, Utc::now(), Some(("home", "agent:ada-id")),
+    );
+    assert_eq!(fallback.items[0].library_name, "Ada");
+}
+
+#[test]
+fn choices_keep_empty_custom_libraries_and_synthesize_legacy_agent_counts() {
+    use clarp_core::artifact_libraries::{Kind, Library};
+    use clarp_presenter::artifacts_library::library_choices;
+    let port = FakeArtifactsPort {
+        artifacts: vec![
+            json!({"artifact_id":"one","type":"document","session":"ada","agent_id":"a","agent_name":"Ada"}),
+            json!({"artifact_id":"two","type":"document","session":"ada","agent_id":"a","agent_name":"Ada"}),
+            json!({"artifact_id":"archived","type":"document","session":"ada","agent_id":"a","archived_at":1}),
+        ],
+        ..Default::default()
+    };
+    let custom = Library { library_id: "lib-study".into(), kind: Kind::Custom, name: "Study".into(), artifact_count: 0 };
+    let choices = library_choices(&port, [("server", &custom)]);
+    assert_eq!(choices.len(), 2);
+    assert_eq!(choices[0].row, custom);
+    assert_eq!(choices[1].row.kind, Kind::Agent);
+    assert_eq!(choices[1].row.library_id, "agent:a");
+    assert_eq!(choices[1].row.artifact_count, 2);
+}

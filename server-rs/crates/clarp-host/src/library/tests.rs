@@ -127,6 +127,7 @@ fn wire_artifact_row_matches_reference_public_and_represented_across_representat
     payload.insert("read_only".to_owned(), json!(true));
     payload.insert("answer_schema".to_owned(), reports::read_only_schema());
     let html_artifact = Artifact {
+        library_id: String::new(),
         artifact_id: "art-html-1".to_owned(),
         agent_id: "agent-1".to_owned(),
         session: "sess-1".to_owned(),
@@ -162,6 +163,7 @@ fn wire_artifact_row_matches_reference_public_and_represented_across_representat
         let wire = WireArtifactRow {
             artifact: &html_artifact,
             persona: "Maximus",
+            library_name: "Maximus",
             goals: &goals,
             now_ms: 1_700_000_005_000,
             representation: repr,
@@ -226,6 +228,7 @@ fn library_cache_eviction_enforces_total_byte_budget() {
 fn scoped_artifacts_entries_never_share_across_privacy_scopes() {
     let dir = Arc::new(Directory::default());
     let key = ArtifactsCacheKey {
+        library_id: String::new(),
         limited: false,
         capable: render_spec::Access::default(),
         representation: String::new(),

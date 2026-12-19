@@ -56,6 +56,7 @@ mod cache;
 pub(crate) mod claims;
 mod decision_routes;
 mod detail;
+pub(crate) mod libraries;
 pub(crate) mod native_ui;
 mod pages;
 mod port;
@@ -72,7 +73,7 @@ mod tests;
 mod type_tests;
 
 pub use actor_ops::{carry_out, settle};
-pub(crate) use artifact_routes::{change, create, label_document, posted, report_history};
+pub(crate) use artifact_routes::{change, create, label_document, posted, posted_with_library, report_history};
 pub use cache::LibraryCache;
 pub(crate) use cache::{
     ArtifactsCacheHint, ArtifactsCacheKey, BookWatch, cached_library_response,
@@ -121,6 +122,10 @@ pub enum Want {
         taken_elsewhere: bool,
         /// And has not thrown it away.
         live_elsewhere: bool,
+    },
+    MoveLibrary {
+        artifact_id: String,
+        library_id: String,
     },
     Update {
         artifact_id: String,
@@ -623,5 +628,6 @@ pub fn routes() -> Router<App> {
     routes_for::<App>()
         .merge(type_routes::routes_for::<App>())
         .merge(native_ui::routes())
+        .merge(libraries::routes())
 }
 

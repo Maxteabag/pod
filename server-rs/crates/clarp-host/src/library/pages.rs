@@ -156,6 +156,7 @@ pub(crate) async fn shown(
     representation: &str,
     capable: render_spec::Access,
 ) -> Value {
+    libraries::name_row(&app.fleet.directory(), &mut row);
     mark_specs(app, std::slice::from_mut(&mut row), capable);
     with_page(app, row, representation).await
 }
@@ -202,6 +203,10 @@ pub(super) async fn all_shown(
     representation: &str,
     capable: render_spec::Access,
 ) -> Vec<Value> {
+    let directory = app.fleet.directory();
+    for row in &mut rows {
+        libraries::name_row(&directory, row);
+    }
     mark_specs(app, &mut rows, capable);
     fill_pages(app, rows, representation).await
 }
@@ -413,6 +418,13 @@ pub(super) async fn load_pages_for_selected(
     representation: &str,
     full: bool,
 ) -> Vec<PreparedArtifact> {
+    let mut names = None;
+    for item in &mut items {
+        if let Some(artifact) = item.artifact().filter(|artifact| artifact.in_custom_library()) {
+            item.library_name = names.get_or_insert_with(|| libraries::names(&app.fleet.directory()))
+                .get(&artifact.library_id).cloned();
+        }
+    }
     if representation == "summary-v1" {
         return items;
     }
