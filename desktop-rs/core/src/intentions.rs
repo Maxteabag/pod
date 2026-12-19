@@ -33,10 +33,14 @@ impl IntentionStatus {
                 Self::Active
             }
             "verify" | "verifying" | "review" | "in_review" | "in-review" => Self::Verify,
-            "blocked" | "paused" | "failed" | "limited" | "usage_limited" | "budget_limited" => {
-                Self::Blocked
-            }
-            "done" | "completed" | "complete" | "answered" | "closed_with_evidence" => Self::Done,
+            "waiting_on_you" | "possibly_dropped" | "blocked" | "paused" | "failed" | "limited"
+            | "usage_limited" | "budget_limited" => Self::Blocked,
+            "verified_done"
+            | "done"
+            | "completed"
+            | "complete"
+            | "answered"
+            | "closed_with_evidence" => Self::Done,
             "closed" | "closed_superseded" | "superseded" | "cancelled" | "canceled" | "merged" => {
                 Self::Closed
             }
@@ -211,6 +215,8 @@ pub struct StatusHistoryEntry {
 /// A tracked user intention (`source == "tracked"`) or projected live goal (`source == "projected"`).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct IntentionItem {
+    pub question: bool,
+    pub answer: String,
     pub id: String,
     pub title: String,
     pub summary: String,
@@ -272,7 +278,9 @@ impl IntentionItem {
             } else {
                 None
             }
-        } else if self.status == IntentionStatus::Done && !self.evidence.is_empty() {
+        } else if self.status == IntentionStatus::Done
+            && (!self.evidence.is_empty() || (self.question && !self.answer.trim().is_empty()))
+        {
             Some(1.0)
         } else {
             None
@@ -310,6 +318,7 @@ impl IntentionItem {
         has(&self.id)
             || has(&self.title)
             || has(&self.summary)
+            || has(&self.answer)
             || has(&self.checkpoint)
             || has(&self.owner_name)
             || has(&self.owner_session)
@@ -342,12 +351,19 @@ pub struct IntentionsSummary {
 
 impl IntentionsSummary {
     pub fn compute(items: &[IntentionItem], uncaptured_count: usize) -> Self {
+        Self::from_items(items.iter(), uncaptured_count)
+    }
+
+    pub fn from_items<'a>(
+        items: impl Iterator<Item = &'a IntentionItem>,
+        uncaptured_count: usize,
+    ) -> Self {
         let mut s = Self {
-            total: items.len(),
             uncaptured_count,
             ..Self::default()
         };
         for item in items {
+            s.total += 1;
             match item.status {
                 IntentionStatus::Captured => s.captured += 1,
                 IntentionStatus::Triaged => s.triaged += 1,
@@ -504,6 +520,8 @@ pub fn parse_item(value: &Value) -> Option<IntentionItem> {
         .map(str::to_owned);
 
     Some(IntentionItem {
+        question: obj.get("kind").and_then(Value::as_str) == Some("question"),
+        answer: json::string(obj, "answer"),
         id: id.clone(),
         title: if title.is_empty() { id } else { title },
         summary: json::string(obj, "summary"),

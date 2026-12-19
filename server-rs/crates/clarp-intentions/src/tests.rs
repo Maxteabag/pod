@@ -1147,3 +1147,50 @@ fn capture_batch_skips_disk_io_when_no_messages_qualify_and_captures_when_action
     assert_eq!(after_dup.len(), 1);
     assert_eq!(after_dup[0].prompt_entries.len(), 1);
 }
+
+#[test]
+fn legacy_items_and_question_metadata_round_trip_without_weakening_tasks() {
+    assert_eq!(TrackedIntentionRecord::default().kind, "task");
+    let dir = TestDir::new("qa");
+    std::fs::write(
+        dir.path().join(ITEMS_FILE),
+        r#"{"items":[{"id":"legacy","title":"Ship"}]}"#,
+    )
+    .unwrap();
+    let mut records = load_tracked_records(dir.path(), 10);
+    assert_eq!(records[0].kind, "task");
+    let legacy = json!(records[0]);
+    for field in ["answer", "answered_at", "answer_message_id"] {
+        assert!(legacy.get(field).is_none());
+    }
+    let request = |body| serde_json::from_value(body).unwrap();
+    for body in [
+        json!({"status":"done","answer":"yes"}),
+        json!({"kind":"other"}),
+        json!({"kind":"question","status":"verified_done","answer":"  ","force_without_evidence":true}),
+    ] {
+        let before = records.clone();
+        assert!(apply_upsert_record(&mut records, "legacy", request(body), 11).is_err());
+        assert_eq!(before, records);
+    }
+    apply_upsert_record(&mut records,"q",request(json!({
+        "title":"Why?", "kind":" Question ", "status":"verified_done","answer":" Because. ","answer_message_id":"m1"
+    })),12).unwrap();
+    apply_upsert_record(&mut records, "q", request(json!({"summary":"updated"})), 13).unwrap();
+    assert_eq!(records[1].answered_at, Some(12));
+    assert_eq!(records[1].answer, "Because.");
+    assert_eq!(records[1].kind, "question");
+    assert_eq!(records[1].answer_message_id, "m1");
+    apply_upsert_record(
+        &mut records,
+        "legacy",
+        request(json!({
+            "kind":"question","status":"done","evidence":[{"label":"Yes"}]
+        })),
+        14,
+    )
+    .unwrap();
+    assert_eq!(records[0].answered_at, Some(14));
+    save_tracked_records(dir.path(), &records).unwrap();
+    assert_eq!(load_tracked_records(dir.path(), 20), records);
+}

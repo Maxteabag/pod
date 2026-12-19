@@ -52,6 +52,7 @@ pub struct IntentionHistoryVm {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct IntentionDetailVm {
+    pub answer: String,
     pub id: String,
     pub title: String,
     pub summary: String,
@@ -166,7 +167,11 @@ pub fn project_intention_row(
         tone: item.status.tone().to_owned(),
         owner_label: owner_label_for(port, item),
         owner_session: item.owner_session.clone(),
-        checkpoint: item.checkpoint.clone(),
+        checkpoint: if item.question && !item.answer.is_empty() {
+            item.answer.clone()
+        } else {
+            item.checkpoint.clone()
+        },
         evidence_count: item.evidence.len() as i32,
         prompt_count: item.all_prompt_entries().len() as i32,
         progress,
@@ -194,7 +199,7 @@ pub fn project_intentions_surface(
         .into_iter()
         .map(|item| project_intention_row(port, item, selected_id, now))
         .collect();
-    let summary = port.intentions_summary();
+    let summary = port.intentions_kind_summary();
     let (evidence_gate_id, evidence_gate_message) = match port.intentions_evidence_gate() {
         Some((id, msg)) => (id.to_owned(), msg.to_owned()),
         None => (String::new(), String::new()),
@@ -246,6 +251,7 @@ pub fn project_intentions_surface(
             id: sel.id.clone(),
             title: sel.title.clone(),
             summary: sel.summary.clone(),
+            answer: sel.answer.clone(),
             status: sel.status.as_str().to_owned(),
             status_label: sel.status.label().to_owned(),
             tone: sel.status.tone().to_owned(),

@@ -26,6 +26,7 @@ const INTENTIONS_BACKGROUND_SSE_MIN_INTERVAL: Duration = Duration::from_secs(15)
 pub(crate) struct Intentions {
     payload: IntentionsPayload,
     filter: IntentionFilter,
+    kind: Option<bool>,
     query: String,
     selected_id: String,
     loading: bool,
@@ -47,6 +48,7 @@ pub(crate) struct Intentions {
 impl Intentions {
     fn reset_for_host(&mut self, host: &str) {
         self.payload = IntentionsPayload::default();
+        self.kind = None;
         self.selected_id.clear();
         self.loading = false;
         self.mutating = false;
@@ -82,6 +84,43 @@ impl Engine {
         &self.intentions.payload.summary
     }
 
+    pub fn intentions_kind(&self) -> &'static str {
+        match self.intentions.kind {
+            Some(true) => "question",
+            Some(false) => "task",
+            None => "all",
+        }
+    }
+
+    pub fn intentions_kind_summary(&self) -> IntentionsSummary {
+        let Some(question) = self.intentions.kind else {
+            return self.intentions_summary().clone();
+        };
+        IntentionsSummary::from_items(
+            self.intentions()
+                .iter()
+                .filter(|item| item.question == question),
+            if question {
+                0
+            } else {
+                self.intentions_summary().uncaptured_count
+            },
+        )
+    }
+
+    pub fn set_intentions_kind(&mut self, kind: &str) {
+        let next = match kind {
+            "question" => Some(true),
+            "task" => Some(false),
+            _ => None,
+        };
+        if self.intentions.kind != next {
+            self.intentions.kind = next;
+            self.select_intention("");
+            self.changes.push(Change::Intentions);
+        }
+    }
+
     pub fn intentions_filter(&self) -> IntentionFilter {
         self.intentions.filter
     }
@@ -114,11 +153,19 @@ impl Engine {
             .payload
             .items
             .iter()
+            .filter(|item| {
+                self.intentions
+                    .kind
+                    .is_none_or(|question| question == item.question)
+            })
             .filter(|item| filter.matches(item) && item.matches_query(query))
             .collect()
     }
 
     pub fn filtered_uncaptured_intentions(&self) -> Vec<&IntentionItem> {
+        if self.intentions.kind == Some(true) {
+            return Vec::new();
+        }
         let filter = self.intentions.filter;
         let query = self.intentions.query.as_str();
         self.intentions
@@ -552,6 +599,34 @@ mod tests {
             || {},
         )
         .expect("engine")
+    }
+
+    #[test]
+    fn intentions_kind_and_status_filters_compose() {
+        let mut engine = test_engine();
+        engine.intentions.payload = intentions::parse_payload(json!({
+            "items":[
+                {"id":"t","title":"Build","status":"active"},
+                {"id":"q","kind":"question","title":"Why?","status":"possibly_dropped"},
+                {"id":"a","kind":"question","title":"Who?","status":"verified_done","answer":"Janitor"}
+            ],
+            "uncaptured_activity":[{"id":"u","title":"Plan"}]
+        }).as_object().unwrap());
+        engine.set_intentions_kind("question");
+        engine.set_intentions_filter(IntentionFilter::NeedsCheck);
+        assert_eq!(engine.filtered_intentions()[0].id, "q");
+        assert_eq!(engine.intentions_kind_summary().attention, 1);
+        assert_eq!(engine.intentions_kind_summary().total, 2);
+        engine.set_intentions_filter(IntentionFilter::All);
+        assert!(engine.filtered_uncaptured_intentions().is_empty());
+        engine.set_intentions_filter(IntentionFilter::Done);
+        engine.set_intentions_query("janitor");
+        assert_eq!(engine.filtered_intentions()[0].id, "a");
+        engine.set_intentions_query("");
+        engine.set_intentions_kind("task");
+        engine.set_intentions_filter(IntentionFilter::All);
+        assert_eq!(engine.filtered_intentions()[0].id, "t");
+        assert_eq!(engine.intentions_attention_count(), 1);
     }
 
     #[test]

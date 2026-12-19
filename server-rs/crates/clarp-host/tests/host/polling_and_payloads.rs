@@ -655,6 +655,12 @@ fn intentions_bounds_uncaptured_activity_and_supports_include_uncaptured_false()
         );
     }
 
+    let qa = host.get("/intentions?kind=question");
+    assert_eq!(qa["uncaptured_activity"], json!([]));
+    assert_eq!(qa["summary"]["uncaptured_count"], 0);
+    let tasks = host.get("/intentions?kind=task");
+    assert_eq!(tasks["summary"]["uncaptured_count"], 30);
+    assert_eq!(tasks["uncaptured_activity"][0]["kind"], "task");
     let default_resp = host.get("/intentions");
     let uncaptured = default_resp["uncaptured_activity"].as_array().unwrap();
     assert_eq!(

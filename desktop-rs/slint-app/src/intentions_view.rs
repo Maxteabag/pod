@@ -52,6 +52,12 @@ pub fn wire(window: &AppWindow) {
             pump_now(&app);
         }
     });
+    bridge.on_choose_kind(|kind| {
+        if let Some(app) = crate::app() {
+            app.engine.borrow_mut().set_intentions_kind(&kind);
+            pump_now(&app);
+        }
+    });
     bridge.on_set_filter(|filter| {
         if let Some(app) = crate::app() {
             app.engine
@@ -193,6 +199,17 @@ pub fn show(app: &App, window: &AppWindow) {
         bridge.set_uncaptured(m)
     });
     bridge.set_show_uncaptured(SHOW_UNCAPTURED.with(Cell::get));
+    {
+        let engine = app.engine.borrow();
+        let questions = engine
+            .intentions()
+            .iter()
+            .filter(|item| item.question)
+            .count();
+        bridge.set_kind(engine.intentions_kind().into());
+        bridge.set_count_questions(questions as i32);
+        bridge.set_count_tasks((engine.intentions().len() - questions) as i32);
+    }
     bridge.set_filter(vm.filter.into());
     if bridge.get_query().as_str() != vm.query.as_str() {
         bridge.set_query(vm.query.into());
@@ -244,6 +261,7 @@ pub fn show(app: &App, window: &AppWindow) {
         bridge.set_has_selected(true);
         bridge.set_sel_id(sel.id.into());
         bridge.set_sel_title(sel.title.into());
+        bridge.set_sel_answer(sel.answer.into());
         bridge.set_sel_summary(sel.summary.into());
         bridge.set_sel_status(sel.status.into());
         bridge.set_sel_status_label(sel.status_label.into());

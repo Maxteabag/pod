@@ -63,6 +63,11 @@ export global IntentionsBridge {
     in property <string> sel-id;
     in property <string> sel-title;
     in property <string> sel-summary;
+    in property <string> sel-answer;
+    in property <string> kind: "all";
+    in property <int> count-questions;
+    in property <int> count-tasks;
+    callback choose-kind(string);
     in property <string> sel-status;
     in property <string> sel-status-label;
     in property <string> sel-tone;

@@ -571,7 +571,7 @@ fn oracle_webrtc_pack_settings_are_validated_and_persisted() {
     };
     let host = start();
     let info = host.get("/server-info");
-    assert_eq!(info["contract"]["host"], 266);
+    assert_eq!(info["contract"]["host"], clarp_host::edge::HOST_CONTRACT);
     assert_eq!(
         info["contract"]["features"]["oracle_openai_live_1_2_pack"],
         266

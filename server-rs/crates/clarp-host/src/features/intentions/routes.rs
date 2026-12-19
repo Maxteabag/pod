@@ -35,6 +35,7 @@ use crate::edge::{ApiError, App};
 
 #[derive(Debug, Default, Deserialize)]
 pub(super) struct IntentionsQuery {
+    kind: Option<String>,
     pub(super) include_uncaptured: Option<String>,
 }
 
@@ -183,6 +184,9 @@ async fn list_intentions<P: IntentionsPort>(
         .as_deref()
         .is_some_and(|v| v == "0" || v.eq_ignore_ascii_case("false"));
     let mut payload = port.list_payload().await?;
+    payload
+        .filter_kind(query.kind.as_deref())
+        .map_err(|msg| ApiError::new(StatusCode::BAD_REQUEST, msg))?;
     if !include_uncaptured {
         payload.uncaptured_activity.clear();
     } else {

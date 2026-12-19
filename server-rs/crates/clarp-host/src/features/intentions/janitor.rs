@@ -31,11 +31,34 @@ pub(super) struct Row {
 #[serde(tag = "action", rename_all = "snake_case")]
 enum Action {
     Ignore,
-    Create { title: String, summary: String },
-    RefineMerge { id: String, summary: String },
-    SetState { id: String, state: State },
-    VerifyDone { id: String, evidence: String },
-    Cancel { id: String },
+    Create {
+        title: String,
+        summary: String,
+        kind: Option<String>,
+        answer: Option<String>,
+        evidence: Option<String>,
+    },
+    RefineMerge {
+        id: String,
+        summary: String,
+    },
+    SetState {
+        id: String,
+        state: State,
+    },
+    VerifyDone {
+        id: String,
+        evidence: String,
+        answer: Option<String>,
+    },
+    AnswerQuestion {
+        id: String,
+        answer: String,
+        evidence: String,
+    },
+    Cancel {
+        id: String,
+    },
 }
 
 #[derive(Deserialize)]
@@ -151,7 +174,7 @@ async fn run_batch(app: &App, agent: &str, rows: &[Row]) {
         return;
     }
     let open_items = before.iter().map(|r| json!({
-        "id":r.id,"title":clip(&r.title, 240),"summary":clip(&r.summary, 1200),"state":r.status,
+        "id":r.id,"kind":r.kind,"title":clip(&r.title, 240),"summary":clip(&r.summary, 1200),"state":r.status,
     })).collect::<Vec<_>>();
     let input = json!({
         "messages":rows.iter().map(|r| json!({
@@ -235,6 +258,37 @@ fn concrete(evidence: &str, rows: &[Row]) -> bool {
         && rows.iter().any(|r| !r.user && r.text.contains(evidence))
 }
 
+fn answer_question(
+    request: &mut UpsertIntentionRequest,
+    rows: &[Row],
+    answer: &str,
+    evidence: &str,
+    now: i64,
+) -> bool {
+    let evidence = evidence.trim();
+    if answer.trim().is_empty() || evidence.is_empty() || evidence.len() > 2000 {
+        return false;
+    }
+    let Some(reply) = rows
+        .iter()
+        .rev()
+        .find(|r| !r.user && r.text.contains(evidence))
+    else {
+        return false;
+    };
+    request.kind = Some("question".into());
+    request.answer = Some(answer.trim().to_owned());
+    request.answered_at = Some(now);
+    request.answer_message_id = Some(reply.id.clone());
+    request.status = Some("verified_done".into());
+    request.append_evidence = Some(vec![IntentionEvidence {
+        kind: "reply_receipt".into(),
+        label: evidence.to_owned(),
+        target: String::new(),
+    }]);
+    true
+}
+
 fn apply(
     app: &App,
     session: &str,
@@ -246,6 +300,25 @@ fn apply(
     let now = app.clock.now_ms();
     let _lock = lock_store();
     let mut records = load_tracked_records(&root, now);
+    let Some((id, outcome)) = apply_action(&mut records, session, rows, before, action, now)?
+    else {
+        return Ok("ignored");
+    };
+    save_tracked_records(&root, &records).map_err(|_| "intention_write_failed")?;
+    drop(_lock);
+    app.hub
+        .publish(json!({"type":"intention-updated","id":id}), now);
+    Ok(outcome)
+}
+
+fn apply_action(
+    records: &mut Vec<TrackedIntentionRecord>,
+    session: &str,
+    rows: &[Row],
+    before: &[TrackedIntentionRecord],
+    action: Action,
+    now: i64,
+) -> Result<Option<(String, &'static str)>, &'static str> {
     let prompts: Vec<_> = rows
         .iter()
         .filter(|r| r.user)
@@ -262,8 +335,14 @@ fn apply(
         ..Default::default()
     };
     let (id, outcome) = match action {
-        Action::Ignore => return Ok("ignored"),
-        Action::Create { title, summary } if !prompts.is_empty() => {
+        Action::Ignore => return Ok(None),
+        Action::Create {
+            title,
+            summary,
+            kind,
+            answer,
+            evidence,
+        } if !prompts.is_empty() => {
             if records
                 .iter()
                 .filter(|r| r.owner_session == session)
@@ -273,7 +352,15 @@ fn apply(
                         .any(|p| prompts.iter().any(|q| q.id == p.message_id))
                 })
             {
-                return Ok("ignored");
+                return Ok(None);
+            }
+            request.kind = kind;
+            // A fast reply may have settled in the same debounce window as its question.
+            if request.kind.as_deref() == Some("question")
+                && let (Some(answer), Some(quote)) = (answer, evidence)
+                && let Some(last_user) = rows.iter().rposition(|r| r.user)
+            {
+                answer_question(&mut request, &rows[last_user + 1..], &answer, &quote, now);
             }
             request.title = Some(clip(&title, 240).to_owned());
             request.summary = Some(clip(&summary, 4000).to_owned());
@@ -296,7 +383,37 @@ fn apply(
             );
             (id, "updated")
         }
-        Action::VerifyDone { id, evidence } if concrete(&evidence, rows) => {
+        Action::AnswerQuestion {
+            id,
+            answer,
+            evidence,
+        } => {
+            if !before.iter().any(|r| r.id == id && r.kind == "question")
+                || !answer_question(&mut request, rows, &answer, &evidence, now)
+            {
+                return Ok(None);
+            }
+            (id, "closed")
+        }
+        Action::VerifyDone {
+            id,
+            evidence,
+            answer,
+        } if let Some(question) = before.iter().find(|r| r.id == id && r.kind == "question") => {
+            let value = if question.answer.trim().is_empty() {
+                answer
+                    .as_deref()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or(&evidence)
+            } else {
+                &question.answer
+            };
+            if !answer_question(&mut request, rows, value, &evidence, now) {
+                return Ok(None);
+            }
+            (id, "closed")
+        }
+        Action::VerifyDone { id, evidence, .. } if concrete(&evidence, rows) => {
             request.status = Some("verified_done".into());
             request.append_evidence = Some(vec![IntentionEvidence {
                 kind: "reply_receipt".into(),
@@ -309,7 +426,7 @@ fn apply(
             request.status = Some("closed".into());
             (id, "closed")
         }
-        Action::VerifyDone { .. } => return Ok("ignored"),
+        Action::VerifyDone { .. } => return Ok(None),
         _ => return Err("janitor_action_invalid"),
     };
     if outcome != "created"
@@ -319,12 +436,8 @@ fn apply(
     {
         return Err("intention_changed_or_outside_chat");
     }
-    apply_upsert_record(&mut records, &id, request, now).map_err(|_| "intention_update_failed")?;
-    save_tracked_records(&root, &records).map_err(|_| "intention_write_failed")?;
-    drop(_lock);
-    app.hub
-        .publish(json!({"type":"intention-updated","id":id}), now);
-    Ok(outcome)
+    apply_upsert_record(records, &id, request, now).map_err(|_| "intention_update_failed")?;
+    Ok(Some((id, outcome)))
 }
 
 pub(super) async fn idle_loop(app: App) {
@@ -419,4 +532,104 @@ fn flag_idle(app: &App, threshold: u64) -> Result<Vec<String>, clarp_intentions:
         save_tracked_records(&root, &records)?;
     }
     Ok(ids)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    fn row(user: bool, text: &str) -> Row {
+        Row {
+            id: if user { "ask" } else { "reply" }.into(),
+            conversation: "chat".into(),
+            text: text.into(),
+            user,
+            at_ms: 1,
+        }
+    }
+
+    #[test]
+    fn answer_question_checks_the_reply_and_preserves_evidence_and_chat_snapshot() {
+        let mut records = vec![];
+        let create = serde_json::from_value(json!({
+            "action":"create","kind":"question","title":"Who updates it?", "summary":"Who?"
+        }))
+        .unwrap();
+        apply_action(&mut records, "a", &[row(true, "Who?")], &[], create, 1).unwrap();
+        assert_eq!(records[0].kind, "question");
+        records[0].evidence.push(IntentionEvidence {
+            kind: "note".into(),
+            label: "prior".into(),
+            target: String::new(),
+        });
+        let before = records.clone();
+        let rows = [row(true, "A worker"), row(false, "A janitor updates it.")];
+        let action = |quote: &str| {
+            serde_json::from_value(json!({
+                "action":"answer_question","id":before[0].id,"answer":"The janitor","evidence":quote
+            }))
+            .unwrap()
+        };
+        for quote in ["", "A worker", "Invented"] {
+            assert_eq!(
+                apply_action(&mut records, "a", &rows, &before, action(quote), 2),
+                Ok(None)
+            );
+            assert_eq!(records, before);
+        }
+        let quote = "A janitor updates it.";
+        assert_eq!(
+            apply_action(&mut records, "a", &rows, &[], action(quote), 2),
+            Ok(None)
+        );
+        apply_action(&mut records, "a", &rows, &before, action(quote), 2).unwrap();
+        let r = &records[0];
+        assert_eq!(r.answer, "The janitor");
+        assert_eq!(r.status, "verified_done");
+        assert_eq!(r.answered_at, Some(2));
+        assert_eq!(r.answer_message_id, "reply");
+        assert_eq!(r.evidence.len(), 2);
+        assert_eq!(r.evidence[1].label, quote);
+        assert!(!open(r, "a"));
+        assert!(apply_action(&mut records, "a", &rows, &before, action(quote), 3).is_err());
+
+        for kind in ["question", "task"] {
+            let mut saved = before.clone();
+            saved[0].kind = kind.into();
+            let old = saved.clone();
+            let verify = serde_json::from_value(
+                json!({"action":"verify_done","id":old[0].id,"evidence":quote}),
+            )
+            .unwrap();
+            apply_action(&mut saved, "a", &rows, &old, verify, 4).unwrap();
+            if kind == "question" {
+                assert_eq!(saved[0].answer, quote);
+                assert_eq!(saved[0].answered_at, Some(4));
+            } else {
+                assert_eq!(old, saved);
+                apply_action(&mut saved, "a", &rows, &old, action(quote), 4).unwrap();
+                assert_eq!(old, saved);
+            }
+        }
+    }
+
+    #[test]
+    fn same_batch_answer_must_follow_question() {
+        let ask = row(true, "Is it live?");
+        let reply = row(false, "Yes, it is live.");
+        for (rows, expected) in [
+            ([ask.clone(), reply.clone()], "verified_done"),
+            ([reply, ask], "captured"),
+        ] {
+            let mut records = vec![];
+            let create = serde_json::from_value(json!({
+                "action":"create","kind":"question","title":"Is it live?", "summary":"Status",
+                "answer":"Yes","evidence":"it is live."
+            }))
+            .unwrap();
+            apply_action(&mut records, "a", &rows, &[], create, 2).unwrap();
+            assert_eq!(records[0].status, expected);
+        }
+    }
 }

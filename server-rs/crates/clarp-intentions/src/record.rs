@@ -130,6 +130,7 @@ pub fn normalize_loaded_record(
     mut rec: TrackedIntentionRecord,
     now_ms: i64,
 ) -> TrackedIntentionRecord {
+    rec.kind = normalized_kind(&rec.kind).unwrap_or("task").into();
     rec.id = rec.id.trim().to_string();
     rec.status = normalize_status(&rec.status).to_string();
     if rec.created_at <= 0 {
@@ -303,9 +304,9 @@ pub fn record_from_register_seed(seed: RegisterSeedItem, now_ms: i64) -> Tracked
         checkpoint: seed.evidence_or_next_action.trim().to_string(),
         evidence,
         linked_plan_id: String::new(),
-        superseded_by: None,
         created_at: now_ms,
         updated_at: now_ms,
+        ..Default::default()
     }
 }
 

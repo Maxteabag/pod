@@ -96,7 +96,9 @@ pub fn capture_into_records(
         .iter()
         .enumerate()
         .filter(|(_, rec)| {
-            rec.owner_session.eq_ignore_ascii_case(&input.session) && rec.status == "captured"
+            rec.owner_session.eq_ignore_ascii_case(&input.session)
+                && rec.status == "captured"
+                && rec.kind != "question"
         })
         .filter_map(|(idx, rec)| {
             let last_ts = rec
@@ -169,9 +171,9 @@ pub fn capture_into_records(
         checkpoint: String::new(),
         evidence: Vec::new(),
         linked_plan_id: String::new(),
-        superseded_by: None,
         created_at: input.timestamp_ms,
         updated_at: input.timestamp_ms,
+        ..Default::default()
     });
     CaptureOutcome::Created(id)
 }

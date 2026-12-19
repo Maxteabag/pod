@@ -43,13 +43,16 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
 
     match cmd.as_str() {
         "list" => {
-            let parsed = match parse(rest, &["--status", "--owner"], &[], &[]) {
+            let parsed = match parse(rest, &["--status", "--owner", "--kind"], &[], &[]) {
                 Ok(p) => p,
                 Err(why) => {
                     return ToolAnswer::said(2, format!("pod-admin intention list: {why}"));
                 }
             };
             let mut payload = build_intentions_payload(app);
+            if let Err(why) = payload.filter_kind(parsed.option("--kind")) {
+                return ToolAnswer::said(2, format!("pod-admin intention list: {why}"));
+            }
             if let Some(status_filter) = parsed.option("--status") {
                 let want = normalize_status(status_filter);
                 payload.items.retain(|item| item.status == want);
@@ -87,6 +90,8 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
                     "--owner",
                     "--plan",
                     "--title",
+                    "--kind",
+                    "--answer",
                     "--summary",
                     "--status",
                     "--note",
@@ -104,6 +109,8 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
                 return ToolAnswer::said(2, "pod-admin intention triage: invalid intention id");
             }
             let req = UpsertIntentionRequest {
+                kind: parsed.option("--kind").map(str::to_owned),
+                answer: parsed.option("--answer").map(str::to_owned),
                 title: parsed.option("--title").map(str::to_string),
                 summary: parsed.option("--summary").map(str::to_string),
                 status: Some(parsed.option("--status").unwrap_or("triaged").to_string()),
@@ -140,6 +147,8 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
                     "--total",
                     "--progress",
                     "--worker",
+                    "--kind",
+                    "--answer",
                     "--evidence-kind",
                     "--evidence-label",
                     "--evidence-target",
@@ -233,6 +242,8 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
                     list
                 });
                 let req = UpsertIntentionRequest {
+                    kind: parsed.option("--kind").map(str::to_owned),
+                    answer: parsed.option("--answer").map(str::to_owned),
                     checkpoint: Some(text.to_string()),
                     status: parsed.option("--status").map(str::to_string),
                     completed_steps,
@@ -262,6 +273,8 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
             let parsed = match parse(
                 rest,
                 &[
+                    "--kind",
+                    "--answer",
                     "--evidence-kind",
                     "--evidence-label",
                     "--evidence-target",
@@ -295,6 +308,8 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
                 }]),
             };
             let req = UpsertIntentionRequest {
+                kind: parsed.option("--kind").map(str::to_owned),
+                answer: parsed.option("--answer").map(str::to_owned),
                 status: Some("done".to_string()),
                 checkpoint: parsed.option("--checkpoint").map(str::to_string),
                 append_evidence,

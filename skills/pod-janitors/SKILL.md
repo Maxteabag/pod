@@ -32,6 +32,21 @@ usage where available. Use `pod-admin janitor inspect clarp-goal-keeper` to see
 its backend, scope, and attachments. Organization tier policy can suppress
 the keeper's Global-residency model lane.
 
+## Intentions and Q&A
+
+With Intentions enabled and `intentions_qa` (Host contract 270), Desktop
+can filter Intentions by Tasks or Q&A and show answers. Use
+`pod-admin intention list --kind question` or `--kind task` (default all).
+Use `pod-admin intention triage ID --kind question --title "…"` to record a
+question and `pod-admin intention complete ID --answer "…"` to answer it.
+Tasks still require evidence for verification.
+
+The capture janitor distinguishes requests for information from requests
+for action. Its `answer_question` action requires the open question ID, a
+concise answer and an exact supporting quote from a new assistant reply.
+The idle janitor flags stale unanswered questions for Needs check. Custom
+capture prompts can use these actions or reset to the factory default.
+
 ## Message Delegator
 
 On a Host advertising `delegator_history` (contract 267), Message Delegator

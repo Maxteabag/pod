@@ -134,7 +134,11 @@ fn disabled_intentions_is_never_registered_mounts_nothing_and_starts_no_observer
     // captured into items.json within moments (`intentions_prompt.rs`).
     let alpha = host.post("/agents", json!({ "name": "Alpha", "backend": "claude" }));
     let alpha = alpha["session"].as_str().unwrap().to_string();
-    host.send(&alpha, "Fix the terminal crash when opening from More menu", "off-1");
+    host.send(
+        &alpha,
+        "Fix the terminal crash when opening from More menu",
+        "off-1",
+    );
     wait_for("Alpha's turn to finish", || {
         host.turns(&alpha).len() >= 2 && host.state(&alpha) == "done"
     });
@@ -143,4 +147,101 @@ fn disabled_intentions_is_never_registered_mounts_nothing_and_starts_no_observer
         !place.root.join("data/intentions").exists(),
         "a disabled Intentions feature must never touch its store"
     );
+}
+
+#[test]
+fn intentions_qa_filters_summaries_but_keeps_both_badges() {
+    let place = Place::new("intentions-qa");
+    let host = place.start_with("", &["--modules-preset", "full"]);
+    assert_eq!(
+        host.get("/server-info")["contract"]["features"]["intentions_qa"],
+        270
+    );
+    let (status, task) = host.ask("PUT", "/intentions/t", Some(&json!({"title":"Build it"})));
+    assert_eq!(status, 200, "{task}");
+    assert_eq!(task["kind"], "task");
+    let (status, q) = host.ask(
+        "PUT",
+        "/intentions/q",
+        Some(&json!({
+            "kind":"question","title":"Is it live?", "status":"possibly_dropped"
+        })),
+    );
+    assert_eq!(status, 200, "{q}");
+    assert_eq!(
+        host.get("/intentions?kind=question")["summary"]["attention"],
+        1
+    );
+    let (status, q) = host.ask(
+        "PUT",
+        "/intentions/q",
+        Some(&json!({
+            "status":"verified_done","answer":"Yes","answered_at":123,"answer_message_id":"reply"
+        })),
+    );
+    assert_eq!(status, 200, "{q}");
+    assert_eq!(q["answered_at"], 123);
+    assert_eq!(q["answer_message_id"], "reply");
+    for (suffix, total, done) in [
+        ("", 2, 1),
+        ("?kind=all", 2, 1),
+        ("?kind=task", 1, 0),
+        ("?kind=question", 1, 1),
+    ] {
+        let result = host.get(&format!("/intentions{suffix}"));
+        assert_eq!(result["by_kind"], json!({"question":1,"task":1}));
+        assert_eq!(result["summary"]["total"], total);
+        assert_eq!(result["summary"]["done"], done);
+        assert_eq!(result["items"].as_array().unwrap().len(), total);
+        if suffix == "?kind=question" {
+            assert_eq!(result["items"][0]["answer"], "Yes");
+            assert_eq!(result["uncaptured_activity"], json!([]));
+            assert_eq!(result["summary"]["uncaptured_count"], 0);
+        }
+    }
+    assert_eq!(host.ask("GET", "/intentions?kind=typo", None).0, 400);
+    let (exit, out, err) = tool(
+        &host,
+        &place.root,
+        None,
+        &["clarp-admin", "intention", "list", "--kind", "question"],
+    );
+    assert_eq!(exit, 0, "{out}{err}");
+    let listed: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(listed["items"][0]["id"], "q");
+    assert_eq!(listed["summary"]["total"], 1);
+    let (exit, out, err) = tool(
+        &host,
+        &place.root,
+        None,
+        &[
+            "clarp-admin",
+            "intention",
+            "triage",
+            "cli-q",
+            "--kind",
+            "question",
+            "--title",
+            "Who?",
+        ],
+    );
+    assert_eq!(exit, 0, "{out}{err}");
+    let (exit, out, err) = tool(
+        &host,
+        &place.root,
+        None,
+        &[
+            "clarp-admin",
+            "intention",
+            "complete",
+            "cli-q",
+            "--answer",
+            "Janitor",
+        ],
+    );
+    assert_eq!(exit, 0, "{out}{err}");
+    let answered = host.get("/intentions/cli-q");
+    assert_eq!(answered["kind"], "question");
+    assert_eq!(answered["answer"], "Janitor");
+    assert!(answered["answered_at"].as_i64().unwrap() > 0);
 }

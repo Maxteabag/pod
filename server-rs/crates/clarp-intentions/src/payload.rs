@@ -189,10 +189,14 @@ pub fn assemble_payload(
             completed_steps,
             total_steps,
             rec.progress,
-            !rec.evidence.is_empty(),
+            !rec.evidence.is_empty() || (rec.kind == "question" && !rec.answer.trim().is_empty()),
         );
 
         items.push(IntentionView {
+            kind: normalized_kind(&rec.kind).unwrap_or("task").into(),
+            answer: rec.answer,
+            answered_at: rec.answered_at,
+            answer_message_id: rec.answer_message_id,
             id: rec.id,
             title: rec.title,
             summary: rec.summary,
@@ -230,6 +234,10 @@ pub fn assemble_payload(
             false,
         );
         uncaptured_activity.push(IntentionView {
+            kind: "task".into(),
+            answer: String::new(),
+            answered_at: None,
+            answer_message_id: String::new(),
             id: format!("goal:{}", goal.plan_id),
             title: goal.title,
             summary: goal.checkpoint.clone(),
@@ -266,10 +274,32 @@ pub fn assemble_payload(
     sort_views(&mut uncaptured_activity);
 
     let summary = summarize_payload(&items, uncaptured_activity.len());
+    let question = items.iter().filter(|item| item.kind == "question").count();
     IntentionsPayload {
+        by_kind: KindCounts {
+            task: items.len() - question,
+            question,
+        },
         items,
         uncaptured_activity,
         summary,
         updated_at: now_ms,
+    }
+}
+
+impl IntentionsPayload {
+    /// Keep fleet-wide tracked counts for both badges while narrowing the status summary.
+    pub fn filter_kind(&mut self, raw: Option<&str>) -> Result<(), &'static str> {
+        let Some(raw) = raw else { return Ok(()) };
+        if raw.trim().eq_ignore_ascii_case("all") {
+            return Ok(());
+        }
+        let kind = normalized_kind(raw).ok_or("kind must be task, question or all")?;
+        self.items.retain(|item| item.kind == kind);
+        if kind == "question" {
+            self.uncaptured_activity.clear();
+        }
+        self.summary = summarize_payload(&self.items, self.uncaptured_activity.len());
+        Ok(())
     }
 }
