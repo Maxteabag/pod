@@ -1,9 +1,10 @@
+import { SpringValue } from "liquid_backdrop.slint";
 import { Glass, GlassPage, GlassPill, GlassSegment } from "glass.slint";
 import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ScrollView, Spinner } from "std-widgets.slint";
-import { Palette, Look } from "theme.slint";
+import { Palette, ChatLook, Look } from "theme.slint";
 import { Field } from "fields.slint";
 import { IconButton, TextButton } from "kit/buttons.slint";
 
@@ -163,14 +164,14 @@ component LibraryFilterChip inherits GlassSegment {
     height: Grid.u14;
     width: chip-row.preferred-width;
     border-radius: Look.r-control;
-    background: Glass.enabled && root.selected ? transparent : root.selected ? Palette.accent
+    background: Glass.shared-pill && root.selected ? transparent : root.selected ? Palette.accent
         : touch.pressed ? Palette.control.darker(0.10)
         : touch.has-hover ? Palette.hover
         : Glass.control;
     border-width: Grid.pixel;
-    border-color: Glass.enabled && root.selected ? transparent : root.selected ? Palette.accent : Palette.border;
-    animate background { duration: Glass.enabled ? 0ms : Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-    animate border-color { duration: Glass.enabled ? 0ms : Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    border-color: Glass.shared-pill && root.selected ? transparent : root.selected ? Palette.accent : Palette.border;
+    animate background { duration: Glass.shared-pill ? 0ms : Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate border-color { duration: Glass.shared-pill ? 0ms : Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
     accessible-label: root.label + " (" + root.count + ")";
     accessible-checked: root.selected;
@@ -183,14 +184,14 @@ component LibraryFilterChip inherits GlassSegment {
         alignment: center;
         Text {
             text: root.label;
-            color: root.selected && !Glass.enabled ? Palette.accent-text : Palette.text;
+            color: root.selected && !Glass.shared-pill ? Palette.accent-text : Palette.text;
             font-size: ChromeText.small;
             font-weight: 600;
             vertical-alignment: center;
         }
         Text {
             text: root.count;
-            color: Glass.enabled && root.selected ? Palette.text : root.selected ? Palette.accent-text.with-alpha(0.82) : Palette.muted;
+            color: Glass.shared-pill && root.selected ? Palette.text : root.selected ? Palette.accent-text.with-alpha(0.82) : Palette.muted;
             font-size: ChromeText.note;
             font-weight: 600;
             vertical-alignment: center;
@@ -266,10 +267,11 @@ component ArtifactLibraryCard inherits Rectangle {
         : root.item.failed ? Palette.danger.with-alpha(0.55)
         : card-touch.has-hover && root.item.can-open ? Glass.glow
         : Palette.rule;
+    lift := SpringValue { target: card-touch.has-hover && root.item.can-open ? 1 : 0; }
+    transform-scale: ChatLook.spring-motion ? 1 + 0.004 * lift.value : 1;
     drop-shadow-blur: Glass.enabled ? Grid.u4 : 0px;
     drop-shadow-offset-y: Glass.enabled ? Grid.u1 : 0px;
-    drop-shadow-color: Glass.enabled && card-touch.has-hover && root.item.can-open ? Palette.accent.with-alpha(0.18) : transparent;
-    animate drop-shadow-color { duration: !Glass.motion ? 0ms : Look.t-fast; easing: ease-out; }
+    drop-shadow-color: Glass.enabled ? Palette.accent.with-alpha(0.18 * lift.value) : transparent;
     border-radius: Design.card;
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }

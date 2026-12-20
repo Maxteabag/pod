@@ -126,7 +126,7 @@ export global SendFlight {
     out property <duration> reveal: ChatLook.reduced-motion ? 0ms : 200ms;
     // Ease-out (CSS's cubic-bezier(0, 0, 0.58, 1), near enough).
     public pure function ease-out(x: float) -> float {
-        if (LiquidPrism.gpu) { return LiquidPrism.response(x); }
+        if (ChatLook.spring-motion) { return LiquidPrism.response(x); }
         return 1 - (1 - Math.clamp(x, 0, 1)) * (1 - Math.clamp(x, 0, 1));
     }
     in-out property <int> dropped;

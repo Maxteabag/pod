@@ -161,7 +161,7 @@ export component Switcher inherits Rectangle {
     }
     background: Palette.scrim;
     opacity: root.visible ? 1 : 0;
-    animate opacity { duration: Glass.enabled ? 0ms : Design.feedback; easing: ease-out; }
+    animate opacity { duration: Glass.shared-pill ? 0ms : Design.feedback; easing: ease-out; }
     // A click outside the panel closes it.
     TouchArea { clicked => { root.dismissed(); } }
     panel := GlassPopup {
@@ -276,7 +276,7 @@ export component Switcher inherits Rectangle {
                             property <string> label: index == 0 ? (self.more ? self.all-more : self.all) : index == 1 ? self.chats : (self.more ? self.messages-more : self.messages);
                             width: tab-text.preferred-width + Grid.u10;
                             border-radius: Design.control;
-                            background: index == root.tab && !Glass.enabled ? Palette.control : tab-touch.has-hover ? Palette.hover : transparent;
+                            background: index == root.tab ? (Glass.shared-pill ? transparent : Palette.control) : tab-touch.has-hover ? Palette.hover : transparent;
                             animate background { duration: Design.feedback; easing: ease-out; }
                             accessible-role: AccessibleRole.tab;
                             accessible-id: "search-tab:" + index;
@@ -284,10 +284,11 @@ export component Switcher inherits Rectangle {
                             accessible-label: self.label;
                             accessible-action-default => { root.tab-chosen(index); }
                             tab-text := Text {
+                                font-family: Palette.chrome-family;
                                 text: parent.label;
                                 color: index == root.tab ? Palette.text : Palette.muted;
                                 font-size: ChromeText.detail;
-                                font-weight: index == root.tab ? 700 : 400;
+                                font-weight: index == root.tab ? 600 : 400;
                                 vertical-alignment: center;
                             }
                             Rectangle {
@@ -295,7 +296,7 @@ export component Switcher inherits Rectangle {
                                 width: Math.max(0px, parent.width - 2 * self.x);
                                 y: parent.height - Grid.u1;
                                 height: Grid.u1;
-                                background: index == root.tab && !Glass.enabled ? Palette.accent : transparent;
+                                background: index == root.tab && !Glass.shared-pill ? Palette.accent : transparent;
                                 animate background { duration: Design.feedback; easing: ease-out; }
                             }
                             tab-touch := TouchArea { mouse-cursor: pointer; clicked => { root.tab-chosen(index); } }

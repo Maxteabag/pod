@@ -7,7 +7,7 @@ import { OrgConsole, MemberRow, CapRow, UsageRow } from "org/console.slint";
 export { OrgConsole, MemberRow, CapRow, UsageRow }
 import { Palette as WidgetPalette } from "std-widgets.slint";
 import { Palette, Focus, ChatLook, Motion, Look, SendFlight, ChromeText } from "theme.slint";
-import { LiquidPrism } from "liquid_backdrop.slint";
+import { LiquidPrism, SpringValue } from "liquid_backdrop.slint";
 export { LiquidPrism }
 import { Sidebar, ChatRow, RowMenu, RowChoice } from "sidebar.slint";
 import { NavRail, RailItem } from "navrail.slint";
@@ -115,7 +115,7 @@ export component AppWindow inherits Window {
     // keep their relative contrast inside it. The opaque path needs no layer.
     in property <float> window-opacity: 1;
     background: root.window-opacity < 1 ? transparent : Palette.window;
-    init => { Design.viewport-height = root.height; root.sidebar-destination = root.sidebar-target; }
+    init => { Design.viewport-height = root.height; }
     changed height => { Design.viewport-height = root.height; TooltipState.dismiss(); }
     changed width => { TooltipState.dismiss(); }
     // The theme selects the chrome family and styles the transcript and composer.
@@ -289,22 +289,8 @@ export component AppWindow inherits Window {
         || (root.surface == "updates" && ArtifactPanelBridge.open && !ArtifactPanelBridge.fullscreen
             && root.beside-sidebar < Grid.u210 + Grid.u150);
     property <float> sidebar-target: root.sidebar-visible && !root.narrow-form && !root.zen-active ? 1 : 0;
-    property <float> sidebar-destination;
-    property <float> sidebar-from;
-    property <duration> sidebar-start;
-    property <bool> sidebar-moving;
-    changed sidebar-target => {
-        self.sidebar-from = self.sidebar-progress;
-        self.sidebar-destination = self.sidebar-target;
-        self.sidebar-start = animation-tick();
-        self.sidebar-moving = LiquidPrism.gpu && !ChatLook.reduced-motion;
-    }
-    property <float> sidebar-progress: !self.sidebar-moving || ChatLook.reduced-motion ? self.sidebar-destination
-        : self.sidebar-from + (self.sidebar-destination - self.sidebar-from) * LiquidPrism.response((animation-tick() - self.sidebar-start) / 305ms);
-    changed sidebar-progress => {
-        if (self.sidebar-progress == self.sidebar-target) { self.sidebar-moving = false; }
-    }
-    property <length> target-sidebar-width: self.sidebar-progress * root.sidebar-size;
+    sidebar-slide := SpringValue { target: root.sidebar-target; period: 305ms; }
+    property <length> target-sidebar-width: sidebar-slide.value * root.sidebar-size;
     out property <bool> settings-focused: settings.list-focused;
     public function focus-settings() { settings.focus-list(); }
     callback setting-changed(string, int);

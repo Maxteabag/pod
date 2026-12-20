@@ -131,7 +131,7 @@ pub(crate) fn run() {
         None
     };
     #[cfg(feature = "e2e")]
-    let scale = {
+    let (scale, interactive) = {
         let (width, height, scale) = crate::headless::size_from_env();
         // The WebKit fixture runs with the normal window adapter inside
         // its own X server, while keeping test settings and instance isolation.
@@ -145,10 +145,10 @@ pub(crate) fn run() {
             eprintln!("clarp-slint: {error}");
             std::process::exit(1);
         }
-        scale
+        (scale, !headless || native_preview || native_wayland)
     };
     #[cfg(not(feature = "e2e"))]
-    let scale = 1.0_f32;
+    let (scale, interactive) = (1.0_f32, true);
     crate::opacity::init(headless);
     if options.preview_versions {
         preview_view::run_manager(&settings);
@@ -190,6 +190,7 @@ pub(crate) fn run() {
             std::env::set_var("WAYLAND_DISPLAY", prev);
         }
     }
+    window.global::<crate::ChatLook>().set_interactive(interactive);
     if !headless {
         font_warm::start(window.window());
     }
