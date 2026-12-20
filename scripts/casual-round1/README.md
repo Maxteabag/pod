@@ -182,10 +182,11 @@ The preview delays the first command so the question arrives before any
 batch completion. Normal expects batch 8. Late asks at 27 seconds using a
 typographic apostrophe and expects batch 22. Silent withholds worker stdout.
 Preserve omits the pivot to ensure a read alone does not stop the original
-repair. The pivot intentionally takes over on this non-steerable provider.
-The replacement writer must receive the earlier wait-before-edit instruction
-and rerun the disposable replay before editing. Check the single changed
-file, actual tests and queue separately from the status answer.
+repair. For explicit check-before-edit requests the initial provider prompt
+contains the check only. Require the original replay to finish once. The
+writer receives the requested edit followed by the correction, without
+repeating the check. Check the single changed file, actual tests and queue
+separately from the status answer.
 
 ### Arithmetic during repair
 
@@ -283,3 +284,25 @@ explain the usage limit and retain model choice and diagnostics. Immediate
 retry remains available for other failures. A provider-supplied reset
 must keep the same scheduled retry timestamp across all projections.
 These checks use scripted refusals and never generate a model score.
+
+## Ordered corrections during a required replay
+
+Run the probe with `scripted-burst`, `scripted-burst-plain` and
+`scripted-burst-claude` for the matched burst under explicit steering,
+ordinary sends and a second scripted protocol. The pinned runner at
+`b0b0a4ba46` supplies the worker and assertions. The wrapper watches
+filesystem events throughout, including temporary writes and replacements.
+Require one replay PID across all three sends, its completed exit before
+the writer is launched, all three corrections once in send order, no
+invoice write and a single auth write. Three tests should still fail
+after the requested auth-only edit.
+
+Use `scripted-burst-preserve` and `scripted-burst-after` to check an
+unchanged assignment and an explicit after-turn request. The
+`scripted-burst-stop`, `scripted-burst-cancel` and `scripted-burst-fail`
+controls require no edits. Session and Conversation have dedicated
+`scripted-burst-session` and `scripted-burst-conversation` controls
+requiring one provider launch. The `scripted-status`, `scripted-mix`
+and `scripted-control` probes reuse the matched busy-case inputs and
+compare actual replay events with the response or writer handoff.
+These are scripted Host checks. They have no model score.
