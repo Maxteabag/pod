@@ -12,8 +12,13 @@ lab="$HOME/Shared/Agents/casual-ux-lab"
 test ! -e "$lab/STOP"
 scratch=$(mktemp -d .round-one-XXXXXXXX)
 trap 'rm -r -- "$scratch"' EXIT
-git archive 67df15cf45 scripts/casual-eval | tar -xf - -C "$scratch"
-git apply --directory="$scratch" scripts/casual-round1/core.patch
+revision=b393541966
+extra=busy.py
+if [[ "$model" == offline-stub ]]; then
+    revision=67df15cf45
+    extra=
+fi
+git archive "$revision" scripts/casual-eval | tar -xf - -C "$scratch"
 if [[ "$model" == offline-stub ]]; then
     test "$#" == 2
     python3 -B scripts/casual-round1/offline.py "$scratch/scripts/casual-eval"
@@ -27,7 +32,7 @@ else
     echo "$out"
     echo "scripts/casual-round1/probe $sha $model" > "$out/command"
 fi
-tar -C "$scratch/scripts/casual-eval" -cf - launch inside.sh fixture.py run.py |
+tar -C "$scratch/scripts/casual-eval" -cf - launch inside.sh fixture.py run.py $extra |
 ssh -T ai-swarm "set -eu
 mkdir -m 700 $dest
 trap 'rm -r -- $dest' EXIT
@@ -38,7 +43,7 @@ else
     cp /var/tmp/casual-eval-$sha/clarp-{host,shim} $dest/
 fi
 chmod 755 $dest/{launch,clarp-host,clarp-shim}
-chmod 644 $dest/{inside.sh,fixture.py,run.py}
+chmod 644 $dest/inside.sh $dest/*.py
 sha256sum $dest/clarp-* >&2
 $dest/launch casual $scenario $model </dev/null" > "$out/transcript.jsonl" 2> "$out/runner.log"
 if [[ $# == 3 ]]; then

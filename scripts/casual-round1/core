@@ -17,7 +17,7 @@ def main():
                     "feat/casual-arch-mirror"], check=True)
     with tempfile.TemporaryDirectory(dir=".") as tmp:
         data = subprocess.check_output(
-            ["git", "archive", "67df15cf45", "scripts/casual-eval"])
+            ["git", "archive", "b393541966", "scripts/casual-eval"])
         subprocess.run(["tar", "-xf", "-", "-C", tmp], input=data, check=True)
         subprocess.run(["git", "apply", "--directory=" + Path(tmp).name,
                         "scripts/casual-round1/core.patch"], check=True)
@@ -28,16 +28,10 @@ def main():
                        check=True)
         latest = {r["run"]: r for r in matrix.records()}
         states = [r for r in latest.values() if r["mode"] == "A" and r["sha"] == sha
-                  and r["scenario"] == "S13" and "s13_verdict" in r]
-        for model in matrix.MODELS:
-            checks = [r["s13_verdict"] for r in states if r["model"] == model]
-            print(json.dumps({"model": model, "S13": checks}))
-        if any(r["s13_verdict"] == "HARD FAIL" for r in states):
-            return 1
-        if ({r["model"] for r in states} != set(matrix.MODELS)
-                or any(r["s13_verdict"] != "PASS" for r in states)):
-            return 2
-        return 0
+                  and r["scenario"] == "S13"]
+        verdict = matrix.gate(states, matrix.MODELS)
+        print(json.dumps({"sha": sha, "S13": verdict}))
+        return {"PASS": 0, "HARD FAIL": 1, "UNVERIFIED": 2}[verdict]
 
 
 if __name__ == "__main__":
