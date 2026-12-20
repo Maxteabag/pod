@@ -1,3 +1,4 @@
+import { LiquidPrism } from "liquid_backdrop.slint";
 import { ListScrollbar } from "kit/list_scrollbar.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -30,7 +31,8 @@ export component Modal inherits Rectangle {
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
         border-radius: Look.r-panel;
-        background: Palette.raised;
+        backdrop-blur: LiquidPrism.gpu ? Grid.u6 : 0px;
+        background: LiquidPrism.gpu ? Palette.raised.with-alpha(0.78) : Palette.raised;
         border-width: Grid.pixel;
         border-color: Palette.border;
         drop-shadow-blur: Grid.u16;

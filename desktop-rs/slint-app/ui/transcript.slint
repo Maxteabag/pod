@@ -27,6 +27,8 @@ export {
 export component Transcript inherits FocusScope {
     in property <[MessageRow]> rows;
     in property <length> find-inset;
+    in property <length> top-glass;
+    in property <length> bottom-glass;
     // The scroll book stores each row’s offset and the total measured height per pane.
     in property <string> pane-id;
     in property <string> backend;
@@ -135,6 +137,8 @@ export component Transcript inherits FocusScope {
         vertical-scrollbar-policy: always-off;
         for row[index] in root.rows: TranscriptRow {
             message: row;
+            glass-above: index == 0 ? root.top-glass : 0px;
+            glass-below: index + 1 == root.rows.length ? root.bottom-glass : 0px;
             branch-cut: root.branch-cut != "" && row.id == root.branch-cut && row.branch-revision == root.cut-revision;
             pane-id: root.pane-id;
             pane-active: root.pane-active;

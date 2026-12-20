@@ -1,0 +1,14 @@
+uniform shader source;
+uniform float up;
+
+half4 main(float2 p) {
+    float2 d = float2(0.5, 0.5);
+    half4 diagonals = source.eval(p + d) + source.eval(p - d)
+                    + source.eval(p + float2(d.x, -d.y)) + source.eval(p + float2(-d.x, d.y));
+    if (up < 0.5) {
+        return (4.0 * source.eval(p) + diagonals) / 8.0;
+    }
+    half4 axes = source.eval(p + float2(1, 0)) + source.eval(p - float2(1, 0))
+               + source.eval(p + float2(0, 1)) + source.eval(p - float2(0, 1));
+    return (2.0 * diagonals + axes) / 12.0;
+}

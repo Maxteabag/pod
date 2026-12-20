@@ -67,7 +67,7 @@ export component Pane inherits Rectangle {
     callback reported(bool, bool, length, bool, bool, int);
     // Whether multiple panes are shown side-by-side so crisp pane borders show.
     in property <bool> multi-pane: false;
-    background: LiquidPrism.enabled && !root.pane.is-artifact ? Palette.window : root.pane.is-artifact ? Palette.sunken : transparent;
+    background: LiquidPrism.gpu && !root.pane.is-artifact ? Palette.window.with-alpha(root.welcome-prism ? 0.12 : 0.5) : LiquidPrism.enabled && !root.pane.is-artifact ? Palette.window : root.pane.is-artifact ? Palette.sunken : transparent;
     border-width: root.multi-pane && !Design.borderless ? (root.pane.active ? Grid.optical1_5 : Grid.pixel) : 0px;
     border-color: root.pane.active ? (Palette.accent.with-alpha(0.70)) : Palette.border;
     border-radius: (root.multi-pane ? Design.chip : 0px);
@@ -247,6 +247,7 @@ export component Pane inherits Rectangle {
     pure function spring(elapsed: duration, length: duration, bounce: float) -> float {
         if (length <= 0ms || elapsed >= length) { return 1; }
         if (elapsed <= 0ms) { return 0; }
+        if (LiquidPrism.gpu) { return LiquidPrism.response(elapsed / length); }
         let w = 2 * 3.14159265 / (length / 1s);
         let z = Math.clamp(1 - bounce, 0, 1);
         let t = elapsed / 1s;
@@ -485,7 +486,7 @@ export component Pane inherits Rectangle {
         && (root.instant-here || root.pane.messages.length == 0);
     pane-pointer := TouchArea {
       clicked => { ChatMenu.open = ""; root.activate(); }
-    if root.welcome-prism: LiquidBackdrop {
+    if root.welcome-prism && !LiquidPrism.gpu: LiquidBackdrop {
         width: parent.width;
         height: Math.min(parent.height * 0.49, Grid.u210);
         y: parent.height - self.height;
@@ -503,10 +504,15 @@ export component Pane inherits Rectangle {
             // The pane's chat, found by link hints and the checks.
             accessible-role: list;
             accessible-id: "chat:" + root.pane.id;
-            y: root.header-height;
+            property <bool> underlay: LiquidPrism.gpu && root.agent-header && !root.pane.down-shown && root.branch-height == 0px && !FindBridge.open;
+            top-glass: self.underlay ? root.header-height : 0px;
+            bottom-glass: LiquidPrism.gpu && Design.floating && composer-box.available && !root.instant-here
+                && !root.pane.down-shown && root.pane.chip-count == 0 && root.pane.chip-reason == "" && root.pane.waiting-refused == ""
+                ? Math.min(composer-box.height, parent.height * 0.35) : 0px;
+            y: root.header-height - self.top-glass;
             x: 0px;
             width: parent.width;
-            height: parent.height - root.header-height;
+            height: parent.height - self.y + self.bottom-glass;
             find-inset: FindBridge.open && FindBridge.pane == root.pane.id ? search-slot.height + Grid.u6 : 0px;
             rows: root.pane.messages;
             branch-cut: root.pane.branch-links.length > 0 ? root.pane.branch-links[root.related].cut : "";
@@ -562,7 +568,8 @@ export component Pane inherits Rectangle {
             y: 0px;
             width: transcript.width;
             height: Look.header-height;
-            background: root.background;
+            backdrop-blur: LiquidPrism.gpu ? Grid.u5 : 0px;
+            background: LiquidPrism.gpu ? Palette.window.with-alpha(0.65) : root.background;
             pane: root.pane;
             model-label: root.model-pill != "" ? root.model-pill : root.pane.active ? MentionBridge.model-pill-label : "";
             open-picker(right) => { root.open-picker(right); }
@@ -639,7 +646,7 @@ export component Pane inherits Rectangle {
           height: !self.available ? 0px : root.boxing ? root.box-from + (self.natural - root.box-from) * root.box-t : self.natural;
           clip: root.boxing;
           background: self.composer-dock ? Palette.raised.transparentize(1 - Design.surface-opacity) : transparent;
-          if LiquidPrism.enabled && !root.welcome-prism && !root.pane.down-shown
+          if LiquidPrism.enabled && !LiquidPrism.gpu && !root.welcome-prism && !root.pane.down-shown
                 && !root.pane.is-artifact: LiquidBackdrop {
             dock: true;
             width: parent.width;

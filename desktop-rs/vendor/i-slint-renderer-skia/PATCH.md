@@ -1,0 +1,10 @@
+Source is the published i-slint-renderer-skia 1.19.1 crate, SHA256
+8cfe63a57dc99c4a502b5cd805458380a98bcd30c80b21260d40597026fea11b.
+Keep the original license files. The upstream lockfile, original workspace
+manifest and packaging metadata are omitted.
+
+The two hooks in lib.rs and itemrenderer.rs install an optional per-window
+effect before children and inside draw_backdrop_blur. Keep the existing
+layer, opacity and rounded clip handling. Animated backgrounds need full
+damage, including the first frame after removal. The application owns the
+shaders. Recheck these hooks and the lockfile whenever upgrading Slint.

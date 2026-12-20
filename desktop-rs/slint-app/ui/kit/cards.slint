@@ -1,3 +1,4 @@
+import { LiquidPrism } from "../liquid_backdrop.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
@@ -25,7 +26,8 @@ export component Card inherits Rectangle {
     in property <string> title;
     in property <image> icon;
 
-    background: Palette.window;
+    backdrop-blur: LiquidPrism.gpu ? Grid.u3 : 0px;
+    background: LiquidPrism.gpu ? Palette.window.with-alpha(0.68) : Palette.window;
     border-radius: Look.r-card;
     border-width: Grid.pixel;
     border-color: Palette.rule;

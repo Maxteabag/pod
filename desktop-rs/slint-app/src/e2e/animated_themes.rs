@@ -119,3 +119,176 @@ pub(super) fn run(out: String) {
     ));
     run_stages(stages)
 }
+
+// Capture the private X display, since a snapshot on OpenGL can repaint
+// through a raster canvas and bypass the effects being checked.
+pub(super) fn native(out: String) {
+    use super::{control, rows};
+    use std::process::Command;
+    if std::env::var("CLARP_TEST_PRIVATE_X11").as_deref() != Ok("1") {
+        check(false, "native glass requires the private X11 fixture");
+        super::finish();
+        return;
+    }
+    let baseline = std::env::var("CLARP_GLASS_BASELINE").as_deref() == Ok("1");
+    let mut stages: Vec<Stage> = vec![(
+        "open the native chat",
+        Box::new(|app, window, _| {
+            if app.engine.borrow().connection_state() != "live" {
+                return false;
+            }
+            window
+                .window()
+                .set_size(slint::PhysicalSize::new(1440, 900));
+            window
+                .window()
+                .set_position(slint::PhysicalPosition::new(0, 0));
+            let turns = (0..16).map(|i| serde_json::json!({
+                "id": format!("optics-{i}"),
+                "role": if i%2 == 0 { "user" } else { "assistant" },
+                "text": if i%2 == 0 { "What changes near the edge of a lens?" }
+                    else { "The surface curves away from the viewer. Light bends through a steeper angle, and a narrow reflection traces the rim." }
+            })).collect::<Vec<_>>();
+            check(
+                control(
+                    "/__control/turns",
+                    &serde_json::json!({"session":"rachel","turns":turns}),
+                )
+                .is_ok(),
+                "seed conversation",
+            );
+            app.engine.borrow_mut().select("rachel");
+            live_checks::set_reduced_motion(false);
+            crate::pump();
+            true
+        }),
+    )];
+    for theme in [
+        "orbital-rings",
+        "cobalt-pool",
+        "silk-aurora",
+        "liquid-prism",
+        "riso-halftone",
+        "sunlit-muscat",
+    ] {
+        stages.push((
+            "change glass",
+            Box::new(move |app, window, _| {
+                if !rows(window).iter().any(|r| r.id == "optics-15") {
+                    return false;
+                }
+                app.engine.borrow_mut().set_reading_theme(theme);
+                crate::pump();
+                app.to_latest();
+                crate::perf::take_frames();
+                if baseline {
+                    i_slint_renderer_skia::effects::set(window.window(), None);
+                    let prism = window.global::<LiquidPrism>();
+                    prism.set_gpu(false);
+                    prism.invoke_settle();
+                }
+                true
+            }),
+        ));
+        let out = out.clone();
+        let path = out.clone();
+        let mut drawn = 0;
+        let mut ready = None;
+        stages.push((
+            "capture native glass",
+            Box::new(move |_, window, elapsed| {
+                let prism = window.global::<LiquidPrism>();
+                if prism.get_theme() != theme || prism.get_gpu() == baseline {
+                    return false;
+                }
+                let start = *ready.get_or_insert_with(|| {
+                    crate::perf::take_frames();
+                    elapsed
+                });
+                let summary = crate::perf::take_frames();
+                drawn += summary.count;
+                let interval = elapsed - start;
+                if interval < Duration::from_millis(1500) || drawn < 5 {
+                    return false;
+                }
+                println!("perf {theme} {drawn} redraws over {interval:?}");
+                let display = std::env::var("DISPLAY").unwrap();
+                let saved = Command::new("ffmpeg")
+                    .args([
+                        "-nostdin",
+                        "-loglevel",
+                        "error",
+                        "-y",
+                        "-f",
+                        "x11grab",
+                        "-video_size",
+                        "1440x900",
+                        "-i",
+                        &display,
+                        "-frames:v",
+                        "1",
+                        &format!("{path}/{theme}.png"),
+                    ])
+                    .status();
+                check(saved.is_ok_and(|s| s.success()), theme);
+                true
+            }),
+        ));
+        if !baseline
+            && matches!(theme, "cobalt-pool" | "liquid-prism")
+            && std::env::var("CLARP_GLASS_VIDEO").as_deref() == Ok("1")
+        {
+            let mut recording: Option<std::process::Child> = None;
+            stages.push((
+                "record interaction",
+                Box::new(move |_, _, elapsed| {
+                    if let Some(process) = &mut recording {
+                        let pos = 540 + (elapsed.as_millis() % 1000) * 3 / 5;
+                        let _ = Command::new("xdotool")
+                            .args(["mousemove", &pos.to_string(), "844"])
+                            .status();
+                        match process.try_wait() {
+                            Ok(None) => return false,
+                            Ok(Some(status)) => check(status.success(), "record private display"),
+                            Err(_) => check(false, "wait for recorder"),
+                        }
+                        return true;
+                    }
+                    let display = std::env::var("DISPLAY").unwrap();
+                    recording = Command::new("ffmpeg")
+                        .args([
+                            "-nostdin",
+                            "-loglevel",
+                            "error",
+                            "-y",
+                            "-f",
+                            "x11grab",
+                            "-framerate",
+                            "60",
+                            "-video_size",
+                            "1440x900",
+                            "-i",
+                            &display,
+                            "-frames:v",
+                            "60",
+                            "-vcodec",
+                            "libx264",
+                            "-preset",
+                            "ultrafast",
+                            "-pix_fmt",
+                            "yuv420p",
+                            &format!("{out}/{theme}.mp4"),
+                        ])
+                        .spawn()
+                        .ok();
+                    check(recording.is_some(), "start recorder");
+                    let _ = Command::new("xdotool")
+                        .args(["mousemove", "760", "450", "click", "--repeat", "4", "4"])
+                        .status();
+                    recording.is_none()
+                }),
+            ));
+        }
+    }
+    super::run_with_timeout(stages, Duration::from_secs(60));
+}

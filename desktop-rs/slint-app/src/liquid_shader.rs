@@ -3,6 +3,7 @@
 //! calculated once per column and wavelength samples share one field row.
 
 mod fields;
+mod gpu;
 
 use std::cell::Cell;
 use std::time::Instant;
@@ -260,6 +261,7 @@ pub(crate) fn apply(window: &AppWindow, id: &str) {
     if prism.get_theme() == theme {
         return;
     }
+    gpu::install(window, &prism.get_theme(), theme);
     prism.set_theme(theme.into());
     prism.set_enabled(active);
     if !active {
@@ -273,6 +275,10 @@ pub(crate) fn apply(window: &AppWindow, id: &str) {
     let weak = window.as_weak();
     prism.on_advance(move || {
         let Some(window) = weak.upgrade() else { return };
+        if window.global::<LiquidPrism>().get_gpu() {
+            window.window().request_redraw();
+            return;
+        }
         let target = if window.global::<LiquidPrism>().get_working() {
             WORKING
         } else {
@@ -298,10 +304,14 @@ pub(crate) fn apply(window: &AppWindow, id: &str) {
     let weak = window.as_weak();
     prism.on_settle(move || {
         if let Some(window) = weak.upgrade() {
+            if window.global::<LiquidPrism>().get_gpu() {
+                window.window().request_redraw();
+                return;
+            }
             show_frame(&window, STILL_PHASE, IDLE);
         }
     });
-    show_frame(window, STILL_PHASE, IDLE);
+    prism.invoke_settle();
 }
 
 #[cfg(feature = "e2e")]

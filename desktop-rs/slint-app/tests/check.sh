@@ -33,6 +33,7 @@ PY
         ;;
     # The full scroll walk spans hundreds of rows and multiple slow
     # pages. Each individual stage keeps its 15-second deadline.
+    native-glass) limit=420 ;;
     web-timings|canvas-media|artifacts|artifact-open|scroll|scroll-jump|live|row-overlap|frame-budget) limit=300 ;;
     artifact-keys|scrollbar) limit=600 ;;
     *) limit=120 ;;
@@ -341,6 +342,10 @@ fi
 wrap=(); [ -n "${CLARP_CHECK_WRAP:-}" ] && read -ra wrap <<< "$CLARP_CHECK_WRAP"
 # A real native child needs a parent on a display. The outer env below
 # removes both inherited displays before xvfb-run creates the private one.
+if [[ "$name" == native-glass ]]; then
+    export CLARP_TEST_PRIVATE_X11=1 WINIT_UNIX_BACKEND=x11 SLINT_BACKEND=winit-skia XDG_SESSION_TYPE=x11
+    wrap=(xvfb-run -a --server-args="-screen 0 1440x900x24 -nolisten tcp" "${wrap[@]}")
+fi
 if [[ "$name" == web-timings || "$name" == web-video || "$name" == canvas-media ]]; then
     export CLARP_TEST_PRIVATE_X11=1 GDK_BACKEND=x11 WINIT_UNIX_BACKEND=x11
     export SLINT_BACKEND=winit-software XDG_SESSION_TYPE=x11

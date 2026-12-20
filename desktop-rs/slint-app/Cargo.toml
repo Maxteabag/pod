@@ -51,6 +51,7 @@ i-slint-backend-testing = { version = "=1.19.1", default-features = false, optio
 # Wheel and touchpad input with the gesture phases winit sends (the public
 # PointerScrolled event jumps instead of animating like a real wheel).
 i-slint-core = { version = "=1.19.1", default-features = false }
+i-slint-renderer-skia = { version = "=1.19.1", default-features = false }
 # The attach dialog: the desktop's file-chooser portal on Linux, the
 # native panel on macOS.
 rfd = { version = "0.17", default-features = false }

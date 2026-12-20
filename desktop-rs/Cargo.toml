@@ -1,5 +1,6 @@
 [workspace]
 resolver = "3"
+exclude = ["vendor/i-slint-renderer-skia"]
 members = ["beauty-compiler", "core", "net", "engine", "input", "presenter", "ui", "slint-app", "component-lab"]
 
 # Skip DWARF for the generated component tree in debug and headless builds.
@@ -36,3 +37,7 @@ codegen-units = 32
 
 [profile.release.package.clarp-ui]
 opt-level = 1
+
+# Keep the native paint order when filtering content under translucent controls.
+[patch.crates-io]
+i-slint-renderer-skia = { path = "vendor/i-slint-renderer-skia" }

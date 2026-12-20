@@ -135,7 +135,7 @@ pub(crate) fn run() {
         let (width, height, scale) = crate::headless::size_from_env();
         // The WebKit fixture runs with the normal window adapter inside
         // its own X server, while keeping test settings and instance isolation.
-        let native_preview = matches!(check.as_deref(), Some("web-timings" | "web-video" | "canvas-media"))
+        let native_preview = matches!(check.as_deref(), Some("web-timings" | "web-video" | "canvas-media" | "native-glass"))
             && std::env::var("CLARP_TEST_PRIVATE_X11").as_deref() == Ok("1")
             && std::env::var_os("DISPLAY").is_some();
         if headless && !native_preview && let Err(error) = crate::headless::install(width, height, scale) {
