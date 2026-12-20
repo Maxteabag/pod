@@ -673,6 +673,7 @@ impl Actor {
             actor.live = Some(LiveTurn {
                 checking: actor.checking(message_seq, &message.text)?,
                 plan_limit: actor.planning_limit(turn, &message)?,
+                release: conversation::release::Check::new(&message),
                 steering: steering::State::default(),
                 opening: opening_message(&message),
                 launch_model: actor.launch_preferences(&message).model,

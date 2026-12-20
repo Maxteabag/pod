@@ -373,6 +373,9 @@ impl Actor {
                         .chain(carried_join_messages.iter())
                         .map(|m| m.id.as_str())
                         .collect();
+                    if conversation::release::requested(&message.text) {
+                        reminder.push_str(conversation::release::GUIDANCE);
+                    }
                     reminder.push_str(&self.casual_context(&current)?);
                     if (attempt > 1 || self.recorder.agent().live_from_queue())
                         && message.sender.is_none() && !message.in_call()
@@ -496,6 +499,7 @@ impl Actor {
         self.live = Some(LiveTurn {
             checking,
             plan_limit,
+            release: casual_text.then(|| conversation::release::Check::new(&message)).flatten(),
             steering: steering::State::for_prompt(
                 self.backend.steers(),
                 (self.backend.steers() == Steers::Stdin).then(|| {
