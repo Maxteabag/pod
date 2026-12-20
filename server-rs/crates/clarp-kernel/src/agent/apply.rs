@@ -39,6 +39,7 @@ impl Agent {
                 self.selected_takeover = None;
                 self.joins.clear();
                 self.carried_joins.clear();
+                self.casual_writer = None;
                 self.mailbox.push_front(held);
                 self.waited.insert(*turn);
                 self.queue_revision += 1;
@@ -480,6 +481,7 @@ impl Agent {
                     }
                     self.joins.clear();
                     self.carried_joins.clear();
+                    self.casual_writer = None;
                     let gathered = self.gathered.remove(&turn).unwrap_or_default();
                     if !self.live_worked && gives_back(&ended.outcome) {
                         self.give_back(gathered);
@@ -524,6 +526,9 @@ impl Agent {
                         self.live_worked = true;
                     }
                     if let Turn::Parked(parked) = &next {
+                        if parked.kind == super::CASUAL_WRITE {
+                            self.casual_writer = Some(parked.attempts + 1);
+                        }
                         if self.live_from_queue
                             && !parked.ran
                             && matches!(change, TurnEvent::Parked { kind, .. } if kind == crate::failures::NOT_STARTED)

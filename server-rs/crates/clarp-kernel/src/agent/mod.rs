@@ -18,6 +18,9 @@
 //!    ends a turn that has not started: two direct messages in a row both run, in order.
 
 
+/// A requested prerequisite returned. The next attempt starts the edit phase.
+pub const CASUAL_WRITE: &str = "casual_write";
+
 mod apply;
 mod decide;
 mod queries;
@@ -46,6 +49,7 @@ pub struct Agent {
     /// parked (e.g. for account recovery or retry), kept until the turn settles so the next
     /// attempt's recovery prompt quotes them too (issue #1003).
     carried_joins: Vec<u64>,
+    casual_writer: Option<u32>,
     /// The user's messages each turn took into its own prompt with the message it began for,
     /// in the order they were read, until that turn ends. Unlike the joins, they outlast an
     /// attempt: every attempt of the turn is given all of them again.
@@ -154,6 +158,7 @@ impl Default for Agent {
             mailbox: VecDeque::new(),
             joins: BTreeMap::new(),
             carried_joins: Vec::new(),
+            casual_writer: None,
             gathered: BTreeMap::new(),
             live: None,
             stopping: None,

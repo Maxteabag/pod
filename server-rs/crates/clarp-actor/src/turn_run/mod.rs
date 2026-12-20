@@ -215,7 +215,10 @@ impl Actor {
         );
         // The user's messages that waited directly behind this one go to the tool with it, as
         // one turn. A later attempt is given the same ones again: the kernel keeps them.
-        let gather = attempt <= 1
+        let checking = self.checking(message_seq, &message.text)?;
+        let writer = self.recorder.agent().casual_writer();
+        let gather = !checking
+            && (attempt <= 1 || writer == Some(attempt))
             && origin_is_user
             && takeover.is_none()
             && message.can_be_read_together()
@@ -250,6 +253,17 @@ impl Actor {
             } else {
                 Vec::new()
             };
+        // Transform only the provider input. The user row stays verbatim.
+        if let Some((check, edits)) = casual_check::split(&message.text) {
+            if checking {
+                message.text = format!("{check} Only run this check now. Wait for its exit and report the actual result briefly. Do not edit anything or start further work.");
+            } else if writer.is_some() {
+                message.text = format!(
+                    "Before editing, verify that the earlier check finished. If its exit is unknown, establish that first. Earlier requirement (do not repeat a completed check): {}\nOriginal follow-up: {edits}\nRead all later instructions below in order before acting. Later corrections supersede earlier requests. Never perform a withdrawn edit.",
+                    &check[4..]
+                );
+            }
+        }
         let text = if together.is_empty() && carried_join_messages.is_empty() {
             message.text.clone()
         } else {
@@ -467,6 +481,7 @@ impl Actor {
         let in_call = opening.is_some() || message.in_call();
         let said = Unfollowed::from_log(unfollowed(self.recorder.log(), turn)?);
         self.live = Some(LiveTurn {
+            checking,
             steering: steering::State::for_prompt(
                 self.backend.steers(),
                 (self.backend.steers() == Steers::Stdin).then(|| {

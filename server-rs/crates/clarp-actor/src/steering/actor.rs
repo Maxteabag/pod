@@ -66,7 +66,8 @@ impl Actor {
         let Some(live) = self.live.as_ref() else {
             return false;
         };
-        let can = self.backend.steers() != Steers::No
+        let can = !live.checking
+            && self.backend.steers() != Steers::No
             && live.steering.stream.can_join()
             && !live.steering.input_skipped
             && !live.opening

@@ -41,6 +41,7 @@ use clarp_kernel::conversation::{
 };
 use clarp_kernel::failures;
 pub mod bookkeeping;
+mod casual_check;
 use clarp_kernel::launch_refused;
 pub mod delegation;
 pub mod fork;
@@ -154,6 +155,7 @@ fn note_output(latest: &mut Option<i64>, record: &Record) {
 }
 
 struct LiveTurn {
+    checking: bool,
     steering: steering::State,
     opening: bool,
     /// The model chosen for this attempt, including a pinned managed primary.

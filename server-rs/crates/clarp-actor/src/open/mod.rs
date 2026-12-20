@@ -671,6 +671,7 @@ impl Actor {
                 .map(|one| actor.message_at(one.message_seq))
                 .transpose()?;
             actor.live = Some(LiveTurn {
+                checking: actor.checking(message_seq, &message.text)?,
                 steering: steering::State::default(),
                 opening: opening_message(&message),
                 launch_model: actor.launch_preferences(&message).model,

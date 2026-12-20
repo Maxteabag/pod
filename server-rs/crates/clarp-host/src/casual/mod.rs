@@ -71,6 +71,13 @@ pub(crate) async fn decide(
         ));
     }
     let mut mirror = mirror::snapshot(member).await?;
+    if cancels_replay(&words)
+        && mirror["brief"]
+            .as_str()
+            .is_some_and(|s| s.to_lowercase().contains("replay"))
+    {
+        return Ok((Action::Cancel, String::new()));
+    }
     mirror["direct_helpers"] = app
         .fleet
         .directory()
@@ -287,6 +294,25 @@ pub(crate) async fn project(
     if rows.iter().any(|row| row["origin"] == "system") {
         recovery::project(member, page, rows).await;
     }
+}
+
+fn cancels_replay(words: &str) -> bool {
+    let words = words
+        .strip_prefix("please ")
+        .or_else(|| words.strip_prefix("actually "))
+        .unwrap_or(words);
+    matches!(
+        words.strip_suffix(" now").unwrap_or(words),
+        "stop the replay" | "cancel the replay" | "stop replay" | "cancel replay"
+    )
+}
+
+#[test]
+fn casual_replay_cancellation_is_not_an_edit_correction() {
+    assert!(cancels_replay("please stop the replay now"));
+    assert!(cancels_replay("actually cancel replay"));
+    assert!(!cancels_replay("actually leave tax alone"));
+    assert!(!cancels_replay("stop the replay after the next batch"));
 }
 
 fn asks_replay(words: &str) -> bool {
