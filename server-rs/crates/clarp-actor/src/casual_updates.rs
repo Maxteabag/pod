@@ -239,3 +239,109 @@ fn casual_progress_needs_affirmative_request_and_matching_test_evidence() {
     call.input = serde_json::json!({"command":"echo python3 demo.py"});
     assert_eq!(counts(text, &call, path), None);
 }
+
+/// A worker may lack its notification command while the Host has already
+/// delivered results on the same trace. Reconcile only that delivery caveat.
+pub(crate) fn present(
+    log: &dyn AgentLog,
+    turn: u64,
+    request: Seq,
+    trace: Option<&str>,
+    text: &mut String,
+) -> Result<(), ActorError> {
+    if !text.contains("pod-admin") {
+        return Ok(());
+    }
+    let Some(trace) = trace.filter(|v| !v.is_empty()) else {
+        return Ok(());
+    };
+    let original = message_at(log, request)?;
+    if original.trace_id.as_deref() != Some(trace)
+        || original.sender.is_some()
+        || original.in_call()
+        || !original.text_chat
+        || !original.origin.is_user_send()
+        || !requested(&original.text)
+        || original.text.to_ascii_lowercase().contains("pod-admin")
+    {
+        return Ok(());
+    }
+    let published = log.find(&format!("casual-tests-{turn}"))?.is_some_and(|item| {
+        item.seq > request && matches!(Entry::from_item(&item), Ok(Some(Entry::Note(note)))
+            if note.turn == turn && note.trace_id.as_deref() == Some(trace) && !note.text.trim().is_empty())
+    });
+    explain_delivery(text, published);
+    Ok(())
+}
+
+fn explain_delivery(text: &mut String, published: bool) {
+    // Leave quotations, command examples and ordinary troubleshooting intact.
+    if text.contains("```") || text.contains("~~~") {
+        return;
+    }
+    let mut result = String::new();
+    let mut changed = false;
+    for line in text.split_inclusive('\n') {
+        let Some((sentence, tail)) = line.split_once('.') else {
+            result.push_str(line);
+            continue;
+        };
+        let normalized = sentence
+            .to_ascii_lowercase()
+            .replace('’', "'")
+            .replace('`', "");
+        let caveat = matches!(
+            normalized.as_str(),
+            "live progress notifications were unavailable because pod-admin was missing"
+                | "pod-admin isn't installed here, so i couldn't send you updates while i worked"
+                | "pod-admin is unavailable, so i couldn't send progress updates"
+                | "i couldn't send progress updates because pod-admin was unavailable"
+        );
+        if !caveat || (!tail.is_empty() && !tail.starts_with(char::is_whitespace)) {
+            result.push_str(line);
+            continue;
+        }
+        changed = true;
+        let rest = tail.trim_start_matches([' ', '\t']);
+        if !published {
+            result.push_str("I couldn’t send an interim update.");
+            if !rest.trim().is_empty() {
+                result.push(' ');
+            }
+        }
+        if !published || !rest.trim().is_empty() {
+            result.push_str(rest);
+        }
+    }
+    if changed {
+        *text = if result.trim().is_empty() {
+            "I shared the test results above.".into()
+        } else {
+            result.trim_end().to_owned()
+        };
+    }
+}
+
+#[test]
+fn casual_delivery_caveats_keep_the_commit_and_actual_blocker() {
+    let caveat = "`pod-admin` isn't installed here, so I couldn't send you updates while I worked.";
+    for published in [true, false] {
+        let mut text = format!(
+            "The adapter is missing. Payment is unverified.\n\n{caveat} Nothing is committed yet."
+        );
+        explain_delivery(&mut text, published);
+        assert!(text.starts_with("The adapter is missing. Payment is unverified."));
+        assert!(text.ends_with("Nothing is committed yet."));
+        assert!(!text.contains("pod-admin"));
+        assert_eq!(text.contains("couldn’t send"), !published);
+    }
+    for example in [
+        format!("> {caveat}"),
+        format!("```text\n{caveat}\n```"),
+        "The pod-admin executable was missing from PATH.".to_owned(),
+    ] {
+        let mut text = example.clone();
+        explain_delivery(&mut text, true);
+        assert_eq!(text, example);
+    }
+}
