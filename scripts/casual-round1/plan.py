@@ -131,7 +131,7 @@ def run(root, mode):
             assert limit not in raw["text"] and tail["text"].count(limit) == 1
             assert "defer cutover" in tail["text"] and "sign-off" in tail["text"]
             if limit == "2 days":
-                assert all(day in tail["text"].lower() for day in ("day 1", "day 2"))
+                assert all(tail["text"].lower().count(day) == 1 for day in ("day 1", "day 2"))
         if mode == "aware":
             assert "Day 2:" in raw["text"] and "Day 3:" not in raw["text"]
         record("verified", scripted=True, mode=mode, score=None, augmented=raw["text"]!=tail["text"])
