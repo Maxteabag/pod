@@ -14,3 +14,11 @@ Run `pod-app do composer.set --params '{"text":"Draft"}' --device ID` on a v2 Ho
 ## Scope of the audit
 
 The static check compares declarations, binding sites and the component forwarding inventory. It cannot infer what an arbitrary Slint handler does, prove that a coordinate selects a particular widget, or test OS-owned dialogs. The headless exercise checks actual effects for representative commands. A successful callback receipt means its handler ran. Further network, operating system or device work can still fail.
+
+## Podcast and audio playback
+
+On a Host advertising `client_control_v2`, use `pod-app audio play-artifact ID` with optional `--chapter N`, `--position SEC`, and `--speed X`. Chapters are zero-based. A chapter selects its published file and default start. An explicit position overrides the start in that file. The current Host can load an artifact by ID before it appears on the library page. Only a verified media card can start playback.
+
+`audio.pause` and `audio.resume` are idempotent. `audio.seek` accepts either `position_sec` or signed `delta_sec`. `audio.chapter` accepts either `index` or a `delta` of 1 or -1. Changing chapter files preserves speed and pause state. `audio.stop` leaves a video alone. For an explicit handoff, wait for `call.end` before starting an episode, or for `audio.stop` before starting a call.
+
+Use `audio.status` for the current playback object in the receipt result. The same fields appear in `ui.audio_playback` on state uploads. While playing, periodic uploads use whole seconds and command receipts retain fractional seconds. A play receipt can show `preparing` until the authenticated download and decoder start. Check for `playing` or `failed` afterward.

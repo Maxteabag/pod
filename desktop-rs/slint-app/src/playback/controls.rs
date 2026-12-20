@@ -240,13 +240,17 @@ fn next_rate(current: f64) -> f64 {
 }
 
 pub(super) fn cycle_rate() -> bool {
+    set_rate(None)
+}
+
+pub(super) fn set_rate(requested: Option<f64>) -> bool {
     let rate = NOW.with(|slot| {
         let mut now = slot.borrow_mut();
         let p = now.as_mut()?;
         if p.state.failed.is_some() || (p.video.is_none() && p.ticker.is_none() && !p.web_video()) {
             return None;
         }
-        p.rate = next_rate(p.rate);
+        p.rate = requested.unwrap_or_else(|| next_rate(p.rate));
         if let Some(player) = &p.video {
             player.set_speed(p.rate);
         } else if p.ticker.is_some() {
