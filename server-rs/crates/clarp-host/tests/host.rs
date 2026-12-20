@@ -5163,6 +5163,38 @@ fn a_phone_says_where_it_is_and_an_agent_asks_for_it() {
 }
 
 #[test]
+fn a_call_with_one_agent_shows_plain_call_notices_in_the_chat_list() {
+    let place = Place::new("call-preview");
+    let host = place.start_with_token("secret");
+    let theo = host.new_agent("Theo");
+    let (phone, _) = pair(&host, "Phone", "full");
+    for (path, body, expected) in [
+        ("/calls", json!({ "agents": ["Theo"] }), "Call started."),
+        (
+            "/calls/hold",
+            json!({ "agent": "Theo" }),
+            "Call: you are on hold.",
+        ),
+        ("/calls/end", json!({}), "Call ended."),
+    ] {
+        let (status, answer) = host.ask_as(&phone, "POST", path, Some(&body));
+        assert_eq!(status, 200, "{path}: {answer}");
+        wait_for(expected, || {
+            host.get("/agents/snapshot")["agents"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| {
+                    row["session"] == theo
+                        && row["last_message"] == expected
+                        && row["last_message_preview"]
+                            == json!({"kind": "text", "text": expected, "own": false})
+                })
+        });
+    }
+}
+
+#[test]
 fn a_call_is_the_hosts_record_of_who_is_in_it_and_its_messages_go_to_who_can_take_them() {
     let place = Place::new("calls");
     let host = place.start_with_token("secret");
@@ -6956,7 +6988,7 @@ fn an_agent_rings_its_owner_and_the_answer_starts_a_call_with_its_opening_line_f
     assert_eq!(
         notices(&theo),
         [
-            "Group call: a call started with Theo.",
+            "Call started.",
             "Call: The user answered your call about: Possible water leak"
         ]
     );

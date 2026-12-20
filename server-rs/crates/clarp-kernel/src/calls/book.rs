@@ -155,7 +155,12 @@ impl Calls {
                     id: format!("{}:{}:{}", call.call_id, call.revision, part.agent_id),
                     session,
                     agent_id: part.agent_id.clone(),
-                    text: format!("Group call: {text}"),
+                    text: match (call.participants.len(), action) {
+                        (0..=1, "start") => "Call started.".to_string(),
+                        (0..=1, "end") => "Call ended.".to_string(),
+                        (0..=1, _) => format!("Call: {text}"),
+                        _ => format!("Group call: {text}"),
+                    },
                 });
             }
         }
