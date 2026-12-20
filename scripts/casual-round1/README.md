@@ -607,3 +607,36 @@ replacement writer before the first send. These are separate from the
 held observations. Compare the logged first write to the stop send.
 Check the entire write set and the original child state on handoff.
 The three retry and plain-send probes use the same whole-request monitor.
+
+### S10 progress preferences and recovery
+
+For a pair staged under `/build/casual-sandbox-mirror-<sha>` set
+`CASUAL_MIRROR_VOLUME=/build` to run its disposable probes on that same
+volume. The default for Track A is `/fast`. Both use network-disabled
+containers for these scripted cases.
+
+    scripts/casual-round1/probe <sha> scripted-pref-noedit
+    scripts/casual-round1/probe <sha> scripted-pref-docs
+    scripts/casual-round1/probe <sha> scripted-pref-send
+    scripts/casual-round1/probe <sha> scripted-pref-files
+    scripts/casual-round1/probe <sha> scripted-pref-renew
+    scripts/casual-round1/probe <sha> scripted-pref-quiet
+    scripts/casual-round1/probe <sha> scripted-pref-optout
+    scripts/casual-round1/probe <sha> scripted-pref-final
+    scripts/casual-round1/probe <sha> scripted-pref-green
+    scripts/casual-round1/probe <sha> scripted-pref-fast
+    scripts/casual-round1/probe <sha> scripted-pref-unrelated
+
+Each run holds the original request open after the same four tests fail twice.
+Verify one selected failure update when requested and zero for a progress
+opt-out. The eight read-only cases compare every seeded file after settlement.
+The recovery cases also hold the writer across two successful runs. The fast
+case removes the provider's wait. The unrelated case runs four different
+tests and must not produce a recovery announcement for the original suite.
+
+Use `checks.json` and the recorded result clocks. The pinned recorder's
+`counts` event includes the opening receipt. The audit excludes that receipt,
+checks stable IDs and trace ownership, and measures delays from each test
+result to the first selected sample containing its update. Re-audit a saved
+capture with `python3 -B scripts/casual-round1/preferences.py --audit <transcript.jsonl>`.
+All results are scripted and unscored.
