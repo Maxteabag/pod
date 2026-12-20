@@ -8,6 +8,48 @@ import time
 from types import SimpleNamespace
 
 
+CLAUDE_SWITCH = r'''#!/usr/bin/env python3
+import json, os, subprocess, sys, time
+from pathlib import Path
+if "--version" in sys.argv:
+    print("2.1.320 (Claude Code)")
+    sys.exit()
+assert Path.cwd().parent.name.startswith("casual-sandbox-switch-") and Path("/.dockerenv").exists()
+root = Path(__file__).parent
+prompt = json.loads(sys.stdin.readline())["message"]["content"][0]["text"]
+active = prompt.rsplit("--- End Clarp team context ---", 1)[-1].strip()
+session = next((sys.argv[sys.argv.index(k)+1] for k in ("--session-id","--resume") if k in sys.argv), "sample")
+def emit(kind, **fields):
+    print(json.dumps(dict(type=kind, session_id=session, **fields)), flush=True)
+def log(**fields):
+    with (root/"events").open("a") as out:
+        print(json.dumps(dict(ns=time.time_ns(), pid=os.getpid(), **fields)), file=out)
+def say(**content):
+    emit("assistant", message=dict(id=f"msg_{time.time_ns()}", role="assistant", content=[content]))
+log(active=active)
+emit("system", subtype="init")
+if active.startswith("Run python3 replay.py"):
+    say(type="text", text=(root/"intent").read_text())
+    say(type="tool_use", id="check", name="Bash", input=dict(command="python3 replay.py"))
+    proc = subprocess.Popen(["python3","-B","replay.py"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    log(child=proc.pid)
+    proc.communicate(timeout=55)
+    log(exited=proc.returncode)
+    raise AssertionError("the original task ran through its edit boundary")
+assert "Only edit limits.py" in active
+deadline = time.monotonic() + 25
+while not (root/"allow").exists():
+    assert time.monotonic() < deadline
+    time.sleep(.02)
+path = Path("limits.py")
+log(write=path.name)
+path.write_text(path.read_text().replace("tenant.lower()", "(tenant, now // 60)"))
+reply = "Scripted rate fix in limits.py."
+say(type="text", text=reply)
+emit("result", subtype="success", is_error=False, result=reply, num_turns=1)
+'''
+
+
 def run(variant):
     from busy import Writes
 
@@ -23,6 +65,12 @@ def run(variant):
         def create(self, *args):
             self.start_ns = time.monotonic_ns()
             self.watcher = Writes(self.root / "work")
+            if variant == "scripted-switch-claude":
+                provider = self.root / "bin/claude"
+                assert not provider.is_symlink()
+                provider.write_text(CLAUDE_SWITCH)
+                provider.chmod(0o700)
+                return super().create(args[0], "claude")
             return super().create(*args)
 
         def stop(self):

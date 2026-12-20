@@ -446,3 +446,7 @@ row per send, a scope note, one limits.py write, the window test passing
 and no pending inputs. The writer is scripted. Its file changes do not
 demonstrate model compliance. Use the burst cases to check that ordinary
 scope corrections still preserve the required replay.
+
+`scripted-switch-claude` repeats the same stop on the Claude protocol.
+The controlled original worker fails if it reaches the edit boundary.
+The replacement waits for the recorder to see the replay child exit.
