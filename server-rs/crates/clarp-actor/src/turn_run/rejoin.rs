@@ -112,6 +112,7 @@ impl Actor {
         // the actor before this one was: what those lines meant is in the log already.
         let until = self.recorder.spool_offset(turn);
         let message = self.message_at(message_seq)?;
+        let plan_limit = self.planning_limit(turn, &message)?;
         let mut last_row = message.id.clone();
         let mut per_turn_cost = None;
         let mut provider_usage = Vec::new();
@@ -281,7 +282,18 @@ impl Actor {
                         Signal::TurnCost { micros } => per_turn_cost = Some(micros),
                         Signal::ProviderUsage(used) => provider_usage = used,
                         Signal::Cost { micros } => cost = Some(micros),
-                        Signal::Glimpse(glimpse) => {
+                        Signal::Glimpse(mut glimpse) => {
+                            if let clarp_kernel::live::Glimpse::Message { id, text, .. } = &mut glimpse
+                                && message.sender.is_none() && message.origin.is_user_send()
+                                && self.turn_settings.as_ref().is_some_and(|read|
+                                    read().chat_view == clarp_kernel::chat_view::View::Casual)
+                            {
+                                conversation::casual::plain_failure(text);
+                                self.shown.casual_preamble(id, conversation::casual::announcement(text));
+                                if steering.separate.is_none() && let Some((n, unit)) = &plan_limit {
+                                    conversation::deadline::retain(text, *n, unit);
+                                }
+                            }
                             if let clarp_kernel::live::Glimpse::Plan { steps, .. } = &glimpse {
                                 let _ = said.plan(steps);
                             }
@@ -369,6 +381,7 @@ impl Actor {
         let input_skipped = steering.input_skipped;
         self.live = Some(LiveTurn {
             checking: self.checking(message_seq, &message.text)?,
+            plan_limit,
             steering,
             opening: opening_message(&message),
             launch_model: message

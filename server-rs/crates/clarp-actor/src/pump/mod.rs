@@ -581,6 +581,9 @@ impl Actor {
                                 && let clarp_kernel::live::Glimpse::Message { id, text, .. } = &mut glimpse
                             {
                                 conversation::casual::plain_failure(text);
+                                if live.steering.separate.is_none() && let Some((n, unit)) = &live.plan_limit {
+                                    conversation::deadline::retain(text, *n, unit);
+                                }
                                 self.shown.casual_preamble(id, conversation::casual::announcement(text));
                             }
                             // A plan the tool changes is work: what was said before it was said
