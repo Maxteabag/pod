@@ -154,18 +154,36 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 if (size.width - width).abs() > 1. || (size.height - 800.).abs() > 1. {
                     return false;
                 }
-                let Some((when, original)) = hovered else {
+                let Some((when, original, original_fill, initial_frame)) = hovered else {
                     verify_theme(name, "zen-dark");
                     super::super::shot(&out, &format!("{name}-rest"));
                     let Some(area) = new_chat(w) else { return true };
                     let (x, y, width, height) = area;
+                    hovered = Some((elapsed, area, sample(w, area), headless::frames_drawn()));
                     headless::pointer_move(x + width / 2., y + height / 2.);
-                    hovered = Some((elapsed, area));
                     return false;
                 };
-                if elapsed - when < Duration::from_millis(500) {
+                // The first paint after moving the pointer may start the
+                // transition, even when a slow draw used the nominal delay.
+                let delay = elapsed - when;
+                let frames = headless::frames_drawn() - initial_frame;
+                if delay < Duration::from_millis(500) || frames < 2 {
                     return false;
                 }
+                let fill = sample(w, original);
+                let changed = original_fill.zip(fill).is_some_and(|(a, b)| {
+                    a.into_iter().zip(b).any(|(x, y)| x.abs_diff(y) > 2)
+                });
+                if !changed && delay < Duration::from_secs(3) {
+                    return false;
+                }
+                check(
+                    changed,
+                    &format!(
+                        "{name} hover changes New chat fill {original_fill:?} -> {fill:?} after {} ms and {frames} frames",
+                        delay.as_millis()
+                    ),
+                );
                 super::super::shot(&out, &format!("{name}-hover"));
                 check(
                     new_chat(w) == Some(original),
