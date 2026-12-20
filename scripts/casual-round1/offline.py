@@ -57,8 +57,11 @@ source = source.replace('    emit("receipt", cid=cid, receipt=receipt)', '''    
 source = source.replace('            while idle < 5:', '''            emit("deadline", monotonic_ns=int(deadline*1e9))
             while idle < 5:''')
 source = source.replace('        host.terminate()', '''        try:
-            emit("final_snapshot", rows=api("/log?session=shop&view=casual&limit=200")["turns"],
-                 live=api("/live?session=shop"), queue=api("/turn-queue?session=shop"))
+            if globals().get("port") not in (None, 0, 7690):
+                emit("final_snapshot", rows=api("/log?session=shop&view=casual&limit=200")["turns"],
+                     live=api("/live?session=shop"), queue=api("/turn-queue?session=shop"))
+            else:
+                emit("invalid", reason="no sandbox listener for final snapshot")
             outcomes = repo / ".git/outcomes.jsonl"
             if outcomes.exists():
                 for item in outcomes.read_text().splitlines():
