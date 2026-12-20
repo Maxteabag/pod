@@ -108,6 +108,17 @@ pub(super) async fn snapshot(member: &Member) -> Result<Value, Unavailable> {
         .live
         .as_ref()
         .filter(|l| l.origin.is_user_send());
+    // A tool-heavy request can age out of the rolling window while still
+    // running. Fetch only this owner's message and fence a concurrent change.
+    if let Some(live) = live
+        && let Some(row) = member.agent.row(live.message_id.clone()).await?
+        && row.coordination.is_none()
+        && let Entry::Message(message) = row.entry
+        && message.origin.is_user()
+        && member.agent.view().status.live.as_ref().map(|l| l.turn) == Some(live.turn)
+    {
+        mirror["brief"] = clarp_kernel::chat_view::excerpt(&message.text, 1800).into();
+    }
     let tools: Vec<_> = live
         .into_iter()
         .flat_map(|l| l.tools.iter())

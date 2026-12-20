@@ -2,6 +2,7 @@
 //! the same model, admission checks and steering as an ordinary owner send.
 mod chatter;
 mod mirror;
+mod topics;
 
 use crate::{agent::Unavailable, fleet::Member};
 use clarp_kernel::chat_view::Action;
@@ -26,11 +27,25 @@ pub(crate) async fn decide(
     ) {
         return Ok((Action::Cancel, String::new()));
     }
-    let mirror = mirror::snapshot(member).await?;
+    let mut mirror = mirror::snapshot(member).await?;
+    mirror["direct_helpers"] = app
+        .fleet
+        .directory()
+        .members
+        .iter()
+        .filter(|m| {
+            m.record.parent_agent_id.as_deref() == Some(member.record.agent_id.as_str())
+                && m.record.archived_at_ms.is_none()
+        })
+        .count()
+        .into();
     if !member.record.bound()
         && !crate::features::package_control::managed(app)
         && let Some(decision) = chatter::ask(mirror.clone(), text.to_owned()).await
     {
+        return Ok(decision);
+    }
+    if let Some(decision) = topics::answer(text, &mirror) {
         return Ok(decision);
     }
     Ok(local(&words, &mirror))

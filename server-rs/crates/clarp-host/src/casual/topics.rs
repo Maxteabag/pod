@@ -1,0 +1,146 @@
+//! Anchor a correction to work by identity. An unrelated question may be
+//! newer than the brief without becoming the objective.
+use super::chatter::clean;
+use clarp_kernel::chat_view::Action;
+use serde_json::Value;
+
+fn quoted(text: &str) -> Option<&str> {
+    [('"', '"'), ('‘', '’'), ('“', '”'), ('`', '`')]
+        .into_iter()
+        .find_map(|(start, end)| {
+            let (_, rest) = text.split_once(start)?;
+            let (quote, _) = rest.split_once(end)?;
+            (quote.len() <= 120 && !quote.contains(['\n', '\r']) && clean(quote)).then_some(quote)
+        })
+}
+
+fn side(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    [
+        "unrelated",
+        "separate issue",
+        "side question",
+        "different topic",
+        "another thing",
+        "quick detour",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+}
+
+pub(super) fn answer(text: &str, mirror: &Value) -> Option<(Action, String)> {
+    let words = text.trim().to_lowercase();
+    let brief = mirror["brief"].as_str()?;
+    let lower = brief.to_lowercase();
+    let reply = |s: String| clean(&s).then_some((Action::Answer, s));
+    // A quoted alert supplies the actual resource and location. Don't
+    // interpret an instruction inside it as a request to change anything.
+    if side(text)
+        && words.ends_with('?')
+        && let Some(error) = quoted(text)
+    {
+        let (condition, location) = error.split_once(':')?;
+        let place = location.trim();
+        if condition.to_lowercase().ends_with(" empty")
+            && !place.is_empty()
+            && place
+                .chars()
+                .all(|c| c.is_alphanumeric() || " -_".contains(c))
+        {
+            return reply(format!(
+                "Check {place} first. Is it loaded and seated properly? If it is, check that the device is set to use {place}."
+            ));
+        }
+    }
+    if words.ends_with('?')
+        && (words.starts_with("which ") || words.starts_with("and which "))
+        && let Some(noun) = words.split_once("which ")?.1.split_whitespace().next()
+        && noun.chars().count() >= 3
+    {
+        for line in mirror["recent"]
+            .as_array()?
+            .iter()
+            .rev()
+            .filter(|r| r[0] == "user")
+        {
+            if let Some(source) = line[1].as_str().filter(|s| side(s))
+                && let Some(quote) = quoted(source)
+                && quote.to_lowercase().split_whitespace().any(|w| w == noun)
+            {
+                return reply(format!("It said “{quote}”."));
+            }
+        }
+    }
+    if words.ends_with('?')
+        && (words.starts_with("where are ") || words.starts_with("are the "))
+        && ["helpers", "sub-agents", "subagents"]
+            .iter()
+            .any(|w| words.contains(w))
+        && lower.contains("proposed")
+        && mirror["direct_helpers"] == 0
+        && let Some(roles) = brief
+            .split_terminator(['.', '!', '?'])
+            .find_map(|s| {
+                let (_, tail) = s.split_once("proposed ")?;
+                tail.split_once(" for ").map(|(_, r)| r)
+            })
+            .filter(|r| r.len() < 120)
+    {
+        return reply(format!(
+            "They're proposed roles for {roles}. I don't see any helpers assigned to me right now."
+        ));
+    }
+    // Leave execution to the chosen worker. Preserve the user's exact
+    // constraint, including units, and state which subject it amends.
+    let limit = words
+        .strip_prefix("meaning ")
+        .or_else(|| words.strip_prefix("i mean "))?;
+    if limit.len() > 64
+        || !limit.chars().any(|c| c.is_ascii_digit())
+        || !limit.split_whitespace().any(|word| {
+            matches!(
+                word,
+                "day" | "days" | "week" | "weeks" | "hours" | "minutes"
+            )
+        })
+    {
+        return None;
+    }
+    let subject = brief
+        .split_terminator(['.', '!', '?'])
+        .find_map(|s| {
+            ["plan the ", "plan a ", "prepare the ", "design the "]
+                .iter()
+                .find_map(|prefix| s.split_once(prefix).map(|(_, s)| s.trim()))
+        })
+        .filter(|s| s.len() < 100)?;
+    let ack = format!("For the {subject}, {limit}.");
+    clean(&ack).then_some((Action::Work, ack))
+}
+
+#[test]
+fn casual_switches_back_and_forth_without_promoting_the_interruption() {
+    let brief =
+        "Please plan the Birch warehouse move. Two proposed helpers for packing and inventory.";
+    let side = "Separate issue: device says ‘Stock empty: feeder 7’. What should I check?";
+    let mut snapshot = serde_json::json!({"brief":brief,"direct_helpers":0,"recent":[["user",side],["user","meaning max 3 weeks"]]});
+    for (text, action, needle) in [
+        (side, Action::Answer, "feeder 7"),
+        (
+            "meaning max 3 weeks",
+            Action::Work,
+            "Birch warehouse move, max 3 weeks",
+        ),
+        (
+            "where are the helpers?",
+            Action::Answer,
+            "packing and inventory",
+        ),
+        ("and which feeder was it?", Action::Answer, "feeder 7"),
+    ] {
+        assert!(answer(text, &snapshot).is_some_and(|(a, r)| a == action && r.contains(needle)));
+    }
+    snapshot["direct_helpers"] = 1.into();
+    assert!(answer("where are the helpers?", &snapshot).is_none());
+    assert!(answer("meaning max 3 weeks", &Value::Null).is_none());
+}
