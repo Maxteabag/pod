@@ -320,3 +320,21 @@ the outcome unverified and request inspection of existing output. No raw
 traceback belongs in either prompt. These controls establish what was
 available to the recovery writer. They cannot prove how a live model
 would act or how many commands ran in a recording without process IDs.
+
+## Fresh S01 delivery evidence
+
+Run `scripted-unique`, `scripted-unique-failure` and
+`scripted-unique-ordered` with the same probe. These are separate from
+the unchanged S01 comparison. Generate a fresh report reference only
+after the replay process starts and check its absence from the fixture,
+scripted provider and opening input. The final report must start with
+the reference from the active follow-up. The repeated scope answer must
+include the additional instructions while the original replay process
+is still alive. Inspect every observed scope revision for role disclosures.
+
+The ordered variant makes the check-before-edit boundary explicit and
+also requests a fresh local variable name. Require delivery before any
+edit and verify both its definition and use. The ordinary case can
+deliver the reference after edits but before reporting. Record that as
+report delivery only. A public API or dependency promise already in the
+checkout cannot establish when a correction reached the writer.
