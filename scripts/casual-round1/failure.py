@@ -8,6 +8,7 @@ import time
 from types import SimpleNamespace
 
 from fixture import SCENARIOS, seed, verify
+from busy_cases import CASES
 
 LAB = Path("/opt/lab")
 transport = runpy.run_path(str(LAB / "server-rs/tools/feedback-lab/run.py"))
@@ -40,7 +41,7 @@ if mode.startswith("partial_"):
     deadline = time.monotonic() + 5
     while not Path(".git/seen").exists() and time.monotonic() < deadline:
         time.sleep(.05)
-if mode == "quota":
+if mode in ("quota", "plan_quota"):
     emit("rate_limit_event",rate_limit_info={"status":"rejected","rateLimitType":"five_hour","isUsingOverage":False})
     emit("result", subtype="success", is_error=True, api_error_status=429,
          api_error="usage_limit_reached",result="You've hit your 5-hour limit",terminal_reason="api_error")
@@ -68,8 +69,9 @@ def trial(root, mode):
         (repo / ".git/mode").write_text(mode)
         session = host.create("Shipping", "claude")
         host.ask("/agent-chat-view", dict(session=session, chat_view="casual"))
-        request, = SCENARIOS["S06"]
-        emit("start", mode=mode, scripted=True, scenario="S06", question=request, initial=initial)
+        request = CASES["S13"][0][1] if mode == "plan_quota" else SCENARIOS["S06"][0]
+        emit("start", mode=mode, scripted=True, scenario="quota_control" if mode == "plan_quota" else "S06",
+             question=request, initial=initial)
         receipt = host.ask("/send", dict(session=session, text=request, client_msg_id="ship",
                                          input_kind="text", while_busy="steer"))
         trace = receipt["trace_id"]
@@ -110,6 +112,13 @@ def trial(root, mode):
         assert not evidence["changed"] and not evidence["new"]["output"]
         assert terminal[0].get("phase") != "final"
         assert evidence["payment_import_failed"] == (mode in ("observed", "partial_observed", "partial_missing"))
+        if mode == "plan_quota":
+            assert terminal[0]["failure_kind"] == "usage_limit"
+            assert text.startswith("I've reached the usage limit.")
+            assert "Juniper checkout migration" in text and "resets" in text
+            assert "…" not in text and "rollback" not in text
+            emit("checked", mode=mode, score=None)
+            return
         if mode.startswith("partial_"):
             assert before, "expected recorded output before the failure"
             kept = [r for r in rows if r["id"] == before["id"]]
@@ -142,7 +151,7 @@ def trial(root, mode):
 
 if __name__ == "__main__":
     assert __debug__ and Path("/.dockerenv").exists() and os.getuid() == 1000
-    for mode in ("partial_only", "partial_observed", "partial_missing", "unknown", "observed", "quota"):
+    for mode in ("partial_only", "partial_observed", "partial_missing", "unknown", "observed", "quota", "plan_quota"):
         with tempfile.TemporaryDirectory(prefix="casual-sandbox-failure-", dir="/var/tmp") as tmp:
             os.environ["HOME"] = tmp
             trial(Path(tmp), mode)
