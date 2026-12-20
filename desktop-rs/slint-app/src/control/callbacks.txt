@@ -67,6 +67,7 @@ AppWindow switcher_moved void int
 AppWindow switcher_tab_chosen void int
 AppWindow toggle_activity void string,string,string
 AppWindow toggle_muted void -
+ArtifactBridge card_seek_active bool -
 ArtifactBridge card_shown void string,length,length,length,length,length,length
 ArtifactBridge choose void string,int
 ArtifactBridge discard void string

@@ -460,7 +460,7 @@ export component Composer inherits FocusScope {
                             accessible-action-default => { root.stop(); }
                             Image {
                                 source: @image-url("icons/stop.svg");
-                                width: Design.tactile ? Grid.u10 : Grid.optical13;
+                                width: Grid.u10;
                                 height: self.width;
                                 x: (parent.width - self.width) / 2;
                                 y: (parent.height - self.height) / 2 + parent.face-offset;

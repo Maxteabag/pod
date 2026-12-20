@@ -597,7 +597,8 @@ pub fn find_in_chat_check(out: String) {
             headless::press_with(&[Key::Control], "f");
             true
         })),
-        ("bar open", Box::new(|_, window, elapsed| {
+        ("bar open", Box::new(|app, window, elapsed| {
+            use slint::ComponentHandle;
             let (open, ..) = find_bar(window);
             if !open || elapsed < Duration::from_millis(200) {
                 check(elapsed < Duration::from_secs(3), "Ctrl+F in a chat opens the find bar");
@@ -606,7 +607,10 @@ pub fn find_in_chat_check(out: String) {
             check(!window.get_switcher_open(), "not message search");
             let (bar, chat) = (drawn("find-bar"), drawn(&format!("chat:{}", app_now().active_id())));
             check(bar.zip(chat).is_some_and(|(b, c)| b.0 >= c.0 && b.1 < c.0 + (c.1 - c.0) / 3.0), &format!("the bar sits at the top of the chat: {bar:?} {chat:?}"));
+            let draft = app.active_draft();
             headless::type_text("heron");
+            check(window.global::<crate::FindBridge>().get_text() == "heron" && app.active_draft() == draft,
+                &format!("Ctrl+F directs typing to Find and preserves the draft, focus {:?}", crate::platform::keyboard::focus_described(window.window())));
             true
         })),
         ("newest", Box::new(move |_, window, elapsed| {

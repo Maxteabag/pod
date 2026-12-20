@@ -244,6 +244,7 @@ TranscriptRow.link_clicked string void ui.appwindow.link_clicked
 TranscriptRow.select_message string void ui.appwindow.select_message
 TranscriptRow.toggle_activity string,string void ui.appwindow.toggle_activity
 TranscriptScrollbar.reader_scrolled - void window.pointer
+TranscriptScrollbar.released_at_end - void window.pointer
 TranscriptScrollbar.scroll_by length,string void window.pointer
 TranscriptScrollbar.seek length void window.pointer
 Updates.cancel_delete_artifact - void ui.updates.cancel_delete_artifact

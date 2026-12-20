@@ -7,6 +7,7 @@ pub(super) fn audio_stages(out: &str) -> Vec<Stage> {
     let (out_idle, out_end) = (out.clone(), out.clone());
     // The clip's height while idle, which playing, pausing and ending keep.
     let idle: Rc<Cell<f32>> = Rc::default();
+    let mut ended_frame = None;
     let (idle2, idle3, idle4) = (idle.clone(), idle.clone(), idle.clone());
     let ids = ["aud-brief", "aud-gone", "aud-elsewhere"];
     let mut stages = load_chat("art-audio", &["audio"]);
@@ -85,6 +86,11 @@ pub(super) fn audio_stages(out: &str) -> Vec<Stage> {
             let brief = card(window, "aud-brief").expect("brief");
             if brief.media_state != "idle" {
                 return elapsed > Duration::from_secs(8) && { check(false, &format!("the clip ends: {:?}", brief.media_state)); true };
+            }
+            let first = ended_frame.get_or_insert_with(headless::frames_drawn);
+            if headless::frames_drawn() <= *first {
+                window.window().request_redraw();
+                return false;
             }
             check(brief.action == "Play", "at its end it can play again");
             let (before, now) = (idle4.get(), height_of(app, "aud-brief"));

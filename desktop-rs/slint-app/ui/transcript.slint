@@ -287,6 +287,9 @@ export component Transcript inherits FocusScope {
         drag-above <=> root.drag-above;
         drag-target <=> root.drag-target;
         reader-scrolled => { root.reader-scrolled(); }
+        // A final pointer move at the bottom disarms follow even when
+        // the offset no longer changes. Release pins the latest message.
+        released-at-end => { root.scroll-to-latest(); }
         scroll-by(delta, cause) => { root.scroll-by(delta, cause); }
         seek(target) => { root.seek(target); }
     }
@@ -311,7 +314,7 @@ export component Transcript inherits FocusScope {
     Timer {
         interval: 16ms;
         running: root.dragging;
-        triggered => { root.seek(root.drag-target); }
+        triggered => { if (root.dragging) { root.seek(root.drag-target); } }
     }
     // J/K bringing a card the list has not drawn into view: its row goes to
     // the viewport's top (`down`: its end to the bottom, when it fits) by
@@ -335,6 +338,12 @@ export component Transcript inherits FocusScope {
         interval: 16ms;
         running: root.seeking-row;
         triggered => {
+            // A queued timer tick can outlive the reader's cancellation.
+            // Recheck before applying the old card position.
+            if (!root.seeking-row || !ArtifactBridge.card-seek-active()) {
+                root.seeking-row = false;
+                return;
+            }
             root.seek-row-ticks += 1;
             if (!root.measured || root.seek-row-index + 1 >= root.before.length || root.seek-row-ticks > 120) {
                 root.seeking-row = false;
@@ -356,7 +365,7 @@ export component Transcript inherits FocusScope {
                 root.seeking-row = false;
                 return;
             }
-            root.move-to(y, "seek");
+            root.move-to(y, "seek:card-row");
         }
     }
 

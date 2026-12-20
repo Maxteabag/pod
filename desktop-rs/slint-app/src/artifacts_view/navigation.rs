@@ -607,7 +607,7 @@ fn bring_into_view(app: &App, id: &str, direction: i32) {
 
 /// Scrolls by `delta` for the seek, from report number `seq` on.
 fn seek_scrolled(app: &App, delta: f32, direction: i32, placed: bool) {
-    app.scroll_by(delta);
+    app.scroll_card_by(delta);
     let seq = SHOWN.with(|s| s.borrow().0);
     LAST_SCROLL.with(|l| l.set((seq, Some(std::time::Instant::now()))));
     SEEK.with(|s| {

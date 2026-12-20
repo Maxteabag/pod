@@ -7,6 +7,7 @@ use super::*;
 pub(super) fn voice_check(out: String) {
     use slint::platform::Key;
     let out2 = out.clone();
+    let mut recording_frame = None;
     fn acks() -> Vec<String> {
         posts("/clips/ack").iter().map(|a| a["body"]["status"].as_str().unwrap_or_default().to_owned()).collect()
     }
@@ -28,11 +29,21 @@ pub(super) fn voice_check(out: String) {
             headless::press_with(&[Key::Control, Key::Shift], " ");
             true
         })),
-        ("recording", Box::new(move |_, _window, _| {
+        ("recording", Box::new(move |_, window, _| {
             let recording = crate::platform::audio::with(|audio| audio.recording()).unwrap_or(false);
             if !recording || !view().recording {
                 return false;
             }
+            // The recording flag can change before the first frame with
+            // the notice. Capture only after that state reaches the display.
+            let Some(notice) = native_ui_checks::element("composer-recording-notice") else { return false };
+            let first = recording_frame.get_or_insert_with(headless::frames_drawn);
+            if headless::frames_drawn() <= *first {
+                window.window().request_redraw();
+                return false;
+            }
+            let ink = headless::frame_ink(rect(&notice), window.window().scale_factor());
+            check(ink.iter().any(|&delta| delta > 30), "the recording notice paints visible text");
             check(spoken_drawn("composer-voice") && !spoken_drawn("composer-send") && !spoken_drawn("composer-stop"),
                 "Ctrl+Shift+Space records and keeps only the recording action");
             shot(&out2, "voice-01-recording");

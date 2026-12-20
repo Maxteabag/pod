@@ -44,6 +44,9 @@ export component ComposerNotices inherits VerticalLayout {
         spacing: Space.normal;
         Image { source: @image-url("../icons/circle-filled.svg"); width: ChromeText.detail; height: ChromeText.detail; colorize: Palette.danger; accessible-role: none; }
         Text {
+            accessible-role: text;
+            accessible-id: "composer-recording-notice";
+            accessible-label: self.text;
             text: root.live-transcript == ""
                 // i18n: composer, notice above the editor while voice is recorded; the dot stays; "sends" means pressing it sends the recording
                 ? @tr("Recording · Click the mic to send")
@@ -115,8 +118,20 @@ export component ComposerNotices inherits VerticalLayout {
     if root.quota-notice != "": HorizontalLayout {
         padding-left: Space.room;
         padding-right: Space.room;
+        spacing: Space.small;
+        cross-axis-alignment: center;
+        Image {
+            source: @image-url("../icons/warning.svg");
+            width: ChromeText.control;
+            height: self.width;
+            colorize: Palette.warning;
+            accessible-role: none;
+        }
         Text {
-            text: "! " + root.quota-notice;
+            min-width: 0px;
+            text: root.quota-notice;
+            accessible-role: text;
+            accessible-id: "composer-quota-notice";
             color: Palette.warning;
             font-size: ChromeText.detail;
             overflow: elide;

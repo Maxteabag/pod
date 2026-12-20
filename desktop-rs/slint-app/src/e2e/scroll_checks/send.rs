@@ -4,9 +4,12 @@ use slint::Model;
 
 use super::*;
 
-fn reply(id: &str, lines: usize) {
-    let text = (0..lines).map(|n| format!("Line {n} of the reply.")).collect::<Vec<_>>().join("\n\n");
+fn reply(id: &str, lines: usize) -> String {
+    // Adjacent bullets grow by one rendered line. A full paragraph gap
+    // can skip the entire interval from 94% to 100% of a short viewport.
+    let text = (0..lines).map(|n| format!("• Line {n} of the reply.")).collect::<Vec<_>>().join("\n\n");
     upsert("rachel", json!([{"id": id, "role": "assistant", "text": text}]));
+    text
 }
 
 fn watch_send(reading: bool, batch: bool) -> impl FnMut(&crate::App, &crate::AppWindow, Duration) -> bool {
@@ -104,20 +107,26 @@ pub(in crate::e2e) fn scroll_send_check() {
             true
         })));
         let mut lines = 1;
-        let mut attempt = Instant::now();
+        let mut pending = None::<String>;
+        let mut previous_height = 0.0;
         stages.push(("reply almost fills viewport", Box::new(move |app, _, elapsed| {
-            if elapsed < Duration::from_millis(500) || attempt.elapsed() < Duration::from_millis(160) { return false; }
-            let height = row_height(&id);
-            let geo = geometry();
-            let viewport = geo.bottom - geo.top;
-            if height <= 0.0 { return false; }
-            if height < viewport * 0.94 && report().follows {
-                lines += 1;
-                reply(&id, lines);
-                attempt = Instant::now();
+            if elapsed < Duration::from_millis(500) || pending.as_ref().is_some_and(|text| !holds(&id, text)) {
                 return false;
             }
-            check(report().follows && report().at_end && height < viewport, &format!("old reply {id} is armed and followed ({height:.1}px in {viewport:.1}px)"));
+            let geo = geometry();
+            let Some((top, bottom)) = geo.find(&id) else { return false };
+            let height = bottom - top;
+            let viewport = geo.bottom - geo.top;
+            // Wait for the latest Host update to reach layout before
+            // requesting more text, even on a slow software frame.
+            if height <= previous_height || viewport <= 0.0 { return false; }
+            if height < viewport * 0.94 && report().follows {
+                lines += if height < viewport * 0.75 { 3 } else { 1 };
+                previous_height = height;
+                pending = Some(reply(&id, lines));
+                return false;
+            }
+            check(report().follows && report().at_end && height >= viewport * 0.94 && height < viewport, &format!("old reply {id} is armed and followed ({height:.1}px in {viewport:.1}px)"));
             if reading { app.scroll_by(-500.0); }
             true
         })));

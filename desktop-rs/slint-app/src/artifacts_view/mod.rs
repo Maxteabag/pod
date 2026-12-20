@@ -753,6 +753,7 @@ pub fn bind(window: &AppWindow) {
             navigation::click_image(&app, &window, &pane, &key, ticket, index);
         }
     });
+    bridge.bind_card_seek_active(|| SEEK.with_borrow(Option::is_some));
     bridge.bind_reader_moved(|| {
         SEEK.with(|s| s.borrow_mut().take());
     });
