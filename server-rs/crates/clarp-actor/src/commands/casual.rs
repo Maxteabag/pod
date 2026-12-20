@@ -116,6 +116,7 @@ impl Actor {
                 let body = serde_json::to_value(&message)
                     .and_then(|mut body| {
                         body["_casual_received_ms"] = received.into();
+                        body["_casual_answered_ms"] = now.into();
                         serde_json::to_vec(&body)
                     })
                     .map_err(|why| ActorError::Corrupt(why.to_string()))?;

@@ -24,8 +24,9 @@ pub(super) fn answer_end(
         return Ok(None);
     };
     if question.kind != clarp_kernel::journal::kind::MESSAGE
-        || question.seq + 1 != row.revision / super::REVISION_STEP
-        || question.ts_ms != row.ts_ms
+        || question.seq.checked_add(1) != Some(row.revision / super::REVISION_STEP)
+        // The journal advances each successive display row by a millisecond.
+        || question.ts_ms.saturating_add(1) != row.ts_ms
         || question.turn.is_some()
         || note.text.trim().is_empty()
     {
@@ -37,8 +38,14 @@ pub(super) fn answer_end(
         message: clarp_kernel::conversation::Message,
         #[serde(rename = "_casual_received_ms")]
         received: Option<i64>,
+        #[serde(rename = "_casual_answered_ms")]
+        answered: Option<i64>,
     }
-    let DirectQuestion { message, received } = serde_json::from_slice(&question.body)
+    let DirectQuestion {
+        message,
+        received,
+        answered,
+    } = serde_json::from_slice(&question.body)
         .map_err(|why| crate::ActorError::Corrupt(why.to_string()))?;
     if message.id != id
         || message.trace_id != note.trace_id
@@ -50,7 +57,8 @@ pub(super) fn answer_end(
         return Ok(None);
     }
     // Earlier journals don't have a receive time. Never invent a duration.
-    let started_at_ms = received.filter(|at| *at <= row.ts_ms);
+    let ended_at_ms = answered.unwrap_or(row.ts_ms);
+    let started_at_ms = received.filter(|at| *at <= ended_at_ms);
     Ok(Some(clarp_kernel::conversation::TurnEnd {
         id: format!("end-{}", note.id),
         turn: note.turn,
@@ -58,7 +66,7 @@ pub(super) fn answer_end(
         trace_id: Some(trace.clone()),
         status: "completed".into(),
         started_at_ms,
-        ended_at_ms: row.ts_ms,
+        ended_at_ms,
         tool_count: 0,
         note_count: 0,
         never_ran: None,
