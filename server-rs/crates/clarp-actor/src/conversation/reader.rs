@@ -213,6 +213,9 @@ impl<'a> Reader<'a> {
                 let log = self.log;
                 let anchors = self.anchors(reply.turn)?;
                 super::amendment::bind_amendment(log, anchors, reply)?;
+                if reply.trace_id == anchors.turn_id && let Some(request) = anchors.request_seq {
+                    crate::casual_updates::present(log, reply.turn, request, reply.trace_id.as_deref(), &mut reply.text)?;
+                }
                 if reply.trace_id == anchors.turn_id && reply.tools.is_empty()
                     && row.turn.as_ref().is_some_and(|end| end.status == "completed"
                         && end.trace_id == reply.trace_id && end.turn == reply.turn)

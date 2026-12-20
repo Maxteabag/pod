@@ -74,6 +74,28 @@ def run(mode):
     driver["run"].__globals__["PROVIDER"] = driver["PROVIDER"].replace(
         original, 'if (root/"result").exists():').replace(
             'sid = str(uuid.uuid4())', 'sid = "11111111-1111-4111-8111-111111111111"')
+    if "-notice-" in mode:
+        # Only the progress caveat comes from the historical answers. The
+        # test results here must describe the actual disposable checkout.
+        missing="Live progress notifications were unavailable because `pod-admin` was missing."
+        unavailable="`pod-admin` isn't installed here, so I couldn't send you updates while I worked."
+        summary="Test verification is incomplete." if mode.endswith("-truncated") else "All four tests passed."
+        report=summary+"\n\n"+(unavailable if mode.endswith("-claude") else missing)+" Nothing is committed yet."
+        provider=driver["run"].__globals__["PROVIDER"]
+        old="'Scripted handoff after the check.'"
+        assert provider.count(old)==1
+        driver["run"].__globals__["PROVIDER"]=provider.replace(old,repr(report))
+        transport=driver["lab"]
+        class Observed(transport["Host"]):
+            def stop(self):
+                try:
+                    if sys.exc_info()[0] is None:
+                        views={v:self.ask('/log?session=watch&view='+v)['turns'][-1] for v in
+                            ("session","conversation","casual&limit=1","casual&after_revision=1")}
+                        driver["record"]("views",views=views,report=report,summary=summary)
+                finally:
+                    super().stop()
+        transport["Host"]=Observed
     if mode.endswith(("-codex", "-claude")):
         protocol(driver, mode.rsplit("-", 1)[1])
     driver["record"]("variant", mode=mode)
@@ -117,6 +139,14 @@ def audit(path):
     recovery = delay_from(final[-1], one("recovery")["tests"]) if (expected or success_only) and final else None
     checks.append(not expected or (delay is not None and 0 <= delay < 5000))
     checks.append(not (expected or success_only) or (recovery is not None and 0 <= recovery < 5000))
+    if "-notice-" in mode:
+        sample=one("views")
+        shown=one("final")["rows"][-1]
+        checks.append(all(sample["views"][v]["text"]==sample["report"] for v in ("session","conversation")))
+        checks.append(all(sample["views"][v]["text"]==shown["text"] for v in ("casual&limit=1","casual&after_revision=1")))
+        checks.extend([shown["trace_id"]==trace, sample["summary"] in shown["text"], "Nothing is committed yet." in shown["text"]])
+        checks.append("pod-admin" not in shown["text"] and "notifications were unavailable" not in shown["text"])
+        checks.append(("couldn’t send" in shown["text"])==mode.endswith("-truncated"))
     print(json.dumps(dict(mode=mode, checks=checks, texts=[n["text"] for n in final],
                           delay_ms=delay, recovery_ms=recovery, scripted=True, score=None)))
     assert all(checks)
