@@ -43,6 +43,20 @@ commands! {
     PresetApply "preset.apply" "settings?:object,route?,host_id?";
     Refresh "state.refresh" "";
     Back "nav.back" "";
+    ClipOpen "recording.open" "";
+    ClipStart "recording.start" "";
+    ClipPause "recording.pause" "";
+    ClipResume "recording.resume" "";
+    ClipStopSave "recording.stop_save" "";
+    ClipDiscard "recording.discard" "";
+    ClipSearch "recording.search" "query";
+    ClipTranscript "recording.transcript" "id";
+    ClipPlay "recording.play" "id";
+    ClipSeek "recording.seek" "position_sec:number";
+    ClipRename "recording.rename" "id,title";
+    ClipDelete "recording.delete" "id";
+    ClipSendToAgent "recording.send_to_agent" "id";
+
     PlayArtifact "audio.play_artifact" "id,position_sec?:number,chapter_index?:integer,speed?:number";
     AudioPause "audio.pause" "";
     AudioResume "audio.resume" "";
@@ -309,6 +323,12 @@ impl DesktopCommandRegistry {
             )
         })
     }
+    pub(crate) fn recording(action: &str, params: Value) -> Result<(), String> {
+        let id = format!("recording.{action}");
+        let cmd = DEFINITIONS.iter().find(|(_, key, _)| *key == id).ok_or("unknown recording command")?.0;
+        Self::tray(cmd, params)
+    }
+
     pub(crate) fn tray(cmd: DesktopCommand, params: Value) -> Result<(), String> {
         let (Some(app), Some(w)) = (crate::app(), crate::window()) else {
             return Err("window unavailable".into());

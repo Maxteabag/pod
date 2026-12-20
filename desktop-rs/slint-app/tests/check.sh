@@ -281,6 +281,7 @@ if [ "$name" = modules-ui ]; then
     export CLARP_TEST_MODULE_CATALOGUE="${CLARP_TEST_MODULE_CATALOGUE:-257}"
 fi
 fixture=tests/fake_host.py
+[ "$name" = recordings ] && fixture=tests/recordings_host.py
 if [ "$name" = gallery-exports ]; then
     fixture=tests/export_host.py
     mkdir "$scratch/home/Downloads" || exit 1
@@ -383,6 +384,7 @@ fi
 # form-events runs it twice too: what the first run queued is delivered by
 # the second (the scratch data folder and the fake Host outlive the app).
 [ "$name" = form-events ] && passes=(first second)
+[ "$name" = recordings ] && { passes=(first second); settings="$scratch/settings.json"; export CLARP_TEST_SILENT_CLIP_MS=4000; }
 expected=E2E_PASS
 if [ "$name" = notify-restart ]; then
     # The wrapper keeps one private bus alive across two app processes.

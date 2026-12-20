@@ -16,6 +16,7 @@ mod protocol_checks;
 mod host_down_checks;
 mod host_update_checks;
 mod modules_checks;
+mod recordings_checks;
 // ---- profile and overview
 mod profile_checks;
 // ---- the chat's scrolling
@@ -605,7 +606,7 @@ pub fn start_check(name: &str, out: String) {
     if let Some(app) = crate::app() {
         // Exercise actual message hit targets and sibling controls at the
         // same interface and text scales as the theme matrix.
-        if matches!(name, "settings" | "settings-scope" | "conversation-view" | "conversation-branches" | "branch-siblings" | "branch-loading" | "branch-reply" | "fleet-brief")
+        if matches!(name, "recordings" | "settings" | "settings-scope" | "conversation-view" | "conversation-branches" | "branch-siblings" | "branch-loading" | "branch-reply" | "fleet-brief")
             && let Ok(theme) = std::env::var("CLARP_CHECK_THEME")
             && let Some(window) = crate::window()
         {
@@ -664,6 +665,7 @@ pub fn start_check(name: &str, out: String) {
         "settings-scope" => layout_proofs::settings_scopes(out),
         "host-software-update" => host_update_checks::run(out),
         "modules-ui" => modules_checks::run(out),
+        "recordings" => recordings_checks::run(out),
         "language" => language_checks::language_check(out),
         "keymap" => keymap_check(out),
         "voice" => voice_check(out),

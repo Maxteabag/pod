@@ -283,7 +283,10 @@ pub(super) fn apply(app: &Rc<App>, w: &AppWindow, patch: &Value) -> Result<(), S
                             e.settings_mut().remove(modules::ENABLED_KEY)
                         }
                     }
-                    "features.enabled" => e.settings_mut().set(modules::ENABLED_KEY, v.clone()),
+                    "features.enabled" => {
+                        e.settings_mut().remove("modules/recordings");
+                        e.settings_mut().set(modules::ENABLED_KEY, v.clone())
+                    }
                     "voice.muted" => e.set_muted(on),
                     "voice.speed" => e.settings_mut().set(SPEED, v.clone()),
                     "voice.auto_play" => e.settings_mut().set(AUTO, on),

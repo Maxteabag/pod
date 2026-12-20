@@ -49,6 +49,7 @@ pub enum ClarpModule {
     Calls,
     Oracle,
     Meetings,
+    Recordings,
     Stories,
     Dashboards,
     Goals,
@@ -73,6 +74,7 @@ impl ClarpModule {
         ClarpModule::Calls,
         ClarpModule::Oracle,
         ClarpModule::Meetings,
+        ClarpModule::Recordings,
         ClarpModule::Stories,
         ClarpModule::Dashboards,
         ClarpModule::Goals,
@@ -124,6 +126,7 @@ impl ClarpModule {
             Self::Calls => "calls",
             Self::Oracle => "oracle",
             Self::Meetings => "meetings",
+            Self::Recordings => "recordings",
             Self::Stories => "stories",
             Self::Dashboards => "dashboards",
             Self::Goals => "goals",
@@ -149,6 +152,7 @@ impl ClarpModule {
             Self::Calls => "Calls",
             Self::Oracle => "Oracle",
             Self::Meetings => "Meetings",
+            Self::Recordings => "Recordings",
             Self::Stories => "Stories",
             Self::Dashboards => "Dashboards",
             Self::Goals => "Goals",
@@ -174,6 +178,7 @@ impl ClarpModule {
         match self {
             Self::CarMode => &["car_mode", "carmode"],
             Self::Meetings => &["meetings", "meeting"],
+            Self::Recordings => &["recordings"],
             Self::Chats => &["chats"],
             Self::Settings => &["settings"],
             Self::Core => &["core"],
@@ -350,16 +355,23 @@ pub fn client_preset(settings: &Settings) -> ModulePreset {
 /// (plus always-on core modules) are used; otherwise `modules/preset` governs
 /// the set.
 pub fn client_enabled_modules(settings: &Settings) -> HashSet<ClarpModule> {
-    if let Some(array) = settings.get(ENABLED_KEY).and_then(Value::as_array) {
+    let mut modules = if let Some(array) = settings.get(ENABLED_KEY).and_then(Value::as_array) {
         let mut enabled: HashSet<ClarpModule> = array
             .iter()
             .filter_map(Value::as_str)
             .filter_map(ClarpModule::parse)
             .collect();
         enabled.extend(ClarpModule::CORE.iter().copied());
-        return enabled;
+        enabled
+    } else {
+        client_preset(settings).modules()
+    };
+    match settings.get("modules/recordings").and_then(Value::as_str) {
+        Some("on") => { modules.insert(ClarpModule::Recordings); }
+        Some("off") => { modules.remove(&ClarpModule::Recordings); }
+        _ => {}
     }
-    client_preset(settings).modules()
+    modules
 }
 
 /// Pure Host-side support check for an optional manifest.
