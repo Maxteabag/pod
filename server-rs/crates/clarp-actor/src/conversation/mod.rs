@@ -24,7 +24,7 @@ use crate::ActorError;
 
 mod anchors;
 pub(crate) mod casual;
-mod deadline;
+pub(crate) mod deadline;
 mod send_order;
 mod imported_anchors;
 mod paging;

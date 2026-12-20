@@ -1,8 +1,51 @@
 //! The late amendment belongs to the plan, even on a single-answer page.
 //! Project only a correction actually included in this owner's planning input.
 use super::{Entry, ReadAt, Reply, anchors::TurnAnchors};
-use crate::{ActorError, casual_check};
+use crate::{Actor, ActorError, Message, TurnId, casual_check};
 use clarp_ports::log::AgentLog;
+
+fn style_only(text: &str) -> bool {
+    matches!(
+        text.trim().to_ascii_lowercase().trim_end_matches('.'),
+        "use plain language"
+            | "use plain language in the report"
+            | "use bullets"
+            | "keep it concise"
+    )
+}
+
+fn owner(message: &Message) -> bool {
+    message.sender.is_none() && !message.in_call() && message.origin.is_user() && message.text_chat
+}
+
+impl Actor {
+    /// Capture the deadline only from the instructions actually supplied to
+    /// the planner. The live view and a rejoined provider use the same limit.
+    pub(crate) fn planning_limit(
+        &self,
+        turn: TurnId,
+        original: &Message,
+    ) -> Result<Option<(u32, String)>, ActorError> {
+        let agent = self.recorder.agent();
+        if agent.casual_writer().is_none()
+            || !owner(original)
+            || !casual_check::split(&original.text)
+                .is_some_and(|(_, plan)| casual_check::planning(plan))
+        {
+            return Ok(None);
+        }
+        for row in agent.gathered(turn).iter().rev() {
+            let amendment = self.message_at(row.message_seq)?;
+            if !owner(&amendment) {
+                return Ok(None);
+            }
+            if !style_only(&amendment.text) {
+                return Ok(limit(&amendment.text));
+            }
+        }
+        Ok(None)
+    }
+}
 
 pub(super) fn bind_plan(
     log: &dyn AgentLog,
@@ -18,15 +61,15 @@ pub(super) fn bind_plan(
     };
     let original = crate::message_at(log, seq)?;
     if original.trace_id != reply.trace_id
-        || original.sender.is_some()
-        || original.in_call()
-        || !original.origin.is_user()
-        || !original.text_chat
+        || !owner(&original)
         || !casual_check::split(&original.text)
             .is_some_and(|(_, plan)| casual_check::planning(plan))
     {
         return Ok(());
     }
+    let Some(original_reply) = log.find(&reply.id)? else {
+        return Ok(());
+    };
     // Newer corrections override older ones. Never infer a limit from an
     // unrelated side question, a time estimate or an unrecognized override.
     for (id, at) in anchors.read_rows.iter().rev() {
@@ -41,21 +84,14 @@ pub(super) fn bind_plan(
         else {
             return Ok(());
         };
-        if m.sender.is_some() || m.in_call() || !m.origin.is_user() || !m.text_chat {
+        if !owner(&m) || item.seq >= original_reply.seq {
             return Ok(());
         }
         if let Some((amount, unit)) = limit(&m.text) {
             retain(&mut reply.text, amount, &unit);
             break;
         }
-        // Only explicit style additions are independent of the schedule.
-        if !matches!(
-            m.text.trim().to_ascii_lowercase().trim_end_matches('.'),
-            "use plain language"
-                | "use plain language in the report"
-                | "use bullets"
-                | "keep it concise"
-        ) {
+        if !style_only(&m.text) {
             break;
         }
     }
@@ -90,7 +126,10 @@ fn limit(text: &str) -> Option<(u32, String)> {
     matches!(unit, "minute" | "hour" | "day" | "week").then(|| (n, unit.to_owned()))
 }
 
-fn retain(text: &mut String, n: u32, unit: &str) {
+pub(crate) fn retain(text: &mut String, n: u32, unit: &str) {
+    if super::casual::announcement(text) {
+        return;
+    }
     let lower = text.to_ascii_lowercase();
     let words = lower
         .split(|c: char| !c.is_alphanumeric())
@@ -101,7 +140,10 @@ fn retain(text: &mut String, n: u32, unit: &str) {
             *w,
             "rollout" | "migration" | "schedule" | "timeline" | "deployment" | "cutover"
         )
-    }) {
+    }) && !words
+        .windows(2)
+        .any(|pair| pair[0] == unit && amount(pair[1]) == Some(1))
+    {
         return;
     }
     let cap = format!("{n} {unit}{}", if n == 1 { "" } else { "s" });
@@ -159,17 +201,37 @@ fn retain(text: &mut String, n: u32, unit: &str) {
             let warning = format!(
                 "**Hold cutover.** The proposed schedule exceeds the limit of {cap}. Defer any steps outside that window.\n\n"
             );
-            text.insert_str(0, &warning);
+            // Demote an out-of-window day heading without deleting the
+            // task or silently moving it to another day.
+            let mut rendered = warning;
+            let mut copied = 0;
+            for (pos, _) in lower.match_indices(&format!("{unit} ")) {
+                if pos > 0 && !lower[..pos].ends_with([' ', '\n', '*']) {
+                    continue;
+                }
+                let start = pos + unit.len() + 1;
+                let Some(length) = lower[start..].bytes().take(16).position(|b| b == b':') else {
+                    continue;
+                };
+                let index = &lower[start..start + length];
+                if amount(index).is_some_and(|day| day > n) {
+                    rendered.push_str(&text[copied..pos]);
+                    rendered.push_str("Deferred outside the limit —");
+                    copied = start + index.len() + 1;
+                }
+            }
+            rendered.push_str(&text[copied..]);
+            *text = rendered;
         }
     } else if !stated && allocated {
-        text.push_str(&format!("\n\n**Rollout limit — {cap} maximum.** If verification or sign-off is incomplete by then, defer cutover."));
+        text.insert_str(0, &format!("**Rollout limit — {cap} maximum.** If verification or sign-off is incomplete by then, defer cutover.\n\n"));
     } else if !stated {
         let allocation = if n == 2 && unit == "day" {
             "Use day 1 for preparation and fixes. Reserve day 2 for verification, a rollback check and sign-off."
         } else {
             "Reserve the final part of that window for verification and sign-off."
         };
-        text.push_str(&format!("\n\n**Rollout limit — {cap} maximum.** {allocation} If any required check is still open at the deadline, defer cutover."));
+        text.insert_str(0, &format!("**Rollout limit — {cap} maximum.** {allocation} If any required check is still open at the deadline, defer cutover.\n\n"));
     }
 }
 
@@ -217,6 +279,7 @@ mod tests {
         assert!(other.contains("2 days maximum"));
         let mut text = "Migration schedule. Day 3: cutover.".to_owned();
         retain(&mut text, 2, "day");
+        assert!(!text.contains("Day 3:") && text.contains("Deferred outside the limit"));
         assert!(text.starts_with("**Hold cutover.") && text.contains("2 days"));
         let mut text = "The check could not start.".to_owned();
         retain(&mut text, 2, "day");

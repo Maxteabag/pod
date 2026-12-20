@@ -157,6 +157,8 @@ fn note_output(latest: &mut Option<i64>, record: &Record) {
 
 struct LiveTurn {
     checking: bool,
+    /// Owner deadline captured when the planning prompt was assembled.
+    plan_limit: Option<(u32, String)>,
     steering: steering::State,
     opening: bool,
     /// The model chosen for this attempt, including a pinned managed primary.

@@ -203,10 +203,7 @@ impl<'a> Reader<'a> {
             super::casual::plain_failure(&mut reply.text);
             // A limit can arrive while a prerequisite is running. A one-row
             // read needs the same binding as a full history read.
-            if row.turn.as_ref().is_some_and(|end| {
-                end.status == "completed" && end.turn == reply.turn
-                    && end.trace_id.is_some() && end.trace_id == reply.trace_id
-            }) {
+            if row.session_rows.is_some() && reply.trace_id.is_some() {
                 let log = self.log;
                 super::deadline::bind_plan(log, self.anchors(reply.turn)?, reply)?;
             }

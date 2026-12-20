@@ -253,6 +253,7 @@ impl Actor {
             } else {
                 Vec::new()
             };
+        let plan_limit = self.planning_limit(turn, &message)?;
         // Transform only the provider input. The user row stays verbatim.
         if let Some((check, edits)) = casual_check::split(&message.text) {
             if (checking || writer.is_some()) && casual_check::planning(edits) {
@@ -494,6 +495,7 @@ impl Actor {
         let said = Unfollowed::from_log(unfollowed(self.recorder.log(), turn)?);
         self.live = Some(LiveTurn {
             checking,
+            plan_limit,
             steering: steering::State::for_prompt(
                 self.backend.steers(),
                 (self.backend.steers() == Steers::Stdin).then(|| {
