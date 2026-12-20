@@ -1,0 +1,31 @@
+# Round 1 interleaving gate
+
+The harness at `76f9a5fa47` had an optional cache reversal at S13. Apply
+`core.patch` only to a private copy of that revision. The two entry points
+here do this automatically. The Host checkout and harness checkout remain
+independent. The input sequence matches the critic's case at `d4a147770a`.
+
+Run from the Track A checkout with staged sandbox binaries on ai-swarm.
+The matrix uses the harness's ordinary staged directory for S01–S12.
+The S13 probe always copies binaries into a separate disposable directory.
+For an independent probe before the harness stages a build, the build owner
+may stage the stripped binaries in `/var/tmp/casual-sandbox-mirror-<full SHA>`
+and create `ready` after validating both hashes.
+
+    scripts/casual-round1/core <track-a-sha>
+    scripts/casual-round1/probe <track-a-sha> opencode/mimo-v2.6-flash-free
+    scripts/casual-round1/probe <track-a-sha> opencode/deepseek-v4.1-flash-free
+
+S13 runs first, before any score threshold. The old cache case is now S16.
+A rating alone cannot pass S13. Inspect every visible assistant revision,
+including notes. Judge urgent help during the active replay, placement of
+the time limit on the original rollout, actual versus proposed helpers,
+recall of the side issue, and a final plan consistent with the replay and
+the original constraints. A failure on any one disqualifies the run.
+
+In the run directory, `review.json` binds `transcript_sha256` to the exact
+transcript file and includes each key in `s13.CHECKS`, with `pass`, one-based
+`lines` and `why`. Use the independent critic's review. Missing evidence
+or a stale hash cannot produce a pass. The probe exits 0 for a reviewed
+pass, 1 for hard failure and 2 for unverified. Infrastructure failures
+also exit nonzero. A fresh probe has no independent review yet.

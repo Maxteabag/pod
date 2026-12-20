@@ -79,7 +79,18 @@
                  parity[mode, sha, r["scenario"]][model] = r["score"]
                  result = f"{r['score']}/10 · p50/p95 {r['p50_ms']}/{r['p95_ms']} ms · busy n={r['busy_n']}"
                  if r["busy_n"]:
-@@ -136,13 +143,13 @@
+@@ -102,6 +109,10 @@
+         s,
+         model,
+     ]
++    if mode == "A" and s in ("S13", "S16"):
++        # A staged binary may carry a pre-charter fixture. Only the isolated
++        # probe copy receives the updated driver, never the shared directory.
++        cmd = ["scripts/casual-round1/probe", sha, model, s]
+     if path:
+         raw = path.read_text()
+     else:
+@@ -136,13 +147,13 @@
      ):
          sys.exit("baseline must be pinned")
      with concurrent.futures.ThreadPoolExecutor(max_workers=len(modes)) as pool:
@@ -95,14 +106,16 @@
                      r["mode"] in ("A", "B") and (r["score"] or 0) >= 9 for r in rows
                  ):
                      continue
-@@ -154,6 +161,7 @@
+@@ -154,7 +165,8 @@
                          and r["mode"] == m
                          and r["scenario"] == s
                          and r["model"] == model
-+                        and (s != "S13" or "s13_verdict" in r)
-                         and r["score"] is not None
+-                        and r["score"] is not None
++                        and (r.get("s13_verdict") in ("PASS", "HARD FAIL")
++                             if s == "S13" else r["score"] is not None)
                          for r in rows
                      )
+                 ]
 --- a/scripts/casual-eval/run.py
 +++ b/scripts/casual-eval/run.py
 @@ -11,7 +11,7 @@
