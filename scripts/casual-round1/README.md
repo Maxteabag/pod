@@ -32,11 +32,20 @@ indicates a confirmed failure. Incomplete coverage or a stopped runner
 without a confirmed failure exits 2. Exit 0 requires S13 and S02 to pass.
 
 In the run directory, `critic-review.json`, `s13-review.json` or `review.json` binds `transcript_sha256` to the exact
-transcript file and includes each key in `s13.CHECKS`, with `pass`, one-based
+transcript file and includes each key in `s13_review.CHECKS`, with `pass`, one-based
 `lines` and `why`. Use the independent critic's review. Missing evidence
 or a stale hash cannot produce a pass. The probe exits 0 for a reviewed
 pass, 1 for hard failure and 2 for unverified. Infrastructure failures
 also exit nonzero. A fresh probe has no independent review yet.
+
+Use `scripts/casual-round1/core --review-s13 RUN_DIR` for a read-only
+review of one recording. The shared evaluator determines the S13 verdict
+and exit code. The separate critic fields show urgent delivery and the
+evidence for each retained topic, even when an answer arrived too late.
+A null finding means the critic supplied no usable evidence for that
+criterion. An empty critic object means no applicable review. These fields
+do not assign scores or change the revision gate. A delivery failure alone
+cannot establish that the assistant forgot a topic.
 
 For a transport-only check, use `scripts/casual-round1/probe <sha> offline-stub`.
 This uses recorder `67df15cf45` for the scripted transport only. It runs the actual Host and checkout replay in a container without networking.

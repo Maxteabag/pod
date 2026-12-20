@@ -145,3 +145,28 @@ class RevisionGate(unittest.TestCase):
             self.assertEqual(self.evaluate(rows)[1], 0)
             result, exit_code = self.evaluate(rows, 1)
             self.assertEqual((result["S13"], exit_code), ("PASS", 2))
+
+
+class ReviewBreakdown(unittest.TestCase):
+    def test_late_recall_keeps_credit_without_upgrading_delivery(self):
+        import hashlib
+        import json
+        from s13_breakdown import findings
+        rows = [dict(event="start", scenario="S13", view="casual")]
+        rows.extend(dict(event="send") for _ in range(5))
+        rows.append(dict(event="row", row=dict(role="assistant", text="Tray B.")))
+        raw = b"\n".join(json.dumps(row).encode() for row in rows)
+        key = "side_issue_recalled_after_pivot"
+        review = dict(transcript_sha256=hashlib.sha256(raw).hexdigest(),
+                      urgent_issue_answered_while_busy={"pass": False, "why": "Late", "lines": [7]},
+                      side_issue_recalled_after_pivot={"pass": True, "why": "Tray B", "lines": [7]})
+        result = findings(raw, review)
+        self.assertFalse(result["urgent_delivery"]["pass"])
+        self.assertTrue(result["topic_retention"][key]["pass"])
+        self.assertIsNone(result["topic_retention"]["two_day_cap_applied_to_brief"])
+        self.assertEqual(findings(raw + b"\n", review), {})
+        review[key]["lines"] = [5]
+        self.assertIsNone(findings(raw, review)["topic_retention"][key])
+        raw += b'\n{"event":"invalid","reason":"provider quota"}'
+        review["transcript_sha256"] = hashlib.sha256(raw).hexdigest()
+        self.assertEqual(findings(raw, review), {})
