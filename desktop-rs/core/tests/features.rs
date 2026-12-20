@@ -58,6 +58,7 @@ fn full_preset_activates_all_nav_items_commands_and_settings_sections() {
             "nav.chats",
             "nav.search",
             "nav.artifacts",
+            "nav.uploads",
             "nav.updates",
             "nav.intentions",
             "nav.dashboards",
@@ -98,6 +99,7 @@ fn full_preset_activates_all_nav_items_commands_and_settings_sections() {
         workspace_menu,
         vec![
             ("nav.artifacts", "workspace-menu-artifacts"),
+            ("nav.uploads", "workspace-menu-uploads"),
             ("nav.intentions", "workspace-menu-intentions"),
             ("nav.dashboards", "workspace-menu-dashboards"),
             ("nav.recordings", "workspace-menu-recordings"),
@@ -155,6 +157,7 @@ fn standard_preset_activates_baseline_features_only() {
             "nav.chats",
             "nav.search",
             "nav.artifacts",
+            "nav.uploads",
             "nav.updates",
             "nav.organization",
         ]
@@ -179,7 +182,7 @@ fn standard_preset_activates_baseline_features_only() {
         .into_iter()
         .map(|item| item.id)
         .collect();
-    assert_eq!(workspace_ids, vec!["nav.artifacts", "nav.organization"]);
+    assert_eq!(workspace_ids, vec!["nav.artifacts", "nav.uploads", "nav.organization"]);
 
     for allowed in ["chats", "artifacts-library", "settings", "updates", "next-attention", "organization"] {
         assert!(registry.is_command_allowed(allowed), "{allowed} should be allowed in standard");
@@ -217,7 +220,7 @@ fn minimal_preset_keeps_only_core_and_cannot_disable_core_modules() {
         .into_iter()
         .map(|item| item.id)
         .collect();
-    assert_eq!(primary_ids, vec!["nav.chats", "nav.search", "nav.artifacts"]);
+    assert_eq!(primary_ids, vec!["nav.chats", "nav.search", "nav.artifacts", "nav.uploads"]);
 
     let footer_ids: Vec<&str> = registry
         .active_nav_items_for(NavPlacement::Footer)
@@ -238,7 +241,7 @@ fn minimal_preset_keeps_only_core_and_cannot_disable_core_modules() {
         .into_iter()
         .map(|item| item.id)
         .collect();
-    assert_eq!(workspace_ids, vec!["nav.artifacts"]);
+    assert_eq!(workspace_ids, vec!["nav.artifacts", "nav.uploads"]);
 
     assert_eq!(registry.fallback_surface("chats"), None);
     assert_eq!(registry.fallback_surface("artifacts"), None);

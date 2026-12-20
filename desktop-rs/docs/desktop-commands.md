@@ -24,3 +24,20 @@ Playback opens the full-screen artifact panel by default. Its player and chapter
 `audio.pause` and `audio.resume` are idempotent. `audio.seek` accepts either `position_sec` or signed `delta_sec`. `audio.chapter` accepts either `index` or a `delta` of 1 or -1. Changing chapter files preserves speed and pause state. `audio.stop` leaves a video alone. For an explicit handoff, wait for `call.end` before starting an episode, or for `audio.stop` before starting a call.
 
 Use `audio.status` for the current playback object in the receipt result. The same fields appear in `ui.audio_playback` on state uploads. While playing, periodic uploads use whole seconds and command receipts retain fractional seconds. A play receipt can show `preparing` until the authenticated download and decoder start. Check for `playing` or `failed` afterward.
+
+## Uploads
+
+Open **Uploads** from the rail or workspace menu. The directory uses the primary
+Host's `uploads_library` feature (contract 281). It shows total count and disk
+usage. Search filenames, agent names and sessions, or combine the agent selector
+with a type chip. **Open** downloads a private copy for the system viewer.
+**Send to Agent** attaches the existing file to the active chat on that Host.
+Select the receiving chat first. The draft remains unsent.
+
+- `uploads.open` and `open.uploads` open the directory. `nav.open` accepts route `uploads`.
+- `uploads.refresh` opens or reloads the directory.
+- `uploads.delete` takes an upload `id` and asks for confirmation on that row.
+  Confirming removes the Host file and reloads the totals. Clear filters to see a hidden row.
+
+Chat file cards use the chat's Host. Older Hosts keep clean filenames and any
+supported image previews. Opening other files requires the new Host feature.

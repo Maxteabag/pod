@@ -109,6 +109,10 @@ impl Engine {
     pub(crate) fn note_upload_image_offer(&mut self, info: &Object) {
         // Uploading a file predates the endpoint that can preview it.
         // A contract number alone says nothing about optional routes.
+        self.uploads_library = info.get("capabilities")
+            .and_then(|c| c.get("features")).and_then(Value::as_array)
+            .is_some_and(|features| features.iter().any(|f| f == "uploads_library"))
+            || info.get("contract").and_then(|c| c.get("host")).and_then(Value::as_u64).is_some_and(|v| v >= 281);
         self.upload_image_offered = info.get("capabilities")
             .and_then(|c| c.get("features"))
             .and_then(Value::as_array)
@@ -124,6 +128,15 @@ impl Engine {
             None => self,
         };
         (owner.server_info_loaded && !owner.live_features_pending()).then_some(owner.upload_image_offered)
+    }
+
+    pub fn uploads_supported(&self, session: &str) -> bool {
+        let owner = match self.peer_ref(session) {
+            Some(Some((peer, _))) => peer,
+            Some(None) => return false,
+            None => self,
+        };
+        owner.server_info_loaded && !owner.live_features_pending() && owner.uploads_library
     }
 
     /// Cached rows keep the filename while offer confirmation is pending.

@@ -24,6 +24,9 @@ export struct MessageImage {
 export struct CodeMark { line-index: int, prefix: string, matched: string }
 
 export struct MessageBlock {
+    upload-badge: string,
+    upload-route: string,
+    upload-session: string,
     code-marks: [CodeMark],
     // prose, heading, code, quote, table, rule, images (one image or a
     // gallery: gallery true), attachment (filename without a preview)

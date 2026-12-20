@@ -58,6 +58,7 @@ fn snapshot(app: &App, w: &AppWindow, device: &str) -> Value {
         _ if w.get_switcher_open() => w.get_switcher_query(),
         "settings" => w.get_settings_query(),
         "artifacts" => w.global::<crate::ArtifactsLibraryBridge>().get_query(),
+        "uploads" => w.global::<crate::UploadsBridge>().get_query(),
         "recordings" => w.global::<crate::RecordingsBridge>().get_query(),
         "intentions" => w.global::<crate::IntentionsBridge>().get_query(),
         _ => w.get_query(),
@@ -71,7 +72,7 @@ fn snapshot(app: &App, w: &AppWindow, device: &str) -> Value {
         crate::artifact_panel::current_id()
     } else {
         match w.get_surface().as_str() {
-            "recordings" => String::new(),
+            "recordings" | "uploads" => String::new(),
             "intentions" => engine.selected_intention_id().to_owned(),
             "dashboards" => engine.selected_dashboard_id().to_owned(),
             _ => crate::artifacts_view::selected(app).unwrap_or_default(),

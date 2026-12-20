@@ -1,3 +1,5 @@
+import { TranscriptUpload } from "upload_card.slint";
+import { ReaderMark } from "reader_mark.slint";
 import { Keys, TooltipArea } from "../tooltip.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
@@ -106,37 +108,6 @@ export component CopyIcon inherits Rectangle {
         running: root.copied;
         triggered => { root.copied = false; }
     }
-}
-
-// Instantiated only on the selected report line. A virtual list can create
-// this item during layout, before it has positioned the containing block.
-component ReaderMark inherits Rectangle {
-    in property <int> request;
-    in property <int> probe;
-    callback mounted();
-    callback placed(length, length);
-    // A table row can be mounted before its wrapped cells finish sizing.
-    // Track geometry only until the current jump has reached the viewport.
-    property <bool> seeking: root.request != 0 && root.request == root.probe;
-    // A relative scroll is consumed once per measured placement. Separate
-    // probe, position and size callbacks can each see the same old geometry
-    // before ListView lays out the first scroll, overshooting by a full jump.
-    property <{jump: int, top: length, size: length}> placement: {
-        jump: root.seeking ? root.request : 0,
-        top: root.seeking ? root.absolute-position.y : 0px,
-        size: root.seeking ? root.height : 0px,
-    };
-    init => { root.mounted(); }
-    changed request => { if (root.request != 0) { root.mounted(); } }
-    changed placement => {
-        if (root.placement.jump != 0 && root.placement.size > 0px) {
-            root.placed(root.placement.top, root.placement.size);
-        }
-    }
-    x: Grid.u1;
-    width: Grid.optical3;
-    background: Palette.accent;
-    accessible-role: text;
 }
 
 // A report with a single fitted table can recycle rows directly in its
@@ -776,32 +747,10 @@ export component Block inherits VerticalLayout {
         }
     }
     if root.block.kind == "rule": Rectangle { height: Grid.pixel; background: Palette.rule; }
-    // An older Host accepted the upload but has no preview endpoint.
-    // Keep the filename readable without reserving a thumbnail or a tap target.
-    if root.block.kind == "attachment": HorizontalLayout {
-        min-width: 0px;
-        spacing: Space.small;
-        Image {
-            source: @image-url("../icons/attach.svg");
-            width: ChatText.label;
-            height: self.width;
-            y: (parent.height - self.height) / 2;
-            colorize: Palette.muted;
-            accessible-role: none;
-        }
-        Text {
-            min-width: 0px;
-            horizontal-stretch: 1;
-            text: root.block.text;
-            font-family: root.body-family;
-            font-size: ChatText.detail;
-            color: root.body-color;
-            vertical-alignment: center;
-            overflow: elide;
-            accessible-role: text;
-            accessible-id: root.measuring ? "" : "upload-name:" + root.block.text;
-            accessible-label: self.text;
-        }
+    if root.block.kind == "attachment": TranscriptUpload {
+        block: root.block;
+        measuring: root.measuring;
+        body-family: root.body-family;
     }
     // An image keeps its space before it arrives (iOS: up to 360 tall; a
     // gallery's tiles 120): landing never moves the chat.

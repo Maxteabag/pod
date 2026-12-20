@@ -285,3 +285,4 @@ Workspace.toggle_activity string,string,string void ui.appwindow.toggle_activity
 WorkspacePopover.dismiss - void window.pointer
 WorkspacePopover.open_surface string void ui.appwindow.surface_chosen
 WorkspacePopover.show_nav_rail - void setting.set
+Uploads.refresh - void uploads.refresh

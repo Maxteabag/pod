@@ -23,6 +23,8 @@ pub(super) fn apply(
     let session = p["session"].as_str().unwrap_or(&active);
     let id = || field(p, "id");
     match cmd {
+        UploadsOpen | OpenUploads | UploadsRefresh => run("uploads")?,
+        UploadsDelete => crate::uploads::action(app, w, "delete", id()?)?,
         ClipOpen | ClipStart | ClipPause | ClipResume | ClipStopSave | ClipDiscard | ClipSearch
         | ClipNotes | ClipTags | ClipPlay | ClipSeek | ClipRename | ClipDelete | ClipSendToAgent => {
             crate::recordings::apply(cmd, app, w, p)?

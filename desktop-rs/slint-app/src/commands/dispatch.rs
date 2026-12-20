@@ -544,6 +544,8 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         "toggle-artifacts" => {
             crate::artifact_panel::toggle(app, window);
         }
+        "uploads" => crate::uploads::open(app, window),
+        "refresh" if window.get_surface() == "uploads" => crate::uploads::open(app, window),
         "recordings" => {
             if !app.features.borrow().is_command_allowed(action) { return false; }
             crate::recordings::open(app, window);

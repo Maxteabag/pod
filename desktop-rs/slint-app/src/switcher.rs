@@ -185,6 +185,7 @@ pub fn commands(toggles: Toggles) -> Vec<Item> {
         ("chats", "Ctrl+1"),
         ("updates", "Ctrl+2"),
         ("artifacts-library", ""),
+        ("uploads", ""),
         ("intentions", ""),
         ("dashboards", ""),
         ("organization", ""),

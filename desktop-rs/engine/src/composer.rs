@@ -164,6 +164,21 @@ impl Engine {
         self.changes.push(Change::Preferences);
     }
 
+    /// Reuse a primary Host upload without opening or transferring its bytes.
+    pub fn attach_upload(&mut self, session: &str, path: &str) -> Result<(), String> {
+        if session.is_empty() || clarp_core::all_hosts::is_peer_session(session) {
+            return Err("Select a chat on this Host first".into());
+        }
+        let file = clarp_core::attachments::uploaded_file(path).ok_or("Invalid upload")?;
+        let mut attachments = self.attachments(session);
+        if !attachments.iter().any(|a| a["path"] == path) {
+            attachments.push(json!({"id": uuid::Uuid::new_v4().to_string(), "name": file.filename,
+                "path": path, "status": "ready", "content_type": clarp_core::attachments::content_type(file.filename, &[])}));
+            self.store_attachments(session, attachments);
+        }
+        Ok(())
+    }
+
     /// Attaches a local file to the chat's composer: referenced in place on
     /// a shared filesystem, else uploaded to `/upload`.
     pub fn attach_file(&mut self, session: &str, path: &std::path::Path) {
