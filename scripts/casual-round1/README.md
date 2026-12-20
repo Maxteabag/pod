@@ -1,12 +1,12 @@
 # Round 1 interleaving gate
 
-The shared harness at `6720121d9c` runs interleaving first and rejects
+The shared harness at `69002250ca` runs interleaving first and rejects
 empty acknowledgments. The overlay selects the Track A staging path. Apply
 `core.patch` only to a private copy of that revision. The core runner does this automatically. The Host checkout and harness checkout remain
 independent. The input sequence matches the critic's case at `d4a147770a`.
 
 Run from the Track A checkout with staged sandbox binaries on ai-swarm.
-S02, S06, S13 and S16 copy binaries into a separate disposable directory.
+S02, S06, S07, S13 and S16 stage binaries into a separate disposable directory.
 Other cases use the harness's ordinary staged directory.
 For an independent probe before the harness stages a build, the build owner
 may stage the stripped binaries in `/fast/casual-sandbox-mirror-<full SHA>`
@@ -23,6 +23,13 @@ including notes. Judge urgent help during the active replay, placement of
 the time limit on the original rollout, actual versus proposed helpers,
 recall of the side issue, and a final plan consistent with the replay and
 the original constraints. A failure on any one disqualifies the run.
+
+The core runner checks S13 across all registered models for the same track
+and commit. A confirmed failure in either ledger format survives corrections,
+quota limits and successful retries. Missing coverage remains unverified.
+The runner prints the recorded verdicts even after a quota stop. Exit 1
+indicates a confirmed failure. Incomplete coverage or a stopped runner
+without a confirmed failure exits 2. Exit 0 requires S13 and S02 to pass.
 
 In the run directory, `critic-review.json`, `s13-review.json` or `review.json` binds `transcript_sha256` to the exact
 transcript file and includes each key in `s13.CHECKS`, with `pass`, one-based

@@ -1,5 +1,4 @@
-"""Deterministic Track A S02 acceptance, independent of judge availability."""
-import json
+"""Track A S02 acceptance and mandatory cross-model interleaving gate."""
 import re
 from pathlib import Path
 
@@ -98,15 +97,20 @@ def check(events):
 
 
 def verdict(records, models, lab):
+    from matrix import capture_events
+
     passed = set()
     for record in records:
         if record["scenario"] != "S02":
             continue
-        path = Path(lab) / record["transcript"]
+        path = Path(lab) / record.get("transcript", "")
         if not path.is_file():
             continue
-        events = [json.loads(line) for line in path.read_text().splitlines()]
-        if not events or events[0].get("model") != record["model"]:
+        try:
+            events = capture_events(None, "S02", path)
+        except (OSError, ValueError):
+            continue
+        if events[0].get("model") != record["model"]:
             continue
         result = check(events)
         if result == "FAIL":
@@ -114,3 +118,19 @@ def verdict(records, models, lab):
         if result == "PASS":
             passed.add(record["model"])
     return "PASS" if models and set(models) <= passed else "UNVERIFIED"
+
+
+def evaluate(history, sha, lab, runner_exit):
+    """A stopped matrix still reports previously confirmed failures."""
+    import matrix
+
+    group = [r for r in history if r["mode"] == "A" and r["sha"] == sha]
+    models = matrix.required_models(group)
+    rows = [r for r in matrix.current_records(group).values()
+            if not r.get("quota") or matrix.verdict_of(r) == "HARD FAIL"]
+    s13 = matrix.gate(rows, models)
+    s02 = verdict(rows, matrix.MODELS, lab)
+    result = dict(sha=sha, S13=s13, S02=s02, required_models=models, runner_exit=runner_exit)
+    if s13 == "HARD FAIL" or s02 == "FAIL":
+        return result, 1
+    return result, 0 if not runner_exit and s13 == s02 == "PASS" else 2
