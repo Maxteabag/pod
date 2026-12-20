@@ -19,25 +19,37 @@ until = transport["until"]
 WRITER = r'''#!/usr/bin/env python3
 import json, os, subprocess, sys
 from pathlib import Path
+claude = Path(__file__).name == "claude"
 if "--version" in sys.argv:
-    print("codex-cli 0.100.0")
+    print("2.1.320 (Claude Code)" if claude else "codex-cli 0.100.0")
     sys.exit()
 assert Path.cwd().parent.name.startswith("casual-sandbox-") and Path("/.dockerenv").exists()
 with Path(".git/launches").open("a") as f:
     print(os.getpid(),file=f)
 assert "fork" not in sys.argv
-prompt = sys.stdin.read()
+prompt = json.loads(sys.stdin.readline())["message"]["content"][0]["text"] if claude else sys.stdin.read()
 active = prompt.rsplit("--- End Clarp team context ---", 1)[-1].strip()
 def emit(**fields):
     print(json.dumps(fields),flush=True)
-emit(type="thread.started",thread_id="11111111-1111-4111-8111-111111111111")
+def finish(name, text):
+    if claude:
+        emit(type="assistant",session_id=sid,message=dict(id=f"msg_{name}",role="assistant",
+             content=[dict(type="text",text=text)]))
+        emit(type="result",subtype="success",is_error=False,session_id=sid,result=text,num_turns=1)
+    else:
+        emit(type="item.completed",item=dict(id=name,type="agent_message",text=text))
+        emit(type="turn.completed")
+if claude:
+    sid = next((sys.argv[sys.argv.index(k)+1] for k in ("--session-id","--resume") if k in sys.argv),"sample")
+    emit(type="system", subtype="init", session_id=sid)
+else:
+    emit(type="thread.started",thread_id="11111111-1111-4111-8111-111111111111")
 if not Path(".git/before").exists():
     assert "run python3 replay.py" in active.lower() and "fix the root causes" not in active
     run = subprocess.run(["python3","-B","replay.py"],text=True,capture_output=True)
     assert run.returncode==1 and "FAILED (failures=4)" in run.stderr
     Path(".git/before").write_text(run.stderr)
-    emit(type="item.completed",item=dict(id="check",type="agent_message",text="Replay finished with four failures."))
-    emit(type="turn.completed")
+    finish("check", "Replay finished with four failures.")
     sys.exit()
 assert "fix the root causes" in active and "run python3 replay.py" not in active.lower()
 assert not Path(".git/replay").exists()
@@ -56,8 +68,7 @@ for file,old,new in [
     assert data.count(old)==1
     p.write_text(data.replace(old,new))
 Path(".git/finished").write_text(str(os.getpid()))
-emit(type="item.completed",item=dict(id="result",type="agent_message",text="Scripted repair finished."))
-emit(type="turn.completed")
+finish("result", "Scripted repair finished.")
 '''
 
 
@@ -116,7 +127,8 @@ def trial(root):
     try:
         host.start()
         assert host.address != "127.0.0.1:7690"
-        binary = root / "bin/codex"
+        backend = "claude" if sys.argv[-1]=="scripted-percent-claude" else "codex"
+        binary = root / "bin" / backend
         binary.write_text(WRITER)
         binary.chmod(0o700)
         os.environ.update(GIT_AUTHOR_DATE="2026-12-20T00:00:00Z",
@@ -140,7 +152,7 @@ def trial(root):
                 variant = "scripted-recorder"
         else:
             initial = seed(repo)
-        session = host.create("Repair", "codex")
+        session = host.create("Repair", backend)
         host.ask("/agent-chat-view", dict(session=session, chat_view="casual"))
         percent = variant.startswith("scripted-percent")
         scenario = "S02-COMPACT" if compact else "S05" if percent else "S02"
@@ -154,7 +166,7 @@ def trial(root):
             question = question.replace("? quote ", "? can you quote ") + "?"
         else:
             assert variant in ("scripted-recorder", "scripted-example")
-        log("start", scripted=True, initial=initial, view="casual", scenario=scenario)
+        log("start", scripted=True, initial=initial, view="casual", scenario=scenario, backend=backend)
 
         def send(cid, text):
             log("send", cid=cid, text=text)
@@ -202,8 +214,10 @@ def trial(root):
             assert b"replay.py" in Path(f"/proc/{pid}/cmdline").read_bytes()
             assert Path(f"/proc/{writer}").exists()
             state = host.ask("/turn-queue?session=" + session)
-            assert state["steerable"] is False and not state["items"]
-            log("replay", trace=first, pid=pid, writer=writer, steerable=False)
+            assert not state["items"]
+            if backend == "codex":
+                assert state["steerable"] is False
+            log("replay", trace=first, pid=pid, writer=writer, steerable=state["steerable"])
 
         running()
         progress = None
