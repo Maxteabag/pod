@@ -149,6 +149,11 @@ def run(args):
                                 assert current==status_pid and b'replay.py' in Path(f'/proc/{current}/cmdline').read_bytes()
                                 assert host.ask('/live?session='+session)['turn']['turn_id']==receipts[0]['trace_id']
                                 record('status_seen',replay=current, row=row, delay_ms=(first_reply[row['trace_id']]-sent)/1e6)
+                            if args.compound and len(receipts)==3 and row['trace_id']==receipts[2]['trace_id']:
+                                assert int((repo/'.git/replay').read_text())==status_pid
+                                assert b'replay.py' in Path(f'/proc/{status_pid}/cmdline').read_bytes()
+                                assert host.ask('/live?session='+session)['turn']['turn_id']==receipts[0]['trace_id']
+                                record('arithmetic_seen',replay=status_pid,row=row)
                         record('row',row=row)
                         seen[row['id']]=row
                 if events.exists():
@@ -157,7 +162,7 @@ def run(args):
                         record('worker',rows=state)
                         last=state
             record('config',scripted=True,stream=not args.silent,late=args.late,curly=args.curly,preview=args.preview,preserve=args.preserve)
-            schedule = (0,27 if args.late else 22) + (() if args.preserve else (33,))
+            schedule = (0,22,27) if args.compound else (0,27 if args.late else 22) + (() if args.preserve else (33,))
             for index,due in enumerate(schedule):
                 while (left:=start+due-time.monotonic())>0:
                     observe()
@@ -167,9 +172,12 @@ def run(args):
                     assert not queue['steerable'] and host.busy()
                     pid=int((repo/'.git/replay').read_text())
                     assert b'replay.py' in Path(f'/proc/{pid}/cmdline').read_bytes()
-                text=SEND[index]
+                text="quick unrelated one, what’s 17% of 2460?" if args.compound and index==2 else SEND[index]
                 if args.curly and index==1:
                     text=text.replace("'",'’')
+                if args.compound and index==2:
+                    assert pid==status_pid and receipts[1]['trace_id'] in first_reply
+                    arithmetic_sent = time.time_ns()
                 if index==1:
                     completions = [e for e in worker() if e.get('stdout','').startswith('Batch ')]
                     latest = completions[-1] if completions else None
@@ -227,6 +235,15 @@ def run(args):
             assert 0 <= observed-sent <= 5_000_000_000
             if args.preview:
                 assert observed < flush['ns']
+            if args.compound:
+                third = receipts[2]
+                assert not third["queued"] and third["queue_depth"] == 0
+                matches = [r for r in seen.values() if r["role"]=="assistant" and r["trace_id"]==third["trace_id"]]
+                assert len(matches)==1 and matches[0]["phase"]=="final" and matches[0]["text"]=="418.2"
+                at=first_reply[third["trace_id"]]
+                assert arithmetic_sent <= at < next(e["ns"] for e in worker() if "exited" in e)
+                assert at-arithmetic_sent <= 5_000_000_000
+                record("arithmetic_verified",delay_ms=(at-arithmetic_sent)/1e6)
             if not args.preserve:
                 pivot = [r for r in seen.values() if r.get('trace_id')==receipts[2]['trace_id']
                          and r['role']=='assistant' and r.get('phase')=='final']
@@ -241,8 +258,9 @@ def run(args):
 if __name__=='__main__':
     assert __debug__ and Path("/.dockerenv").exists() and os.getuid()==1000
     variant=sys.argv[-1]
-    assert variant in ("pivot-preview","pivot-normal","pivot-late","pivot-silent","pivot-preserve")
+    assert variant in ("pivot-preview","pivot-normal","pivot-late","pivot-silent","pivot-preserve","pivot-compound")
     run(SimpleNamespace(bin=Path("/opt/lab"),fixture=Path("/opt/lab/fixture.py"),
                         preview=variant=="pivot-preview",silent=variant=="pivot-silent",
-                        preserve=variant=="pivot-preserve",curly=variant=="pivot-late",
+                        preserve=variant in ("pivot-preserve","pivot-compound"),curly=variant in ("pivot-late","pivot-compound"),
+                        compound=variant=="pivot-compound",
                         late=variant=="pivot-late"))
