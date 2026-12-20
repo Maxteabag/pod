@@ -82,7 +82,7 @@ pub(crate) use types::body_text;
 use types::ErrorBody;
 
 /// The contract this Host speaks. Apps discover available features in `FEATURES`.
-pub const HOST_CONTRACT: u64 = 277;
+pub const HOST_CONTRACT: u64 = 278;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// Advertise optional capabilities only when this Host can serve them.
@@ -97,6 +97,7 @@ pub const FEATURES: &[(&str, u64)] = &[
     ("client_control", 274),
     ("recordings", 277),
     ("chunked_uploads", 276),
+    ("chunked_upload_resume", 278),
     ("client_control_v2", 275),
     ("audio_chapters", 269),
     ("artifact_libraries", 268),

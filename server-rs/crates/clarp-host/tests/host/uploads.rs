@@ -203,3 +203,169 @@ fn chunked_upload_validation_abort_and_shared_id() {
         assert_eq!(put("0"), 404);
     }
 }
+
+fn put_chunk(host: &Host, path: &str, offset: &str, bytes: &[u8]) -> (u16, Value) {
+    let reply = fetch(
+        host,
+        &host.token,
+        "PUT",
+        path,
+        &[("X-Chunk-Offset", offset)],
+        bytes,
+    );
+    (reply.status, serde_json::from_slice(&reply.body).unwrap())
+}
+
+#[test]
+fn chunked_upload_resumes_after_host_restart_and_repairs_disk_length() {
+    let place = Place::new("resume-chunks");
+    let host = place.start_with_token("resume-token");
+    assert_eq!(
+        host.get("/server-info")["contract"]["features"]["chunked_upload_resume"],
+        278
+    );
+    let request =
+        json!({"session":"alpha","filename":"memo.m4a","upload_id":"memo","total_size":10});
+    let (status, fresh) = host.ask("POST", START, Some(&request));
+    assert_eq!(status, 201);
+    assert_eq!(fresh["received_bytes"], 0);
+    assert_eq!(fresh["resumed"], false);
+    let token = fresh["chunk_upload_id"].as_str().unwrap();
+    let path = format!("/upload/chunked/{token}");
+    assert_eq!(put_chunk(&host, &path, "0", b"abcdef").0, 200);
+    host.kill();
+
+    // A PUT wrote part of its body but never committed the new checkpoint.
+    let data = place
+        .root
+        .join("data/uploads/.upload-chunks")
+        .join(token)
+        .join("data");
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&data)
+        .unwrap()
+        .write_all(b"xx")
+        .unwrap();
+    let host = place.start_with_token("resume-token");
+    let resume = |received: u64| {
+        assert_eq!(
+            host.ask("POST", START, Some(&request)),
+            (
+                201,
+                json!({
+                    "chunk_upload_id":token,"chunk_size_bytes":8*MIB,"received_bytes":received,"resumed":true
+                })
+            )
+        );
+    };
+    resume(6);
+    assert_eq!(std::fs::read(&data).unwrap(), b"abcdef");
+    // Never extend a short data file with zeros to reach the old offset.
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&data)
+        .unwrap()
+        .set_len(4)
+        .unwrap();
+    resume(4);
+    assert_eq!(put_chunk(&host, &path, "4", b"efghij").0, 200);
+    resume(10);
+    let (status, result) = host.ask("POST", &format!("{path}/finish"), Some(&json!({})));
+    assert_eq!(status, 200, "{result}");
+    assert_eq!(
+        std::fs::read(result["path"].as_str().unwrap()).unwrap(),
+        b"abcdefghij"
+    );
+    assert!(!data.exists());
+}
+
+#[test]
+fn chunked_upload_retries_report_the_committed_offset() {
+    let place = Place::new("retry-chunks");
+    let host = place.start_with_token("retry-token");
+    let start = json!({"session":"alpha","filename":"memo.bin","upload_id":"memo","total_size":10});
+    let begin = || host.ask("POST", START, Some(&start));
+    let ((first, fresh), (second, other)) = std::thread::scope(|scope| {
+        let pending = scope.spawn(begin);
+        let result = begin();
+        (pending.join().unwrap(), result)
+    });
+    assert_eq!((first, second), (201, 201));
+    assert_eq!(fresh["chunk_upload_id"], other["chunk_upload_id"]);
+    assert_ne!(fresh["resumed"], other["resumed"]);
+    let token = fresh["chunk_upload_id"].as_str().unwrap();
+    let path = format!("/upload/chunked/{token}");
+    assert_eq!(put_chunk(&host, &path, "0", b"abc").0, 200);
+    assert_eq!(put_chunk(&host, &path, "3", b"def").0, 200);
+    let receipt = json!({"chunk_upload_id":token,"received_bytes":6});
+    assert_eq!(put_chunk(&host, &path, "3", b"def"), (200, receipt.clone()));
+    assert_eq!(put_chunk(&host, &path, "0", b"abc"), (200, receipt));
+    for (offset, bytes) in [("7", "gap"), ("4", "efg"), ("0", "bad")] {
+        assert_eq!(
+            put_chunk(&host, &path, offset, bytes.as_bytes()),
+            (
+                409,
+                json!({
+                    "error":"chunk offset mismatch","chunk_upload_id":token,"received_bytes":6
+                })
+            )
+        );
+    }
+    assert_eq!(put_chunk(&host, &path, "0", b"abcdef").0, 200);
+}
+
+#[test]
+fn chunked_upload_requires_matching_identity_and_regular_staging_files() {
+    let place = Place::new("isolated-chunks");
+    let host = place.start_with_token("isolated-token");
+    let request =
+        json!({"session":"alpha","filename":"memo.bin","upload_id":"memo","total_size":10});
+    let start = |body: &Value| {
+        let (status, result) = host.ask("POST", START, Some(body));
+        assert_eq!(status, 201, "{result}");
+        assert_eq!(result["received_bytes"], 0);
+        assert_eq!(result["resumed"], false);
+        result["chunk_upload_id"].as_str().unwrap().to_owned()
+    };
+    let token = start(&request);
+    for (key, value) in [
+        ("session", json!("beta")),
+        ("filename", json!("other.bin")),
+        ("upload_id", json!("other")),
+        ("total_size", json!(12)),
+    ] {
+        let mut other = request.clone();
+        other[key] = value;
+        assert_ne!(start(&other), token);
+    }
+    let anonymous = json!({"session":"alpha","filename":"memo.bin","total_size":10});
+    assert_ne!(start(&anonymous), start(&anonymous));
+
+    let data = place
+        .root
+        .join("data/uploads/.upload-chunks")
+        .join(&token)
+        .join("data");
+    let active = std::fs::File::open(&data).unwrap();
+    active.try_lock().unwrap();
+    assert_eq!(host.ask("POST", START, Some(&request)).0, 409);
+    drop(active);
+    assert_eq!(
+        host.ask("POST", START, Some(&request)).1["chunk_upload_id"],
+        token
+    );
+    let outside = place.root.join("outside");
+    std::fs::write(&outside, b"untouched").unwrap();
+    std::fs::remove_file(&data).unwrap();
+    std::os::unix::fs::symlink(&outside, &data).unwrap();
+    let path = format!("/upload/chunked/{token}");
+    assert_eq!(put_chunk(&host, &path, "0", b"x").0, 404);
+    assert_eq!(
+        host.ask("POST", &format!("{path}/finish"), Some(&json!({})))
+            .0,
+        404
+    );
+    assert_ne!(start(&request), token);
+    assert_eq!(std::fs::read(outside).unwrap(), b"untouched");
+}
