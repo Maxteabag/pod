@@ -4,7 +4,7 @@ set -euo pipefail
 sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
 case "$model" in
-    scripted-updates-codex|scripted-updates-claude|scripted-updates-direct|scripted-updates-wrapped|scripted-updates-quiet|scripted-updates-truncated|scripted-updates-session|scripted-updates-conversation) ;;
+    scripted-updates-success|scripted-updates-codex|scripted-updates-claude|scripted-updates-direct|scripted-updates-wrapped|scripted-updates-quiet|scripted-updates-truncated|scripted-updates-session|scripted-updates-conversation) ;;
     scripted-whole-unheld|scripted-whole-unheld-claude|scripted-whole|scripted-whole-claude|scripted-whole-plain|scripted-whole-restore|scripted-whole-fact) ;;
     scripted-cache-choice-a-claude|scripted-cache-choice-b-claude) ;;
     pivot-guard|pivot-guard-late|pivot-guard-silent|pivot-guard-forced|pivot-guard-forced-late|pivot-guard-forced-silent|pivot-guard-queue) ;;
@@ -88,6 +88,10 @@ if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub ||
         driver=milestones.py
         git archive 963155f4a7a1e281ff1b3141f293158ebcf86167 server-rs/tools/casual-lab/milestone.py |
             tar -xf - -C "$scratch/scripts/casual-eval"
+        if [[ "$model" == scripted-updates-success ]]; then
+            sed -i 's/Let me know when something meaningful happens\./Let me know when the tests pass./' \
+                "$scratch/scripts/casual-eval/server-rs/tools/casual-lab/milestone.py"
+        fi
     fi
     if [[ "$model" == scripted-whole* || "$model" == scripted-switch* ]]; then
         driver=whole.py
