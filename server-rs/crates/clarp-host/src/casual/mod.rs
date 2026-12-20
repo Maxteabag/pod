@@ -198,5 +198,7 @@ pub(crate) async fn project(
         }
         true
     });
-    recovery::project(member, page, rows).await;
+    if rows.iter().any(|row| row["origin"] == "system") {
+        recovery::project(member, page, rows).await;
+    }
 }

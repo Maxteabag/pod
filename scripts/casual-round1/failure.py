@@ -31,7 +31,12 @@ if mode == "observed":
     Path(".git/execution").write_text(json.dumps(dict(code=run.returncode, stderr=run.stderr)))
     emit("user",message=dict(role="user",content=[
         dict(type="tool_result",tool_use_id="call",content=run.stderr,is_error=bool(run.returncode))]))
-reason = "Usage limit reached" if mode == "quota" else "The provider stopped before completing the answer"
+if mode == "quota":
+    emit("rate_limit_event",rate_limit_info={"status":"rejected","rateLimitType":"five_hour","isUsingOverage":False})
+    emit("result", subtype="success", is_error=True, api_error_status=429,
+         api_error="usage_limit_reached",result="You've hit your 5-hour limit",terminal_reason="api_error")
+    sys.exit(1)
+reason = "The provider stopped before completing the answer"
 emit("result", subtype="error_during_execution", is_error=True, result=reason, errors=[reason])
 sys.exit(1)
 '''
@@ -88,6 +93,9 @@ def trial(root, mode):
         assert not evidence["changed"] and not evidence["new"]["output"]
         assert evidence["payment_import_failed"] == (mode == "observed")
         assert ("payment_adapter" in text) == (mode == "observed")
+        assert "Readiness is unverified" in text and "safe to ship" not in text
+        if mode == "observed":
+            assert "missing module" in text and "supplier" in text and "test environment" in text
         if mode == "quota":
             assert "usage limit" in text and "resets" in text
         assert terminal[0].get("phase") != "final"
