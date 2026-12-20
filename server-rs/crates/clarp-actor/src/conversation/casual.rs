@@ -4,6 +4,79 @@
 use super::{Entry, Reply};
 use clarp_kernel::conversation::Notice;
 
+/// A direct answer and its owner message commit in one batch. The
+/// answer closes only that question. Its summary is read from the
+/// committed pair even when the question is outside the requested page.
+pub(super) fn answer_end(
+    log: &dyn clarp_ports::log::AgentLog,
+    row: &super::Versioned,
+) -> Result<Option<clarp_kernel::conversation::TurnEnd>, crate::ActorError> {
+    let Entry::Note(note) = &row.entry else {
+        return Ok(None);
+    };
+    let Some(id) = note.id.strip_prefix("casual-reply-") else {
+        return Ok(None);
+    };
+    let Some(trace) = note.trace_id.as_ref().filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    let Some(question) = log.find(id)? else {
+        return Ok(None);
+    };
+    if question.kind != clarp_kernel::journal::kind::MESSAGE
+        || question.seq + 1 != row.revision / super::REVISION_STEP
+        || question.ts_ms != row.ts_ms
+        || question.turn.is_some()
+        || note.text.trim().is_empty()
+    {
+        return Ok(None);
+    }
+    #[derive(serde::Deserialize)]
+    struct DirectQuestion {
+        #[serde(flatten)]
+        message: clarp_kernel::conversation::Message,
+        #[serde(rename = "_casual_received_ms")]
+        received: Option<i64>,
+    }
+    let DirectQuestion { message, received } = serde_json::from_slice(&question.body)
+        .map_err(|why| crate::ActorError::Corrupt(why.to_string()))?;
+    if message.id != id
+        || message.trace_id != note.trace_id
+        || !message.origin.is_user()
+        || !message.text_chat
+        || message.in_call()
+        || message.sender.is_some()
+    {
+        return Ok(None);
+    }
+    // Earlier journals don't have a receive time. Never invent a duration.
+    let started_at_ms = received.filter(|at| *at <= row.ts_ms);
+    Ok(Some(clarp_kernel::conversation::TurnEnd {
+        id: format!("end-{}", note.id),
+        turn: note.turn,
+        closes: note.id.clone(),
+        trace_id: Some(trace.clone()),
+        status: "completed".into(),
+        started_at_ms,
+        ended_at_ms: row.ts_ms,
+        tool_count: 0,
+        note_count: 0,
+        never_ran: None,
+        replaced_by: None,
+        model: None,
+        tokens_in: None,
+        tokens_out: None,
+        context_tokens: None,
+        cost_micros: None,
+        provider_usage: Vec::new(),
+        cost_so_far: None,
+        total: None,
+        limits: None,
+        reason: None,
+        kind: None,
+    }))
+}
+
 /// Only a single, unqualified plan to run a check. Preserve independent
 /// observations, caveats, and any request for authorization.
 fn target(text: &str) -> Option<String> {

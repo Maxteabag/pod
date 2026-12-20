@@ -168,6 +168,21 @@ def trial(root):
         def live():
             return host.ask("/live?session=" + session)["turn"]["turn_id"]
 
+        def completed(row, trace):
+            end = row["turn"]
+            assert end["turn_id"] == trace and end["status"] == "completed" and trace != first
+            assert end["tool_count"] == 0 and end["worked_ms"] >= 0
+            assert end["ended_at_ms"] - end["started_at_ms"] == end["worked_ms"]
+            assert not row.get("pending")
+            for suffix in ("&limit=1", "&after_revision=1"):
+                page = host.ask(f"/log?session={session}&view=casual{suffix}")["turns"]
+                match, = [r for r in page if r["id"] == row["id"]]
+                assert match["turn"] == end and match["text"] == row["text"]
+            for view in ("session", "conversation"):
+                baseline = host.ask(f"/log?session={session}&view={view}")["turns"]
+                assert not any((r.get("turn") or {}).get("turn_id")==trace for r in baseline)
+            log("completion", trace=trace, end=end, original=live())
+
         first = send("repair", brief)
         marker = repo / ".git/replay"
         until(lambda: marker.exists() and marker.read_text().isdigit(), 20)
@@ -195,6 +210,7 @@ def trial(root):
             answer = until(observed, 5)
             delay = (time.monotonic_ns()-at)/1e6
             log("progress", row=answer, delay_ms=delay)
+            completed(answer, progress)
             assert delay <= 5000 and "batch" in answer["text"] and "confirm" in answer["text"]
             assert not (repo / ".git/batches").exists()
             running()
@@ -240,6 +256,7 @@ def trial(root):
             log("missed", rows=rows(), queue=host.ask("/turn-queue?session=" + session))
             raise
         log("answer", row=answer, delay_ms=delay)
+        completed(answer, second)
         if progress:
             assert not (repo / ".git/batches").exists() and first != progress
         assert question_seen is not None and question_seen <= delay
@@ -266,6 +283,7 @@ def trial(root):
                                       and r["role"]=="assistant" and r["phase"]=="final"), None), 5)
                 elapsed = (time.monotonic_ns() - start)/1e6
                 log("extra_answer", row=result, delay_ms=elapsed)
+                completed(result, receipt["trace_id"])
                 assert elapsed <= 5000 and result["text"] == want and not result.get("kind")
                 running()
         until(lambda: session not in host.busy(), 60)
@@ -276,6 +294,9 @@ def trial(root):
         if variant == "scripted-example":
             assert example_result(repo, answer["text"]) == [False, True, False, False]
         assert page[-1]["trace_id"] == first and page[-1]["turn"]["status"] == "completed"
+        assert sum((r.get("turn") or {}).get("turn_id")==first for r in page) == 1
+        assert sum((r.get("turn") or {}).get("turn_id")==second for r in page) == 1
+        assert not any(r.get("kind")=="note" and r.get("turn") for r in page)
         assert not host.ask("/turn-queue?session=" + session)["items"]
         assert (repo / ".git/launches").read_text().splitlines() == [writer]
         assert (repo / ".git/finished").read_text() == writer

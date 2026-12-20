@@ -532,6 +532,7 @@ pub(in crate::edge) async fn send_as_with(
     // arrival order, so a slow first answer cannot undo a later correction.
     let _casual_order;
     if casual {
+        let received_ms = app.clock.now_ms();
         let generation = member.agent.view().status.stop_generation;
         let (order, decision) = tokio::join!(
             member.agent.casual_order.lock(),
@@ -543,6 +544,10 @@ pub(in crate::edge) async fn send_as_with(
             return Err(ApiError::new(StatusCode::CONFLICT, "Stopped before this message was sent"));
         }
         if matches!(action, Action::Answer | Action::Citation | Action::Progress { .. } | Action::Cancel) {
+            let mut message = message;
+            if matches!(action, Action::Citation | Action::Progress { .. }) {
+                message.sent_at_ms = Some(received_ms);
+            }
             let Some(trace_id) = member.agent.casual(message, reply, Some(action)).await? else {
                 return Err(ApiError::new(
                     StatusCode::CONFLICT,

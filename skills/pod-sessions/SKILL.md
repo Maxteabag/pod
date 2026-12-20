@@ -23,6 +23,11 @@ The Host can answer from recent evidence while the chosen worker continues.
 Casual shows messages in the order the Host accepted them. A pending message
 is visible before the worker reads it. Use delivery information for execution
 state and honor `replace_required` on refresh.
+On sandbox Hosts advertising `casual_answer_completion` (contract 274),
+match a local calculation, citation or progress answer's completed
+`turn.turn_id` to the question's trace. Check the original task's own
+trace separately before reporting its outcome. Identical retries should
+reuse the original client message ID.
 The worker should report verified outcomes and use tell-user sparingly for
 important developments. A chatter acknowledgement does not prove execution.
 No released app support is claimed. Keep the existing chat setting elsewhere.
