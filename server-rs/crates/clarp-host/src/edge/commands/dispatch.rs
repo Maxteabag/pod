@@ -608,7 +608,9 @@ pub(in crate::edge) async fn send_as_with(
         }
     };
     let mut trace_id = trace_id;
-    if let Some((message, reply, action)) = acknowledgement {
+    if let Some((message, reply, action)) = acknowledgement
+        && (sent.duplicate || !reply.is_empty())
+    {
         let write = (!sent.duplicate).then_some(action);
         match member.agent.casual(message, reply, write).await {
             Ok(Some(saved)) if sent.duplicate => trace_id = saved,

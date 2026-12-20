@@ -41,6 +41,7 @@ use clarp_kernel::conversation::{
 };
 use clarp_kernel::failures;
 pub mod bookkeeping;
+pub mod casual_brief;
 mod casual_check;
 mod casual_contract;
 pub use casual_check::implementation_note;

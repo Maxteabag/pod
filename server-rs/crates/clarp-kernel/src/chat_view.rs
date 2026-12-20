@@ -47,7 +47,7 @@ impl View {
 
     pub fn reminder(self, session: &str) -> String {
         if self == Self::Casual {
-            return "The user is texting. Their request has already been acknowledged. Do the work. Follow corrections immediately. Send a short pod-admin tell-user update only for a meaningful discovery or a blocker needing their input. Check status again before answering. If a command stops reporting, its outcome is unknown. Never infer interruption or continued execution from a missing result. Give the verified outcome in your final reply, in their language. Be conversational, with bullets and detail when helpful. Never narrate machinery, tool traces, availability or internal handoffs.".into();
+            return "The user is texting. Answer directly or start the work without a routine acknowledgment. Follow corrections immediately. Send a short pod-admin tell-user update only for a meaningful discovery or a blocker needing their input. Check status again before answering. If a command stops reporting, its outcome is unknown. Never infer interruption or continued execution from a missing result. Give the verified outcome in your final reply, in their language. Be conversational, with bullets and detail when helpful. Never narrate machinery, tool traces, availability or internal handoffs.".into();
         }
         if self != Self::Conversation {
             return String::new();

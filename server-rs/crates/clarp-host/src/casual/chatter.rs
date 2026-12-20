@@ -178,6 +178,7 @@ pub(super) async fn ask(mirror: Value, text: String) -> Option<(Action, String)>
         return None;
     }
     let model = std::env::var("CLARP_CASUAL_MODEL").ok()?;
+    let instruction = clarp_actor::casual_brief::guidance(&text);
     let side = mirror["work"]["active"] == true
         && mirror["brief"]
             .as_str()
@@ -190,7 +191,7 @@ pub(super) async fn ask(mirror: Value, text: String) -> Option<(Action, String)>
             .proxy(None)
             .build();
         let agent: ureq::Agent = cfg.into();
-        let body = json!({"model":model,"messages":[{"role":"system","content":BRIEF},
+        let body = json!({"model":model,"messages":[{"role":"system","content":format!("{BRIEF}{instruction}")},
             {"role":"user","content":json!({"evidence":mirror,"newest":text}).to_string()}],
             "response_format":{"type":"json_object"}});
         let mut response = agent
