@@ -125,8 +125,8 @@ impl Worker {
                         changed["deleted_at"] = serde_json::json!(deleted);
                     }
                 }
-                if artifact.kind == "widget" {
-                    changed["artifact_type"] = serde_json::json!("widget");
+                if matches!(artifact.kind.as_str(), "widget" | "story") {
+                    changed["artifact_type"] = serde_json::json!(artifact.kind);
                 }
                 self.setup.hub.publish(changed, now);
                 news = true;

@@ -125,6 +125,7 @@ fn accept(app: &App, hook: Hook, rows: &mut Vec<Row>, row: Row) {
     if row.user && is_trivial_prompt(&row.text) {
         record(
             app,
+            "intentions",
             "capture",
             "skipped",
             Some(0),
@@ -180,6 +181,7 @@ async fn run_batch(app: &App, agent: &str, rows: &[Row]) {
     if before.is_empty() && !has_user {
         record(
             app,
+            "intentions",
             "capture",
             "skipped",
             Some(0),
@@ -198,14 +200,14 @@ async fn run_batch(app: &App, agent: &str, rows: &[Row]) {
         "open_intentions":open_items,
     });
     let start = Instant::now();
-    let evaluated = inference::evaluate(app, "capture", chat, &config, &policy, &input).await;
+    let evaluated = inference::evaluate(app, ("intentions", "capture"), chat, &config, &policy, &input).await;
     let latency = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
     match evaluated {
         Err(Failure::Skipped(reason)) => {
-            record(app, "capture", "skipped", Some(0), latency, Some(reason))
+            record(app, "intentions", "capture", "skipped", Some(0), latency, Some(reason))
         }
         Err(Failure::Error(reason, tokens)) => {
-            record(app, "capture", "error", tokens, latency, Some(reason))
+            record(app, "intentions", "capture", "error", tokens, latency, Some(reason))
         }
         Ok((verdict, tokens)) => {
             // Recheck the configuration and identity after the network call. An owner policy
@@ -227,8 +229,8 @@ async fn run_batch(app: &App, agent: &str, rows: &[Row]) {
                 Err("janitor_configuration_or_chat_changed")
             };
             match outcome {
-                Ok(outcome) => record(app, "capture", outcome, tokens, latency, None),
-                Err(reason) => record(app, "capture", "error", tokens, latency, Some(reason)),
+                Ok(outcome) => record(app, "intentions", "capture", outcome, tokens, latency, None),
+                Err(reason) => record(app, "intentions", "capture", "error", tokens, latency, Some(reason)),
             }
         }
     }
@@ -472,6 +474,7 @@ pub(super) async fn idle_loop(app: App) {
             for id in ids {
                 record(
                     &app,
+                    "intentions",
                     "idle",
                     "flagged",
                     Some(0),

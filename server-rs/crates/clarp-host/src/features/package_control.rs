@@ -211,6 +211,7 @@ pub(super) fn runtime_config(
 
 pub(super) fn record(
     app: &App,
+    module: &str,
     id: &str,
     outcome: &str,
     tokens: Option<u64>,
@@ -220,8 +221,8 @@ pub(super) fn record(
     let write = || -> rusqlite::Result<()> {
         let db = db(&app.config.data_dir)?;
         db.execute(
-            "INSERT INTO janitor_runs VALUES ('intentions', ?1, ?2, ?3, ?4, ?5, ?6)",
-            params![id, app.clock.now_ms(), outcome, tokens, latency_ms, reason],
+            "INSERT INTO janitor_runs VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![module, id, app.clock.now_ms(), outcome, tokens, latency_ms, reason],
         )?;
         Ok(())
     };

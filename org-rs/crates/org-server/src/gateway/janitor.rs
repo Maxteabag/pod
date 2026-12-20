@@ -38,7 +38,10 @@ impl Tag {
         let tier = parse_tier(read(NAMES[2])?).ok_or_else(forbidden)?;
         let ceiling = parse_tier(read(NAMES[3])?).ok_or_else(forbidden)?;
         if service != Service::Chat
-            || (module, janitor) != ("intentions", "capture")
+            || !matches!(
+                (module, janitor),
+                ("intentions", "capture") | ("stories", "storyteller")
+            )
             || tier > ceiling
         {
             return Err(forbidden());
@@ -90,5 +93,30 @@ fn parse_tier(raw: &str) -> Option<Tier> {
         "eu" => Some(Tier::Eu),
         "global" => Some(Tier::Global),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn storyteller_requires_its_own_module_and_an_admitted_chat_tier() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-pod-module-id", "stories".parse().unwrap());
+        headers.insert("x-pod-janitor-id", "storyteller".parse().unwrap());
+        headers.insert("x-pod-janitor-tier", "eu".parse().unwrap());
+        headers.insert("x-pod-janitor-ceiling", "eu".parse().unwrap());
+        let tag = Tag::read(&headers, Service::Chat).unwrap().unwrap();
+        assert_eq!(tag.module, "stories");
+        assert_eq!(tag.janitor, "storyteller");
+        assert!(Tag::read(&headers, Service::Stt).is_err());
+        headers.insert("x-pod-janitor-ceiling", "local".parse().unwrap());
+        assert!(Tag::read(&headers, Service::Chat).is_err());
+        headers.insert("x-pod-janitor-ceiling", "eu".parse().unwrap());
+        headers.insert("x-pod-module-id", "intentions".parse().unwrap());
+        assert!(Tag::read(&headers, Service::Chat).is_err());
+        headers.insert("x-pod-janitor-id", "capture".parse().unwrap());
+        assert!(Tag::read(&headers, Service::Chat).is_ok());
     }
 }

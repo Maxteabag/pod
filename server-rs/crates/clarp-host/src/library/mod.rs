@@ -136,9 +136,70 @@ impl DecisionGuard {
     }
 }
 
+/// Rechecked inside the publishing actor, including competing manual posts.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoryGuard {
+    pub conversation: String,
+    pub head: u64,
+    pub queue_revision: u64,
+}
+
+impl StoryGuard {
+    pub(crate) fn eligible(agent: &AgentRecord) -> bool {
+        agent.deleted_at_ms.is_none()
+            && agent.archived_at_ms.is_none()
+            && !agent.is_janitor
+            && !agent.is_oracle_internal
+            && agent.parent_agent_id.is_none()
+            && !agent.is_helper_chat()
+            && !agent.bound()
+    }
+
+    pub(crate) fn blocked(book: &ArtifactBook, reference: &str, now: i64) -> Option<&'static str> {
+        let mut recent = 0;
+        let mut cooling = false;
+        for item in book.artifacts().filter(|a| a.kind == "story") {
+            // A discarded story must never be resurrected by replaying its reply.
+            if item.reference_id == reference {
+                return Some("already_posted");
+            }
+            if item.deleted_at.is_none() {
+                let age = now.saturating_sub(item.created_at);
+                recent += i32::from(age < 86_400_000);
+                cooling |= age < 10_800_000;
+            }
+        }
+        if recent >= 2 {
+            Some("daily_cap")
+        } else {
+            cooling.then_some("cooldown")
+        }
+    }
+}
+
+pub(crate) async fn publish_story(
+    target: &Member,
+    body: &Map<String, Value>,
+    reference_id: String,
+    guard: StoryGuard,
+) -> Result<(), ApiError> {
+    let new = New {
+        kind: "story".into(),
+        status: "ready".into(),
+        title: said(body, "title", ""),
+        summary: said(body, "summary", ""),
+        payload: body.get("payload").cloned(),
+        reference_id,
+        ..New::default()
+    };
+    ask_agent(target, Want::Story(new, guard)).await?;
+    Ok(())
+}
+
 /// What is asked of one agent's artifacts.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Want {
+    Story(New, StoryGuard),
     Create {
         new: New,
         /// Another agent has an artifact with the id this one is to get.
