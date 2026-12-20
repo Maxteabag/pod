@@ -353,6 +353,12 @@ fn asks_replay(words: &str) -> bool {
             | "has the replay finished"
             | "did the replay finish"
             | "was the replay interrupted"
+            | "was the replay cut off"
+            | "was replay cut off"
+            | "did the replay get cut off"
+            | "did the replay stop"
+            | "did the replay get cancelled"
+            | "is the replay still going"
             | "did the replay get interrupted"
             | "what happened to the replay"
             | "what's the replay status"
@@ -365,6 +371,8 @@ fn asks_replay(words: &str) -> bool {
 fn casual_replay_status_does_not_swallow_instructions() {
     assert!(asks_replay("how’s it going? is the replay still running"));
     assert!(asks_replay("was the replay interrupted"));
+    assert!(asks_replay("was the replay cut off"));
+    assert!(!asks_replay("was the replay cut off? run it again"));
     assert!(!asks_replay("did the replay finish? rerun it"));
     assert!(!asks_replay("stop the replay"));
 }
