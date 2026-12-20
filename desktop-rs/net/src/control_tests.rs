@@ -84,6 +84,7 @@ async fn oracle_routes_the_contact_and_exchanges_pcm_until_stop() {
         .unwrap();
     let peer = tokio::spawn(async move {
         let (io, _) = listener.accept().await.unwrap();
+        #[expect(clippy::result_large_err, reason = "the WebSocket handshake fixes the HTTP error response type")]
         let mut ws = tokio_tungstenite::accept_hdr_async(io, |req: &Request, resp: Response| {
             assert_eq!(
                 req.uri(),
