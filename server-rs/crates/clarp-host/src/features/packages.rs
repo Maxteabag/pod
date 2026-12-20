@@ -157,7 +157,7 @@ pub(super) const PODCASTS: Package = package(
     &[],
 );
 pub(super) const RECORDINGS: Package = package(
-    &[surface("library", "Recordings", "Save, play and search audio recordings and transcripts.")],
+    &[surface("library", "Recordings", "Record audio, sync automatically to the Host, play and search recordings, and give agents access to audio files with pod-recordings.")],
     &["pod-recordings"],
 );
 pub(super) const STORIES: Package = Package {
