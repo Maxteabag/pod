@@ -890,10 +890,19 @@ pub(super) fn settings_scopes(out: String) {
         ("client", None, ""),
     ] {
         let folder = out.clone();
+        let mut ready = None;
         stages.push((
             "settings scope changes",
             Box::new(move |_, w, elapsed| {
-                if elapsed < settle || !w.get_settings_focused() {
+                if !w.get_settings_focused() || w.get_settings_scope() != expected {
+                    ready = None;
+                    return false;
+                }
+                // A slow paint may consume the stage timer before the new
+                // tab has even started its transition.
+                let frame = headless::frames_drawn();
+                let (start, first) = *ready.get_or_insert((elapsed, frame));
+                if elapsed - start < settle || frame < first + 2 {
                     return false;
                 }
                 scope(w, expected);
@@ -906,6 +915,7 @@ pub(super) fn settings_scopes(out: String) {
                 } else if !key.is_empty() {
                     headless::press(key);
                 } else {
+                    shot(&folder, "scope-client-return");
                     headless::press(Key::Escape);
                 }
                 true
