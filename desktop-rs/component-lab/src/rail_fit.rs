@@ -379,3 +379,86 @@ fn a_visible_selection_survives_shrinking_the_rail() {
     capture(&show(280), "selected-search");
     assert!(bounds(&window)["search"].1 >= start);
 }
+
+// Drive the real rail with a deterministic display clock and no shader.
+// Measure the accent mark, so a fading icon cannot pass as a moving pill.
+#[test]
+fn static_theme_rail_glides_and_reduce_motion_snaps_mid_flight() {
+    use std::{cell::Cell, time::Duration};
+
+    struct Clock {
+        window: Rc<MinimalSoftwareWindow>,
+        now: Rc<Cell<Duration>>,
+    }
+    impl Platform for Clock {
+        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+            Ok(self.window.clone())
+        }
+        fn duration_since_start(&self) -> Duration {
+            self.now.get()
+        }
+    }
+
+    let sw = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let now = Rc::new(Cell::new(Duration::from_secs(1)));
+    slint::platform::set_platform(Box::new(Clock {
+        window: sw.clone(),
+        now: now.clone(),
+    }))
+    .unwrap();
+    let window = LabWindow::new().unwrap();
+    let look = window.global::<ChatLook>();
+    assert!(!look.get_spring_motion());
+    look.set_interactive(true);
+    window.set_story("nav-rail".into());
+    window.set_rail_primary(items(&["chats", "artifacts", "updates"]));
+    window.set_rail_footer(items(&["settings"]));
+    window.show().unwrap();
+    let frame = |ms| {
+        now.set(now.get() + Duration::from_millis(ms));
+        render_image(&sw, 140, 440, 2.)
+    };
+    for theme in [
+        "nordic-paper",
+        "swiss-editorial",
+        "obsidian-frost-dark",
+        "teenage-tactile",
+    ] {
+        apply_theme(&window, theme);
+        assert!(look.get_spring_motion(), "{theme}");
+        window.set_rail_surface("chats".into());
+        frame(0);
+        frame(400);
+        let boxes = bounds(&window);
+        let mark = |image: RgbaImage| {
+            let color = window.global::<Palette>().get_accent();
+            let ink = Rgba([color.red(), color.green(), color.blue(), 255]);
+            let x = (2. * boxes["chats"].0).round() as u32 + 3;
+            let rows: Vec<_> = (0..image.height())
+                .filter(|&y| color_dist(*image.get_pixel(x, y), ink) < 8)
+                .collect();
+            assert!(rows.len() > 20, "{theme}: missing selection mark");
+            rows[rows.len() / 2] as f32 / 2.
+        };
+        let center = |id: &str| boxes[id].1 + 0.5 * boxes[id].3;
+        let start = mark(frame(0));
+        assert!((start - center("chats")).abs() < 2., "{theme}");
+        window.set_rail_surface("settings".into());
+        frame(0);
+        let first = mark(frame(17));
+        let second = mark(frame(17));
+        assert!(
+            start < first && first < second && second < center("settings"),
+            "{theme}"
+        );
+        look.set_reduced_motion(true);
+        assert!((mark(frame(0)) - center("settings")).abs() < 2., "{theme}");
+        window.set_rail_surface("updates".into());
+        frame(0);
+        assert!((mark(frame(0)) - center("updates")).abs() < 2., "{theme}");
+        look.set_reduced_motion(false);
+        look.set_window_shown(false);
+        assert!(!look.get_spring_motion());
+        look.set_window_shown(true);
+    }
+}

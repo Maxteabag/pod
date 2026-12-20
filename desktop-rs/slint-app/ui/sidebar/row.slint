@@ -159,7 +159,7 @@ export component ScopePill inherits Button {
             overflow: elide;
         }
     }
-    if root.on && Design.ruled && !Design.borderless: Rectangle {
+    if root.on && Design.ruled && !Design.borderless && !ChatLook.interactive: Rectangle {
         x: Space.tight;
         width: parent.width - 2 * Space.tight;
         height: Design.stroke;

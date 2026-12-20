@@ -1,3 +1,5 @@
+import { ChatLook } from "design.slint";
+
 export global LiquidPrism {
     in property <bool> enabled;
     in property <bool> gpu;
@@ -25,25 +27,35 @@ export component LiquidBackdrop inherits Image {
     min-height: 0px;
 }
 
-// Retarget from the currently drawn value. Remove the animation clock
-// dependency as soon as the spring settles or motion is disabled.
-export component LiquidControl inherits Rectangle {
-    in property <bool> motion;
-    in property <bool> over;
-    in property <bool> held;
-    property <float> wanted: self.held ? 0.955 : self.over ? 1.025 : 1;
-    property <float> destination: 1;
-    property <float> start-scale: 1;
+// Retarget from the last displayed value, even on quick reversals. Only
+// read the display clock during a transition. No wallpaper timer is needed.
+export component SpringValue inherits Rectangle {
+    width: 0px;
+    height: 0px;
+    in property <float> target;
+    in property <duration> period: 240ms;
+    property <float> destination;
+    property <float> origin;
     property <duration> started;
     property <bool> moving;
-    changed wanted => {
-        self.start-scale = self.factor;
-        self.destination = self.wanted;
-        self.started = animation-tick();
-        self.moving = self.motion && LiquidPrism.gpu;
+    init => { self.destination = self.target; }
+    changed target => {
+        self.origin = self.value;
+        self.destination = self.target;
+        self.moving = ChatLook.spring-motion && self.origin != self.destination;
+        if (self.moving) { self.started = animation-tick(); }
     }
-    property <float> factor: !self.moving || !self.motion || !LiquidPrism.gpu ? self.destination
-        : self.start-scale + (self.destination - self.start-scale) * LiquidPrism.response((animation-tick() - self.started) / (self.held ? 135ms : 240ms));
-    changed factor => { if (self.factor == self.destination) { self.moving = false; } }
-    transform-scale: self.motion && LiquidPrism.gpu ? self.factor : 1;
+    out property <float> value: !ChatLook.spring-motion ? self.target : !self.moving ? self.destination
+        : self.origin + (self.destination - self.origin) * LiquidPrism.response((animation-tick() - self.started) / self.period);
+    changed value => { if (self.value == self.destination) { self.moving = false; } }
+}
+
+export component LiquidControl inherits Rectangle {
+    in property <bool> over;
+    in property <bool> held;
+    feedback := SpringValue {
+        target: root.held ? 0.955 : root.over ? 1.025 : 1;
+        period: root.held ? 135ms : 240ms;
+    }
+    transform-scale: ChatLook.spring-motion ? feedback.value : 1;
 }

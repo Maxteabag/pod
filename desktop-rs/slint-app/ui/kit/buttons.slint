@@ -2,14 +2,13 @@ import { LiquidPrism, LiquidControl } from "../liquid_backdrop.slint";
 import { ControlLabel } from "../theme.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
-import { Palette, Look, ChatLook } from "../theme.slint";
+import { Palette, Look } from "../theme.slint";
 import { Keys, TooltipArea } from "../tooltip.slint";
 
 // Pure-props button primitives. Only theme tokens are read here; no bridge globals.
 
 // A square icon button with a hover tooltip and accessible label.
 export component IconButton inherits LiquidControl {
-    motion: !ChatLook.reduced-motion;
     over: root.enabled && touch.has-hover;
     held: root.enabled && touch.pressed;
     in property <image> icon;
@@ -63,7 +62,6 @@ export component IconButton inherits LiquidControl {
 
 // A pill button with an optional icon and a short label.
 export component IconTextButton inherits LiquidControl {
-    motion: !ChatLook.reduced-motion;
     over: root.enabled && touch.has-hover;
     held: root.enabled && touch.pressed;
     in property <image> icon;
@@ -132,7 +130,6 @@ export component IconTextButton inherits LiquidControl {
 
 // A compact text button for labelled actions.
 export component TextButton inherits LiquidControl {
-    motion: !ChatLook.reduced-motion;
     over: root.enabled && touch.has-hover;
     held: root.enabled && touch.pressed;
     in property <string> text;

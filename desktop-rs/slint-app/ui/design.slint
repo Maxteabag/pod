@@ -6,6 +6,10 @@ export global ChatLook {
     in property <bool> live-status-line;
     in property <bool> reduced-motion;
     in property <bool> window-shown: true;
+    // Native windows animate on the display clock, including with a still
+    // wallpaper. Software snapshots and layout probes keep settled geometry.
+    in property <bool> interactive;
+    out property <bool> spring-motion: self.interactive && self.window-shown && !self.reduced-motion;
     // Settings → Send animation (on by default): a sent message flies from
     // the composer to its place in the chat.
     in property <bool> send-animation: true;

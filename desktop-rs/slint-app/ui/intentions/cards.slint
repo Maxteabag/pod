@@ -42,11 +42,11 @@ export component FilterChip inherits GlassSegment {
     height: Grid.u15;
     width: chip-row.preferred-width;
     border-radius: Look.r-control;
-    background: Glass.enabled && root.selected ? transparent : root.selected ? Palette.accent
+    background: Glass.shared-pill && root.selected ? transparent : root.selected ? Palette.accent
         : touch.has-hover ? Palette.hover
         : Glass.control;
     border-width: Grid.pixel;
-    border-color: Glass.enabled && root.selected ? transparent : root.selected ? Palette.accent : Palette.border;
+    border-color: Glass.shared-pill && root.selected ? transparent : root.selected ? Palette.accent : Palette.border;
     accessible-role: button;
     accessible-label: root.label + " (" + root.count + ")";
     accessible-action-default => { root.clicked(); }
@@ -57,14 +57,14 @@ export component FilterChip inherits GlassSegment {
         alignment: center;
         Text {
             text: root.label;
-            color: root.selected && !Glass.enabled ? Palette.accent-text : Palette.text;
+            color: root.selected && !Glass.shared-pill ? Palette.accent-text : Palette.text;
             font-size: ChromeText.detail;
             font-weight: 600;
             vertical-alignment: center;
         }
         Text {
             text: root.count;
-            color: Glass.enabled && root.selected ? Palette.text : root.selected ? Palette.accent-text.with-alpha(0.8) : Palette.muted;
+            color: Glass.shared-pill && root.selected ? Palette.text : root.selected ? Palette.accent-text.with-alpha(0.8) : Palette.muted;
             font-size: ChromeText.note;
             font-weight: 600;
             vertical-alignment: center;

@@ -37,7 +37,7 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
             target-bounds: ArtifactPanelBridge.aux-tab == "canvas" ? canvas.pill
                 : ArtifactPanelBridge.aux-tab == "diffs" ? diffs.pill
                 : ArtifactPanelBridge.aux-tab == "jobs" ? jobs.pill : terminal.pill;
-            visible: Glass.enabled && ArtifactPanelBridge.aux-tab != "sources";
+            visible: Glass.shared-pill && ArtifactPanelBridge.aux-tab != "sources";
         }
         canvas := ToolGroup {
             room: strip.width;
