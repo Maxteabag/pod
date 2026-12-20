@@ -91,8 +91,15 @@ fn local(words: &str, mirror: &Value) -> (Action, String) {
         "hei" | "hallo" => "Hei! Hva tenker du på?",
         "thanks" | "thank you" => "Anytime!",
         "takk" => "Bare hyggelig!",
-        "status" | "how's it going" | "any update" | "any progress" | "any updates"
-        | "what are you doing" | "progress" => {
+        "still working"
+        | "are you still working"
+        | "status"
+        | "how's it going"
+        | "any update"
+        | "any progress"
+        | "any updates"
+        | "what are you doing"
+        | "progress" => {
             if let Some(result) = mirror["milestones"]
                 .as_array()
                 .into_iter()

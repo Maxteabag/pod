@@ -290,6 +290,11 @@ impl AgentHandle {
         + Send
         + 'static,
     ) -> Option<T> {
+        // Casual snapshots resolve pending user messages against the
+        // actor's own queue in the same read.
+        if which.in_send_order() {
+            return None;
+        }
         if self.accepting_work().is_err() {
             return None;
         }

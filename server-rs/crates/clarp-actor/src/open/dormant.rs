@@ -117,7 +117,7 @@ pub fn dormant_before(
         imported_anchors: Some(&imported),
         anchor_cache: Some(&anchors),
     };
-    let page = conversation::older(log, item.seq, &[], span, limit, which)?;
+    let page = conversation::older(log, conversation::cursor(&item, which, span.floor), &[], span, limit, which)?;
     dormant_with_sessions(log, meta, page).map(Some)
 }
 

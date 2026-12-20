@@ -201,10 +201,23 @@ impl Actor {
             })?;
             with.push(NewItem::new(kind::TRACE, now_ms, owner).keyed(trace_key(trace)));
         }
-        let encoded = if reservation.is_some() || marks.wait_for_turn {
+        // The waiting item is the first item of accept_message_with.
+        // Its position survives simultaneous sends and clock changes.
+        let ordered = matches!(admission, Admission::Queue | Admission::Direct | Admission::Later)
+            && marks.coordination.is_none()
+            && message.origin.is_user()
+            && message.sender.is_none()
+            && !message.in_call()
+            && !self.recorder.agent().starts_at_once(admission)
+            && self.turn_settings.as_ref().is_some_and(|read|
+                read().chat_view == clarp_kernel::chat_view::View::Casual);
+        let encoded = if reservation.is_some() || marks.wait_for_turn || ordered {
             serde_json::to_value(message).and_then(|mut row| {
                 if let Some(reservation) = reservation {
                     row["_call_opening"] = reservation;
+                }
+                if ordered {
+                    row["_casual_order"] = (self.recorder.last_seq() + 1).into();
                 }
                 if marks.wait_for_turn {
                     row["_wait_for_turn"] = true.into();

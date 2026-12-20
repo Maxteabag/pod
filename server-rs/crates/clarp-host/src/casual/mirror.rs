@@ -89,18 +89,26 @@ fn history(page: &Page, active: Option<u64>) -> Value {
 pub(super) async fn snapshot(member: &Member) -> Result<Value, Unavailable> {
     let page = member
         .agent
-        .tail(256, Which::chat(false).hide_coordination())
+        .tail(256, Which::chat(false).hide_coordination().by_send())
         .await?;
     let active = member.agent.view().status.live.as_ref().map(|l| l.turn.0);
     let mut mirror = history(&page, active);
-    let (queue, _) = member.agent.queue().await?;
+    // Pending and executed words must come from one snapshot. A
+    // separate queue read can lose or duplicate a request at handoff.
     mirror["pending_user_words"] = Value::Array(
-        queue
+        page.entries
             .iter()
-            .filter(|w| w.origin.is_user_send() && w.sender_agent_id.is_none())
-            .rev()
-            .take(10)
-            .map(|w| Value::String(clip(&w.text, 240)))
+            .filter_map(|row| match &row.entry {
+                Entry::Message(m)
+                    if row.live
+                        && row.coordination.is_none()
+                        && m.origin.is_user()
+                        && m.sender.is_none() =>
+                {
+                    Some(Value::String(clip(&m.text, 240)))
+                }
+                _ => None,
+            })
             .collect(),
     );
     let view = member.agent.view();

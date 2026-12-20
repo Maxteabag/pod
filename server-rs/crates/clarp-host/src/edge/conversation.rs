@@ -49,6 +49,7 @@ pub(super) async fn log(
     let after_revision = query.after_revision.filter(|rev| *rev > 0);
     let cache_key =
         if owner_reader
+            && !query.view.as_deref().is_some_and(|v| clarp_kernel::chat_view::View::parse(v) == Some(clarp_kernel::chat_view::View::Casual))
             && no_delivery_params
             && let Some(member) = app.anyone(&query.session)
         {
@@ -301,7 +302,9 @@ pub(super) async fn log_answer(app: &App, query: LogQuery) -> Result<Value, ApiE
     } else {
         which
     };
-    let which = if matches!(view, Some(View::Conversation | View::Casual)) {
+    let which = if view == Some(View::Casual) {
+        which.conversation_view(hides).by_send()
+    } else if view == Some(View::Conversation) {
         which.conversation_view(hides)
     } else {
         which
@@ -309,7 +312,11 @@ pub(super) async fn log_answer(app: &App, query: LogQuery) -> Result<Value, ApiE
     // "After revision 0" is how a client that has nothing yet asks: it gets the newest page.
     let after = query.after_revision.filter(|revision| *revision > 0);
     let older = query.before.is_some();
-    let (page, replace) = if let Some(revision) = after {
+    // A queued row may disappear on withdrawal without a new execution
+    // row. Refresh the selected window instead of appending stale deltas.
+    let (page, replace) = if which.in_send_order() && after.is_some() {
+        (member.agent.tail(limit, which).await?, true)
+    } else if let Some(revision) = after {
         let page = member.agent.after(revision, limit, which).await?;
         // A client that holds another conversation must drop what it has.
         let replace = page.ended_for(revision);
@@ -341,6 +348,16 @@ pub(super) async fn log_answer(app: &App, query: LogQuery) -> Result<Value, ApiE
                 policy.replaces(query.coordination_read.as_deref().unwrap_or(""))
             }));
     let mut answer = wire::log_response(&member.record, status, &page, replace, hides);
+    if which.in_send_order()
+        && let Some(rows) = answer["turns"].as_array_mut()
+    {
+        for (row, version) in rows.iter_mut().zip(&page.entries) {
+            if matches!(version.entry, clarp_kernel::conversation::Entry::Message(_)) && version.live {
+                row["pending"] = json!(true);
+                row["sent_at"] = row["timestamp"].clone();
+            }
+        }
+    }
     if let Some(policy) = policy {
         answer["coordination"] = json!(policy);
     }

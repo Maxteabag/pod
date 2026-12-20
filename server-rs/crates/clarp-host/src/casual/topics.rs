@@ -120,6 +120,13 @@ pub(super) fn answer(text: &str, mirror: &Value) -> Option<(Action, String)> {
             "They're proposed roles for {roles}. I don't see any helpers assigned to me right now."
         ));
     }
+    if matches!(
+        words.trim_end_matches('?'),
+        "where are the helpers" | "where are the sub-agents"
+    ) && mirror["direct_helpers"] == 0
+    {
+        return reply("I don't see any helpers assigned to me right now.".into());
+    }
     // Leave execution to the chosen worker. Preserve the user's exact
     // constraint, including units, and state which subject it amends.
     let limit = words
