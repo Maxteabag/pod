@@ -5,7 +5,7 @@ sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
 case "$model" in
     scripted-compat-ack|scripted-compat-late|scripted-compat-codex|scripted-compat-claude|scripted-compat-plain|scripted-compat-unbound) ;;
-    scripted-contract-repair|scripted-contract-restored|scripted-contract-errors|scripted-contract-restart|scripted-contract-direct|scripted-contract-late|scripted-contract-conflict|scripted-contract-spoof) ;;
+    scripted-contract-status|scripted-contract-repair|scripted-contract-restored|scripted-contract-errors|scripted-contract-restart|scripted-contract-direct|scripted-contract-late|scripted-contract-conflict|scripted-contract-spoof) ;;
     scripted-updates-success|scripted-updates-codex|scripted-updates-claude|scripted-updates-direct|scripted-updates-wrapped|scripted-updates-quiet|scripted-updates-truncated|scripted-updates-session|scripted-updates-conversation) ;;
     scripted-whole-promise|scripted-whole-promise-claude|scripted-whole-unheld|scripted-whole-unheld-claude|scripted-whole|scripted-whole-claude|scripted-whole-plain|scripted-whole-restore|scripted-whole-fact) ;;
     scripted-cache-promise|scripted-cache-choice-a-claude|scripted-cache-choice-b-claude) ;;
@@ -98,6 +98,10 @@ if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub ||
     fi
     if [[ "$model" == scripted-contract-* ]]; then
         driver=contract.py
+        if [[ "$model" == scripted-contract-status ]]; then
+            python3 -B scripts/casual-round1/contract.py --prepare "$lab/artifacts" > "$scratch/scripts/casual-eval/status.txt"
+            extra="$extra status.txt"
+        fi
         git archive ac9a0523f6b3bd0ecc134157d08bdfe89a22681c server-rs/tools/casual-lab/pending_policy.py |
             tar -xf - -C "$scratch/scripts/casual-eval"
     fi
