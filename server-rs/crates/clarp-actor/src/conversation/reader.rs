@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use clarp_kernel::conversation::{Commentary, Entry, TurnEnd};
 use clarp_kernel::journal::kind;
-use clarp_ports::log::{AgentLog, Item, Seq};
+use clarp_ports::log::{AgentLog, Item, Kinds, Seq};
 
 use crate::{ActorError, helper_cells};
 use super::anchors::{Anchor, AnchorCache, TurnAnchors, find_anchors, read_into_turn};
