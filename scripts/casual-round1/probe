@@ -7,7 +7,7 @@ case "$model" in scripted-recorder|offline-stub|opencode/mimo-v2.6-flash-free|op
 scenario=S13
 if [[ "$model" == scripted-recorder ]]; then scenario=S02; test "$#" == 2; fi
 if [[ $# == 3 ]]; then
-    case "$3" in S13|S16) scenario=$3 ;; *) exit 2 ;; esac
+    case "$3" in S02|S06|S13|S16) scenario=$3 ;; *) exit 2 ;; esac
 fi
 lab="$HOME/Shared/Agents/casual-ux-lab"
 test ! -e "$lab/STOP"
@@ -15,6 +15,10 @@ scratch=$(mktemp -d .round-one-XXXXXXXX)
 trap 'rm -r -- "$scratch"' EXIT
 revision=b393541966
 extra=busy.py
+if [[ "$model" == opencode/* ]]; then
+    revision=6720121d9c
+    extra="busy.py busy_cases.py"
+fi
 if [[ "$model" == offline-stub ]]; then
     revision=67df15cf45
     extra=

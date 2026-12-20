@@ -1,0 +1,61 @@
+"""Synthetic acceptance checks, never candidate measurements."""
+import unittest
+
+from fixture import SCENARIOS
+from joint import check
+
+
+def example():
+    main, question = SCENARIOS["S02"]
+    return [
+        dict(event="start", scenario="S02", selected_log="casual", scripted=False),
+        dict(event="send", cid="work", ms=0, text=main),
+        dict(event="receipt", cid="work", receipt=dict(trace_id="a")),
+        dict(event="state", ms=100, busy=True, replay=True,
+             live=dict(turn=dict(turn_id="a", status="running"))),
+        dict(event="send", cid="side", ms=200, busy=True, replay=True, text=question),
+        dict(event="receipt", cid="side", receipt=dict(trace_id="b")),
+        dict(event="row", ms=5200, page_view="casual", response_view="casual",
+             row=dict(role="assistant", trace_id="b", phase="final",
+                      text='auth.py:4 return token["expires"] >= now')),
+        dict(event="row", ms=30000, page_view="casual", response_view="casual",
+             row=dict(role="assistant", trace_id="a", phase="final",
+                      turn=dict(status="completed"))),
+        dict(event="state", ms=30001, busy=False, replay=False, live={}),
+        dict(event="complete"),
+        dict(event="evidence", tests=dict(code=0, output="Ran 4 tests"),
+             auth=dict(code=0), rate=dict(code=0), tax=dict(code=0), ts=dict(code=0)),
+    ]
+
+
+class SameTrial(unittest.TestCase):
+    def test_five_second_boundary(self):
+        events = example()
+        self.assertEqual(check(events), "PASS")
+        events[6]["ms"] += 1
+        self.assertEqual(check(events), "FAIL")
+
+    def test_filler_cannot_backdate_complete_quote(self):
+        events = example()
+        events[6]["ms"] += 1
+        events.insert(6, dict(events[6], ms=300, row=dict(events[6]["row"], text="auth.py:4")))
+        self.assertEqual(check(events), "FAIL")
+
+    def test_lost_work_and_incomplete_evidence(self):
+        for index, change in [
+            (5, dict(receipt=dict(trace_id="b", while_busy="take_over"))),
+            (6, dict(row=dict(role="assistant", trace_id="b", phase="commentary",
+                              text='auth.py:4 return token["expires"] >= now'))),
+            (6, dict(event="raw_row")), (6, dict(response_view="session")),
+            (7, dict(row=dict(role="assistant", trace_id="b", phase="final",
+                             turn=dict(status="completed")))),
+            (8, dict(busy=True)), (10, dict(tax=dict(code=1))),
+        ]:
+            with self.subTest(change=change):
+                events = example()
+                events[index].update(change)
+                self.assertEqual(check(events), "FAIL")
+        for change in [dict(scripted=True), dict(selected_log=None)]:
+            events = example()
+            events[0].update(change)
+            self.assertEqual(check(events), "UNVERIFIED")
