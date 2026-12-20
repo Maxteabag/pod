@@ -102,6 +102,15 @@ pub fn project_card_hints(
     hints
 }
 
+/// A plan can carry a single goal sentence or a goal with its own history.
+pub fn plan_outcome(plan: &Value) -> &str {
+    let goal = &plan["goal"];
+    goal.as_str()
+        .or_else(|| goal.get("outcome")?.as_str())
+        .unwrap_or_default()
+        .trim()
+}
+
 /// Goal history Markdown lines under a plan's steps, newest first.
 pub fn goal_history_lines(plan: &Value, hydration: Hydration) -> Vec<String> {
     let Some(goal) = plan.get("goal").filter(|g| g.is_object()) else {
@@ -197,19 +206,10 @@ pub fn project_artifact_detail(
     let (summary, body) = match text(artifact, "type").as_str() {
         "plan" => {
             let plan = artifact.get("plan").filter(|p| p.is_object())?;
-            let goal_summary = match plan.get("goal") {
-                Some(Value::String(s)) => s.clone(),
-                Some(Value::Object(obj)) => obj
-                    .get("outcome")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                _ => String::new(),
-            };
             // i18n: plan viewer summary: steps done of all; {} is "3/5"
             let summary = [
                 text(plan, "title"),
-                goal_summary,
+                plan_outcome(plan).to_owned(),
                 // i18n: Artifact details, count of completed plan steps
                 tr!("{} done", card.progress_count),
             ]
@@ -306,6 +306,8 @@ pub fn project_artifact_detail(
             (
                 if build.is_empty() {
                     card.revision.clone()
+                } else if card.revision.is_empty() {
+                    format!("{} {build}", tr!("release" => "Build"))
                 } else {
                     // i18n: Artifact details, version label with the revision first and the build number second
                     tr!("{0} · build {1}", card.revision, build)

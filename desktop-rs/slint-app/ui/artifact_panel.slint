@@ -29,6 +29,20 @@ export {
     PanelFileDiffItem, PanelTerminalEntry, PanelSourceItem, ArtifactPanelBridge,
 }
 
+// Keep the goal with the first row so it can scroll away with the steps.
+component PlanOutcome inherits VerticalLayout {
+    padding-bottom: Space.room;
+    Text {
+        text: ArtifactPanelBridge.plan-outcome;
+        color: Palette.text;
+        font-size: ChatText.body * ArtifactPanelBridge.zoom;
+        wrap: word-wrap;
+        accessible-role: text;
+        accessible-id: "reader-plan-outcome";
+        accessible-label: self.text;
+    }
+}
+
 // live chat workspace with a smooth width animation and draggable left resize
 // sash, or expands to fullscreen when toggled.
 export component ArtifactSidePanel inherits Rectangle {
@@ -39,7 +53,10 @@ export component ArtifactSidePanel inherits Rectangle {
     callback pane-activated();
 
     property <length> min-panel: Grid.u150;
-    property <length> max-panel: Math.max(Grid.u160, root.workspace-width * 0.72);
+    // The host surface can reserve room for controls beside the reader.
+    in property <length> reserved-width;
+    property <length> max-panel: Math.max(root.min-panel,
+        Math.min(Math.max(Grid.u160, root.workspace-width * 0.72), root.workspace-width - root.reserved-width));
     property <bool> resizing;
     property <bool> export-menu-open: false;
     property <bool> version-menu-open: false;
@@ -767,6 +784,7 @@ export component ArtifactSidePanel inherits Rectangle {
                             padding-right: Space.large;
                             padding-top: index == 0 ? Space.small : 0px;
                             padding-bottom: index + 1 == fitted-table.rows.length ? Space.small : 0px;
+                            if index == 0 && ArtifactPanelBridge.plan-outcome != "": PlanOutcome { }
                             FittedTableRow {
                                 data-row: data-row;
                                 row-index: index;
@@ -804,6 +822,7 @@ export component ArtifactSidePanel inherits Rectangle {
                             padding-right: Space.large;
                             padding-top: Space.small;
                             padding-bottom: Space.small;
+                            if block-index == 0 && ArtifactPanelBridge.plan-outcome != "": PlanOutcome { }
                             Block {
                                 block: block;
                                 reader-line: block-index == ArtifactPanelBridge.reader-target ? ArtifactPanelBridge.reader-line : -1;

@@ -8,7 +8,7 @@ mod helpers;
 
 pub use card::project_artifact_card;
 pub use detail::{
-    CardHintInput, goal_history_lines, has_artifact_detail, project_artifact_detail, project_card_hints,
+    CardHintInput, goal_history_lines, has_artifact_detail, plan_outcome, project_artifact_detail, project_card_hints,
 };
 pub use helpers::{
     badge, card_label, clipped_cells, clock_now, countdown, epoch, host_path, https_sources,

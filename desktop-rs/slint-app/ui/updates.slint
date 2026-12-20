@@ -73,7 +73,7 @@ component ArtifactCard inherits Rectangle {
         spacing: Space.normal;
         HorizontalLayout {
             Text { text: root.artifact.kind; color: Palette.muted; font-size: ChromeText.note; font-weight: 600; horizontal-stretch: 1; }
-            Text { text: root.artifact.outcome; color: root.artifact.failed ? Palette.danger : Palette.muted; font-size: ChromeText.small; }
+            if root.artifact.outcome != "": Text { text: root.artifact.outcome; color: root.artifact.failed ? Palette.danger : Palette.muted; font-size: ChromeText.small; }
         }
         Text { text: root.artifact.title; color: Palette.text; font-size: ChromeText.copy; font-weight: 600; wrap: word-wrap; }
         if root.artifact.summary != "": Text {

@@ -16,7 +16,7 @@ pub(super) fn release_stages(out: &str) -> Vec<Stage> {
             let failed = card(window, "rel-failed").expect("failed");
             check(failed.revision == "deadbeef" && failed.release_state == "failed", &format!("without a version, its commit: {:?} {:?}", failed.revision, failed.release_state));
             let active = card(window, "rel-active").expect("active");
-            check(active.revision == "Unknown revision" && active.release_state == "active", &format!("without either, iOS's Unknown revision: {:?}", active.revision));
+            check(active.revision.is_empty() && active.release_state == "active", "a release without a version or commit keeps its state and omits the revision");
             app.focus_transcript();
             true
         })),

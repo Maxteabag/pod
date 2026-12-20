@@ -344,7 +344,13 @@ pub fn project_update_artifact(
     armed_delete: Option<(&str, &str)>,
 ) -> UpdateArtifactVm {
     let kind = first(artifact, &["type"], "item");
-    let outcome = first(artifact, &["conclusion", "status"], "unknown");
+    // An artifact can have a title and content without a lifecycle.
+    let outcome = ["conclusion", "status"]
+        .into_iter()
+        .filter_map(|key| artifact.get(key)?.as_str())
+        .map(str::trim)
+        .find(|word| !word.is_empty() && !word.eq_ignore_ascii_case("unknown"))
+        .unwrap_or_default();
     let plan = json::object(artifact, "plan");
     let count = |object: &Object, key: &str| json::js_number(object.get(key)).max(0.0) as i64;
     let (total, completed) = if kind == "plan" {
@@ -397,10 +403,11 @@ pub fn project_update_artifact(
         id: artifact_id,
         kind: card_label(&kind),
         failed: matches!(
-            outcome.as_str(),
+            outcome,
             "failed" | "failure" | "timed_out" | "action_required"
         ),
-        outcome: match outcome.as_str() {
+        outcome: match outcome {
+            "" => String::new(),
             // i18n: updates, a successful artifact outcome
             "success" => tr!("Successful"),
             // i18n: updates, a failed artifact outcome
