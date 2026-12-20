@@ -33,7 +33,7 @@ pub(super) fn replacement(text: &str) -> Option<String> {
         return None;
     }
     // Echo a restriction only when the user explicitly gave it.
-    if let Some((_, file)) = work.rsplit_once(". only edit ") {
+    if let Some((task, file)) = work.rsplit_once(". only edit ") {
         let file = file.trim_end_matches('.').trim_matches('`');
         if !file.is_empty()
             && file.len() <= 80
@@ -44,6 +44,24 @@ pub(super) fn replacement(text: &str) -> Option<String> {
         {
             let start = normalized.rfind(file)?;
             let name = &text.trim()[start..start + file.len()];
+            // Describe the accepted objective without claiming the previous
+            // process exited, an edit landed, or a test already passed.
+            if let Some(object) = task.strip_prefix("fixing ") {
+                let object = object.strip_suffix(" instead").unwrap_or(object);
+                if !object.is_empty()
+                    && object.len() <= 72
+                    && object
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b" -_".contains(&b))
+                    && super::chatter::clean(object)
+                {
+                    let offset = normalized.len() - work.len() + "fixing ".len();
+                    let target = &text.trim()[offset..offset + object.len()];
+                    return Some(format!(
+                        "I’ll switch to {target}, edit only `{name}`, and verify the fix."
+                    ));
+                }
+            }
             return Some(format!("I’ll switch tasks and only edit `{name}`."));
         }
     }
@@ -63,6 +81,12 @@ fn casual_switch_requires_an_unconditional_stop_and_replacement() {
         replacement("Stop, switch to testing. Only edit Notes.md.")
             .unwrap()
             .contains("Notes.md")
+    );
+    let named =
+        replacement("Stop this now. Switch to fixing the API proxy instead. Only edit Gateway.rs.")
+            .unwrap();
+    assert!(
+        named.contains("the API proxy") && named.contains("Gateway.rs") && named.contains("verify")
     );
     for text in [
         "actually leave tax alone. Only edit limits.py.",

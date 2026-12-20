@@ -218,6 +218,11 @@ pub(super) fn interrupted_plan(text: &str) -> bool {
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || b" _./-".contains(&c))
         && rest.split(" and ").all(|step| {
+            let step = step
+                .strip_prefix("use the replay to ")
+                .or_else(|| step.strip_prefix("use its results to "))
+                .or_else(|| step.strip_prefix("use the results to "))
+                .unwrap_or(step);
             let Some((verb, object)) = step.split_once(' ') else {
                 return false;
             };
@@ -255,8 +260,81 @@ pub(super) fn interrupted_plan(text: &str) -> bool {
         })
 }
 
+/// Only a final standalone activity description can expire on a hard
+/// switch. Keep any estimate or finding in the preceding sentences.
+pub(super) fn pending_activity(text: &str) -> Option<usize> {
+    if text.len() > 512 || text.contains(['\n', '\r', '\x60', '"', '“', '”', '>']) {
+        return None;
+    }
+    let start = text.rfind(". ").map_or(0, |index| index + 1);
+    let lower = text[start..]
+        .trim()
+        .trim_end_matches('.')
+        .to_ascii_lowercase()
+        .replace('’', "'");
+    if start > 0 && interrupted_plan(text[start..].trim()) {
+        return Some(start);
+    }
+    let (action, reading) = lower.split_once(" while i ")?;
+    if !matches!(
+        action,
+        "running it"
+            | "i'm running it"
+            | "running the check"
+            | "running the tests"
+            | "running the replay"
+            | "i'm running the replay"
+            | "i'm running the tests"
+    ) {
+        return None;
+    }
+    let (verb, object) = reading.split_once(' ')?;
+    if matches!(verb, "read" | "review" | "inspect" | "check")
+        && matches!(
+            object,
+            "the code" | "the source" | "the tests" | "the docs" | "the files"
+        )
+    {
+        Some(start)
+    } else {
+        None
+    }
+}
+
+#[test]
+fn casual_switch_retires_activity_without_losing_a_finding() {
+    let finding = "The rate window resets at 60 seconds.";
+    for tail in [
+        "Running it while I read the code.",
+        "I’m running the replay while I inspect the tests.",
+        "I’ll run the checks first, then verify the patch.",
+    ] {
+        assert_eq!(
+            pending_activity(&format!("{finding} {tail}")),
+            Some(finding.len())
+        );
+    }
+    assert_eq!(
+        pending_activity("Running it while I read the code."),
+        Some(0)
+    );
+    for keep in [
+        "Running it while I read the code failed.",
+        "Running it while I read the code. The tax test failed.",
+        "Running it while I read the code?",
+        "> Running it while I read the code.",
+        "I am not running it while I inspect the source.",
+        "The output was: Running it while I read the code.",
+    ] {
+        assert_eq!(pending_activity(keep), None);
+    }
+}
+
 #[test]
 fn casual_interrupted_plan_preserves_other_information() {
+    assert!(interrupted_plan(
+        "I’ll run `python3 replay.py` first, then inspect the tax calculation and use the replay to check the refactor."
+    ));
     assert!(interrupted_plan(
         "I’ll run the replay first, then use its results to check the refactor."
     ));

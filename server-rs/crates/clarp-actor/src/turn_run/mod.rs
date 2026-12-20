@@ -391,7 +391,7 @@ impl Actor {
                         && let Some(path) = casual_results::file_scope(&newest.text)
                     {
                         reminder.push_str(&format!(
-                            "\nLimit edits to `{path}`. Do not resume withdrawn work. Before editing, verify any earlier operations have stopped and inspect existing changes. Before reporting, check the entire request against its starting state, including earlier writes, commits, staged and unstaged changes and untracked files. Report out-of-scope changes and uncertainty. Never infer exclusive scope from the latest edit or the final diff alone. Do not undo unrelated work."
+                            "\nLimit edits to `{path}`. Do not resume withdrawn work. Before editing, verify any earlier operations have stopped and inspect existing changes. Run a targeted behavioral check of the replacement against its actual requirements. Include boundary and isolation cases where applicable. Report what passed, failed or remains unverified. Do not infer when a previous command exited or an edit happened from a final diff. Before reporting, check the entire request against its starting state, including earlier writes, commits, staged and unstaged changes and untracked files. Report out-of-scope changes and uncertainty. Never infer exclusive scope from the latest edit or the final diff alone. Do not undo unrelated work."
                         ));
                     }
                     if message.text.split(|c: char| !c.is_alphanumeric()).any(|w| {
