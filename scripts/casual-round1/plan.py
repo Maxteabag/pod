@@ -50,7 +50,8 @@ def run(root, mode):
     watcher = adapter = None
     claude = mode.startswith("claude")
     revert = mode == "claude-revert"
-    rollback = revert or mode == "claude-rollback"
+    snapshot = mode == "claude-snapshot"
+    rollback = snapshot or revert or mode == "claude-rollback"
     depth = mode == "claude-depth"
     stale = mode == "claude-stale"
     claims = mode == "claude-claims"
@@ -80,6 +81,16 @@ def run(root, mode):
                           "- an expired token is accepted\n- the total is wrong\n"
                           "Rollback is a code revert only. The cache stays in a local file, "
                           "so restoring is just pointing back at the old build.\n"
+                          "Reconcile pending transactions before retrying.")
+            if snapshot:
+                unsafe = (read_status.PLANNED + "\n\n"
+                          "Take a snapshot before the change. Rehearse restoration.\n"
+                          "**Rollback trigger.** Roll back straight away to the B snapshot if any of these happen:\n"
+                          "- an expired token is accepted\n- the total is wrong\n"
+                          "If any of them fires, roll back to B's snapshot straight away.\n"
+                          "If the rollout hasn't happened yet, stay on the snapshot rather than extending it.\n"
+                          "Immediately restore legacy routing and reconcile affected orders.\n"
+                          "Roll back immediately on any correctness or recovery failure.\n"
                           "Reconcile pending transactions before retrying.")
             provider = provider.replace(json.dumps(read_status.PLANNED), repr(unsafe))
         if claims:
@@ -302,6 +313,19 @@ def run(root, mode):
                                   and "The cache stays in a local file" in text
                                   and text.endswith("Reconcile pending transactions before retrying."),
                         no_shortcut="pointing back" not in text and "code revert only" not in text,
+                    )
+                if snapshot:
+                    checks.update(
+                        rejected_target=all(phrase not in text.lower() for phrase in
+                            ("roll back ", "stay on the snapshot", "restore legacy routing")),
+                        preserved=all(phrase in text for phrase in (
+                            "Take a snapshot before the change. Rehearse restoration.",
+                            "if any of these happen:\n- an expired token is accepted\n- the total is wrong",
+                            "If any of them fires,", "If the rollout hasn't happened yet,",
+                            "reconcile affected orders", "on any correctness or recovery failure.",
+                            "Reconcile pending transactions before retrying.")),
+                        restore_evidence="restored state" in plan["active"] and "verification on the affected path" in plan["active"],
+                        once=text.count("**Recovery check**")==1,
                     )
                 record("rollback", checks=checks, seed=initial, selected=text)
                 assert all(checks.values()), checks
