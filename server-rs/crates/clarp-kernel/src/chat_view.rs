@@ -34,6 +34,17 @@ impl View {
         }
     }
 
+    /// A provider-confirmed limit cannot be resolved by immediately
+    /// resending. Leave timed recovery, model choice and diagnostics intact.
+    pub fn project_error(self, error: &mut Value) {
+        if self == Self::Casual
+            && error["code"] == crate::failures::USAGE_LIMIT
+            && let Some(actions) = error.get_mut("actions").and_then(Value::as_array_mut)
+        {
+            actions.retain(|action| action["id"] != "retry");
+        }
+    }
+
     pub fn reminder(self, session: &str) -> String {
         if self == Self::Casual {
             return "The user is texting. Their request has already been acknowledged. Do the work. Follow corrections immediately. Send a short pod-admin tell-user update only for a meaningful discovery or a blocker needing their input. Check status again before answering. If a command stops reporting, its outcome is unknown. Never infer interruption or continued execution from a missing result. Give the verified outcome in your final reply, in their language. Be conversational, with bullets and detail when helpful. Never narrate machinery, tool traces, availability or internal handoffs.".into();
@@ -217,4 +228,27 @@ fn casual_history_orders_delayed_inputs_without_repeating_their_text() {
         context(&[("user", "prior"), ("current", "1")]),
         context(&[("user", "prior")])
     );
+}
+
+#[test]
+fn casual_quota_suggestions_preserve_timing_and_other_views() {
+    let original = serde_json::json!({"code":"usage_limit","message_id":"u-id","trace_id":"q",
+        "detail":"Free usage exceeded","actions":[{"id":"retry"},{"id":"retry_at","at_ms":5000},
+        {"id":"switch_model"},{"id":"copy_details"}]});
+    for view in [View::Session, View::Conversation] {
+        let mut error = original.clone();
+        view.project_error(&mut error);
+        assert_eq!(error, original);
+    }
+    let mut ordinary = original.clone();
+    ordinary["code"] = "connection".into();
+    let before = ordinary.clone();
+    View::Casual.project_error(&mut ordinary);
+    assert_eq!(ordinary, before);
+    let mut error = original.clone();
+    View::Casual.project_error(&mut error);
+    View::Casual.project_error(&mut error);
+    let mut expected = original;
+    expected["actions"].as_array_mut().unwrap().remove(0);
+    assert_eq!(error, expected);
 }

@@ -246,7 +246,15 @@ pub(crate) async fn project(
             {
                 return false;
             }
-            row["text"] = "I couldn't complete the check. The result is unverified.".into();
+            // Even an isolated failure row may be all the client can load.
+            if let Some(error) = row.get_mut("error") {
+                clarp_kernel::chat_view::View::Casual.project_error(error);
+            }
+            row["text"] = if row["error"]["code"] == clarp_kernel::failures::USAGE_LIMIT {
+                "I've reached the usage limit. I can resume when it resets.".into()
+            } else {
+                "I couldn't complete the check. The result is unverified.".into()
+            };
         }
         row["view"] = "casual".into();
         if row["role"] == "assistant"
