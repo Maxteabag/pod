@@ -98,6 +98,10 @@ impl Check {
 
     pub(crate) fn present(&self, text: &mut String) {
         let Some(module) = &self.module else { return };
+        let error = format!("ModuleNotFoundError: No module named '{module}'");
+        if text.contains("ModuleNotFoundError:") && !text.lines().any(|s| s.trim() == error) {
+            return;
+        }
         let is_payment = self.script.contains("payment") || module.contains("payment");
         if is_payment {
             payment::qualify(text);
@@ -105,7 +109,6 @@ impl Check {
         let Some(details) = delayed_hold(text) else {
             return;
         };
-        let error = format!("ModuleNotFoundError: No module named '{module}'");
         if !details.lines().any(|line| line.trim() == error) {
             return;
         }
