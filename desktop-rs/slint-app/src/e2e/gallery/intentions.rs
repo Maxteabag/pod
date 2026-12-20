@@ -64,7 +64,13 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         out,
         "intentions-03-progress",
         |b| b.get_sel_id() == "route" && b.get_sel_progress() > 0.,
-        |w| select(w, "Q&A (2)"),
+        |w| {
+            check(
+                in_window(w, labelled("Close details")),
+                "task detail close button fits",
+            );
+            select(w, "Q&A (2)");
+        },
     ));
     stages.push(capture(
         out,
@@ -96,9 +102,23 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 b.get_sel_prompts().row_count() == 1 && b.get_sel_evidence().row_count() == 1,
                 "the drawer keeps the prompt and evidence",
             );
-            b.invoke_close_detail();
-            b.invoke_set_query("no matching route".into());
+            select(w, "Close details");
         },
+    ));
+    stages.push((
+        "return to answered questions",
+        Box::new(|_, w, _| {
+            let b = w.global::<IntentionsBridge>();
+            if b.get_has_selected() {
+                return false;
+            }
+            check(
+                b.get_kind() == "question" && b.get_filter() == "done",
+                "closing preserves the selected filters",
+            );
+            b.invoke_set_query("no matching route".into());
+            true
+        }),
     ));
     stages.push(capture(
         out,

@@ -4,7 +4,7 @@ use super::*;
 use crate::{AppWindow, ArtifactsLibraryBridge, DashboardsBridge, IntentionsBridge, UpdatesBridge};
 use i_slint_core::{item_tree::ItemRc, window::WindowInner};
 
-fn heading(w: &AppWindow, text: &str) {
+fn check_text(w: &AppWindow, text: &str) {
     let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
     let bounds = errorbar::label_bounds(&root, text);
     check(
@@ -43,7 +43,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 && !library.get_loading()
         },
         |w| {
-            heading(w, "No artifacts match this filter");
+            check_text(w, "No artifacts match this filter");
             let button = labelled("Show all artifacts");
             check(in_window(w, button), "clear-filter button is visible");
             if let Some((x, y, width, height)) = button {
@@ -84,7 +84,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 && updates.get_artifacts().row_count() == 0
         },
         |w| {
-            heading(w, "No updates");
+            check_text(w, "No updates");
             crate::artifacts_library_view::open(&app_now(), w);
         },
     ));
@@ -100,7 +100,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 && library.get_items().row_count() == 0
         },
         |w| {
-            heading(w, "No artifacts yet");
+            check_text(w, "No artifacts yet");
             crate::intentions_view::open(&app_now(), w);
         },
     ));
@@ -116,7 +116,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 && requests.get_items().row_count() == 0
         },
         |w| {
-            heading(w, "No saved intentions yet");
+            check_text(w, "No saved intentions yet");
             crate::dashboards_view::open(&app_now(), w);
         },
     ));
@@ -132,8 +132,15 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 && d.get_selected_id().is_empty()
         },
         |w| {
-            heading(w, "No dashboards");
-            heading(w, "No custom dashboards on this Host yet");
+            check_text(w, "No custom dashboards on this Host yet");
+            check_text(
+                w,
+                concat!(
+                    "Drop JSON specs or HTML dashboards into your Host's dashboards directory, ",
+                    "or ask any Pod agent to build a live dashboard for you.",
+                ),
+            );
+            check_text(w, "/tmp/dashboards");
         },
     ));
 }
