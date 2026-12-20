@@ -231,7 +231,7 @@ impl Effects for Scene {
         let w = self.window.upgrade()?;
         let scale = w.window().scale_factor();
         let size = [bounds.width(), bounds.height()];
-        let bevel = (blur * 1.5).min(size[0].min(size[1]) * 0.45);
+        let bevel = (blur * 1.8).min(size[0].min(size[1]) * 0.42);
         if bevel < 1. {
             return None;
         }
@@ -266,12 +266,14 @@ impl Effects for Scene {
         } else {
             3
         };
-        filters::runtime_shader_with_options(
-            &b,
-            bevel.ceil(),
-            "source",
+        // Both inputs read the same live layer. Blurring the refracted
+        // sample first would erase the narrow spectral fringe and glyphs.
+        let edge = filters::runtime_shader_with_options(&b, bevel.ceil(), "source", None, false)?;
+        filters::blend(
+            skia::BlendMode::SrcOver,
             self.programs.pyramid[levels - 1].clone(),
-            false,
+            edge,
+            None,
         )
     }
 }

@@ -1,3 +1,4 @@
+import { LiquidPrism } from "../liquid_backdrop.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
@@ -204,7 +205,8 @@ export component WorkspacePopover inherits Rectangle {
         border-radius: Look.r-menu;
         border-width: Grid.pixel;
         border-color: Palette.border;
-        background: Palette.window;
+        backdrop-blur: LiquidPrism.gpu ? Grid.u5 : 0px;
+        background: LiquidPrism.gpu ? Palette.window.with-alpha(0.72) : Palette.window;
         drop-shadow-blur: Grid.u7;
         drop-shadow-color: Palette.shadow.with-alpha(0.251);
         accessible-role: AccessibleRole.list;

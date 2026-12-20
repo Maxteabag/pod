@@ -1,3 +1,4 @@
+import { LiquidPrism } from "../liquid_backdrop.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Palette } from "../theme.slint";
@@ -13,7 +14,8 @@ export component ChatMenuPopup inherits Rectangle {
   border-radius: Design.card;
   border-width: Grid.pixel;
   border-color: Palette.border;
-  background: Palette.raised;
+  backdrop-blur: LiquidPrism.gpu ? Grid.u5 : 0px;
+  background: LiquidPrism.gpu ? Palette.raised.with-alpha(0.72) : Palette.raised;
   drop-shadow-blur: Grid.u10;
   drop-shadow-offset-y: Grid.u3;
   drop-shadow-color: Palette.shadow.with-alpha(0.220);

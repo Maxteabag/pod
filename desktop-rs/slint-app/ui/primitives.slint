@@ -99,7 +99,7 @@ export component Composer inherits Panel {
     property <bool> composer-glass: Design.floating && Design.glass;
     backdrop-blur: LiquidPrism.gpu && root.composer-raised ? Grid.u6 : 0px;
     background: !root.composer-raised ? transparent
-        : LiquidPrism.gpu ? Palette.raised.with-alpha(0.57)
+        : LiquidPrism.gpu ? Palette.raised.with-alpha(Palette.light ? 0.57 : 0.45)
         : Design.sheet && Palette.light && Design.surface-opacity == 1 ? Palette.sunken
         : Palette.raised.transparentize(1 - Design.surface-opacity);
     border-radius: root.composer-raised ? Design.composer-radius : 0px;
@@ -148,7 +148,7 @@ export component MessageBubble inherits Rectangle {
     // stay opaque. The recessed readout uses a solid sunken backing.
     backdrop-blur: LiquidPrism.gpu && !root.highlighted && (root.card || root.prompt) && root.arrival > 0 ? Grid.u3 : 0px;
     background: root.highlighted ? (root.edge-mark ? transparent : Palette.accent.with-alpha(0.14))
-        : LiquidPrism.gpu && (root.card || root.prompt) ? (root.outgoing ? Palette.bubble : Palette.raised).with-alpha(0.69 * root.arrival)
+        : LiquidPrism.gpu && (root.card || root.prompt) ? (root.outgoing ? Palette.bubble : Palette.raised).with-alpha((Palette.light ? 0.69 : 0.58) * root.arrival)
         : Design.log && root.outgoing ? Palette.accent.with-alpha(0.075)
         : root.outgoing ? Palette.bubble.transparentize(1 - Design.surface-opacity * root.arrival)
         : !root.card ? transparent

@@ -17,28 +17,32 @@ half4 main(float2 p) {
     float2 n = sign(c) * (length(outer) > 0.001 ? outer / length(outer) : axis);
     // Circular cross section. Resolve Snell's law in the normal plane.
     float s = clamp(1.0 - depth / bevel, 0.0, 0.998);
+    // Only the polished edge transmits fine detail. The interior is
+    // supplied by the independent frosted branch beneath this filter.
+    if (s <= 0.001) { return half4(0); }
     float z = sqrt(1.0 - s*s);
     float transmitted = s / 1.49;
     float ct = sqrt(1.0 - transmitted*transmitted);
     float slope = (s*ct - z*transmitted) / (z*ct + s*transmitted);
-    float2 ray = n * slope * bevel * 0.98;
+    // Shorter wavelength rays bend further into the sheet. Bound the
+    // displacement by the visible bevel, including at grazing incidence.
+    float2 ray = n * min(0.92, slope * 1.18) * bevel;
     half4 center = source.eval(p - ray);
-    float3 rgb = center.rgb;
-    if (s > 0.001) {
-        rgb.r = source.eval(p - ray * 0.925).r;
-        rgb.b = source.eval(p - ray * 1.075).b;
-    }
+    float3 rgb = float3(source.eval(p - ray * 0.94).r, center.g,
+                        source.eval(p - ray * 1.06).b);
     float luma = dot(rgb, float3(0.2126,0.7152,0.0722));
     float fresnel = 0.039 + 0.961 * pow(1.0 - z, 5.0);
     float2 delta = pointer - p;
-    float lamp = exp(-dot(delta,delta) / 32500.0);
+    float lamp = exp(-dot(delta,delta) / 16200.0);
     float key = max(0.0, dot(n,float2(-0.53,-0.848)));
     float glint = lamp * (0.3 + 0.7 * abs(dot(n,delta / max(1.0,length(delta)))));
-    float rim = pow(s, 5.0) * (0.22 + 0.58 * key + 0.76 * glint);
+    float rim = pow(s, 4.0) * (0.13 + 0.63 * key + 0.91 * glint);
+    rim += 0.19 * glint * exp(-58.0 * (s - 0.65) * (s - 0.65));
     float shade = 0.50 * s * (1.0 - s) * (1.2 - n.y);
     rgb = mix(float3(luma), rgb, 1.16) * (1.0 - shade);
     rgb += float3(0.87,0.94,1.0) * (rim + fresnel * s * (0.4 + key + glint))
            * (0.64 + luma * 0.56) * center.a;
     rgb -= light * 0.25 * s*s * (1.0-key) * center.a;
-    return half4(clamp(rgb, float3(0), float3(center.a)), center.a);
+    float coverage = smoothstep(0.06, 0.95, s);
+    return half4(clamp(rgb, float3(0), float3(center.a)), center.a) * coverage;
 }
