@@ -36,6 +36,7 @@ pub(crate) async fn decide(
         return Ok((Action::Citation, answer));
     }
     // A progress question must not wait for the worker or alter its objective.
+    let replay_status = asks_replay(&words);
     if let Some(live) = member
         .agent
         .view()
@@ -44,8 +45,14 @@ pub(crate) async fn decide(
         .as_ref()
         .filter(|l| l.origin.is_user())
     {
-        if asks_batch(text) {
-            return Ok((Action::Batch(live.turn.0), String::new()));
+        if replay_status || asks_batch(text) {
+            return Ok((
+                Action::Progress {
+                    turn: live.turn.0,
+                    replay_status,
+                },
+                String::new(),
+            ));
         }
         if words.starts_with("actually leave ")
             && words.contains(" alone.")
@@ -56,6 +63,12 @@ pub(crate) async fn decide(
                 "Got it. I’ll leave that part alone and keep the original checks in place.".into(),
             ));
         }
+    }
+    if replay_status {
+        return Ok((
+            Action::Citation,
+            "I don’t have a confirmed replay result for the current request.".into(),
+        ));
     }
     let mut mirror = mirror::snapshot(member).await?;
     mirror["direct_helpers"] = app
@@ -256,6 +269,34 @@ pub(crate) async fn project(
     if rows.iter().any(|row| row["origin"] == "system") {
         recovery::project(member, page, rows).await;
     }
+}
+
+fn asks_replay(words: &str) -> bool {
+    let words = words.replace('’', "'");
+    let question = words.strip_prefix("how's it going? ").unwrap_or(&words);
+    matches!(
+        question,
+        "is the replay still running"
+            | "is replay still running"
+            | "is the replay running"
+            | "is the replay done"
+            | "has the replay finished"
+            | "did the replay finish"
+            | "was the replay interrupted"
+            | "did the replay get interrupted"
+            | "what happened to the replay"
+            | "what's the replay status"
+            | "replay status"
+            | "how's the replay going"
+    )
+}
+
+#[test]
+fn casual_replay_status_does_not_swallow_instructions() {
+    assert!(asks_replay("how’s it going? is the replay still running"));
+    assert!(asks_replay("was the replay interrupted"));
+    assert!(!asks_replay("did the replay finish? rerun it"));
+    assert!(!asks_replay("stop the replay"));
 }
 
 fn asks_batch(text: &str) -> bool {
