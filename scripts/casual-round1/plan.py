@@ -49,6 +49,7 @@ def run(root, mode):
     repo, binary = root/"work", root/"bin"
     watcher = adapter = None
     claude = mode.startswith("claude")
+    depth = mode == "claude-depth"
     stale = mode == "claude-stale"
     claims = mode == "claude-claims"
     answers = {}
@@ -56,7 +57,7 @@ def run(root, mode):
     if claude:
         import read_status
         os.environ.update(GIT_AUTHOR_DATE="2026-12-20T00:00:00Z", GIT_COMMITTER_DATE="2026-12-20T00:00:00Z")
-        if stale or claims:
+        if stale or claims or depth:
             adapter = read_status.inject(host, record)
     try:
         host.start()
@@ -70,6 +71,17 @@ def run(root, mode):
             assert provider.count(read_status.PLANNED) == 1
             plan_text = read_status.PLANNED + "\n\n| Test | Fix |\n|---|---|\n| `test_auth` | " + read_status.PREDICTION + " |"
             provider = provider.replace(json.dumps(read_status.PLANNED), repr(plan_text))
+        if depth:
+            detailed = read_status.PLANNED + (
+                "\n\n**Correctness** (proposed)\n"
+                "- Check expiry at equality and test both sides of the boundary.\n"
+                "- Verify half-up rounding once per order, including a five-cent basket.\n"
+                "- Test case-sensitive tenant keys across the 60-second window.\n\n"
+                "**Recovery** (proposed)\n"
+                "- Exercise offline restore across a fresh process.\n"
+                "- Hold payment capture until the vendor sandbox and test credentials are available.\n"
+                "- Halt on an incorrect total or duplicate submission. Keep checkout paused unless the recovery target passes the same checks.")
+            provider = provider.replace(json.dumps(read_status.PLANNED), repr(detailed))
         # Hold the sender and timing constant. Vary only the proposed plan.
         if mode in ("retention", "overrun"):
             phrase = "Short rollout."
@@ -87,6 +99,8 @@ def run(root, mode):
             steps.extend([(14000,read_status.PRINTER),(17000,read_status.ROLES)])
         if stale:
             steps.extend([(14000,read_status.EXTRA),(17000,read_status.DIRECT)])
+        if depth:
+            steps.append((14000,"What else should I check on the printer?"))
         limit = "2 days"
         if mode == "custom":
             steps[2] = (5000, "meaning max 3 weeks")
@@ -156,7 +170,7 @@ def run(root, mode):
                 anchor = time.monotonic()
                 continue
             assert active() == identity
-            if i <= 4 or stale or claims:
+            if i <= 4 or stale or claims or depth:
                 def observed():
                     snapshot = read()
                     record("observation", index=i, rows=snapshot)
@@ -263,6 +277,15 @@ def run(root, mode):
                 assert "Use `expires > now`." in tail["text"] and "Verify separately" in tail["text"]
                 assert "expired gift codes can be reused" in tail["text"]
                 assert "reported incident" in plan["active"]
+            if depth:
+                first, follow = answers[1], answers[5]
+                checks = dict(stock_and_seating=all(term in first for term in ("tray b","loaded","labels","seated")),
+                              first_only=not any(term in first for term in ("if ", "calibrat", "sensor", "setting", "guides")),
+                              detail_on_request=all(term in follow for term in ("tray b","guides","size","media type")),
+                              plan_preserved=detailed in tail["text"] and detailed==raw["text"],
+                              chronological=observations==sorted(observations))
+                record("depth", checks=checks,first=first,follow=follow,plan=tail["text"])
+                assert all(checks.values()), checks
             read_status.validate(answers, exit_row, stale, claims)
             assert all(command in plan["active"] for command in ("git ls-files", "git check-ignore"))
             assert "Short rollout" in raw["text"] and tail["text"].startswith("**Rollout limit")
