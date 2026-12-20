@@ -470,3 +470,9 @@ and check both the held and settled chat for a superseded command promise.
 observation to survive the interruption. Check both original histories
 for the unmodified provider text. The S02 and S05 probes also require
 the retried question to return the same trace as its visible answer.
+
+For the direct answers in the repair probes, require a completed turn on
+the question trace with a recorded start and end, zero tools and matching
+full, one-row and refreshed reads while the original repair is still live.
+The two baseline views must not gain a new turn. The worker receipt must
+remain a note and the original worker must have its own completed outcome.

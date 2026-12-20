@@ -161,6 +161,12 @@ impl<'a> Reader<'a> {
     }
 
     fn chat_row(&mut self, row: &mut Versioned, which: Which) -> Result<(), ActorError> {
+        if which.in_send_order() && row.turn.is_none() && row.coordination.is_none()
+            && let Entry::Note(note) = &row.entry
+            && note.turn == 0 && note.id.starts_with("casual-reply-u-")
+        {
+            row.turn = super::casual::answer_end(self.log, row)?;
+        }
         if matches!(which, Which::Chat { .. })
             && let Entry::Imported(imported) = &row.entry
         {

@@ -22,6 +22,7 @@ listed below.
 
 | Host contract | Min iOS contract | Host release | What changed |
 |---|---|---|---|
+| `274` (Rust only) | 1 | Casual direct answers | `casual_answer_completion` gives a local calculation, citation or progress answer its own completed `turn` in Casual history. Match `turn_id` to the question trace. The original task keeps its own status. Older records can omit the start time. |
 | `273` (Rust only) | 1 | Casual chat experiment | `casual_chat` accepts `casual` on the per-agent chat preference and log view. Casual shows queued owner messages at send time with `pending: true` until read. A refresh can replace the window. Tool work may finish in a different order. |
 | `272` (Rust only) | 1 | Decision catcher | `decision_catcher_janitor` adds the configurable `decision_catcher` janitor to Intentions. It turns unanswered agent questions into native approvals or choice cards with a source message reference. |
 | `271` (Rust only) | 1 | Intentions transparency | `intentions_transparency` adds optional `source_kind`, `active_workers`, `active_jobs` and `live_summary` to intention views. With Intentions enabled, undelivered Quick-Chat messages wait for triage. POST /intentions/{id}/action supports resume, reask, done and dismiss with optional target_session and note. |

@@ -107,7 +107,22 @@ impl Actor {
                     .map_err(|e| ActorError::Corrupt(e.to_string()))?;
                 batch.item(NewItem::new(kind::TRACE, now, body).keyed(trace_key(trace)));
             }
-            batch.item(written(&Entry::Message(message), now)?);
+            // This is elapsed time for a direct answer. It must not look
+            // like a pending or delayed worker message in other views.
+            let mut message = message;
+            if matches!(action, Action::Citation | Action::Progress { .. })
+                && let Some(received) = message.sent_at_ms.take()
+            {
+                let body = serde_json::to_value(&message)
+                    .and_then(|mut body| {
+                        body["_casual_received_ms"] = received.into();
+                        serde_json::to_vec(&body)
+                    })
+                    .map_err(|why| ActorError::Corrupt(why.to_string()))?;
+                batch.item(NewItem::new(kind::MESSAGE, now, body).keyed(message.id));
+            } else {
+                batch.item(written(&Entry::Message(message), now)?);
+            }
         }
         batch.item(written(&note, now)?);
         batch.commit()?;
