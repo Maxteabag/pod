@@ -26,7 +26,15 @@ def run(root, mode):
     try:
         host.start()
         initial = seed(repo)
-        (binary/"codex").write_text(control["WORKER"])
+        provider = control["WORKER"]
+        # Hold the sender and timing constant. Vary only the proposed plan.
+        if mode in ("retention", "overrun"):
+            phrase = "Short rollout."
+            replacement = ("Short rollout. Keep the logs for two days." if mode == "retention"
+                           else "Proposed schedule. Day 3: cutover.")
+            assert provider.count(phrase) == 1
+            provider = provider.replace(phrase, replacement)
+        (binary/"codex").write_text(provider)
         (binary/"codex").chmod(0o700)
         (binary/"deadline").touch()
         if mode != "aware":
@@ -127,7 +135,13 @@ def run(root, mode):
             assert raw["text"] == tail["text"] and "maximum" not in tail["text"]
         elif mode == "stated":
             assert raw["text"] == tail["text"] and tail["text"].count("two days") == 1
+        elif mode == "overrun":
+            assert "Day 3: cutover." in raw["text"]
+            assert tail["text"].startswith("**Hold cutover.") and "limit of 2 days" in tail["text"]
+            assert tail["text"].endswith(raw["text"])
         else:
+            if mode == "retention":
+                assert "logs for two days" in raw["text"] and "2 days maximum" in tail["text"]
             assert limit not in raw["text"] and tail["text"].count(limit) == 1
             assert "defer cutover" in tail["text"] and "sign-off" in tail["text"]
             if limit == "2 days":

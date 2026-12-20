@@ -354,7 +354,8 @@ and useful prior results, including a later provider failure.
 
 Run the probe with `scripted-plan-aware`, `scripted-plan-omitted`,
 `scripted-plan-stated`, `scripted-plan-custom`, `scripted-plan-changed`
-and `scripted-plan-none`. The isolated provider at `e36999b057` runs
+`scripted-plan-retention`, `scripted-plan-overrun` and `scripted-plan-none`.
+The isolated provider at `e36999b057` runs
 the actual replay and records its exit. It can consult only the active
 request for a schedule. One variant deliberately ignores the supplied
 deadline. The audit distinguishes the provider's original plan from any
@@ -362,4 +363,6 @@ added Casual text. It compares the full and one-row Casual answer with
 the same original row in Session and Conversation. A receipt, a separate
 status message or an interim acknowledgment cannot satisfy this check.
 The latest limit must be in the completed answer on the original plan
-trace. The no-limit trial must not gain a deadline. No model score.
+trace. An unrelated log-retention duration must not fulfill the deadline
+requirement. A day-three proposal must trigger a hold under a two-day
+limit. The no-limit trial must not gain a deadline. No model score.
