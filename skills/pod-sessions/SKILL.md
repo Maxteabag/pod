@@ -20,6 +20,9 @@ Only on a sandbox Host advertising `casual_chat` (contract 273), an owner can
 select `casual` with `POST /agent-chat-view` and read `GET /log?view=casual`.
 Send typed owner messages with `input_kind=text` and a stable client message ID.
 The Host can answer from recent evidence while the chosen worker continues.
+Casual shows messages in the order the Host accepted them. A pending message
+is visible before the worker reads it. Use delivery information for execution
+state and honor `replace_required` on refresh.
 The worker should report verified outcomes and use tell-user sparingly for
 important developments. A chatter acknowledgement does not prove execution.
 No released app support is claimed. Keep the existing chat setting elsewhere.

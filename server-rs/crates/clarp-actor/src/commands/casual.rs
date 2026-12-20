@@ -67,16 +67,26 @@ impl Actor {
 impl Actor {
     /// A standalone chat exchange has no provider history. Bring the user's
     /// actual words along on the next tool request, even across a restart.
-    pub(crate) fn casual_context(&self, own: &str) -> Result<String, ActorError> {
+    pub(crate) fn casual_context(&self, current: &[&str]) -> Result<String, ActorError> {
         let page = self.tail_of(
             160,
             Which::chat(false)
                 .hide_coordination()
-                .conversation_view(true),
+                .conversation_view(true)
+                .by_send(),
         )?;
         let mut lines = Vec::new();
-        for row in page.entries.iter().take_while(|row| row.entry.id() != own) {
-            if row.coordination.is_some() || row.live {
+        // The grouped input is already in the provider prompt. Suppress
+        // each of its own messages and receipts by ID, never by text.
+        for row in &page.entries {
+            let id = row.entry.id();
+            if row.coordination.is_some()
+                || row.live
+                || current.contains(&id)
+                || id
+                    .strip_prefix("casual-")
+                    .is_some_and(|key| current.contains(&key))
+            {
                 continue;
             }
             match &row.entry {

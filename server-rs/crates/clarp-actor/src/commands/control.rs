@@ -223,6 +223,14 @@ impl Actor {
         if let Some(speak) = speak {
             let unreadable = |error: serde_json::Error| JournalError::Encode(error.to_string());
             let anew = |kept: &[u8]| {
+                // A manual send changes audio only. Keep the original
+                // acceptance position on a pending Casual message.
+                if let Ok(mut row) = serde_json::from_slice::<serde_json::Value>(kept)
+                    && row.get("_casual_order").is_some()
+                {
+                    row["speak"] = speak.into();
+                    return serde_json::to_vec(&row).map_err(unreadable);
+                }
                 let mut message: Message = serde_json::from_slice(kept).map_err(unreadable)?;
                 message.speak = speak;
                 serde_json::to_vec(&message).map_err(unreadable)

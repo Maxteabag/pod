@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use crate::ActorError;
 
 mod anchors;
+mod send_order;
 mod imported_anchors;
 mod paging;
 mod reader;
@@ -32,6 +33,8 @@ mod split;
 mod tests;
 
 pub(crate) use anchors::AnchorCache;
+pub(crate) use paging::older_with_queue;
+pub(crate) use send_order::cursor;
 pub(crate) use imported_anchors::ImportedAnchors;
 pub(crate) use paging::{Span, after, delegation_baseline, older, revision_at, tail};
 pub(crate) use reader::{one, visible_previews};
@@ -56,6 +59,7 @@ pub enum Which {
     WithoutAutomatedOrCoordination,
     /// The app's /log read. Its submitted answers are shown on their form cards.
     Chat {
+        send_order: bool,
         include_automated: bool,
         hide_coordination: bool,
         /// When set, keep conversation rows only. The value says whether the agent
@@ -70,11 +74,24 @@ pub enum Which {
 impl Which {
     pub fn chat(include_automated: bool) -> Self {
         Self::Chat {
+            send_order: false,
             include_automated,
             hide_coordination: false,
             conversation_only: None,
             helper: false,
         }
+    }
+
+    /// Casual orders user rows by acceptance, separately from execution.
+    pub fn by_send(mut self) -> Self {
+        if let Self::Chat { send_order, .. } = &mut self {
+            *send_order = true;
+        }
+        self
+    }
+
+    pub fn in_send_order(self) -> bool {
+        matches!(self, Self::Chat { send_order: true, .. })
     }
 
     /// The chat of a helper (`helper`), whose conversation is the turns other agents give it.
@@ -88,6 +105,7 @@ impl Which {
                 conversation_only,
                 ..
             } => Self::Chat {
+                send_order: self.in_send_order(),
                 include_automated,
                 hide_coordination: hide_coordination && !(helper && conversation_only.is_some()),
                 conversation_only,
@@ -107,6 +125,7 @@ impl Which {
                 helper,
                 ..
             } => Self::Chat {
+                send_order: self.in_send_order(),
                 include_automated,
                 hide_coordination: hide_coordination && !helper,
                 conversation_only: Some(can_have_coordination),
@@ -140,6 +159,7 @@ impl Which {
                 helper,
                 ..
             } => Self::Chat {
+                send_order: self.in_send_order(),
                 include_automated,
                 hide_coordination: true,
                 conversation_only,

@@ -301,6 +301,18 @@ pub(crate) fn older(
     limit: usize,
     which: Which,
 ) -> Result<Page, ActorError> {
+    older_with_queue(log, before, drafts, span, limit, which, None)
+}
+
+pub(crate) fn older_with_queue(
+    log: &dyn AgentLog,
+    before: Seq,
+    drafts: &[Draft],
+    span: Span<'_>,
+    limit: usize,
+    which: Which,
+    agent: Option<&clarp_kernel::agent::Agent>,
+) -> Result<Page, ActorError> {
     let head_revision = span.head_revision;
     let mut reader = Reader::new(log).with_span(span).reading(which);
     // A reply being written belongs at the tail, not on an older filtered page.
@@ -319,8 +331,11 @@ pub(crate) fn older(
     } else {
         limit
     };
-    let (items, mut has_more) =
-        items_before(&mut reader, (before, span.floor), stored_limit, which)?;
+    let (items, mut has_more) = if which.in_send_order() {
+        super::send_order::before(&mut reader, before, span.floor, stored_limit, which, agent)?
+    } else {
+        items_before(&mut reader, (before, span.floor), stored_limit, which)?
+    };
     let mut entries = rows_with(&mut reader, &items, Place::First, which)?;
     live.retain(|shown| {
         !entries
@@ -333,6 +348,16 @@ pub(crate) fn older(
         has_more = true;
     }
     let tail = before == Seq::MAX;
+    let mut head_revision = head_revision;
+    if which.in_send_order() && let Some(agent) = agent {
+        let pending: BTreeSet<_> = agent.waiting().map(|q| q.message_seq * REVISION_STEP).collect();
+        for row in &mut entries {
+            if matches!(row.entry, Entry::Message(_)) && pending.contains(&row.revision) {
+                row.live = true;
+                head_revision = head_revision.max(row.revision);
+            }
+        }
+    }
     let (hidden_before, hidden_after) = gaps(log, &entries, drafts, span, which, tail, true)?;
     Ok(Page {
         entries,

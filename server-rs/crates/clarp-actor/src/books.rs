@@ -52,12 +52,9 @@ impl Actor {
 
     /// The newest `limit` things a reader asks for.
     pub fn tail_of(&self, limit: usize, which: Which) -> Result<Page, ActorError> {
-        let page = conversation::tail(
-            self.recorder.log(),
-            self.drafts(),
-            self.span(),
-            limit,
-            which,
+        let page = conversation::older_with_queue(
+            self.recorder.log(), Seq::MAX, self.drafts(), self.span(), limit, which,
+            Some(self.recorder.agent()),
         )?;
         self.with_sessions(page)
     }
@@ -668,13 +665,14 @@ impl Actor {
         let Some(item) = self.recorder.log().find(id)? else {
             return Ok(None);
         };
-        let page = conversation::older(
+        let page = conversation::older_with_queue(
             self.recorder.log(),
-            item.seq,
+            conversation::cursor(&item, which, self.span().floor),
             &[],
             self.span(),
             limit,
             which,
+            Some(self.recorder.agent()),
         )?;
         self.with_sessions(page).map(Some)
     }

@@ -347,7 +347,12 @@ impl Actor {
                 casual_text = message.text_chat && message.origin.is_user() && opening.is_none();
                 if casual_text {
                     let mut reminder = view.reminder(&self.profile.session);
-                    reminder.push_str(&self.casual_context(&message.id)?);
+                    let current: Vec<_> = std::iter::once(&message)
+                        .chain(together.iter())
+                        .chain(carried_join_messages.iter())
+                        .map(|m| m.id.as_str())
+                        .collect();
+                    reminder.push_str(&self.casual_context(&current)?);
                     reminder
                 } else {
                     String::new()
