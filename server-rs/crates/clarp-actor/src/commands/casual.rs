@@ -13,12 +13,16 @@ impl Actor {
         now: i64,
     ) -> Result<(bool, Outputs), ActorError> {
         self.require_here()?;
-        let id = format!("casual-{}", message.id);
+        let id = if action == Action::Citation {
+            format!("casual-reply-{}", message.id)
+        } else {
+            format!("casual-{}", message.id)
+        };
         let mut out = Outputs::default();
         if self.named_trace_taken(&message)? {
             return Ok((false, out));
         }
-        let chat = matches!(action, Action::Answer | Action::Cancel);
+        let chat = matches!(action, Action::Answer | Action::Citation | Action::Cancel);
         if self.has_message(&id)? || self.has_message(&message.id)? == chat {
             return Ok((true, out));
         }
@@ -77,7 +81,7 @@ impl Actor {
             }
             match &row.entry {
                 Entry::Message(m) if m.origin.is_user() => lines.push(("user", m.text.as_str())),
-                Entry::Note(n) if n.id.starts_with("casual-") => {
+                Entry::Note(n) if n.id.starts_with("casual-u-") => {
                     lines.push(("assistant", n.text.as_str()))
                 }
                 _ => {}
