@@ -5,13 +5,18 @@ description: Ask a durable native multiple-choice question with a custom answer,
 # Native questions and approvals
 
 Keep using this workflow directly. On Hosts advertising `decision_catcher_janitor`
-(contract 272), the optional Intentions module can catch a missed question
+(contract 272), the optional Intentions module can catch a missed decision
 after the turn ends. This safety net may be disabled or lack an eligible model.
 
-Use this skill when an important unknown would materially change the work or
-when the user must authorize an action. Make routine implementation choices
-yourself. A question is useful when the cost of a wrong assumption exceeds the
-cost of asking; it is not a reason to stop independent work.
+Create a Decision card only when a specific action needs the user's explicit
+yes/no approval or a choice between concrete, mutually exclusive alternatives.
+Name the action that depends on the answer. Make routine choices yourself and
+continue independent work.
+
+Keep conversation, brainstorming, Socratic follow-ups and open-ended creative
+questions in chat. Ask for missing details in chat when there are no concrete
+alternatives. Never invent buttons such as “Specify details”, “Decide later”
+or “Write my own answer” to turn a conversation into a choice.
 
 Prerequisites: the installed `pod-agent-artifacts` helper and the originating
 session in `CLAUDE_PWA_SESSION`. Resolve the session through `pod-sessions` if
@@ -71,7 +76,7 @@ snoozed decisions in `snoozed_items`, outside `items` and `count`. The artifact
 shows `decision.snoozed_until` while the snooze is active. At the deadline, the
 Host updates attention and the decision badge returns.
 
-## Ask a material clarification
+## Ask for a concrete choice
 
 ```bash
 pod-agent-artifacts question "$CLAUDE_PWA_SESSION" \

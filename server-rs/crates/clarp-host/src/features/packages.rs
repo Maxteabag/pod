@@ -99,7 +99,7 @@ pub(super) const INTENTIONS: Package = Package {
         JanitorSpec {
             id: "decision_catcher",
             name: "Decision catcher",
-            description: "Turn unanswered plain-text questions and approval requests in agent replies into native Decision cards when the agent did not publish one.",
+            description: "Catch missed approvals and concrete choices an agent needs before acting.",
             scope: "chat",
             hook: Hook::OnTurnFinished,
             debounce_seconds: 6,
