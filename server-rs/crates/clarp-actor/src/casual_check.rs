@@ -1,4 +1,4 @@
-//! Split a user's explicit check-before-edit sequence. The provider runs the
+//! Split a user's explicit check before an edit or planning request. The provider runs the
 //! check. The Host never interprets or executes the command itself.
 use super::{Actor, ActorError, read_message_at};
 
@@ -7,6 +7,12 @@ pub(super) fn split(text: &str) -> Option<(&str, &str)> {
     let lower = text.to_ascii_lowercase();
     if !lower.starts_with("run ") || text.contains(['\n', '\r']) {
         return None;
+    }
+    if let Some((step, plan)) = lower.split_once(". ")
+        && step.ends_with("and let it finish")
+        && planning(plan)
+    {
+        return Some((&text[..=step.len()], &text[step.len() + 2..]));
     }
     let (first, rest) = lower.split_once(". then ")?;
     if rest.trim().is_empty()
@@ -20,6 +26,28 @@ pub(super) fn split(text: &str) -> Option<(&str, &str)> {
         return None;
     }
     Some((&text[..=first.len()], &text[first.len() + 2..]))
+}
+
+/// The worker can run a separately requested check, then use its
+/// findings to plan. Leave conditional or restricted checks intact.
+pub(super) fn planning(rest: &str) -> bool {
+    let lower = rest.to_ascii_lowercase().replace('’', "'");
+    let sentence = lower.split(". ").next().unwrap_or_default();
+    let action = sentence.strip_prefix("then ").unwrap_or(sentence);
+    lower.contains("planning only")
+        && (action.starts_with("plan ")
+            || action.starts_with("draft a plan ")
+            || (action.starts_with("use ") && action.contains(" to plan ")))
+        && ![
+            "don't run",
+            "do not run",
+            "before running",
+            "only run",
+            "unless ",
+            "only if ",
+        ]
+        .iter()
+        .any(|p| lower.contains(p))
 }
 
 #[derive(serde::Deserialize)]
@@ -60,6 +88,20 @@ mod tests {
             Some(("Run café and let it finish before editing.", "Then fix Δ."))
         );
         assert!(split("Run tests. Then edit this file.").is_none());
+        assert_eq!(
+            split("Run tests and let it finish. Use results to plan the migration. Planning only."),
+            Some((
+                "Run tests and let it finish.",
+                "Use results to plan the migration. Planning only."
+            ))
+        );
+        assert!(
+            split(
+                "Run tests and let it finish. Plan a rollout. Planning only. Don't run anything."
+            )
+            .is_none()
+        );
+        assert!(split("Run tests and let it finish. Plan a rollout and launch it.").is_none());
         assert!(split("Run tests and let it finish before editing.").is_none());
         assert!(
             split("Run tests and let it finish before making any edits. Then patch.").is_some()

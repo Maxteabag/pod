@@ -46,6 +46,8 @@ pub(super) struct TurnAnchors {
     /// The turn's id as the live view names it: the trace of the message it began for. A
     /// message read into the turn carries it as `read_into` (issue 845).
     pub(super) turn_id: Option<String>,
+    /// The original message, even when it is outside the page being read.
+    pub(super) request_seq: Option<Seq>,
 }
 
 impl TurnAnchors {
@@ -180,6 +182,7 @@ impl Walk {
         if let Entry::Message(message) = &entry
             && self.decided.turn_id.is_none()
         {
+            self.decided.request_seq = Some(item.seq);
             self.decided.turn_id =
                 Some(crate::shown_name(message.trace_id.as_deref(), &message.id));
         }
