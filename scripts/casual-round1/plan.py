@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 from types import SimpleNamespace
+from urllib.parse import quote
 
 from busy import Writes
 from busy_cases import CASES
@@ -19,7 +20,31 @@ transport = control["lab"]
 record = control["record"]
 
 
+def chronology(rows, receipts, steps):
+    """Rows are ordered by acceptance even while a correction awaits delivery."""
+    traces = [r["trace_id"] for r in receipts]
+    assert len(set(traces)) == len(traces)
+    owners = []
+    for row in rows:
+        trace = row["trace_id"]
+        if row["role"] == "user":
+            i = len(owners)
+            assert row["id"] == f"u-probe-{i+1}" and row["text"] == steps[i][1]
+            assert trace == traces[i]
+            owners.append(trace)
+        elif row["role"] == "assistant":
+            assert trace in owners
+            if "2 days" in row["text"] or "two days" in row["text"].lower():
+                assert len(owners) >= 3
+    assert owners == traces
+    ids = [r["id"] for r in rows]
+    assert len(ids) == len(set(ids))
+    return ids
+
+
 def run(root, mode):
+    plain = mode == "split-plain"
+    mode = "split" if plain else mode
     host = transport["Host"](root, SimpleNamespace(bin=LAB))
     repo, binary = root/"work", root/"bin"
     watcher = None
@@ -68,6 +93,22 @@ def run(root, mode):
             assert page["view"] == view
             return page["turns"]
 
+        def verify_window(stage, rows, revision):
+            ids = chronology(rows, receipts, steps)
+            refresh = host.ask(path + "casual&after_revision=" + str(revision))
+            assert refresh["replace_required"]
+            assert chronology(refresh["turns"], receipts, steps) == ids
+            prior = []
+            for _ in ids:
+                extra = "&limit=1"
+                if prior:
+                    extra += "&before=" + quote(prior[0], safe="")
+                page = read(extra=extra)
+                assert len(page) == 1
+                prior.insert(0, page[0]["id"])
+            record("window", stage=stage, ids=ids, paged=prior, refresh=refresh["turns"])
+            assert prior == ids
+
         start = time.monotonic_ns()
         watcher = Writes(repo)
         writes = []
@@ -75,14 +116,17 @@ def run(root, mode):
             writes.append(event)
             record(event, **fields)
         receipts = []
-        record("start", mode=mode, scripted=True, score=None)
+        record("start", mode=mode, plain=plain, scripted=True, score=None)
         for i,(delay,text) in enumerate(steps):
             if i:
                 time.sleep(max(0, anchor + delay/1000 - time.monotonic()))
                 assert active() == identity
+            if i == 2:
+                before_correction = host.ask(path + "casual")["latest_revision"]
             sent = time.monotonic_ns()
+            policy = {} if plain else {"while_busy": "steer"}
             receipt = host.ask("/send", dict(session=session,client_msg_id=f"probe-{i+1}",text=text,
-                                             input_kind="text",while_busy="steer"))
+                                             input_kind="text", **policy))
             receipts.append(receipt)
             record("send", index=i, text=text, receipt=receipt, sent=sent)
             if not i:
@@ -92,7 +136,10 @@ def run(root, mode):
             assert active() == identity
             if i <= 4:
                 def observed():
-                    return next((r for r in read() if r.get("trace_id")==receipt["trace_id"]
+                    snapshot = read()
+                    record("observation", index=i, rows=snapshot)
+                    chronology(snapshot, receipts, steps)
+                    return next((r for r in snapshot if r.get("trace_id")==receipt["trace_id"]
                                  and r["role"]=="assistant" and r["text"]),None)
                 row = transport["until"](observed, 5)
                 assert active() == identity
@@ -103,6 +150,9 @@ def run(root, mode):
                     assert "Juniper" in row["text"] and text.split("max ")[1] in row["text"]
         held = read()
         record("held", rows=held)
+        if mode != "none":
+            verify_window("pending", held, before_correction)
+            assert active() == identity
         if mode == "split":
             def early_plan():
                 live = host.ask("/live?session=" + session)
@@ -130,6 +180,15 @@ def run(root, mode):
         assert tail == final[-1] and tail["id"] == raw["id"] == comparison["id"]
         assert raw["text"] == comparison["text"]
         assert tail["trace_id"] == receipts[0]["trace_id"] and tail["turn"]["status"] == "completed"
+        if mode != "none":
+            verify_window("settled", final, before_correction)
+            for i in ([2, 5] if mode == "changed" else [2]):
+                pending, = [r for r in held if r["id"] == f"u-probe-{i+1}"]
+                settled, = [r for r in final if r["id"] == pending["id"]]
+                assert pending["pending"] and not settled.get("pending")
+                assert pending["sent_at"] == pending["timestamp"] == settled["sent_at"] == settled["timestamp"]
+                assert settled["read_into"]["trace_id"] == receipts[0]["trace_id"]
+                assert settled["read_into"]["at"] == "start"
         check, plan = inputs
         assert check["ns"] < exit_row["ns"] < plan["ns"]
         assert "plan the Juniper" not in check["active"] and "plan the Juniper" in plan["active"]
