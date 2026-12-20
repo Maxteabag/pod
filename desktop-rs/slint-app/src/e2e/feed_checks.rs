@@ -2,12 +2,13 @@ use super::*;
 
 /// `--check updates --out DIR`: a running job shows in its chat's row and
 /// process popover (Escape / click outside close it), Ctrl+2 opens the
-/// Updates, a decision resolves, a job cancels, Ctrl+R reloads, a report
+/// Updates, a decision resolves, a job cancels, F5 reloads, a report
 /// opens and closes, Escape and the rail switch surfaces, and Ctrl+J opens
 /// the next chat that wants the user.
 pub(super) fn updates_check(out: String) {
     use slint::platform::Key;
     let (out1, out2, out3, out5, out6, out4) = (out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out);
+    let after_typing = out4.clone();
     let spinner_theme: Rc<RefCell<String>> = Rc::default();
     let spinner_theme2 = spinner_theme.clone();
     let attention_gets = Rc::new(Cell::new(0usize));
@@ -39,15 +40,15 @@ pub(super) fn updates_check(out: String) {
             if app.engine.borrow().background_jobs().len() != 1 || !row.as_ref().is_some_and(|r| r.jobs == 1) || window.get_attention() != 2 {
                 return false;
             }
+            let Some(work) = native_ui_checks::element("show-work:rachel") else { return false };
             check(true, "the job shows in Rachel's row and the rail counts two decisions");
-            // The spinner on Rachel's row.
-            let (px, py) = labelled("1 background job running")
-                .map(|r| (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0))
-                .unwrap_or((297.0, 128.0));
-            click_at(window, px, py);
+            let count = native_ui_checks::element("sidebar-work-count:rachel").and_then(|e| e.accessible_value());
+            check(count.as_deref() == Some("1") && work.accessible_description().as_deref() == Some("1 background job running"),
+                "Rachel's work disclosure shows and describes the one running job");
+            check(spinners(true).is_empty() && spinners(false).is_empty(), "the sidebar work count stays still");
+            check(native_ui_checks::click("show-work:rachel"), "click Rachel's work disclosure");
             let jobs: Vec<crate::ProcessJob> = window.global::<crate::ProcessesBridge>().get_jobs().iter().collect();
             check(window.get_overlay() == "processes", "clicking the row's indicator opens the process popover");
-            check(!spinners(true).is_empty(), "Rachel's row shows a turning spinner for the job");
             check(
                 jobs.len() == 1 && jobs[0].title == "Index the docs" && jobs[0].detail == "watch · 12 of 48 files" && !jobs[0].elapsed.is_empty(),
                 &format!("it lists the job with its kind, detail and running time: {:?}", jobs.first().map(|j| (j.detail.clone(), j.elapsed.clone()))),
@@ -59,7 +60,7 @@ pub(super) fn updates_check(out: String) {
             if elapsed < Duration::from_millis(300) {
                 return false;
             }
-            check(spinners(true).len() >= 2, &format!("the popover's job turns a spinner too: {} turning", spinners(true).len()));
+            check(spinners(true).len() == 1, &format!("the popover's job turns one spinner: {} turning", spinners(true).len()));
             shot(&out1, "updates-01-processes");
             headless::press(Key::Escape);
             true
@@ -100,14 +101,14 @@ pub(super) fn updates_check(out: String) {
             true
         })),
         ("spinning", Box::new(move |_, _window, elapsed| {
-            if spinners(true).len() < 2 {
+            if spinners(true).len() != 1 {
                 return elapsed > Duration::from_secs(3) && {
-                    check(false, &format!("the running job turns a spinner in the Updates and in Rachel's row: {} turning", spinners(true).len()));
+                    check(false, &format!("the running job turns one spinner in Updates: {} turning", spinners(true).len()));
                     live_checks::mark();
                     true
                 };
             }
-            check(true, "the running job turns a spinner in the Updates and in Rachel's row");
+            check(true, "the running job turns one spinner in Updates");
             live_checks::mark();
             true
         })),
@@ -128,7 +129,7 @@ pub(super) fn updates_check(out: String) {
             if elapsed < Duration::from_millis(600) {
                 return false;
             }
-            check(spinners(true).len() >= 2, "they turn in Word too");
+            check(spinners(true).len() == 1, "the job spinner turns in Word too");
             shot(&out6, "updates-04-spinner-word");
             let theme = spinner_theme2.borrow().clone();
             app.engine.borrow_mut().set_reading_theme(&theme);
@@ -140,7 +141,7 @@ pub(super) fn updates_check(out: String) {
             if elapsed < Duration::from_millis(300) {
                 return false;
             }
-            check(spinners(true).is_empty() && spinners(false).len() >= 2, &format!("Reduce Motion: the spinners stand still as a running mark ({} still)", spinners(false).len()));
+            check(spinners(true).is_empty() && spinners(false).len() == 1, &format!("Reduce Motion: the job spinner stands still ({} still)", spinners(false).len()));
             live_checks::mark();
             true
         })),
@@ -172,13 +173,13 @@ pub(super) fn updates_check(out: String) {
             true
         })),
         ("spinner back", Box::new(move |_, _window, elapsed| {
-            if spinners(true).len() < 2 {
+            if spinners(true).len() != 1 {
                 return elapsed > Duration::from_secs(3) && {
-                    check(false, "shown again, the spinners turn again");
+                    check(false, "the job spinner resumes when visible");
                     true
                 };
             }
-            check(true, "shown again, the spinners turn again");
+            check(true, "the job spinner resumes when visible");
             true
         })),
         ("drawn", Box::new(move |_, window, _| {
@@ -275,8 +276,23 @@ pub(super) fn updates_check(out: String) {
             if app.engine.borrow().selected_session() != "mike" || window.get_surface() != "chats" || elapsed < Duration::from_millis(400) {
                 return false;
             }
-            check(report().composer_focused, "Ctrl+J opens Mike's chat, whose decision is still pending, ready to type");
+            let focus = split_focus::keyboard_region(window);
+            let ready = report().composer_focused && focus == Some(format!("composer-box:{}", app.active_id()));
+            if !ready && elapsed < Duration::from_secs(2) {
+                return false;
+            }
+            check(ready, &format!("Ctrl+J places the keyboard in Mike's composer, got {focus:?}"));
             shot(&out4, "updates-04-next-attention");
+            headless::type_text("inspect draft");
+            true
+        })),
+        ("attention draft", Box::new(move |app, _, elapsed| {
+            if elapsed < Duration::from_millis(250) {
+                return false;
+            }
+            shot(&after_typing, "updates-05-attention-draft");
+            check(app.engine.borrow().selected_session() == "mike" && app.active_draft() == "inspect draft",
+                &format!("Mike's composer received the exact draft, got {:?}", app.active_draft()));
             true
         })),
     ];
