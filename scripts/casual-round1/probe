@@ -5,7 +5,7 @@ sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
 case "$model" in
     scripted-provisional) ;;
-    scripted-plan-split|scripted-plan-split-plain|scripted-plan-omitted|scripted-plan-custom|scripted-plan-stated|scripted-plan-aware|scripted-plan-changed|scripted-plan-none|scripted-plan-retention|scripted-plan-overrun) ;;
+    scripted-plan-claude|scripted-plan-claude-stale|scripted-plan-split|scripted-plan-split-plain|scripted-plan-omitted|scripted-plan-custom|scripted-plan-stated|scripted-plan-aware|scripted-plan-changed|scripted-plan-none|scripted-plan-retention|scripted-plan-overrun) ;;
     scripted-unique|scripted-unique-ordered|scripted-unique-failure) ;;
     scripted-recovery-reported|scripted-recovery-missing|scripted-recovery-truncated) ;;
     scripted-status|scripted-mix|scripted-control) ;;
@@ -69,6 +69,10 @@ if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub ||
     driver=repair.py
     if [[ "$model" == scripted-plan-* ]]; then
         driver=plan.py
+        if [[ "$model" == scripted-plan-claude* ]]; then
+            cp scripts/casual-round1/read_status.py "$scratch/scripts/casual-eval/"
+            extra="$extra read_status.py"
+        fi
         plan_fixture=e36999b057c77bd3429f4e59cc1af2adbb8713ea
         if [[ "$model" == scripted-plan-split* ]]; then plan_fixture=0af59b89ca005f7a32050fffb524f613b58ab5b4; fi
         git archive "$plan_fixture" server-rs/tools/casual-lab/interleaved.py |
