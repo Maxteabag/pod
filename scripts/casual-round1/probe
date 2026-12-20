@@ -4,25 +4,41 @@ set -euo pipefail
 sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
 case "$model" in opencode/mimo-v2.6-flash-free|opencode/deepseek-v4.1-flash-free) ;; *) exit 2;; esac
+scenario=S13
+if [[ $# == 3 ]]; then
+    case "$3" in S13|S16) scenario=$3 ;; *) exit 2 ;; esac
+fi
 lab="$HOME/Shared/Agents/casual-ux-lab"
 test ! -e "$lab/STOP"
 scratch=$(mktemp -d .round-one-XXXXXXXX)
-trap 'rm -rf -- "$scratch"' EXIT
+trap 'rm -r -- "$scratch"' EXIT
 git archive 76f9a5fa47 scripts/casual-eval | tar -xf - -C "$scratch"
 git apply --directory="$scratch" scripts/casual-round1/core.patch
 dest="/var/tmp/casual-eval-$sha-reel-$(python3 -c 'import secrets;print(secrets.token_hex(6))')"
-out="$lab/artifacts/$(date +%s%3N)-A-S13-$(basename "$model")"
-mkdir -m 700 "$out"
-echo "$out"
-echo "scripts/casual-round1/probe $sha $model" > "$out/command"
+if [[ $# == 3 ]]; then
+    out="$scratch"
+else
+    out="$lab/artifacts/$(date +%s%3N)-A-S13-$(basename "$model")"
+    mkdir -m 700 "$out"
+    echo "$out"
+    echo "scripts/casual-round1/probe $sha $model" > "$out/command"
+fi
 tar -C "$scratch/scripts/casual-eval" -cf - launch inside.sh fixture.py run.py |
 ssh -T ai-swarm "set -eu
 mkdir -m 700 $dest
-trap 'rm -rf -- $dest' EXIT
+trap 'rm -r -- $dest' EXIT
 tar -C $dest -xf -
-cp /var/tmp/casual-eval-$sha/clarp-{host,shim} $dest/
+if test -f /var/tmp/casual-sandbox-mirror-$sha/ready; then
+    cp /var/tmp/casual-sandbox-mirror-$sha/clarp-{host,shim} $dest/
+else
+    cp /var/tmp/casual-eval-$sha/clarp-{host,shim} $dest/
+fi
 chmod 755 $dest/{launch,clarp-host,clarp-shim}
 chmod 644 $dest/{inside.sh,fixture.py,run.py}
 sha256sum $dest/clarp-* >&2
-$dest/launch casual S13 $model </dev/null" > "$out/transcript.jsonl" 2> "$out/runner.log"
-python3 -B "$scratch/scripts/casual-eval/check_s13.py" "$out"
+$dest/launch casual $scenario $model </dev/null" > "$out/transcript.jsonl" 2> "$out/runner.log"
+if [[ $# == 3 ]]; then
+    cat "$out/transcript.jsonl"
+else
+    python3 -B "$scratch/scripts/casual-eval/check_s13.py" "$out"
+fi
