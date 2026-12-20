@@ -253,7 +253,10 @@ fi
 root=/var/tmp
 if [[ "$model" == pivot-* || "$track" == A ]]; then
     root=/fast
-    sed -i 's|/var/tmp/casual-eval-|/fast/casual-eval-|' "$scratch/scripts/casual-eval/launch"
+    if [[ "$track" == A && "${CASUAL_MIRROR_VOLUME:-}" == /build ]]; then
+        root=/build
+    fi
+    sed -i "s|/var/tmp/casual-eval-|$root/casual-eval-|" "$scratch/scripts/casual-eval/launch"
 fi
 dest="$root/casual-eval-$sha-reel-$(python3 -c 'import secrets;print(secrets.token_hex(6))')"
 if [[ $# == 2 ]]; then
@@ -264,6 +267,7 @@ if [[ $# == 2 ]]; then
     if [[ "$model" == offline-stub && "${CASUAL_TEST_ACK_ONLY:-}" == 1 ]]; then
         prefix="CASUAL_TEST_ACK_ONLY=1 "
     fi
+    if [[ "$root" == /build ]]; then prefix="CASUAL_MIRROR_VOLUME=/build $prefix"; fi
     echo "${prefix}scripts/casual-round1/probe $sha $model" > "$out/command"
 fi
 # Stream matrix evidence immediately. A provider or recorder failure
