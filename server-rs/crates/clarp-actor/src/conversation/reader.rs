@@ -224,6 +224,9 @@ impl<'a> Reader<'a> {
                 }
             }
         }
+        if which.in_send_order() && row.coordination.is_none() && row.turn.is_some() {
+            super::inventory::annotate(self.log, row)?;
+        }
         // A goal's check-in that was sent again for the apps (`resend`) is, in a chat, as new
         // as that. To a reader of everything it is where it was written.
         if matches!(which, Which::Chat { .. })

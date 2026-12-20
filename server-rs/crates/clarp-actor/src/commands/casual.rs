@@ -46,7 +46,10 @@ impl Actor {
         now: i64,
     ) -> Result<(bool, Outputs), ActorError> {
         self.require_here()?;
-        let id = if matches!(action, Action::Citation | Action::Progress { .. }) {
+        let id = if matches!(
+            action,
+            Action::Citation | Action::Inventory { .. } | Action::Progress { .. }
+        ) {
             format!("casual-reply-{}", message.id)
         } else {
             format!("casual-{}", message.id)
@@ -57,7 +60,11 @@ impl Actor {
         }
         let chat = matches!(
             action,
-            Action::Answer | Action::Citation | Action::Progress { .. } | Action::Cancel
+            Action::Answer
+                | Action::Citation
+                | Action::Inventory { .. }
+                | Action::Progress { .. }
+                | Action::Cancel
         );
         if self.has_message(&id)? || self.has_message(&message.id)? == chat {
             return Ok((true, out));
@@ -92,6 +99,16 @@ impl Actor {
                 reply = "Nothing's running now.".into();
             }
         }
+        let direct = matches!(
+            action,
+            Action::Citation | Action::Progress { .. } | Action::Inventory { .. }
+        );
+        let inventory = match action {
+            Action::Inventory { turn, snapshot } => {
+                self.inventory_item(turn, *snapshot, &reply, now)?
+            }
+            _ => None,
+        };
         let note = Entry::Note(AgentNote {
             id,
             text: reply,
@@ -101,6 +118,9 @@ impl Actor {
             turn: 0,
         });
         let mut batch = self.recorder.batch();
+        if let Some(item) = inventory {
+            batch.item(item);
+        }
         if chat {
             if let Some(trace) = &message.trace_id {
                 let body = serde_json::to_vec(&trace_owner_of(&message))
@@ -110,9 +130,7 @@ impl Actor {
             // This is elapsed time for a direct answer. It must not look
             // like a pending or delayed worker message in other views.
             let mut message = message;
-            if matches!(action, Action::Citation | Action::Progress { .. })
-                && let Some(received) = message.sent_at_ms.take()
-            {
+            if direct && let Some(received) = message.sent_at_ms.take() {
                 let body = serde_json::to_value(&message)
                     .and_then(|mut body| {
                         body["_casual_received_ms"] = received.into();

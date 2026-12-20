@@ -5,6 +5,7 @@ mod chatter;
 mod mirror;
 mod recovery;
 mod source;
+pub(crate) use source::inventory;
 mod switch;
 mod topics;
 
@@ -133,16 +134,18 @@ pub(crate) async fn decide(
         && !crate::features::package_control::managed(app)
         && app.config.default_cwd == std::path::Path::new(&member.record.cwd);
     if can_read
+        && let Some(turn) = observed
         && source::inventory::question(&words)
         && mirror["brief"]
             .as_str()
             .is_some_and(|s| s.to_lowercase().contains("test"))
     {
         let cwd = app.config.default_cwd.clone();
-        if let Ok(Some(answer)) =
-            tokio::task::spawn_blocking(move || source::inventory::count(&cwd)).await
+        if let Ok(Some((snapshot, answer))) =
+            tokio::task::spawn_blocking(move || inventory::count(&cwd)).await
+            && member.agent.view().status.live.as_ref().map(|live| live.turn.0) == Some(turn)
         {
-            return Ok((Action::Citation, answer));
+            return Ok((Action::Inventory { turn, snapshot: Box::new(snapshot) }, answer));
         }
     }
     if observation && can_read && words.contains("quote") && words.contains("line") {

@@ -6,6 +6,7 @@ model=$2
 case "$model" in
     scripted-provisional|scripted-decision) ;;
     scripted-example|scripted-percent-series) ;;
+    scripted-scope-grow|scripted-scope-sibling) ;;
     scripted-switch|scripted-switch-plain|scripted-switch-retry|scripted-switch-named|scripted-switch-claude|scripted-switch-fact) ;;
     scripted-plan-claude|scripted-plan-claude-stale|scripted-plan-claude-claims|scripted-plan-split|scripted-plan-split-plain|scripted-plan-omitted|scripted-plan-custom|scripted-plan-stated|scripted-plan-aware|scripted-plan-changed|scripted-plan-none|scripted-plan-retention|scripted-plan-overrun) ;;
     scripted-unique|scripted-unique-ordered|scripted-unique-failure) ;;
@@ -101,7 +102,11 @@ if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub ||
     if [[ "$model" == scripted-scope* || "$model" == scripted-quota ]]; then
         driver=scope.py
         if [[ "$model" == scripted-quota ]]; then driver=quota.py; fi
-        git archive db3ed9256fd3614f40a1e2deefbd68905eda45fc "server-rs/tools/casual-lab/$driver" |
+        scope_fixture=db3ed9256fd3614f40a1e2deefbd68905eda45fc
+        if [[ "$model" == scripted-scope-grow || "$model" == scripted-scope-sibling ]]; then
+            scope_fixture=2882f69666f837432002de695361ecd0ee7e062c
+        fi
+        git archive "$scope_fixture" "server-rs/tools/casual-lab/$driver" |
             tar -xf - -C "$scratch/scripts/casual-eval"
     fi
     if [[ "$model" == scripted-recovery-* ]]; then

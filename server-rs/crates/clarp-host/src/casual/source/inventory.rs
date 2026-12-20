@@ -1,19 +1,22 @@
-//! Count only plain, uniquely named definitions in one visible Python
-//! test file. This is source evidence, never a claim about execution.
+//! Count only plain, uniquely named definitions in visible top-level
+//! Python test files. This is source evidence, never a claim about execution.
+use clarp_kernel::chat_view::TestInventory;
 use std::path::Path;
 
 pub(crate) fn question(text: &str) -> bool {
     matches!(
         text,
         "how many tests are there"
+            | "how many tests are there now"
             | "how many tests do we have"
+            | "how many tests do we have now"
             | "how many tests are in the suite"
             | "how many tests are defined"
     )
 }
 
 #[cfg(any(target_os = "linux", test))]
-fn definitions(source: &str) -> Option<usize> {
+fn names(source: &str) -> Option<std::collections::HashSet<(&str, &str)>> {
     use std::collections::HashSet;
     if ["\"\"\"", "'''", "load_tests", "\\", "\t", "\r"]
         .iter()
@@ -57,15 +60,17 @@ fn definitions(source: &str) -> Option<usize> {
             return None;
         }
     }
-    (!tests.is_empty()).then_some(tests.len())
+    (!tests.is_empty()).then_some(tests)
+}
+
+#[cfg(test)]
+fn definitions(source: &str) -> Option<usize> {
+    Some(names(source)?.len())
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) fn count(cwd: &Path) -> Option<String> {
-    if !cwd.is_absolute() || cwd.canonicalize().ok()? != cwd {
-        return None;
-    }
-    let mut file = None;
+fn files(cwd: &Path) -> Option<std::collections::BTreeSet<String>> {
+    let mut files = std::collections::BTreeSet::new();
     for (index, entry) in std::fs::read_dir(cwd).ok()?.enumerate() {
         if index >= 128 {
             return None;
@@ -74,25 +79,72 @@ pub(crate) fn count(cwd: &Path) -> Option<String> {
         let Some(stem) = name.strip_suffix(".py") else {
             continue;
         };
-        if (stem.starts_with("test") || stem.ends_with("_test"))
-            && (!super::identifier(stem) || file.replace(name).is_some())
-        {
+        if stem.starts_with("test") || stem.ends_with("_test") {
+            if !super::identifier(stem) || files.len() >= 8 || !super::super::chatter::clean(&name)
+            {
+                return None;
+            }
+            files.insert(name);
+        }
+    }
+    (!files.is_empty()).then_some(files)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn count(cwd: &Path) -> Option<(TestInventory, String)> {
+    use sha2::{Digest, Sha256};
+    if !cwd.is_absolute() || cwd.canonicalize().ok()? != cwd {
+        return None;
+    }
+    let paths = files(cwd)?;
+    let mut tests = std::collections::BTreeSet::new();
+    let mut sources = Vec::new();
+    for file in &paths {
+        let source = super::read_source(cwd, file)?;
+        for (class, method) in names(&source)? {
+            if tests.len() >= 512 {
+                return None;
+            }
+            tests.insert(Sha256::digest(format!("{file}:{class}.{method}")).into());
+        }
+        sources.push((file, source));
+    }
+    // No torn reads if a test is added, moved or edited during the scan.
+    for (file, source) in sources {
+        if super::read_source(cwd, file)? != source {
             return None;
         }
     }
-    let name = file?;
-    let source = super::read_source(cwd, &name)?;
-    let n = definitions(&source)?;
-    if super::read_source(cwd, &name)? != source || !super::super::chatter::clean(&name) {
+    if files(cwd)? != paths {
         return None;
     }
+    let n = tests.len();
     let noun = if n == 1 { "test" } else { "tests" };
-    Some(format!("I count {n} {noun} defined in `{name}`."))
+    let location = if paths.len() == 1 {
+        format!("`{}`", paths.first()?)
+    } else {
+        format!("{} top-level Python test files", paths.len())
+    };
+    let directory = Sha256::digest(cwd.as_os_str().as_encoded_bytes()).into();
+    let verb = if n == 1 { "was" } else { "were" };
+    Some((
+        TestInventory { directory, tests },
+        format!("When you asked, there {verb} {n} {noun} defined in {location}."),
+    ))
 }
 
 #[cfg(not(target_os = "linux"))]
-pub(crate) fn count(_: &Path) -> Option<String> {
+pub(crate) fn count(_: &Path) -> Option<(TestInventory, String)> {
     None
+}
+
+pub(crate) fn recount(cwd: &Path, expected: [u8; 32]) -> Option<TestInventory> {
+    use sha2::{Digest, Sha256};
+    let directory: [u8; 32] = Sha256::digest(cwd.as_os_str().as_encoded_bytes()).into();
+    if directory != expected {
+        return None;
+    }
+    count(cwd).map(|(snapshot, _)| snapshot)
 }
 
 #[test]

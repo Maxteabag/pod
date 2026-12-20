@@ -484,3 +484,13 @@ the question trace with a recorded start and end, zero tools and matching
 full, one-row and refreshed reads while the original repair is still live.
 The two baseline views must not gain a new turn. The worker receipt must
 remain a note and the original worker must have its own completed outcome.
+
+Use `scripted-scope-grow` and `scripted-scope-sibling` for the S01 burst
+with a real four-test replay and three additions, either in the initial
+file or in a separate test file. The recorder at `2882f69666` measures
+the source definitions independently and verifies that the initial
+answer stays on its question trace after refresh. Require the original
+completed report to distinguish the earlier count, additions and later
+count. A passing test run alone cannot establish which tests were added.
+The authorization audit reports whether both constraints arrived before
+the first write. These scripted controls have no model score.

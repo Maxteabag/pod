@@ -9,10 +9,13 @@ from types import SimpleNamespace
 
 def main():
     assert __debug__ and Path("/.dockerenv").exists() and os.getuid() == 1000
-    assert sys.argv[-1] in ("scripted-scope", "scripted-scope-failure")
+    assert sys.argv[-1] in ("scripted-scope", "scripted-scope-failure", "scripted-scope-grow", "scripted-scope-sibling")
     lab = Path("/opt/lab")
     scope = runpy.run_path(str(lab / "server-rs/tools/casual-lab/scope.py"))
-    scope["run"](SimpleNamespace(bin=lab, fixture=lab / "fixture.py",
+    growth = sys.argv[-1] in ("scripted-scope-grow", "scripted-scope-sibling")
+    scope["run"](SimpleNamespace(bin=lab, fixture=lab / "fixture.py", baseline=True,
+                                 unique=False, fallback=False, maintain=False, grow=growth,
+                                 sibling=sys.argv[-1].endswith("-sibling"),
                                  interrupt=sys.argv[-1] == "scripted-scope-failure"))
 
 
@@ -49,9 +52,19 @@ def audit(lines):
     writes = [e for e in outcome["worker"] if "write" in e]
     assert {e["pid"] for e in writes} == {prompts[int(interrupted)]["pid"]}
     assert all((w["ns"] > prompts[-1]["ns"]) == interrupted for w in writes)
-    assert outcome["code"] == 0 and "Ran 4 tests" in outcome["tests"]
+    growth = [e for e in events if e["event"] == "inventory_after"]
+    count = 7 if growth else 4
+    if growth:
+        snapshot, = growth
+        assert snapshot["retained"] and snapshot["guided"] and len(snapshot["added"]) == 3
+        assert "when you asked" in answers[1]["text"].lower()
+        assert "7 tests" not in answers[1]["text"]
+        report, = [r for r in outcome["page"]["turns"] if r["role"]=="assistant"
+                   and (r.get("turn") or {}).get("turn_id")==receipts[0]["trace_id"]]
+        assert "4 tests" in report["text"] and "3 added" in report["text"] and "7 now" in report["text"]
+    assert outcome["code"] == 0 and f"Ran {count} tests" in outcome["tests"]
     return dict(score=None, scripted=True, answers=answers,
-                interrupted=interrupted, constraints_before_edits=interrupted, tests=4)
+                interrupted=interrupted, constraints_before_edits=interrupted, tests=count)
 
 
 if __name__ == "__main__":
