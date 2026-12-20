@@ -63,6 +63,22 @@ impl Hub {
             .then(|| text_of(turn.get("turn_id").unwrap_or(&Value::Null)))
     }
 
+    /// Newest lines first, including output not yet sent to observers.
+    /// Reading evidence must not flush the stream or advance its sequence.
+    pub fn running_output(&self, turn: &str, call: &str) -> Option<impl Iterator<Item = &str>> {
+        if self.current_turn_id()? != turn {
+            return None;
+        }
+        let (id, item) = self.view.items.iter().find(|(_, item)| {
+            item["status"] == "running" && item["tool"]["call_id"] == call
+        })?;
+        let held = self.pending_output.get(id).into_iter()
+            .flat_map(|(lines, _)| lines.iter().rev().map(String::as_str));
+        let sent = item["tool"]["output"]["tail"].as_array().into_iter()
+            .flat_map(|lines| lines.iter().rev().filter_map(Value::as_str));
+        Some(held.chain(sent))
+    }
+
     pub fn has_item(&self, id: &str) -> bool {
         self.begun && self.view.items.contains_key(id)
     }
@@ -585,3 +601,33 @@ impl Hub {
 #[path = "hub_ops.rs"]
 mod ops;
 pub use ops::empty_snapshot;
+
+#[cfg(test)]
+mod casual_tests {
+    use super::*;
+    use crate::live::Glimpse;
+
+    #[test]
+    fn casual_read_sees_buffered_output_without_publishing_or_crossing_turns() {
+        let mut hub = Hub::new("epoch", "a", "oak");
+        hub.begin_turn("oak", "chat", "one", Some(10), "user", 10);
+        hub.show(&Glimpse::Tool {
+            id: "shell".into(),
+            call_id: "call".into(),
+            name: "Bash".into(),
+            input: json!({"command":"make"}),
+            whole: true,
+        }, Some("one"), 11);
+        hub.tool_output("shell", &["Batch 3 complete".into()], 1, Some("one"), 12);
+        hub.fire(5000);
+        hub.tool_output("shell", &["Batch 8 complete".into()], 2, Some("one"), 5001);
+        let before = (hub.lseq(), hub.due_ms());
+        assert_eq!(hub.running_output("one","call").unwrap().collect::<Vec<_>>(),
+                   ["Batch 8 complete","Batch 3 complete"]);
+        assert_eq!(before, (hub.lseq(), hub.due_ms()));
+        assert!(hub.running_output("two","call").is_none());
+        assert!(hub.running_output("one","different").is_none());
+        hub.end_turn("completed",None,5100);
+        assert!(hub.running_output("one","call").is_none());
+    }
+}

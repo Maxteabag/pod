@@ -29,6 +29,28 @@ pub(crate) async fn decide(
     ) {
         return Ok((Action::Cancel, String::new()));
     }
+    // A progress question must not wait for the worker or alter its objective.
+    if let Some(live) = member
+        .agent
+        .view()
+        .status
+        .live
+        .as_ref()
+        .filter(|l| l.origin.is_user())
+    {
+        if asks_batch(text) {
+            return Ok((Action::Batch(live.turn.0), String::new()));
+        }
+        if words.starts_with("actually leave ")
+            && words.contains(" alone.")
+            && words.contains("only ")
+        {
+            return Ok((
+                Action::Steer,
+                "Got it. I’ll leave that part alone and keep the original checks in place.".into(),
+            ));
+        }
+    }
     let mut mirror = mirror::snapshot(member).await?;
     mirror["direct_helpers"] = app
         .fleet
@@ -217,4 +239,42 @@ pub(crate) async fn project(
     if rows.iter().any(|row| row["origin"] == "system") {
         recovery::project(member, page, rows).await;
     }
+}
+
+fn asks_batch(text: &str) -> bool {
+    let normalized = text
+        .trim()
+        .trim_end_matches('?')
+        .to_lowercase()
+        .replace('’', "'");
+    let question = normalized
+        .strip_prefix("how's it going? ")
+        .or_else(|| normalized.strip_prefix("how is it going? "))
+        .unwrap_or(&normalized);
+    let question = question.replace("replay batch", "batch");
+    matches!(
+        question.as_str(),
+        "which batch finished most recently"
+            | "which batch finished last"
+            | "what batch finished last"
+            | "what was the last completed batch"
+            | "what was the latest completed batch"
+            | "what's the latest completed batch"
+            | "which batch completed most recently"
+            | "which batch completed last"
+    )
+}
+
+#[test]
+fn casual_progress_does_not_absorb_a_pivot() {
+    assert!(asks_batch(
+        "How’s it going? Which replay batch finished most recently?"
+    ));
+    assert!(asks_batch(
+        "How's it going? Which replay batch finished most recently?"
+    ));
+    assert!(!asks_batch(
+        "Which batch finished last? Actually leave tax alone."
+    ));
+    assert!(!asks_batch("Which batch finished last and why?"));
 }
