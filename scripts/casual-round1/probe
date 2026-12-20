@@ -15,7 +15,7 @@ case "$model" in
     scripted-whole-promise|scripted-whole-promise-claude|scripted-whole-unheld|scripted-whole-unheld-claude|scripted-whole|scripted-whole-claude|scripted-whole-plain|scripted-whole-restore|scripted-whole-fact) ;;
     scripted-cache-promise|scripted-cache-choice-a-claude|scripted-cache-choice-b-claude) ;;
     pivot-history|pivot-guard|pivot-guard-late|pivot-guard-silent|pivot-guard-forced|pivot-guard-forced-late|pivot-guard-forced-silent|pivot-guard-queue) ;;
-    scripted-publication|scripted-checkout) ;;
+    scripted-publication|scripted-publication-advice|scripted-checkout) ;;
     scripted-provisional|scripted-decision) ;;
     scripted-example|scripted-percent-series|scripted-percent-claude) ;;
     scripted-cache|scripted-cache-claude|scripted-cache-drop|scripted-cache-drop-claude|scripted-cache-ask|scripted-cache-ask-claude) ;;
@@ -38,7 +38,7 @@ if [[ "$model" == order-stub ]]; then scenario=order; test "$#" == 2; fi
 if [[ "$model" == failure-stub ]]; then scenario=S06; test "$#" == 2; fi
 if [[ "$model" == scripted-* || "$model" == mixed-stub ]]; then scenario=S02; test "$#" == 2; fi
 if [[ "$model" == scripted-scope* || "$model" == scripted-unique* ]]; then scenario=S01; fi
-if [[ "$model" == scripted-publication ]]; then scenario=S01; fi
+if [[ "$model" == scripted-publication* ]]; then scenario=S01; fi
 if [[ "$model" == scripted-updates-* || "$model" == scripted-pref-* ]]; then scenario=S10; fi
 if [[ "$model" == scripted-contract-* ]]; then scenario=S11; fi
 if [[ "$model" == scripted-compat-* ]]; then scenario=S12; fi
@@ -155,9 +155,9 @@ if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub ||
         sed -i "s/initial,stop=fixture\['SCENARIOS'\]\['S09'\]/initial,stop=fixture['SCENARIOS']['S03'][0],fixture['SCENARIOS']['S09'][1]/" \
             "$scratch/scripts/casual-eval/server-rs/tools/casual-lab/switch.py"
     fi
-    if [[ "$model" == scripted-publication || "$model" == scripted-checkout ]]; then
+    if [[ "$model" == scripted-publication* || "$model" == scripted-checkout ]]; then
         driver=publication.py
-        if [[ "$model" == scripted-publication ]]; then
+        if [[ "$model" == scripted-publication* ]]; then
             python3 -B scripts/casual-round1/publication.py --prepare "$lab/artifacts" "$scratch/scripts/casual-eval/stale.json"
             extra="$extra stale.json"
         else
@@ -315,7 +315,7 @@ if [[ $# == 2 ]]; then
             python3 -B scripts/casual-round1/prerequisite.py --audit "$out/transcript.jsonl" |
                 tee "$out/checks.json"
         fi
-        if [[ "$model" == scripted-publication || "$model" == scripted-checkout ]]; then
+        if [[ "$model" == scripted-publication* || "$model" == scripted-checkout ]]; then
             python3 -B scripts/casual-round1/publication.py --audit "$out/transcript.jsonl" |
                 tee "$out/checks.json"
         fi
