@@ -3,6 +3,42 @@
 use super::{Actor, ActorError, Entry, Outcome, ToolCall, TurnId, Which};
 use clarp_kernel::conversation::ToolStatus;
 
+/// A new scope also constrains what can be claimed about the work before
+/// the switch. Don't equate a clean final diff with no prior writes.
+pub(super) fn file_scope(request: &str) -> Option<&str> {
+    let request = request.trim().trim_end_matches('.');
+    let lower = request.to_ascii_lowercase();
+    let tail = lower
+        .rsplit_once(". ")
+        .map_or(lower.as_str(), |(_, tail)| tail);
+    let file = tail.strip_prefix("only edit ")?;
+    let file = request.get(request.len() - file.len()..)?.trim_matches('`');
+    let (stem, extension) = file.rsplit_once('.')?;
+    (!stem.is_empty()
+        && !extension.is_empty()
+        && file.len() <= 120
+        && file
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)))
+    .then_some(file)
+}
+
+#[test]
+fn casual_file_scope_requires_a_single_unqualified_file() {
+    assert_eq!(
+        file_scope("Stop that. Only edit `Limits.py`."),
+        Some("Limits.py")
+    );
+    for text in [
+        "Only edit a.py and b.py",
+        "Only edit it if possible.",
+        "Only edit a.py?",
+        "Only edit ../a.py",
+    ] {
+        assert_eq!(file_scope(text), None);
+    }
+}
+
 /// Only checkout implementation requests need submission and browser
 /// checks. Do not turn release questions into instructions to edit.
 pub(super) fn checkout_guidance(request: &str) -> &'static str {
