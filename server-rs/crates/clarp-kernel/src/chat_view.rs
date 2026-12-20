@@ -177,6 +177,8 @@ pub enum Action {
         replay_status: bool,
     },
     Cancel,
+    /// Recheck the named command on the actor thread before stopping it.
+    CancelCheck { turn: u64 },
     /// An explicit stop followed by a replacement assignment.
     Replace { turn: u64 },
     Work,
@@ -216,6 +218,89 @@ pub fn excerpt(text: &str, budget: usize) -> String {
     result
 }
 
+/// Repeated answer-format sentences should not crowd out the actual
+/// questions. Only combine adjacent user requests with an identical
+/// length instruction, and only if the exact text is recoverable.
+fn compact_history(rows: &[(&str, String)]) -> Value {
+    fn suffix<'a>(row: &'a (&str, String)) -> Option<&'a str> {
+        let ("user", text) = row else { return None };
+        if text.contains(['…', '\n', '\r', '`']) {
+            return None;
+        }
+        let (_, tail) = text.rsplit_once(". ")?;
+        let prefix = tail.strip_suffix(" words.")?;
+        let (request, n) = prefix.rsplit_once(' ')?;
+        if ![" under", " fewer than", " at most"]
+            .iter()
+            .any(|p| request.ends_with(p))
+            || n.is_empty()
+            || !n.bytes().all(|c| c.is_ascii_digit())
+        {
+            return None;
+        }
+        Some(&text[text.len() - tail.len() - 1..])
+    }
+    let mut selected = Vec::with_capacity(rows.len());
+    let mut i = 0;
+    while i < rows.len() {
+        if let Some(end) = suffix(&rows[i]) {
+            let count = rows[i..]
+                .iter()
+                .take_while(|row| suffix(row) == Some(end))
+                .count();
+            let span = &rows[i..i + count];
+            if count >= 2 {
+                let prefixes: Vec<_> = span
+                    .iter()
+                    .map(|(_, s)| &s[..s.len() - end.len()])
+                    .collect();
+                let grouped =
+                    serde_json::json!(["user", {"messages":prefixes, "suffix_for_each":end}]);
+                if grouped.to_string().len() < serde_json::json!(span).to_string().len() - 2 {
+                    selected.push(grouped);
+                    i += count;
+                    continue;
+                }
+            }
+        }
+        selected.push(serde_json::json!(rows[i]));
+        i += 1;
+    }
+    Value::Array(selected)
+}
+
+#[test]
+fn casual_history_shares_only_identical_adjacent_format_instructions() {
+    let mut rows = Vec::new();
+    for topic in ["café", "Ålesund"] {
+        for i in 0..5 {
+            rows.push((
+                "user",
+                format!("Review {topic} {i}. Give one suggestion, under 30 words."),
+            ));
+        }
+        rows.push(("current", "1".into()));
+        rows.push(("assistant", "Here’s the actual result.".into()));
+    }
+    rows.push(("user", "This constraint still applies. No uploads.".into()));
+    let value = compact_history(&rows);
+    let grouped = value.as_array().unwrap();
+    assert_eq!(grouped.len(), 7);
+    let mut restored = Vec::new();
+    for row in grouped {
+        let role = row[0].as_str().unwrap();
+        if let Some(list) = row[1]["messages"].as_array() {
+            let tail = row[1]["suffix_for_each"].as_str().unwrap();
+            for prefix in list {
+                restored.push((role, format!("{}{tail}", prefix.as_str().unwrap())));
+            }
+        } else {
+            restored.push((role, row[1].as_str().unwrap().to_owned()));
+        }
+    }
+    assert_eq!(rows, restored);
+}
+
 pub fn context(lines: &[(&str, &str)]) -> String {
     if lines.is_empty() {
         return String::new();
@@ -239,7 +324,7 @@ pub fn context(lines: &[(&str, &str)]) -> String {
         return String::new();
     }
     selected.reverse();
-    let data = serde_json::json!(selected)
+    let data = compact_history(&selected)
         .to_string()
         .replace("---", "\\u002d\\u002d\\u002d");
     if interleaved {
