@@ -17,7 +17,7 @@ def main():
                     "feat/casual-arch-mirror"], check=True)
     with tempfile.TemporaryDirectory(dir=".") as tmp:
         data = subprocess.check_output(
-            ["git", "archive", "76f9a5fa47", "scripts/casual-eval"])
+            ["git", "archive", "67df15cf45", "scripts/casual-eval"])
         subprocess.run(["tar", "-xf", "-", "-C", tmp], input=data, check=True)
         subprocess.run(["git", "apply", "--directory=" + Path(tmp).name,
                         "scripts/casual-round1/core.patch"], check=True)

@@ -1,6 +1,7 @@
 # Round 1 interleaving gate
 
-The harness at `76f9a5fa47` had an optional cache reversal at S13. Apply
+The shared harness at `67df15cf45` runs interleaving first. The Track A overlay
+rejects empty acknowledgments and isolates pre-charter staged fixtures. Apply
 `core.patch` only to a private copy of that revision. The two entry points
 here do this automatically. The Host checkout and harness checkout remain
 independent. The input sequence matches the critic's case at `d4a147770a`.
