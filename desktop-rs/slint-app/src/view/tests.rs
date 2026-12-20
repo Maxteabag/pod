@@ -75,6 +75,33 @@ fn explorer_lines_stay_on_one_line() {
 }
 
 #[test]
+fn sidebar_missing_preview_is_not_an_empty_chat() {
+    let mut row = clarp_core::roster::AgentRow {
+        head_revision: 2,
+        last_completed_message: "Private text".into(),
+        working_directory: "/private".into(),
+        last_activity: 2_000,
+        ..Default::default()
+    };
+    let render = |row: &clarp_core::roster::AgentRow| super::chat_row(row, 0, "", 0);
+    assert!(render(&row).preview.is_empty());
+    assert!(render(&row).stamp.is_empty());
+    row.status_text = "Waiting for\ninput".into();
+    assert_eq!(render(&row).preview.as_str(), "Waiting for input");
+    assert!(super::roster_caption(&row, "").is_empty());
+    row.status_text.clear();
+    row.head_revision = 0;
+    row.last_completed_message.clear();
+    row.busy = true;
+    assert!(render(&row).preview.is_empty());
+    row.busy = false;
+    row.unread = true;
+    assert!(render(&row).preview.is_empty());
+    row.unread = false;
+    assert_eq!(render(&row).preview.as_str(), clarp_core::tr!("No messages yet"));
+}
+
+#[test]
 fn sidebar_dates_belong_to_messages_and_elapsed_time_to_turns() {
     let mut row = clarp_core::roster::AgentRow { last_activity: 2_000, ..Default::default() };
     let render = |row: &clarp_core::roster::AgentRow| super::chat_row(row, 0, "", 0);
