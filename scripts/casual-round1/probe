@@ -3,13 +3,14 @@
 set -euo pipefail
 sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
-case "$model" in failure-stub|mixed-stub|scripted-please|scripted-can-you|scripted-recorder|offline-stub|opencode/mimo-v2.6-flash-free|opencode/deepseek-v4.1-flash-free) ;; *) exit 2;; esac
+case "$model" in order-stub|failure-stub|mixed-stub|scripted-please|scripted-can-you|scripted-recorder|offline-stub|opencode/mimo-v2.6-flash-free|opencode/deepseek-v4.1-flash-free) ;; *) exit 2;; esac
 track=A
 if git merge-base --is-ancestor "$sha" feat/casual-arch-challenger &&
     ! git merge-base --is-ancestor "$sha" feat/casual-arch-mirror; then
     track=B
 fi
 scenario=S13
+if [[ "$model" == order-stub ]]; then scenario=order; test "$#" == 2; fi
 if [[ "$model" == failure-stub ]]; then scenario=S06; test "$#" == 2; fi
 if [[ "$model" == scripted-* || "$model" == mixed-stub ]]; then scenario=S02; test "$#" == 2; fi
 if [[ $# == 3 ]]; then
@@ -34,8 +35,9 @@ if [[ "$model" == offline-stub ]]; then
     test "$#" == 2
     python3 -B scripts/casual-round1/offline.py "$scratch/scripts/casual-eval"
 fi
-if [[ "$model" == scripted-* || "$model" == mixed-stub || "$model" == failure-stub ]]; then
+if [[ "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub || "$model" == failure-stub ]]; then
     driver=repair.py
+    if [[ "$model" == order-stub ]]; then driver=order.py; fi
     if [[ "$model" == failure-stub ]]; then driver=failure.py; fi
     if [[ "$model" == mixed-stub ]]; then driver=mixed.py; fi
     sed -i 's/^network=bridge$/network=none/' "$scratch/scripts/casual-eval/launch"
@@ -73,7 +75,7 @@ $dest/launch casual $scenario $model </dev/null" > "$out/transcript.jsonl" 2> "$
 if [[ $# == 3 ]]; then
     cat "$out/transcript.jsonl"
 else
-    if [[ "$model" == scripted-* || "$model" == mixed-stub || "$model" == failure-stub ]]; then
+    if [[ "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub || "$model" == failure-stub ]]; then
         tail -1 "$out/transcript.jsonl"
         exit 0
     fi
