@@ -15,6 +15,8 @@ pub enum Busy {
     /// Not asked: a busy send does what it always did.
     #[default]
     Unasked,
+    /// An additional Casual request can join or wait, never take over.
+    CasualWork,
     /// Asked, not yet read against the agent.
     Asked(WhileBusy),
     /// Read: what to do with it.
