@@ -14,7 +14,7 @@ if "--version" in sys.argv:
     print("2.1.320 (Claude Code)" if claude else "codex-cli 0.100.0")
     sys.exit()
 root = pathlib.Path(__file__).parent
-sid = next((sys.argv[sys.argv.index(k)+1] for k in ("--session-id","--resume") if k in sys.argv),str(uuid.uuid4()))
+sid = next((sys.argv[sys.argv.index(k)+1] for k in ("--session-id","--resume") if k in sys.argv),"11111111-1111-4111-8111-111111111111")
 prompt = json.loads(sys.stdin.readline())["message"]["content"][0]["text"] if claude else sys.stdin.read()
 active = prompt.rsplit("--- End Clarp team context ---",1)[-1]
 def write(**fields):
@@ -72,13 +72,14 @@ def run(mode):
     original = 'if "First run python3 replay.py" not in active:'
     assert driver["PROVIDER"].count(original) == 1
     driver["run"].__globals__["PROVIDER"] = driver["PROVIDER"].replace(
-        original, 'if (root/"result").exists():')
+        original, 'if (root/"result").exists():').replace(
+            'sid = str(uuid.uuid4())', 'sid = "11111111-1111-4111-8111-111111111111"')
     if mode.endswith(("-codex", "-claude")):
         protocol(driver, mode.rsplit("-", 1)[1])
     driver["record"]("variant", mode=mode)
     driver["run"](SimpleNamespace(bin=lab, fixture=lab/"fixture.py", baseline=True,
         view=mode.rsplit("-", 1)[1] if mode.endswith(("-session", "-conversation")) else "casual",
-        recover=mode.endswith(("-direct", "-wrapped", "-codex", "-claude")), quiet=mode.endswith("-quiet"),
+        recover=mode.endswith(("-direct", "-wrapped", "-codex", "-claude", "-success")), quiet=mode.endswith("-quiet"),
         wrapped=mode.endswith("-wrapped"), truncated=mode.endswith("-truncated")))
 
 
@@ -97,18 +98,27 @@ def audit(path):
     assert "FAILED (failures=4)" in outcome["output"] and one("held")["busy"]
     assert one("final")["rows"][-1]["turn"]["status"] == "completed"
     expected = mode.endswith(("-direct", "-wrapped", "-codex", "-claude"))
-    checks = [len(held) == int(expected), len(final) == 2 * int(expected),
+    success_only = mode.endswith("-success")
+    checks = [len(held) == int(expected), len(final) == 2 * int(expected) + int(success_only),
               all(n["trace_id"] == trace for n in final), held == final[:len(held)]]
     if expected:
         assert one("recovery")["tests"]["output"].strip().endswith("OK")
         checks.extend([notes("recovery") == final, bool(held) and "4 of 4 tests failed" in held[0]["text"],
                        bool(final) and "All 4 tests passed" in final[-1]["text"]])
+    if success_only:
+        assert one("send")["text"].endswith("Let me know when the tests pass.")
+        checks.extend([notes("recovery") == final, bool(final) and "All 4 tests passed" in final[-1]["text"]])
     visible = {n["id"] for n in final}
     observed = [r for r in rows if r["event"] == "row" and r["row"]["id"] in visible]
-    delay = (observed[0]["ns"] - outcome["ns"]) / 1e6 if observed else None
+    def delay_from(note, result):
+        first = next((r for r in observed if r["row"]["id"] == note["id"]), None)
+        return (first["ns"] - result["ns"]) / 1e6 if first else None
+    delay = delay_from(held[0], outcome) if held else None
+    recovery = delay_from(final[-1], one("recovery")["tests"]) if (expected or success_only) and final else None
     checks.append(not expected or (delay is not None and 0 <= delay < 5000))
+    checks.append(not (expected or success_only) or (recovery is not None and 0 <= recovery < 5000))
     print(json.dumps(dict(mode=mode, checks=checks, texts=[n["text"] for n in final],
-                          delay_ms=delay, scripted=True, score=None)))
+                          delay_ms=delay, recovery_ms=recovery, scripted=True, score=None)))
     assert all(checks)
 
 
