@@ -23,6 +23,10 @@ pub(super) fn apply(
     let session = p["session"].as_str().unwrap_or(&active);
     let id = || field(p, "id");
     match cmd {
+        ClipOpen | ClipStart | ClipPause | ClipResume | ClipStopSave | ClipDiscard | ClipSearch
+        | ClipNotes | ClipTags | ClipPlay | ClipSeek | ClipRename | ClipDelete | ClipSendToAgent => {
+            crate::recordings::apply(cmd, app, w, p)?
+        }
         PlayArtifact => audio::play(app, id()?, p)?,
         AudioPause | AudioResume => audio::pause(app, w, cmd == AudioPause)?,
         AudioSeek => audio::seek(app, w, p)?,

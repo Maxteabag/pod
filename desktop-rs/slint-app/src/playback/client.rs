@@ -83,8 +83,12 @@ pub(super) fn current(app: &crate::App) -> bool {
         };
         let engine = app.engine.borrow();
         engine.media_pairing_for(&active.session).as_ref() == Some(&active.pairing)
-            && engine.media_owner(&active.session).and_then(|o| o.verified_artifact_scope()) == Some(active.scope.as_str())
-            && engine.roster().find(&active.session).is_some_and(|a| a.agent_id == active.agent)
+            && (if active.session.is_empty() {
+                engine.server_id() == active.scope
+            } else {
+                engine.media_owner(&active.session).and_then(|o| o.verified_artifact_scope()) == Some(active.scope.as_str())
+            })
+            && (active.session.is_empty() || engine.roster().find(&active.session).is_some_and(|a| a.agent_id == active.agent))
     })
 }
 
@@ -94,11 +98,16 @@ pub(super) fn retire() {
     });
 }
 
-pub(super) fn select(app: &crate::App, session: &str) -> Option<(url::Url, String)> {
+pub(super) fn select(app: &crate::App, session: &str, recording: bool) -> Option<(url::Url, String)> {
     let engine = app.engine.borrow();
     let endpoint = engine.endpoint_for(session)?;
-    let scope = engine.media_owner(session)?.verified_artifact_scope()?;
-    let agent = &engine.roster().find(session)?.agent_id;
+    let scope = if recording && session.is_empty() {
+        engine.confirmed_server_id().filter(|id| !id.is_empty())?
+    } else {
+        engine.media_owner(session)?.verified_artifact_scope()?
+    };
+    // Recordings belong to the primary Host independently of any chat.
+    let agent = if session.is_empty() { "" } else { engine.roster().find(session)?.agent_id.as_str() };
     let pairing = engine.media_pairing_for(session)?;
     POOL.with(|slot| {
         let mut pool = slot.borrow_mut();
@@ -107,17 +116,17 @@ pub(super) fn select(app: &crate::App, session: &str) -> Option<(url::Url, Strin
             && previous.base == endpoint.0.as_str()
             && previous.scope == scope
         {
-            if previous.session != session || previous.agent != *agent {
+            if previous.session != session || previous.agent != agent {
                 previous.mask = None;
             }
             previous.session = session.to_owned();
-            previous.agent.clone_from(agent);
+            agent.clone_into(&mut previous.agent);
         } else {
             *pool = Some(Pool {
                 session: session.to_owned(),
                 pairing,
                 scope: scope.to_owned(),
-                agent: agent.clone(),
+                agent: agent.to_owned(),
                 base: endpoint.0.as_str().to_owned(),
                 api: None,
                 mask: None,

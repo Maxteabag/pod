@@ -124,6 +124,7 @@ impl Engine {
             return;
         }
         let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
+        if kind.starts_with("recording.") { self.recordings_changed(); return; }
         let session = event.get("session").and_then(Value::as_str).unwrap_or("");
         if matches!(kind, "agent-focus" | clarp_core::notify_events::CHAT_READ)
             && self.defer_replaced_read(session, event)
