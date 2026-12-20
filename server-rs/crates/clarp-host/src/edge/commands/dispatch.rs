@@ -543,12 +543,12 @@ pub(in crate::edge) async fn send_as_with(
             return Err(ApiError::new(StatusCode::CONFLICT, "Stopped before this message was sent"));
         }
         if matches!(action, Action::Answer | Action::Citation | Action::Progress { .. } | Action::Cancel) {
-            if !member.agent.casual(message, reply, action).await? {
+            let Some(trace_id) = member.agent.casual(message, reply, Some(action)).await? else {
                 return Err(ApiError::new(
                     StatusCode::CONFLICT,
                     clarp_actor::TRACE_TAKEN,
                 ));
-            }
+            };
             if chosen
                 && !member.record.is_oracle_internal
                 && let Err(why) = app.fleet.open(member.record.session.clone()).await
@@ -602,12 +602,15 @@ pub(in crate::edge) async fn send_as_with(
             return Err(why.into());
         }
     };
-    if !sent.duplicate
-        && let Some((message, reply, action)) = acknowledgement
-        && let Err(why) = member.agent.casual(message, reply, action).await
-    {
-        // The worker has already accepted it. A retry would be misleading.
-        app.fleet.unkept("casual acknowledgement", &why.0);
+    let mut trace_id = trace_id;
+    if let Some((message, reply, action)) = acknowledgement {
+        let write = (!sent.duplicate).then_some(action);
+        match member.agent.casual(message, reply, write).await {
+            Ok(Some(saved)) if sent.duplicate => trace_id = saved,
+            Ok(_) => (),
+            // The worker has already accepted it. A retry would be misleading.
+            Err(why) => app.fleet.unkept("casual acknowledgement", &why.0),
+        }
     }
     if let (Some((ring, id, epoch)), Some(turn)) = (binding, sent.turn) {
         app.calls

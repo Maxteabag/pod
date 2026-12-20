@@ -84,7 +84,7 @@ def run(variant):
     transport["Host"] = ObservedHost
     if switch:
         control["run"](SimpleNamespace(
-            bin=lab, fixture=lab / "fixture.py", baseline=True, fact=False,
+            bin=lab, fixture=lab / "fixture.py", baseline=True, fact=variant.endswith("-fact"),
             plain=variant.endswith("-plain"), named=variant.endswith("-named"),
             retry=variant.endswith(("-named", "-retry"))))
         return
@@ -114,7 +114,19 @@ def audit(path):
         assert not handoff["active"] and handoff["elapsed_ms"] < 5000
         inputs = [s["payload"]["text"] for s in events("send")[:2]]
         follow = events("receipt")[1]["receipt"]["trace_id"]
+        for retry in events("retried"):
+            assert retry["first"] == retry["again"] == follow
+        original = events("receipt")[0]["receipt"]["trace_id"]
+        def texts(page):
+            return [r["text"] for r in page if r["role"]=="assistant" and r["trace_id"]==original]
+        fact = "The invoice calculation uses integer division."
+        intent = "I’ll run `python3 replay.py` first, then check the tax logic and verify the refactor."
+        sample = fact if fact in texts(handoff["raw"]) else intent
+        assert sample in texts(handoff["raw"]) and sample in texts(handoff["conversation"])
         for page in (handoff["rows"], outcome["rows"]):
+            assert intent not in texts(page)
+            if sample == fact:
+                assert fact in texts(page)
             assert [r["text"] for r in page if r["role"] == "user"] == inputs
             note, = [r for r in page if r.get("kind") == "note" and r.get("trace_id") == follow]
             assert "limits.py" in note["text"] and "stopped" not in note["text"].lower()

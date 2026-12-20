@@ -322,6 +322,16 @@ impl<'a> Reader<'a> {
         // an older page cannot resurrect the stale preamble.
         if which.in_send_order()
             && let Entry::Reply(reply) = entry
+            && reply.origin.is_user_send() && reply.tools.is_empty()
+            && super::casual::interrupted_plan(&reply.text)
+            && let Some((end, seq)) = self.end(reply.turn)?
+            && *seq > item.seq && end.status == "interrupted"
+            && end.trace_id.is_some() && end.trace_id == reply.trace_id
+        {
+            return Ok(false);
+        }
+        if which.in_send_order()
+            && let Entry::Reply(reply) = entry
             && reply.tools.is_empty() && reply.origin.is_user_send()
             && super::casual::announcement(&reply.text)
         {

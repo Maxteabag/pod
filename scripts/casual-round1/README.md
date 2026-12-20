@@ -463,3 +463,10 @@ only the literal arguments of the illustrated call. In the synthetic
 checkout, compare the real function on those arguments before and after
 the repair, one tick earlier, and with a missing or empty tenant.
 Both probes require the original repair and independent checks to pass.
+
+The switch probes also compare the original trace on an identical retry
+and check both the held and settled chat for a superseded command promise.
+`scripted-switch-fact` sends a factual observation instead. Require that
+observation to survive the interruption. Check both original histories
+for the unmodified provider text. The S02 and S05 probes also require
+the retried question to return the same trace as its visible answer.
