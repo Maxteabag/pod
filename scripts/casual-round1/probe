@@ -68,14 +68,17 @@ ssh -T ai-swarm "set -eu
 mkdir -m 700 $dest
 trap 'rm -r -- $dest' EXIT
 tar -C $dest -xf -
+copied=yes
 if test '$track' = B && test -x /var/tmp/casual-sandbox-b-${sha:0:10}/clarp-host; then
     cp /var/tmp/casual-sandbox-b-${sha:0:10}/clarp-{host,shim} $dest/
 elif test -f /var/tmp/casual-sandbox-mirror-$sha/ready; then
-    cp /var/tmp/casual-sandbox-mirror-$sha/clarp-{host,shim} $dest/
+    ln /var/tmp/casual-sandbox-mirror-$sha/clarp-{host,shim} $dest/
+    copied=no
 else
     cp /var/tmp/casual-eval-$sha/clarp-{host,shim} $dest/
 fi
-chmod 755 $dest/{launch,clarp-host,clarp-shim}
+chmod 755 $dest/launch
+if test \$copied = yes; then chmod 755 $dest/clarp-{host,shim}; fi
 chmod 644 $dest/inside.sh $dest/*.py
 if test -d $dest/server-rs; then chmod -R a+rX $dest/server-rs; fi
 sha256sum $dest/clarp-* >&2
