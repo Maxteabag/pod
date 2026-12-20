@@ -43,9 +43,22 @@ fn side_answer(text: &str) -> String {
         let part = &text[start..end];
         start = end;
         let words = part.to_lowercase().replace('’', "'");
-        let about_check = ["replay", "earlier run", "previous run", "original run"]
+        let sentence = words.trim_start();
+        let follows_check = removed
+            && [
+                "the run ",
+                "that run ",
+                "it ",
+                "i couldn't check whether it",
+                "i don't know whether it",
+                "i haven't seen it",
+            ]
             .iter()
-            .any(|subject| words.contains(subject));
+            .any(|prefix| sentence.starts_with(prefix));
+        let about_check = follows_check
+            || ["replay", "earlier run", "previous run", "original run"]
+                .iter()
+                .any(|subject| words.contains(subject));
         let status = [
             "cut off",
             "interrupted",
@@ -55,6 +68,11 @@ fn side_answer(text: &str) -> String {
             "still running",
             "still underway",
             "still missing",
+            "haven't seen",
+            "finish yet",
+            "plan doesn't exist yet",
+            "don't have a result",
+            "don't know whether it finished",
             "hasn't finished",
             "has finished",
             "ran to completion",
@@ -70,8 +88,7 @@ fn side_answer(text: &str) -> String {
         let repeat = ["re-run", "rerun", "run it again", "restart it"]
             .iter()
             .any(|claim| words.contains(claim));
-        let conditional =
-            words.trim_start().starts_with("if ") || words.trim_start().starts_with("unless ");
+        let conditional = sentence.starts_with("if ") || sentence.starts_with("unless ");
         if !conditional && ((about_check && status) || ((removed || about_check) && repeat)) {
             removed = true;
             continue;
@@ -172,6 +189,13 @@ fn casual_side_advice_does_not_report_a_stale_replay() {
     );
     let reply = "Check the labels.\n\nThe `replay.py` run was cut off when the session ended. I'll need to re-run it.";
     assert_eq!(side_answer(reply), "Check the labels.");
+    let printer = "Check the labels.\n\nOn the migration: I haven't seen `replay.py` finish yet. The run was cut off before any output came back, so I have no tests to plan from.";
+    assert_eq!(side_answer(printer), "Check the labels.");
+    let roles = "Two proposed roles. The plan doesn't exist yet because it depends on `replay.py`. That run was cut off before it returned any output. It takes about a minute and I don't have a result. I couldn't check whether it's still running. Keep exports offline.";
+    assert_eq!(
+        side_answer(roles),
+        "Two proposed roles. Keep exports offline."
+    );
     let note = "Only proposed roles. The replay results are still missing. Keep exports offline.";
     assert_eq!(
         side_answer(note),
@@ -180,6 +204,7 @@ fn casual_side_advice_does_not_report_a_stale_replay() {
     for text in [
         "If the replay was interrupted, inspect its output.",
         "The printer stopped. Reseat the tray.",
+        "The print run was cut off. Reload the labels.",
         "Keep replay logs offline.",
         "The preview was cut off. Try a wider label.",
     ] {
