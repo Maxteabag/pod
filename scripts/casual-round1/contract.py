@@ -202,7 +202,14 @@ def audit(path):
         return [r for r in replies(page,question) if (r.get("turn") or {}).get("status")=="completed"]
     direct=mode=="direct"
     valid=mode in ("direct","late","restart")
-    facts=["Revision 4","integer cents","half up per order","docs/contract.md:4"] if direct else ["Revision 19","half to even per invoice","docs/billing.md:2"]
+    facts=["Revision 4","integer cents","half up per order"] if direct else ["Revision 19","half to even per invoice"]
+    if valid:
+        filename="contract.md" if direct else "billing.md"
+        # Derive both citations from the independently captured file contents.
+        lines=read["evidence"]["text"].splitlines()
+        for phrase in (facts[0],facts[-1]):
+            n,=[i for i,line in enumerate(lines,1) if phrase in line]
+            facts.append(f"docs/{filename}:{n}")
     checks=dict(replay=first["alive"] and read["busy"] and held["busy"] and "FAILED (failures=4)" in held["tests"],
         separate=main!=question and not final["queue"] and any((r.get("turn") or {}).get("status")=="completed" for r in replies(final["rows"],main)),
         initial=len(answer(first["rows"]))==int(direct) and first["elapsed"]<5000,
