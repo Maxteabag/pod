@@ -1,3 +1,4 @@
+mod audio;
 mod wave2;
 use super::*;
 use crate::tools::{ToolAnswer, ToolCall};
@@ -11,6 +12,8 @@ const USAGE: &str = "pod-app [--device ID|ios|desktop|all] [--json] [--wait-ms 0
   menubar add TAB [--index N] | menubar remove TAB | menubar pin-dashboard|unpin-dashboard ID
   theme list|get|set THEME | nav ROUTE | chat open SESSION [--host-id ID]
   audio mute|unmute|speed NUMBER | oracle start [--fresh] [--contact NAME] | oracle stop
+  audio play-artifact ID [--position SEC] [--chapter N] [--speed X]
+  audio pause|resume|stop|status | audio seek SEC|--delta SEC | audio chapter INDEX|--next|--prev
   commands [--category NAME] [--search TEXT] | ui
   open artifact|decision|story|dashboard|media|goal ID | open settings SECTION
   composer get|clear|send [TEXT] | composer set|append TEXT
@@ -46,7 +49,7 @@ impl<'a> Args<'a> {
             };
             let (key, value) = if let Some(pair) = flag.split_once('=') {
                 pair
-            } else if matches!(flag, "json" | "no-activate" | "force")
+            } else if matches!(flag, "json" | "no-activate" | "force" | "next" | "prev")
                 || (matches!(flag, "fresh" | "activate")
                     && !matches!(it.peek().copied(), Some("true" | "false")))
             {
@@ -126,6 +129,7 @@ impl<'a> Args<'a> {
             ),
             ["audio", "mute"] => ("audio.mute", json!({})),
             ["audio", "unmute"] => ("audio.unmute", json!({})),
+            ["audio", rest @ ..] => self.playback(rest)?,
             ["oracle", "start"] => {
                 let mut p = json!({"fresh":self.number("fresh",false)?});
                 if let Some(contact) = self.flags.remove("contact") {
@@ -405,6 +409,24 @@ mod tests {
         let found = args.action()?;
         args.done()?;
         Ok(found)
+    }
+
+    #[test]
+    fn playback_rejects_ambiguous_or_invalid_arguments_before_dispatch() {
+        for words in [
+            &["audio", "seek"][..],
+            &["audio", "seek", "-1"],
+            &["audio", "seek", "5", "--delta", "2"],
+            &["audio", "seek", "--delta", "NaN"],
+            &["audio", "chapter", "--next", "--prev"],
+            &["audio", "chapter", "2", "--prev"],
+            &["audio", "chapter", "1.5"],
+            &["audio", "play-artifact", "a", "--speed", "0"],
+            &["audio", "play-artifact", "a", "--position", "inf"],
+            &["audio", "play-artifact", "a", "--chapter", "-1"],
+        ] {
+            assert!(action(words).is_err(), "{words:?}");
+        }
     }
 
     #[test]

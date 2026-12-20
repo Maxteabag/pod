@@ -456,3 +456,102 @@ fn agent_cli_discovers_filters_and_dispatches_wave_two() {
         8
     );
 }
+
+#[test]
+fn playback_shortcuts_queue_in_order_and_ui_reports_audio() {
+    let place = Place::new("control-audio");
+    let host = place.start_with_token(OWNER);
+    let mut snapshot = registry();
+    let playback = json!({"state":"playing","artifact_id":"pod","title":"Episode",
+        "position_sec":12.5,"duration_sec":300,"speed":1.25,"chapter_index":2});
+    snapshot["ui"]["audio_playback"] = playback.clone();
+    snapshot["commands"] = json!(
+        [
+            "play_artifact",
+            "pause",
+            "resume",
+            "seek",
+            "chapter",
+            "status",
+            "stop"
+        ]
+        .map(
+            |name| json!({"id":format!("audio.{name}"),"category":"audio",
+            "description":name,"params_schema":{},"available":true})
+        )
+    );
+    host.post("/client-control/state", snapshot);
+    let cli = pod_app(&place, &host);
+    assert_eq!(cli(&["ui"])["audio_playback"], playback);
+    assert_eq!(
+        host.get("/client-control/devices/d/ui")["ui"]["audio_playback"],
+        playback
+    );
+    let cases = [
+        (vec!["call", "end"], "call.end", json!({})),
+        (
+            vec!["audio", "play-artifact", "pod"],
+            "audio.play_artifact",
+            json!({"id":"pod"}),
+        ),
+        (
+            vec![
+                "audio",
+                "play-artifact",
+                "pod",
+                "--position",
+                "12.5",
+                "--chapter",
+                "2",
+                "--speed",
+                "1.25",
+            ],
+            "audio.play_artifact",
+            json!({"id":"pod","position_sec":12.5,"chapter_index":2,"speed":1.25}),
+        ),
+        (vec!["audio", "pause"], "audio.pause", json!({})),
+        (vec!["audio", "resume"], "audio.resume", json!({})),
+        (
+            vec!["audio", "seek", "30"],
+            "audio.seek",
+            json!({"position_sec":30}),
+        ),
+        (
+            vec!["audio", "seek", "--delta", "-7.5"],
+            "audio.seek",
+            json!({"delta_sec":-7.5}),
+        ),
+        (
+            vec!["audio", "chapter", "0"],
+            "audio.chapter",
+            json!({"index":0}),
+        ),
+        (
+            vec!["audio", "chapter", "--next"],
+            "audio.chapter",
+            json!({"delta":1}),
+        ),
+        (
+            vec!["audio", "chapter", "--prev"],
+            "audio.chapter",
+            json!({"delta":-1}),
+        ),
+        (vec!["audio", "status"], "audio.status", json!({})),
+        (vec!["audio", "stop"], "audio.stop", json!({})),
+        (
+            vec!["call", "start", "alice"],
+            "call.start",
+            json!({"session":"alice"}),
+        ),
+    ];
+    for (args, _, _) in &cases {
+        cli(args);
+    }
+    let pending = host.get("/client-control/devices/d/pending");
+    let commands = pending["commands"].as_array().unwrap();
+    assert_eq!(commands.len(), cases.len());
+    for (command, (args, id, params)) in commands.iter().zip(cases) {
+        assert_eq!(command["action"], id, "{args:?}");
+        assert_eq!(command["params"], params, "{args:?}");
+    }
+}

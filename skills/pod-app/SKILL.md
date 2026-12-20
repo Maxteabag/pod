@@ -1,6 +1,6 @@
 ---
 name: pod-app
-description: Discover and run Pod iOS and Desktop commands, inspect live UI, edit drafts and themes, control chats, calls, settings and saved Hosts.
+description: Discover and run Pod iOS and Desktop commands, inspect live UI, play audio and podcast artifacts, edit drafts and themes, control chats, calls, settings and saved Hosts.
 ---
 
 # Pod app control
@@ -53,6 +53,43 @@ app check-update|apply-update|reload|dismiss-sheet|focus-search|copy-diagnostics
 ```
 
 For example, `pod-app composer append " next step" --device ID` preserves text literally. To pass text starting with an option, put options first and use `pod-app --device ID composer set -- "--help"`. Theme token values accept JSON or plain strings.
+
+### Audio and podcast playback
+
+On contract 275, check `pod-app commands --category audio --device ID` for the selected client's playback controls. Use the published audio artifact ID. Positions and deltas are in seconds. Chapter numbers are client indices. The optional `--speed` sets playback speed for the artifact. The older `audio speed` command changes the voice setting.
+
+```text
+audio play-artifact ID [--position SEC] [--chapter N] [--speed X]
+audio pause
+audio resume
+audio stop
+audio seek 90
+audio seek --delta -15
+audio chapter 2
+audio chapter --next
+audio chapter --prev
+audio status
+```
+
+`pod-app ui --device ID --json` shows the last reported `audio_playback` object, including state and any reported artifact ID, title, position, duration, speed and chapter index. For a fresh client result run `pod-app audio status --device ID --wait-ms 5000 --json`.
+
+**Hands-free in the car.** Use the exact phone ID for both commands. Wait for the first command's applied receipt before changing audio sources. If either command stays pending, check history before retrying.
+
+“End this call and play the podcast.”
+
+```sh
+pod-app call end --device "$PHONE" --wait-ms 5000 --json |
+  jq -e '.commands[0].status == "applied"' &&
+  pod-app audio play-artifact "$PODCAST_ID" --device "$PHONE" --wait-ms 5000
+```
+
+“Stop the podcast and call my agent.”
+
+```sh
+pod-app audio stop --device "$PHONE" --wait-ms 5000 --json |
+  jq -e '.commands[0].status == "applied"' &&
+  pod-app call start "$SESSION" --device "$PHONE" --wait-ms 5000
+```
 
 ## Contract 274 examples
 
