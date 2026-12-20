@@ -303,6 +303,7 @@ fi
 [ "$name" = decision-snooze ] && fixture=tests/decision_host.py
 [ "$name" = agent-dialogs ] && fixture=tests/queue_host.py
 case "$name" in
+    uploads) fixture=tests/uploads_host.py ;;
     upload-image) export CLARP_TEST_UPLOAD_IMAGE=1 ;;
     upload-image-handshake) export CLARP_TEST_UPLOAD_IMAGE=handshake; host_args=(--chat-read-cursor); fixture=tests/upload_host.py ;;
     upload-image-legacy) export CLARP_TEST_UPLOAD_IMAGE=legacy; name=upload-image ;;

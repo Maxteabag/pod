@@ -35,6 +35,7 @@ impl App {
             crate::artifact_panel::refresh_attachment(self, &window);
         }
         if route_changed || changes.contains(&Change::Updates) || changes.contains(&Change::Connection) {
+            crate::uploads::reconcile(self, &window);
             crate::artifacts_view::settle_files(self);
         }
         if route_changed {

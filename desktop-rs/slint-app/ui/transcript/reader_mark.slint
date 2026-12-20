@@ -1,0 +1,33 @@
+import { Grid } from "@beauty/tokens.slint";
+import { Palette } from "../theme.slint";
+
+// Instantiated only on the selected report line. A virtual list can create
+// this item during layout, before it has positioned the containing block.
+export component ReaderMark inherits Rectangle {
+    in property <int> request;
+    in property <int> probe;
+    callback mounted();
+    callback placed(length, length);
+    // A table row can be mounted before its wrapped cells finish sizing.
+    // Track geometry only until the current jump has reached the viewport.
+    property <bool> seeking: root.request != 0 && root.request == root.probe;
+    // A relative scroll is consumed once per measured placement. Separate
+    // probe, position and size callbacks can each see the same old geometry
+    // before ListView lays out the first scroll, overshooting by a full jump.
+    property <{jump: int, top: length, size: length}> placement: {
+        jump: root.seeking ? root.request : 0,
+        top: root.seeking ? root.absolute-position.y : 0px,
+        size: root.seeking ? root.height : 0px,
+    };
+    init => { root.mounted(); }
+    changed request => { if (root.request != 0) { root.mounted(); } }
+    changed placement => {
+        if (root.placement.jump != 0 && root.placement.size > 0px) {
+            root.placed(root.placement.top, root.placement.size);
+        }
+    }
+    x: Grid.u1;
+    width: Grid.optical3;
+    background: Palette.accent;
+    accessible-role: text;
+}

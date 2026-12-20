@@ -76,6 +76,7 @@ mod dashboards_view;
 mod native_ui;
 mod intentions_view;
 mod recordings;
+mod uploads;
 mod org_view;
 mod processes_view;
 mod updates_view;

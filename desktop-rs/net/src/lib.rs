@@ -17,6 +17,7 @@ pub mod pairing;
 pub mod probe;
 mod sse;
 pub mod terminal;
+pub mod uploads;
 
 pub use api::{Upload, ApiClient, ApiReply, MediaRange, MediaReadError, MEDIA_READ_TIMEOUT, CLIENT_HEADER, ReplyScope, TRAFFIC_ROUTES, Traffic, client_header, descriptor_exhausted};
 pub use sse::{HEALTHY_STREAM_UPTIME, SseClient, SseSignal, should_reset_backoff};

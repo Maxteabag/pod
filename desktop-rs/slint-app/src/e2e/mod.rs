@@ -17,6 +17,7 @@ mod host_down_checks;
 mod host_update_checks;
 mod modules_checks;
 mod recordings_checks;
+mod uploads_checks;
 // ---- profile and overview
 mod profile_checks;
 // ---- the chat's scrolling
@@ -665,6 +666,7 @@ pub fn start_check(name: &str, out: String) {
         "settings-scope" => layout_proofs::settings_scopes(out),
         "host-software-update" => host_update_checks::run(out),
         "modules-ui" => modules_checks::run(out),
+        "uploads" => uploads_checks::run(out),
         "recordings" => recordings_checks::run(out),
         "language" => language_checks::language_check(out),
         "keymap" => keymap_check(out),

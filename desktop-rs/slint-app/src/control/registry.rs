@@ -43,6 +43,10 @@ commands! {
     PresetApply "preset.apply" "settings?:object,route?,host_id?";
     Refresh "state.refresh" "";
     Back "nav.back" "";
+    UploadsOpen "uploads.open" "";
+    OpenUploads "open.uploads" "";
+    UploadsRefresh "uploads.refresh" "";
+    UploadsDelete "uploads.delete" "id";
     ClipOpen "recording.open" "";
     ClipStart "recording.start" "";
     ClipPause "recording.pause" "";
@@ -204,6 +208,7 @@ fn command_schema(cmd: DesktopCommand, fields: &str) -> Value {
 fn description(id: &str) -> String {
     match id {
         "audio.play_artifact" => "Play a published audio artifact or podcast. Opens the player unless open_player is false. Position is absolute within the selected chapter file.".into(),
+        "uploads.delete" => "Request confirmation to permanently delete an upload by ID.".into(),
         "audio.chapter" => "Go to a zero-based chapter index or step one chapter forward or back.".into(),
         "audio.seek" => "Seek to an absolute position or move by a signed number of seconds.".into(),
         "audio.status" => "Read current artifact playback, position, speed and chapter.".into(),

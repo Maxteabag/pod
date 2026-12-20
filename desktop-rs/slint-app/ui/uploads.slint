@@ -1,0 +1,154 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { ListView } from "std-widgets.slint";
+import { Palette, Look, ChromeText } from "theme.slint";
+import { Field } from "fields.slint";
+import { SelectBox } from "agent_controls.slint";
+import { TextButton } from "kit/buttons.slint";
+import { LiquidPrism } from "liquid_backdrop.slint";
+
+export struct UploadRow { key: string, filename: string, detail: string, badge: string }
+export global UploadsBridge {
+    in property <[UploadRow]> files;
+    in property <[string]> agents;
+    in property <string> totals;
+    in property <string> status;
+    in property <string> confirming;
+    in property <bool> busy;
+    in-out property <string> query;
+    in-out property <int> agent;
+    in-out property <int> kind;
+    callback upload-action(string, string);
+    callback open-upload(string, string);
+}
+
+component TypeChip inherits TextButton {
+    in property <int> index;
+    primary: UploadsBridge.kind == root.index;
+    clicked => {
+        UploadsBridge.kind = root.index;
+        UploadsBridge.upload-action("filter", "");
+    }
+}
+
+component UploadCard inherits Rectangle {
+    in property <UploadRow> file;
+    background: LiquidPrism.gpu ? Palette.control.with-alpha(0.48) : Palette.control;
+    border-color: Palette.border;
+    border-width: Grid.pixel;
+    border-radius: Look.r-control;
+    height: body.preferred-height + Space.room;
+    body := VerticalLayout {
+        height: parent.height - Space.room;
+        padding: Space.room;
+        spacing: Space.small;
+        HorizontalLayout {
+            spacing: Space.room;
+            Text { text: root.file.badge; color: Palette.accent; font-size: ChromeText.small; vertical-alignment: center; }
+            Text {
+                text: root.file.filename;
+                min-width: 0px;
+                color: Palette.text;
+                font-size: ChromeText.body;
+                font-weight: 600;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+        }
+        Text { text: root.file.detail; color: Palette.muted; font-size: ChromeText.small; overflow: elide; min-width: 0px; }
+        if UploadsBridge.confirming != root.file.key: HorizontalLayout {
+            spacing: Space.small;
+            TextButton {
+                text: @tr("Open");
+                primary: true;
+                clicked => { UploadsBridge.upload-action("open", root.file.key); }
+            }
+            TextButton {
+                text: @tr("Send to Agent");
+                width-limit: root.width * 0.42;
+                clicked => { UploadsBridge.upload-action("send", root.file.key); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            TextButton {
+                text: @tr("Delete");
+                danger: true;
+                enabled: !UploadsBridge.busy;
+                clicked => { UploadsBridge.upload-action("delete", root.file.key); }
+            }
+        }
+        if UploadsBridge.confirming == root.file.key: HorizontalLayout {
+            spacing: Space.room;
+            TextButton {
+                text: @tr("Permanently delete file");
+                danger: true;
+                width-limit: root.width * 0.6;
+                clicked => { UploadsBridge.upload-action("confirm", root.file.key); }
+            }
+            TextButton { text: @tr("Cancel"); clicked => { UploadsBridge.upload-action("cancel", ""); } }
+        }
+    }
+}
+
+export component Uploads inherits Rectangle {
+    callback refresh();
+    background: LiquidPrism.gpu ? Palette.window.with-alpha(0.52) : Palette.window;
+    VerticalLayout {
+        width: Math.min(parent.width, Grid.u620);
+        x: (parent.width - self.width) / 2;
+        height: parent.height;
+        spacing: Space.room;
+        padding: Space.room;
+        HorizontalLayout {
+            spacing: Space.room;
+            Text { text: @tr("Uploads"); font-size: ChromeText.body; font-weight: 600; color: Palette.text; vertical-alignment: center; }
+            Text {
+                text: UploadsBridge.totals;
+                min-width: 0px;
+                overflow: elide;
+                color: Palette.muted;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            TextButton { text: @tr("Refresh"); enabled: !UploadsBridge.busy; clicked => { root.refresh(); } }
+        }
+        Field {
+            text <=> UploadsBridge.query;
+            placeholder-text: @tr("Search uploads");
+            accessible-label: @tr("Search uploads");
+            search-icon: true;
+            clearable: true;
+            edited(q) => { UploadsBridge.upload-action("filter", ""); }
+        }
+        SelectBox {
+            model: UploadsBridge.agents;
+            current-index <=> UploadsBridge.agent;
+            accessible-label: @tr("Filter by agent");
+            selected(value) => { UploadsBridge.upload-action("filter", ""); }
+        }
+        HorizontalLayout {
+            spacing: Space.small;
+            TypeChip { text: @tr("All"); index: 0; }
+            TypeChip { text: @tr("Audio"); index: 1; }
+            TypeChip { text: @tr("Images"); index: 2; }
+            if root.width >= Grid.u300: TypeChip { text: @tr("Documents"); index: 3; }
+            if root.width >= Grid.u300: TypeChip { text: @tr("Video"); index: 4; }
+            if root.width >= Grid.u300: TypeChip { text: @tr("Other"); index: 5; }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        if root.width < Grid.u300: HorizontalLayout {
+            spacing: Space.small;
+            TypeChip { text: @tr("Documents"); index: 3; }
+            TypeChip { text: @tr("Video"); index: 4; }
+            TypeChip { text: @tr("Other"); index: 5; }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        if UploadsBridge.status != "": Text {
+            text: UploadsBridge.status;
+            wrap: word-wrap;
+            color: Palette.muted;
+        }
+        ListView {
+            vertical-stretch: 1;
+            for file in UploadsBridge.files: UploadCard { file: file; width: parent.width; }
+        }
+    }
+}

@@ -632,6 +632,15 @@ pub const ENTRIES: &[Entry] = &[
         &["feed", "activity", "news", "attention", "inbox"],
     ),
     e(
+        "uploads",
+        // i18n: Ctrl+K destination for uploaded files
+        en::tr!("Uploads"),
+        "destination",
+        // i18n: description of the Uploads directory
+        en::tr!("Browse files uploaded to chats on this Host."),
+        &["attachments", "uploads", "files"],
+    ),
+    e(
         "artifacts-library",
         // i18n: Ctrl+K command palette, a command's name (a noun: the global artifacts library across all agents). What it does: Opens the global artifacts library.
         en::tr!("Artifacts"),

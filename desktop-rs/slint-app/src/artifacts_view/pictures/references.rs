@@ -74,21 +74,34 @@ fn picture_block(found: Vec<(String, String)>, gallery: bool, resolve: impl Fn(&
 pub fn with_images(block: &clarp_engine::blocks::Block, literal: bool, session: &str, host: Option<&str>, upload_previews: bool) -> Vec<crate::MessageBlock> {
     use clarp_engine::blocks::Block;
     match block {
-        Block::Prose(text) if literal && text.contains("/data/uploads/") => {
-            let (caption, images) = clarp_presenter::transcript::user_uploads(text, session);
+        Block::Prose(text) if text.contains("/data/uploads/") => {
+            let (caption, cards) = clarp_presenter::transcript::user_uploads(text, session);
             let mut out = Vec::new();
             if !caption.is_empty() {
-                out.push(crate::view::message_block(&Block::Prose(caption), true));
+                if cards.is_empty() {
+                    return vec![crate::view::message_block(block, literal)];
+                }
+                out.extend(with_images(&Block::Prose(caption), literal, session, host, upload_previews));
             }
-            if !upload_previews {
-                // A legacy Host still sent the attachment to the agent.
-                // Keep its safe display name, without a tile, URL or request.
-                out.extend(images.into_iter().map(|(name, _)| crate::MessageBlock {
-                    kind: "attachment".into(),
-                    text: name.into(),
-                    ..Default::default()
-                }));
-            } else if !images.is_empty() {
+            let mut images = Vec::new();
+            for card in cards {
+                let image = card.route.starts_with("/upload-image/");
+                if image && upload_previews && literal {
+                    images.push((card.name, card.route));
+                } else {
+                    out.push(crate::MessageBlock {
+                        kind: "attachment".into(),
+                        text: card.name.into(),
+                        upload_badge: card.badge.into(),
+                        upload_session: session.into(),
+                        upload_route: if image && literal { Default::default() } else {
+                            card.route.replace("/upload-image/", "/upload-file/").into()
+                        },
+                        ..Default::default()
+                    });
+                }
+            }
+            if !images.is_empty() {
                 // Only the presenter can supply upload URLs. Markdown stays
                 // restricted to the existing media allowlist.
                 let gallery = images.len() > 1;

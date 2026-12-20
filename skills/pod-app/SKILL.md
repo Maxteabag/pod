@@ -170,3 +170,13 @@ pod-app preset delete focus
 ```
 
 Saving without JSON captures one device's current settings. A preset can include `route` and `host_id` and applies in one `preset.apply` command. Each snapshot replaces the device's previous settings backup. Rollback sends those settings back to the app. It does not undo Host membership or navigation.
+
+### Desktop uploads
+
+On Desktop builds advertising `uploads.open` and a Host with `uploads_library`
+(contract 281), use `pod-app do uploads.open --device ID` or `open.uploads`.
+The directory searches and filters files on the primary Host. Open downloads
+a private copy. Send to Agent attaches the existing file to the selected
+same-Host chat without sending the draft. Use `uploads.refresh` to reload.
+With the directory open, `uploads.delete` with `{"id":"UPLOAD_ID"}` shows a
+confirmation on the file row. A command receipt alone does not confirm deletion.

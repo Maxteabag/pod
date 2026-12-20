@@ -1,0 +1,57 @@
+import { UploadsBridge } from "../uploads.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Palette, Look, ChatText } from "../theme.slint";
+import { MessageBlock } from "models.slint";
+
+export component TranscriptUpload inherits Rectangle {
+    in property <MessageBlock> block;
+    in property <bool> measuring;
+    in property <string> body-family;
+    height: file-label.preferred-height;
+    border-radius: Look.r-control;
+    background: file-touch.has-hover ? Palette.hover : Palette.control;
+    border-width: Grid.pixel;
+    border-color: Palette.border;
+    accessible-role: button;
+    accessible-label: root.block.upload-badge + " " + root.block.text;
+    accessible-enabled: file-touch.enabled;
+    accessible-action-default => { if (file-touch.enabled) { UploadsBridge.open-upload(root.block.upload-session, root.block.upload-route); } }
+    file-label := HorizontalLayout {
+        padding: Space.room;
+        min-width: 0px;
+        spacing: Space.small;
+        Text {
+            text: root.block.upload-badge;
+            color: Palette.accent;
+            font-weight: 600;
+            font-size: ChatText.detail;
+            vertical-alignment: center;
+        }
+        Image {
+            source: @image-url("../icons/attach.svg");
+            width: ChatText.label;
+            height: self.width;
+            y: (parent.height - self.height) / 2;
+            colorize: Palette.muted;
+            accessible-role: none;
+        }
+        Text {
+            min-width: 0px;
+            horizontal-stretch: 1;
+            text: root.block.text;
+            font-family: root.body-family;
+            font-size: ChatText.detail;
+            color: Palette.text;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: text;
+            accessible-id: root.measuring ? "" : "upload-name:" + root.block.text;
+            accessible-label: self.text;
+        }
+    }
+    file-touch := TouchArea {
+        enabled: !root.measuring && root.block.upload-route != "";
+        mouse-cursor: pointer;
+        clicked => { UploadsBridge.open-upload(root.block.upload-session, root.block.upload-route); }
+    }
+}

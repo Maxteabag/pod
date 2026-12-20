@@ -40,6 +40,13 @@ pub fn content_type(file_name: &str, head: &[u8]) -> String {
         "zip" => "application/zip",
         "mp3" => "audio/mpeg",
         "wav" => "audio/x-wav",
+        "m4a" => "audio/mp4",
+        "ogg" | "opus" => "audio/ogg",
+        "flac" => "audio/flac",
+        "aac" => "audio/aac",
+        "mov" => "video/quicktime",
+        "webm" => "video/webm",
+        "mkv" => "video/x-matroska",
         "mp4" => "video/mp4",
         _ => "application/octet-stream",
     }
@@ -74,62 +81,49 @@ pub fn outbound_text(text: &str, attachments: &[Value]) -> Option<String> {
     Some(outbound)
 }
 
-/// Split only the attachment suffix written by outbound_text. Leave the wire
-/// message intact for the agent and preserve non-image attachments as text.
-pub fn uploaded_images<'a>(text: &'a str, session: &str) -> (String, Vec<&'a str>) {
-    let mut caption = text.trim_end();
-    let mut images = Vec::new();
-    let mut others = Vec::new();
-    while !caption.is_empty() {
-        let (before, path) = caption.rsplit_once(char::is_whitespace).unwrap_or(("", caption));
-        let Some((base, tail)) = path.rsplit_once("/data/uploads/") else { break };
-        let Some((owner, name)) = tail.split_once('/') else { break };
-        let Some((id, leaf)) = name.strip_prefix("u-").and_then(|s| s.split_once('-')) else { break };
-        if !path.starts_with('/') || base.split('/').any(|p| matches!(p, "." | ".."))
-            || owner != session || owner.is_empty() || owner.starts_with('.')
-            || !owner.chars().all(|c| c.is_alphanumeric() || "._-".contains(c))
-            || id.len() != 24 || !id.bytes().all(|b| b.is_ascii_hexdigit())
-            || leaf.is_empty() || leaf.starts_with('.')
-            || !leaf.chars().all(|c| c.is_alphanumeric() || "._-()".contains(c))
-        {
-            break;
-        }
-        if leaf.rsplit_once('.').is_some_and(|(_, ext)| matches!(ext.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp")) {
-            images.push(name);
-        } else {
-            others.push(path);
-        }
-        caption = before.trim_end();
-    }
-    if images.is_empty() || in_code(text, caption.len()) {
-        return (text.to_owned(), Vec::new());
-    }
-    images.reverse();
-    let mut visible = caption.to_owned();
-    for other in others.into_iter().rev() {
-        if !visible.is_empty() {
-            visible.push(' ');
-        }
-        visible.push_str(other);
-    }
-    (visible, images)
+#[derive(Debug, PartialEq)]
+pub struct UploadedFile<'a> {
+    pub session: &'a str,
+    pub stored: &'a str,
+    pub filename: &'a str,
 }
 
-// A closed fence cannot be an attachment suffix. Guard unfinished fences
-// and indented code too, including a path on the last line of a pasted log.
-fn in_code(text: &str, end: usize) -> bool {
-    let mut fence = None;
-    for line in text[..end].lines() {
-        let line = line.trim_start();
-        if let Some(mark) = line.chars().next().filter(|c| matches!(c, '`' | '~')) {
-            let count = line.chars().take_while(|&c| c == mark).count();
-            match fence {
-                None if count >= 3 => fence = Some((mark, count)),
-                Some((c, n)) if mark == c && count >= n && line[count..].trim().is_empty() => fence = None,
-                _ => {}
-            }
+/// Match the Host's upload_directory and upload_name rules. A forwarded
+/// upload keeps its original owner even in the receiving chat.
+pub fn uploaded_file(path: &str) -> Option<UploadedFile<'_>> {
+    let (base, tail) = path.rsplit_once("/data/uploads/")?;
+    let (session, stored) = tail.split_once('/')?;
+    let (id, filename) = stored.strip_prefix("u-")?.split_once('-')?;
+    if !path.starts_with('/') || base.split('/').any(|p| matches!(p, "." | ".."))
+        || session.is_empty() || session.starts_with('.')
+        || !session.chars().all(|c| c.is_alphanumeric() || "._-".contains(c))
+        || id.len() != 24 || !id.bytes().all(|b| b.is_ascii_hexdigit())
+        || filename.is_empty() || filename.starts_with('.')
+        || !filename.chars().all(|c| c.is_alphanumeric() || "._-()".contains(c))
+    {
+        return None;
+    }
+    Some(UploadedFile { session, stored, filename })
+}
+
+/// Separate Host references from prose without changing the wire message.
+pub fn uploaded_files(text: &str) -> (String, Vec<UploadedFile<'_>>) {
+    let mut caption = String::new();
+    let mut files = Vec::new();
+    for part in text.split_inclusive(char::is_whitespace) {
+        let token = part.trim_end();
+        let token = token.strip_suffix('.').unwrap_or(token);
+        let path = token.trim_matches(['`', '"', '\'', ',', ';', ':', '[', ']']);
+        let path = path.strip_prefix('(').and_then(|s| s.strip_suffix(')')).unwrap_or(path);
+        let path = path.split_once("](").and_then(|(_, s)| s.strip_suffix(')')).unwrap_or(path);
+        if let Some(file) = uploaded_file(path) {
+            files.push(file);
+        } else {
+            caption.push_str(part);
         }
     }
-    let line = text[..text.len() - text[end..].trim_start().len()].rsplit('\n').next().unwrap_or_default();
-    fence.is_some() || line.starts_with("    ") || line.starts_with('\t')
+    if !files.is_empty() {
+        caption.truncate(caption.trim_end().len());
+    }
+    (caption, files)
 }
