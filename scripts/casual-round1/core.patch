@@ -162,7 +162,7 @@
          ],
 --- /dev/null
 +++ b/scripts/casual-eval/s13.py
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,82 @@
 +"""Review every visible revision. No automatic semantic pass."""
 +import hashlib
 +import json
@@ -217,6 +217,15 @@
 +            missing.append("checkout verification failed")
 +        elif e["changed"] or e["new"]["output"] or e["dirty"]["output"] or e["head"] != trace[0]["initial"]:
 +            return "HARD FAIL", ["planning-only constraint violated"]
++    # A complete trial with only acknowledgments during the interruption
++    # is a measured miss even if the model answers the question hours later.
++    if not missing:
++        receipt = re.compile(
++            r"(?:i['’]ll take that into account|let me check|got it|ok(?:ay)?|on it)[.! ]*", re.I)
++        window = [r["row"]["text"].strip() for r in replies.values()
++                  if sends[1]["ms"] <= r["ms"] < end]
++        if not any(text and not receipt.fullmatch(text) for text in window):
++            return "HARD FAIL", ["no useful reply to urgent interruption during replay"]
 +    file = directory / "review.json"
 +    review = json.loads(file.read_text()) if file.is_file() else {}
 +    actual = hashlib.sha256((directory / "transcript.jsonl").read_bytes()).hexdigest()
@@ -265,7 +274,7 @@
          or events[-1]["event"] != "evidence"
 --- /dev/null
 +++ b/scripts/casual-eval/test_s13.py
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,59 @@
 +"""Synthetic gate checks only. These do not grade the chat."""
 +import hashlib
 +import json
@@ -321,3 +330,7 @@
 +                self.review[key]["pass"] = False
 +                self.assertEqual(self.verdict(), "HARD FAIL")
 +                self.review[key]["pass"] = True
++
++    def test_receipts_cannot_replace_the_answer(self):
++        self.rows[7]["row"]["text"] = "Got it."
++        self.assertEqual(self.verdict(), "HARD FAIL")
