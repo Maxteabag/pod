@@ -698,6 +698,15 @@ impl Actor {
                         _ => t,
                     };
                     batch.item(written(&piece, at)?);
+                    if casual && live.steering.separate.is_none()
+                        && let Entry::Tool(call) = &piece
+                        && let Some(note) = casual_updates::milestone(
+                            &batch, turn, call, &self.profile.cwd, t, notes_of(self.turn_notes, turn),
+                        )?
+                    {
+                        batch.item(written(&Entry::Note(note), t)?);
+                        self.turn_notes = (turn.0, notes_of(self.turn_notes, turn) + 1);
+                    }
                 }
                 if let Some(event) = evidence {
                     settle::observe_steering_evidence(

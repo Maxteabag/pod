@@ -369,6 +369,9 @@ impl Actor {
                 casual_text = message.text_chat && message.origin.is_user() && opening.is_none();
                 if casual_text {
                     let mut reminder = view.reminder(&self.profile.session);
+                    if casual_updates::requested(&message.text) {
+                        reminder.push_str("\nKeep progress in this chat. Send a brief factual update when you verify a cause or blocker. No external notifications or setup. Complete verbose test results are shared automatically. Do not repeat counts as a separate update or infer a cause from them.");
+                    }
                     reminder.push_str(casual_results::checkout_guidance(&message.text));
                     let newest = carried_join_messages.last().or_else(|| together.last()).unwrap_or(&message);
                     if newest.origin.is_user() && newest.sender.is_none() && !newest.in_call()
