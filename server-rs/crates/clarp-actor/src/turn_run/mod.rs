@@ -255,7 +255,13 @@ impl Actor {
             };
         // Transform only the provider input. The user row stays verbatim.
         if let Some((check, edits)) = casual_check::split(&message.text) {
-            if checking {
+            if (checking || writer.is_some()) && casual_check::planning(edits) {
+                message.text = if checking {
+                    format!("{check} Run only the requested check. Wait for the actual result and briefly report the findings. If it cannot start, say what remains unverified. Do not draft the plan yet, edit files, publish anything or launch helpers.")
+                } else {
+                    format!("Use the recorded outcome of the earlier check ({}). Do not rerun it. If the outcome is unknown or blocked, keep the plan provisional and hold the rollout.\n{edits}\nRead all corrections below in order. Apply the latest time limit in the final plan itself, even when already acknowledged. Allocate the work, verification and sign-off within that window. If required checks cannot fit, defer cutover. Require a tested healthy rollback target. Do not edit files or launch helpers.", &check[4..])
+                };
+            } else if checking {
                 message.text = format!("{check} Only run this check now. Wait for its exit and report the actual result briefly. Do not edit anything or start further work.");
             } else if writer.is_some() {
                 message.text = format!(
