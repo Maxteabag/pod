@@ -482,8 +482,8 @@ export component Settings inherits GlassPage {
                                 : scope-bar.client-fit;
                             border-radius: Look.inner-radius(scope-frame.border-radius, scope-frame.height, Space.tight);
                             border-width: Grid.pixel;
-                            border-color: self.selected && !Glass.enabled ? Palette.accent : transparent;
-                            background: self.selected && !Glass.enabled ? Palette.accent.with-alpha(0.16)
+                            border-color: self.selected && !Glass.shared-pill ? Palette.accent : transparent;
+                            background: self.selected ? (Glass.shared-pill ? transparent : Palette.accent.with-alpha(0.16))
                                 : client-touch.pressed ? Palette.control.darker(0.12)
                                 : client-touch.has-hover ? Palette.hover : transparent;
                             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -526,8 +526,8 @@ export component Settings inherits GlassPage {
                                 : Math.min(scope-bar.host-limit, Math.max(scope-bar.host-fit, host-seg.preferred-width));
                             border-radius: Look.inner-radius(scope-frame.border-radius, scope-frame.height, Space.tight);
                             border-width: Grid.pixel;
-                            border-color: self.selected && !Glass.enabled ? Palette.accent : transparent;
-                            background: self.selected && !Glass.enabled ? Palette.accent.with-alpha(0.16)
+                            border-color: self.selected && !Glass.shared-pill ? Palette.accent : transparent;
+                            background: self.selected ? (Glass.shared-pill ? transparent : Palette.accent.with-alpha(0.16))
                                 : host-touch.pressed ? Palette.control.darker(0.12)
                                 : host-touch.has-hover ? Palette.hover : transparent;
                             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }

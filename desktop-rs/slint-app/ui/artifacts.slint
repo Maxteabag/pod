@@ -1,3 +1,4 @@
+import { SpringValue } from "liquid_backdrop.slint";
 import { Glass } from "glass.slint";
 import { IconButton } from "kit/buttons.slint";
 import { Design } from "design.slint";
@@ -51,10 +52,11 @@ export component ArtifactCard inherits Rectangle {
         : (touch.has-hover && root.artifact.action != "" ? Glass.hover : Glass.card);
     border-width: root.artifact.selected ? Grid.u1 : Grid.pixel;
     border-color: root.artifact.selected ? Palette.accent : (root.artifact.failed ? Palette.danger.with-alpha(0.4) : touch.has-hover ? Glass.glow : Glass.rim);
+    lift := SpringValue { target: touch.has-hover && touch.enabled ? 1 : 0; }
+    transform-scale: ChatLook.spring-motion ? 1 + 0.004 * lift.value : 1;
     drop-shadow-blur: Glass.enabled ? Grid.u4 : 0px;
     drop-shadow-offset-y: Glass.enabled ? Grid.u1 : 0px;
-    drop-shadow-color: Glass.enabled && touch.has-hover && touch.enabled ? Palette.accent.with-alpha(0.18) : transparent;
-    animate drop-shadow-color { duration: !Glass.motion ? 0ms : Look.t-fast; easing: ease-out; }
+    drop-shadow-color: Glass.enabled ? Palette.accent.with-alpha(0.18 * lift.value) : transparent;
     border-radius: Design.control;
     accessible-role: groupbox;
     accessible-id: root.artifact.kind == "native_ui" && !root.measuring ? "native-card:" + root.artifact.id : "";

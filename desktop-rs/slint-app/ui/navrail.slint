@@ -48,7 +48,9 @@ component RailButton inherits GlassSegment {
     width: Grid.u24;
     height: Grid.u20;
     border-radius: root.selected || touch.has-hover || touch.pressed ? Look.r-control : 0px;
-    background: touch.pressed ? Palette.control.darker(0.10) : root.selected && (!Glass.enabled || !root.highlighted) ? Palette.control : touch.has-hover ? Palette.hover : transparent;
+    background: root.highlighted && Glass.shared-pill ? transparent
+        : touch.pressed ? Palette.control.darker(0.10) : root.selected ? Palette.control
+        : touch.has-hover ? Palette.hover : transparent;
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     // Left accent indicator pill (used by footer items; primary items share the gliding rail pill).
     if root.show-indicator: Rectangle {
@@ -240,7 +242,7 @@ export component NavRail inherits Rectangle {
             clicked => { root.item-clicked(item.action-kind, item.action); }
         }
         // Keep the moving selection mark centred on the actual target.
-        if !Glass.enabled: Rectangle {
+        if !Glass.shared-pill: Rectangle {
             x: Space.tight;
             width: Grid.optical3;
             height: Grid.u10;
@@ -254,7 +256,7 @@ export component NavRail inherits Rectangle {
         for item[index] in root.footer-items: RailButton {
             highlighted: self.selected && item.action-kind == "surface";
             target-bounds <=> rail-pill.target-bounds;
-            show-indicator: !Glass.enabled;
+            show-indicator: !Glass.shared-pill;
             x: Space.tight;
             y: track.content-height - (root.footer-items.length + 1 - index) * root.pitch;
             height: root.target;
