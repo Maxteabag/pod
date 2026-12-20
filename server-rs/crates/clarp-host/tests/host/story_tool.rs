@@ -397,3 +397,6 @@ fn clarp_story_enforces_90s_single_clip_video_duration_limit() {
         "expected 90s cap and --split guidance, got: {err}"
     );
 }
+
+#[path = "storyteller.rs"]
+mod storyteller;

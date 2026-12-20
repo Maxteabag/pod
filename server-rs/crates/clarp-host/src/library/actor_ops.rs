@@ -179,6 +179,31 @@ pub fn carry_out(
             changed.map(|(artifact, changed)| (artifact, changed, None))
         };
         match want {
+            Want::Story(new, guard) => {
+                let blocked = if record.conversation_id != guard.conversation
+                    || actor.head_revision() != guard.head
+                    || actor.queue_state().revision != guard.queue_revision
+                    || actor.moved().is_some()
+                    || !StoryGuard::eligible(record)
+                {
+                    Some("source_changed")
+                } else {
+                    StoryGuard::blocked(book, &new.reference_id, now)
+                };
+                if let Some(reason) = blocked {
+                    Err(Refused { why: Why::Value, message: reason.to_owned() })
+                } else {
+                    let mut ctx = Ctx {
+                        now_ms: now,
+                        token_hex: &mut ids::hex,
+                        taken: &|id| book.any(id).is_some(),
+                        published,
+                        elsewhere: &|_| false,
+                        page: &page,
+                    };
+                    made(book.create(maker, new, &mut ctx))
+                }
+            }
             Want::Create {
                 new,
                 taken_elsewhere,

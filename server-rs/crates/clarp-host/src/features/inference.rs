@@ -34,7 +34,7 @@ fn eligible(tier: Tier, ceiling: Tier, policy: &ModulePolicy) -> bool {
 
 pub(super) async fn evaluate(
     app: &App,
-    janitor: &'static str,
+    janitor: (&'static str, &'static str),
     chat: &AgentRecord,
     cfg: &JanitorConfig,
     policy: &ModulePolicy,
@@ -43,7 +43,7 @@ pub(super) async fn evaluate(
     if chat.bound() {
         return Err(Failure::Skipped("private_provider_binding"));
     }
-    if super::super::package_control::managed(app) {
+    if super::package_control::managed(app) {
         let gateway = app.org.gateway(&app.config.gateway);
         let classification = app.org.bundle().map(|b| b.effective_classification);
         let organization_ceiling = if classification.as_deref() == Some("confidential_local") {
@@ -158,7 +158,7 @@ fn parse_json_verdict(text: &str) -> Option<Value> {
 }
 
 async fn post(
-    janitor: &'static str,
+    janitor: (&'static str, &'static str),
     base: String,
     key: Option<String>,
     model: String,
@@ -180,8 +180,8 @@ async fn post(
         let root = base.strip_suffix("/v1").unwrap_or(&base);
         let mut request = agent
             .post(format!("{root}/v1/chat/completions"))
-            .header("X-Pod-Module-Id", "intentions")
-            .header("X-Pod-Janitor-Id", janitor);
+            .header("X-Pod-Module-Id", janitor.0)
+            .header("X-Pod-Janitor-Id", janitor.1);
         if let Some(key) = key {
             request = request.header("Authorization", format!("Bearer {key}"));
         }

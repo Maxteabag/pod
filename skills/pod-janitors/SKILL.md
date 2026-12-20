@@ -32,6 +32,18 @@ usage where available. Use `pod-admin janitor inspect clarp-goal-keeper` to see
 its backend, scope, and attachments. Organization tier policy can suppress
 the keeper's Global-residency model lane.
 
+## Stories
+
+When `GET /modules/stories` lists `storyteller`, the Host can share a rare
+highlight in the agent's voice as a text or visual Story. Storyteller defaults
+to on with Stories. It waits 12 seconds after a user-facing reply and skips
+helpers, private provider bindings and routine work. Existing Stories count
+toward a three-hour cooldown and a rolling limit of two in 24 hours.
+
+Owners can inspect runs and edit the model, prompt, debounce or enabled switch
+in Desktop Modules or via `PATCH /modules/stories/janitors/storyteller`.
+The manual `pod-story` command remains available with Stories enabled.
+
 ## Intentions and Q&A
 
 With `decision_catcher_janitor` (Host contract 272), **Intentions → Decision

@@ -195,7 +195,7 @@ impl Candidate {
         let (member, _, input) = self.snapshot(app).await?;
         let (cfg, policy) = config(app)?;
         let start = Instant::now();
-        let result = inference::evaluate(app, ID, &member.record, &cfg, &policy, &input).await;
+        let result = inference::evaluate(app, ("intentions", ID), &member.record, &cfg, &policy, &input).await;
         *latency = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
         let (answer, usage) = result?;
         *tokens = usage;
@@ -236,10 +236,10 @@ pub(super) fn schedule(app: &App, agent: &str, row: &Row, turn: u64) {
     tokio::spawn(async move {
         let (mut tokens, mut latency) = (None, 0);
         match candidate.run(&app, &mut tokens, &mut latency).await {
-            Ok(outcome) => record(&app, ID, outcome, tokens, latency, None),
-            Err(Failure::Skipped(reason)) => record(&app, ID, "skipped", Some(0), 0, Some(reason)),
+            Ok(outcome) => record(&app, "intentions", ID, outcome, tokens, latency, None),
+            Err(Failure::Skipped(reason)) => record(&app, "intentions", ID, "skipped", Some(0), 0, Some(reason)),
             Err(Failure::Error(reason, usage)) => {
-                record(&app, ID, "error", usage.or(tokens), latency, Some(reason))
+                record(&app, "intentions", ID, "error", usage.or(tokens), latency, Some(reason))
             }
         }
     });

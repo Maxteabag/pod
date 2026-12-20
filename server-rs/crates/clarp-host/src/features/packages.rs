@@ -156,14 +156,27 @@ pub(super) const PODCASTS: Package = package(
     )],
     &[],
 );
-pub(super) const STORIES: Package = package(
-    &[surface(
+pub(super) const STORIES: Package = Package {
+    ui_surfaces: &[surface(
         "chat",
         "Stories",
         "Open stories published to the story strip.",
     )],
-    &["pod-stories"],
-);
+    instructions: &[],
+    janitors: &[JanitorSpec {
+        id: "storyteller",
+        name: "Storyteller",
+        description: "Spot genuinely cool, surprising, or brag-worthy moments in finished agent turns and post short Stories in the agent's own voice.",
+        scope: "chat",
+        hook: Hook::OnTurnFinished,
+        debounce_seconds: 12,
+        interval_seconds: 60,
+        idle_threshold_seconds: 0,
+        prompt: include_str!("stories/storyteller-prompt.txt"),
+        estimated_context_tokens: 800,
+        estimated_calls_per_active_agent_day: 4,
+    }],
+};
 pub(super) const VOICE: Package = package(
     &[
         surface(

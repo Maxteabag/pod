@@ -216,7 +216,7 @@ async fn split_video_into_parts_in_dir(
     Ok(parts)
 }
 
-fn asset_meta(
+pub(super) fn asset_meta(
     asset: clarp_kernel::media::Asset,
     media_kind: MediaKind,
     duration_ms: Option<i64>,

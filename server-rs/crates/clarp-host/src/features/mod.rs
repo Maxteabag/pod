@@ -43,6 +43,8 @@ pub mod calls;
 pub mod dashboards;
 pub mod events_only;
 pub mod goals;
+mod inbox;
+mod inference;
 pub mod intentions;
 pub mod janitors;
 pub mod meetings;

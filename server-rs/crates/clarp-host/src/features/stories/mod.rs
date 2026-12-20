@@ -1,18 +1,16 @@
-//! The Stories feature: `clarp-story`, the agent tool that publishes visual-first Stories.
-//!
-//! A story is an artifact of `type: "story"`, kept and served by the Host's library like any
-//! other artifact; what this feature adds is the tool that makes one (`tool`), and the claim
-//! on the hub events and artifact updates of stories. It is registered only when the
-//! `stories` module is enabled; when it is off, `clarp-story` is answered as a tool this Host
-//! does not have, and story events are left out of `/events`.
+//! Stories observes finished turns through the feature registry. The Storyteller
+//! janitor and the manual `pod-story` tool publish ordinary library artifacts.
+//! Disabling the module removes the listener, tool and Story events together.
 
+mod janitor;
 mod tool;
+mod visuals;
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use futures_util::future::BoxFuture;
 
-use super::{EventKinds, FeatureBuild, PodHostFeature};
+use super::{EventKinds, FeatureBuild, FeatureContext, HostEvent, PodHostFeature};
 use crate::edge::App;
 use crate::modules::Module;
 use crate::tools::{ToolAnswer, ToolCall};
@@ -34,10 +32,10 @@ pub const TOOL: &str = "pod-story";
 
 /// Builds the feature; the registry calls it only when the `stories` module is enabled.
 pub fn build(_: &FeatureBuild<'_>) -> Result<Arc<dyn PodHostFeature>, String> {
-    Ok(Arc::new(Stories))
+    Ok(Arc::new(Stories(OnceLock::new())))
 }
 
-struct Stories;
+struct Stories(OnceLock<super::inbox::Inbox>);
 
 impl PodHostFeature for Stories {
     fn id(&self) -> &'static str {
@@ -52,6 +50,20 @@ impl PodHostFeature for Stories {
         &EVENT_KINDS
     }
 
+    fn start_workers(&self, ctx: &FeatureContext<'_>) {
+        self.0.get_or_init(|| janitor::start(ctx.app));
+    }
+
+    fn listens(&self) -> bool {
+        true
+    }
+
+    fn on_event(&self, event: &HostEvent) {
+        if let Some(inbox) = self.0.get() {
+            inbox.note(event);
+        }
+    }
+
     fn agent_tool(&self) -> Option<&'static str> {
         Some(TOOL)
     }
@@ -60,3 +72,6 @@ impl PodHostFeature for Stories {
         Box::pin(tool::run(app, call))
     }
 }
+
+#[cfg(test)]
+mod tests;

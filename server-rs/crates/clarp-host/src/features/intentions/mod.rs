@@ -21,7 +21,7 @@ mod decision_catcher;
 mod delivery;
 pub(crate) use delivery::Delivery;
 mod live;
-mod inference;
+use super::inference;
 mod janitor;
 mod observer;
 pub(super) mod routes;
@@ -65,7 +65,7 @@ struct Intentions {
     /// `intentions.auto_capture`: allow legacy capture without a model.
     auto_capture: bool,
     /// The running observer's inbox, once its worker started.
-    observer: OnceLock<observer::Inbox>,
+    observer: OnceLock<super::inbox::Inbox>,
 }
 
 impl PodHostFeature for Intentions {

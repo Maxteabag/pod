@@ -1658,6 +1658,7 @@ fn pod_rebrand_prunes_obsolete_clarp_release_links_migrates_prefs_and_preserves_
         );
         assert!(std::fs::symlink_metadata(folder.join("clarp-sessions")).is_err());
         assert!(std::fs::symlink_metadata(folder.join("clarp-goal")).is_err());
+        assert!(std::fs::symlink_metadata(folder.join("pod-stories")).is_err());
     }
     assert_eq!(
         std::fs::read_to_string(claude.join("clarp-user-own/SKILL.md")).unwrap(),

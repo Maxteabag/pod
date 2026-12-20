@@ -15,9 +15,8 @@ use tokio::sync::mpsc;
 use super::decision_catcher;
 use super::janitor::{self, Row};
 use crate::edge::App;
-use crate::features::HostEvent;
+use crate::features::inbox::{self, Inbox, Signal};
 use crate::fleet::Member;
-use crate::hub::PreviewKind;
 
 /// Number of committed rows read per page by the out-of-band intentions observer.
 const OBSERVER_PAGE: usize = 64;
@@ -78,58 +77,14 @@ fn next_cursor_revision(current: u64, page: &Page) -> u64 {
     }
 }
 
-/// What the observer is told: an agent whose transcript moved, or that events were missed.
-enum Signal {
-    Dirty(String),
-    Lagged,
-}
-
-/// How many signals wait for the observer before further ones are folded into one sweep.
-const INBOX: usize = 1_024;
-
-/// The observer's end of the Host's events: [`Inbox::note`] is called from the feature's
-/// `on_event` and never blocks; a full inbox turns into a sweep of the awake agents.
-pub(super) struct Inbox {
-    signals: mpsc::Sender<Signal>,
-    overflowed: Arc<AtomicBool>,
-}
-
-impl Inbox {
-    pub(super) fn note(&self, event: &HostEvent) {
-        let signal = match event {
-            HostEvent::Published(published) => match published.preview.as_ref() {
-                Some(preview)
-                    if matches!(
-                        preview.kind,
-                        PreviewKind::TranscriptUpdated
-                            | PreviewKind::AgentActivity
-                            | PreviewKind::AgentState
-                    ) && !preview.agent_id.is_empty() =>
-                {
-                    Signal::Dirty(preview.agent_id.clone())
-                }
-                _ => return,
-            },
-            HostEvent::Lagged => Signal::Lagged,
-        };
-        if self.signals.try_send(signal).is_err() {
-            self.overflowed.store(true, Ordering::Relaxed);
-        }
-    }
-}
-
 /// Starts the out-of-band intentions observer task: committed human messages of awake agents
 /// are classified off the async runtime and captured into `items.json`.
 pub(super) fn start(app: &App, legacy: bool) -> Inbox {
     let started_ms = app.clock.now_ms();
-    let (signals, inbox) = mpsc::channel(INBOX);
-    let overflowed = Arc::new(AtomicBool::new(false));
+    let (sender, inbox, overflowed) = inbox::channel();
     let observer = Observer::new(app.clone(), started_ms, legacy);
-    tokio::spawn(observer.run(inbox, overflowed.clone()));
-    Inbox {
-        signals,
-        overflowed,
-    }
+    tokio::spawn(observer.run(inbox, overflowed));
+    sender
 }
 
 struct Observer {
