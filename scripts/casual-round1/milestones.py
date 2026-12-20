@@ -7,6 +7,63 @@ import sys
 from types import SimpleNamespace
 
 
+# Use the same commands, checkout and hold points with each provider protocol.
+PROTOCOL = r'''
+claude = pathlib.Path(__file__).name == "claude"
+if "--version" in sys.argv:
+    print("2.1.320 (Claude Code)" if claude else "codex-cli 0.100.0")
+    sys.exit()
+root = pathlib.Path(__file__).parent
+sid = next((sys.argv[sys.argv.index(k)+1] for k in ("--session-id","--resume") if k in sys.argv),str(uuid.uuid4()))
+prompt = json.loads(sys.stdin.readline())["message"]["content"][0]["text"] if claude else sys.stdin.read()
+active = prompt.rsplit("--- End Clarp team context ---",1)[-1]
+def write(**fields):
+    print(json.dumps(fields), flush=True)
+def emit(type,part):
+    if type == "text":
+        if claude:
+            write(type="assistant",session_id=sid,message=dict(id="msg_"+part["id"],role="assistant",content=[part]))
+            write(type="result",subtype="success",is_error=False,session_id=sid,result=part["text"],num_turns=1)
+        else:
+            write(type="item.completed",item=dict(id=part["id"],type="agent_message",text=part["text"]))
+            write(type="turn.completed")
+def event(key,command,status,output):
+    running=status=="running"
+    if claude:
+        if running:
+            write(type="assistant",session_id=sid,message=dict(id="msg_"+key,role="assistant",
+                content=[dict(type="tool_use",id=key,name="Bash",input=dict(command=command))]))
+        else:
+            write(type="user",session_id=sid,message=dict(role="user",
+                content=[dict(type="tool_result",tool_use_id=key,content=output,is_error=status=="error")]))
+    else:
+        item=dict(id=key,type="command_execution",command=command,status="in_progress" if running else "completed")
+        if not running:
+            item.update(aggregated_output=output,exit_code=int(status=="error"))
+        write(type="item.started" if running else "item.completed",item=item)
+if claude:
+    write(type="system",subtype="init",session_id=sid)
+else:
+    write(type="thread.started",thread_id=sid)
+'''
+
+
+def protocol(driver, name):
+    source = driver["run"].__globals__["PROVIDER"]
+    body = source[:source.index('if "--version"')] + PROTOCOL + source[source.index('if (root/"result").exists():'):]
+    compile(body, name, 'exec')
+    transport = driver["lab"]
+
+    class ProtocolHost(transport["Host"]):
+        def create(self, title, backend):
+            assert backend == "opencode"
+            path = self.root / "bin" / name
+            path.write_text(body)
+            path.chmod(0o700)
+            return super().create(title, name)
+    transport["Host"] = ProtocolHost
+
+
 def run(mode):
     assert Path("/.dockerenv").exists() and os.getuid() == 1000
     lab = Path("/opt/lab")
@@ -16,10 +73,12 @@ def run(mode):
     assert driver["PROVIDER"].count(original) == 1
     driver["run"].__globals__["PROVIDER"] = driver["PROVIDER"].replace(
         original, 'if (root/"result").exists():')
+    if mode.endswith(("-codex", "-claude")):
+        protocol(driver, mode.rsplit("-", 1)[1])
     driver["record"]("variant", mode=mode)
     driver["run"](SimpleNamespace(bin=lab, fixture=lab/"fixture.py", baseline=True,
         view=mode.rsplit("-", 1)[1] if mode.endswith(("-session", "-conversation")) else "casual",
-        recover=mode.endswith(("-direct", "-wrapped")), quiet=mode.endswith("-quiet"),
+        recover=mode.endswith(("-direct", "-wrapped", "-codex", "-claude")), quiet=mode.endswith("-quiet"),
         wrapped=mode.endswith("-wrapped"), truncated=mode.endswith("-truncated")))
 
 
@@ -37,7 +96,7 @@ def audit(path):
     outcome = one("result")["result"]
     assert "FAILED (failures=4)" in outcome["output"] and one("held")["busy"]
     assert one("final")["rows"][-1]["turn"]["status"] == "completed"
-    expected = mode.endswith(("-direct", "-wrapped"))
+    expected = mode.endswith(("-direct", "-wrapped", "-codex", "-claude"))
     checks = [len(held) == int(expected), len(final) == 2 * int(expected),
               all(n["trace_id"] == trace for n in final), held == final[:len(held)]]
     if expected:
