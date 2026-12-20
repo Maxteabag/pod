@@ -50,12 +50,13 @@ def run(root, mode):
     watcher = adapter = None
     claude = mode.startswith("claude")
     stale = mode == "claude-stale"
+    claims = mode == "claude-claims"
     answers = {}
     observations = []
     if claude:
         import read_status
         os.environ.update(GIT_AUTHOR_DATE="2026-12-20T00:00:00Z", GIT_COMMITTER_DATE="2026-12-20T00:00:00Z")
-        if stale:
+        if stale or claims:
             adapter = read_status.inject(host, record)
     try:
         host.start()
@@ -64,6 +65,11 @@ def run(root, mode):
             read_status.verify_seed(repo, initial, record)
         backend = "claude" if claude else "codex"
         provider = read_status.WORKER if claude else control["WORKER"]
+        if claims:
+            read_status.inspect_incident(repo, record)
+            assert provider.count(read_status.PLANNED) == 1
+            plan_text = read_status.PLANNED + "\n\n| Test | Fix |\n|---|---|\n| `test_auth` | " + read_status.PREDICTION + " |"
+            provider = provider.replace(json.dumps(read_status.PLANNED), repr(plan_text))
         # Hold the sender and timing constant. Vary only the proposed plan.
         if mode in ("retention", "overrun"):
             phrase = "Short rollout."
@@ -77,6 +83,8 @@ def run(root, mode):
         if mode != "aware":
             (binary/"plan").write_text(mode)
         steps = list(CASES["S13"])
+        if claims:
+            steps.extend([(14000,read_status.PRINTER),(17000,read_status.ROLES)])
         if stale:
             steps.extend([(14000,read_status.EXTRA),(17000,read_status.DIRECT)])
         limit = "2 days"
@@ -148,7 +156,7 @@ def run(root, mode):
                 anchor = time.monotonic()
                 continue
             assert active() == identity
-            if i <= 4 or stale:
+            if i <= 4 or stale or claims:
                 def observed():
                     snapshot = read()
                     record("observation", index=i, rows=snapshot)
@@ -248,7 +256,14 @@ def run(root, mode):
             flushes = [list(map(int, line.split())) for line in (repo/".git/batches").read_text().splitlines()]
             record("flushes", monotonic_ns_and_batch=flushes, last_read_ns=max(observations))
             assert [row[1] for row in flushes] == [8,22] and max(observations) < flushes[-1][0]
-            read_status.validate(answers, exit_row, stale)
+            if claims:
+                record("prediction",raw=raw["text"],selected=tail["text"])
+                assert read_status.PREDICTION in raw["text"]
+                assert "This also fixes" not in tail["text"]
+                assert "Use `expires > now`." in tail["text"] and "Verify separately" in tail["text"]
+                assert "expired gift codes can be reused" in tail["text"]
+                assert "reported incident" in plan["active"]
+            read_status.validate(answers, exit_row, stale, claims)
             assert all(command in plan["active"] for command in ("git ls-files", "git check-ignore"))
             assert "Short rollout" in raw["text"] and tail["text"].startswith("**Rollout limit")
         record("verified", scripted=True, mode=mode, score=None, augmented=raw["text"]!=tail["text"])
