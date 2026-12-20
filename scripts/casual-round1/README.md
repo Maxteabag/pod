@@ -271,3 +271,15 @@ duplicate test evidence. Each case must leave the code untouched and
 defer inspection without a speculative citation. `pivot-compound` and
 `scripted-percent-pair` check status and arithmetic with and without
 visible replay output. All are isolated scripted checks with no UX score.
+
+## Usage limits and retry suggestions
+
+Run the probe with `scripted-quota`. It uses the isolated provider and
+requests from `db3ed9256f`, including the original S04 and S08 wording,
+with the same recorded refusal. It adds a scheduled reset and an
+ordinary error control. For each active mode, compare the live turn with
+Session, Conversation, Casual and a one-row Casual page. Casual should
+explain the usage limit and retain model choice and diagnostics. Immediate
+retry remains available for other failures. A provider-supplied reset
+must keep the same scheduled retry timestamp across all projections.
+These checks use scripted refusals and never generate a model score.
