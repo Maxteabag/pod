@@ -423,7 +423,9 @@ export component Row inherits Rectangle {
         x: root.elevated ? Space.tight : 0px;
         y: root.inset-y;
         width: Math.max(0px, parent.width - 2 * self.x);
-        height: parent.height - 2 * self.y;
+        // A partial repaint of the following row may include the shared
+        // edge pixel. Keep the ruled separator inside this row's own paint.
+        height: parent.height - 2 * self.y - (Design.ruled && !Design.borderless ? Grid.device : 0px);
         // Offset the portrait's curvature by the guaranteed clearance.
         // Even a square Story in a large-radius theme clears the corners.
         corner-limit: root.avatar-size / 2 * AvatarArt.corner-ratio + Design.stroke + Space.pin;

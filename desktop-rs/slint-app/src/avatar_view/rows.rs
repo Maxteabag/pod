@@ -30,9 +30,17 @@ pub(super) fn source(key: &str) -> &str {
     key.rsplit_once('@').map_or(key, |(name, _)| name)
 }
 
+// Rows can keep the portrait they already show while the decoder makes
+// the new silhouette. Only the final shape suffix varies. Preserve the
+// entire Host-qualified path and the order of a pair.
+fn identity(key: &str) -> &str {
+    let name = source(key);
+    name.strip_suffix(".soft").or_else(|| name.strip_suffix(".tile")).unwrap_or(name)
+}
+
 impl Rows {
     pub(super) fn show(&mut self, key: &str, image: &Image) {
-        self.0.insert(source(key).to_owned(), Picture { key: key.to_owned(), image: image.clone() });
+        self.0.insert(identity(key).to_owned(), Picture { key: key.to_owned(), image: image.clone() });
     }
 }
 
@@ -59,16 +67,18 @@ impl Displayed {
 
     pub(super) fn exact(&self, key: &str) -> Option<&Image> {
         self.arrivals.get(key).or_else(|| {
-            let name = source(key);
+            let name = identity(key);
             self.lists.iter().filter_map(|rows| rows.0.get(name))
                 .find(|old| old.key == key).map(|old| &old.image)
         })
     }
 
     pub(super) fn fallback(&self, key: &str, rows: Option<&mut Rows>) -> Option<Image> {
-        let name = source(key);
-        let old = self.lists.iter().filter_map(|list| list.0.get(name)).find(|p| p.image.size().width > 0)?;
-        // Keep the actual size key, so a second pass still wants the new size.
+        let name = identity(key);
+        let old = self.lists.iter().filter_map(|list| list.0.get(name)).find(|p| {
+            p.image.size().width > 0 && (rows.is_some() || source(&p.key) == source(key))
+        })?;
+        // Keep the actual key so the new size and shape still get decoded.
         if let Some(rows) = rows {
             rows.0.insert(name.to_owned(), old.clone());
         }
@@ -105,6 +115,28 @@ mod tests {
         }
         held.replace(List::Chats, Rows::default());
         assert!(held.exact("source-0@3.png").is_none());
+    }
+
+    #[test]
+    fn theme_change_keeps_the_displayed_face_until_the_new_shape_arrives() {
+        let mut held = Displayed::default();
+        let mut rows = Rows::default();
+        let round = "user@host/a+b@52.png";
+        let tile = "user@host/a+b.tile@52.png";
+        rows.show(round, &image(52));
+        held.replace(List::Chats, rows);
+        let mut next = Rows::default();
+        assert!(held.fallback(tile, None).is_none());
+        for other in ["user@peer/a+b.tile@52.png", "user@host/b+a.soft@52.png"] {
+            assert!(held.fallback(other, Some(&mut next)).is_none());
+        }
+        assert_eq!(held.fallback(tile, Some(&mut next)), held.exact(round).cloned());
+        held.replace(List::Chats, next);
+        assert!(held.exact(round).is_some());
+        assert!(held.exact(tile).is_none());
+        let replacement = image(52);
+        held.arrived(tile, &replacement);
+        assert_eq!(held.exact(tile), Some(&replacement));
     }
 
     #[test]
