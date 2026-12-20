@@ -106,10 +106,10 @@ fn desktop_ui_literals_have_bundled_glyphs() {
             .to_string_lossy()
             .replace('\\', "/");
         for token in lexer::lex(&fs::read_to_string(&path).unwrap()) {
-            if token.kind == SyntaxKind::StringLiteral {
-                if let Some(value) = literals::unescape_string(&token.text) {
-                    check(&relative, &value);
-                }
+            if token.kind == SyntaxKind::StringLiteral
+                && let Some(value) = literals::unescape_string(&token.text)
+            {
+                check(&relative, &value);
             }
         }
     }
