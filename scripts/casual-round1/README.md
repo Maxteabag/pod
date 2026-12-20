@@ -253,3 +253,21 @@ the initial provider after replay and before editing. The follow-up must
 carry the authorization to finish the requested repair. Neither variant
 establishes that the first writer received a change before editing, or
 that a particular model would follow through.
+
+## Distractor comparison in S02
+
+Use the probe with `scripted-compact`, `scripted-compact-please` and
+`scripted-compact-can-you`. These use the shared S02-COMPACT fixture
+from `b0554b70b9`. The independent fixture check compares both functions
+at equality before starting the repair. A passing answer quotes the
+actual line 4 with its original spacing and cites the contradicting
+test at line 9. The retry limit on line 2 must stay unchanged. The same
+writer and replay must survive the question and duplicate send, then
+finish the repair with tests and independent boundary checks passing.
+
+Use `scripted-ungrounded` to exercise missing, unrelated, unequal,
+conflicting, ambiguous, unused, shadowed, skipped, unreachable and
+duplicate test evidence. Each case must leave the code untouched and
+defer inspection without a speculative citation. `pivot-compound` and
+`scripted-percent-pair` check status and arithmetic with and without
+visible replay output. All are isolated scripted checks with no UX score.
