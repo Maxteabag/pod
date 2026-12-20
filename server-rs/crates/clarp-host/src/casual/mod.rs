@@ -1,5 +1,6 @@
 //! Casual is opt-in. Short answers never acquire the worker; work keeps
 //! the same model, admission checks and steering as an ordinary owner send.
+mod arithmetic;
 mod chatter;
 mod mirror;
 mod recovery;
@@ -28,6 +29,11 @@ pub(crate) async fn decide(
             | "avbryt"
     ) {
         return Ok((Action::Cancel, String::new()));
+    }
+    // Standalone arithmetic is independent of any work in progress.
+    // Parse the whole message so a mixed request still reaches the writer.
+    if let Some(answer) = arithmetic::percentage(text) {
+        return Ok((Action::Citation, answer));
     }
     // A progress question must not wait for the worker or alter its objective.
     if let Some(live) = member
@@ -212,7 +218,7 @@ pub(crate) async fn project(
         if row["role"] == "assistant"
             && let Some(obj) = row.as_object_mut()
         {
-            // A grounded citation is a final answer to its own question.
+            // Local answers are final on their own question trace.
             // Worker receipts remain notes and never count as answers.
             if obj
                 .get("id")
@@ -248,9 +254,10 @@ fn asks_batch(text: &str) -> bool {
         .to_lowercase()
         .replace('’', "'");
     let question = normalized
-        .strip_prefix("how's it going? ")
-        .or_else(|| normalized.strip_prefix("how is it going? "))
-        .unwrap_or(&normalized);
+        .strip_prefix("how's it going?")
+        .or_else(|| normalized.strip_prefix("how is it going?"))
+        .unwrap_or(&normalized)
+        .trim_start();
     let question = question.replace("replay batch", "batch");
     matches!(
         question.as_str(),
