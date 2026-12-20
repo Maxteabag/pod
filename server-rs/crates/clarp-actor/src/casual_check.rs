@@ -2,6 +2,45 @@
 //! check. The Host never interprets or executes the command itself.
 use super::{Actor, ActorError, read_message_at};
 
+mod implementation;
+pub(super) use implementation::effective;
+pub use implementation::implementation_note;
+
+fn python_check(command: &str) -> bool {
+    let Some((interpreter, file)) = command.split_once(' ') else {
+        return false;
+    };
+    matches!(interpreter, "python" | "python3")
+        && file.strip_suffix(".py").is_some_and(|script| {
+            script.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                && script
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
+        })
+}
+
+fn restricted(rest: &str) -> bool {
+    [
+        "unless ",
+        "only if ",
+        "before running",
+        "do not run",
+        "don't run",
+        "don’t run",
+        "wait for approval",
+        "ask me first",
+        "without running",
+        "do not start",
+        "don't start",
+        "don’t start",
+        "before you run",
+        "if approved",
+        "planning only",
+    ]
+    .iter()
+    .any(|term| rest.contains(term))
+}
+
 pub(super) fn split(text: &str) -> Option<(&str, &str)> {
     let text = text.trim();
     let lower = text.to_ascii_lowercase();
@@ -15,29 +54,11 @@ pub(super) fn split(text: &str) -> Option<(&str, &str)> {
         let command = first
             .strip_prefix("first run ")?
             .strip_suffix(" and let it finish")?;
-        let (python, script) = command.split_once(' ')?;
-        let script = script.strip_suffix(".py")?;
-        if !matches!(python, "python" | "python3")
-            || !script.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
-            || !script
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
-            || !["debug ", "repair ", "fix ", "refactor "]
+        if !python_check(command)
+            || !["debug ", "repair ", "fix ", "refactor ", "implement "]
                 .iter()
-                .any(|verb| rest.starts_with(verb))
-            || [
-                "unless ",
-                "only if ",
-                "before running",
-                "do not run",
-                "don't run",
-                "don’t run",
-                "wait for approval",
-                "ask me first",
-                "without running",
-            ]
-            .iter()
-            .any(|term| rest.contains(term))
+                .any(|v| rest.starts_with(v))
+            || restricted(rest)
         {
             return None;
         }
@@ -46,6 +67,19 @@ pub(super) fn split(text: &str) -> Option<(&str, &str)> {
     }
     if !lower.starts_with("run ") {
         return None;
+    }
+    // Do not send the implementation or its setup to the provider that
+    // is running a prerequisite. A steer may not reach it during a tool.
+    for separator in [" first, then ", " first then ", ", then ", " then "] {
+        if let Some((check, rest)) = lower.split_once(separator)
+            && check.strip_prefix("run ").is_some_and(python_check)
+            && rest.starts_with("implement ")
+            && !rest.contains('?')
+            && !rest["implement ".len()..].trim().is_empty()
+            && !restricted(rest)
+        {
+            return Some((&text[..check.len()], &text[check.len() + separator.len()..]));
+        }
     }
     if let Some((step, plan)) = lower.split_once(". ")
         && step.ends_with("and let it finish")

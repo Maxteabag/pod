@@ -1,0 +1,177 @@
+//! A named replacement removes the stale implementation directive from
+//! the active request. The original message and ordered corrections stay
+//! in history. Only rewrite a complete, unqualified instruction.
+use crate::Message;
+
+fn name(word: &str) -> bool {
+    !word.is_empty()
+        && word.len() <= 64
+        && word
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
+}
+
+struct Choice<'a> {
+    subject: &'a str,
+    technology: &'a str,
+}
+
+fn choice(edits: &str) -> Option<Choice<'_>> {
+    let text = edits.trim_end_matches('.');
+    let lower = text.to_ascii_lowercase();
+    let offset = ["implement ", "then implement "]
+        .iter()
+        .find(|s| lower.starts_with(**s))?
+        .len();
+    let words = &text[offset..];
+    let (subject, technology) = if let Some(i) = lower[offset..].rfind(" with ") {
+        (&words[..i], &words[i + 6..])
+    } else {
+        let (technology, subject) = words.split_once(' ')?;
+        if !name(subject) || !technology.starts_with(|c: char| c.is_ascii_uppercase()) {
+            return None;
+        }
+        (subject, technology)
+    };
+    if !name(technology) || subject.is_empty() || !subject.split_whitespace().all(name) {
+        return None;
+    }
+    Some(Choice {
+        subject,
+        technology,
+    })
+}
+
+enum Update<'a> {
+    Replace(&'a str, Option<&'a str>),
+    Withdraw,
+}
+
+fn update<'a>(choice: &Choice<'_>, text: &'a str) -> Option<Update<'a>> {
+    let text = text.trim().trim_end_matches('.');
+    let lower = text.to_ascii_lowercase();
+    if let Some(rest) = lower.strip_prefix("scratch that, no ")
+        && let Some((what, only)) = rest.split_once(". only ")
+        && !only.is_empty()
+        && !only.contains('?')
+        && name(what)
+        && choice
+            .subject
+            .split_whitespace()
+            .any(|s| s.eq_ignore_ascii_case(what))
+    {
+        return Some(Update::Withdraw);
+    }
+    let directive = lower.strip_prefix("actually ").unwrap_or(&lower);
+    let directive = if let Some(rest) = directive.strip_prefix("ditch ") {
+        let (old, replace) = rest.split_once(" and ")?;
+        if !old.eq_ignore_ascii_case(choice.technology) {
+            return None;
+        }
+        replace
+    } else {
+        directive
+    };
+    let rest = directive.strip_prefix("use ")?;
+    let (tech, tail) = rest.split_once(" instead")?;
+    if !name(tech) || tech.eq_ignore_ascii_case(choice.technology) {
+        return None;
+    }
+    let file = if tail.is_empty() {
+        None
+    } else {
+        let file = tail.strip_prefix(", persist it in ")?;
+        if !file.split('.').all(name) || file.len() > 90 {
+            return None;
+        }
+        Some(&text[text.len() - file.len()..])
+    };
+    let start = text.len() - rest.len();
+    Some(Update::Replace(&text[start..start + tech.len()], file))
+}
+
+pub fn implementation_note(brief: &str, text: &str) -> Option<String> {
+    let choice = choice(super::split(brief)?.1)?;
+    Some(match update(&choice, text)? {
+        Update::Replace(tech, Some(file)) => {
+            format!("I’ll use {tech} and store the data in `{file}`.")
+        }
+        Update::Replace(tech, None) => format!("I’ll use {tech} instead."),
+        Update::Withdraw => format!(
+            "I’ll drop the {} work and follow the new scope.",
+            choice.subject
+        ),
+    })
+}
+
+pub(crate) fn effective<'a>(edits: &str, inputs: impl Iterator<Item = &'a Message>) -> String {
+    let Some(choice) = choice(edits) else {
+        return edits.to_owned();
+    };
+    let mut current = edits.to_owned();
+    for input in inputs {
+        if !input.origin.is_user() || input.sender.is_some() || input.in_call() || !input.text_chat
+        {
+            continue;
+        }
+        match update(&choice, &input.text) {
+            Some(Update::Withdraw) => {
+                return "The implementation was withdrawn. Follow only the replacement task below."
+                    .into();
+            }
+            Some(Update::Replace(tech, file)) => {
+                let location = file
+                    .map(|s| format!(" and persist it in `{s}`"))
+                    .unwrap_or_default();
+                current = format!(
+                    "Implement {} with {tech}{location}. The user already selected this implementation.",
+                    choice.subject
+                );
+            }
+            None => {}
+        }
+    }
+    current
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn casual_implementation_resolves_only_an_explicit_replacement() {
+        let text = "Run python3 preflight.py first, then implement the storage layer with Alpha.";
+        let (check, work) = super::super::split(text).unwrap();
+        assert_eq!(check, "Run python3 preflight.py");
+        let input = |s: &str| Message {
+            text: s.into(),
+            text_chat: true,
+            ..Default::default()
+        };
+        let swap = input("actually ditch Alpha and use Beta instead, persist it in Store.db");
+        let resolved = effective(work, [&swap].into_iter());
+        assert!(
+            !resolved.contains("Alpha")
+                && resolved.contains("Beta")
+                && resolved.contains("Store.db")
+        );
+        let stop = input("scratch that, no storage. Only update the docs.");
+        let cancelled = effective(work, [&swap, &stop].into_iter());
+        assert!(!cancelled.contains("Beta") && !cancelled.contains("Alpha"));
+        for s in [
+            "ditch Gamma and use Beta instead",
+            "use Beta instead?",
+            "use Beta instead if possible",
+        ] {
+            assert_eq!(effective(work, [&input(s)].into_iter()), work);
+        }
+        for s in [
+            "Run python3 check.py && cleanup first, then implement storage.",
+            "Run python3 check.py then implement storage only if approved.",
+            "Run python3 check.py then implement storage. Don't run before approval.",
+            "Run python3 check.py and then implement storage?",
+        ] {
+            assert!(super::super::split(s).is_none());
+        }
+    }
+}
