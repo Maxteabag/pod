@@ -5,6 +5,8 @@ from pathlib import Path
 import runpy
 import sys
 from types import SimpleNamespace
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from threading import Thread
 
 
 def run(mode):
@@ -12,7 +14,28 @@ def run(mode):
     lab=Path("/opt/lab")
     driver=runpy.run_path(str(lab/"server-rs/tools/casual-lab/compatibility.py"))
     transport=driver["lab"]
+    if mode.endswith("late"):
+        provider=driver["WORKER"]
+        assert provider.count("    log(write='repair')")==1
+        driver["run"].__globals__["WORKER"]=provider.replace("    log(write='repair')", """    log(write='repair')
+    (root/'writing').touch()
+    for _ in range(600):
+        if (root/'continue').exists():break
+        time.sleep(.02)
+    assert (root/'continue').exists()""")
     class Observe(transport["Host"]):
+        def busy(self):
+            state=super().busy()
+            folder=self.root/'bin'
+            if mode.endswith("late") and (folder/'writing').exists() and not (folder/'continue').exists():
+                assert 'receipt' in state and not (self.root/'work/.git/replay').exists()
+                try:
+                    text='Please show me the test results when done.'
+                    result=self.ask('/send',dict(session='receipt',client_msg_id='late',text=text,input_kind='text'))
+                    driver['log']('late',receipt=result,text=text)
+                finally:
+                    (folder/'continue').touch()
+            return state
         def stop(self):
             try:
                 if sys.exc_info()[0] is None:
@@ -22,9 +45,36 @@ def run(mode):
                 super().stop()
     transport["Host"]=Observe
     driver["log"]("variant",mode=mode)
-    driver["run"](SimpleNamespace(bin=lab,fixture=lab/"fixture.py",baseline=True,
-        backend="claude" if mode.endswith("claude") else "codex",
-        plain=mode.endswith("plain"), unbound=mode.endswith("unbound")))
+    calls=[]
+    server=None
+    if mode.endswith("ack"):
+        class ReceiptOnly(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                calls.append(1)
+                response=json.dumps({"action":"work","reply":"I’ll take that into account."})
+                body=json.dumps({"choices":[{"message":{"content":response}}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type","application/json")
+                self.send_header("Content-Length",str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+        server=HTTPServer(("127.0.0.1",0),ReceiptOnly)
+        assert server.server_port!=7690
+        Thread(target=server.serve_forever,daemon=True).start()
+        env=transport["environment"]
+        def environment(home):
+            return dict(env(home),CLARP_CASUAL_MODEL="offline-ack-only",CLARP_CASUAL_PORT=str(server.server_port))
+        transport["Host"].start.__globals__["environment"]=environment
+    try:
+        driver["run"](SimpleNamespace(bin=lab,fixture=lab/"fixture.py",baseline=True,
+            backend="claude" if mode.endswith("claude") else "codex",
+            plain=mode.endswith("plain"), unbound=mode.endswith("unbound")))
+    finally:
+        if server:
+            server.shutdown()
+            server.server_close()
+            driver['log']('ack',calls=len(calls))
 
 
 def audit(path):
@@ -34,6 +84,10 @@ def audit(path):
     first,question,later=[e['receipt'] for e in select('receipt')]
     assert len({r['trace_id'] for r in (first,question,later)})==3
     prompts=[e['body']['text'] for e in select('send')]
+    mode=rows[0]["mode"]
+    if mode.endswith("late"):
+        late,=select("late")
+        prompts.append(late["text"])
     held,=select("held")
     outcome,=select("outcome")
     refresh,=select("refresh")
@@ -63,6 +117,11 @@ def audit(path):
         delivered=len(launched)==2 and launched[-1]['prompt'].count(prompts[2])==1 and 'one final report' in launched[-1]['prompt'],
         original=unique(outcome["rows"]) and unique(refresh["rows"]) and not refresh["queue"],
         stable=bool(answer and all(responses(p["rows"])==[answer["row"]] for p in (held,outcome,refresh))))
+    if mode.endswith("ack"):
+        checks["ack_only_on_launch"]=select("ack")[0]["calls"]==1
+    if mode.endswith("late"):
+        checks["combined"]=not late["receipt"]["queued"] and not any(
+            r["role"]=="assistant" and r["trace_id"]==late["receipt"]["trace_id"] for r in outcome["rows"])
     print(json.dumps(dict(checks=checks,answer_ms=answer and answer['delay_ms'],score=None)))
     assert all(checks.values())
 
