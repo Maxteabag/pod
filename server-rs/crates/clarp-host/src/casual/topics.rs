@@ -14,6 +14,17 @@ fn quoted(text: &str) -> Option<&str> {
         })
 }
 
+fn empty_location(text: &str) -> Option<&str> {
+    let (condition, location) = quoted(text)?.split_once(':')?;
+    let place = location.trim();
+    (condition.to_ascii_lowercase().ends_with(" empty")
+        && !place.is_empty()
+        && place
+            .chars()
+            .all(|c| c.is_alphanumeric() || " -_".contains(c)))
+    .then_some(place)
+}
+
 fn side(text: &str) -> bool {
     let lower = text.to_lowercase();
     [
@@ -178,6 +189,30 @@ pub(super) fn answer(text: &str, mirror: &Value) -> Option<(Action, String)> {
             ),
         });
     }
+    // A request for the remaining checks may come after intervening work
+    // questions. Require an explicit printer reference before switching back.
+    if matches!(
+        words.trim_end_matches('?'),
+        "what else should i check on the printer"
+            | "what else should i check on the label printer"
+            | "walk me through the rest of the printer checks"
+            | "can you walk me through the rest of the printer checks"
+    ) {
+        let alert = mirror["recent"]
+            .as_array()?
+            .iter()
+            .rev()
+            .filter(|r| r[0] == "user")
+            .filter_map(|r| r[1].as_str())
+            .find(|line| line.to_ascii_lowercase().contains("printer"))?;
+        if alert.to_ascii_lowercase().contains("label printer")
+            && let Some(place) = empty_location(alert)
+        {
+            return reply(format!(
+                "If {place} is loaded and fully seated, try these in order:\n\n1. Check that the print job is set to use {place}.\n2. Compare the label path with the loading diagram. The labels should run straight between the guides.\n3. Check that the selected label size and media type match the roll.\n\nIf it still reads empty, what’s the printer model? The sensor checks vary by model."
+            ));
+        }
+    }
     let brief = mirror["brief"].as_str()?;
     // Quote the assignment as requested work. It is not a status report.
     let normalized = words.replace('’', "'");
@@ -227,25 +262,21 @@ pub(super) fn answer(text: &str, mirror: &Value) -> Option<(Action, String)> {
     // interpret an instruction inside it as a request to change anything.
     if side(text)
         && words.ends_with('?')
-        && let Some(error) = quoted(text)
+        && let Some(place) = empty_location(text)
     {
-        let (condition, location) = error.split_once(':')?;
-        let place = location.trim();
-        if condition.to_lowercase().ends_with(" empty")
-            && !place.is_empty()
-            && place
-                .chars()
-                .all(|c| c.is_alphanumeric() || " -_".contains(c))
-        {
-            if words.contains("label printer") {
-                return reply(format!(
-                    "Check {place} first. Make sure the labels are loaded and the tray is fully seated. If it still says empty, check that the printer is set to use {place}."
-                ));
+        if words.contains("label printer") {
+            let check =
+                format!("Check {place} first. Make sure it’s loaded with labels and fully seated.");
+            if words.ends_with("check first?") || words.ends_with("try first?") {
+                return reply(check);
             }
             return reply(format!(
-                "Check {place} first. Is it loaded and seated properly? If it is, check that the device is set to use {place}."
+                "{check} If it still says empty, check that the printer is set to use {place}."
             ));
         }
+        return reply(format!(
+            "Check {place} first. Is it loaded and seated properly? If it is, check that the device is set to use {place}."
+        ));
     }
     if words.ends_with('?')
         && (words.starts_with("which ") || words.starts_with("and which "))
@@ -369,4 +400,28 @@ fn casual_scope_uses_the_brief_and_preserves_instructions() {
     for text in ["keep the public API", "and no new dependencies"] {
         assert!(matches!(answer(text, &mirror), Some((Action::Work, _))));
     }
+}
+
+#[test]
+fn casual_first_check_stays_short_and_further_detail_is_on_request() {
+    let alert = "Urgent unrelated thing — my label printer says ‘Media empty: tray C’. What should I check first?";
+    let mut mirror = serde_json::json!({"brief":"Plan the warehouse move.",
+        "recent":[["user", alert],["user","meaning max 3 weeks"],["user","where are the helpers?"]]});
+    let (kind, first) = answer(alert, &mirror).unwrap();
+    assert_eq!(kind, Action::Answer);
+    assert!(first.contains("tray C") && first.contains("loaded") && first.contains("seated"));
+    assert!(!first.contains("If ") && !first.contains("sensor"));
+    let detail = "What else should I check on the printer?";
+    let (kind, rest) = answer(detail, &mirror).unwrap();
+    assert_eq!(kind, Action::Answer);
+    assert!(rest.contains("tray C") && rest.contains("guides") && rest.contains("media type"));
+    assert!(answer("What else should I check?", &mirror).is_none());
+    mirror["recent"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!([
+            "user",
+            "My office printer has a paper jam."
+        ]));
+    assert!(answer(detail, &mirror).is_none());
 }
