@@ -192,3 +192,13 @@ the Host must acknowledge uncertainty without naming a batch. The two
 answers must have distinct traces, zero queue depth and the same ongoing
 repair and replay processes before and after. The full verification above
 still applies.
+
+### Consecutive provider failures
+
+`scripts/casual-round1/probe <sha> scripted-paired` sends the original S02
+brief and question to a held writer. The synthetic checkout deliberately
+lacks the assertion needed to verify the quotation. Neither worker supplies
+an answer. Check send order before releasing either failure, after each
+failure and on refresh. Verify that both error rows, including one-row
+pages, identify the right request by name, message ID and trace. A receipt
+does not count as an answer. This is an attribution probe only.
