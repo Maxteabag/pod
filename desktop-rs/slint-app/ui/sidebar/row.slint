@@ -90,10 +90,13 @@ export component ScopePill inherits Button {
     in property <bool> icon-only: self.tight;
     out property <string> hover-words: touch.has-hover && self.icon-only ? self.words : "";
     in property <bool> show-icon-count;
+    in property <bool> leading-icon;
+    property <bool> show-leading: root.leading-icon
+        && root.width >= measured.preferred-width + Grid.u5 + Grid.u8 + Space.small;
     measured := ChromeLabel {
         visible: false;
         text: root.words;
-        font-size: ChromeText.note;
+        font-size: ChromeText.detail;
         font-weight: Design.weight;
     }
     in property <bool> on;
@@ -121,14 +124,15 @@ export component ScopePill inherits Button {
         Image {
             source: root.icon;
             y: (parent.height - self.height) / 2;
-            width: Grid.u7; height: Grid.u7;
+            width: root.show-icon-count && root.count > 0 ? Grid.u7 : Grid.u9;
+            height: self.width;
             colorize: root.ink;
         }
         if root.show-icon-count && root.count > 0: ChromeLabel {
             min-width: 0px;
             text: root.count;
             color: root.ink;
-            font-size: ChromeText.note;
+            font-size: ChromeText.detail;
             font-weight: Design.weight;
         }
     }
@@ -136,10 +140,19 @@ export component ScopePill inherits Button {
         padding-left: Space.tight;
         padding-right: Space.tight;
         alignment: center;
+        spacing: Space.small;
+        if root.show-leading: Image {
+            source: root.icon;
+            width: Grid.u8;
+            height: self.width;
+            y: (parent.height - self.height) / 2;
+            colorize: root.ink;
+            accessible-role: none;
+        }
         ChromeLabel {
             text: root.words;
             color: root.ink;
-            font-size: ChromeText.note;
+            font-size: ChromeText.detail;
             font-weight: root.on ? Design.weight : 400;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -610,7 +623,7 @@ export component Row inherits Rectangle {
                 }
                 // A snoozed row says until when in place of its time, so
                 // the preview below keeps its full width (#910 VQ-21).
-                if !root.compact && !root.separate-stamp && root.chat.snoozed == "": Text {
+                if !root.compact && root.chat.stamp != "" && !root.separate-stamp && root.chat.snoozed == "": Text {
                     text: root.chat.stamp;
                     min-width: 0px;
                     horizontal-stretch: 0;

@@ -349,7 +349,7 @@ export component Sidebar inherits Surface {
                     visible: false;
                     width: parent.width;
                     text: root.brief-display;
-                    font-size: ChromeText.note;
+                    font-size: ChromeText.detail;
                     wrap: word-wrap;
                 }
                 property <length> control-height: self.short ? Grid.u16 : Design.target;
@@ -358,7 +358,16 @@ export component Sidebar inherits Surface {
                     : copy-brief.hover-words != "" ? copy-brief.hover-words : popup-mode.hover-words;
                 min-width: 0px;
                 height: self.short ? self.control-height : self.line-height + 2 * self.control-height + Space.pin + Space.small;
-                HorizontalLayout {
+                // Keep the three actions together, separate from the persistent popup preference.
+                Rectangle {
+                    x: actions.x;
+                    y: actions.y;
+                    width: actions.width;
+                    height: actions.height;
+                    border-radius: Design.inner;
+                    background: Design.ruled || Design.borderless ? transparent : Palette.control;
+                }
+                actions := HorizontalLayout {
                     x: 0px;
                     y: brief.short ? 0px : brief.line-height + Space.pin;
                     width: brief.short ? parent.width - popup-mode.width - Space.small : parent.width;
@@ -376,6 +385,7 @@ export component Sidebar inherits Surface {
                     height: brief.control-height;
                     x: parent.width - self.width;
                     y: parent.height - self.height;
+                    leading-icon: true;
                     icon: root.brief-quiet ? @image-url("icons/rail-muted.svg") : @image-url("icons/rail-sound.svg");
                     // i18n: local preference for desktop notifications
                     label: root.brief-quiet ? @tr("Popups · Decisions only") : @tr("Popups · Follow settings");
@@ -403,7 +413,7 @@ export component Sidebar inherits Surface {
                         text: brief.hint == "" ? root.brief-display : brief.hint;
                         wrap: brief.hint == "" ? word-wrap : no-wrap;
                         color: Palette.muted;
-                        font-size: ChromeText.note;
+                        font-size: ChromeText.detail;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                         accessible-id: "front-desk-summary";
@@ -595,14 +605,14 @@ export component Sidebar inherits Surface {
             icon: @image-url("icons/history.svg");
             // i18n: chat list, row at the bottom that opens the list of archived chats (adjective used as a list name; a count follows)
             label: @tr("Archived");
-            count: root.archived-count;
+            count: root.archived-count > 0 ? "\{root.archived-count}" : "";
             clicked => { root.show-archive(true); }
         }
         if !root.showing-pairs && root.showing-archive: ListSwitch {
             icon: @image-url("icons/chevron-left.svg");
             // i18n: archived chats list, row at the bottom that goes back to the normal chat list (verb phrase)
             label: @tr("Back to chats");
-            count: root.archived-count;
+            count: root.archived-count > 0 ? "\{root.archived-count}" : "";
             clicked => { root.show-archive(false); }
         }
         // When the left navigation rail is hidden in Standard mode, keep

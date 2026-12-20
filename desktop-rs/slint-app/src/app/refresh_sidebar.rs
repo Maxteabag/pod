@@ -341,11 +341,9 @@ impl App {
             let Some(agent) = roster.find(chat.session.as_str()) else {
                 continue;
             };
-            let stamp = view::row_stamp(
-                chat.busy && agent.busy,
-                agent.turn_started_at,
-                agent.last_activity,
-            );
+            let Some(stamp) = view::turn_stamp(agent.busy, agent.turn_started_at) else {
+                continue;
+            };
             if chat.stamp != stamp.as_str() {
                 chat.stamp = stamp.into();
                 self.chats.set_row_data(index, chat);

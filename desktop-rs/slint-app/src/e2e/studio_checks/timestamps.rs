@@ -37,7 +37,7 @@ pub(super) fn seed() -> Stage {
                 .earliest()
                 .unwrap();
             check(control("/__control/agent", &json!({"session":"mike", "set":{
-                "last_activity":today.timestamp_millis(), "busy":false, "latest_state":"idle"
+                "last_message":"Hello", "last_activity":today.timestamp_millis(), "busy":false, "latest_state":"idle"
             }})).is_ok(), "seed an idle same-day sidebar clock");
             let turns: Vec<_> = (0..EXTRA)
                 .map(|i| {

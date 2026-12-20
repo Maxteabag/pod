@@ -64,17 +64,11 @@ pub(crate) fn stamp(epoch_millis: i64) -> String {
     clarp_core::time_format::chat_stamp(epoch_millis, &chrono::Local::now())
 }
 
-/// A working agent's row shows its turn's running time where the last
-/// message's time stands (#354), said as a running time ("working 15s") so
-/// it never reads as a message's stamp beside the others' clock times; idle,
-/// or from a Host that does not say when the turn started, the last
-/// message's time.
-pub(crate) fn row_stamp(busy: bool, turn_started_at: Option<i64>, last_activity: i64) -> String {
-    match turn_started_at {
-        // i18n: chat list row stamp while the agent works; {} is how long ("6m 39s") (lowercase)
-        Some(started) if busy => clarp_core::tr!("working {}", clarp_core::time_format::turn_elapsed(chrono::Utc::now().timestamp_millis() - started)),
-        _ => stamp(last_activity),
-    }
+/// Only a running turn has a clock that changes between roster updates.
+pub(crate) fn turn_stamp(busy: bool, turn_started_at: Option<i64>) -> Option<String> {
+    let started = turn_started_at.filter(|&ms| busy && ms > 0)?;
+    // i18n: chat list row stamp while the agent works; {} is how long ("6m 39s") (lowercase)
+    Some(clarp_core::tr!("working {}", clarp_core::time_format::turn_elapsed(chrono::Utc::now().timestamp_millis() - started)))
 }
 
 thread_local! {
@@ -140,7 +134,7 @@ pub(crate) fn session_row(
             chat.activity = line.into();
         }
         if let Some(line) = clarp_core::catalog::tier_status(&row.status_text, &row.backend, &row.model)
-            && row.preview().is_empty()
+            && row.preview().trim().is_empty()
         {
             // i18n: Chats, empty preview for a conversation with no messages.
             chat.preview = if line.is_empty() { clarp_core::tr!("No messages yet") } else { one_line(&line) }.into();
@@ -153,7 +147,9 @@ pub(crate) fn chat_row(row: &clarp_core::roster::AgentRow, depth: usize, selecte
     // A chat with no message yet says so in words (or shows its live status);
     // its folder is no subtitle (a Host's internal path read as noise, #910 VQ-22).
     let last = row.preview();
-    let preview = if !last.is_empty() {
+    // Roster activity can predate the first message. Only a message gets a date.
+    let has_message = !last.trim().is_empty();
+    let preview = if has_message {
         one_line(&last)
     } else if !row.status_text.trim().is_empty() {
         one_line(&row.status_text)
@@ -166,7 +162,9 @@ pub(crate) fn chat_row(row: &clarp_core::roster::AgentRow, depth: usize, selecte
         session: row.session.clone().into(),
         initial: initial(&row.name),
         name: row.name.clone().into(),
-        stamp: row_stamp(row.busy, row.turn_started_at, row.last_activity).into(),
+        stamp: turn_stamp(row.busy, row.turn_started_at)
+            .or_else(|| has_message.then(|| stamp(row.last_activity)))
+            .unwrap_or_default().into(),
         preview: preview.into(),
         activity: activity.into(),
         depth: depth as i32,
