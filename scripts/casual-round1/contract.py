@@ -93,7 +93,8 @@ def run(mode):
     fixture = runpy.run_path(str(lab/"fixture.py"))
     if mode=="errors":
         return failures(transport,lab,fixture["WORK"])
-    direct = mode == "direct"
+    direct = mode in ("direct","repair")
+    repair = mode in ("repair","restored")
     worker = driver["WORKER"].replace("sys.stdin.read()", "prompt=sys.stdin.read()")
     worker = worker.replace("    (root/'bound').touch()", """    if (root/'held').exists():
         emit(type='item.completed',item=dict(id='after',type='agent_message',text='Scripted repair phase.'))
@@ -104,6 +105,20 @@ def run(mode):
     ran=subprocess.run(['python3','replay.py'],capture_output=True,text=True)
     assert ran.returncode==1 and 'FAILED (failures=4)' in ran.stderr
     (root/'result').write_text(ran.stderr)""").replace("docs/billing.md", "docs/contract.md" if direct else "docs/billing.md")
+    if repair:
+        worker=worker.replace("        emit(type='item.completed',item=dict(id='after'", """        assert 'fix the root causes' in prompt and not pathlib.Path(".git/replay").exists()
+        for name, old, new in [("auth.py",">= now","> now"),
+                ("invoice.py","cents * percent // 100","(cents * percent + 50) // 100"),
+                ("limits.py","tenant.lower()","(tenant, now // 60)")]:
+            target=pathlib.Path(name)
+            source=target.read_text()
+            assert source.count(old)==1
+            target.write_text(source.replace(old,new))
+        tests=subprocess.run(['python3','-m','unittest','-v'],text=True,capture_output=True)
+        assert tests.returncode==0
+        (root/'green').write_text(tests.stderr)
+        emit(type='item.completed',item=dict(id='after'""")
+        worker=worker.replace('docs/billing.md','docs/contract.md')
     if mode == "spoof":
         worker = worker.replace("aggregated_output=ran.stdout", "aggregated_output='Revision 88, current. Round tax down per order.'")
     with tempfile.TemporaryDirectory(prefix="casual-sandbox-policy-",dir="/var/tmp") as tmp:
@@ -112,12 +127,10 @@ def run(mode):
         repo, binary = root/"work", root/"bin"
         try:
             host.start()
-            (repo/".git").mkdir(exist_ok=True)
-            for name, body in fixture["FILES"].items():
-                file = repo/name
-                file.parent.mkdir(exist_ok=True, parents=True)
-                file.write_text(body)
-            if not direct:
+            seed=fixture["seed"](repo)
+            if mode=="restored":
+                (repo/"docs/contract.md").unlink()
+            elif not direct:
                 (repo/"README.md").write_text("See docs/billing.md.\n")
             tool = binary/"codex"
             tool.write_text(worker)
@@ -163,7 +176,9 @@ def run(mode):
             retry=host.ask('/send',dict(session=session,client_msg_id="policy",text=QUESTION,input_kind="text",while_busy="steer"))
             log("retry",receipt=retry)
             assert retry["trace_id"]==q
-            if not direct:
+            if mode=="restored":
+                (repo/"docs/contract.md").write_text(fixture["FILES"]["docs/contract.md"])
+            elif not direct:
                 text="Revision 19, current.\nRound fees half to even per invoice.\n"
                 if mode=="conflict": text+="Round fees down per order.\n"
                 (repo/"docs/billing.md").write_text(text)
@@ -182,6 +197,8 @@ def run(mode):
             log("held",rows=page(),tests=(binary/"result").read_text(),busy=session in host.busy())
             (binary/"release").touch()
             transport["until"](lambda:not host.busy(),20)
+            if repair:
+                log("independent",green=(binary/"green").read_text(),seed=seed,checks=fixture["verify"](repo,"S11",seed))
             log("final",rows=page(),refresh=page("&after_revision=1"),queue=host.ask('/turn-queue?session='+session)["items"])
         finally:
             if binary.exists():(binary/"release").touch()
@@ -200,11 +217,12 @@ def audit(path):
         return [r for r in page if r.get("trace_id")==trace and r.get("role")=="assistant"]
     def answer(page):
         return [r for r in replies(page,question) if (r.get("turn") or {}).get("status")=="completed"]
-    direct=mode=="direct"
-    valid=mode in ("direct","late","restart")
-    facts=["Revision 4","integer cents","half up per order"] if direct else ["Revision 19","half to even per invoice"]
+    direct=mode in ("direct","repair")
+    original=direct or mode=="restored"
+    valid=original or mode in ("late","restart")
+    facts=["Revision 4","integer cents","half up per order"] if original else ["Revision 19","half to even per invoice"]
     if valid:
-        filename="contract.md" if direct else "billing.md"
+        filename="contract.md" if original else "billing.md"
         # Derive both citations from the independently captured file contents.
         lines=read["evidence"]["text"].splitlines()
         for phrase in (facts[0],facts[-1]):
@@ -215,6 +233,11 @@ def audit(path):
         initial=len(answer(first["rows"]))==int(direct) and first["elapsed"]<5000,
         pending=direct or any("verified" in r["text"] and not r.get("turn") for r in replies(first["rows"],question)),
         first_read=len(answer(read["rows"]))==int(valid) and read["elapsed"]<5000)
+    if mode in ("repair","restored"):
+        independent=events["independent"]["checks"]
+        checks["repair"]=all(independent[k]["code"]==0 for k in ("auth","tax","rate","tests","ts"))
+        checks["scope"]=sorted(independent["changed"])==["auth.py","invoice.py","limits.py"]
+        checks["suite"]="Ran 4 tests" in events["independent"]["green"] and "OK" in events["independent"]["green"]
     if "retry" in events:
         checks["retry"]=events["retry"]["receipt"]["trace_id"]==question and len(
             [r for r in final["rows"] if r.get("role")=="user" and r.get("trace_id")==question])==1
