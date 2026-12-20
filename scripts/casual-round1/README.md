@@ -85,3 +85,13 @@ The S13 `offline-stub` recorder also saves the helper-question trace,
 observation deadline, final selected rows, current queue, worker inputs
 and the replay process's measured exit and output. The replay outcome
 and the stand-in's completion are separate facts.
+
+### Compare staged revisions
+
+The repair probe can also target a staged Track B commit. It reads the
+binaries from a private copy of the build owner's staging directory. The
+transport check records the first sampled user row separately from the
+first complete answer, with both measured from the question send. Each
+must carry the question trace. Compare the recorded Host and shim hashes
+with the intended build before attributing a result. Scripted measurements
+are separate from live provider trials.

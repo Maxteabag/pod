@@ -4,6 +4,11 @@ set -euo pipefail
 sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
 case "$model" in failure-stub|scripted-recorder|offline-stub|opencode/mimo-v2.6-flash-free|opencode/deepseek-v4.1-flash-free) ;; *) exit 2;; esac
+track=A
+if git merge-base --is-ancestor "$sha" feat/casual-arch-challenger &&
+    ! git merge-base --is-ancestor "$sha" feat/casual-arch-mirror; then
+    track=B
+fi
 scenario=S13
 if [[ "$model" == failure-stub ]]; then scenario=S06; test "$#" == 2; fi
 if [[ "$model" == scripted-recorder ]]; then scenario=S02; test "$#" == 2; fi
@@ -44,7 +49,7 @@ dest="/var/tmp/casual-eval-$sha-reel-$(python3 -c 'import secrets;print(secrets.
 if [[ $# == 3 ]]; then
     out="$scratch"
 else
-    out="$lab/artifacts/$(date +%s%3N)-A-$scenario-$(basename "$model")"
+    out="$lab/artifacts/$(date +%s%3N)-$track-$scenario-$(basename "$model")"
     mkdir -m 700 "$out"
     echo "$out"
     echo "scripts/casual-round1/probe $sha $model" > "$out/command"
@@ -54,7 +59,9 @@ ssh -T ai-swarm "set -eu
 mkdir -m 700 $dest
 trap 'rm -r -- $dest' EXIT
 tar -C $dest -xf -
-if test -f /var/tmp/casual-sandbox-mirror-$sha/ready; then
+if test '$track' = B && test -x /var/tmp/casual-sandbox-b-${sha:0:10}/clarp-host; then
+    cp /var/tmp/casual-sandbox-b-${sha:0:10}/clarp-{host,shim} $dest/
+elif test -f /var/tmp/casual-sandbox-mirror-$sha/ready; then
     cp /var/tmp/casual-sandbox-mirror-$sha/clarp-{host,shim} $dest/
 else
     cp /var/tmp/casual-eval-$sha/clarp-{host,shim} $dest/
