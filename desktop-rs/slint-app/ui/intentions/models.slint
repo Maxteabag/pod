@@ -12,6 +12,7 @@ export struct IntentionRow {
     tone: string,
     owner-label: string,
     owner-session: string,
+    chat-target: string,
     checkpoint: string,
     evidence-count: int,
     prompt-count: int,
@@ -82,7 +83,7 @@ export global IntentionsBridge {
     in property <string> sel-tone;
     in property <bool> sel-tracked;
     in property <string> sel-owner-label;
-    in property <string> sel-owner-session;
+    in property <string> sel-chat-target;
     in property <string> sel-live-state;
     in property <string> sel-workers;
     in property <string> sel-checkpoint;

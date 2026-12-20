@@ -264,11 +264,12 @@ export component IntentionCard inherits Rectangle {
                 text: @tr("Track");
                 clicked => { root.promote(root.item.id, root.item.linked-plan-id); }
             }
-            if root.item.owner-session != "": TextButton {
+            if root.item.chat-target != "": TextButton {
+                accessible-id: "intention-chat:" + root.item.id;
                 height: Grid.u13;
                 // i18n: Intention cards, button returning to the related conversation
                 text: @tr("Chat");
-                clicked => { root.open-chat(root.item.owner-session); }
+                clicked => { root.open-chat(root.item.chat-target); }
             }
             if !root.triage && root.item.tracked && root.item.status != "closed" && root.item.status != "dismissed": TextButton {
                 height: Grid.u13;

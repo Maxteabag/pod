@@ -607,6 +607,27 @@ impl IntentionsDataPort for FakeIntentionsPort {
 }
 
 #[test]
+fn intention_card_and_drawer_keep_their_own_message_in_a_shared_chat() {
+    let question = |id: &str, reply: &str| IntentionItem {
+        id: id.into(),
+        question: true,
+        owner_session: "ada".into(),
+        answer_message_id: reply.into(),
+        ..Default::default()
+    };
+    let port = FakeIntentionsPort {
+        items: vec![question("one", "a1"), question("two", "a2")],
+        summary: IntentionsSummary::default(),
+        selected: "two".into(),
+    };
+    let vm = IntentionsPresenter.project((&port, Utc::now()));
+    assert_eq!(vm.items[0].chat.message_id, "a1");
+    assert_eq!(vm.items[1].chat.message_id, "a2");
+    assert_eq!(vm.items[1].chat.session, "ada");
+    assert_eq!(vm.selected.unwrap().chat, vm.items[1].chat);
+}
+
+#[test]
 fn intentions_and_org_presenters_format_stamps_progress_and_governance() {
     let now = Utc.with_ymd_and_hms(2026, 12, 10, 12, 0, 0).unwrap();
     assert_eq!(format_relative_stamp(now.timestamp_millis() - 20_000, now), "just now");

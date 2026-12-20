@@ -217,6 +217,7 @@ pub struct StatusHistoryEntry {
 pub struct IntentionItem {
     pub question: bool,
     pub answer: String,
+    pub answer_message_id: String,
     pub id: String,
     pub title: String,
     pub summary: String,
@@ -244,7 +245,35 @@ pub struct IntentionItem {
     pub updated_at: i64,
 }
 
+/// The chat to open and, when available, the exact row to reveal in it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct IntentionChat {
+    pub session: String,
+    pub message_id: String,
+}
+
 impl IntentionItem {
+    pub fn chat_target(&self) -> IntentionChat {
+        let owner = self.owner_session.trim();
+        let answer = self.answer_message_id.trim();
+        if !answer.is_empty() {
+            return IntentionChat { session: owner.into(), message_id: answer.into() };
+        }
+        // A reassigned item can still point into its original chat. Merges
+        // can append older prompts, so break equal timestamps by entry order.
+        if let Some(prompt) = self.prompt_entries.iter()
+            .filter(|entry| !entry.message_id.trim().is_empty())
+            .max_by_key(|entry| entry.timestamp_ms)
+        {
+            let session = prompt.session.trim();
+            return IntentionChat {
+                session: if session.is_empty() { owner } else { session }.into(),
+                message_id: prompt.message_id.trim().into(),
+            };
+        }
+        IntentionChat { session: owner.into(), message_id: String::new() }
+    }
+
     pub fn is_tracked(&self) -> bool {
         self.source.is_empty() || self.source.eq_ignore_ascii_case("tracked")
     }
@@ -526,6 +555,7 @@ pub fn parse_item(value: &Value) -> Option<IntentionItem> {
     Some(IntentionItem {
         question: obj.get("kind").and_then(Value::as_str) == Some("question"),
         answer: json::string(obj, "answer"),
+        answer_message_id: json::string(obj, "answer_message_id"),
         id: id.clone(),
         title: if title.is_empty() { id } else { title },
         summary: json::string(obj, "summary"),
@@ -693,6 +723,32 @@ mod tests {
         sort_items(&mut list);
         let ids: Vec<&str> = list.iter().map(|i| i.id.as_str()).collect();
         assert_eq!(ids, ["b1", "v1", "a2", "a1", "d1"]);
+    }
+
+    #[test]
+    fn chat_target_prefers_answer_then_latest_linked_prompt_then_owner() {
+        let mut item = parse_item(&json!({
+            "id": "question", "kind": "question", "owner_session": "owner",
+            "answer_message_id": " reply ",
+            "prompt_entries": [
+                {"text":"first", "message_id":"old", "timestamp_ms":12},
+                {"text":"next", "message_id":" target ", "timestamp_ms":12, "session":"source"},
+                {"text":"merged", "message_id":"older", "timestamp_ms":10},
+                {"text":"unlinked", "message_id":" ", "timestamp_ms":13}
+            ]
+        })).unwrap();
+        let target = |session: &str, id: &str| IntentionChat {
+            session: session.into(), message_id: id.into(),
+        };
+        assert_eq!(item.chat_target(), target("owner", "reply"));
+        item.answer_message_id = "  ".into();
+        assert_eq!(item.chat_target(), target("source", "target"));
+        item.question = false;
+        item.prompt_entries.truncate(1);
+        assert_eq!(item.chat_target(), target("owner", "old"));
+        item.prompt_entries.clear();
+        item.source_prompts.push("legacy".into());
+        assert_eq!(item.chat_target(), target("owner", ""));
     }
 
     #[test]
