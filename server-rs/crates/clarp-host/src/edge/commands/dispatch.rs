@@ -391,7 +391,21 @@ pub(in crate::edge) async fn send_as_with(
         && !made.peer
         && !made.housekeeping
         && !user_word;
-    if plain
+    use clarp_kernel::chat_view::{Action, View};
+    use clarp_kernel::while_busy::WhileBusy;
+    let casual = plain
+        && message.text_chat
+        && !message.speak
+        && admission == Admission::Queue
+        && matches!(
+            while_busy,
+            crate::agent::Busy::Unasked | crate::agent::Busy::Asked(WhileBusy::Steer)
+        )
+        && crate::chat_view::preference(&app.fleet.directory(), &member.record.agent_id)
+            == View::Casual;
+    // The opening mailbox only understands worker sends. Chatter must
+    // reach the actor as a chat exchange even on the first cold send.
+    if plain && !casual
         && guard.is_none()
         && member.agent.view().broken.as_deref() == Some(crate::agent::OPENING)
     {
@@ -512,18 +526,6 @@ pub(in crate::edge) async fn send_as_with(
             });
         }
     }
-    use clarp_kernel::chat_view::{Action, View};
-    use clarp_kernel::while_busy::WhileBusy;
-    let casual = plain
-        && message.text_chat
-        && !message.speak
-        && admission == Admission::Queue
-        && matches!(
-            while_busy,
-            crate::agent::Busy::Unasked | crate::agent::Busy::Asked(WhileBusy::Steer)
-        )
-        && crate::chat_view::preference(&app.fleet.directory(), &member.record.agent_id)
-            == View::Casual;
     let mut acknowledgement = None;
     let mut while_busy = while_busy;
     // Start inference concurrently for rapid sends. Commit decisions in

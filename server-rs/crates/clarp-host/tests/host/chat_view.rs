@@ -380,7 +380,8 @@ fn casual_http_answers_during_tool_work_and_keeps_the_final() {
     };
     set("casual");
     assert_eq!(host.send(session, "hello", "legacy")["queued"], false);
-    assert!(log().iter().any(|r|r["id"]=="casual-u-legacy"));
+    let first = log();
+    assert!(first.iter().any(|r| r["id"] == "casual-u-legacy"), "{first:?}");
     send("inspect", "Check the directory");
     wait_for("worker output", || {
         host.turns(session).iter().any(|r| r["text"] == "One file.")
