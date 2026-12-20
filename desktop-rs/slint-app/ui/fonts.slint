@@ -1,3 +1,4 @@
+import { GlassPopup } from "glass.slint";
 import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -45,15 +46,13 @@ export component FontPicker inherits Rectangle {
     }
     // A click outside the panel cancels, as Escape does.
     TouchArea { clicked => { FontBridge.act("cancel"); } }
-    panel := Rectangle {
+    panel := GlassPopup {
+        opened: root.visible;
         width: Math.min(Grid.u220, root.width - Grid.u24);
         height: root.height - Grid.u24;
         x: root.width - self.width - Grid.u12;
         y: Grid.u12;
         border-radius: Design.card;
-        background: Palette.raised;
-        border-width: Grid.pixel;
-        border-color: Palette.border;
         drop-shadow-blur: Grid.u16;
         drop-shadow-offset-y: Grid.u5;
         drop-shadow-color: Palette.shadow.with-alpha(0.251);

@@ -1,3 +1,4 @@
+import { Glass } from "../glass.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
@@ -40,7 +41,7 @@ component NativeBlock inherits VerticalLayout {
     if root.block.kind == "metrics": MetricGrid { tiles: root.block.metrics; lane-width: root.lane-width; }
     // Progress bars card
     if root.block.kind == "progress": Rectangle {
-        background: Palette.raised;
+        background: Glass.card;
         border-width: Design.stroke;
         border-color: Palette.rule;
         border-radius: Look.r-card;
@@ -74,7 +75,7 @@ component NativeBlock inherits VerticalLayout {
                 Rectangle {
                     height: Grid.u4;
                     border-radius: Grid.u2;
-                    background: Palette.sunken;
+                    background: Glass.inset;
                     Rectangle {
                         x: 0;
                         y: 0;
@@ -93,7 +94,7 @@ component NativeBlock inherits VerticalLayout {
 
     // Bar chart card
     if root.block.kind == "chart" && root.block.plot == "": Rectangle {
-        background: Palette.raised;
+        background: Glass.card;
         border-width: Design.stroke;
         border-color: Palette.rule;
         border-radius: Look.r-card;
@@ -121,7 +122,7 @@ component NativeBlock inherits VerticalLayout {
                     height: Grid.u6;
                     y: Grid.optical3;
                     border-radius: Grid.u2;
-                    background: Palette.sunken;
+                    background: Glass.inset;
                     Rectangle {
                         x: 0;
                         y: 0;
@@ -150,7 +151,7 @@ component NativeBlock inherits VerticalLayout {
 
     // Key/value & List rows card
     if root.block.kind == "list" || root.block.kind == "timeline": Rectangle {
-        background: Palette.raised;
+        background: Glass.card;
         border-width: Design.stroke;
         border-color: Palette.rule;
         border-radius: Look.r-card;
@@ -221,7 +222,7 @@ component NativeBlock inherits VerticalLayout {
 
     // Card / markdown / text block
     if root.block.kind == "card": Rectangle {
-        background: Palette.raised;
+        background: Glass.card;
         border-width: Design.stroke;
         border-color: root.block.tone == "good" ? Palette.success.with-alpha(0.4)
             : root.block.tone == "warn" ? Palette.warning.with-alpha(0.4)
@@ -249,7 +250,7 @@ component NativeBlock inherits VerticalLayout {
     }
 
     if root.block.kind == "chart" && root.block.plot != "": Rectangle {
-        background: Palette.raised;
+        background: Glass.card;
         border-radius: Look.r-card;
         border-color: Palette.rule;
         border-width: Design.stroke;
@@ -373,7 +374,7 @@ component NativeBlock inherits VerticalLayout {
         link-clicked(url) => { NativeBridge.link(url); }
     }
     if root.block.kind == "code" || root.block.kind == "diff": Rectangle {
-        background: Palette.sunken;
+        background: Glass.inset;
         border-radius: Look.r-control;
         VerticalLayout {
             padding: Space.room;

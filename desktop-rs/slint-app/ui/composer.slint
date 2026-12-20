@@ -1,3 +1,4 @@
+import { GlassMenu } from "glass.slint";
 import { ScrollView } from "std-widgets.slint";
 import { ChromeText } from "theme.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -176,8 +177,7 @@ export component Composer inherits FocusScope {
         width: Math.min(Grid.u150, Math.max(root.width, root.pane-width - 2 * Space.normal));
         height: send-body.height;
         close-policy: close-on-click-outside;
-        send-body := Panel {
-            opaque: true;
+        send-body := GlassMenu {
             accessible-role: list;
             // i18n: composer, accessibility label of the menu of other ways to send (right-click on + during a turn): send this typed message
             accessible-label: @tr("Send this message");

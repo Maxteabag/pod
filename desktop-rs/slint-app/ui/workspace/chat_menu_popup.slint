@@ -1,4 +1,4 @@
-import { LiquidPrism } from "../liquid_backdrop.slint";
+import { GlassPopup } from "../glass.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Palette } from "../theme.slint";
@@ -6,16 +6,12 @@ import { ProfileBridge } from "../profile.slint";
 import { Keys } from "../tooltip.slint";
 import { ChatMenu, ChatMenuItem, PaneView } from "models.slint";
 
-export component ChatMenuPopup inherits Rectangle {
+export component ChatMenuPopup inherits GlassPopup {
     in property <PaneView> pane;
     in property <length> available-height;
     callback open-terminal();
   height: Math.min(root.available-height, menu-list.preferred-height);
   border-radius: Design.card;
-  border-width: Grid.pixel;
-  border-color: Palette.border;
-  backdrop-blur: LiquidPrism.gpu ? Grid.u5 : 0px;
-  background: LiquidPrism.gpu ? Palette.raised.with-alpha(0.72) : Palette.raised;
   drop-shadow-blur: Grid.u10;
   drop-shadow-offset-y: Grid.u3;
   drop-shadow-color: Palette.shadow.with-alpha(0.220);

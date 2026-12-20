@@ -1,8 +1,9 @@
+import { GlassMenu } from "../glass.slint";
 import { ListView } from "std-widgets.slint";
 import { Palette, ChromeText } from "../theme.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
-import { Button, Panel, ChromeLabel } from "../primitives.slint";
+import { Button, ChromeLabel } from "../primitives.slint";
 import { ChatMenu, PaneView } from "models.slint";
 
 // i18n-screen: chat
@@ -28,7 +29,7 @@ component ConversationItem inherits Button {
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
-export component SavedConversations inherits Panel {
+export component SavedConversations inherits GlassMenu {
     in property <PaneView> pane;
     // Changing the pane or refreshing the list disarms confirmation.
     property <int> cursor;
@@ -61,7 +62,6 @@ export component SavedConversations inherits Panel {
     }
     property <string> choice;
     property <string> title;
-    opaque: true;
     clip: true;
     TouchArea {}
     VerticalLayout {

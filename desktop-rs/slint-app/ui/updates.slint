@@ -1,3 +1,4 @@
+import { Glass, GlassPage } from "glass.slint";
 import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -64,7 +65,7 @@ component ArtifactCard inherits Rectangle {
     callback chat(string);
     callback delete(string);
     callback cancel-delete();
-    background: Palette.raised;
+    background: Glass.card;
     border-width: root.selected ? Grid.u1 : Grid.pixel;
     border-color: root.selected ? Palette.accent : root.artifact.failed ? Palette.danger.with-alpha(0.55) : Palette.rule;
     border-radius: Design.card;
@@ -135,7 +136,7 @@ component ArtifactCard inherits Rectangle {
 
 // UpdatesPanel.qml: what needs the user, what runs in the background and
 // what the agents produced. Ctrl+R refreshes; Escape goes back to the chats.
-export component Updates inherits Rectangle {
+export component Updates inherits GlassPage {
     in property <[StoryBubble]> stories;
     in property <[AttentionView]> attention;
     in property <[AttentionView]> snoozed;
@@ -156,7 +157,6 @@ export component Updates inherits Rectangle {
     callback delete-artifact(string, string);
     callback cancel-delete-artifact();
     callback close();
-    background: Palette.window;
     // Holds the keyboard while the surface shows (keys go to the keyboard map).
     public function take-focus() { keys.focus(); }
     out property <bool> focused: keys.has-focus;
@@ -223,6 +223,8 @@ export component Updates inherits Rectangle {
         // Unified top header bar matching Look.header-height (44px Standard / 32px Keyboard).
         Rectangle {
             height: Look.header-height;
+            background: Glass.enabled ? Glass.layer : transparent;
+            backdrop-blur: Glass.blur;
             vertical-stretch: 0;
             HorizontalLayout {
                 width: Math.min(parent.width, Grid.u640);
@@ -362,7 +364,7 @@ export component Updates inherits Rectangle {
                 // i18n: Updates page, section heading over the items waiting for the user (written in capitals where the script has them)
                 if root.attention.length > 0: SectionTitle { text: @tr("NEEDS ATTENTION"); }
                 for item in root.attention: Rectangle {
-                    background: Palette.raised;
+                    background: Glass.card;
                     border-radius: Design.card;
                     border-width: Grid.pixel;
                     border-color: Palette.rule;

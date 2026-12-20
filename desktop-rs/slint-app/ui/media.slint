@@ -1,3 +1,4 @@
+import { Glass, GlassArrival, GlassPopup } from "glass.slint";
 import { Design } from "design.slint";
 import { Space, Grid, Defaults } from "@beauty/tokens.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
@@ -23,7 +24,9 @@ export component MediaGallery inherits Rectangle {
     property <bool> showing: root.items.length > 0 && (!root.compact || root.expanded);
     visible: root.items.length > 0;
     height: !self.visible ? 0px : root.compact && !root.expanded ? Grid.optical27 : root.compact ? Grid.u58 : Grid.u112;
-    background: Palette.raised;
+    background: Glass.card;
+    arrival := GlassArrival { showing: root.showing && !root.reduced-motion; }
+    opacity: 0.7 + 0.3 * arrival.progress;
     border-width: Grid.pixel;
     border-color: Palette.border;
     border-radius: Design.fine;
@@ -68,7 +71,7 @@ export component MediaGallery inherits Rectangle {
                 for item[index] in root.items: Rectangle {
                     width: root.compact ? Grid.u71 : Grid.u95;
                     border-radius: Design.fine;
-                    background: Palette.window;
+                    background: Glass.layer;
                     border-width: Grid.pixel;
                     border-color: Palette.border;
                     clip: true;
@@ -112,15 +115,16 @@ export component MediaViewer inherits Rectangle {
     callback dismissed();
     background: Defaults.media-black.with-alpha(0.502);
     TouchArea { clicked => { root.dismissed(); } }
-    Rectangle {
+    GlassPopup {
+        opened: root.visible;
+        surface: Palette.window;
+        identity: root.item.id;
         width: Math.min(root.width - Grid.u24, Grid.u550);
         height: Math.min(root.height - Grid.u24, Grid.u410);
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
         border-radius: Design.fine;
-        background: Palette.window;
-        border-width: Grid.pixel;
-        border-color: Palette.faint;
+        border-color: Glass.enabled ? Glass.rim : Palette.faint;
         TouchArea { }
         VerticalLayout {
             padding: Space.room;

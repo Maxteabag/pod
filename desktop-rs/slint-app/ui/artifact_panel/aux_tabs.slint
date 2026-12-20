@@ -1,3 +1,4 @@
+import { Glass } from "../glass.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
@@ -46,7 +47,7 @@ export component ArtifactPanelDiffsTab inherits VerticalLayout {
                 border-radius: Design.chip;
                 border-width: Grid.pixel;
                 border-color: Palette.border;
-                background: Palette.raised;
+                background: Glass.card;
                 VerticalLayout {
                     padding: Space.room;
                     spacing: Space.small;
@@ -105,7 +106,7 @@ export component ArtifactPanelDiffsTab inherits VerticalLayout {
                     }
                     if item.preview != "": Rectangle {
                         border-radius: Design.chip;
-                        background: Palette.sunken;
+                        background: Glass.inset;
                         border-width: Grid.pixel;
                         border-color: Palette.border;
                         height: diff-prev.preferred-height + Grid.u6;
@@ -173,7 +174,7 @@ export component ArtifactPanelJobsTab inherits VerticalLayout {
                 border-radius: Design.chip;
                 border-width: Grid.pixel;
                 border-color: Palette.border;
-                background: Palette.raised;
+                background: Glass.card;
                 VerticalLayout {
                     padding: Space.room;
                     spacing: Space.tight;
@@ -254,7 +255,7 @@ export component ArtifactPanelJobsTab inherits VerticalLayout {
                 border-radius: Design.chip;
                 border-width: Grid.pixel;
                 border-color: Palette.border;
-                background: Palette.raised;
+                background: Glass.card;
                 HorizontalLayout {
                     padding: Space.room;
                     spacing: Space.normal;
@@ -304,7 +305,7 @@ export component ArtifactPanelTerminalTab inherits VerticalLayout {
         property <length> line: Math.max(Grid.u18, launch.height + Space.normal);
         property <bool> stacked: caption.preferred-width + launch.width + Space.normal + 2 * Space.medium > self.width;
         height: self.stacked ? caption.height + self.line + Space.small : self.line;
-        background: Palette.raised;
+        background: Glass.card;
         caption := Text {
             // i18n: terminal tab sub-header title
             text: @tr("Recent shell commands & output");
@@ -361,7 +362,7 @@ export component ArtifactPanelTerminalTab inherits VerticalLayout {
                 border-radius: Design.chip;
                 border-width: Grid.pixel;
                 border-color: Palette.border;
-                background: Palette.window;
+                background: Glass.layer;
                 VerticalLayout {
                     padding: Space.room;
                     spacing: Space.small;
@@ -421,7 +422,7 @@ export component ArtifactPanelSourcesTab inherits VerticalLayout {
     Rectangle {
         vertical-stretch: 0;
         height: Grid.u18;
-        background: Palette.raised;
+        background: Glass.card;
         HorizontalLayout {
             padding-left: Space.medium;
             padding-right: Space.medium;

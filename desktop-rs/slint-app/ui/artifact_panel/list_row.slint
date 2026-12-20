@@ -1,3 +1,4 @@
+import { Glass } from "../glass.slint";
 import { Design } from "../design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, Look, ChromeText } from "../theme.slint";
@@ -14,10 +15,14 @@ export component ArtifactListRow inherits VerticalLayout {
     padding-bottom: Space.pin;
     Rectangle {
         property <bool> is-selected: root.row-index == ArtifactPanelBridge.selected-index;
+        drop-shadow-blur: Glass.enabled ? Grid.u4 : 0px;
+        drop-shadow-offset-y: Glass.enabled ? Grid.u1 : 0px;
+        drop-shadow-color: Glass.enabled && item-touch.has-hover ? Palette.accent.with-alpha(0.18) : transparent;
+        animate drop-shadow-color { duration: !Glass.motion ? 0ms : Look.t-fast; easing: ease-out; }
         border-radius: Look.r-control;
         border-width: (root.entry.active || self.is-selected) ? Grid.u1 : Grid.pixel;
-        border-color: (root.entry.active || self.is-selected) ? Palette.accent : item-touch.has-hover ? Palette.muted : Palette.rule;
-        background: item-touch.pressed ? Palette.control : (item-touch.has-hover || self.is-selected) ? Palette.hover : Palette.raised;
+        border-color: (root.entry.active || self.is-selected) ? Palette.accent : item-touch.has-hover ? (Glass.enabled ? Glass.glow : Palette.muted) : Palette.rule;
+        background: item-touch.pressed ? Palette.control : (item-touch.has-hover || self.is-selected) ? Glass.hover : Glass.card;
         animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         accessible-role: list-item;

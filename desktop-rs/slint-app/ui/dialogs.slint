@@ -1,4 +1,4 @@
-import { LiquidPrism } from "liquid_backdrop.slint";
+import { Glass, GlassPopup } from "glass.slint";
 import { ListScrollbar } from "kit/list_scrollbar.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -23,7 +23,8 @@ export component Modal inherits Rectangle {
     callback dismissed();
     background: Palette.scrim;
     TouchArea { clicked => { root.dismissed(); } }
-    card := Rectangle {
+    card := GlassPopup {
+        opened: root.visible;
         accessible-role: groupbox;
         accessible-id: root.card-id;
         width: Math.min(root.card-width, root.width - Grid.u20);
@@ -31,14 +32,9 @@ export component Modal inherits Rectangle {
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
         border-radius: Look.r-panel;
-        backdrop-blur: LiquidPrism.gpu ? Grid.u6 : 0px;
-        background: LiquidPrism.gpu ? Palette.raised.with-alpha(0.71) : Palette.raised;
-        border-width: Grid.pixel;
-        border-color: Palette.border;
         drop-shadow-blur: Grid.u16;
         drop-shadow-offset-y: Grid.u5;
         drop-shadow-color: Palette.shadow.with-alpha(0.220);
-        animate opacity { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         clip: true;
         // Clicks on the card stay on it.
         TouchArea { }
@@ -181,7 +177,7 @@ export component KeymapEditor inherits Modal {
         Rectangle {
             vertical-stretch: 1;
             min-height: Grid.u120;
-            background: Palette.window;
+            background: Glass.layer;
             border-width: Grid.pixel;
             border-color: Palette.rule;
             border-radius: Look.r-menu;

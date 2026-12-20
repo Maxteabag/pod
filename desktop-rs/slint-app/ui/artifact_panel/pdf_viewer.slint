@@ -1,3 +1,4 @@
+import { Glass } from "../glass.slint";
 import { Space, Grid, Defaults } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
@@ -35,7 +36,7 @@ export component ArtifactPanelPdfViewer inherits Rectangle {
     vertical-stretch: self.visible ? 1 : 0;
     min-height: 0px;
     max-height: self.visible ? Grid.unbounded : 0px;
-    background: Palette.sunken;
+    background: Glass.inset;
     clip: true;
     accessible-role: groupbox;
     accessible-id: root.active-body && root.visible ? "reader-pdf-viewport" : "";

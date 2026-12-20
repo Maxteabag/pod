@@ -1,3 +1,4 @@
+import { Glass, GlassPill, GlassSegment } from "glass.slint";
 import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -32,7 +33,7 @@ export component RailIcon inherits Image {
         : @image-url("icons/rail-settings.svg");
 }
 
-component RailButton inherits Rectangle {
+component RailButton inherits GlassSegment {
     in property <string> icon-key;
     in property <bool> muted;
     in property <bool> selected;
@@ -47,7 +48,7 @@ component RailButton inherits Rectangle {
     width: Grid.u24;
     height: Grid.u20;
     border-radius: root.selected || touch.has-hover || touch.pressed ? Look.r-control : 0px;
-    background: touch.pressed ? Palette.control.darker(0.10) : root.selected ? Palette.control : touch.has-hover ? Palette.hover : transparent;
+    background: touch.pressed ? Palette.control.darker(0.10) : root.selected && (!Glass.enabled || !root.highlighted) ? Palette.control : touch.has-hover ? Palette.hover : transparent;
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     // Left accent indicator pill (used by footer items; primary items share the gliding rail pill).
     if root.show-indicator: Rectangle {
@@ -124,7 +125,8 @@ export component NavRail inherits Rectangle {
     in property <bool> live: true;
     width: Grid.u28;
     horizontal-stretch: 0;
-    background: Palette.sunken;
+    backdrop-blur: Glass.blur;
+    background: Glass.enabled ? Palette.sunken.with-alpha(0.73) : Palette.sunken;
 
     pure function is-primary-active(i: int) -> bool {
         if (i < 0 || i >= root.primary-items.length) { return false; }
@@ -204,7 +206,20 @@ export component NavRail inherits Rectangle {
             clicked => { root.item-clicked("command", "sidebar"); }
         }
 
+        rail-pill := GlassPill {
+            border-radius: Look.r-control;
+            Rectangle {
+                x: 0px;
+                y: (parent.height - self.height) / 2;
+                height: Grid.u10;
+                width: Grid.optical3;
+                border-radius: Design.fine;
+                background: Palette.accent;
+            }
+        }
         for item[index] in root.primary-items: RailButton {
+            highlighted: self.selected && item.action-kind == "surface";
+            target-bounds <=> rail-pill.target-bounds;
             x: Space.tight;
             y: root.primary-top + index * root.pitch;
             height: root.target;
@@ -225,7 +240,7 @@ export component NavRail inherits Rectangle {
             clicked => { root.item-clicked(item.action-kind, item.action); }
         }
         // Keep the moving selection mark centred on the actual target.
-        Rectangle {
+        if !Glass.enabled: Rectangle {
             x: Space.tight;
             width: Grid.optical3;
             height: Grid.u10;
@@ -237,6 +252,9 @@ export component NavRail inherits Rectangle {
             animate opacity { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         }
         for item[index] in root.footer-items: RailButton {
+            highlighted: self.selected && item.action-kind == "surface";
+            target-bounds <=> rail-pill.target-bounds;
+            show-indicator: !Glass.enabled;
             x: Space.tight;
             y: track.content-height - (root.footer-items.length + 1 - index) * root.pitch;
             height: root.target;
