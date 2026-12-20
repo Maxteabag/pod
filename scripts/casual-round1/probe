@@ -4,6 +4,7 @@ set -euo pipefail
 sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
 case "$model" in
+    scripted-cache-choice-a-claude|scripted-cache-choice-b-claude) ;;
     pivot-guard|pivot-guard-late|pivot-guard-silent|pivot-guard-forced|pivot-guard-forced-late|pivot-guard-forced-silent|pivot-guard-queue) ;;
     scripted-publication|scripted-checkout) ;;
     scripted-provisional|scripted-decision) ;;
@@ -140,6 +141,14 @@ if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub ||
         driver=cache.py
         git archive 3f4a30b4c3309b431c5ef60cafd10f83bcc9807a server-rs/tools/casual-lab/cache_pivot.py |
             tar -xf - -C "$scratch/scripts/casual-eval"
+        if [[ "$model" == scripted-cache-choice-* ]]; then
+            python3 -B scripts/casual-round1/cache.py --prepare "$lab/artifacts" "$model" > "$scratch/scripts/casual-eval/answer.txt"
+            extra="$extra answer.txt"
+            # The receipt also mentions the selected technology. Inspect only
+            # the original task's actual final, never the pivot acknowledgment.
+            sed -i "s/if r\['role'\]=='assistant' and 'SQLite'/if r['role']=='assistant' and r.get('trace_id')==receipts[0]['trace_id'] and r.get('phase')=='final' and 'SQLite'/" \
+                "$scratch/scripts/casual-eval/server-rs/tools/casual-lab/cache_pivot.py"
+        fi
     fi
     if [[ "$model" == scripted-switch* ]]; then
         driver=burst.py

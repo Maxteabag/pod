@@ -207,12 +207,12 @@ impl<'a> Reader<'a> {
             && reply.origin.is_user_send()
         {
             super::casual::plain_failure(&mut reply.text);
-            // A limit can arrive while a prerequisite is running. A one-row
+            // A correction can arrive while a prerequisite is running. A one-row
             // read needs the same binding as a full history read.
             if row.session_rows.is_some() && reply.trace_id.is_some() {
                 let log = self.log;
                 let anchors = self.anchors(reply.turn)?;
-                super::deadline::bind_plan(log, anchors, reply)?;
+                super::amendment::bind_amendment(log, anchors, reply)?;
                 if reply.trace_id == anchors.turn_id && reply.tools.is_empty()
                     && row.turn.as_ref().is_some_and(|end| end.status == "completed"
                         && end.trace_id == reply.trace_id && end.turn == reply.turn)

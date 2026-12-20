@@ -158,8 +158,8 @@ fn note_output(latest: &mut Option<i64>, record: &Record) {
 
 struct LiveTurn {
     checking: bool,
-    /// Owner deadline captured when the planning prompt was assembled.
-    plan_limit: Option<(u32, String)>,
+    /// Owner correction captured when this input was assembled.
+    amendment: Option<conversation::amendment::Amendment>,
     release: Option<conversation::release::Check>,
     steering: steering::State,
     opening: bool,

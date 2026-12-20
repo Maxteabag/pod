@@ -25,6 +25,7 @@ use crate::ActorError;
 mod anchors;
 pub(crate) mod casual;
 pub(crate) mod deadline;
+pub(crate) mod amendment;
 pub(crate) mod release;
 mod inventory;
 mod send_order;
