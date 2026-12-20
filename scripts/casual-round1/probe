@@ -3,7 +3,7 @@
 set -euo pipefail
 sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
-case "$model" in pivot-fresh|pivot-fail-preview|pivot-fail-normal|pivot-fail-late|scripted-paired|pivot-compound|scripted-percent|scripted-percent-curly|scripted-percent-pair|pivot-preview|pivot-normal|pivot-late|pivot-silent|pivot-preserve|order-stub|failure-stub|mixed-stub|scripted-please|scripted-can-you|scripted-recorder|offline-stub|opencode/mimo-v2.6-flash-free|opencode/deepseek-v4.1-flash-free) ;; *) exit 2;; esac
+case "$model" in scripted-scope|scripted-scope-failure|pivot-fresh|pivot-fail-preview|pivot-fail-normal|pivot-fail-late|scripted-paired|pivot-compound|scripted-percent|scripted-percent-curly|scripted-percent-pair|pivot-preview|pivot-normal|pivot-late|pivot-silent|pivot-preserve|order-stub|failure-stub|mixed-stub|scripted-please|scripted-can-you|scripted-recorder|offline-stub|opencode/mimo-v2.6-flash-free|opencode/deepseek-v4.1-flash-free) ;; *) exit 2;; esac
 track=A
 if git merge-base --is-ancestor "$sha" feat/casual-arch-challenger &&
     ! git merge-base --is-ancestor "$sha" feat/casual-arch-mirror; then
@@ -14,6 +14,7 @@ if [[ "$model" == pivot-* ]]; then scenario=R01; test "$#" == 2; fi
 if [[ "$model" == order-stub ]]; then scenario=order; test "$#" == 2; fi
 if [[ "$model" == failure-stub ]]; then scenario=S06; test "$#" == 2; fi
 if [[ "$model" == scripted-* || "$model" == mixed-stub ]]; then scenario=S02; test "$#" == 2; fi
+if [[ "$model" == scripted-scope* ]]; then scenario=S01; fi
 if [[ "$model" == scripted-percent* ]]; then scenario=S05; fi
 if [[ $# == 3 ]]; then
     case "$3" in
@@ -46,6 +47,11 @@ if [[ "$model" == offline-stub ]]; then
 fi
 if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub || "$model" == failure-stub ]]; then
     driver=repair.py
+    if [[ "$model" == scripted-scope* ]]; then
+        driver=scope.py
+        git archive db3ed9256fd3614f40a1e2deefbd68905eda45fc server-rs/tools/casual-lab/scope.py |
+            tar -xf - -C "$scratch/scripts/casual-eval"
+    fi
     if [[ "$model" == scripted-paired ]]; then driver=paired.py; fi
     if [[ "$model" == pivot-* ]]; then driver=pivot.py; fi
     if [[ "$model" == order-stub ]]; then driver=order.py; fi
@@ -104,6 +110,10 @@ $dest/launch casual $scenario $model </dev/null"
 )
 if [[ $# == 2 ]]; then
     if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub || "$model" == failure-stub ]]; then
+        if [[ "$model" == scripted-scope* ]]; then
+            python3 -B scripts/casual-round1/scope.py --audit "$out/transcript.jsonl" |
+                tee "$out/authorization.json"
+        fi
         tail -1 "$out/transcript.jsonl"
         exit 0
     fi
