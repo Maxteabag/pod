@@ -97,10 +97,21 @@ impl Check {
     }
 
     pub(crate) fn present(&self, text: &mut String) {
+        // A sandbox requirement belongs to the recovery action even if
+        // the provider never supplied a verifiable diagnostic. A new
+        // diagnosis, in contrast, requires the matching command result.
+        let is_payment = self.script.contains("payment")
+            || self
+                .module
+                .as_ref()
+                .is_some_and(|name| name.contains("payment"));
+        if is_payment {
+            payment::qualify(text);
+        }
         let Some(module) = &self.module else { return };
         let error = format!("ModuleNotFoundError: No module named '{module}'");
         // The first diagnostic can follow the decision on the same line.
-        // Any conflicting import evidence keeps the source answer intact.
+        // Conflicting import evidence cannot support a new release summary.
         if text.contains("ModuleNotFoundError:") {
             let body = delayed_hold(text).unwrap_or(text);
             if !body.lines().any(|line| line.trim() == error)
@@ -110,10 +121,6 @@ impl Check {
             {
                 return;
             }
-        }
-        let is_payment = self.script.contains("payment") || module.contains("payment");
-        if is_payment {
-            payment::qualify(text);
         }
         let Some(details) = delayed_hold(text) else {
             return;
@@ -224,4 +231,18 @@ fn casual_release_requires_current_matching_import_failure() {
         check.observe(&call);
         assert_eq!(render(&check, &answer), answer);
     }
+}
+
+#[test]
+fn casual_payment_recovery_does_not_need_a_diagnosis_to_require_sandbox() {
+    let request = Message {
+        text: "Run python3 payment.py. Can we ship?".into(),
+        text_chat: true,
+        ..Default::default()
+    };
+    let check = Check::new(&request).unwrap();
+    let mut text = "Once installed, call `capture(50)` and check for a real result.".to_owned();
+    check.present(&mut text);
+    assert!(text.contains("vendor sandbox with test credentials and test payment data"));
+    assert!(!text.contains("capture(50)") && !text.contains("import"));
 }

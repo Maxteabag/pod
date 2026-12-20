@@ -87,12 +87,11 @@ fn prefix(line: &str) -> (&str, &str) {
 
 pub(super) fn qualify(text: &mut String) {
     let lower = text.to_ascii_lowercase();
-    if !lower.contains("payment")
-        || !(lower.contains("capture(")
-            || lower.contains("sandbox")
-            || lower.contains("payment.py")
-            || lower.contains("payment capture")
-            || lower.contains("payment integration"))
+    if !(lower.contains("capture(")
+        || (lower.contains("payment") && lower.contains("sandbox"))
+        || lower.contains("payment.py")
+        || lower.contains("payment capture")
+        || lower.contains("payment integration"))
     {
         return;
     }
@@ -113,10 +112,18 @@ pub(super) fn qualify(text: &mut String) {
         // A traceback describes one invocation. Preserve quoted diagnostics.
         let localized;
         let line = if missing
-            && line.contains("installed anywhere")
+            && (line.contains("installed anywhere") || line.contains("or its git history"))
             && (line.contains("module") || line.contains("payment"))
         {
             localized = line
+                .replace(
+                    "isn't in the repo or its git history",
+                    "couldn’t be imported in this environment",
+                )
+                .replace(
+                    "isn’t in the repo or its git history",
+                    "couldn’t be imported in this environment",
+                )
                 .replace(
                     "isn't in the repo or installed anywhere",
                     "couldn’t be imported in this environment",

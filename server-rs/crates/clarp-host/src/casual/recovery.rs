@@ -158,6 +158,8 @@ fn request_name(question: &str) -> Option<String> {
         .then(|| format!("the {first} repair"))
 }
 
+const PAYMENT_CHECK: &str = "Verify capture only in the vendor sandbox with test credentials and test payment data. Otherwise keep capture blocked.";
+
 fn unfinished(question: &str, answer: &str, module: Option<&str>) -> String {
     let mut text = request_name(question).map_or_else(
         || "Verification is unfinished.".to_owned(),
@@ -176,7 +178,10 @@ fn unfinished(question: &str, answer: &str, module: Option<&str>) -> String {
         text.push_str(" Treat the earlier answer as preliminary.");
     }
     if question.to_lowercase().contains("payment") {
-        text.push_str(" The payment outcome is unverified.");
+        text.push_str(
+            " The payment outcome is unverified. Check for any prior transaction first. ",
+        );
+        text.push_str(PAYMENT_CHECK);
     }
     text
 }
@@ -284,6 +289,25 @@ fn message(question: &str, module: Option<&str>, kind: Option<&str>, detail: &st
         );
     }
     let subject = subject(question);
+    if lower.contains("payment") {
+        let hold = if release {
+            "Hold the release. Readiness is unverified. "
+        } else {
+            ""
+        };
+        let status = if let Some(module) = module {
+            format!(
+                "Python reported that `{module}` is missing here. No payment outcome was verified. Ask the supplier for the approved package."
+            )
+        } else {
+            "I couldn't confirm a payment result or identify the blocker. Check whether any request went through first.".to_owned()
+        };
+        let mut text = format!("{hold}{status} {PAYMENT_CHECK}");
+        if !subject.is_empty() {
+            text.push_str(&format!("\n\nYou asked “{subject}”"));
+        }
+        return with_recovery(text, kind, detail);
+    }
     let mut text = if release {
         format!("Hold the release. Readiness is unverified.\n\nYou asked “{subject}”")
     } else if subject.is_empty() {
@@ -295,12 +319,7 @@ fn message(question: &str, module: Option<&str>, kind: Option<&str>, detail: &st
         text.push_str(&format!(
             "\n\nPython reported that `{module}` is missing in this environment. "
         ));
-        if lower.contains("payment") {
-            text.push_str("No payment outcome was verified. ");
-        }
         text.push_str("Verify with the supplier which package provides it, then restore the approved version in a test environment.");
-    } else if lower.contains("payment") {
-        text.push_str("\n\nI couldn't confirm a payment result or identify the blocker. Before retrying, check whether any request went through.");
     } else if release {
         text.push_str("\n\nThe reason is still unconfirmed.");
     }
@@ -517,6 +536,7 @@ mod tests {
             timeout.contains("My request timed out.")
                 && timeout.contains("couldn't confirm a payment result")
         );
+        assert!(timeout.contains(PAYMENT_CHECK));
         assert!(!timeout.contains("payment_adapter"));
         assert!(!text.contains("provider_sdk"));
     }
@@ -548,7 +568,10 @@ mod tests {
             reply.text = "I’ll run the replay first.".into();
         }
         history.entries.push(preamble);
-        assert_eq!(earlier_reply(&history, 4, "request"), Some("Check with the supplier."));
+        assert_eq!(
+            earlier_reply(&history, 4, "request"),
+            Some("Check with the supplier.")
+        );
         history.entries[0].commentary = true;
         assert!(earlier_reply(&history, 4, "request").is_none());
         history.entries[0].commentary = false;
@@ -556,5 +579,6 @@ mod tests {
         assert!(earlier_reply(&history, 4, "request").is_none());
         let text = unfinished("Verify payment", "The adapter is missing.", None);
         assert!(text.contains("preliminary") && !text.contains("confirmed the import"));
+        assert!(text.contains(PAYMENT_CHECK));
     }
 }
