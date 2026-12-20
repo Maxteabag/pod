@@ -115,7 +115,7 @@ impl Actor {
                         "The last replay update I saw was batch {n} finishing. I don’t have a final result yet."
                     ),
                     None => {
-                        "I saw the replay start. I can’t confirm whether it’s still running.".into()
+                        "I saw the replay start. I haven’t seen a batch finish or a final result yet.".into()
                     }
                 }));
             }

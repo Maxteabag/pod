@@ -137,7 +137,26 @@ fn report(question: &str, calls: &[&ToolCall]) -> Option<String> {
 /// Scope every observation to the owner request. Never attach the repair's
 /// results to a status question, even when both failed on the same page.
 pub(super) fn confirmed(page: &Page, turn: u64, trace: &str, question: &str) -> Option<String> {
-    let words = question.to_ascii_lowercase();
+    // A correction may supply the filename only when the check finishes.
+    // Include actual inputs grouped into this writer, never a nearby chat row.
+    let mut requested = question.to_owned();
+    for row in &page.entries {
+        if !row.live
+            && row.coordination.is_none()
+            && let Entry::Message(message) = &row.entry
+            && message.origin.is_user()
+            && message.sender.is_none()
+            && row.read_into.as_ref().is_some_and(|link| {
+                link.at == clarp_actor::conversation::ReadAt::Start
+                    && link.turn == turn
+                    && link.trace_id == trace
+            })
+        {
+            requested.push('\n');
+            requested.push_str(&clarp_speech::markup::strip_hidden_blocks(&message.text));
+        }
+    }
+    let words = requested.to_ascii_lowercase();
     if !words
         .split(|c: char| !c.is_ascii_alphanumeric())
         .any(|s| matches!(s, "test" | "tests" | "unittest" | "suite"))
@@ -161,7 +180,7 @@ pub(super) fn confirmed(page: &Page, turn: u64, trace: &str, question: &str) -> 
         })
         .collect();
     calls.sort_by_key(|call| call.started_at_ms);
-    report(question, &calls)
+    report(&requested, &calls)
 }
 
 #[cfg(test)]
@@ -218,6 +237,32 @@ mod tests {
         assert!(confirmed(&page, 2, "status", question).is_none());
         assert!(confirmed(&page, 3, "repair", question).is_none());
         assert!(confirmed(&page, 2, "repair", "Which batch finished last?").is_none());
+        use clarp_actor::conversation::{ReadAt, ReadInto, Versioned};
+        let mut correction = Versioned::of(
+            Entry::Message(clarp_kernel::conversation::Message {
+                text: "Only change items.py.".into(),
+                ..Default::default()
+            }),
+            3,
+            0,
+        );
+        correction.read_into = Some(ReadInto {
+            at: ReadAt::Start,
+            turn: 2,
+            trace_id: "repair".into(),
+        });
+        page.entries.push(correction);
+        let named = |p: &Page| {
+            confirmed(p, 2, "repair", "Run all tests.")
+                .unwrap()
+                .contains("items.py")
+        };
+        assert!(named(&page));
+        page.entries[2].read_into.as_mut().unwrap().turn = 3;
+        assert!(!named(&page));
+        page.entries[2].read_into.as_mut().unwrap().turn = 2;
+        page.entries[2].coordination = Some("private".into());
+        assert!(!named(&page));
         page.entries[1].coordination = Some("private".into());
         assert!(confirmed(&page, 2, "repair", question).is_none());
         test.output = Some("Ran 2 tests in 0.003s\nFAILED (failures=1)".into());
