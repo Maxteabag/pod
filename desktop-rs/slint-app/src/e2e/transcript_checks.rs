@@ -1,43 +1,102 @@
 use super::*;
 
-fn check_spoken_body(window: &crate::AppWindow) {
-    use super::row_overlap_checks::{assert_tiled, id_of, rect, visit};
-    use i_slint_core::{item_tree::ItemRc, items::TextInput, lengths::LogicalLength, window::WindowInner};
+fn check_spoken_body(window: &crate::AppWindow, expected: &str) {
+    use super::chrome_layout_checks::descendant;
+    use super::row_overlap_checks::{assert_tiled, rect, visit};
+    use i_slint_core::{
+        accessibility::AccessibleStringProperty, item_rendering::RenderText, item_tree::ItemRc,
+        items::StyledTextItem, lengths::LogicalLength, styled_text::get_raw_text, window::WindowInner,
+    };
 
-    let inner = WindowInner::from_pub(window.window());
-    let root = ItemRc::new_root(inner.component());
+    let root = ItemRc::new_root(WindowInner::from_pub(window.window()).component());
+    let Some(row) = descendant(&root, "row:t6") else {
+        return check(false, "spoken reply is mounted");
+    };
+    let Some(item) = descendant(&row, "spoken:t6") else {
+        return check(false, "spoken summary belongs to its reply");
+    };
+    let Some(text) = item.downcast::<StyledTextItem>() else {
+        return check(false, "summary renders Markdown");
+    };
+    let text = text.as_pin_ref();
     let palette = window.global::<crate::Palette>();
     let body = palette.get_body_size() * window.global::<crate::Look>().get_zoom();
-    let mut spoken = None;
-    visit(&root, &mut |item| {
-        if !item.is_visible() || spoken.is_some() {
-            return true;
+    check(text.default_font_size().get() == body && text.default_color().color() == palette.get_text(),
+        "the summary uses the prose size and color");
+    check(text.selectable() && get_raw_text(&text.text()) == expected
+        && item.accessible_string_property(AccessibleStringProperty::Label).is_some_and(|s| s == expected),
+        "selection and accessibility expose the same words without markup");
+    let (left, _, width, height) = rect(&item);
+    let (row_left, _, row_width, _) = rect(&row);
+    let adapter = item.window_adapter().unwrap();
+    let needed = adapter.renderer().text_size(text, &item, Some(LogicalLength::new(width)), RenderText::wrap(text));
+    check(needed.height > body * 1.5 && needed.height <= height + 1.0 && needed.width <= width + 1.0
+        && left >= row_left - 1.0 && left + width <= row_left + row_width + 1.0,
+        &format!("wrapped summary fits its row: shaped {needed:?}, field {:?}, row {:?}", rect(&item), rect(&row)));
+    let mut found = 0;
+    visit(&row, &mut |child| {
+        if !child.is_visible() { return true; }
+        let Some(label) = child.downcast::<StyledTextItem>() else { return false };
+        let label = label.as_pin_ref();
+        let content = label.text();
+        let words = get_raw_text(&content);
+        if words.starts_with("Written pipeline") || words.starts_with("Quoted authority") {
+            let (x, _, w, h) = rect(child);
+            let size = adapter.renderer().text_size(label, child, Some(LogicalLength::new(w)), RenderText::wrap(label));
+            check((x + w - left - width).abs() <= 1.0 && size.width <= w + 1.0 && size.height <= h + 1.0,
+                &format!("written prose and quote fit the same right edge: {size:?} in {:?}", rect(child)));
+            found += 1;
         }
-        if id_of(item).as_deref() != Some("spoken:t6") {
+        false
+    });
+    check(found == 2, "measured both the written paragraph and the inset quote");
+    assert_tiled("wrapped spoken paragraph");
+}
+
+const GIST: &str = "The gist: **three persistent GPT-6.3-Astra agents** reviewed the pipeline to production. The sidebar showed `1/1/70` for empty chats. See the *last word* in the [report](https://example.com) for final authority.";
+const WORDS: &str = "The gist: three persistent GPT-6.3-Astra agents reviewed the pipeline to production. The sidebar showed 1/1/70 for empty chats. See the last word in the report for final authority.";
+
+fn spoken_reply() -> String {
+    format!("<speak>{}</speak>\n## Build report\n\nWritten pipeline checks cover the entire deployment path through the [release process](https://example.com) and its final authority.\n\n> Quoted authority over the pipeline to production rests with the [release owner](https://example.com).", GIST.replacen("gist:", "gist: <vox>um,</vox>", 1))
+}
+
+/// Keep the comparison reply visible while the reading face and lane change.
+pub(super) fn spoken_markdown(out: String) {
+    let mut stages: Vec<Stage> = vec![("load spoken reply", Box::new(|app, _, _| {
+        if !app.engine.borrow().conversation("rachel").is_some_and(|c| !c.loading() && !c.rows().is_empty()) {
             return false;
         }
-        if let Some(input) = item.downcast::<TextInput>() && let Some(adapter) = item.window_adapter() {
-            let input = input.as_pin_ref();
-            let (_, _, width, height) = rect(item);
-            let needed = adapter.renderer().text_size(input, item, Some(LogicalLength::new(width)), input.wrap()).height;
-            spoken = Some((input.font_size().get(), input.color().color(), input.read_only(), height, needed));
-        }
+        let turns = serde_json::json!({"session":"rachel","turns":[
+            {"id":"t1","role":"user","text":"How is the desktop review going?"},
+            {"id":"t6","role":"assistant","text":spoken_reply()}
+        ]});
+        check(control("/__control/turns", &turns).is_ok(), "load spoken Markdown");
+        app.engine.borrow_mut().select("rachel");
+        crate::pump();
         true
-    });
-    check(
-        spoken.is_some_and(|(size, color, ..)| size == body && color == palette.get_text()),
-        &format!("the spoken paragraph uses written prose's {body}px font size and text color: {spoken:?}"),
-    );
-    check(
-        spoken.is_some_and(|(size, _, read_only, height, needed)| read_only && needed > size * 1.5 && needed <= height + 1.0),
-        &format!("the wrapped spoken paragraph fits its read-only text field: {spoken:?}"),
-    );
-    assert_tiled("wrapped spoken paragraph");
+    }))];
+    for theme in clarp_core::reading_theme::themes() {
+        let id = theme["id"].as_str().expect("verified theme");
+        stages.push(("choose reading face", Box::new(move |app, _, _| {
+            if !spoken_drawn("spoken:t6") { return false; }
+            app.engine.borrow_mut().set_reading_theme(id);
+            crate::pump();
+            check(app.engine.borrow().reading_theme() == id, &format!("selected {id}"));
+            true
+        })));
+        let out = out.clone();
+        stages.push(("measure spoken and written lines", Box::new(move |_, window, elapsed| {
+            if elapsed < Duration::from_millis(400) { return false; }
+            check_spoken_body(window, WORDS);
+            shot(&out, &format!("spoken-{id}"));
+            true
+        })));
+    }
+    run_stages(stages);
 }
 
 pub(super) fn transcript_check(out: String) {
     {
-    const GIST: &str = "Sure, the gist: the build is green. The test suite passed in both configurations, including the checks for transcript scrolling and for opening and closing tool details.";
     let tools = serde_json::json!({"session": "rachel", "turns": [
         {"id": "t1", "role": "user", "text": "Run the build"},
         {"id": "t2", "role": "assistant", "text": "", "activity_count": 2, "tool_details_available": true},
@@ -47,7 +106,7 @@ pub(super) fn transcript_check(out: String) {
                    {"name": "Bash", "command": "sleep 60", "status": "failed", "result": "<tool_use_error>Blocked: standalone sleep 60.</tool_use_error>"}]},
         {"id": "t5", "role": "assistant", "text": "Done."},
         // A reply with a spoken gist, and one that is only spoken (#823).
-        {"id": "t6", "role": "assistant", "text": format!("<speak>{}</speak>\n## Build report\n\nAll **42** tests pass.\n\n- Transcript scrolling\n- Tool details", GIST.replacen("gist:", "gist: <vox>um,</vox>", 1))},
+        {"id": "t6", "role": "assistant", "text": spoken_reply()},
         {"id": "t7", "role": "assistant", "text": "<speak>Anything else?</speak>"},
     ]});
     let fill = |count: usize| serde_json::json!({"session": "mike", "count": count, "prefix": "Line"});
@@ -75,13 +134,13 @@ pub(super) fn transcript_check(out: String) {
                 return false;
             }
             let first = gist.blocks.row_data(0);
-            check(gist.spoken == GIST, &format!("a reply's spoken part is its summary line, fillers out: {:?}", gist.spoken));
+            check(gist.spoken == WORDS, &format!("a reply's spoken part is its summary line, fillers out: {:?}", gist.spoken));
             check(
                 first.as_ref().is_some_and(|b| b.kind == "heading") && gist.blocks.iter().all(|b| !format!("{:?}", b.styled).contains("gist")),
                 "the written part is the reply's Markdown, opening with its heading, without the gist",
             );
             check(spoken_drawn("spoken:t6"), "the summary line is drawn");
-            check_spoken_body(window);
+            check_spoken_body(window, WORDS);
             let words: Vec<String> = only.blocks.iter().map(|b| format!("{:?}", b.styled)).collect();
             check(
                 only.spoken.is_empty() && only.blocks.row_count() == 1 && words[0].contains("Anything else?"),

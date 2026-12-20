@@ -107,7 +107,8 @@ pub(crate) fn row(entry: &Entry, blocks: Vec<crate::MessageBlock>) -> MessageRow
             .map(|c| SharedString::from(&*c.encode_utf8(&mut buf)))
             .collect()
     };
-    let has_rich_text = blocks
+    let (spoken, spoken_styled) = crate::view::spoken_summary(&entry.spoken_text);
+    let has_rich_text = !spoken.is_empty() || blocks
         .iter()
         .any(|b| matches!(b.kind.as_str(), "prose" | "heading" | "quote") && !b.plain);
     let can_open_panel = message
@@ -120,7 +121,8 @@ pub(crate) fn row(entry: &Entry, blocks: Vec<crate::MessageBlock>) -> MessageRow
         id: entry.key.clone().into(),
         branch_revision: Default::default(),
         author: if message { "assistant" } else { "live" }.into(),
-        spoken: entry.spoken_text.clone().into(),
+        spoken,
+        spoken_styled,
         blocks: if blocks.is_empty() {
             ModelRc::default()
         } else {

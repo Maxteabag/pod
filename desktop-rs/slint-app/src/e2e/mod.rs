@@ -632,6 +632,7 @@ pub fn start_check(name: &str, out: String) {
         }
     }
     match name {
+        "spoken-markdown" => transcript_checks::spoken_markdown(out),
         "transcript" => {
             row_overlap_checks::watch();
             transcript_check(out)

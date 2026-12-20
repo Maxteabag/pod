@@ -311,7 +311,8 @@ pub(crate) fn message_row(
             block.key = crate::artifacts_view::image_key(&m.id, index).into();
         }
     }
-    let has_rich_text = shown.iter().any(|b| matches!(b.kind.as_str(), "prose" | "heading" | "quote") && !b.plain);
+    let (spoken, spoken_styled) = super::spoken_summary(&spoken);
+    let has_rich_text = !spoken.is_empty() || shown.iter().any(|b| matches!(b.kind.as_str(), "prose" | "heading" | "quote") && !b.plain);
     let can_open_panel = author == "assistant"
         && (raw_block_count > 1
             || text.len() > 280
@@ -320,7 +321,8 @@ pub(crate) fn message_row(
         id: m.id.clone().into(),
         branch_revision: if m.revision > 0 { m.revision.to_string().into() } else { SharedString::new() },
         author: author.into(),
-        spoken: spoken.into(),
+        spoken,
+        spoken_styled,
         blocks: ModelRc::new(VecModel::from(shown)),
         has_rich_text,
         can_open_panel,

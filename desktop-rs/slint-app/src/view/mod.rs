@@ -14,7 +14,7 @@ use crate::{Attachment, ChatRow};
 
 #[allow(unused_imports)]
 pub(crate) use markdown::{
-    Highlight, coalesce_plain_prose, language_name, message_block, styled, table_columns,
+    Highlight, coalesce_plain_prose, language_name, message_block, spoken_summary, styled, table_columns,
     with_highlight,
 };
 #[allow(unused_imports)]
