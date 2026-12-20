@@ -227,12 +227,17 @@ pub(crate) async fn decide(
         && !crate::features::package_control::managed(app)
         && let Some(decision) = chatter::ask(mirror.clone(), text.to_owned()).await
     {
-        if observation && decision.0 != Action::Answer {
-            return Ok((
-                Action::Work,
-                "I'll check that without stopping the current work.".into(),
-            ));
-        }
+        let decision = if observation && decision.0 != Action::Answer {
+            // A question cannot steer an active job. When there is no job,
+            // avoid promising that unrelated work will keep running.
+            if observed.is_some() {
+                (Action::Work, "I'll check that without stopping the current work.".into())
+            } else {
+                local(&words, &mirror)
+            }
+        } else {
+            decision
+        };
         return Ok(respond(text, &mirror, decision));
     }
     Ok(respond(text, &mirror, local(&words, &mirror)))
