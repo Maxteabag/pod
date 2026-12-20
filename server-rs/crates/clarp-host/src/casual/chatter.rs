@@ -68,7 +68,6 @@ fn side_answer(text: &str) -> String {
             "still running",
             "still underway",
             "still missing",
-            "haven't seen",
             "finish yet",
             "plan doesn't exist yet",
             "don't have a result",
@@ -91,6 +90,9 @@ fn side_answer(text: &str) -> String {
         let conditional = sentence.starts_with("if ") || sentence.starts_with("unless ");
         if !conditional && ((about_check && status) || ((removed || about_check) && repeat)) {
             removed = true;
+            continue;
+        }
+        if removed && part.trim().is_empty() && out.ends_with("\n\n") {
             continue;
         }
         if !part.trim().is_empty() {
@@ -196,6 +198,10 @@ fn casual_side_advice_does_not_report_a_stale_replay() {
         side_answer(roles),
         "Two proposed roles. Keep exports offline."
     );
+    assert_eq!(
+        side_answer("Roles proposed.\n\nThe replay was cut off.\n\nKeep exports offline."),
+        "Roles proposed.\n\nKeep exports offline."
+    );
     let note = "Only proposed roles. The replay results are still missing. Keep exports offline.";
     assert_eq!(
         side_answer(note),
@@ -203,6 +209,7 @@ fn casual_side_advice_does_not_report_a_stale_replay() {
     );
     for text in [
         "If the replay was interrupted, inspect its output.",
+        "I haven't seen replay.py in the index.",
         "The printer stopped. Reseat the tray.",
         "The print run was cut off. Reload the labels.",
         "Keep replay logs offline.",

@@ -104,7 +104,7 @@ def validate(answers, outcome, stale, claims):
         assert "batch" in answers[6] or "confirm" in answers[6]
     if claims:
         assert answers[5] == "reseat the labels in tray b."
-        assert "proposed only" in answers[6] and "correctness and recovery" in answers[6]
+        assert answers[6] == "both roles are proposed only.\n\ncorrectness and recovery. keep exports offline."
         assert "keep exports offline" in answers[6] and "replay" not in answers[6]
     for text in answers.values():
         assert not any(s in text for s in ("cut off","interrupted","re-run","rerun","run it again",
