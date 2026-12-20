@@ -4,6 +4,7 @@ set -euo pipefail
 sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
 case "$model" in
+    scripted-brief) ;;
     scripted-compat-ack|scripted-compat-late|scripted-compat-codex|scripted-compat-claude|scripted-compat-plain|scripted-compat-unbound) ;;
     scripted-contract-status|scripted-contract-repair|scripted-contract-restored|scripted-contract-errors|scripted-contract-restart|scripted-contract-direct|scripted-contract-late|scripted-contract-conflict|scripted-contract-spoof) ;;
     scripted-updates-success|scripted-updates-codex|scripted-updates-claude|scripted-updates-direct|scripted-updates-wrapped|scripted-updates-quiet|scripted-updates-truncated|scripted-updates-session|scripted-updates-conversation) ;;
@@ -37,6 +38,7 @@ if [[ "$model" == scripted-publication ]]; then scenario=S01; fi
 if [[ "$model" == scripted-updates-* ]]; then scenario=S10; fi
 if [[ "$model" == scripted-contract-* ]]; then scenario=S11; fi
 if [[ "$model" == scripted-compat-* ]]; then scenario=S12; fi
+if [[ "$model" == scripted-brief ]]; then scenario=S07; fi
 if [[ "$model" == scripted-checkout ]]; then scenario=S04; fi
 if [[ "$model" == scripted-decision ]]; then scenario=S06; fi
 if [[ "$model" == scripted-quota ]]; then scenario=quota; fi
@@ -88,6 +90,13 @@ if [[ "$model" == offline-stub ]]; then
 fi
 if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub || "$model" == failure-stub ]]; then
     driver=repair.py
+    if [[ "$model" == scripted-brief ]]; then
+        driver=brief.py
+        git archive a2c48cb4b1dc5b86a8b5ada57552f401c705d922 server-rs/tools/casual-lab/brief.py |
+            tar -xf - -C "$scratch/scripts/casual-eval"
+        python3 -B scripts/casual-round1/brief.py --prepare "$lab/artifacts" > "$scratch/scripts/casual-eval/brief.txt"
+        extra="$extra brief.txt"
+    fi
     if [[ "$model" == scripted-compat-* ]]; then
         driver=compatibility.py
         git archive 3ef96698978fbca4545bec0a892d06e4c77d442b server-rs/tools/casual-lab/compatibility.py |
@@ -306,6 +315,10 @@ if [[ $# == 2 ]]; then
         fi
         if [[ "$model" == scripted-compat-* ]]; then
             python3 -B scripts/casual-round1/compatibility.py --audit "$out/transcript.jsonl" |
+                tee "$out/checks.json"
+        fi
+        if [[ "$model" == scripted-brief ]]; then
+            python3 -B scripts/casual-round1/brief.py --audit "$out/transcript.jsonl" |
                 tee "$out/checks.json"
         fi
         tail -1 "$out/transcript.jsonl"

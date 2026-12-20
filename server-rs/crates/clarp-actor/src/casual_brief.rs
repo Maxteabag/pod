@@ -1,0 +1,148 @@
+//! Derive the length instruction from this request alone. No clipping:
+//! the last sentence can be the only one containing a condition or risk.
+
+fn limit(text: &str) -> Option<usize> {
+    let lower = text.trim().to_ascii_lowercase();
+    let end = lower.trim_end_matches(['.', '!', '?']).trim_end();
+    let (before, inclusive) = if let Some(before) = end
+        .strip_suffix(" words or fewer")
+        .or_else(|| end.strip_suffix(" words or less"))
+        .or_else(|| end.strip_suffix(" words max"))
+    {
+        (before, true)
+    } else {
+        (end.strip_suffix(" words")?, false)
+    };
+    let (prefix, number) = before.rsplit_once(' ')?;
+    if number.len() > 3
+        || !number.bytes().all(|b| b.is_ascii_digit())
+        || prefix.contains(['\n', '\r', '"', '`'])
+        || prefix.contains(" words")
+    {
+        return None;
+    }
+    let maximum = number.parse::<usize>().ok()?;
+    let (request, limit) = if inclusive {
+        (prefix, maximum)
+    } else if let Some(p) = prefix
+        .strip_suffix("under")
+        .or_else(|| prefix.strip_suffix("fewer than"))
+        .or_else(|| prefix.strip_suffix("less than"))
+    {
+        (p, maximum.checked_sub(1)?)
+    } else {
+        (prefix.strip_suffix("at most")?, maximum)
+    };
+    let request = request.trim_end();
+    // Without a separator, require an explicit instruction such as
+    // "Explain retries in ...". A description of a short text is not a cap.
+    let directed = request.strip_suffix(" in").is_some_and(|task| {
+        matches!(task, "reply" | "answer" | "summarize" | "explain")
+            || task.starts_with("summarize ")
+            || task.starts_with("explain ")
+            || task.starts_with("answer ")
+    });
+    if !(5..=120).contains(&limit)
+        || request.is_empty()
+        || !(directed || request.ends_with([',', '.', ':', '?']))
+        || [
+            "don't ",
+            "don’t ",
+            "not ",
+            "no need ",
+            "quoted ",
+            "example ",
+            "instead of ",
+            "word count",
+            "count the words",
+            "example:",
+        ]
+        .iter()
+        .any(|w| request.contains(w))
+    {
+        return None;
+    }
+    Some(limit)
+}
+
+pub fn prefers_short(text: &str) -> bool {
+    text.trim()
+        .to_ascii_lowercase()
+        .split(['.', '!', '?'])
+        .any(|s| {
+            matches!(
+                s.trim(),
+                "short answers please"
+                    | "please keep answers short"
+                    | "keep replies short"
+                    | "keep it brief"
+                    | "be concise"
+            )
+        })
+}
+
+/// Apply delivery guidance to this message only. Do not treat earlier
+/// limits as a permanent preference or remove a qualification from output.
+pub fn guidance(text: &str) -> String {
+    let lower = text.trim().to_ascii_lowercase();
+    if lower.starts_with("remember for the final plan:")
+        || lower.starts_with("remember for this plan:")
+    {
+        return "\nKeep this constraint with the requested plan. Do not imply it was saved for other chats or future work.".into();
+    }
+    let Some(limit) = limit(text) else {
+        return if lower.contains("final plan") || lower.contains("final proposal") {
+            "\nIf the user requests the plan or proposal with recalled details, give it here with the constraints applied to concrete steps. A promise to include them later is insufficient. If they only add a constraint for later, retain it and respect that timing. Earlier per-answer length limits do not apply to this deliverable. Respect standing preferences and any current format request.".into()
+        } else if prefers_short(text) {
+            "\nKeep this answer short and direct. Give the most useful action first and skip routine acknowledgments.".into()
+        } else {
+            String::new()
+        };
+    };
+    let target = (limit * 2 / 3).max(4);
+    format!(
+        "\nFor this reply only, aim for {target} words, maximum {limit} including labels. Give the requested answer directly. For one recommendation, use one sentence with the action and its essential condition. Keep necessary qualifications. Skip the preamble, recap, progress note and word-count label. Check length silently before sending."
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn casual_explicit_brevity_is_local_and_strict() {
+        assert!(prefers_short(
+            "Help with a migration. Short answers please."
+        ));
+        assert!(!prefers_short("Explain why people prefer short answers."));
+        let brief = guidance("Review retries. Give one concrete mitigation, under 30 words.");
+        assert!(brief.contains("aim for 19 words, maximum 29"));
+        assert_eq!(limit("Summarize: at most 15 words."), Some(15));
+        assert_eq!(limit("Summarize. Fewer than 21 words."), Some(20));
+        for other in [
+            "Explain the rollout options.",
+            "Use under 30 words for headings and include detail.",
+            "Explain why I should not reply in under 30 words.",
+            "Answer using 50 words instead of 20 words or fewer.",
+            "The glossary contains 20 words or less.",
+            "Explain why this title has under 30 words.",
+            "Explain the quoted example in under 30 words.",
+            "Quote: `under 30 words`",
+            "Compare two words, under 30 words",
+            "What is the word count, under 30 words?",
+            "You need not write this in under 30 words.",
+        ] {
+            assert!(guidance(other).is_empty());
+        }
+        assert_eq!(limit("Reply in under 30 words."), Some(29));
+        assert_eq!(limit("Summarize this in 30 words or fewer"), Some(30));
+        assert_eq!(limit("Explain retries, 15 words max."), Some(15));
+        assert_eq!(limit("Answer in at most 20 words."), Some(20));
+        let plan = guidance("Include both in the final proposal.");
+        assert!(plan.contains("concrete steps") && !plan.contains("maximum"));
+        let capped = guidance("Give me the final plan, under 30 words.");
+        assert!(capped.contains("maximum 29"));
+        let scope = guidance("Remember for this plan: make exports local.");
+        assert!(scope.contains("other chats") && !scope.contains("maximum"));
+    }
+}

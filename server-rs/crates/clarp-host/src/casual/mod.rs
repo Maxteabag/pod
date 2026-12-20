@@ -233,9 +233,36 @@ pub(crate) async fn decide(
                 "I'll check that without stopping the current work.".into(),
             ));
         }
-        return Ok(decision);
+        return Ok(respond(text, &mirror, decision));
     }
-    Ok(local(&words, &mirror))
+    Ok(respond(text, &mirror, local(&words, &mirror)))
+}
+
+/// For a short exchange the next useful message should be the answer.
+/// Keep corrections, quotations, real progress and failures visible.
+fn respond(text: &str, mirror: &Value, mut decision: (Action, String)) -> (Action, String) {
+    if decision.0 == Action::Work
+        && matches!(decision.1.replace('’', "'").as_str(),
+            "Let me check." | "I'll take that into account.")
+        && (!clarp_actor::casual_brief::guidance(text).is_empty()
+            || mirror["recent"].as_array().and_then(|rows| rows.iter().rev()
+                .find(|row| row[0] == "user")).and_then(|row| row[1].as_str())
+                .is_some_and(clarp_actor::casual_brief::prefers_short))
+    {
+        decision.1.clear();
+    }
+    decision
+}
+
+#[test]
+fn casual_short_requests_suppress_only_generic_receipts() {
+    let prior = serde_json::json!({"recent":[["user","Short answers please."],["assistant","Sure."]]});
+    let check = (Action::Work, "Let me check.".to_owned());
+    assert!(respond("What should I audit?", &prior, check.clone()).1.is_empty());
+    let later = serde_json::json!({"recent":[["user","Short answers please."],["user","Now expand the plan."]]});
+    assert_eq!(respond("Check my code.", &later, check.clone()),check);
+    let confirm = (Action::Work, "I’ll keep the API unchanged.".to_owned());
+    assert_eq!(respond("Short answers please.", &prior, confirm.clone()),confirm);
 }
 
 fn local(words: &str, mirror: &Value) -> (Action, String) {
