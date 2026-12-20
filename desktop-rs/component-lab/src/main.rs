@@ -501,6 +501,7 @@ fn render_story(
                 tracked: true,
                 linked_plan_id: "".into(),
                 selected: true,
+                ..Default::default()
             });
             (620, 180)
         }

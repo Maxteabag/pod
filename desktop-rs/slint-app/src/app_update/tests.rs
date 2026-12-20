@@ -355,3 +355,16 @@ fn honors_release_rate_limit_before_resending() {
             .contains("waiting for the server rate limit")
     );
 }
+
+#[test]
+fn desktop_packages_resolve_under_the_rolling_release() {
+    for package in [Package::Mac, Package::Windows] {
+        let checker = Checker::github(package, OLD).unwrap();
+        let asset = name(package, NEW);
+        let url = checker.download_url(&asset).unwrap();
+        assert_eq!(
+            url.as_str(),
+            format!("https://github.com/Maxteabag/pod/releases/download/desktop-builds/{asset}")
+        );
+    }
+}
