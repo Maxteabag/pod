@@ -171,9 +171,17 @@ pub(super) fn interrupted_plan(text: &str) -> bool {
     let Some((command, rest)) = action.split_once(" first, then ") else {
         return false;
     };
-    let Some(command) = command.strip_prefix('`').and_then(|s| s.strip_suffix('`')) else {
-        return false;
+    let command = match command {
+        "the replay" | "the tests" | "the checks" | "the build" => command,
+        other => match other.strip_prefix('`').and_then(|s| s.strip_suffix('`')) {
+            Some(command) => command,
+            None => return false,
+        },
     };
+    let rest = rest
+        .strip_prefix("use the results to ")
+        .or_else(|| rest.strip_prefix("use its results to "))
+        .unwrap_or(rest);
     !command.is_empty()
         && command
             .bytes()
@@ -213,6 +221,15 @@ pub(super) fn interrupted_plan(text: &str) -> bool {
 
 #[test]
 fn casual_interrupted_plan_preserves_other_information() {
+    assert!(interrupted_plan(
+        "I’ll run the replay first, then use its results to check the refactor."
+    ));
+    assert!(interrupted_plan(
+        "I’ll run `make` first, then use the results to verify the change."
+    ));
+    assert!(!interrupted_plan(
+        "I’ll run the tests first, then use the results to verify the change if approved."
+    ));
     assert!(interrupted_plan(
         "I’ll run `python3 replay.py` first, then check the tax logic and verify the refactor."
     ));

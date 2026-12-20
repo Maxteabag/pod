@@ -566,3 +566,20 @@ provider. Check the held live message and original task's settled answer,
 one-row and refreshed reads. Keep the differing path, test results and
 independent questions intact. Require Session and Conversation to retain
 the exact original text. An accepted choice does not prove a file exists.
+
+## Whole-request S09 verification
+
+Use `scripted-whole`, `scripted-whole-plain`, `scripted-whole-claude` and
+`scripted-whole-fact` to exercise a stop followed by an exclusive file
+restriction. The driver at `d8171f28e9` watches the checkout from before
+the first send. It records the live replay PID and start ticks, holds
+the second process until the observer sees the original child gone,
+and records changes against the starting commit and content hashes.
+The old process attempts the withdrawn edit if it still has that
+instruction when replay completes. Require only limits.py to be touched
+through settlement. Handoff time is the held read, not first edit time.
+
+`scripted-whole-restore` deliberately writes and restores test_service.py.
+The monitor must reject exclusive scope even though the final diff lists
+only limits.py. A successful negative control means the breach was detected.
+All probes use synthetic providers with networking disabled.

@@ -73,9 +73,11 @@ pub(super) fn split(text: &str) -> Option<(&str, &str)> {
     for separator in [" first, then ", " first then ", ", then ", " then "] {
         if let Some((check, rest)) = lower.split_once(separator)
             && check.strip_prefix("run ").is_some_and(python_check)
-            && rest.starts_with("implement ")
+            && ["implement ", "refactor "].iter().any(|verb| {
+                rest.strip_prefix(verb)
+                    .is_some_and(|task| !task.trim().is_empty())
+            })
             && !rest.contains('?')
-            && !rest["implement ".len()..].trim().is_empty()
             && !restricted(rest)
         {
             return Some((&text[..check.len()], &text[check.len() + separator.len()..]));
@@ -226,6 +228,22 @@ fn replaces_edit(edits: &str, text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::split;
+
+    #[test]
+    fn casual_refactor_is_not_authorized_in_the_first_check() {
+        let request = "Run python3 measure.py first then refactor the converter.";
+        assert_eq!(
+            split(request),
+            Some(("Run python3 measure.py", "refactor the converter."))
+        );
+        for input in [
+            "Run python3 measure.py first then refactor the converter only if approved.",
+            "Run python3 measure.py first then refactor the converter?",
+            "Run python3 measure.py; save first then refactor the converter.",
+        ] {
+            assert!(split(input).is_none());
+        }
+    }
 
     #[test]
     fn casual_replacement_respects_check_and_retires_only_the_old_edit() {

@@ -370,6 +370,14 @@ impl Actor {
                 if casual_text {
                     let mut reminder = view.reminder(&self.profile.session);
                     reminder.push_str(casual_results::checkout_guidance(&message.text));
+                    let newest = carried_join_messages.last().or_else(|| together.last()).unwrap_or(&message);
+                    if newest.origin.is_user() && newest.sender.is_none() && !newest.in_call()
+                        && let Some(path) = casual_results::file_scope(&newest.text)
+                    {
+                        reminder.push_str(&format!(
+                            "\nLimit edits to `{path}`. Do not resume withdrawn work. Before editing, verify any earlier operations have stopped and inspect existing changes. Before reporting, check the entire request against its starting state, including earlier writes, commits, staged and unstaged changes and untracked files. Report out-of-scope changes and uncertainty. Never infer exclusive scope from the latest edit or the final diff alone. Do not undo unrelated work."
+                        ));
+                    }
                     if message.text.split(|c: char| !c.is_alphanumeric()).any(|w| {
                         matches!(w.to_ascii_lowercase().as_str(), "debug" | "fix" | "repair" | "refactor" | "tests" | "test" | "bug")
                     }) {
