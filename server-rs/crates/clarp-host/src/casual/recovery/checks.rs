@@ -29,55 +29,7 @@ fn tests(call: &ToolCall) -> Option<(usize, usize)> {
     ) {
         return None;
     }
-    let output = call.output.as_deref()?.trim();
-    let mut lines = output
-        .lines()
-        .rev()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let verdict = lines.next()?;
-    let summary = lines.next()?.strip_prefix("Ran ")?;
-    let (total, elapsed) = summary
-        .split_once(" tests in ")
-        .or_else(|| summary.split_once(" test in "))?;
-    let seconds = elapsed.strip_suffix('s')?.parse::<f64>().ok()?;
-    if !seconds.is_finite() || seconds < 0.0 {
-        return None;
-    }
-    let total = total.parse::<usize>().ok()?;
-    if total == 0 {
-        return None;
-    }
-    let failures = if verdict == "OK" && call.status == ToolStatus::Ok {
-        0
-    } else {
-        let n = verdict
-            .strip_prefix("FAILED (failures=")?
-            .strip_suffix(')')?
-            .parse::<usize>()
-            .ok()?;
-        if n == 0 {
-            return None;
-        }
-        n
-    };
-    // Cross-check the summary against the individual results. A truncated
-    // transcript, skipped tests or mixed errors cannot establish a pass count.
-    if output
-        .lines()
-        .any(|line| line.contains(" ... skipped") || line.ends_with(" ... ERROR"))
-    {
-        return None;
-    }
-    let passed = output
-        .lines()
-        .filter(|line| line.ends_with(" ... ok"))
-        .count();
-    let failed = output
-        .lines()
-        .filter(|line| line.ends_with(" ... FAIL"))
-        .count();
-    (failed == failures && passed + failed == total).then_some((passed, failed))
+    clarp_actor::casual_results::test_counts(call)
 }
 
 fn changed<'a>(question: &str, call: &'a ToolCall) -> Option<&'a str> {
