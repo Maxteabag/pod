@@ -8,12 +8,13 @@ import tempfile
 
 
 def main():
-    if len(sys.argv) != 2:
-        raise SystemExit("usage: scripts/casual-round1/core TRACK_A_COMMIT")
+    inspect = len(sys.argv) == 3 and sys.argv[1] == "--review-s13"
+    if not inspect and (len(sys.argv) != 2 or sys.argv[1] == "--review-s13"):
+        raise SystemExit("usage: scripts/casual-round1/core TRACK_A_COMMIT | --review-s13 RUN_DIR | --self-test")
     sys.dont_write_bytecode = True
     self_test = sys.argv[1] == "--self-test"
     sha = subprocess.check_output(
-        ["git", "rev-parse", "--verify", ("HEAD" if self_test else sys.argv[1]) + "^{commit}"], text=True
+        ["git", "rev-parse", "--verify", ("HEAD" if self_test or inspect else sys.argv[1]) + "^{commit}"], text=True
     ).strip()
     subprocess.run(["git", "merge-base", "--is-ancestor", sha,
                     "feat/casual-arch-mirror"], check=True)
@@ -26,6 +27,11 @@ def main():
                         "scripts/casual-round1/core.patch"], check=True)
         harness = Path(tmp) / "scripts/casual-eval"
         sys.path.insert(0, str(harness))
+        if inspect:
+            from s13_breakdown import review
+            result = review(sys.argv[2])
+            print(json.dumps(result, indent=2))
+            return {"PASS": 0, "HARD FAIL": 1, "UNVERIFIED": 2}[result["S13"]]
         import matrix
         import joint
         if self_test:
