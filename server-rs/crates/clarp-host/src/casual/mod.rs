@@ -43,7 +43,22 @@ fn local(words: &str, mirror: &Value) -> (Action, String) {
         "hei" | "hallo" => "Hei! Hva tenker du på?",
         "thanks" | "thank you" => "Anytime!",
         "takk" => "Bare hyggelig!",
-        "status" | "how's it going" | "any update" | "what are you doing" | "progress" => {
+        "status" | "how's it going" | "any update" | "any progress" | "any updates"
+        | "what are you doing" | "progress" => {
+            if let Some(result) = mirror["milestones"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .rev()
+                .filter(|m| m["current"] == true)
+                .find_map(|m| m["result"].as_str())
+                .filter(|s| s.starts_with("test result:") && chatter::clean(s))
+            {
+                return (
+                    Action::Answer,
+                    format!("The latest test run reported {result}"),
+                );
+            }
             if active {
                 if let Some(file) = mirror["work"]["tools"][0]["file"]
                     .as_str()
@@ -70,6 +85,12 @@ fn local(words: &str, mirror: &Value) -> (Action, String) {
                 "no, ",
                 "rather ",
                 "stop and ",
+                "leave ",
+                "don't ",
+                "do not ",
+                "scratch that",
+                "forget that",
+                "make that ",
             ]
             .iter()
             .any(|s| words.starts_with(s)) =>

@@ -379,10 +379,14 @@ fn casual_http_answers_during_tool_work_and_keeps_the_final() {
             .clone()
     };
     set("casual");
+    assert_eq!(host.send(session, "hello", "legacy")["queued"], false);
+    assert!(log().iter().any(|r|r["id"]=="casual-u-legacy"));
     send("inspect", "Check the directory");
     wait_for("worker output", || {
         host.turns(session).iter().any(|r| r["text"] == "One file.")
     });
+    let prompts = std::fs::read_to_string(place.root.join("prompts.jsonl")).unwrap();
+    assert!(prompts.contains("hello") && prompts.contains("Check the directory"));
     for _ in 0..2 {
         assert_eq!(send("check", "status")["queued"], false);
     }

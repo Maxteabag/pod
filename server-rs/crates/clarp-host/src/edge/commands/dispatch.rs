@@ -564,9 +564,13 @@ pub(in crate::edge) async fn send_as_with(
                 ..SendResponse::default()
             });
         }
-        if action == Action::Steer {
-            while_busy = crate::agent::Busy::Asked(WhileBusy::Steer);
-        }
+        // Explicit steering can abort a provider that cannot accept input.
+        // Reserve that fallback for corrections, never an unrelated request.
+        while_busy = if action == Action::Steer {
+            crate::agent::Busy::Asked(WhileBusy::Steer)
+        } else {
+            crate::agent::Busy::Unasked
+        };
         acknowledgement = Some((message.clone(), reply, action));
     }
     let marks = clarp_actor::Marks {

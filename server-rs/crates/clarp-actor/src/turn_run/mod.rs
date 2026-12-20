@@ -322,6 +322,7 @@ impl Actor {
         };
         let fork_note = self.fork_note(turn, bare || opening.is_some(), out, now_ms)?;
         let told = self.profile.told.as_ref().filter(|_| !bare);
+        let mut casual_text = false;
         let reminder = if !bare && self.profile.hides_coordination
             && told.is_some_and(|told| told.coordination_hidden)
             && let Ok(Some(agent_id)) = self.mark(turn.0)
@@ -341,10 +342,19 @@ impl Actor {
         } else if bare {
             String::new()
         } else {
-            self.turn_settings
-                .as_ref()
-                .map(|settings| settings().chat_view.reminder(&self.profile.session))
-                .unwrap_or_default()
+            let view = self.turn_settings.as_ref().map(|settings| settings().chat_view).unwrap_or_default();
+            if view == clarp_kernel::chat_view::View::Casual {
+                casual_text = message.text_chat && message.origin.is_user() && opening.is_none();
+                if casual_text {
+                    let mut reminder = view.reminder(&self.profile.session);
+                    reminder.push_str(&self.casual_context(&message.id)?);
+                    reminder
+                } else {
+                    String::new()
+                }
+            } else {
+                view.reminder(&self.profile.session)
+            }
         };
         let prompt = clarp_kernel::chat_view::prompt_with_reminder(&prompt, &reminder);
         // What the agent's fork said and did while this session was busy opens its next turn.
@@ -387,7 +397,7 @@ impl Actor {
                 persona: told.persona.clone(),
                 spoken: speak.then_some(told.sound),
                 call: message.call.clone(),
-                text_ack: opening.is_none()
+                text_ack: !casual_text && opening.is_none()
                     && !resuming
                     && recovering.is_none()
                     && !resumed_by_transit
