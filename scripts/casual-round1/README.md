@@ -188,10 +188,27 @@ timing is 0, 22 and 33 seconds from the first send.
     scripts/casual-round1/probe <sha> pivot-late
     scripts/casual-round1/probe <sha> pivot-silent
     scripts/casual-round1/probe <sha> pivot-preserve
+    scripts/casual-round1/probe <sha> pivot-history
 
 The preview delays the first command so the question arrives before any
 batch completion. Normal expects batch 8. Late asks at 27 seconds using a
 typographic apostrophe and expects batch 22. Silent withholds worker stdout.
+History repeats the preview's status question after the repair settles.
+The original replay request and pivot must occur in the earlier context.
+The stand-in logs the active text separately, with a digest of that context.
+It accepts only the expected command or the numbered current handoff for
+an edit. A quoted instruction, a status read and an unrecognized message
+cannot start another replay or write. A malformed input frame fails the
+probe. Run `python3 -B scripts/casual-round1/test_pivot_input.py` for the
+boundary checks.
+
+The in-flight answer must have the status receipt's completed terminal
+within five seconds. The recorder samples the replay PID and process start
+time before and after reading that answer. The second question must have
+its own trace. Its synthetic response tests isolation only. Verify that
+the earlier answer is stable after refresh, the diff remains auth-only and
+the worker log shows exactly one replay exit before the only write.
+
 Preserve omits the pivot to ensure a read alone does not stop the original
 repair. For explicit check-before-edit requests the initial provider prompt
 contains the check only. Require the original replay to finish once. The

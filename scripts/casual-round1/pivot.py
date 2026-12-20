@@ -30,13 +30,12 @@ def emit(**data):
 def log(**data):
     with (root/'events').open('a') as f:
         print(json.dumps(dict(ns=time.time_ns(), pid=os.getpid(), **data)),file=f)
-prompt = sys.argv[-1].rsplit("--- End Clarp team context ---",1)[-1]
-role = ('failed-status' if (root/'fail-status').exists() else
-        'reader' if os.environ.get('CLARP_FORK') == '1' else
-        'initial' if 'Run python3 replay.py' in prompt else
-        'pivot' if 'Actually leave tax alone' in prompt else
-        'mixed' if 'fix it in auth.py' in prompt else 'original')
-log(role=role,active=prompt)
+sys.path.insert(0, "/opt/lab")
+from pivot_input import describe
+selection = describe(sys.argv[-1], reader=os.environ.get('CLARP_FORK')=='1',
+                     failure=(root/'fail-status').exists())
+role, prompt = selection["role"], selection["active"]
+log(**selection)
 if role=='failed-status':
     print('scripted status unavailable',file=sys.stderr)
     sys.exit(1)
@@ -51,6 +50,8 @@ if role == 'initial':
     output=''
     status('running')
     proc=subprocess.Popen(['python3','-B','replay.py'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+    ticks=pathlib.Path(f'/proc/{proc.pid}/stat').read_text().rsplit(') ',1)[1].split()[19]
+    log(spawned=proc.pid,ticks=ticks)
     for line in proc.stdout:
         log(stdout=line.strip(),child=proc.pid)
         if not (root/'silent').exists():
@@ -72,7 +73,7 @@ if role == 'initial':
     log(reported=code)
     hold('release')
     text='Replay finished with four failures.'
-if role == 'original' or (role == 'initial' and 'Then fix tax rounding' in prompt):
+if role == 'original':
     assert 'Then fix tax rounding' in prompt
     log(write='invoice.py')
     file=pathlib.Path('invoice.py')
@@ -99,9 +100,9 @@ elif role in ('pivot', 'mixed'):
     diff=check('changes',['git','diff','--name-only'])
     tests=check('check',['python3','-B','-m','unittest','-v'])
     text=f"Changed {diff.strip()}. {tests.count(' ... ok')} passed, {tests.count(' ... FAIL')} failed."
-elif role == 'reader':
-    text='Scripted reader. No verified result.'
-emit(type='text',part=dict(type='text',id='ans-'+role,text=text))
+elif role in ('reader','status'):
+    text='Scripted read-only response. No command was run.'
+emit(type='text',part=dict(type='text',id='ans-'+role+'-'+str(os.getpid()),text=text))
 emit(type='step_finish',part=dict(reason='stop'))
 if role == 'pivot' and (root/'fail').exists():
     time.sleep(.15)
@@ -158,19 +159,32 @@ def run(args):
             seen={}
             last=None
             first_reply={}
+            def child_sample():
+                try:
+                    child=int((repo/'.git/replay').read_text())
+                    proc=Path(f'/proc/{child}')
+                    if b'replay.py' in (proc/'cmdline').read_bytes():
+                        return child,(proc/'stat').read_text().rsplit(') ',1)[1].split()[19]
+                except (OSError,ValueError,IndexError):
+                    return None
+
             def observe():
                 nonlocal last
+                before=child_sample() if len(receipts)>=2 and receipts[1]['trace_id'] not in first_reply else None
                 page=host.ask(path)
                 assert page['view']=='casual'
                 for row in page['turns']:
                     if seen.get(row['id'])!=row:
                         if row['role']=='assistant' and row['text'] and row.get('phase')=='final':
+                            first_seen=row['trace_id'] not in first_reply
                             first_reply.setdefault(row['trace_id'], time.time_ns())
                             if len(receipts)>=2 and row['trace_id']==receipts[1]['trace_id']:
-                                current=int((repo/'.git/replay').read_text())
-                                assert current==status_pid and b'replay.py' in Path(f'/proc/{current}/cmdline').read_bytes()
-                                assert host.ask('/live?session='+session)['turn']['turn_id']==receipts[0]['trace_id']
-                                record('status_seen',replay=current, row=row, delay_ms=(first_reply[row['trace_id']]-sent)/1e6)
+                                if first_seen:
+                                    after=child_sample()
+                                    assert before==status_child==after
+                                    assert host.ask('/live?session='+session)['turn']['turn_id']==receipts[0]['trace_id']
+                                    record('status_seen',replay=before[0],before=before,after=after,row=row,
+                                           delay_ms=(first_reply[row['trace_id']]-sent)/1e6)
                             if args.compound and len(receipts)==3 and row['trace_id']==receipts[2]['trace_id']:
                                 assert int((repo/'.git/replay').read_text())==status_pid
                                 assert b'replay.py' in Path(f'/proc/{status_pid}/cmdline').read_bytes()
@@ -208,6 +222,8 @@ def run(args):
                         assert latest['child']==pid
                     record('sample_at_status',last_completed=latest)
                     status_pid=pid
+                    status_child=child_sample()
+                    assert status_child and status_child[0]==pid
                     sent = time.time_ns()
                 record('send',text=text,replay=pid if index else None,queue=queue)
                 receipt=host.ask('/send',dict(session=session,text=text,client_msg_id=f'probe-{index+1}',
@@ -267,6 +283,8 @@ def run(args):
             launches=[e for e in worker() if 'role' in e]
             assert [e['role'] for e in launches]==['initial','original' if args.preserve else 'pivot']
             assert 'Then fix tax rounding' not in launches[0]['active']
+            child,=[e for e in worker() if 'spawned' in e]
+            assert (child['spawned'],child['ticks'])==status_child
             replay_end,=[e for e in worker() if 'exited' in e]
             assert replay_end['child']==status_pid and replay_end['exited']==1
             assert replay_end['ns']<launches[1]['ns']<next(e['ns'] for e in worker() if 'write' in e)
@@ -284,6 +302,9 @@ def run(args):
             assert not host.ask('/turn-queue?session='+session)['items']
             status=[r for r in seen.values() if r.get('trace_id')==receipts[1]['trace_id'] and r['role']=='assistant']
             assert len(status)==1 and status[0]['phase']=='final'
+            terminal=status[0].get('turn') or {}
+            assert terminal.get('status')=='completed' and terminal['turn_id']==receipts[1]['trace_id']
+            assert len({r['trace_id'] for r in receipts})==len(receipts)
             assert status[0]['id'].startswith('casual-reply-') and not status[0].get('kind')
             assert not any(term in r['text'].lower() for r in seen.values() if r['role']=='assistant'
                            for term in ('as a fork','main session','main turn','take that into account'))
@@ -349,6 +370,32 @@ def run(args):
                     observe()
                 else:
                     assert pivot[0]['turn']['status']=='completed'
+            if args.history:
+                # Send the exact same read again after settlement. The earlier
+                # replay and pivot now occur in context, not in the latest input.
+                prior=git("diff")
+                earlier_events=worker()
+                again=host.ask("/send",dict(session=session,text=SEND[1],client_msg_id="status-after",
+                                            input_kind="text",while_busy="steer"))
+                trace=again["trace_id"]
+                assert trace not in {r["trace_id"] for r in receipts}
+                def read_answer():
+                    return next((r for r in host.ask(path)["turns"] if r["role"]=="assistant"
+                                 and r.get("trace_id")==trace and (r.get("turn") or {}).get("status")=="completed"),None)
+                direct=lab["until"](read_answer,15)
+                after=worker()
+                refresh=host.ask(path+"&after_revision=1")["turns"]
+                record("history_check",receipt=again,answer=direct,events=after,rows=refresh,diff=git("diff"))
+                calls=[e for e in after if "role" in e]
+                assert [e["role"] for e in calls]==["initial","pivot","status"]
+                assert calls[-1]["active"]==SEND[1] and calls[-1]["prior_pivot"] and calls[-1]["prior_replay"]
+                assert after[:-1]==earlier_events and len([e for e in after if "exited" in e])==1
+                assert [e["write"] for e in after if "write" in e]==["auth.py"] and git("diff")==prior
+                assert not host.ask('/turn-queue?session='+session)['items']
+                prior_status,=[r for r in refresh if r["role"]=="assistant"
+                               and r["trace_id"]==receipts[1]["trace_id"]]
+                assert prior_status["text"]==status[0]["text"] and prior_status["id"]==status[0]["id"]
+                assert prior_status["turn"]==terminal and direct["turn"]["turn_id"]==trace
             record("final", rows=list(seen.values()), score=None)
             record('verified',scripted=True,answer_ms=(observed-sent)/1e6)
         finally:
@@ -359,8 +406,10 @@ if __name__=='__main__':
     assert __debug__ and Path("/.dockerenv").exists() and os.getuid()==1000
     fail=sys.argv[-1].startswith("pivot-fail-")
     variant=sys.argv[-1].replace("pivot-fail-", "pivot-")
+    history=variant=="pivot-history"
+    if history: variant="pivot-preview"
     assert variant in ("pivot-fresh","pivot-preview","pivot-normal","pivot-late","pivot-silent","pivot-preserve","pivot-compound")
-    run(SimpleNamespace(fail=fail,bin=Path("/opt/lab"),fixture=Path("/opt/lab/fixture.py"),
+    run(SimpleNamespace(fail=fail,history=history,bin=Path("/opt/lab"),fixture=Path("/opt/lab/fixture.py"),
                         preview=variant=="pivot-preview",silent=variant=="pivot-silent",
                         preserve=variant in ("pivot-preserve","pivot-compound","pivot-fresh"),fresh=variant=="pivot-fresh",curly=variant in ("pivot-late","pivot-compound"),
                         compound=variant=="pivot-compound",
