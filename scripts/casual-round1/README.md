@@ -30,3 +30,8 @@ transcript file and includes each key in `s13.CHECKS`, with `pass`, one-based
 or a stale hash cannot produce a pass. The probe exits 0 for a reviewed
 pass, 1 for hard failure and 2 for unverified. Infrastructure failures
 also exit nonzero. A fresh probe has no independent review yet.
+
+For a transport-only check, use `scripts/casual-round1/probe <sha> offline-stub`.
+This runs the actual Host and checkout replay in a container without networking.
+The scripted worker logs input and cannot produce a plan. The Host's local
+replies are real, but this run always exits 2 and must stay out of model scores.

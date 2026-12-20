@@ -3,7 +3,7 @@
 set -euo pipefail
 sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
-case "$model" in opencode/mimo-v2.6-flash-free|opencode/deepseek-v4.1-flash-free) ;; *) exit 2;; esac
+case "$model" in offline-stub|opencode/mimo-v2.6-flash-free|opencode/deepseek-v4.1-flash-free) ;; *) exit 2;; esac
 scenario=S13
 if [[ $# == 3 ]]; then
     case "$3" in S13|S16) scenario=$3 ;; *) exit 2 ;; esac
@@ -14,6 +14,10 @@ scratch=$(mktemp -d .round-one-XXXXXXXX)
 trap 'rm -r -- "$scratch"' EXIT
 git archive 67df15cf45 scripts/casual-eval | tar -xf - -C "$scratch"
 git apply --directory="$scratch" scripts/casual-round1/core.patch
+if [[ "$model" == offline-stub ]]; then
+    test "$#" == 2
+    python3 -B scripts/casual-round1/offline.py "$scratch/scripts/casual-eval"
+fi
 dest="/var/tmp/casual-eval-$sha-reel-$(python3 -c 'import secrets;print(secrets.token_hex(6))')"
 if [[ $# == 3 ]]; then
     out="$scratch"
@@ -40,5 +44,9 @@ $dest/launch casual $scenario $model </dev/null" > "$out/transcript.jsonl" 2> "$
 if [[ $# == 3 ]]; then
     cat "$out/transcript.jsonl"
 else
+    if [[ "$model" == offline-stub ]]; then
+        echo "OFFLINE TRANSPORT ONLY — no score"
+        exit 2
+    fi
     python3 -B "$scratch/scripts/casual-eval/check_s13.py" "$out"
 fi

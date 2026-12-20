@@ -28,6 +28,36 @@ fn side(text: &str) -> bool {
     .any(|marker| lower.contains(marker))
 }
 
+/// Steering can change the current input ID to the correction itself.
+/// Walk back only over short amendments and explicit digressions. Never
+/// attribute an old objective to a different substantive request.
+pub(super) fn anchor<'a>(current: &'a str, recent: &'a Value) -> &'a str {
+    let fragment = |line: &str| {
+        let lower = line.trim().to_lowercase();
+        [
+            "meaning ",
+            "i mean ",
+            "make that ",
+            "same but ",
+            "instead of ",
+        ]
+        .iter()
+        .any(|prefix| lower.starts_with(prefix))
+    };
+    if !fragment(current) {
+        return current;
+    }
+    recent
+        .as_array()
+        .into_iter()
+        .flatten()
+        .rev()
+        .filter(|line| line[0] == "user")
+        .filter_map(|line| line[1].as_str())
+        .find(|line| !fragment(line) && !side(line) && !line.ends_with('?'))
+        .unwrap_or(current)
+}
+
 pub(super) fn answer(text: &str, mirror: &Value) -> Option<(Action, String)> {
     let words = text.trim().to_lowercase();
     let brief = mirror["brief"].as_str()?;
@@ -140,6 +170,21 @@ fn casual_switches_back_and_forth_without_promoting_the_interruption() {
     ] {
         assert!(answer(text, &snapshot).is_some_and(|(a, r)| a == action && r.contains(needle)));
     }
+    let recent = serde_json::json!([
+        ["user", brief],
+        ["user", side],
+        ["user", "meaning max 3 weeks"]
+    ]);
+    assert_eq!(anchor("meaning max 3 weeks", &recent), brief);
+    assert_eq!(
+        anchor("Set up a different event", &recent),
+        "Set up a different event"
+    );
+    snapshot["brief"] = anchor("meaning max 3 weeks", &recent).into();
+    assert!(
+        answer("where are the helpers?", &snapshot)
+            .is_some_and(|(a, r)| a == Action::Answer && r.contains("inventory"))
+    );
     snapshot["direct_helpers"] = 1.into();
     assert!(answer("where are the helpers?", &snapshot).is_none());
     assert!(answer("meaning max 3 weeks", &Value::Null).is_none());
