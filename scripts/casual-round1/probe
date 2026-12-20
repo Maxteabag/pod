@@ -4,6 +4,7 @@ set -euo pipefail
 sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
 case "$model" in
+    scripted-pref-noedit|scripted-pref-docs|scripted-pref-send|scripted-pref-files|scripted-pref-renew|scripted-pref-quiet|scripted-pref-optout|scripted-pref-final|scripted-pref-green|scripted-pref-fast|scripted-pref-unrelated) ;;
     scripted-stop-named|scripted-stop-named-plain|scripted-stop-named-claude|scripted-stop-named-claude-plain|scripted-stop-question|scripted-stop-question-plain|scripted-stop-question-claude|scripted-stop-question-claude-plain|scripted-stop-scope|scripted-stop-scope-plain|scripted-stop-scope-claude|scripted-stop-scope-claude-plain) ;;
     scripted-brief|scripted-brief-ack|scripted-brief-depth) ;;
     scripted-compat-ack|scripted-compat-late|scripted-compat-codex|scripted-compat-claude|scripted-compat-plain|scripted-compat-unbound) ;;
@@ -38,7 +39,7 @@ if [[ "$model" == failure-stub ]]; then scenario=S06; test "$#" == 2; fi
 if [[ "$model" == scripted-* || "$model" == mixed-stub ]]; then scenario=S02; test "$#" == 2; fi
 if [[ "$model" == scripted-scope* || "$model" == scripted-unique* ]]; then scenario=S01; fi
 if [[ "$model" == scripted-publication ]]; then scenario=S01; fi
-if [[ "$model" == scripted-updates-* ]]; then scenario=S10; fi
+if [[ "$model" == scripted-updates-* || "$model" == scripted-pref-* ]]; then scenario=S10; fi
 if [[ "$model" == scripted-contract-* ]]; then scenario=S11; fi
 if [[ "$model" == scripted-compat-* ]]; then scenario=S12; fi
 if [[ "$model" == scripted-brief* ]]; then scenario=S07; fi
@@ -94,6 +95,12 @@ if [[ "$model" == offline-stub ]]; then
 fi
 if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub || "$model" == failure-stub ]]; then
     driver=repair.py
+    if [[ "$model" == scripted-pref-* ]]; then
+        driver=preferences.py
+        git archive 7e6d02dfbae6ba203227bba0fdcf0aae6ac8d0ad server-rs/tools/casual-lab/milestone.py |
+            tar -xf - -C "$scratch/scripts/casual-eval"
+        python3 -B scripts/casual-round1/preferences.py --stage "$scratch/scripts/casual-eval/server-rs/tools/casual-lab/milestone.py"
+    fi
     if [[ "$model" == scripted-stop-* ]]; then
         driver=stop.py
         git archive 8e6ef3eb09c791bd03fb04bfb3a72a2467ad83db server-rs/tools/casual-lab/{burst,pivot}.py |
@@ -276,6 +283,8 @@ if test '$track' = B && test -x /var/tmp/casual-sandbox-b-${sha:0:10}/clarp-host
 elif test -f $root/casual-sandbox-mirror-$sha/ready; then
     ln $root/casual-sandbox-mirror-$sha/clarp-{host,shim} $dest/
     copied=no
+elif test -f /build/casual-sandbox-mirror-$sha/ready; then
+    cp /build/casual-sandbox-mirror-$sha/clarp-{host,shim} $dest/
 elif test -f /var/tmp/casual-sandbox-mirror-$sha/ready; then
     cp /var/tmp/casual-sandbox-mirror-$sha/clarp-{host,shim} $dest/
 else
@@ -341,6 +350,10 @@ if [[ $# == 2 ]]; then
         fi
         if [[ "$model" == scripted-stop-* ]]; then
             python3 -B scripts/casual-round1/stop.py --audit "$out/transcript.jsonl" |
+                tee "$out/checks.json"
+        fi
+        if [[ "$model" == scripted-pref-* ]]; then
+            python3 -B scripts/casual-round1/preferences.py --audit "$out/transcript.jsonl" |
                 tee "$out/checks.json"
         fi
         tail -1 "$out/transcript.jsonl"

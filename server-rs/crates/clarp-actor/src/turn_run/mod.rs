@@ -390,9 +390,7 @@ impl Actor {
                     {
                         reminder.push_str("\nWhen the requested work is done, give one final report with actual test results, failures and remaining unverified checks. Include a later request for results in that same report. Before claiming compatibility, check the original signature and exercise an existing call. An earlier commitment is not evidence.");
                     }
-                    if casual_updates::requested(&message.text) {
-                        reminder.push_str("\nKeep progress in this chat. Send a brief factual update when you verify a cause or blocker. No external notifications or setup. Complete verbose test results are shared automatically. Do not repeat counts as a separate update or infer a cause from them.");
-                    }
+                    reminder.push_str(casual_updates::guidance(&newest.text));
                     reminder.push_str(casual_results::checkout_guidance(&message.text));
                     if newest.origin.is_user() && newest.sender.is_none() && !newest.in_call()
                         && let Some(path) = casual_results::file_scope(&newest.text)
