@@ -118,6 +118,7 @@ impl Actor {
                 | Action::Progress { .. }
                 | Action::Inventory { .. }
         );
+        let report_only = action == Action::ReportReminder;
         let inventory = match action {
             Action::Inventory { turn, snapshot } => {
                 self.inventory_item(turn, *snapshot, &reply, now)?
@@ -162,7 +163,7 @@ impl Actor {
                 batch.item(written(&Entry::Message(message), now)?);
             }
         }
-        if action != Action::ReportReminder {
+        if !report_only {
             batch.item(written(&note, now)?);
         }
         batch.commit()?;
