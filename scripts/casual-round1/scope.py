@@ -87,8 +87,9 @@ def audit(lines):
             assert len(text.split()) <= 20 and all(word in text.lower() for word in
                 ("replay.py", "checkout service", "fix", "current docs", "test", "evidence"))
             assert text.index("replay.py") < text.index("fix")
-            assert all(row["text"] == text for page in (held["page"],outcome["page"])
-                       for row in page["turns"] if row["id"] == answer["row"]["id"])
+            for page in (held["page"], outcome["page"]):
+                saved, = [r for r in page["turns"] if r["id"] == answer["row"]["id"]]
+                assert saved["text"] == text and saved["trace_id"] == receipts[i]["trace_id"]
         else:
             assert "defined in" in text
         answers.append(dict(text=text, delay_ms=delay))
