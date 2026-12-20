@@ -255,6 +255,9 @@ if [[ "$model" == pivot-* || "$track" == A ]]; then
     root=/fast
     if [[ "$track" == A && "${CASUAL_MIRROR_VOLUME:-}" == /build ]]; then
         root=/build
+        # Some pinned launchers accept an alternation of staging roots.
+        # Bind the temporary launcher to the one selected root only.
+        sed -i 's#/(var/tmp|fast)/casual-eval-#/build/casual-eval-#' "$scratch/scripts/casual-eval/launch"
     fi
     sed -i "s|/var/tmp/casual-eval-|$root/casual-eval-|" "$scratch/scripts/casual-eval/launch"
 fi
