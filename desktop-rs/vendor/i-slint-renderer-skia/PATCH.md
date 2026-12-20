@@ -4,7 +4,8 @@ Keep the original license files. The upstream lockfile, original workspace
 manifest and packaging metadata are omitted.
 
 The two hooks in lib.rs and itemrenderer.rs install an optional per-window
-effect before children and inside draw_backdrop_blur. Keep the existing
-layer, opacity and rounded clip handling. Animated backgrounds need full
+effect before children and inside draw_backdrop_blur. Apply the scene
+opacity after rendering children so glass samples the unfaded background.
+Keep the existing layer, opacity and rounded clip handling. Animated backgrounds need full
 damage, including the first frame after removal. The application owns the
 shaders. Recheck these hooks and the lockfile whenever upgrading Slint.

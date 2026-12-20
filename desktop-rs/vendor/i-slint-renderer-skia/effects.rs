@@ -4,9 +4,32 @@ use super::{Rc, Weak, Window, WindowAdapter, WindowInner};
 pub use skia_safe as skia;
 use std::cell::RefCell;
 
+/// A window background and the opacity of the scene it underlies.
+pub struct Background {
+    pub shader: skia::Shader,
+    pub opacity: f32,
+}
+
+impl Background {
+    pub fn draw(&self, canvas: &skia::Canvas) {
+        canvas.draw_paint(skia::Paint::default().set_shader(self.shader.clone()));
+    }
+
+    pub fn finish(&self, canvas: &skia::Canvas) {
+        // Scale premultiplied RGB and alpha together, after all backdrop
+        // sampling and source-over drawing. No additional full-size layer.
+        if self.opacity < 1.0 {
+            let mut mask = skia::Paint::default();
+            mask.set_blend_mode(skia::BlendMode::DstIn);
+            mask.set_alpha_f(self.opacity.clamp(0.0, 1.0));
+            canvas.draw_paint(&mask);
+        }
+    }
+}
+
 pub trait Effects {
     /// Return a full-window shader when the effect is active.
-    fn background(&self, canvas: &skia::Canvas, presenting: bool) -> Option<skia::Shader>;
+    fn background(&self, canvas: &skia::Canvas, presenting: bool) -> Option<Background>;
     /// The size, radii (clockwise from top left) and blur are in physical pixels.
     fn backdrop(
         &self,

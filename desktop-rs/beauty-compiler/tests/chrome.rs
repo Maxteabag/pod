@@ -272,7 +272,7 @@ fn window_opacity_keeps_the_last_overlay_outside_clips() {
     let window = r#"component AppWindow inherits Window {
         Rectangle {
             x: 0px; y: 0px; width: root.width; height: root.height;
-            opacity: root.window-opacity;
+            opacity: LiquidPrism.gpu ? 1 : root.window-opacity;
             FocusScope { NavRail {} }
             if TooltipState.text != "": TooltipOverlay {
                 viewport-width: root.width; viewport-height: root.height;
