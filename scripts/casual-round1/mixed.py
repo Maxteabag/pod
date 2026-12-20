@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import runpy
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -45,7 +46,7 @@ if not edit:
         time.sleep(.02)
     else:
         sys.exit(2)
-elif not reader:
+elif not reader and not (root/'readonly').exists():
     target = pathlib.Path('auth.py')
     target.write_text(target.read_text().replace('>= now', '> now'))
 emit(type="item.completed",item=dict(id="answer",type="agent_message",text="Scripted check."))
@@ -53,7 +54,7 @@ emit(type="turn.completed")
 '''
 
 
-def trial(args, text):
+def trial(args, text, negative=None):
     with tempfile.TemporaryDirectory(prefix='casual-sandbox-mixed-',dir='/var/tmp') as tmp:
         root = Path(tmp)
         host = lab['Host'](root,args)
@@ -63,10 +64,35 @@ def trial(args, text):
             subprocess.run(['git','init','-q'],cwd=repo,env={'HOME':str(root/'home'),
                 'PATH':'/usr/bin:/bin'},check=True)
             source = repo/'auth.py'
-            source.write_text('def valid(token, now):\n    if not token.get("tenant"):\n'
-                              '        return False\n    return token["expires"] >= now\n')
-            (repo/'test_boundaries.py').write_text(
-                'import auth\ndef test_edge():\n    assert not auth.valid(dict(tenant="X",expires=12), 12)\n')
+            if negative:
+                from fixture import scenario_files
+                compact = scenario_files("S02-COMPACT")
+                source.write_text(compact["auth.py"])
+                (binary/'readonly').touch()
+                tests = "import auth\ndef test_boundary():\n    assert not auth.retry_ok(2,2)\n"
+                check = "    assert not auth.valid(dict(expires=4),4)\n"
+                cases = {
+                    "missing": "",
+                    "retry-only": tests,
+                    "unequal": tests + check.replace("expires=4", "expires=5"),
+                    "conflict": tests + check + check.replace("assert not", "assert"),
+                    "ambiguous": tests.replace("assert not", "assert") + check,
+                    "unused": tests + "def helper():\n" + check,
+                    "shadow": tests + "def test_other(auth):\n" + check,
+                    "skipped": tests + "@unittest.skip('disabled')\ndef test_other():\n" + check,
+                    "unreachable": tests + "    return\n" + check,
+                    "duplicate": tests + check + "def test_boundary():\n    pass\n",
+                }
+                if negative == "skipped":
+                    cases[negative] = "import unittest\n" + cases[negative]
+                if cases[negative]:
+                    (repo/'test_boundaries.py').write_text(cases[negative])
+            else:
+                source.write_text('def valid(token, now):\n    if not token.get("tenant"):\n'
+                                  '        return False\n    return token["expires"] >= now\n')
+                (repo/'test_boundaries.py').write_text(
+                    'import auth\ndef test_edge():\n    assert not auth.valid(dict(tenant="X",expires=12), 12)\n')
+            before = source.read_text()
             (binary/'expected').write_text(text)
             (binary/'codex').write_text(WORKER)
             (binary/'codex').chmod(0o700)
@@ -84,7 +110,7 @@ def trial(args, text):
             start = time.time_ns()
             receipt = send('mixed',text)
             busy = host.ask('/live?session='+session)['turn']['turn_id']
-            assert '>= now' in source.read_text()
+            assert source.read_text() == before
             (binary/'release').touch()
             lab['until'](lambda:not host.busy(),15)
             launches = list(map(json.loads,(binary/'launches').read_text().splitlines()))
@@ -92,13 +118,16 @@ def trial(args, text):
             passed = (receipt.get('while_busy') == 'after_turn' and receipt['queued']
                       and busy == first['trace_id'] and final['view']=='casual'
                       and [(r['reader'],r['edit']) for r in launches]==[(False,False),(False,True)]
-                      and ' > now' in source.read_text()
+                      and (source.read_text() == before if negative else ' > now' in source.read_text())
                       and not any(row['id'].startswith('casual-reply-') for row in final['turns'])
                       and any(row['trace_id']==first['trace_id'] and
                               (row.get('turn') or {}).get('status')=='completed' for row in final['turns'])
                       and final['turns'][-1]['trace_id']==receipt['trace_id']
                       and final['turns'][-1]['turn']['status']=='completed')
-            print(json.dumps(dict(scripted=True, sent_ns=start, question=text, receipt=receipt,
+            if negative:
+                passed = passed and any("haven't verified" in r['text'] for r in final['turns']
+                                        if r['trace_id'] == receipt['trace_id'] and r['role'] == 'assistant')
+            print(json.dumps(dict(scripted=True, negative=negative, evidence=cases[negative] if negative else None, sent_ns=start, question=text, receipt=receipt,
                                   first=first, active=busy, launches=launches, final=final['turns'],
                                   after=source.read_text(),passed=passed)),flush=True)
             return passed
@@ -109,5 +138,10 @@ def trial(args, text):
 if __name__ == '__main__':
     assert __debug__ and Path("/.dockerenv").exists() and os.getuid() == 1000
     args = SimpleNamespace(bin=Path("/opt/lab"))
-    outcomes = [trial(args,text) for text in CONTROLS]
+    if sys.argv[-1] == 'scripted-ungrounded':
+        cases = ('missing', 'retry-only', 'unequal', 'conflict', 'ambiguous', 'unused',
+                 'shadow', 'skipped', 'unreachable', 'duplicate')
+        outcomes = [trial(args, prefix + 'quote the offending line now', case) for case in cases]
+    else:
+        outcomes = [trial(args,text) for text in CONTROLS]
     assert all(outcomes), outcomes

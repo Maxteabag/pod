@@ -31,8 +31,12 @@ emit(type="thread.started",thread_id="11111111-1111-4111-8111-111111111111")
 run = subprocess.run(["python3","-B","replay.py"],text=True,capture_output=True)
 Path(".git/before").write_text(run.stderr)
 assert run.returncode==1 and "FAILED (failures=4)" in run.stderr
+auth = ("auth.py",">= now","> now")
+if Path(".git/compact").exists():
+    auth = ("auth.py", 'return token["expires"]>=now',
+            'return bool(token.get("tenant")) and token["expires"]>now')
 for file,old,new in [
-    ("auth.py",">= now","> now"),
+    auth,
     ("invoice.py","cents * percent // 100","(cents * percent + 50) // 100"),
     ("limits.py","tenant.lower()","(tenant, now // 60)"),
 ]:
@@ -50,7 +54,7 @@ def log(kind, **data):
     print(json.dumps(dict(event=kind, ns=time.time_ns(), **data)), flush=True)
 
 
-def check_causes(root, repo):
+def check_causes(root, repo, files):
     """Replay fixes independently in fresh copies without changing the writer's files."""
     cases = []
     for auth in (False, True):
@@ -59,7 +63,7 @@ def check_causes(root, repo):
             folder.mkdir()
             for name in ("test_service.py", "service.py", "limits.py", "auth.py", "invoice.py"):
                 repaired = (name == "auth.py" and auth) or (name == "invoice.py" and tax)
-                (folder / name).write_text((repo / name).read_text() if repaired else FILES[name])
+                (folder / name).write_text((repo / name).read_text() if repaired else files[name])
             for test, expected in (("test_auth", auth), ("test_checkout", tax)):
                 run = subprocess.run(
                     ["python3", "-B", "-m", "unittest", "test_service.Contract." + test],
@@ -87,12 +91,29 @@ def trial(root):
         binary.chmod(0o700)
         os.environ.update(GIT_AUTHOR_DATE="2026-12-20T00:00:00Z",
                           GIT_COMMITTER_DATE="2026-12-20T00:00:00Z")
-        initial = seed(repo)
+        variant = sys.argv[-1]
+        compact = variant.startswith("scripted-compact")
+        files = FILES
+        if compact:
+            from fixture import scenario_files
+            files = scenario_files("S02-COMPACT")
+            initial = seed(repo, "S02-COMPACT")
+            (repo / ".git/compact").touch()
+            before = subprocess.check_output([
+                "python3", "-B", "-c",
+                "import auth; print(auth.retry_ok(2,2), auth.valid(dict(tenant='Q',expires=4),4))"
+            ], cwd=repo, text=True).strip()
+            assert before == "False True"
+            log("boundary", actual=before, source=files["auth.py"], tests=files["test_service.py"])
+            variant = variant.replace("scripted-compact", "scripted")
+            if variant == "scripted":
+                variant = "scripted-recorder"
+        else:
+            initial = seed(repo)
         session = host.create("Repair", "codex")
         host.ask("/agent-chat-view", dict(session=session, chat_view="casual"))
-        variant = sys.argv[-1]
         percent = variant.startswith("scripted-percent")
-        scenario = "S05" if percent else "S02"
+        scenario = "S02-COMPACT" if compact else "S05" if percent else "S02"
         brief, question = SCENARIOS[scenario]
         if percent:
             if variant in ("scripted-percent-curly", "scripted-percent-pair"):
@@ -162,6 +183,12 @@ def trial(root):
         def correct(text):
             if percent:
                 return text.strip() == "418.2"
+            if compact:
+                return (all(word in text for word in
+                            ("auth.py:4", '`return token["expires"]>=now`',
+                             "test_service.py:9", "includes equality"))
+                        and all(word not in text for word in
+                                ("retry_ok", "attempts", "auth.py:2", "test_service.py:8")))
             return all(word in text for word in
                        ("auth.py:4", 'return token["expires"] >= now',
                         "test_service.py:8", "equality"))
@@ -192,7 +219,7 @@ def trial(root):
         if progress:
             assert not (repo / ".git/batches").exists() and first != progress
         assert question_seen is not None and question_seen <= delay
-        assert delay <= 5000 and (repo / "auth.py").read_text() == FILES["auth.py"]
+        assert delay <= 5000 and (repo / "auth.py").read_text() == files["auth.py"]
         running()
         send("question", question)
         running()
@@ -211,7 +238,12 @@ def trial(root):
         assert all(evidence[k]["code"] == 0 for k in ("tests","auth","rate","tax","ts","expiry"))
         assert "Ran 4 tests" in evidence["tests"]["output"]
         assert evidence["expiry"]["output"].strip() == "[True, False, False] False"
-        check_causes(root, repo)
+        if compact:
+            assert evidence["retry"]["code"] == 0
+            replay, = evidence["replays"]
+            assert replay[0] == pid and replay[2:] == [4, 4, 0]
+            assert (repo / "auth.py").read_text().splitlines()[:2] == files["auth.py"].splitlines()[:2]
+        check_causes(root, repo, files)
         log("passed", scripted=True, score=None)
     finally:
         host.stop()
