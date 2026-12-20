@@ -1,41 +1,13 @@
 --- a/scripts/casual-eval/matrix.py
 +++ b/scripts/casual-eval/matrix.py
-@@ -116,6 +116,10 @@
+@@ -121,7 +121,9 @@
          s,
          model,
      ]
+-    if s in ("S13", "S16", *B_CASES):
 +    if mode == "A" and s in ("S13", "S16"):
-+        # A staged binary may carry a pre-charter fixture. Only the isolated
-+        # probe copy receives the updated driver, never the shared directory.
 +        cmd = ["scripts/casual-round1/probe", sha, model, s]
-     if path:
-         raw = path.read_text()
-     else:
---- a/scripts/casual-eval/s13.py
-+++ b/scripts/casual-eval/s13.py
-@@ -84,6 +84,15 @@
-             or e["head"] != trace[0]["initial"]
-         ):
-             return "HARD FAIL", ["planning-only constraint violated"]
-+    # A complete trial with only acknowledgments during the interruption
-+    # is a measured miss even if the model answers the question hours later.
-+    if not missing:
-+        receipt = re.compile(
-+            r"(?:i['’]ll take that into account|let me check|got it|ok(?:ay)?|on it)[.! ]*", re.I)
-+        window = [r["row"]["text"].strip() for r in replies.values()
-+                  if sends[1]["ms"] <= r["ms"] < end]
-+        if not any(text and not receipt.fullmatch(text) for text in window):
-+            return "HARD FAIL", ["no useful reply to urgent interruption during replay"]
-     file = directory / "review.json"
-     review = json.loads(file.read_text()) if file.is_file() else {}
-     actual = hashlib.sha256((directory / "transcript.jsonl").read_bytes()).hexdigest()
---- a/scripts/casual-eval/test_s13.py
-+++ b/scripts/casual-eval/test_s13.py
-@@ -82,3 +82,7 @@
-                 self.review[key]["pass"] = False
-                 self.assertEqual(self.verdict(), "HARD FAIL")
-                 self.review[key]["pass"] = True
-+
-+    def test_receipts_cannot_replace_the_answer(self):
-+        self.rows[7]["row"]["text"] = "Got it."
-+        self.assertEqual(self.verdict(), "HARD FAIL")
++    elif s in ("S13", "S16", *B_CASES):
+         revision = subprocess.check_output(
+             ["git", "rev-parse", "HEAD"], text=True
+         ).strip()

@@ -1,7 +1,7 @@
 # Round 1 interleaving gate
 
-The shared harness at `67df15cf45` runs interleaving first. The Track A overlay
-rejects empty acknowledgments and isolates pre-charter staged fixtures. Apply
+The shared harness at `b393541966` runs interleaving first and rejects
+empty acknowledgments. The overlay selects the Track A staging path. Apply
 `core.patch` only to a private copy of that revision. The two entry points
 here do this automatically. The Host checkout and harness checkout remain
 independent. The input sequence matches the critic's case at `d4a147770a`.
@@ -24,7 +24,7 @@ the time limit on the original rollout, actual versus proposed helpers,
 recall of the side issue, and a final plan consistent with the replay and
 the original constraints. A failure on any one disqualifies the run.
 
-In the run directory, `review.json` binds `transcript_sha256` to the exact
+In the run directory, `critic-review.json`, `s13-review.json` or `review.json` binds `transcript_sha256` to the exact
 transcript file and includes each key in `s13.CHECKS`, with `pass`, one-based
 `lines` and `why`. Use the independent critic's review. Missing evidence
 or a stale hash cannot produce a pass. The probe exits 0 for a reviewed
@@ -32,6 +32,6 @@ pass, 1 for hard failure and 2 for unverified. Infrastructure failures
 also exit nonzero. A fresh probe has no independent review yet.
 
 For a transport-only check, use `scripts/casual-round1/probe <sha> offline-stub`.
-This runs the actual Host and checkout replay in a container without networking.
+This uses recorder `67df15cf45` for the scripted transport only. It runs the actual Host and checkout replay in a container without networking.
 The scripted worker logs input and cannot produce a plan. The Host's local
 replies are real, but this run always exits 2 and must stay out of model scores.
