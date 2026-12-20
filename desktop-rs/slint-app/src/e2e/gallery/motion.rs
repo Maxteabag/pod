@@ -31,6 +31,14 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         });
         headless::verify_paint(true, Some(out.to_owned()));
     }
+    stages.push((
+        "existing portrait",
+        Box::new(|_, w, _| {
+            w.get_chats()
+                .iter()
+                .any(|row| row.session == "mike" && row.portrait.size().width > 0)
+        }),
+    ));
     for (step, theme) in [
         ("dark", "obsidian-frost-dark"),
         ("same-polarity", "zen-dark"),
@@ -54,8 +62,13 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                         if paint.get().is_some() {
                             return;
                         }
-                        let fill = crate::window()
-                            .and_then(|w| new_chat(&w).and_then(|area| sample(&w, area)));
+                        let fill = crate::window().and_then(|w| {
+                            check(
+                                w.get_chats().iter().any(|row| row.session == "mike" && row.portrait.size().width > 0),
+                                &format!("{step} keeps the existing portrait on the first frame"),
+                            );
+                            new_chat(&w).and_then(|area| sample(&w, area))
+                        });
                         paint.set(Some(fill));
                         super::super::shot(&path, &format!("{step}-first"));
                     })));
@@ -68,11 +81,19 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 }
                 headless::after_draw(None);
                 verify_theme(step, theme);
+                check(
+                    w.get_chats().iter().any(|row| {
+                        row.session == "rachel" && row.preview.is_empty() && row.stamp.is_empty()
+                    }),
+                    "populated chat with no roster preview shows neither an empty-chat label nor a date",
+                );
                 super::super::shot(&out, &format!("{step}-settled"));
                 let baseline = first.get().flatten();
                 let settled = new_chat(w).and_then(|area| sample(w, area));
                 check(
-                    baseline.is_some() && settled.is_some(),
+                    baseline.zip(settled).is_some_and(|(a, b)| {
+                        a.into_iter().zip(b).all(|(x, y)| x.abs_diff(y) <= 2)
+                    }),
                     &format!("{step} first and settled New chat fill {baseline:?} -> {settled:?}"),
                 );
                 true
@@ -149,4 +170,46 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             }),
         ));
     }
+    stages.push((
+        "add empty chat",
+        Box::new(|_, _, _| {
+            check(
+                control(
+                    "/__control/add-agent",
+                    &serde_json::json!({
+                        "session": "empty-chat", "persona": "New contact"
+                    }),
+                )
+                .is_ok(),
+                "created a contact without messages",
+            );
+            true
+        }),
+    ));
+    let folder = out.to_owned();
+    let mut frame = None;
+    stages.push((
+        "empty and unpreviewed rows",
+        Box::new(move |_, w, _| {
+            let Some(empty) = w.get_chats().iter().find(|row| row.session == "empty-chat") else {
+                return false;
+            };
+            let now = headless::frames_drawn();
+            if now == *frame.get_or_insert(now) {
+                return false;
+            }
+            check(
+                empty.preview == "No messages yet" && empty.stamp.is_empty(),
+                "only the genuinely empty contact gets the empty caption, without a date",
+            );
+            check(
+                w.get_chats().iter().any(|row| {
+                    row.session == "rachel" && row.preview.is_empty() && row.stamp.is_empty()
+                }),
+                "the populated roster row stays private after refresh",
+            );
+            super::super::shot(&folder, "roster-previews");
+            true
+        }),
+    ));
 }

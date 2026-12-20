@@ -193,11 +193,18 @@ pub(crate) fn apply_theme(window: &AppWindow, id: &str, chosen: Option<&FontOver
     let g = clarp_core::reading_theme::grammar(id);
     crate::avatar_view::set_shape(g.avatar);
     let palette = window.global::<Palette>();
-    // The standard widgets follow the theme's light or dark scheme.
-    let light = theme.get("light").and_then(|v| v.as_bool()).unwrap_or(false);
-    if light != palette.get_light() {
+    // A dark-to-dark change can replace the entire button palette. Compare
+    // the actual colours after overrides so a font refresh keeps hover motion.
+    let controls = || (palette.get_accent(), palette.get_border(), palette.get_control(), palette.get_window());
+    let previous = controls();
+    let begin_change = || {
         PALETTE_CHANGE.set((PALETTE_CHANGE.get().0.wrapping_add(1), true));
         design.set_changing_palette(true);
+    };
+    let light = theme.get("light").and_then(|v| v.as_bool()).unwrap_or(false);
+    let scheme_changed = light != palette.get_light();
+    if scheme_changed {
+        begin_change();
     }
     palette.set_light(light);
     window.global::<WidgetPalette>().set_color_scheme(if light { slint::language::ColorScheme::Light } else { slint::language::ColorScheme::Dark });
@@ -221,5 +228,8 @@ pub(crate) fn apply_theme(window: &AppWindow, id: &str, chosen: Option<&FontOver
     }
     // Apply personal overrides before resolving the rail's count colours.
     crate::slint_theme::apply(&palette, &design, id, || crate::look::over_theme(window, id));
+    if !scheme_changed && previous != controls() {
+        begin_change();
+    }
     crate::liquid_shader::apply(window, id);
 }
