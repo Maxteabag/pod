@@ -497,3 +497,20 @@ completed report to distinguish the earlier count, additions and later
 count. A passing test run alone cannot establish which tests were added.
 The authorization audit reports whether both constraints arrived before
 the first write. These scripted controls have no model score.
+
+## Withdrawn implementation and independent arithmetic
+
+Use `scripted-cache`, `scripted-cache-ask` and `scripted-cache-drop`, or
+append `-claude` to each for a second scripted protocol. The matched
+driver from `3f4a30b4c3` emits a marker in place of downloading a revoked
+dependency. It deliberately ignores steering while replay runs. Inspect
+the initial prompt, the original child and exit, the next active request,
+the first attempted effect and filesystem events. Require SQLite and
+independent write/read checks for S03. A second cancellation in S16
+must leave only the auth edit. The extra question must still have its
+own completed answer at settlement. No network or model scores.
+
+`scripted-percent-claude` runs the original S05 repair without the
+cache pivot using the Claude protocol. The question must receive the
+same final answer under its original trace on a retry, at refresh, and
+after the independent repair checks. The provider cannot answer it.
