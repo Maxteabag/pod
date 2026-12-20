@@ -4,7 +4,7 @@ set -euo pipefail
 sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
 case "$model" in
-    scripted-provisional) ;;
+    scripted-provisional|scripted-decision) ;;
     scripted-plan-claude|scripted-plan-claude-stale|scripted-plan-claude-claims|scripted-plan-split|scripted-plan-split-plain|scripted-plan-omitted|scripted-plan-custom|scripted-plan-stated|scripted-plan-aware|scripted-plan-changed|scripted-plan-none|scripted-plan-retention|scripted-plan-overrun) ;;
     scripted-unique|scripted-unique-ordered|scripted-unique-failure) ;;
     scripted-recovery-reported|scripted-recovery-missing|scripted-recovery-truncated) ;;
@@ -22,6 +22,7 @@ if [[ "$model" == order-stub ]]; then scenario=order; test "$#" == 2; fi
 if [[ "$model" == failure-stub ]]; then scenario=S06; test "$#" == 2; fi
 if [[ "$model" == scripted-* || "$model" == mixed-stub ]]; then scenario=S02; test "$#" == 2; fi
 if [[ "$model" == scripted-scope* || "$model" == scripted-unique* ]]; then scenario=S01; fi
+if [[ "$model" == scripted-decision ]]; then scenario=S06; fi
 if [[ "$model" == scripted-quota ]]; then scenario=quota; fi
 if [[ "$model" == scripted-provisional ]]; then scenario=provisional; fi
 if [[ "$model" == scripted-recovery-* || "$model" == scripted-plan-* ]]; then scenario=S13; fi
@@ -67,6 +68,13 @@ if [[ "$model" == offline-stub ]]; then
 fi
 if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub || "$model" == failure-stub ]]; then
     driver=repair.py
+    if [[ "$model" == scripted-decision ]]; then
+        driver=decision.py
+        python3 -B scripts/casual-round1/decision.py --prepare "$lab/artifacts" "$scratch/scripts/casual-eval/answers.json"
+        extra="$extra answers.json"
+        git archive 54e6d1d4373b2c83d5dcf56f46eb1cd1947b1618 server-rs/tools/casual-lab/decision.py |
+            tar -xf - -C "$scratch/scripts/casual-eval"
+    fi
     if [[ "$model" == scripted-plan-* ]]; then
         driver=plan.py
         if [[ "$model" == scripted-plan-claude* ]]; then
@@ -157,12 +165,17 @@ fi
 chmod 755 $dest/launch
 if test \$copied = yes; then chmod 755 $dest/clarp-{host,shim}; fi
 chmod 644 $dest/inside.sh $dest/*.py
+if test -f $dest/answers.json; then chmod 644 $dest/answers.json; fi
 if test -d $dest/server-rs; then chmod -R a+rX $dest/server-rs; fi
 sha256sum $dest/clarp-* >&2
 $dest/launch casual $scenario $model </dev/null"
 )
 if [[ $# == 2 ]]; then
     if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub || "$model" == failure-stub ]]; then
+        if [[ "$model" == scripted-decision ]]; then
+            python3 -B scripts/casual-round1/decision.py --audit "$out/transcript.jsonl" |
+                tee "$out/checks.json"
+        fi
         if [[ "$model" == scripted-recovery-* ]]; then
             python3 -B scripts/casual-round1/recovery.py --audit "$out/transcript.jsonl" |
                 tee "$out/checks.json"
