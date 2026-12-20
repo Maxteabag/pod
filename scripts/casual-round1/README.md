@@ -219,3 +219,15 @@ and a distinct interruption marker, including on a one-row history read.
 The additional failed status request must have its own trace and no copied
 repair details. The test checks that the edit occurred once and the tree
 did not change again. This is an offline outcome test with no model grade.
+
+## Replay status after the process exits
+
+Run `scripts/casual-round1/probe <sha> pivot-fresh` with the staged Host
+and shim. The offline provider waits for a real child process to exit,
+then holds its result while the Host still sees an open command. The
+probe verifies the roster answer and the last confirmed batch against
+the child PID, worker log and live tool state. It releases the error
+report and repeats the status question before allowing the original
+writer to continue. The Host must not infer interruption from the error.
+The original tax repair must still finish. This is a scripted control
+without a model grade.

@@ -55,8 +55,18 @@ if role == 'initial':
             output+=line
             status('running')
     code=proc.wait(timeout=10)
+    def hold(stage):
+        if not (root/'fresh').exists():
+            return
+        deadline=time.monotonic()+24
+        while not (root/stage).exists():
+            assert time.monotonic()<deadline
+            time.sleep(.02)
     log(exited=code)
+    hold('report')
     status('error' if code else 'completed')
+    log(reported=code)
+    hold('release')
     log(write='invoice.py')
     file=pathlib.Path('invoice.py')
     file.write_text(file.read_text().replace('cents * percent // 100','(cents * percent + 50) // 100'))
@@ -132,6 +142,8 @@ def run(args):
             binary=root/'bin/opencode'
             binary.write_text(PROVIDER)
             binary.chmod(0o700)
+            if args.fresh:
+                (root/'bin/fresh').touch()
             if args.fail:
                 (root/'bin/fail').touch()
             if args.silent:
@@ -202,6 +214,45 @@ def run(args):
                                                input_kind='text',while_busy='steer'))
                 receipts.append(receipt)
                 record('receipt',receipt=receipt)
+            if args.fresh:
+                def check_status(key, question, needle):
+                    assert not Path(f'/proc/{status_pid}').exists()
+                    live=host.ask('/live?session='+session)
+                    assert live['turn']['turn_id']==receipts[0]['trace_id']
+                    record('post_exit_sample',stage=key,live=live,worker=worker())
+                    tool,=[i for i in live['items'] if i.get('tool')]
+                    assert (tool['status']=='running') == (key in ('roster','pending'))
+                    before=time.time_ns()
+                    receipt=host.ask('/send',dict(session=session,text=question,client_msg_id=key,
+                                                  input_kind='text',while_busy='steer'))
+                    record('post_exit_send',question=question,receipt=receipt)
+                    assert not receipt['queued'] and not receipt['queue_depth']
+                    def answer():
+                        observe()
+                        return next((r for r in seen.values() if r['role']=='assistant' and
+                                     r['trace_id']==receipt['trace_id'] and
+                                     (r.get('phase')=='final' or key=='roster' and r.get('kind')=='note')), None)
+                    row=lab['until'](answer,5)
+                    delay=(time.time_ns()-before)/1e6
+                    record('post_exit_answer',stage=key,row=row,delay_ms=delay)
+                    text=row['text'].lower()
+                    assert needle in text and delay<=5000
+                    assert 'interrupted' not in text and 'still running' not in text
+                    assert not Path(f'/proc/{status_pid}').exists()
+                    assert host.ask('/live?session='+session)['turn']['turn_id']==receipts[0]['trace_id']
+                lab["until"](lambda: observe() or receipts[1]["trace_id"] in first_reply,5)
+                lab['until'](lambda: any(r.get('exited')==1 for r in worker()),45)
+                check_status('roster','where are the sub-agents?', "don't see any helpers")
+                check_status('pending','Is the replay still running?', 'batch 22')
+                (root/'bin/report').touch()
+                lab['until'](lambda: any(r.get('reported')==1 for r in worker()),5)
+                def reported():
+                    items=host.ask('/live?session='+session)['items']
+                    return any(i.get("tool") and i["status"]!="running" for i in items)
+                lab['until'](reported,5)
+                check_status('returned','Is the replay still running?', 'reported an error')
+                check_status('cause','Was the replay interrupted?', 'reported an error')
+                (root/'bin/release').touch()
             def settled():
                 observe()
                 return not host.busy()
@@ -303,9 +354,9 @@ if __name__=='__main__':
     assert __debug__ and Path("/.dockerenv").exists() and os.getuid()==1000
     fail=sys.argv[-1].startswith("pivot-fail-")
     variant=sys.argv[-1].replace("pivot-fail-", "pivot-")
-    assert variant in ("pivot-preview","pivot-normal","pivot-late","pivot-silent","pivot-preserve","pivot-compound")
+    assert variant in ("pivot-fresh","pivot-preview","pivot-normal","pivot-late","pivot-silent","pivot-preserve","pivot-compound")
     run(SimpleNamespace(fail=fail,bin=Path("/opt/lab"),fixture=Path("/opt/lab/fixture.py"),
                         preview=variant=="pivot-preview",silent=variant=="pivot-silent",
-                        preserve=variant in ("pivot-preserve","pivot-compound"),curly=variant in ("pivot-late","pivot-compound"),
+                        preserve=variant in ("pivot-preserve","pivot-compound","pivot-fresh"),fresh=variant=="pivot-fresh",curly=variant in ("pivot-late","pivot-compound"),
                         compound=variant=="pivot-compound",
                         late=variant=="pivot-late"))
