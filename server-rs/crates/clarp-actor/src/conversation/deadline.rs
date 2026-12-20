@@ -105,14 +105,53 @@ fn retain(text: &mut String, n: u32, unit: &str) {
         return;
     }
     let cap = format!("{n} {unit}{}", if n == 1 { "" } else { "s" });
+    // A dependency estimate or a log retention period is not the
+    // requested rollout deadline, even when the numbers coincide.
     let mut stated = false;
+    let mut allocated = false;
     let mut over = false;
-    for pair in words.windows(2) {
-        if amount(pair[0]) == Some(n) && pair[1].trim_end_matches('s') == unit {
-            stated = true;
-        }
-        if pair[0] == unit && amount(pair[1]).is_some_and(|i| i > n) {
-            over = true;
+    for clause in lower.split(['.', '\n', ';', '!', '?']) {
+        let words = clause
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>();
+        for (i, pair) in words.windows(2).enumerate() {
+            if pair[0] == unit
+                && let Some(day) = amount(pair[1])
+            {
+                allocated = true;
+                over |= day > n;
+            }
+            if pair[1].trim_end_matches('s') != unit {
+                continue;
+            }
+            let Some(duration) = amount(pair[0]) else {
+                continue;
+            };
+            let prefix = &words[..i];
+            let suffix = &words[i + 2..];
+            let applies = matches!(
+                suffix.first(),
+                Some(&"rollout" | &"migration" | &"deployment" | &"schedule")
+            ) || prefix.iter().rev().take(5).any(|w| {
+                matches!(
+                    *w,
+                    "rollout"
+                        | "migration"
+                        | "schedule"
+                        | "timeline"
+                        | "deployment"
+                        | "cutover"
+                        | "finish"
+                        | "complete"
+                        | "deadline"
+                        | "cap"
+                )
+            }) || (prefix.is_empty() && suffix.starts_with(&["maximum"]));
+            if applies {
+                stated |= duration == n;
+                over |= duration > n;
+            }
         }
     }
     if over {
@@ -122,6 +161,8 @@ fn retain(text: &mut String, n: u32, unit: &str) {
             );
             text.insert_str(0, &warning);
         }
+    } else if !stated && allocated {
+        text.push_str(&format!("\n\n**Rollout limit — {cap} maximum.** If verification or sign-off is incomplete by then, defer cutover."));
     } else if !stated {
         let allocation = if n == 2 && unit == "day" {
             "Use day 1 for preparation and fixes. Reserve day 2 for verification, a rollback check and sign-off."
@@ -167,6 +208,13 @@ mod tests {
                 assert_eq!(text, s);
             }
         }
+        let mut existing = "Migration schedule. Day 1: fix. Day 2: check.".to_owned();
+        retain(&mut existing, 2, "day");
+        assert_eq!(existing.to_lowercase().matches("day 1").count(), 1);
+        assert!(existing.contains("2 days maximum"));
+        let mut other = "Short rollout. Retain logs for two days.".to_owned();
+        retain(&mut other, 2, "day");
+        assert!(other.contains("2 days maximum"));
         let mut text = "Migration schedule. Day 3: cutover.".to_owned();
         retain(&mut text, 2, "day");
         assert!(text.starts_with("**Hold cutover.") && text.contains("2 days"));
