@@ -176,6 +176,7 @@ jobs:
             server-rs/tools/install-host \
             server-rs/tools/pod-connectors \
             server-rs/tools/pod-app \
+            server-rs/tools/pod-recordings \
             server-rs/tools/soak \
             server-rs/tools/whisper-worker.py \
             server-rs/tools/transcription-download.py \

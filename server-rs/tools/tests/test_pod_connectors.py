@@ -512,6 +512,10 @@ class Connectors(unittest.TestCase):
         self.assertEqual(app.read_bytes(), (ROOT / "server-rs/tools/pod-app").read_bytes())
         self.assertTrue(os.access(app, os.X_OK))
         self.assertTrue(os.access(self.home / ".local/bin/pod-app", os.X_OK))
+        recordings = share / "tools/pod-recordings"
+        self.assertEqual(recordings.read_bytes(), (ROOT / "server-rs/tools/pod-recordings").read_bytes())
+        self.assertTrue(os.access(recordings, os.X_OK))
+        self.assertTrue(os.access(self.home / ".local/bin/pod-recordings", os.X_OK))
         skills = share / "releases" / version[:12] / "skills"
         manifest = json.loads((skills / "manifest.json").read_text())
         entry, = [row for row in manifest["skills"] if row["id"] == "pod-connectors"]
@@ -521,6 +525,8 @@ class Connectors(unittest.TestCase):
         unit = (self.home / "config/systemd/user/clarp-host.service").read_text()
         path = next(line.split("PATH=")[1].rstrip('"') for line in unit.splitlines()
                     if line.startswith('Environment="PATH='))
+        self.assertEqual(shutil.which("pod-recordings", path=path), str(recordings))
+        self.assertIn("pod-recordings latest", (skills / "pod-recordings/SKILL.md").read_text())
         self.assertEqual(shutil.which("pod-connectors", path=path), str(installed))
         env = {**self.env, "CLARP_SHARE_DIR": str(share), "PATH": path}
         self.assertEqual(self.command("tools", "notes", executable="pod-connectors", env=env), TOOLS)

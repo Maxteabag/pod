@@ -597,3 +597,31 @@ pub fn routes() -> Router<App> {
         )
         .merge(super::port::settings_routes_for::<App>())
 }
+
+/// Use the Host speech policy without dispatching a chat utterance, answering
+/// the herald, or attaching the recording to the currently focused agent.
+pub(crate) async fn hear_recording(
+    app: &App,
+    audio: axum::body::Bytes,
+    kind: &str,
+    full_bearer: bool,
+) -> Result<(String, String), Told> {
+    use crate::voice::organization::Route;
+    let directory = app.fleet.directory();
+    let ears = &app.ears;
+    let (_, language) = spoken_to(&directory, None, &ears.language);
+    let said = match app.mouth.speech_route(None) {
+        Route::Personal => {
+            let long = ears.long_model(&directory, &audio, kind).await;
+            let plan = ears.order("", &[], &directory, long);
+            hear_chat(app, ears, (&plan, false), "", &language, "", (&audio, kind)).await?.0
+        }
+        route if full_bearer => {
+            let target = upload::destination(app, &directory, "", "", false, route)?
+                .ok_or_else(|| refuse(StatusCode::SERVICE_UNAVAILABLE, "speech unavailable"))?;
+            target.hear(app, &audio, kind).await?.0
+        }
+        _ => return Err(refuse(StatusCode::FORBIDDEN, "full device bearer required")),
+    };
+    Ok((heard::kept(&heard::joined(&said.segments)), language))
+}

@@ -41,6 +41,11 @@ use Names::{Artifact, Clip, Media, Nobody, Plan, Query, Segment};
 /// Every `GET` route declared by the Host and its privacy class.
 pub const CLASSES: &[(&str, Class)] = &[
     ("/", NoWords),
+    // Owner recordings are shared with all agents, independent of chat history.
+    ("/recordings", NoWords),
+    ("/recordings/{id}", NoWords),
+    ("/recordings/{id}/audio", NoWords),
+    ("/recordings/{id}/transcript", NoWords),
     ("/agent-conversations", Words(Query)),
     ("/agent-file", OwnerOnly(Query)),
     ("/agent-files", OwnerOnly(Query)),

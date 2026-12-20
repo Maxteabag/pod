@@ -70,7 +70,7 @@ const PROBE_CATALOG: &[FeatureEntry] = &[FeatureEntry {
 }];
 
 /// Every optional module in `Module::ALL` (every module outside `Module::STANDARD`).
-const OPTIONAL: [Module; 14] = [
+const OPTIONAL: [Module; 15] = [
     Module::Calls,
     Module::CarMode,
     Module::Dashboards,
@@ -81,6 +81,7 @@ const OPTIONAL: [Module; 14] = [
     Module::Meetings,
     Module::Oracle,
     Module::Podcasts,
+    Module::Recordings,
     Module::Stories,
     Module::Voice,
     Module::Watch,
@@ -310,6 +311,7 @@ fn every_event_a_feature_declares_is_owned_by_it_whether_or_not_it_is_registered
         (json!({"type": "meeting-started"}), Module::Meetings),
         (json!({"type": "meetings-changed"}), Module::Meetings),
         (json!({"type": "meeting_ended"}), Module::Meetings),
+        (json!({"type": "recording.created"}), Module::Recordings),
         (json!({"type": "podcast-started"}), Module::Podcasts),
         (json!({"type": "podcasts-changed"}), Module::Podcasts),
         (json!({"type": "podcast_ready"}), Module::Podcasts),
@@ -361,10 +363,10 @@ fn every_event_a_feature_declares_is_owned_by_it_whether_or_not_it_is_registered
 
 #[test]
 fn disabled_calls_voice_and_meetings_are_never_registered_and_prepare_no_speech() {
-    let config = config_with("no-cvm", without(&["calls", "voice", "meetings"]));
+    let config = config_with("no-cvm", without(&["calls", "voice", "meetings", "recordings"]));
     assert!(!wants_shared(&config, speech::SPEECH_KEY));
     let registry = compose(&config);
-    for key in ["calls", "voice", "meetings"] {
+    for key in ["calls", "voice", "meetings", "recordings"] {
         assert!(!registry.has(key), "{key}");
         assert!(!registry.manifest().contains(&key.to_string()), "{key}");
     }

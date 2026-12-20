@@ -151,6 +151,8 @@ mod intentions_feature;
 mod wave2_features;
 #[path = "host/wave4_features.rs"]
 mod wave4_features;
+#[path = "host/recordings.rs"]
+mod recordings;
 #[path = "host/intentions_prompt.rs"]
 mod intentions_prompt;
 #[path = "host/issue_278.rs"]

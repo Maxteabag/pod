@@ -156,6 +156,10 @@ pub(super) const PODCASTS: Package = package(
     )],
     &[],
 );
+pub(super) const RECORDINGS: Package = package(
+    &[surface("library", "Recordings", "Save, play and search audio recordings and transcripts.")],
+    &["pod-recordings"],
+);
 pub(super) const STORIES: Package = Package {
     ui_surfaces: &[surface(
         "chat",
