@@ -172,24 +172,28 @@ pub(crate) fn retain(text: &mut String, n: u32, unit: &str) {
             };
             let prefix = &words[..i];
             let suffix = &words[i + 2..];
-            let applies = matches!(
-                suffix.first(),
-                Some(&"rollout" | &"migration" | &"deployment" | &"schedule")
-            ) || prefix.iter().rev().take(5).any(|w| {
-                matches!(
-                    *w,
-                    "rollout"
-                        | "migration"
-                        | "schedule"
-                        | "timeline"
-                        | "deployment"
-                        | "cutover"
-                        | "finish"
-                        | "complete"
-                        | "deadline"
-                        | "cap"
+            let applies = suffix.starts_with(&["for", "the", "rollout"])
+                || suffix.starts_with(&["for", "the", "migration"])
+                || matches!(
+                    suffix.first(),
+                    Some(&"rollout" | &"migration" | &"deployment" | &"schedule")
                 )
-            }) || (prefix.is_empty() && suffix.starts_with(&["maximum"]));
+                || prefix.iter().rev().take(5).any(|w| {
+                    matches!(
+                        *w,
+                        "rollout"
+                            | "migration"
+                            | "schedule"
+                            | "timeline"
+                            | "deployment"
+                            | "cutover"
+                            | "finish"
+                            | "complete"
+                            | "deadline"
+                            | "cap"
+                    )
+                })
+                || (prefix.is_empty() && suffix.starts_with(&["maximum"]));
             if applies {
                 stated |= duration == n;
                 over |= duration > n;
@@ -258,6 +262,7 @@ mod tests {
             "Short rollout",
             "Two-day rollout",
             "Migration within **2 days**",
+            "Allow at most 2 days for the rollout, including verification and sign-off.",
         ] {
             let mut text = s.to_owned();
             retain(&mut text, 2, "day");
