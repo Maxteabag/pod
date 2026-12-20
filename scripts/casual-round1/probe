@@ -5,6 +5,7 @@ sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
 case "$model" in
     scripted-provisional) ;;
+    scripted-plan-omitted|scripted-plan-custom|scripted-plan-stated|scripted-plan-aware|scripted-plan-changed|scripted-plan-none) ;;
     scripted-unique|scripted-unique-ordered|scripted-unique-failure) ;;
     scripted-recovery-reported|scripted-recovery-missing|scripted-recovery-truncated) ;;
     scripted-status|scripted-mix|scripted-control) ;;
@@ -23,7 +24,7 @@ if [[ "$model" == scripted-* || "$model" == mixed-stub ]]; then scenario=S02; te
 if [[ "$model" == scripted-scope* || "$model" == scripted-unique* ]]; then scenario=S01; fi
 if [[ "$model" == scripted-quota ]]; then scenario=quota; fi
 if [[ "$model" == scripted-provisional ]]; then scenario=provisional; fi
-if [[ "$model" == scripted-recovery-* ]]; then scenario=S13; fi
+if [[ "$model" == scripted-recovery-* || "$model" == scripted-plan-* ]]; then scenario=S13; fi
 if [[ "$model" == scripted-burst* ]]; then scenario=B-BURST; fi
 case "$model" in
     scripted-status) scenario=B-STATUS ;;
@@ -48,7 +49,7 @@ extra=busy.py
 if [[ "$model" == opencode/* ]]; then
     revision=$(cat scripts/casual-round1/harness-revision)
     extra="busy.py busy_cases.py payment_observer.py"
-elif [[ "$model" == scripted-recovery-* || "$scenario" == S02-COMPACT || "$scenario" == B-* ]]; then
+elif [[ "$model" == scripted-recovery-* || "$model" == scripted-plan-* || "$scenario" == S02-COMPACT || "$scenario" == B-* ]]; then
     revision=b0554b70b91ffc2d4f0153b5f6cdeeea2444c776
     extra="busy.py busy_cases.py payment_observer.py"
 elif [[ "$model" == failure-stub ]]; then
@@ -66,6 +67,11 @@ if [[ "$model" == offline-stub ]]; then
 fi
 if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub || "$model" == failure-stub ]]; then
     driver=repair.py
+    if [[ "$model" == scripted-plan-* ]]; then
+        driver=plan.py
+        git archive e36999b057c77bd3429f4e59cc1af2adbb8713ea server-rs/tools/casual-lab/interleaved.py |
+            tar -xf - -C "$scratch/scripts/casual-eval"
+    fi
     if [[ "$model" == scripted-provisional ]]; then
         driver=provisional.py
         git archive 833a3bea480b7c5ebe1a838bd0d7d40f6ae5832d server-rs/tools/casual-lab/provisional.py |

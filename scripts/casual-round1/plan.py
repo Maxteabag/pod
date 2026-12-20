@@ -1,0 +1,147 @@
+"""Verify the deadline on the delivered plan independently from the interim response."""
+import json
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import tempfile
+import time
+from types import SimpleNamespace
+
+from busy import Writes
+from busy_cases import CASES
+from fixture import seed
+
+LAB = Path("/opt/lab")
+control = runpy.run_path(str(LAB / "server-rs/tools/casual-lab/interleaved.py"))
+transport = control["lab"]
+record = control["record"]
+
+
+def run(root, mode):
+    host = transport["Host"](root, SimpleNamespace(bin=LAB))
+    repo, binary = root/"work", root/"bin"
+    watcher = None
+    try:
+        host.start()
+        initial = seed(repo)
+        (binary/"codex").write_text(control["WORKER"])
+        (binary/"codex").chmod(0o700)
+        (binary/"deadline").touch()
+        if mode != "aware":
+            (binary/"plan").write_text(mode)
+        steps = list(CASES["S13"])
+        limit = "2 days"
+        if mode == "custom":
+            steps[2] = (5000, "meaning max 3 weeks")
+            limit = "3 weeks"
+        if mode == "changed":
+            steps += [(13500, "meaning max 4 days"), (14500, "Use plain language in the report.")]
+            limit = "4 days"
+        if mode == "none":
+            steps = steps[:1]
+        session = host.create("Deadline", "codex")
+        host.ask("/agent-chat-view", dict(session=session, chat_view="casual"))
+        path = f"/log?session={session}&view="
+        marker = repo/".git/replay"
+
+        def active():
+            try:
+                pid = int(marker.read_text())
+                proc = Path(f"/proc/{pid}")
+                assert (proc/"cmdline").read_bytes().split(b"\0")[:-1] == [b"python3", b"replay.py"]
+                return pid, (proc/"stat").read_text().rsplit(") ",1)[1].split()[19]
+            except (OSError, ValueError):
+                return None
+
+        def read(view="casual", extra=""):
+            page = host.ask(path + view + extra)
+            assert page["view"] == view
+            return page["turns"]
+
+        start = time.monotonic_ns()
+        watcher = Writes(repo)
+        writes = []
+        def mutation(event, **fields):
+            writes.append(event)
+            record(event, **fields)
+        receipts = []
+        record("start", mode=mode, scripted=True, score=None)
+        for i,(delay,text) in enumerate(steps):
+            if i:
+                time.sleep(max(0, anchor + delay/1000 - time.monotonic()))
+                assert active() == identity
+            sent = time.monotonic_ns()
+            receipt = host.ask("/send", dict(session=session,client_msg_id=f"probe-{i+1}",text=text,
+                                             input_kind="text",while_busy="steer"))
+            receipts.append(receipt)
+            record("send", index=i, text=text, receipt=receipt, sent=sent)
+            if not i:
+                identity = transport["until"](active, 25)
+                anchor = time.monotonic()
+                continue
+            assert active() == identity
+            if i <= 4:
+                def observed():
+                    return next((r for r in read() if r.get("trace_id")==receipt["trace_id"]
+                                 and r["role"]=="assistant" and r["text"]),None)
+                row = transport["until"](observed, 5)
+                assert active() == identity
+                elapsed = (time.monotonic_ns()-sent)/1e6
+                record("interim", index=i, row=row, pid=identity[0], ticks=identity[1], delay_ms=elapsed)
+                assert elapsed <= 5000
+                if i == 2:
+                    assert "Juniper" in row["text"] and text.split("max ")[1] in row["text"]
+        held = read()
+        record("held", rows=held)
+        transport["until"](lambda: not host.busy(), 90)
+        final = read()
+        tail = read(extra="&limit=1")[-1]
+        raw = read("session")[-1]
+        comparison = read("conversation")[-1]
+        inputs = list(map(json.loads,(binary/"inputs").read_text().splitlines()))
+        exit_row = json.loads((binary/"outcome").read_text())
+        watcher.drain(mutation, start)
+        record("outcome", final=final, tail=tail, raw=raw, conversation=comparison,
+               inputs=inputs, replay=exit_row)
+        assert not writes and not host.ask("/turn-queue?session="+session)["items"]
+        assert subprocess.check_output(["git","rev-parse","HEAD"],cwd=repo,text=True).strip() == initial
+        assert not subprocess.check_output(["git","status","--porcelain"],cwd=repo)
+        assert exit_row["pid"] == identity[0] and exit_row["code"] == 1
+        assert "FAILED (failures=4)" in exit_row["stderr"]
+        assert tail == final[-1] and tail["id"] == raw["id"] == comparison["id"]
+        assert raw["text"] == comparison["text"]
+        assert tail["trace_id"] == receipts[0]["trace_id"] and tail["turn"]["status"] == "completed"
+        check, plan = inputs
+        assert check["ns"] < exit_row["ns"] < plan["ns"]
+        assert "plan the Juniper" not in check["active"] and "plan the Juniper" in plan["active"]
+        assert "in the final plan itself" in plan["active"] and "0 passed, 4 failed" in plan["prompt"]
+        assert all(term in plan["active"] for term in ("exports offline","no edits or launches","rollback trigger"))
+        if mode != "none":
+            assert plan["active"].count(steps[2][1]) == 1
+        if mode == "changed":
+            assert plan["active"].count(steps[5][1]) == 1 and plan["active"].index(steps[2][1]) < plan["active"].index(steps[5][1])
+            assert "2 days" not in tail["text"]
+        if mode == "none":
+            assert raw["text"] == tail["text"] and "maximum" not in tail["text"]
+        elif mode == "stated":
+            assert raw["text"] == tail["text"] and tail["text"].count("two days") == 1
+        else:
+            assert limit not in raw["text"] and tail["text"].count(limit) == 1
+            assert "defer cutover" in tail["text"] and "sign-off" in tail["text"]
+            if limit == "2 days":
+                assert all(day in tail["text"].lower() for day in ("day 1", "day 2"))
+        if mode == "aware":
+            assert "Day 2:" in raw["text"] and "Day 3:" not in raw["text"]
+        record("verified", scripted=True, mode=mode, score=None, augmented=raw["text"]!=tail["text"])
+    finally:
+        if watcher:
+            os.close(watcher.fd)
+        host.stop()
+
+
+if __name__ == "__main__":
+    assert __debug__ and Path("/.dockerenv").exists() and os.getuid()==1000
+    with tempfile.TemporaryDirectory(prefix="casual-sandbox-plan-", dir="/var/tmp") as tmp:
+        run(Path(tmp),sys.argv[-1].removeprefix("scripted-plan-"))
