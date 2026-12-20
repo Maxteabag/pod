@@ -522,6 +522,7 @@ impl Hub {
             sse_frame,
             preview,
             is_ring,
+            is_client_command: event["type"] == "client_control.command",
             ring_id,
             has_rows_from,
             module,

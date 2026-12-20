@@ -179,6 +179,7 @@ async fn answered(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
         return feature.run_agent_tool(app, call).await;
     }
     match call.tool.as_str() {
+        "pod-app" | "clarp-app" => crate::client_control::tool(app, call).await,
         "pod-agent-bg" | "clarp-agent-bg" => agent_bg(app, call).await,
         "pod-goal" | "pod-agent-tasks" | "clarp-goal" | "clarp-agent-tasks" => {
             goal(app, call).await

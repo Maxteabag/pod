@@ -1,0 +1,300 @@
+use super::*;
+use tokio::time::{Duration, Instant, timeout_at};
+
+const DAY: i64 = 86_400_000;
+const MAX_PENDING: usize = 1024;
+const HISTORY: usize = 512;
+
+// A small ordered index keeps queries independent of old payload sizes. Payloads
+// are committed with their index, and a receipt with its optional new state.
+#[derive(Default, Serialize, Deserialize)]
+pub(super) struct Index(Vec<Entry>);
+
+#[derive(Serialize, Deserialize)]
+struct Entry {
+    id: String,
+    device: String,
+    created: i64,
+    pending: bool,
+}
+
+impl Index {
+    fn prune(&mut self, now: i64) -> Vec<(&'static str, String)> {
+        let mut excess = self
+            .0
+            .iter()
+            .filter(|e| !e.pending)
+            .count()
+            .saturating_sub(HISTORY);
+        let mut deletes = Vec::new();
+        self.0.retain(|e| {
+            if e.pending && now.saturating_sub(e.created) < DAY {
+                return true;
+            }
+            if !e.pending {
+                if excess == 0 {
+                    return true;
+                }
+                excess -= 1;
+            }
+            deletes.push((COMMANDS, e.id.clone()));
+            false
+        });
+        deletes
+    }
+
+    async fn load(app: &App) -> Result<Self> {
+        let mut index = read::<Self>(app, INDEX, "queue").await?.unwrap_or_default();
+        let now = app.clock.now_ms();
+        if index
+            .0
+            .iter()
+            .any(|e| e.pending && now.saturating_sub(e.created) >= DAY)
+        {
+            index.commit(app, vec![]).await?;
+        }
+        Ok(index)
+    }
+
+    async fn commit(&mut self, app: &App, mut rows: Vec<Row>) -> Result<()> {
+        let deletes = self.prune(app.clock.now_ms());
+        rows.push(row(INDEX, "queue", self)?);
+        app.fleet
+            .change_together(rows, deletes)
+            .await
+            .map_err(storage)
+    }
+}
+
+fn public(mut command: Value) -> Value {
+    if command["action"] == "host.add"
+        && let Some(params) = command["params"].as_object_mut()
+    {
+        params.remove("token");
+        params.remove("pairing_code");
+    }
+    command
+}
+
+async fn record(app: &App, id: &str) -> Result<Value> {
+    read(app, COMMANDS, id)
+        .await?
+        .ok_or_else(|| missing("unknown_command"))
+}
+
+pub(super) async fn command(app: &App, id: &str) -> Result<Value> {
+    let _guard = app.client_control.writer.lock().await;
+    let index = Index::load(app).await?;
+    if !index.0.iter().any(|e| e.id == id) {
+        return Err(missing("unknown_command"));
+    }
+    Ok(public(record(app, id).await?))
+}
+
+pub(super) async fn history(app: &App, target: &str, limit: usize, pending: bool) -> Result<Value> {
+    let _guard = app.client_control.writer.lock().await;
+    let ids = devices(app, target).await?;
+    let index = Index::load(app).await?;
+    let mut entries = index.0;
+    if !pending {
+        entries.reverse();
+    }
+    let mut commands = Vec::new();
+    for e in entries
+        .into_iter()
+        .filter(|e| {
+            (!pending || e.pending)
+                && (target == "all" || ids.iter().any(|d| d["device_id"] == e.device))
+        })
+        .take(limit)
+    {
+        let item = record(app, &e.id).await?;
+        commands.push(if pending { item } else { public(item) });
+    }
+    Ok(json!({"commands":commands}))
+}
+
+pub(super) async fn receipt(app: App, id: String, body: Value) -> Result<Value> {
+    tokio::spawn(async move {
+        let mut waiters = app.client_control.writer.lock().await;
+        let mut index = Index::load(&app).await?;
+        let entry = index
+            .0
+            .iter_mut()
+            .find(|e| e.id == id)
+            .ok_or_else(|| missing("unknown_command"))?;
+        if body["device_id"] != entry.device
+            || !matches!(body["status"].as_str(), Some("applied" | "failed"))
+        {
+            return Err(bad("invalid_receipt"));
+        }
+        let mut cmd = public(record(&app, &id).await?);
+        if !entry.pending {
+            if cmd["status"] != body["status"] {
+                return Err(ApiError::new(StatusCode::CONFLICT, "already_acknowledged"));
+            }
+            return Ok(json!({"ok":true,"command":cmd}));
+        }
+        let mut rows = Vec::new();
+        if !body["state"].is_null() {
+            rows.push(
+                state_row(&app, &entry.device, body["state"].clone())
+                    .await?
+                    .1,
+            );
+        } else {
+            let mut current = device(&app, &entry.device).await?;
+            current.last_seen_ms = app.clock.now_ms();
+            rows.push(row(DEVICES, &entry.device, &current)?);
+        }
+        entry.pending = false;
+        for k in ["status", "result", "error"] {
+            cmd[k] = body[k].clone();
+        }
+        cmd["applied_at_ms"] = json!(app.clock.now_ms());
+        rows.push(row(COMMANDS, &id, &cmd)?);
+        index.commit(&app, rows).await?;
+        if let Some(tx) = waiters.remove(&id) {
+            let _ = tx.send(cmd.clone());
+        }
+        Ok(json!({"ok":true,"command":cmd}))
+    })
+    .await
+    .map_err(storage)?
+}
+
+#[derive(Deserialize)]
+pub(super) struct Dispatch {
+    pub target: String,
+    pub action: String,
+    #[serde(default = "empty")]
+    pub params: Value,
+    #[serde(default)]
+    pub actor: String,
+    #[serde(default)]
+    pub wait_ms: u64,
+}
+
+fn empty() -> Value {
+    json!({})
+}
+
+type Pending = (Value, Option<oneshot::Receiver<Value>>);
+
+async fn enqueue(app: App, request: Dispatch, rollback: bool) -> Result<Vec<Pending>> {
+    if request.action.trim().is_empty() || !request.params.is_object() {
+        return Err(bad("invalid_command"));
+    }
+    let mut waiters = app.client_control.writer.lock().await;
+    waiters.retain(|_, tx| !tx.is_closed());
+    let targets = devices(&app, &request.target).await?;
+    if targets.is_empty() {
+        return Err(missing("unknown_device"));
+    }
+    let mut index = Index::load(&app).await?;
+    if index.0.iter().filter(|e| e.pending).count() + targets.len() > MAX_PENDING {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "client_control_queue_full",
+        ));
+    }
+    let now = app.clock.now_ms();
+    let mut rows = Vec::new();
+    let mut commands = Vec::new();
+    for target in targets {
+        let device = text(&target, "device_id")?;
+        let params = if rollback {
+            let settings = read::<Value>(&app, SNAPSHOTS, device)
+                .await?
+                .ok_or_else(|| missing("no_snapshot"))?;
+            json!({"settings":settings})
+        } else {
+            request.params.clone()
+        };
+        let id = format!("ccmd-{}", crate::ids::hex(16));
+        let command = json!({"command_id":id,"device_id":device,"action":request.action,
+            "params":params,"actor":request.actor,"created_at_ms":now,"status":"pending",
+            "result":null,"error":null,"applied_at_ms":null});
+        index.0.push(Entry {
+            id: id.clone(),
+            device: device.into(),
+            created: now,
+            pending: true,
+        });
+        rows.push(row(COMMANDS, &id, &command)?);
+        commands.push((id, command));
+    }
+    index.commit(&app, rows).await?;
+    let mut pending = Vec::new();
+    for (id, command) in commands {
+        let rx = (request.wait_ms > 0).then(|| {
+            let (tx, rx) = oneshot::channel();
+            waiters.insert(id, tx);
+            rx
+        });
+        // Reconnects consume /pending. Replaying a numbered event could reapply
+        // an acknowledged action or retain a pairing secret beyond its lifetime.
+        let mut event = json!({"type":"client_control.command"});
+        for k in [
+            "command_id",
+            "device_id",
+            "action",
+            "params",
+            "actor",
+            "created_at_ms",
+        ] {
+            event[k] = command[k].clone();
+        }
+        app.hub.ephemeral(event, now);
+        pending.push((public(command), rx));
+    }
+    Ok(pending)
+}
+
+pub(super) async fn dispatch(app: App, request: Dispatch, rollback: bool) -> Result<Value> {
+    let wait = Duration::from_millis(request.wait_ms.min(15_000));
+    let pending = tokio::spawn(enqueue(app, request, rollback))
+        .await
+        .map_err(storage)??;
+    let deadline = Instant::now() + wait;
+    let commands =
+        futures_util::future::join_all(pending.into_iter().map(|(cmd, rx)| async move {
+            if let Some(rx) = rx
+                && let Ok(Ok(receipt)) = timeout_at(deadline, rx).await
+            {
+                return receipt;
+            }
+            cmd
+        }))
+        .await;
+    Ok(json!({"ok":true,"commands":commands}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expiry_and_history_never_evict_live_pending() {
+        let mut index = Index(
+            (0..HISTORY + 4)
+                .map(|i| Entry {
+                    id: i.to_string(),
+                    device: "d".into(),
+                    created: i as i64,
+                    pending: i < 2,
+                })
+                .collect(),
+        );
+        assert_eq!(
+            index.prune(DAY),
+            vec![
+                (COMMANDS, "0".into()),
+                (COMMANDS, "2".into()),
+                (COMMANDS, "3".into())
+            ]
+        );
+        assert_eq!(index.0.len(), HISTORY + 1);
+        assert_eq!(index.0[0].id, "1");
+    }
+}

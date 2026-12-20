@@ -65,6 +65,8 @@ mod chat_snooze;
 mod chat_view;
 #[path = "host/claude_chat_lane.rs"]
 mod claude_chat_lane;
+#[path = "host/client_control.rs"]
+mod client_control;
 #[path = "host/codex_chat_lane.rs"]
 mod codex_chat_lane;
 #[path = "host/codex_counts.rs"]

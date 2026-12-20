@@ -12,18 +12,14 @@ use std::process::ExitCode;
 use boot_support::{Steps, blob_engine, engines, host_clock, slow_disk, still_opening};
 use std::sync::{Arc, Mutex};
 
-use clarp_host::config::{Config, USAGE};
-use clarp_host::edge::{self, App};
-use clarp_host::fleet::{self, Works};
-use clarp_host::hub::Hub;
-use clarp_host::ids;
-use clarp_host::launcher::Launcher;
-use clarp_host::owner::OwnerFile;
-use clarp_host::pairing::{self, SERVER_ID};
-use clarp_host::pusher;
-use clarp_host::relay::Relay;
-use clarp_host::revisions::Revisions;
-use clarp_host::telling::Telling;
+use clarp_host::{
+    config::{Config, USAGE},
+    edge::{self, App},
+    fleet::{self, Works},
+    hub::Hub, ids, launcher::Launcher, owner::OwnerFile,
+    pairing::{self, SERVER_ID},
+    pusher, relay::Relay, revisions::Revisions, telling::Telling,
+};
 use clarp_kernel::presence::Presence;
 
 async fn serve(mut config: Config) -> Result<(), String> {
@@ -312,6 +308,7 @@ async fn serve(mut config: Config) -> Result<(), String> {
         capture,
         turns,
         form_event_writer: Arc::default(),
+        client_control: Arc::default(),
         notification_writer: Arc::default(),
         skill_links: Arc::default(),
         controller_actions: Arc::default(),

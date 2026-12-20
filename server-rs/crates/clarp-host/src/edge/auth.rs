@@ -106,6 +106,15 @@ pub(crate) fn principal_name(app: &App, principal: &Principal) -> String {
 /// it is published to nobody.
 pub(crate) const OPENED: &str = "client-chat";
 
+/// What this desk keeps, declared once (`kept.rs`): the chat each client last opened, read by key alone (one
+/// for every client that ever opened one, and none is listed), judged as the object it reads.
+pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
+    OPENED,
+    crate::kept::Key::Plain,
+    crate::kept::fits::<serde_json::Map<String, Value>>,
+)
+.when_read()];
+
 /// Keeps the chat a client opened, for the recordings it makes (`clarp_kernel::heard`
 /// `client_chat`), under the digest of who it is. What cannot be kept loses nothing but
 /// this, and is said.
@@ -165,7 +174,10 @@ pub(super) fn of_the_oracle(request: &Request, path: &str) -> bool {
 
 /// Whether this caller is kept from this request by its device scope.
 pub(super) fn out_of_scope(principal: &Principal, method: &Method, path: &str) -> bool {
-    if path == "/connectors" || path.starts_with("/connectors/") {
+    if path == "/connectors"
+        || path.starts_with("/connectors/")
+        || path.starts_with("/client-control/")
+    {
         return matches!(
             principal,
             Principal::Device {
