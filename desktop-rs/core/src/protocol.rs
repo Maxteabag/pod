@@ -469,6 +469,13 @@ impl Agent {
         self.role == "helper" || self.helper_chat
     }
 
+    /// A top-level chat eligible for personal history, even on older Hosts
+    /// that only identify a helper by its parent.
+    pub fn is_personal_chat(&self) -> bool {
+        !self.archived && !self.janitor && !self.quiet && !self.is_helpers_chat()
+            && self.parent_agent_id.is_empty() && self.role == "agent"
+    }
+
     /// A finished helper collapses into its parent's "N helpers done" line:
     /// idle and done, reported or abandoned (`sidebar::helper_finished`).
     pub fn helper_finished(&self) -> bool {

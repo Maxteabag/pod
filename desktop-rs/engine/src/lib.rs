@@ -46,6 +46,7 @@ mod host_update;
 pub use host_update::HostUpdateState;
 pub mod host_down;
 mod intentions;
+mod recent;
 mod recordings;
 pub use recordings::Recordings;
 pub mod module_catalogue;

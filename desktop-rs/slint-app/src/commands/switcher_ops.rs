@@ -165,7 +165,8 @@ pub fn refresh_switcher(app: &App, window: &AppWindow) {
         window.set_switcher_tab(tab as i32);
         items
     } else if recent_only {
-        switcher::recent(&app.engine.borrow(), &app.recent.borrow(), &query)
+        let engine = app.engine.borrow();
+        switcher::recent(&engine, &engine.recent_sessions(), &query)
     } else if contacts_only {
         switcher::contacts(&app.engine.borrow(), &query)
     } else {

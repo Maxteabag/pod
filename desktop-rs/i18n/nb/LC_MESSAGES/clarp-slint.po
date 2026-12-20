@@ -3683,8 +3683,8 @@ msgid "No organization or group skills found."
 msgstr "Fant ingen organisasjons- eller gruppeferdigheter."
 
 #. Ctrl+R recent agents list, shown when there is no other agent to go back to
-msgid "No other agents yet"
-msgstr "Ingen andre agenter ennå"
+msgid "No other recent agents"
+msgstr "Ingen andre nylige agenter"
 
 #. artifacts gallery, empty state under the Other filter
 msgid "No other from this agent"

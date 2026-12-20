@@ -3711,8 +3711,8 @@ msgid "No organization or group skills found."
 msgstr "Aucune compétence d'organisation ou de groupe trouvée."
 
 #. Ctrl+R recent agents list, shown when there is no other agent to go back to
-msgid "No other agents yet"
-msgstr "Aucun autre agent pour l’instant"
+msgid "No other recent agents"
+msgstr "Aucun autre agent récent"
 
 #. artifacts gallery, empty state under the Other filter
 msgid "No other from this agent"

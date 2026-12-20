@@ -18,6 +18,13 @@ impl Engine {
     // ---- selection and conversations ------------------------------------
 
     pub fn select(&mut self, session: &str) {
+        self.record_interaction(session);
+        self.open_session(session, false);
+    }
+
+    /// The explorer can display a chat while the cursor is moving.
+    /// Only committing that choice with Enter or a click counts as a visit.
+    pub fn preview_chat(&mut self, session: &str) {
         self.open_session(session, false);
     }
 
@@ -508,18 +515,18 @@ impl Engine {
     }
 
     pub fn send_to(&mut self, session: &str, text: &str, queue_if_busy: bool) {
-        on_peer!(self.peer_mut(session), |engine, local| engine.send_to(local, text, queue_if_busy));
         self.send_with_voice(session, text, queue_if_busy, None);
     }
 
     /// A send, carrying the dictation it came from (trace and
     /// transcription ids, hands-free) when there was one.
     pub(crate) fn send_with_voice(&mut self, session: &str, text: &str, queue_if_busy: bool, voice: Option<crate::voice::Dictation<'_>>) {
-        on_peer!(self.peer_mut(session), |engine, local| engine.send_with_voice(local, text, queue_if_busy, voice));
         let trimmed = text.trim();
         if trimmed.is_empty() || session.is_empty() {
             return;
         }
+        self.record_interaction(session);
+        on_peer!(self.peer_mut(session), |engine, local| engine.send_with_voice(local, text, queue_if_busy, voice));
         self.ensure_conversation(session);
         self.mutate_roster(|r| r.record_outgoing_activity(session));
         let client_id = uuid::Uuid::new_v4().to_string();
@@ -528,10 +535,11 @@ impl Engine {
     }
 
     /// Sends a failed message again under its own id (CLIENT-SEND-500).
-    pub(crate) fn resend_failed(&mut self, session: &str, message_id: &str) {
+    pub(crate) fn resend_failed(&mut self, session: &str, message_id: &str) -> bool {
         on_peer!(self.peer_mut(session), |engine, local| engine.resend_failed(local, message_id));
-        let Some((client_id, text)) = self.with_conversation(session, |c| c.resend_failed(message_id)).flatten() else { return };
+        let Some((client_id, text)) = self.with_conversation(session, |c| c.resend_failed(message_id)).flatten() else { return false };
         self.post_send(session, &client_id, &text, false, None);
+        true
     }
 
     /// POST /send for a row already shown, and wait for its answer.
