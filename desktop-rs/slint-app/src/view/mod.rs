@@ -136,11 +136,23 @@ pub(crate) fn session_row(
         if let Some(line) = clarp_core::catalog::tier_status(&row.status_text, &row.backend, &row.model)
             && row.preview().trim().is_empty()
         {
-            // i18n: Chats, empty preview for a conversation with no messages.
-            chat.preview = if line.is_empty() { clarp_core::tr!("No messages yet") } else { one_line(&line) }.into();
+            chat.preview = roster_caption(row, &line).into();
         }
     }
     chat
+}
+
+// A Host may send the revision without preview text. Do not reveal
+// cached words or claim that an active or populated chat is empty.
+fn roster_caption(row: &clarp_core::roster::AgentRow, status: &str) -> String {
+    if !status.trim().is_empty() {
+        one_line(status)
+    } else if row.head_revision > 0 || row.unread || row.unread_count > 0 || row.busy {
+        String::new()
+    } else {
+        // i18n: chat list, subtitle of a chat that has no messages yet
+        clarp_core::tr!("No messages yet")
+    }
 }
 
 pub(crate) fn chat_row(row: &clarp_core::roster::AgentRow, depth: usize, selected: &str, host_offset_ms: i64) -> ChatRow {
@@ -151,11 +163,8 @@ pub(crate) fn chat_row(row: &clarp_core::roster::AgentRow, depth: usize, selecte
     let has_message = !last.trim().is_empty();
     let preview = if has_message {
         one_line(&last)
-    } else if !row.status_text.trim().is_empty() {
-        one_line(&row.status_text)
     } else {
-        // i18n: chat list, subtitle of a chat that has no messages yet
-        clarp_core::tr!("No messages yet")
+        roster_caption(row, &row.status_text)
     };
     let activity = row_activity(row, clarp_core::availability::Clock::now(host_offset_ms));
     let mut chat = ChatRow {
