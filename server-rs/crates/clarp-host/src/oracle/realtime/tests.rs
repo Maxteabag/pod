@@ -69,9 +69,9 @@ fn a_missing_clear_expires_while_quiet_and_successfully_closed_calls_do_not() {
 }
 
 #[test]
-fn readouts_wait_for_openai_confirmation_only() {
+fn readouts_wait_for_provider_confirmation() {
     let eleven = Session::eleven("model", "voice", false);
-    assert!(eleven.ready_for_readouts());
+    assert!(!eleven.ready_for_readouts());
     assert_eq!(eleven.deadline(), None);
     assert!(!eleven.expired_at(eleven.opened + PROVIDER_WAIT));
     let mut rejected = Session::openai(false, None);
@@ -314,7 +314,7 @@ fn elevenlabs_keeps_its_own_listening_and_transcript_rules() {
     s.send(&json!({"type":"session.start","session":{}}));
     s.receive(&json!({"type":"session.updated","session":{"model":"model"}}));
     assert!(s.receive(&onset("a")).is_empty());
-    assert!(s.ready_for_readouts());
+    assert!(!s.ready_for_readouts());
     assert_eq!(s.deadline(), None);
     assert!(s.receive(&commit("a")).is_empty());
     assert!(matches!(&s.receive(&heard("a", "Keep."))[..],
@@ -487,3 +487,21 @@ fn an_expired_commit_creation_or_cancellation_cannot_start_another_transition() 
 }
 
 mod deadlines;
+
+#[test]
+fn eleven_missing_cancellation_terminal_cannot_block_future_turns_forever() {
+    let mut s = Session::eleven("model", "voice", false);
+    s.send(&json!({"type":"session.start","session":{}}));
+    s.receive(&json!({"type":"session.updated","session":{"model":"model"}}));
+    s.receive(&commit("a"));
+    s.receive(&heard("a", "Question"));
+    s.receive(&json!({"type":"response.created","response":{"id":"auto"}}));
+    let Some(deadline) = s.deadline() else {
+        panic!("missing ElevenLabs cancellation deadline");
+    };
+    s.receive(&json!({"type":"response.output_audio.delta","response_id":"auto","delta":"late"}));
+    assert!(s.expired_at(deadline));
+    s.receive(&json!({"type":"response.done","response":{"id":"auto","status":"cancelled"}}));
+    assert_eq!(s.deadline(), None);
+    assert!(s.ready_for_readouts());
+}

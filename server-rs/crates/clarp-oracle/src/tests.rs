@@ -134,7 +134,8 @@ fn transcription_language_and_elevenlabs_urls_normalize_cleanly() {
         false,
         Some("no"),
     );
-    assert_eq!(body["session"]["tool_choice"], "auto");
+    assert_eq!(body["session"]["tool_choice"], "none");
+    assert_eq!(body["session"]["tools"], json!([]));
     assert_eq!(
         body["session"]["audio"]["input"]["transcription"]["language"],
         "no"
@@ -233,7 +234,7 @@ fn call_query_contract_validates_duplicates_podcast_handoff_and_language() {
 }
 
 #[test]
-fn elevenlabs_session_handles_handshake_delegation_barge_in_and_model_mismatch() {
+fn elevenlabs_session_handles_handshake_and_model_mismatch() {
     let mut session = ElevenSession::new(
         "eleven_realtime_v1_mini".into(),
         "brian".into(),
@@ -257,59 +258,6 @@ fn elevenlabs_session_handles_handshake_delegation_barge_in_and_model_mismatch()
         ready.as_slice(),
         [ElevenEffect::Event(v)] if v["type"] == "session.started"
     ));
-
-    // User speaks and model invokes delegate_to_agent.
-    let _ = session.receive(
-        &json!({ "type": "response.created", "response": { "id": "resp-1" } }),
-        20,
-    );
-    // Simulate automatic turn commitment before response.created so it isn't cancelled.
-    let mut session2 = ElevenSession::new("eleven_realtime_v1_mini".into(), "brian".into(), false);
-    let _ = session2.send(&json!({"type": "session.start", "session": {"instructions": ""}}));
-    let _ = session2.receive(
-        &json!({"type": "session.updated", "session": {"model": "eleven_realtime_v1_mini"}}),
-        5,
-    );
-    let _ = session2.receive(&json!({"type": "input_audio_buffer.committed"}), 10);
-    let created = session2.receive(
-        &json!({"type": "response.created", "response": {"id": "r1"}}),
-        12,
-    );
-    assert!(created.is_empty());
-
-    let done = session2.receive(
-        &json!({
-            "type": "response.done",
-            "response": {
-                "id": "r1",
-                "status": "completed",
-                "output": [{
-                    "type": "function_call",
-                    "call_id": "call-1",
-                    "name": "delegate_to_agent",
-                    "arguments": "{\"request\":\"check build status\"}"
-                }]
-            }
-        }),
-        25,
-    );
-    assert!(matches!(
-        done.as_slice(),
-        [ElevenEffect::Event(v)]
-            if v["type"] == "session.delegation.created"
-            && v["delegation"]["id"] == "call-1"
-    ));
-
-    // Route context arrives and triggers tool output + response.create.
-    let _ = session2.hook(ElevenHook::DelegationRouting("call-1".into()));
-    let _ = session2.send(&json!({
-        "type": "session.commentary.append",
-        "content": "Build is green."
-    }));
-    let finished = session2.hook(ElevenHook::DelegationFinished("call-1".into()));
-    assert_eq!(finished.len(), 2);
-    assert!(matches!(&finished[0], ElevenEffect::Send(v) if v["type"] == "conversation.item.create"));
-    assert!(matches!(&finished[1], ElevenEffect::Send(v) if v["type"] == "response.create"));
 
     // Model mismatch closes the session with error.
     let mut mismatch = ElevenSession::new("eleven_realtime_v1_max".into(), "brian".into(), true);
