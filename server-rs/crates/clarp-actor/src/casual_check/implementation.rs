@@ -105,16 +105,36 @@ pub fn implementation_note(brief: &str, text: &str) -> Option<String> {
 }
 
 pub(crate) fn effective<'a>(edits: &str, inputs: impl Iterator<Item = &'a Message>) -> String {
-    let Some(choice) = choice(edits) else {
-        return edits.to_owned();
-    };
+    let choice = choice(edits);
     let mut current = edits.to_owned();
     for input in inputs {
         if !input.origin.is_user() || input.sender.is_some() || input.in_call() || !input.text_chat
         {
             continue;
         }
-        match update(&choice, &input.text) {
+        // Retire only a simple withdrawn edit. Leave any qualifying
+        // conditions and unrelated clauses intact for the writer.
+        let first = edits.split_once(", ").map_or(edits, |(first, _)| first);
+        if super::replaces_edit(edits, &input.text)
+            && !first.contains(". ")
+            && !first.contains([';', ':', '?', '!'])
+            && !first.split_whitespace().any(|word| {
+                matches!(
+                    word.to_ascii_lowercase().as_str(),
+                    "and" | "but" | "if" | "only" | "unless" | "without" | "after" | "before"
+                )
+            })
+        {
+            let mut task =
+                "The earlier edit was withdrawn. Apply only the replacement edit below.".to_owned();
+            if let Some((_, rest)) = edits.split_once(", ") {
+                task.push_str("\nRemaining instructions: ");
+                task.push_str(rest);
+            }
+            return task;
+        }
+        let Some(choice) = &choice else { continue };
+        match update(choice, &input.text) {
             Some(Update::Withdraw) => {
                 return "The implementation was withdrawn. Follow only the replacement task below."
                     .into();

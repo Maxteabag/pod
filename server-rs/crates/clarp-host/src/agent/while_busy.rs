@@ -56,6 +56,14 @@ impl Worker {
         if !owners {
             return Ok(Plan::AsAlways);
         }
+        if asked == WhileBusy::TakeOver
+            && let Some(actor) = self.actor.as_ref()
+            && !actor.transit_holds_queue()
+            && actor.casual_preserves_check(message)?
+        {
+            // The writer will collect the replacement at the check boundary.
+            return Ok(Plan::Wait(Done::fell_back(asked, WhileBusy::Steer, Reason::NotCuttable)));
+        }
         if asked == WhileBusy::Steer
             && Actor::fork_answers(message)
             && let Some(actor) = self.actor.as_ref()

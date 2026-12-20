@@ -284,6 +284,13 @@ impl Actor {
         by: &str,
         now_ms: i64,
     ) -> Result<(TakenOver, Option<GoesFirst>, Outputs), ActorError> {
+        if self.casual_check_active()
+            && let Some(waiting) = self.recorder.agent().waiting().find(|w| w.id == turn)
+            && self.mark(turn.0)?.is_none()
+            && self.casual_preserves_check(&self.message_at(waiting.message_seq)?)?
+        {
+            return Ok((TakenOver::WaitingForCheck, None, Outputs::default()));
+        }
         let origin = self
             .recorder
             .agent()

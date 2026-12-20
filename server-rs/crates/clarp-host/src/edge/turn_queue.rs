@@ -354,6 +354,11 @@ async fn take_over(
         return Err(not_waiting_coded());
     };
     match member.agent.take_over(waiting.turn, by.actor).await? {
+        TakenOver::WaitingForCheck => Err(queue_refusal(
+            StatusCode::CONFLICT,
+            "turn_not_cuttable",
+            "Your correction is queued. The requested check must finish before editing.",
+        )),
         TakenOver::Done => {
             let answer = json!({
                 "ok": true,

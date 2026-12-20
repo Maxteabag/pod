@@ -540,3 +540,21 @@ The callback is an in-memory test double. Run `scripted-checkout` to
 type-check that copy in the VM and confirm targeted duplicate-submit
 guidance in the real Host's provider input. Its scripted provider records
 the prompt without making edits. No captures or model grades are produced.
+
+## Preserving checks when the edit changes
+
+Run `pivot-guard`, `pivot-guard-late` and `pivot-guard-silent` to sample
+real replay output and a scope-only correction sent with steering.
+Insert `-forced` after `pivot-guard` to request takeover on the correction.
+`pivot-guard-queue` also tries the separate queue takeover action while
+the check is running. The recorder at `1687991d3d` tracks child PID and
+start ticks, records the completed wait before handoff, and watches
+invoice.py and auth.py through independent verification using inotify.
+The scripted replacement refuses an input missing the original wait.
+
+Require the original replay to exit after both batches, the edit process
+to start next, one auth-only write and no invoice events, including
+temporary edits. The remaining three failures are expected. Reject a
+writer prompt that still directs the withdrawn tax edit. A buffered
+status report must avoid an unobserved batch number. These are protocol
+and filesystem checks with a scripted provider, without model scores.

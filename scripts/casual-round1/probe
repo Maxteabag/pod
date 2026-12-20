@@ -4,6 +4,7 @@ set -euo pipefail
 sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
 case "$model" in
+    pivot-guard|pivot-guard-late|pivot-guard-silent|pivot-guard-forced|pivot-guard-forced-late|pivot-guard-forced-silent|pivot-guard-queue) ;;
     scripted-publication|scripted-checkout) ;;
     scripted-provisional|scripted-decision) ;;
     scripted-example|scripted-percent-series|scripted-percent-claude) ;;
@@ -152,6 +153,11 @@ if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub ||
     fi
     if [[ "$model" == scripted-paired ]]; then driver=paired.py; fi
     if [[ "$model" == pivot-* ]]; then driver=pivot.py; fi
+    if [[ "$model" == pivot-guard* ]]; then
+        driver=prerequisite.py
+        git archive 1687991d3df034f1c8fe643fc1ebcf65771b6545 server-rs/tools/casual-lab/pivot.py |
+            tar -xf - -C "$scratch/scripts/casual-eval"
+    fi
     if [[ "$model" == order-stub ]]; then driver=order.py; fi
     if [[ "$model" == failure-stub ]]; then driver=failure.py; fi
     if [[ "$model" == mixed-stub || "$model" == scripted-ungrounded ]]; then driver=mixed.py; fi
@@ -209,6 +215,10 @@ $dest/launch casual $scenario $model </dev/null"
 )
 if [[ $# == 2 ]]; then
     if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub || "$model" == failure-stub ]]; then
+        if [[ "$model" == pivot-guard* ]]; then
+            python3 -B scripts/casual-round1/prerequisite.py --audit "$out/transcript.jsonl" |
+                tee "$out/checks.json"
+        fi
         if [[ "$model" == scripted-publication || "$model" == scripted-checkout ]]; then
             python3 -B scripts/casual-round1/publication.py --audit "$out/transcript.jsonl" |
                 tee "$out/checks.json"
