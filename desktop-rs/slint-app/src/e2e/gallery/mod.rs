@@ -15,11 +15,13 @@ mod launch;
 mod library;
 mod menus;
 mod marks;
+mod onboarding;
 pub(super) mod options;
 mod overlays;
 mod panebar;
 mod queuebar;
 mod scrollbars;
+mod settings;
 pub(super) mod sheets;
 mod values;
 
@@ -105,6 +107,7 @@ pub(super) fn start(name: &str, out: String) {
         "gallery-scroll-chat" => scrollbars::stages(&mut stages, &out, Scene::Chat),
         "gallery-scroll-jobs" => scrollbars::stages(&mut stages, &out, Scene::Jobs),
         "gallery-scroll-keys" => scrollbars::stages(&mut stages, &out, Scene::Keys),
+        "gallery-settings" => settings::stages(&mut stages, &out),
         "gallery-sheets" => sheets::stages(&mut stages, &out),
         "gallery-values" | "gallery-values-fit" => {
             values::stages(&mut stages, &out, name == "gallery-values-fit")
@@ -132,6 +135,7 @@ pub(super) fn start(name: &str, out: String) {
         "gallery-mark-dismiss" => marks::dismiss::stages(&mut stages, &out),
         "gallery-mark-focus" => marks::navigation::focus(&mut stages),
         "gallery-mark-input" => marks::input::stages(&mut stages, &out),
+        "gallery-onboarding" => onboarding::stages(&mut stages, &out),
         "gallery-menus" => menus::stages(&mut stages, &out),
         "gallery-exports" => exports::stages(&mut stages, &out),
         "gallery-panebar" => panebar::stages(&mut stages, &out),
