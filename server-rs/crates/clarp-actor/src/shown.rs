@@ -161,6 +161,11 @@ impl Actor {
                         row: false,
                     },
                 );
+                if kind == failures::USAGE_LIMIT
+                    && let Some(settings) = &self.turn_settings
+                {
+                    settings().chat_view.project_error(&mut error);
+                }
                 ("failed", Some(error))
             }
             Outcome::Stopped { .. } | Outcome::Interrupted { .. } | Outcome::Withdrawn { .. } => {

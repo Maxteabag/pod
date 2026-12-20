@@ -203,6 +203,31 @@ fn subject(text: &str) -> String {
     }
 }
 
+// A filename identifies the request even if the failure happened before
+// any edit. Do not quote an entire brief or imply an edit already happened.
+fn single_file(question: &str) -> Option<&str> {
+    let mut files = question
+        .split_whitespace()
+        .map(|s| {
+            s.trim_start_matches('`')
+                .trim_end_matches(['`', '.', ',', ';', ':', '!', '?'])
+        })
+        .filter(|word| {
+            let Some((stem, extension)) = word.rsplit_once('.') else {
+                return false;
+            };
+            !stem.is_empty()
+                && word.len() <= 80
+                && matches!(extension, "py" | "ts" | "js" | "rs" | "go" | "swift" | "kt")
+                && stem
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+                && super::chatter::clean(word)
+        });
+    let first = files.next()?;
+    files.all(|other| other == first).then_some(first)
+}
+
 fn message(question: &str, module: Option<&str>, kind: Option<&str>, detail: &str) -> String {
     let lower = question.to_lowercase();
     let release = [
@@ -244,6 +269,17 @@ fn message(question: &str, module: Option<&str>, kind: Option<&str>, detail: &st
         };
         return format!(
             "{cause}I couldn't finish {name}. I can check where it stopped and resume."
+        );
+    }
+    if kind == Some(clarp_kernel::failures::USAGE_LIMIT)
+        && !release
+        && !lower.contains("payment")
+        && module.is_none()
+        && lower.split_whitespace().any(|w| w == "commit")
+        && let Some(file) = single_file(question)
+    {
+        return format!(
+            "I've reached the usage limit. When it resets, I can check `{file}` for existing changes before continuing."
         );
     }
     let subject = subject(question);
@@ -354,7 +390,11 @@ pub(super) async fn project(member: &Member, page: &Page, rows: &mut [Value]) {
         let module = history
             .as_ref()
             .and_then(|p| finding(p, turn, trace, &question));
-        let kind = notice.kind.as_deref();
+        let kind = if row["error"]["code"] == clarp_kernel::failures::USAGE_LIMIT {
+            Some(clarp_kernel::failures::USAGE_LIMIT)
+        } else {
+            notice.kind.as_deref()
+        };
         let detail = row["error"]["detail"].as_str().unwrap_or_default();
         // The provider can exit after a successful edit or a finished
         // test run. Preserve the observed outcome without changing the
@@ -400,6 +440,16 @@ mod tests {
         }
         assert!(request_name("Fix the shipping service and billing service.").is_none());
         assert!(request_name("Fix the service.").is_none());
+    }
+
+    #[test]
+    fn casual_quota_identifies_the_request_without_assuming_an_edit() {
+        let request = "Fix the date. Commit only dates.py. Run all tests.";
+        let response = message(request, None, Some("usage_limit"), "");
+        assert!(response.contains("dates.py") && response.contains("resets"));
+        assert!(!response.contains("try again") && !response.contains("Commit"));
+        assert!(single_file("Edit foo.ts and bar.ts").is_none());
+        assert!(single_file("Inspect ../foo.ts").is_none());
     }
 
     #[test]
