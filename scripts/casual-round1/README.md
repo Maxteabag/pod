@@ -144,3 +144,7 @@ must receive just the initial request. The Host must answer the four
 interruptions on its own. A successful transport check writes
 `interruption-checks.json` and exits 2 to prevent a model verdict.
 These checks cover the English fixture and never grade the final plan.
+
+The failure probe includes a separate opening-only quota control for the
+Juniper request. It checks that the failure names the limit first and
+identifies the plan in a short phrase. This is not an interleaving trial.
