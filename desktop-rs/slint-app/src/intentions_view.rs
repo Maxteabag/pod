@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
 use chrono::Utc;
-use clarp_core::intentions::{IntentionFilter, IntentionStatus};
+use clarp_core::intentions::{IntentionChat, IntentionFilter, IntentionStatus};
 use clarp_engine::Change;
 use clarp_presenter::intentions::{self as presenter, IntentionRowVm};
 use slint::{ComponentHandle, SharedString};
@@ -20,6 +20,15 @@ use crate::{
 thread_local! {
     static SHOW_UNCAPTURED: Cell<bool> = const { Cell::new(false) };
     static POLL: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
+}
+
+// Keep the one-string command compatible with callers passing a bare session.
+fn chat_target(chat: IntentionChat) -> SharedString {
+    if chat.session.is_empty() || chat.message_id.is_empty() {
+        chat.session.into()
+    } else {
+        crate::search_view::message_target(&chat.session, &chat.message_id).into()
+    }
 }
 
 fn to_slint_row(r: IntentionRowVm) -> IntentionRow {
@@ -37,6 +46,7 @@ fn to_slint_row(r: IntentionRowVm) -> IntentionRow {
         tone: r.tone.into(),
         owner_label: r.owner_label.into(),
         owner_session: r.owner_session.into(),
+        chat_target: chat_target(r.chat),
         checkpoint: r.checkpoint.into(),
         evidence_count: r.evidence_count,
         prompt_count: r.prompt_count,
@@ -108,9 +118,13 @@ pub fn wire(window: &AppWindow) {
             pump_now(&app);
         }
     });
-    bridge.bind_open_owner_chat(|session| {
+    bridge.bind_open_owner_chat(|target| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            crate::updates_view::open_chat(&app, &window, &session);
+            if let Some((session, message_id)) = crate::search_view::split(&target) {
+                crate::search_view::open_message(&app, session, message_id);
+            } else {
+                crate::updates_view::open_chat(&app, &window, &target);
+            }
         }
     });
     bridge.bind_set_status(|id, status| {
@@ -287,7 +301,7 @@ pub fn show(app: &App, window: &AppWindow) {
         bridge.set_sel_tone(sel.tone.into());
         bridge.set_sel_tracked(sel.tracked);
         bridge.set_sel_owner_label(sel.owner_label.into());
-        bridge.set_sel_owner_session(sel.owner_session.into());
+        bridge.set_sel_chat_target(chat_target(sel.chat));
         bridge.set_sel_live_state(sel.live_state.into());
         bridge.set_sel_workers(sel.workers.into());
         bridge.set_sel_checkpoint(sel.checkpoint.into());

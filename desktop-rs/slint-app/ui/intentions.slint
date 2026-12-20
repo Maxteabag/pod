@@ -356,7 +356,7 @@ export component Intentions inherits Rectangle {
                         for item in IntentionsBridge.items: IntentionCard {
                             item: item;
                             select(id) => { IntentionsBridge.select(id); }
-                            open-chat(sess) => { IntentionsBridge.open-owner-chat(sess); }
+                            open-chat(target) => { IntentionsBridge.open-owner-chat(target); }
                             dismiss(id) => { IntentionsBridge.dismiss-item(id); }
                             promote(pid, plan) => { IntentionsBridge.promote-item(pid, plan); }
                         }
@@ -375,7 +375,7 @@ export component Intentions inherits Rectangle {
                             for item in IntentionsBridge.uncaptured: IntentionCard {
                                 item: item;
                                 select(id) => { IntentionsBridge.select(id); }
-                                open-chat(sess) => { IntentionsBridge.open-owner-chat(sess); }
+                                open-chat(target) => { IntentionsBridge.open-owner-chat(target); }
                                 dismiss(id) => { IntentionsBridge.dismiss-item(id); }
                                 promote(pid, plan) => { IntentionsBridge.promote-item(pid, plan); }
                             }
@@ -459,12 +459,13 @@ export component Intentions inherits Rectangle {
                             HorizontalLayout {
                                 spacing: Space.normal;
                                 alignment: start;
-                                if IntentionsBridge.sel-owner-session != "": IconTextButton {
+                                if IntentionsBridge.sel-chat-target != "": IconTextButton {
+                                    accessible-id: "intention-detail-chat";
                                     icon: @image-url("icons/rail-chats.svg");
                                     // i18n: Intention details, button opening the associated conversation
                                     text: @tr("Open chat");
                                     primary: true;
-                                    clicked => { IntentionsBridge.open-owner-chat(IntentionsBridge.sel-owner-session); }
+                                    clicked => { IntentionsBridge.open-owner-chat(IntentionsBridge.sel-chat-target); }
                                 }
                                 if !IntentionsBridge.sel-tracked: TextButton {
                                     primary: true;
