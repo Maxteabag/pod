@@ -22,7 +22,6 @@ struct Create {
     tags: Option<Vec<String>>,
     recorded_at_ms: Option<i64>,
     source_device: Option<String>,
-    auto_transcribe: Option<bool>,
 }
 pub(super) struct Stage(pub PathBuf);
 impl Drop for Stage {
@@ -54,7 +53,6 @@ fn headers(h: &HeaderMap) -> Answer<Create> {
             .map(|s| s.parse())
             .transpose()
             .map_err(|_| bad("invalid date"))?,
-        auto_transcribe: read("x-recording-auto-transcribe").map(|s| s != "false" && s != "0"),
         ..Create::default()
     })
 }
@@ -239,19 +237,10 @@ pub(super) async fn create(
         source_device: c.source_device.unwrap_or_default(),
         notes: c.notes.unwrap_or_default(),
         tags: c.tags.unwrap_or_default(),
-        transcript_status: if c.auto_transcribe.unwrap_or(true) {
-            "pending"
-        } else {
-            "unavailable"
-        }
-        .into(),
-        transcript_text: String::new(),
-        transcript_language: String::new(),
-        transcript_error: String::new(),
         audio_url: format!("/recordings/{id}/audio"),
         id,
     };
-    store::publish(&app, r, tmp, c.upload_id, c.client_id, full_bearer(&parts)).await
+    store::publish(&app, r, tmp, c.upload_id, c.client_id).await
 }
 
 pub(super) async fn play(

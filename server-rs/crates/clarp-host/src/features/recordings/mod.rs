@@ -1,10 +1,9 @@
-//! Host-wide recordings. The feature owns the HTTP routes, tool and transcription queue.
+//! Host-wide recordings. The feature owns the HTTP routes, audio library and agent tool.
 mod audio;
 mod cli;
 mod store;
-mod worker;
 
-use super::{EventKinds, FeatureBuild, FeatureContext, PodHostFeature};
+use super::{EventKinds, FeatureBuild, PodHostFeature};
 use crate::{
     edge::App,
     modules::Module,
@@ -14,17 +13,16 @@ use axum::{
     Json, Router,
     extract::{Path, Query, State},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::get,
 };
 use futures_util::future::BoxFuture;
 use http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{path::PathBuf, sync::Arc};
-use tokio::sync::Notify;
 
 pub const TOOL: &str = "pod-recordings";
-pub const CAPABILITIES: &[&str] = &["recordings"];
+pub const CAPABILITIES: &[&str] = &["recordings", "recordings_audio_only"];
 pub const EVENT_KINDS: EventKinds = EventKinds {
     exact: &[],
     prefixes: &["recording."],
@@ -33,8 +31,10 @@ pub const EVENT_KINDS: EventKinds = EventKinds {
 };
 
 struct Recordings(Arc<store::Library>);
-pub fn build(_: &FeatureBuild<'_>) -> Result<Arc<dyn PodHostFeature>, String> {
-    Ok(Arc::new(Recordings(Arc::default())))
+pub fn build(ctx: &FeatureBuild<'_>) -> Result<Arc<dyn PodHostFeature>, String> {
+    Ok(Arc::new(Recordings(Arc::new(store::Library::new(
+        &ctx.config.data_dir,
+    )))))
 }
 impl PodHostFeature for Recordings {
     fn id(&self) -> &'static str {
@@ -57,11 +57,6 @@ impl PodHostFeature for Recordings {
             .route("/recordings", get(list).post(audio::create))
             .route("/recordings/{id}", get(one).patch(edit).delete(remove))
             .route("/recordings/{id}/audio", get(audio::play))
-            .route("/recordings/{id}/transcript", get(transcript))
-            .route("/recordings/{id}/transcribe", post(transcribe))
-    }
-    fn start_workers(&self, ctx: &FeatureContext<'_>) {
-        tokio::spawn(worker::run(ctx.app.clone(), self.0.clone()));
     }
     fn service(&self) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
         Some(self.0.clone())
@@ -107,10 +102,6 @@ struct Recording {
     source_device: String,
     notes: String,
     tags: Vec<String>,
-    transcript_status: String,
-    transcript_text: String,
-    transcript_language: String,
-    transcript_error: String,
     audio_url: String,
 }
 #[derive(Default, Deserialize)]
@@ -147,31 +138,4 @@ async fn edit(
 }
 async fn remove(State(app): State<App>, Path(id): Path<String>) -> Answer<Json<Value>> {
     store::remove(&app, id).await.map(Json)
-}
-async fn transcript(State(app): State<App>, Path(id): Path<String>) -> Answer<Json<Value>> {
-    let r = store::one(&app, id).await?;
-    Ok(Json(
-        json!({"id":r.id,"status":r.transcript_status,"text":r.transcript_text,"language":r.transcript_language,"error":r.transcript_error,"updated_at_ms":r.updated_at_ms}),
-    ))
-}
-fn full_bearer(parts: &http::request::Parts) -> bool {
-    use crate::edge::{Presented, Principal};
-    let presented = parts
-        .extensions
-        .get::<Presented>()
-        .copied()
-        .unwrap_or(Presented::Nowhere);
-    parts
-        .extensions
-        .get::<Principal>()
-        .is_some_and(|p| crate::voice::central::allowed(p, presented, &parts.headers))
-}
-async fn transcribe(
-    State(app): State<App>,
-    Path(id): Path<String>,
-    request: axum::extract::Request,
-) -> Answer<Json<Recording>> {
-    store::enqueue(&app, id, full_bearer(&request.into_parts().0))
-        .await
-        .map(Json)
 }
