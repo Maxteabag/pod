@@ -39,8 +39,15 @@ pub fn run(out: String) {
             headless::press(" ");
             true
         })),
-        ("confirm and dismiss Settings", Box::new(move |_, window, _| {
-            check(window.get_shortcuts_visible() != restart, "Space changes visibility");
+        ("confirm and dismiss Settings", Box::new(move |_, window, elapsed| {
+            // Capture the switch after its thumb and track finish animating.
+            if elapsed < Duration::from_millis(400) {
+                return false;
+            }
+            let row = window.get_setting_rows().row_data(window.get_setting_current() as usize);
+            check(window.get_shortcuts_visible() != restart && row.is_some_and(|r| {
+                r.id == "shortcut-bar" && r.on == window.get_shortcuts_visible()
+            }), "the switch and footer agree after Space");
             shot(&out, if restart { "settings-hints-off" } else { "settings-hints-on" });
             headless::press(Key::Escape);
             true

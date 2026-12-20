@@ -32,6 +32,18 @@ pub(super) fn selected(w: &AppWindow, id: &str, width: f32, height: f32) {
     let scale = w.window().scale_factor();
     let size = w.window().size().to_logical(scale);
     let pair = result(w, id);
+    if pair.is_none() {
+        let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+        let title = descendant(&root, &format!("setting-label:{id}"));
+        let frame = title.as_ref().and_then(owner);
+        let offset = scroll_range(&root);
+        eprintln!(
+            "missing result {id} after reflow: title {:?}, row {:?}, offset {offset:?}, focus {}",
+            title.as_ref().map(area),
+            frame.as_ref().map(area),
+            w.get_settings_focused(),
+        );
+    }
     check(
         (size.width - width).abs() <= 0.51
             && (size.height - height).abs() <= 0.51
@@ -176,6 +188,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     headless::press_with(&[Key::Shift], Key::Tab);
                 }
                 5 => {
+                    shot(&dir, "settings-after-backtab");
                     selected(w, EXPORT, 760., 298.);
                     let Some((_, list, _)) = result(w, EXPORT) else {
                         return true;
