@@ -1,5 +1,7 @@
 //! A failed check can still contain evidence. Read it from the failed
 //! turn, never the latest conversation or a different question's output.
+mod checks;
+
 use crate::fleet::Member;
 use clarp_actor::conversation::{Page, Which};
 use clarp_kernel::conversation::{Entry, Notice, ToolCall, ToolStatus};
@@ -354,6 +356,20 @@ pub(super) async fn project(member: &Member, page: &Page, rows: &mut [Value]) {
             .and_then(|p| finding(p, turn, trace, &question));
         let kind = notice.kind.as_deref();
         let detail = row["error"]["detail"].as_str().unwrap_or_default();
+        // The provider can exit after a successful edit or a finished
+        // test run. Preserve the observed outcome without changing the
+        // failure marker, retry target, or prior assistant row.
+        if let Some(report) = history
+            .as_ref()
+            .and_then(|p| checks::confirmed(p, turn, trace, &question))
+        {
+            row["text"] = if kind == Some(clarp_kernel::failures::USAGE_LIMIT) {
+                format!("I've reached the usage limit. {report}").into()
+            } else {
+                report.into()
+            };
+            continue;
+        }
         let answer = history.as_ref().and_then(|p| earlier_reply(p, turn, trace));
         row["text"] = match answer {
             Some(answer) => with_recovery(unfinished(&question, answer, module), kind, detail),
