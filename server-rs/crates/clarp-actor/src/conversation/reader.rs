@@ -196,6 +196,12 @@ impl<'a> Reader<'a> {
                 None => {}
             }
         }
+        if which.in_send_order() && row.coordination.is_none()
+            && let Entry::Reply(reply) = &mut row.entry
+            && reply.origin.is_user_send()
+        {
+            super::casual::plain_failure(&mut reply.text);
+        }
         // A goal's check-in that was sent again for the apps (`resend`) is, in a chat, as new
         // as that. To a reader of everything it is where it was written.
         if matches!(which, Which::Chat { .. })
@@ -260,6 +266,29 @@ impl<'a> Reader<'a> {
                 || matches!(entry, Entry::Imported(import) if import.row["audience"] == "agents"))
         {
             return Ok(false);
+        }
+        // Decide before counting the page so a one-row history read or
+        // an older page cannot resurrect the stale preamble.
+        if which.in_send_order()
+            && let Entry::Reply(reply) = entry
+            && reply.tools.is_empty() && reply.origin.is_user_send()
+            && super::casual::announcement(&reply.text)
+        {
+            let turn = reply.turn;
+            let next = self.anchors(turn)?.decides.iter()
+                .find_map(|(by, earlier)| (earlier == &reply.id).then(|| by.clone()));
+            let closing = self.end(turn)?.map(|(end, _)| end.closes.clone());
+            for id in next.into_iter().chain(closing) {
+                if id != reply.id
+                    && let Some(later) = self.log.find(&id)?
+                    && later.seq > item.seq
+                    && let Some(value) = Entry::from_item(&later).map_err(|why| corrupt(&later, why))?
+                    && self.hidden(&later, &value)?.is_none()
+                    && super::casual::superseded(reply, &value)
+                {
+                    return Ok(false);
+                }
+            }
         }
         if conversation_in(entry, None, helper) {
             return Ok(true);

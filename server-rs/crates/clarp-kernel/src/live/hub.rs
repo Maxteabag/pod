@@ -28,6 +28,7 @@ impl Hub {
             show_startup: false,
             startup: None,
             grows: false,
+            casual_preambles: HashSet::new(),
             pending: None,
             last_words: None,
             read_seen: HashSet::new(),
@@ -188,6 +189,7 @@ impl Hub {
         self.pending = None;
         self.last_words = None;
         self.read_seen.clear();
+        self.casual_preambles.clear();
         self.flush(now, &mut out);
         self.explore_group = None;
         self.account_wait = None;
@@ -342,6 +344,9 @@ impl Hub {
         // The turn's newest words since its last answer are its answer at its end, as the
         // conversation settles it.
         if let Some(words) = self.last_words.take() {
+            if status == "completed" {
+                self.casual_preambles.remove(&words);
+            }
             self.promote(&[words], now, out);
         }
         self.pending = None;
@@ -421,6 +426,16 @@ impl Hub {
         out
     }
 
+    /// Track revisions, including an announcement that grows into a
+    /// substantive answer. The provider journal retains the original text.
+    pub fn casual_preamble(&mut self, id: &str, announcement: bool) {
+        if announcement {
+            self.casual_preambles.insert(id.to_owned());
+        } else {
+            self.casual_preambles.remove(id);
+        }
+    }
+
     /// These messages are answers: `final`, for good. Only a hub whose messages grow into
     /// answers promotes; one that is not leaves its messages as they are.
     pub(super) fn promote(&mut self, messages: &[String], now: i64, out: &mut Vec<Value>) {
@@ -437,6 +452,7 @@ impl Hub {
         }
         let ops: Vec<Value> = messages
             .iter()
+            .filter(|id| !self.casual_preambles.contains(id.as_str()))
             .filter(|id| {
                 self.view.items.get(id.as_str()).is_some_and(|item| {
                     text_of(&item["kind"]) == "message" && text_of(&item["phase"]) != "final"
@@ -606,6 +622,21 @@ pub use ops::empty_snapshot;
 mod casual_tests {
     use super::*;
     use crate::live::Glimpse;
+
+    #[test]
+    fn casual_preamble_stays_commentary_until_it_has_a_result() {
+        let mut hub = Hub::new("epoch", "a", "oak").growing();
+        hub.begin_turn("oak", "chat", "one", Some(10), "user", 10);
+        hub.casual_preamble("p", true);
+        hub.message_text("p", "I'll run the replay.", (None, Some("first")), Some("one"), 11);
+        hub.message_text("r", "It failed.", (None, Some("second")), Some("one"), 12);
+        hub.close_answer("first", 13);
+        hub.end_turn("completed", None, 14);
+        assert_eq!(hub.view.items["p"]["phase"], "commentary");
+        assert_eq!(hub.view.items["r"]["phase"], "final");
+        hub.begin_turn("oak", "chat", "two", Some(20), "user", 20);
+        assert!(hub.casual_preambles.is_empty());
+    }
 
     #[test]
     fn casual_read_sees_buffered_output_without_publishing_or_crossing_turns() {

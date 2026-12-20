@@ -262,6 +262,8 @@ pub struct Hub {
     /// as the recorded streams of the live layer have it, a message is `final` from its
     /// start and the next tool makes it narration.
     grows: bool,
+    /// Casual announcements stay commentary when a later answer arrives.
+    casual_preambles: HashSet<String>,
     /// The newest message no work came after: an answer if the turn decides so.
     pending: Option<String>,
     /// The newest message since the last that was decided: the turn's end decides it.
