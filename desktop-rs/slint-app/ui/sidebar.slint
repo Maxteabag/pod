@@ -344,12 +344,15 @@ export component Sidebar inherits Surface {
                 // Measure the summary at the real inner width. A monospace
                 // face can wrap even on a 260px sidebar. Reserve a stable
                 // slot during hover so the pointer never moves the list.
+                // A single-digit count changing from 0 to 1 must not move
+                // the rows under the pointer in the compact explorer.
+                property <length> summary-size: root.compact ? ChromeText.note : ChromeText.detail;
                 property <length> line-height: Math.max(Grid.u9, summary.preferred-height + Space.tight);
                 summary := ChromeLabel {
                     visible: false;
                     width: parent.width;
                     text: root.brief-display;
-                    font-size: ChromeText.detail;
+                    font-size: brief.summary-size;
                     wrap: word-wrap;
                 }
                 property <length> control-height: self.short ? Grid.u16 : Design.target;
@@ -413,7 +416,7 @@ export component Sidebar inherits Surface {
                         text: brief.hint == "" ? root.brief-display : brief.hint;
                         wrap: brief.hint == "" ? word-wrap : no-wrap;
                         color: Palette.muted;
-                        font-size: ChromeText.detail;
+                        font-size: brief.summary-size;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                         accessible-id: "front-desk-summary";

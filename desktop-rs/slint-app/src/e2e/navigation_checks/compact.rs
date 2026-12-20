@@ -318,6 +318,11 @@ fn short_row(app: &crate::App, w: &AppWindow, out: &str, shot: &str, width: f32,
 pub(super) fn short_names(stages: &mut Vec<Stage>, out: String) {
     let idle = Rc::new(Cell::new((Rect::default(), 0.)));
     let before = idle.clone();
+    let busy = idle.clone();
+    let first_slot = Rc::new(Cell::new(Rect::default()));
+    let first = first_slot.clone();
+    let idle_out = out.clone();
+    let busy_out = out.clone();
     let held = idle.clone();
     let held_out = out.clone();
     let keyed_out = out.clone();
@@ -358,9 +363,24 @@ pub(super) fn short_names(stages: &mut Vec<Stage>, out: String) {
         let width = SHORT_WIDTH + if names.iter().any(|(_, _, n)| *n > 0) { 22. } else { 0. };
         eprintln!("short names before work: {names:?}, row {row:?}");
         before.set((geometry(w, "W", width, "short idle"), width));
-        start_work(true, "-short");
+        // Freeze the current order, including the case where Mike is above W.
+        let Some(top) = explorer_row(names[0].1.as_str()) else { return false };
+        first.set(top);
+        shot(&idle_out, "sidebar-10-short-idle");
         let working = json!({"session":"rachel","set":{"busy":true,"latest_state":"working"}});
-        check(control("/__control/agent", &working).is_ok(), "W is busy alongside both job counts");
+        check(control("/__control/agent", &working).is_ok(), "W starts working");
+        true
+    })));
+    stages.push(("active count changes under the pointer", Box::new(move |app, w, elapsed| {
+        if elapsed < Duration::from_millis(450) || !w.get_chats().iter().any(|r| r.session == "rachel" && r.busy) {
+            return false;
+        }
+        let row = explorer_row("W").unwrap_or_default();
+        let (idle, _) = busy.get();
+        check(app.list_frozen.get() && w.get_sidebar_pointer_in_list() && row == idle,
+            &format!("the active count leaves the held row fixed: {idle:?} to {row:?}"));
+        shot(&busy_out, "sidebar-10-short-busy");
+        start_work(true, "-short");
         true
     })));
     stages.push(("short name with helper and jobs", Box::new(move |app, w, elapsed| {
@@ -371,8 +391,11 @@ pub(super) fn short_names(stages: &mut Vec<Stage>, out: String) {
         }
         let (idle, width) = held.get();
         let row = explorer_row("W").unwrap_or_default();
-        check(app.list_frozen.get() && w.get_sidebar_pointer_in_list() && row == idle,
-            &format!("the short row stays fixed as the helper and jobs arrive: {idle:?} to {row:?}"));
+        // Folding removes Mike immediately. W must occupy the original
+        // first slot, with no extra shift from a wrapping summary.
+        let top = first_slot.get();
+        check(app.list_frozen.get() && w.get_sidebar_pointer_in_list() && w.get_chats().row_count() == 1 && row == top,
+            &format!("the folded parent occupies the original first slot: {top:?} to {row:?}"));
         short_row(app, w, &held_out, "sidebar-10-short-held", width, idle);
         headless::pointer_exit();
         true
