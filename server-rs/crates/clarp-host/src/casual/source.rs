@@ -161,6 +161,7 @@ fn lookup(cwd: &Path, stem: &str) -> Option<String> {
 
 #[cfg(target_os = "linux")]
 mod boundary;
+pub(super) mod inventory;
 
 pub(super) fn observation(text: &str) -> bool {
     let words = text.trim().to_ascii_lowercase();

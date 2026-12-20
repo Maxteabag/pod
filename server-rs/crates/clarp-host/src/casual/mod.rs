@@ -91,14 +91,24 @@ pub(crate) async fn decide(
     let observation = source::observation(text);
     // Only a typed owner request on a live, owner-visible repair can
     // consult local evidence. Never send checkout contents to a provider.
-    if observation
-        && mirror["brief"].is_string()
+    let can_read = mirror["brief"].is_string()
         && !member.record.bound()
         && !crate::features::package_control::managed(app)
-        && app.config.default_cwd == std::path::Path::new(&member.record.cwd)
-        && words.contains("quote")
-        && words.contains("line")
+        && app.config.default_cwd == std::path::Path::new(&member.record.cwd);
+    if can_read
+        && source::inventory::question(&words)
+        && mirror["brief"]
+            .as_str()
+            .is_some_and(|s| s.to_lowercase().contains("test"))
     {
+        let cwd = app.config.default_cwd.clone();
+        if let Ok(Some(answer)) =
+            tokio::task::spawn_blocking(move || source::inventory::count(&cwd)).await
+        {
+            return Ok((Action::Citation, answer));
+        }
+    }
+    if observation && can_read && words.contains("quote") && words.contains("line") {
         let cwd = app.config.default_cwd.clone();
         let question = text.to_owned();
         if let Ok(Some(answer)) =

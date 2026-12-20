@@ -99,6 +99,36 @@ pub(super) fn answer(text: &str, mirror: &Value) -> Option<(Action, String)> {
         });
     }
     let brief = mirror["brief"].as_str()?;
+    // Quote the assignment as requested work. It is not a status report.
+    let normalized = words.replace('’', "'");
+    if matches!(
+        normalized.trim_end_matches('?'),
+        "what's the scope"
+            | "what is the scope"
+            | "what's in scope"
+            | "what did i ask you to do"
+            | "what are we working on"
+    ) && !brief.is_empty()
+        && brief.len() <= 360
+        && !brief.contains(['<', '>', '\n', '\r', '…'])
+        && clean(brief)
+    {
+        return Some((Action::Citation, format!("Your brief was “{brief}”")));
+    }
+    // Deliver the original constraint, even when the current worker cannot
+    // accept it immediately. Don't claim it has already been applied.
+    match normalized.trim_end_matches(['.', '!']) {
+        "keep the public api" | "preserve the public api" | "keep the public api unchanged" => {
+            return Some((Action::Work, "I’ll keep the public API unchanged.".into()));
+        }
+        "and no new dependencies" | "no new dependencies" | "don't add dependencies" => {
+            return Some((
+                Action::Work,
+                "I’ll stick to the existing dependencies.".into(),
+            ));
+        }
+        _ => {}
+    }
     // A quoted alert supplies the actual resource and location. Don't
     // interpret an instruction inside it as a request to change anything.
     if side(text)
@@ -221,4 +251,28 @@ fn casual_switches_back_and_forth_without_promoting_the_interruption() {
     let (_, reply) = answer("where are the sub-agents?", &snapshot).unwrap();
     assert!(reply.contains("don't see") && !reply.contains("replay"));
     assert!(answer("meaning max 3 weeks", &Value::Null).is_none());
+}
+
+#[test]
+fn casual_scope_uses_the_brief_and_preserves_instructions() {
+    let mirror =
+        serde_json::json!({"brief":"Check the service. No edits.", "work":{"active":true}});
+    assert_eq!(
+        answer("What’s the scope?", &mirror),
+        Some((
+            Action::Citation,
+            "Your brief was “Check the service. No edits.”".into()
+        ))
+    );
+    assert!(answer("What's the scope? Edit the file.", &mirror).is_none());
+    assert!(
+        answer(
+            "What's the scope?",
+            &serde_json::json!({"brief":"Review the main session"})
+        )
+        .is_none()
+    );
+    for text in ["keep the public API", "and no new dependencies"] {
+        assert!(matches!(answer(text, &mirror), Some((Action::Work, _))));
+    }
 }
