@@ -245,7 +245,7 @@ def trial(root):
         assert question_seen is not None and question_seen <= delay
         assert delay <= 5000 and (repo / "auth.py").read_text() == files["auth.py"]
         running()
-        send("question", question)
+        assert send("question", question) == second
         running()
         if variant == "scripted-example":
             assert example_result(repo, answer["text"]) == [True, True, False, False]

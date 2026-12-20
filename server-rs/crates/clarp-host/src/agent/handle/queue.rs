@@ -5,8 +5,8 @@ impl AgentHandle {
         &self,
         message: Message,
         reply: String,
-        action: clarp_kernel::chat_view::Action,
-    ) -> Result<bool, Unavailable> {
+        action: Option<clarp_kernel::chat_view::Action>,
+    ) -> Result<Option<String>, Unavailable> {
         self.ask(|answer| Ask::Casual {
             message: Box::new(message),
             reply,

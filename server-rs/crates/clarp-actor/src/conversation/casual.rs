@@ -67,6 +67,84 @@ pub fn announcement(text: &str) -> bool {
     target(text).is_some()
 }
 
+/// A short future-only command and follow-up can be promoted to a
+/// final reply when the user cuts a turn. Keep reports and caveats.
+pub(super) fn interrupted_plan(text: &str) -> bool {
+    if announcement(text) {
+        return true;
+    }
+    if text.len() > 240 || text.contains(['\n', '\r', '?', ';', ':', '!']) {
+        return false;
+    }
+    let line = text
+        .trim()
+        .trim_end_matches('.')
+        .to_ascii_lowercase()
+        .replace('’', "'");
+    let Some(action) = line
+        .strip_prefix("i'll run ")
+        .or_else(|| line.strip_prefix("i will run "))
+    else {
+        return false;
+    };
+    let Some((command, rest)) = action.split_once(" first, then ") else {
+        return false;
+    };
+    let Some(command) = command.strip_prefix('`').and_then(|s| s.strip_suffix('`')) else {
+        return false;
+    };
+    !command.is_empty()
+        && command
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b" _./-".contains(&c))
+        && rest.split(" and ").all(|step| {
+            let Some((verb, object)) = step.split_once(' ') else {
+                return false;
+            };
+            matches!(
+                verb,
+                "check" | "verify" | "review" | "inspect" | "test" | "refactor"
+            ) && !object.is_empty()
+                && object.split_whitespace().all(|word| {
+                    word.bytes().all(|c| c.is_ascii_alphabetic())
+                        && !matches!(
+                            word,
+                            "if" | "unless"
+                                | "until"
+                                | "only"
+                                | "without"
+                                | "but"
+                                | "because"
+                                | "never"
+                                | "not"
+                                | "failed"
+                                | "passed"
+                                | "requires"
+                                | "needs"
+                                | "must"
+                                | "is"
+                                | "was"
+                                | "has"
+                        )
+                })
+        })
+}
+
+#[test]
+fn casual_interrupted_plan_preserves_other_information() {
+    assert!(interrupted_plan(
+        "I’ll run `python3 replay.py` first, then check the tax logic and verify the refactor."
+    ));
+    for message in [
+        "The invoice calculation uses integer division.",
+        "I’ll run `python3 replay.py` first, then check the tax logic if you approve.",
+        "I’ll run `make` first, then check the logs. The build failed.",
+        "I’ll run `make` first, then check the logs and keep the release on hold.",
+    ] {
+        assert!(!interrupted_plan(message));
+    }
+}
+
 /// A later answer can settle an earlier announcement only within the
 /// same owner request. A provider can report a failed check while its
 /// own turn still ends successfully.

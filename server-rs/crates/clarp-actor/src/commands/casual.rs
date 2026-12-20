@@ -3,6 +3,39 @@ use super::super::*;
 use clarp_kernel::chat_view::Action;
 
 impl Actor {
+    /// Recover the original receipt for an identical owner retry. An
+    /// unrelated row sharing a client key must never disclose its trace.
+    pub fn casual_retry_trace(&self, message: &Message) -> Result<Option<String>, ActorError> {
+        let Some(item) = self.recorder.log().find(&message.id)? else {
+            return Ok(None);
+        };
+        if !matches!(item.kind, kind::MESSAGE | kind::WAITING)
+            || !message.origin.is_user()
+            || message.sender.is_some()
+            || message.in_call()
+            || !message.text_chat
+            || item
+                .turn
+                .map(|n| self.mark(n))
+                .transpose()?
+                .flatten()
+                .is_some()
+        {
+            return Ok(None);
+        }
+        let original = self.message_at(item.seq)?;
+        if original.text != message.text
+            || !original.text_chat
+            || original.in_call()
+            || original.sender.is_some()
+            || trace_owner_of(&original) != trace_owner_of(message)
+            || self.trace_owner(original.trace_id.as_deref())? != Some(trace_owner_of(message))
+        {
+            return Ok(None);
+        }
+        Ok(original.trace_id)
+    }
+
     /// False means another message owns the trace. Retried cancels must never
     /// stop whatever happened to start after the original stop.
     pub fn casual(

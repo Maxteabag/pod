@@ -217,8 +217,9 @@ pub(super) enum Ask {
     Casual {
         message: Box<Message>,
         reply: String,
-        action: clarp_kernel::chat_view::Action,
-        answer: Answer<bool>,
+        // None is a receipt lookup only. A retry never creates a note.
+        action: Option<clarp_kernel::chat_view::Action>,
+        answer: Answer<Option<String>>,
     },
     Note {
         id: String,
