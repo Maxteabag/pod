@@ -4,6 +4,7 @@ set -euo pipefail
 sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
 case "$model" in
+    scripted-provisional) ;;
     scripted-unique|scripted-unique-ordered|scripted-unique-failure) ;;
     scripted-recovery-reported|scripted-recovery-missing|scripted-recovery-truncated) ;;
     scripted-status|scripted-mix|scripted-control) ;;
@@ -21,6 +22,7 @@ if [[ "$model" == failure-stub ]]; then scenario=S06; test "$#" == 2; fi
 if [[ "$model" == scripted-* || "$model" == mixed-stub ]]; then scenario=S02; test "$#" == 2; fi
 if [[ "$model" == scripted-scope* || "$model" == scripted-unique* ]]; then scenario=S01; fi
 if [[ "$model" == scripted-quota ]]; then scenario=quota; fi
+if [[ "$model" == scripted-provisional ]]; then scenario=provisional; fi
 if [[ "$model" == scripted-recovery-* ]]; then scenario=S13; fi
 if [[ "$model" == scripted-burst* ]]; then scenario=B-BURST; fi
 case "$model" in
@@ -64,6 +66,11 @@ if [[ "$model" == offline-stub ]]; then
 fi
 if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub || "$model" == failure-stub ]]; then
     driver=repair.py
+    if [[ "$model" == scripted-provisional ]]; then
+        driver=provisional.py
+        git archive 833a3bea480b7c5ebe1a838bd0d7d40f6ae5832d server-rs/tools/casual-lab/provisional.py |
+            tar -xf - -C "$scratch/scripts/casual-eval"
+    fi
     if [[ "$model" == scripted-unique* ]]; then driver=unique.py; fi
     if [[ "$model" == scripted-scope* || "$model" == scripted-quota ]]; then
         driver=scope.py
