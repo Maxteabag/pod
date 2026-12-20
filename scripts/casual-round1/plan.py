@@ -103,6 +103,15 @@ def run(root, mode):
                     assert "Juniper" in row["text"] and text.split("max ")[1] in row["text"]
         held = read()
         record("held", rows=held)
+        if mode == "split":
+            def early_plan():
+                live = host.ask("/live?session=" + session)
+                return next((item for item in live.get("items", [])
+                             if item.get("turn_id") == receipts[0]["trace_id"]
+                             and "Short rollout." in item.get("text", "")), None)
+            first_live = transport["until"](early_plan, 80)
+            record("first_live", item=first_live)
+            (binary/"live-observed").touch()
         transport["until"](lambda: not host.busy(), 90)
         final = read()
         tail = read(extra="&limit=1")[-1]
@@ -131,14 +140,24 @@ def run(root, mode):
         if mode == "changed":
             assert plan["active"].count(steps[5][1]) == 1 and plan["active"].index(steps[2][1]) < plan["active"].index(steps[5][1])
             assert "2 days" not in tail["text"]
-        if mode == "none":
+        if mode == "split":
+            prior = read(extra="&limit=1&before=" + tail["id"])[-1]
+            source = read("session", "&limit=1&before=" + tail["id"])[-1]
+            record("prior", selected=prior, raw=source)
+            assert prior == final[-2] and prior["id"] == source["id"]
+            assert "Short rollout." in source["text"] and limit not in source["text"]
+            assert first_live["text"] == prior["text"] and prior["text"].count(limit)==1
+            assert prior["text"].startswith("**Rollout limit") and "defer cutover" in prior["text"]
+            assert tail["text"] == raw["text"] and tail["text"].count(limit)==1
+        elif mode == "none":
             assert raw["text"] == tail["text"] and "maximum" not in tail["text"]
         elif mode == "stated":
             assert raw["text"] == tail["text"] and tail["text"].count("two days") == 1
         elif mode == "overrun":
             assert "Day 3: cutover." in raw["text"]
             assert tail["text"].startswith("**Hold cutover.") and "limit of 2 days" in tail["text"]
-            assert tail["text"].endswith(raw["text"])
+            assert "Day 3: cutover" not in tail["text"]
+            assert "Deferred outside the limit — cutover." in tail["text"]
         else:
             if mode == "retention":
                 assert "logs for two days" in raw["text"] and "2 days maximum" in tail["text"]

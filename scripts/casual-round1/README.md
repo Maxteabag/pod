@@ -366,3 +366,11 @@ The latest limit must be in the completed answer on the original plan
 trace. An unrelated log-retention duration must not fulfill the deadline
 requirement. A day-three proposal must trigger a hold under a two-day
 limit. The no-limit trial must not gain a deadline. No model score.
+
+The additional `scripted-plan-split` case uses provider `0af59b89ca`.
+It streams a short plan without its deadline, waits for observation,
+then sends a separate deadline addendum. Check the first live plan and
+its one-row history page before the addendum. The later message must
+not be the first place the user can see the time limit. A plan with
+an explicit out-of-window heading must preserve the task as deferred
+without scheduling cutover on that day.
