@@ -1,7 +1,7 @@
 import { IconButton } from "kit/buttons.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
-import { MetricCard } from "dashboards/cards.slint";
+import { MetricGrid } from "dashboards/cards.slint";
 import { Palette, ChatLook, ChatText, Focus } from "theme.slint";
 import {
     ArtifactOption, CardHint, FormChartMark, FormChartTick, FormChartDot, FormChartKey,
@@ -169,9 +169,9 @@ export component ArtifactCard inherits Rectangle {
                 }
             }
         }
-        if root.artifact.native-metrics.length > 0: HorizontalLayout {
-            spacing: Space.small;
-            for tile in root.artifact.native-metrics: MetricCard { tile: tile; }
+        if root.artifact.native-metrics.length > 0: MetricGrid {
+            tiles: root.artifact.native-metrics;
+            lane-width: Math.max(0px, root.width - 2 * Space.room);
         }
         if root.artifact.kind == "countdown": CountdownBody { artifact: root.artifact; }
         if root.artifact.kind == "decision" || root.artifact.kind == "question": DecisionBody { artifact: root.artifact; measuring: root.measuring; }
@@ -215,7 +215,7 @@ export component ArtifactCard inherits Rectangle {
             if root.artifact.additions != "": Text { text: root.artifact.additions; color: Palette.success; font-family: Palette.code-family; font-size: ChatText.detail; }
             if root.artifact.deletions != "": Text { text: root.artifact.deletions; color: Palette.danger; font-family: Palette.code-family; font-size: ChatText.detail; }
         }
-        // iOS's release row: the revision large, its state marked.
+        // Keep the state visible even before a release has a revision.
         if root.artifact.kind == "release": HorizontalLayout {
             cross-axis-alignment: center;
             spacing: Space.normal;

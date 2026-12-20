@@ -107,6 +107,13 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push((
         "open all agents' artifacts",
         Box::new(|app, w, _| {
+            use i_slint_core::{item_tree::ItemRc, window::WindowInner};
+            let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+            let card = chrome_layout_checks::descendant(&root, "native-card:native-health");
+            for label in ["P95 latency", "84 ms"] {
+                let bounds = card.as_ref().and_then(|c| errorbar::label_bounds(c, label));
+                check(in_window(w, bounds), &format!("inline metric {label} fits the card at {bounds:?}"));
+            }
             w.global::<ArtifactPanelBridge>().invoke_close();
             crate::artifacts_library_view::open(app, w);
             true

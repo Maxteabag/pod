@@ -282,7 +282,10 @@ export component AppWindow inherits Window {
     property <length> sidebar-size: root.explorer-compact ? root.explorer-compact-width : Look.explorer-width;
     property <length> beside-sidebar: root.width - root.sidebar-size - (root.nav-rail-visible ? Grid.u28 : 0px);
     property <bool> narrow-form: (root.surface == "organization" && root.beside-sidebar < Grid.u270)
-        || (root.surface == "settings" && root.beside-sidebar < Grid.u210);
+        || (root.surface == "settings" && root.beside-sidebar < Grid.u210)
+        // Retain space for both decision buttons and the docked reader.
+        || (root.surface == "updates" && ArtifactPanelBridge.open && !ArtifactPanelBridge.fullscreen
+            && root.beside-sidebar < Grid.u210 + Grid.u150);
     property <float> sidebar-target: root.sidebar-visible && !root.narrow-form && !root.zen-active ? 1 : 0;
     property <float> sidebar-destination;
     property <float> sidebar-from;
@@ -699,6 +702,7 @@ export component AppWindow inherits Window {
                 artifact-panel := ArtifactSidePanel {
                     horizontal-stretch: 0;
                     docked: true;
+                    reserved-width: root.surface == "updates" ? Grid.u210 : 0px;
                     visible: !ArtifactPanelBridge.fullscreen
                         && ArtifactPanelBridge.open
                         && root.surface != "chats";

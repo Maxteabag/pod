@@ -99,7 +99,19 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 && report.get_title() == REPORT
                 && report.get_blocks().row_count() >= 2
         },
-        |_| headless::press(Key::Escape),
+        |w| {
+            let pane = native_ui_checks::element("reader-viewport").as_ref().map(rect);
+            let no = labelled("Keep original");
+            let yes = labelled("Include fallback");
+            check(
+                in_window(w, pane) && in_window(w, no) && in_window(w, yes)
+                    && no.zip(yes).zip(pane).is_some_and(|((left, right), reader)| {
+                        left.0 + left.2 <= right.0 && right.0 + right.2 <= reader.0
+                    }),
+                &format!("both decisions {no:?}, {yes:?} fit beside the report {pane:?}"),
+            );
+            headless::press(Key::Escape);
+        },
     ));
     stages.push((
         "open Organization",
@@ -270,6 +282,13 @@ pub(super) fn goal(stages: &mut Vec<Stage>, out: &str) {
                     .any(|b| b.kind == "heading" && b.text == "Goal history")
         },
         |w| {
+            let outcome = native_ui_checks::element("reader-plan-outcome");
+            check(
+                in_window(w, outcome.as_ref().map(rect))
+                    && outcome.and_then(|e| e.accessible_label()).as_deref()
+                        == Some("Publish a step-free route from Oslo to the ferry at Bergen"),
+                "the plan outcome appears above the steps",
+            );
             let body = w
                 .global::<crate::ReportBridge>()
                 .get_blocks()

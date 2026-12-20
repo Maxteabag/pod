@@ -137,11 +137,8 @@ pub(super) fn project_card(
         "release" => {
             item.revision = [text(artifact, "version"), text(artifact, "commit")]
                 .into_iter()
-                .find(|r| !r.is_empty())
-                .unwrap_or_else(|| {
-                    // i18n: release card, in place of a version or commit it does not name
-                    tr!("Unknown revision")
-                });
+                .find(|r| !r.trim().is_empty())
+                .unwrap_or_default();
             item.release_state = match status.as_str() {
                 "ready" | "completed" => "ready",
                 "failed" => "failed",

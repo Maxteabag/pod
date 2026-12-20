@@ -138,6 +138,27 @@ fn updates_presenter_filters_ci_runs_and_projects_armed_delete() {
 }
 
 #[test]
+fn updates_omit_missing_artifact_outcomes_and_keep_real_statuses() {
+    clarp_core::i18n::set_current("en");
+    let port = FakeUpdatesPort {
+        attention: vec![],
+        jobs: vec![],
+        artifacts: vec![
+            json!({"artifact_id": "a", "type": "document"}),
+            json!({"artifact_id": "b", "type": "link", "status": "unknown"}),
+            json!({"artifact_id": "c", "type": "plan", "conclusion": "unknown", "status": "active"}),
+            json!({"artifact_id": "d", "type": "document", "conclusion": "failure", "status": "completed"}),
+        ],
+        pending_keys: vec![],
+    };
+    let vm = UpdatesPresenter.project((&port, None));
+    let outcomes: Vec<_> = vm.artifacts.iter().map(|item| item.outcome.as_str()).collect();
+    assert_eq!(outcomes, ["", "", "active", "Failed"]);
+    assert_eq!(vm.artifacts[2].progress, "In progress");
+    assert!(vm.artifacts[3].failed);
+}
+
+#[test]
 fn updates_presenter_shows_a_distinct_session_or_host_without_echoing_the_name() {
     let port = FakeUpdatesPort {
         attention: vec![
@@ -271,6 +292,25 @@ fn processes_tail_timing_log_reasons_and_presenter() {
 }
 
 // ---- Artifacts & Artifact Panel tests ---------------------------------------
+
+#[test]
+fn release_metadata_and_plan_outcomes_preserve_only_available_values() {
+    use clarp_presenter::artifacts::plan_outcome;
+    clarp_core::i18n::set_current("en");
+    assert_eq!(plan_outcome(&json!({"goal": "Ship it"})), "Ship it");
+    assert_eq!(plan_outcome(&json!({"goal": {"outcome": "Ship it"}})), "Ship it");
+    assert!(plan_outcome(&json!({"goal": {"history": []}})).is_empty());
+    let mut release = json!({"type": "release", "status": "active", "build": "42"});
+    let card = project_artifact_card(&release, |_| false);
+    assert!(card.revision.is_empty());
+    assert_eq!(card.release_state, "active");
+    let detail = project_artifact_detail(&release, "r", Hydration::Ready, None, |_| false).unwrap();
+    assert_eq!(detail["summary"], "Build 42");
+    release["commit"] = json!("abc123");
+    assert_eq!(project_artifact_card(&release, |_| false).revision, "abc123");
+    release["version"] = json!("1.2");
+    assert_eq!(project_artifact_card(&release, |_| false).revision, "1.2");
+}
 
 #[test]
 fn artifacts_countdown_decisions_plans_tables_and_detail_projection() {

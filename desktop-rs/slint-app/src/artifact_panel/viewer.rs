@@ -486,12 +486,16 @@ pub(crate) fn show_sourced_report(
     CURRENT_IS_HTML.with(|h| h.set(html));
     let source = SharedString::from(raw_source);
     let mut network_access_info = String::new();
+    let mut outcome = SharedString::new();
     let mut binding = None;
     if !native && !artifact_id.is_empty() {
         let engine = app.engine.borrow();
         if let Some(row) = panel_row(&engine, artifact_id)
             && let Some(owner) = Owner::resolve(&engine, artifact_id, &row)
         {
+            if row["type"] == "plan" {
+                outcome = clarp_presenter::artifacts::plan_outcome(&row["plan"]).into();
+            }
             network_access_info =
                 crate::form_server::validated_origins(&row["connect_origins"]).join(", ");
             binding = HostReport::from_row(
@@ -529,6 +533,7 @@ pub(crate) fn show_sourced_report(
     // i18n: Artifact viewer, default title for a report without its own heading
     bridge.set_title(if title.is_empty() { clarp_core::tr!("Report").into() } else { title.into() });
     bridge.set_subtitle(summary.into());
+    bridge.set_plan_outcome(outcome);
     bridge.set_has_source(!raw_source.is_empty());
     bridge.set_source_text(source.clone());
     bridge.set_copy_text(source);

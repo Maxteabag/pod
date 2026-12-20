@@ -94,6 +94,7 @@ pub(super) fn updates_check(out: String) {
             let jobs: Vec<crate::JobView> = updates.get_jobs().iter().collect();
             check(jobs.len() == 1 && jobs[0].active && (jobs[0].progress - 0.25).abs() < 0.01 && jobs[0].status == "RUNNING", "the job shows running with its progress");
             let artifacts: Vec<crate::ArtifactView> = updates.get_artifacts().iter().collect();
+            check(artifacts.iter().all(|a| a.outcome.is_empty()), "no outcome label for artifacts without a status");
             check(
                 artifacts.iter().filter(|a| a.readable).count() == 2 && artifacts[1].title == "Findings" && artifacts[1].kind == "DOCUMENT",
                 "the artifacts list, the document and the page readable",
