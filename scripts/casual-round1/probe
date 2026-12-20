@@ -4,6 +4,7 @@ set -euo pipefail
 sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
 case "$model" in
+    scripted-publication|scripted-checkout) ;;
     scripted-provisional|scripted-decision) ;;
     scripted-example|scripted-percent-series|scripted-percent-claude) ;;
     scripted-cache|scripted-cache-claude|scripted-cache-drop|scripted-cache-drop-claude|scripted-cache-ask|scripted-cache-ask-claude) ;;
@@ -26,6 +27,8 @@ if [[ "$model" == order-stub ]]; then scenario=order; test "$#" == 2; fi
 if [[ "$model" == failure-stub ]]; then scenario=S06; test "$#" == 2; fi
 if [[ "$model" == scripted-* || "$model" == mixed-stub ]]; then scenario=S02; test "$#" == 2; fi
 if [[ "$model" == scripted-scope* || "$model" == scripted-unique* ]]; then scenario=S01; fi
+if [[ "$model" == scripted-publication ]]; then scenario=S01; fi
+if [[ "$model" == scripted-checkout ]]; then scenario=S04; fi
 if [[ "$model" == scripted-decision ]]; then scenario=S06; fi
 if [[ "$model" == scripted-quota ]]; then scenario=quota; fi
 if [[ "$model" == scripted-provisional ]]; then scenario=provisional; fi
@@ -75,6 +78,16 @@ if [[ "$model" == offline-stub ]]; then
 fi
 if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub || "$model" == failure-stub ]]; then
     driver=repair.py
+    if [[ "$model" == scripted-publication || "$model" == scripted-checkout ]]; then
+        driver=publication.py
+        if [[ "$model" == scripted-publication ]]; then
+            python3 -B scripts/casual-round1/publication.py --prepare "$lab/artifacts" "$scratch/scripts/casual-eval/stale.json"
+            extra="$extra stale.json"
+        else
+            python3 -B scripts/casual-round1/checkout_browser.py --source > "$scratch/scripts/casual-eval/checkout.ts"
+            extra="$extra checkout.ts"
+        fi
+    fi
     if [[ "$model" == scripted-decision ]]; then
         driver=decision.py
         python3 -B scripts/casual-round1/decision.py --prepare "$lab/artifacts" "$scratch/scripts/casual-eval/answers.json"
@@ -196,6 +209,10 @@ $dest/launch casual $scenario $model </dev/null"
 )
 if [[ $# == 2 ]]; then
     if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub || "$model" == failure-stub ]]; then
+        if [[ "$model" == scripted-publication || "$model" == scripted-checkout ]]; then
+            python3 -B scripts/casual-round1/publication.py --audit "$out/transcript.jsonl" |
+                tee "$out/checks.json"
+        fi
         if [[ "$model" == scripted-decision ]]; then
             python3 -B scripts/casual-round1/decision.py --audit "$out/transcript.jsonl" |
                 tee "$out/checks.json"

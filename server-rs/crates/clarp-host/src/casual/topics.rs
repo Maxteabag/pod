@@ -107,7 +107,7 @@ pub(super) fn constraint(text: &str) -> bool {
         .any(|prefix| words.starts_with(prefix))
 }
 
-fn scope(brief: &str, additions: &Value) -> String {
+pub(super) fn scope(brief: &str, additions: &Value) -> String {
     let mut reply = if !brief.is_empty() && brief.len() <= 360 && public_words(brief) {
         format!("Your brief was “{brief}”")
     } else {
@@ -181,15 +181,23 @@ pub(super) fn answer(text: &str, mirror: &Value) -> Option<(Action, String)> {
     let brief = mirror["brief"].as_str()?;
     // Quote the assignment as requested work. It is not a status report.
     let normalized = words.replace('’', "'");
+    let question = normalized.trim_end_matches('?');
+    let question = ["please ", "can you remind me ", "could you remind me "]
+        .iter()
+        .find_map(|s| question.strip_prefix(s))
+        .unwrap_or(question);
     if matches!(
-        normalized.trim_end_matches('?'),
+        question,
         "what's the scope"
             | "what is the scope"
             | "what's in scope"
             | "what did i ask you to do"
             | "what are we working on"
     ) {
-        return Some((Action::Citation, scope(brief, &mirror["amendments"])));
+        let action = mirror["brief_turn"]
+            .as_u64()
+            .map_or(Action::Citation, |turn| Action::Scope { turn });
+        return Some((action, scope(brief, &mirror["amendments"])));
     }
     // Deliver the original constraint, even when the current worker cannot
     // accept it immediately. Don't claim it has already been applied.

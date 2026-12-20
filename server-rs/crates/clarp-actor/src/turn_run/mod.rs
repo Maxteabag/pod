@@ -369,6 +369,7 @@ impl Actor {
                 casual_text = message.text_chat && message.origin.is_user() && opening.is_none();
                 if casual_text {
                     let mut reminder = view.reminder(&self.profile.session);
+                    reminder.push_str(casual_results::checkout_guidance(&message.text));
                     if message.text.split(|c: char| !c.is_alphanumeric()).any(|w| {
                         matches!(w.to_ascii_lowercase().as_str(), "debug" | "fix" | "repair" | "refactor" | "tests" | "test" | "bug")
                     }) {

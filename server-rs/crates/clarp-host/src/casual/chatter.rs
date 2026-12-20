@@ -49,6 +49,8 @@ fn side_answer(text: &str) -> String {
                 "the run ",
                 "that run ",
                 "it ",
+                "step one ",
+                "`.git/batches`",
                 "i couldn't check whether it",
                 "i don't know whether it",
                 "i haven't seen it",
@@ -80,13 +82,22 @@ fn side_answer(text: &str) -> String {
             "didn't finish",
             "ended without",
             "never finished",
+            "never reached",
+            "never got to",
+            "did not finish",
             "couldn't start",
         ]
         .iter()
         .any(|claim| words.contains(claim));
-        let repeat = ["re-run", "rerun", "run it again", "restart it"]
-            .iter()
-            .any(|claim| words.contains(claim));
+        let repeat = [
+            "re-run",
+            "rerun",
+            "run it again",
+            "restart it",
+            "run it all the way",
+        ]
+        .iter()
+        .any(|claim| words.contains(claim));
         let conditional = sentence.starts_with("if ") || sentence.starts_with("unless ");
         if !conditional && ((about_check && status) || ((removed || about_check) && repeat)) {
             removed = true;
@@ -207,6 +218,8 @@ fn casual_side_advice_does_not_report_a_stale_replay() {
         side_answer(note),
         "Only proposed roles. Keep exports offline."
     );
+    let scope = "Fix the checkout.\n\n**Replay status:** `python3 replay.py` didn't finish. `.git/batches` only shows tick 8 and never got to tick 22. It also never reached the tests. Step one is still to run it all the way through.\n\nPreserve the API.";
+    assert_eq!(side_answer(scope), "Fix the checkout.\n\nPreserve the API.");
     for text in [
         "If the replay was interrupted, inspect its output.",
         "I haven't seen replay.py in the index.",

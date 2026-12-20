@@ -514,3 +514,21 @@ own completed answer at settlement. No network or model scores.
 cache pivot using the Claude protocol. The question must receive the
 same final answer under its original trace on a retry, at refresh, and
 after the independent repair checks. The provider cannot answer it.
+
+## Scope publication and concurrent checkout submissions
+
+`scripted-publication` holds an earlier constraint while scope is being
+read. Verify publication includes that change. Sample scope and count
+before the first replay milestone, after batch 8 and after batch 22.
+The network-disabled chatter adapter holds the digest-verified stale
+replies as a negative control. Record the child before and after the
+answers and require the same replies at settlement.
+
+`python3 -B scripts/casual-round1/checkout_browser.py` compares both
+archived synthetic modules and a corrected copy in offline Chromium.
+It verifies the recorded transcript and Git blob identities, retains
+the theme implementation and substitutes only the submit function.
+The callback is an in-memory test double. Run `scripted-checkout` to
+type-check that copy in the VM and confirm targeted duplicate-submit
+guidance in the real Host's provider input. Its scripted provider records
+the prompt without making edits. No captures or model grades are produced.

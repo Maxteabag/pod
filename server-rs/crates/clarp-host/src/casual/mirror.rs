@@ -153,6 +153,7 @@ pub(super) async fn snapshot(member: &Member) -> Result<Value, Unavailable> {
         let subject = super::topics::anchor(&message.text, &mirror["recent"]);
         let brief = clarp_kernel::chat_view::excerpt(subject, 1800);
         mirror["brief"] = brief.into();
+        mirror["brief_turn"] = live.turn.0.into();
         mirror["amendments"] = amendments(&page, &live.message_id, live.turn.0).into();
     }
     let tools: Vec<_> = live
@@ -184,6 +185,42 @@ pub(super) async fn snapshot(member: &Member) -> Result<Value, Unavailable> {
     mirror["work"] = json!({"active":live.is_some(),"tools":tools,"jobs":jobs,
         "waiting":view.status.listed_queue_depth,"artifacts":artifacts});
     Ok(mirror)
+}
+
+/// Earlier sends can still be acquiring their position while the chatter
+/// reads the mirror. Reconcile on the actor thread, next to the actual
+/// reply commit. Never attribute another task's state to this question.
+pub(crate) fn published_scope(
+    actor: &clarp_actor::Actor,
+    turn: u64,
+) -> Result<Option<String>, clarp_actor::ActorError> {
+    let Some(live) = actor
+        .status()
+        .live
+        .filter(|l| l.turn.0 == turn && l.origin.is_user())
+    else {
+        return Ok(None);
+    };
+    let Some(row) = actor
+        .row(&live.message_id)?
+        .filter(|row| row.coordination.is_none())
+    else {
+        return Ok(None);
+    };
+    let Entry::Message(message) = row.entry else {
+        return Ok(None);
+    };
+    if !message.origin.is_user() || message.sender.is_some() || message.in_call() {
+        return Ok(None);
+    }
+    let page = actor.tail_of(256, Which::chat(false).hide_coordination().by_send())?;
+    let fresh = history(&page, Some(turn));
+    let subject = super::topics::anchor(&message.text, &fresh["recent"]);
+    let brief = clarp_kernel::chat_view::excerpt(subject, 1800);
+    Ok(Some(super::topics::scope(
+        &brief,
+        &amendments(&page, &live.message_id, turn).into(),
+    )))
 }
 
 #[test]
