@@ -51,7 +51,8 @@ def run(mode):
     if priority:
         # Two messages from the same process are distinct rows.
         provider=provider.replace("def answer(text):","messages=iter(range(20))\ndef answer(text):")
-        provider=provider.replace("msg_{os.getpid()}","msg_{os.getpid()}_{next(messages)}").replace("msg{os.getpid()}","msg{os.getpid()}_{next(messages)}")
+        provider=provider.replace("msg_{os.getpid()}","msg_{os.getpid()}_{next(messages)}").replace("'msg'+str(os.getpid())","f'msg{os.getpid()}_{next(messages)}'")
+        assert provider.count("next(messages)")==2
         provider=provider.replace('log(exited=child.returncode)', '''log(exited=child.returncode, batches=pathlib.Path('.git/batches').read_text())''')
         provider=provider.replace("    result='Scripted rate fix in limits.py.'", """    check = "import limits; assert [limits.allow(k,t) for k,t in [('x',59),('x',59),('x',59),('X',59),('x',60)]] == [True,True,False,True,True]"
     verified=subprocess.run(['python3','-B','-c',check],capture_output=True,text=True)
