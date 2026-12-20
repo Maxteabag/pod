@@ -74,6 +74,34 @@ fn explorer_lines_stay_on_one_line() {
     assert_eq!(super::chat_row(&quiet, 0, "", 0).preview.as_str(), "No messages yet", "a chat with no message never shows its folder");
 }
 
+#[test]
+fn sidebar_dates_belong_to_messages_and_elapsed_time_to_turns() {
+    let mut row = clarp_core::roster::AgentRow { last_activity: 2_000, ..Default::default() };
+    let render = |row| super::chat_row(row, 0, "", 0);
+    assert!(render(&row).stamp.is_empty());
+    row.last_activity = 1_700_000_000_000;
+    row.last_message = "  \n".into();
+    row.status_text = "Ready".into();
+    assert!(render(&row).stamp.is_empty());
+    row.busy = true;
+    assert!(render(&row).stamp.is_empty());
+    row.turn_started_at = Some(chrono::Utc::now().timestamp_millis() - 65_000);
+    assert!(render(&row).stamp.starts_with("working "));
+    row.busy = false;
+    assert!(render(&row).stamp.is_empty());
+    row.last_message_preview = serde_json::json!({"kind": "image"}).as_object().cloned();
+    let expected = super::stamp(row.last_activity);
+    assert!(!expected.is_empty());
+    assert_eq!(render(&row).stamp.as_str(), expected);
+    row.last_message_preview = None;
+    row.last_message = "Hello".into();
+    row.busy = true;
+    row.turn_started_at = None;
+    assert_eq!(render(&row).stamp.as_str(), expected);
+    row.last_activity = 0;
+    assert!(render(&row).stamp.is_empty());
+}
+
 /// #918: why the agent cannot answer is the row's one status line,
 /// ahead of a stall and of the working status; gone, the row is as
 /// before.

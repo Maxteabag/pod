@@ -421,6 +421,8 @@ pub(super) fn sidebar_check(out: String) {
                 ElementQuery::from_root(window).match_predicate(|e| e.accessible_id().is_some_and(|a| a == "list-rooms")).find_first().and_then(|e| e.accessible_label()).map(|l| l.to_string()).unwrap_or_default()
             };
             check(window.get_rooms().row_count() > 0 || rooms == "Agent conversations, none yet", &format!("with no agent conversations their row shows no 0: {rooms:?}"));
+            check(window.get_chats().iter().any(|r| r.session == "mike" && r.stamp.is_empty()),
+                "an idle row without a message omits its activity timestamp");
             // Mike's turn started 65 s ago by the Host's clock.
             let started = chrono::Utc::now().timestamp_millis() - 65_000;
             let busy = serde_json::json!({"session": "mike", "set": {"busy": true, "latest_state": "thinking", "status_text": "Thinking", "turn_started_at": started}});
@@ -450,7 +452,8 @@ pub(super) fn sidebar_check(out: String) {
                 return false;
             }
             check(mike.stamp != first.as_str(), &format!("the timer ticks by itself: {first} then {}", mike.stamp));
-            let idle = serde_json::json!({"session": "mike", "set": {"busy": false, "latest_state": "idle", "status_text": "", "turn_started_at": 0}});
+            let idle = serde_json::json!({"session": "mike", "set": {"busy": false, "latest_state": "idle",
+                "status_text": "", "turn_started_at": 0, "last_message": "Done", "last_activity": chrono::Utc::now().timestamp_millis()}});
             check(control("/__control/agent", &idle).is_ok(), "Mike's turn ends");
             true
         })),
