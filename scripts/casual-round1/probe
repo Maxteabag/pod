@@ -4,7 +4,7 @@ set -euo pipefail
 sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
 case "$model" in
-    scripted-brief|scripted-brief-ack) ;;
+    scripted-brief|scripted-brief-ack|scripted-brief-depth) ;;
     scripted-compat-ack|scripted-compat-late|scripted-compat-codex|scripted-compat-claude|scripted-compat-plain|scripted-compat-unbound) ;;
     scripted-contract-status|scripted-contract-repair|scripted-contract-restored|scripted-contract-errors|scripted-contract-restart|scripted-contract-direct|scripted-contract-late|scripted-contract-conflict|scripted-contract-spoof) ;;
     scripted-updates-notice-codex|scripted-updates-notice-claude|scripted-updates-notice-truncated|scripted-updates-success|scripted-updates-codex|scripted-updates-claude|scripted-updates-direct|scripted-updates-wrapped|scripted-updates-quiet|scripted-updates-truncated|scripted-updates-session|scripted-updates-conversation) ;;
@@ -93,9 +93,10 @@ if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub ||
     driver=repair.py
     if [[ "$model" == scripted-brief* ]]; then
         driver=brief.py
+        if [[ "$model" == scripted-brief-depth ]]; then driver=depth.py; fi
         git archive a2c48cb4b1dc5b86a8b5ada57552f401c705d922 server-rs/tools/casual-lab/brief.py |
             tar -xf - -C "$scratch/scripts/casual-eval"
-        python3 -B scripts/casual-round1/brief.py --prepare "$lab/artifacts" > "$scratch/scripts/casual-eval/brief.txt"
+        python3 -B "scripts/casual-round1/$driver" --prepare "$lab/artifacts" > "$scratch/scripts/casual-eval/brief.txt"
         extra="$extra brief.txt"
     fi
     if [[ "$model" == scripted-compat-* ]]; then
@@ -319,7 +320,7 @@ if [[ $# == 2 ]]; then
                 tee "$out/checks.json"
         fi
         if [[ "$model" == scripted-brief* ]]; then
-            python3 -B scripts/casual-round1/brief.py --audit "$out/transcript.jsonl" |
+            python3 -B "scripts/casual-round1/$driver" --audit "$out/transcript.jsonl" |
                 tee "$out/checks.json"
         fi
         tail -1 "$out/transcript.jsonl"
