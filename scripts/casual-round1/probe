@@ -4,6 +4,7 @@ set -euo pipefail
 sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
 case "$model" in
+    scripted-unique|scripted-unique-ordered|scripted-unique-failure) ;;
     scripted-recovery-reported|scripted-recovery-missing|scripted-recovery-truncated) ;;
     scripted-status|scripted-mix|scripted-control) ;;
     scripted-burst|scripted-burst-plain|scripted-burst-claude|scripted-burst-after|scripted-burst-cancel|scripted-burst-stop|scripted-burst-fail|scripted-burst-session|scripted-burst-conversation|scripted-burst-preserve) ;;
@@ -18,7 +19,7 @@ if [[ "$model" == pivot-* ]]; then scenario=R01; test "$#" == 2; fi
 if [[ "$model" == order-stub ]]; then scenario=order; test "$#" == 2; fi
 if [[ "$model" == failure-stub ]]; then scenario=S06; test "$#" == 2; fi
 if [[ "$model" == scripted-* || "$model" == mixed-stub ]]; then scenario=S02; test "$#" == 2; fi
-if [[ "$model" == scripted-scope* ]]; then scenario=S01; fi
+if [[ "$model" == scripted-scope* || "$model" == scripted-unique* ]]; then scenario=S01; fi
 if [[ "$model" == scripted-quota ]]; then scenario=quota; fi
 if [[ "$model" == scripted-recovery-* ]]; then scenario=S13; fi
 if [[ "$model" == scripted-burst* ]]; then scenario=B-BURST; fi
@@ -63,6 +64,7 @@ if [[ "$model" == offline-stub ]]; then
 fi
 if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub || "$model" == failure-stub ]]; then
     driver=repair.py
+    if [[ "$model" == scripted-unique* ]]; then driver=unique.py; fi
     if [[ "$model" == scripted-scope* || "$model" == scripted-quota ]]; then
         driver=scope.py
         if [[ "$model" == scripted-quota ]]; then driver=quota.py; fi
