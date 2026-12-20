@@ -3,6 +3,10 @@
 use super::*;
 
 pub(super) fn requested(text: &str) -> bool {
+    wants_result(text, true)
+}
+
+fn wants_result(text: &str, passed: bool) -> bool {
     let lower = text.to_ascii_lowercase().replace('’', "'");
     if [
         "no updates",
@@ -16,6 +20,9 @@ pub(super) fn requested(text: &str) -> bool {
         "final only",
         "only the final",
         "no more updates",
+        "no interim",
+        "stop sending",
+        "just the final",
         "don't keep me",
         "do not keep me",
         "without updates",
@@ -28,18 +35,19 @@ pub(super) fn requested(text: &str) -> bool {
     }
     lower.split(['.', '!', '\n', ';']).any(|part| {
         let part = part.trim();
-        matches!(
-            part.strip_prefix("please ").unwrap_or(part),
-            "let me know when something meaningful happens"
-                | "keep me posted"
-                | "keep me updated"
-                | "send progress updates"
-                | "keep me posted on progress"
-                | "tell me when the tests finish"
-                | "let me know when the tests finish"
-                | "let me know when the tests pass"
-                | "keep me in the loop"
-        )
+        let request = part.strip_prefix("please ").unwrap_or(part);
+        (passed && request == "let me know when the tests pass")
+            || matches!(
+                request,
+                "let me know when something meaningful happens"
+                    | "keep me posted"
+                    | "keep me updated"
+                    | "send progress updates"
+                    | "keep me posted on progress"
+                    | "tell me when the tests finish"
+                    | "let me know when the tests finish"
+                    | "keep me in the loop"
+            )
     })
 }
 
@@ -140,6 +148,9 @@ pub(super) fn milestone(
     let Some((passed, failed)) = counts(&message.text, call, cwd) else {
         return Ok(None);
     };
+    if failed > 0 && !wants_result(&message.text, false) {
+        return Ok(None);
+    }
     let total = passed + failed;
     // Stable keys survive new attempts, reattachment and the repair handoff.
     // Only a green rerun covering at least the earlier count warrants a
@@ -151,11 +162,14 @@ pub(super) fn milestone(
             let Some(Entry::Note(note)) = Entry::from_item(&prior).ok().flatten() else {
                 return Ok(None);
             };
-            let prior_total = note
-                .text
-                .split_once(" of ")
-                .and_then(|(_, rest)| rest.strip_suffix(" tests failed."))
-                .and_then(|s| s.parse::<usize>().ok());
+            let prior_total = if note.text == "The test failed." {
+                Some(1)
+            } else {
+                note.text
+                    .split_once(" of ")
+                    .and_then(|(_, rest)| rest.strip_suffix(" tests failed."))
+                    .and_then(|s| s.parse::<usize>().ok())
+            };
             if note.turn != turn.0
                 || note.trace_id != message.trace_id
                 || prior_total.is_none_or(|n| n > total)
@@ -196,10 +210,13 @@ fn casual_progress_needs_affirmative_request_and_matching_test_evidence() {
         "Fix it.",
         "Keep me posted?",
         "Stay quiet. Keep me posted.",
+        "Keep me posted. Actually, just the final.",
         "Show `keep me posted`.",
     ] {
         assert!(!requested(request));
     }
+    assert!(requested("Let me know when the tests pass."));
+    assert!(!wants_result("Let me know when the tests pass.", false));
     let path = std::path::Path::new("/work");
     let text = "First run python3 demo.py and let it finish. Keep me updated.";
     let mut call = ToolCall {
