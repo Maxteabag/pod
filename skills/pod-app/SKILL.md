@@ -1,17 +1,60 @@
 ---
 name: pod-app
-description: Inspect and control paired Pod iOS and Desktop apps, their settings, saved Hosts, menu bar, navigation, audio, Oracle and workflow presets.
+description: Discover and run Pod iOS and Desktop commands, inspect live UI, edit drafts and themes, control chats, calls, settings and saved Hosts.
 ---
 
 # Pod app control
 
-Use on a Host advertising `client_control` (contract 273+) with an iOS or Desktop app that publishes device state. The CLI uses the current turn's Host and credentials. No approval step is needed.
+Use on a Host advertising `client_control` (contract 274+) with an iOS or Desktop app that publishes device state. The CLI uses the current turn's Host and credentials. No approval step is needed.
 
 **Inspect first.** Run `pod-app devices --json`, then `pod-app state --device ID --json` and `pod-app schema --device ID --json`. Use the actual device ID, setting paths, Host IDs and supported actions. Schema lists the Host vocabulary and the online clients' supported actions. State is the last report. Online means seen within 90 seconds. Ask for a new report with `pod-app do state.refresh --device ID`.
 
 Use `--device ID` for one app. `ios`, `desktop` and `all` include offline devices. Without a selector, device commands use the most recently seen app. Devices, schema and history default to the fleet. All commands accept `--json`. Add `--wait-ms 5000` to wait for receipts (default 0, maximum 15000). Check each command ID and status. **Pending means queued**, including after a timeout. Check `pod-app history --device ID --limit 20` before repeating any action. Pending commands expire after 24 hours. On failure inspect the error and current state.
 
-## Examples
+## Live commands and UI
+
+Host contract 275 (`client_control_v2`) adds discovery for iOS and Desktop builds that publish a command catalog and UI. Check what each app actually advertises. Older apps can still use the contract 274 examples below.
+
+```sh
+pod-app commands --device ID --json
+pod-app commands --category chat --search pin --device ID
+pod-app ui --device ID --json
+pod-app do open.artifact --params '{"id":"ARTIFACT_ID"}' --device ID --wait-ms 5000
+```
+
+Use `do` with **any** advertised ID and a JSON object matching its `params_schema`. New client commands work immediately. Read `available` and `disabled_reason` for context. The client decides at execution time and returns the receipt. To queue an unlisted ID for a v2 client, add `--force` to `do`. A group dispatch requires every target to support the ID. Select one device for platform-specific commands.
+
+`commands` and `ui` return the last report even offline. Check `devices` for freshness. Schema includes `device_commands` and `ui` for the most recently seen online device matching the selector. UI can include the active sheet, chat and item, draft, search, tabs, Theme Studio and focus. Treat drafts as private. Check the active chat before sending. `composer get` reads the reported text. A missing UI or draft returns null.
+
+### Shortcuts
+
+Use `--device ID` on each call. For commands that return data, such as `chat list` and `call status`, use `--wait-ms 5000` and read the receipt result.
+
+```text
+open artifact|decision|story|dashboard|media|goal ID
+open settings SECTION
+composer get
+composer set|append TEXT
+composer clear
+composer send [TEXT]
+chat list
+chat open SESSION [--host-id ID]
+chat new [NAME] [--backend B] [--model M] [--cwd PATH] [--persona P]
+chat pin|unpin|snooze|unsnooze|mute|unmute|archive|unarchive SESSION
+chat search QUERY
+theme-studio open|preview [ID]
+theme-studio close|reset
+theme-studio set-token KEY VALUE
+theme-studio save [NAME]
+theme-studio delete ID
+call status|end|mute|unmute|speaker
+call start|add|hold|resume|switch|remove SESSION
+app check-update|apply-update|reload|dismiss-sheet|focus-search|copy-diagnostics
+```
+
+For example, `pod-app composer append " next step" --device ID` preserves text literally. To pass text starting with an option, put options first and use `pod-app --device ID composer set -- "--help"`. Theme token values accept JSON or plain strings.
+
+## Contract 274 examples
 
 Replace IDs, routes and values with those supported by the selected app.
 

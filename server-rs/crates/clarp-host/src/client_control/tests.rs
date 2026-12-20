@@ -3,10 +3,13 @@ use crate::edge::FEATURES;
 
 #[test]
 fn client_control_routes_are_classified_and_advertised() {
-    assert!(FEATURES.contains(&("client_control", 273)));
+    assert!(FEATURES.contains(&("client_control", 274)));
+    assert!(FEATURES.contains(&("client_control_v2", 275)));
     for path in [
         "devices",
         "devices/{device_id}/state",
+        "devices/{device_id}/commands",
+        "devices/{device_id}/ui",
         "schema",
         "devices/{device_id}/pending",
         "commands/{command_id}",
@@ -31,4 +34,29 @@ fn device_presence_is_based_on_host_time() {
     assert!(d.online(201));
     assert!(!d.online(90_200));
     assert_eq!(d.view(90_200)["last_seen_ms"], 200);
+}
+
+#[test]
+fn catalog_is_device_local_and_availability_is_advisory() {
+    let legacy = json!({"supported_actions":["extension.old"]});
+    assert!(schema::valid_extensions(&legacy));
+    assert!(schema::accepts(&legacy, "extension.old", false));
+    assert!(schema::accepts(&legacy, "state.refresh", false));
+    assert!(!schema::accepts(&legacy, "future", true));
+    let mut state = json!({"commands":[{"id":"custom","category":"panel","description":"Toggle",
+        "params_schema":{},"available":false,"disabled_reason":"Draft open"}]});
+    assert!(schema::valid_extensions(&state));
+    assert!(schema::accepts(&state, "custom", false));
+    assert!(!schema::accepts(&state, "future", false));
+    assert!(schema::accepts(&state, "future", true));
+    assert!(schema::accepts(
+        &json!({"features":["client_control_v2"]}),
+        "future",
+        true
+    ));
+    state["commands"][0]["id"] = json!(" ");
+    assert!(!schema::valid_extensions(&state));
+    assert!(!schema::valid_extensions(
+        &json!({"ui":{"route":"chats","visible_tabs":"wrong"}})
+    ));
 }

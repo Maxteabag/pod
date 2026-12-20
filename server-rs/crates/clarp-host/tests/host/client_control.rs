@@ -182,7 +182,6 @@ fn targeted_queue_survives_a_crash_and_preserves_order() {
 fn real_agent_tool_preset_and_rollback() {
     let place = Place::new("control-tool");
     let host = place.start_with_token(OWNER);
-    let agent = clarp_host::tool_token(OWNER);
     sync(&host, "d", "desktop", "before");
     host.post("/client-control/devices/d/snapshot", json!({}));
     sync(&host, "d", "desktop", "after");
@@ -198,33 +197,7 @@ fn real_agent_tool_preset_and_rollback() {
         host.get("/client-control/presets")["presets"]["focus"],
         preset
     );
-    let bin = place.root.join("bin");
-    let tools = place.root.join("tools");
-    std::fs::create_dir_all(&bin).unwrap();
-    std::fs::create_dir_all(&tools).unwrap();
-    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_clarp-host"), bin.join("clarp-host")).unwrap();
-    let app = tools.join("pod-app");
-    std::fs::copy(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/pod-app"),
-        &app,
-    )
-    .unwrap();
-    let cli = |args: &[&str]| -> Value {
-        let out = place
-            .command(&app)
-            .env("POD_TOOL_TOKEN", &agent)
-            .env("POD_HOST_ADDR", &host.address)
-            .env("POD_SESSION", "alice")
-            .args(args)
-            .args(["--device", "d", "--json"])
-            .ended();
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        serde_json::from_slice(&out.stdout).unwrap()
-    };
+    let cli = pod_app(&place, &host);
     assert_eq!(cli(&["get", "appearance.theme"]), "after");
     let sent = cli(&["preset", "apply", "focus"]);
     assert_eq!(sent["commands"][0]["actor"], "alice");
@@ -280,4 +253,206 @@ fn fanout_waits_for_each_receipt_and_preserves_target_order() {
             assert_eq!(response["commands"][i]["status"], status);
         }
     });
+}
+
+fn pod_app<'a>(place: &'a Place, host: &'a Host) -> impl Fn(&[&str]) -> Value + 'a {
+    let agent = clarp_host::tool_token(OWNER);
+    let bin = place.root.join("bin");
+    let tools = place.root.join("tools");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(&tools).unwrap();
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_clarp-host"), bin.join("clarp-host")).unwrap();
+    let app = tools.join("pod-app");
+    std::fs::copy(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/pod-app"),
+        &app,
+    )
+    .unwrap();
+    move |args| {
+        let out = place
+            .command(&app)
+            .env("POD_TOOL_TOKEN", &agent)
+            .env("POD_HOST_ADDR", &host.address)
+            .env("POD_SESSION", "alice")
+            .args(args)
+            .args(["--device", "d", "--json"])
+            .ended();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).unwrap()
+    }
+}
+
+fn registry() -> Value {
+    let mut snapshot = state("d", "desktop", "new");
+    snapshot["ui"] = json!({"route":"chats","active_sheet":"details","active_chat":"alice",
+        "active_item":"item","composer_text":"draft","search_query":"filter",
+        "theme_studio_open":false,"visible_tabs":["chats"],"window_focus":true});
+    snapshot["commands"] = json!([{"id":"future.zoom","category":"Canvas","description":"Adjust scale",
+        "params_schema":{"type":"object","properties":{"factor":{"type":"number"}}},"available":true}]);
+    for id in [
+        "open.artifact",
+        "composer.append",
+        "chat.filter",
+        "theme_studio.set_token",
+        "call.add_agent",
+        "app.apply_update",
+    ] {
+        snapshot["commands"].as_array_mut().unwrap().push(json!({
+            "id":id,"category":"other","description":id,"params_schema":{},"available":true
+        }));
+    }
+    snapshot
+}
+
+#[test]
+fn dynamic_registry_survives_restart_and_receipt_replaces_it() {
+    let place = Place::new("control-registry");
+    let host = place.start_with_token(OWNER);
+    let mut snapshot = registry();
+    let (token, _) = pair(&host, "Desktop", "full");
+    assert_eq!(
+        host.ask_as(&token, "POST", "/client-control/state", Some(&snapshot))
+            .1["revision"],
+        1
+    );
+    host.kill();
+    let host = place.start_with_token(OWNER);
+    let agent = clarp_host::tool_token(OWNER);
+    let catalog = "/client-control/devices/d/commands";
+    let ui = "/client-control/devices/d/ui";
+    assert_eq!(
+        host.ask_as(&agent, "GET", catalog, None).1["commands"],
+        snapshot["commands"]
+    );
+    assert_eq!(host.ask_as(&agent, "GET", ui, None).1["ui"], snapshot["ui"]);
+    assert_eq!(
+        host.get("/client-control/schema")["device_commands"],
+        snapshot["commands"]
+    );
+    sync(&host, "legacy", "ios", "old");
+    assert_eq!(
+        host.get("/client-control/schema?device=d")["ui"],
+        snapshot["ui"]
+    );
+    assert_eq!(
+        host.get("/client-control/schema?device_id=legacy")["device_commands"],
+        json!([])
+    );
+    let send = "/client-control/commands";
+    for (target, force) in [("all", false), ("legacy", true)] {
+        assert_eq!(
+            host.ask(
+                "POST",
+                send,
+                Some(&json!({"target":target,"action":"future.zoom","force":force}))
+            )
+            .0,
+            400
+        );
+    }
+    assert_eq!(host.get("/client-control/history")["commands"], json!([]));
+    let mut events = stream(&host, &token);
+    let params = json!({"factor":1.5,"nested":[false,{"text":"æ"}]});
+    let result = host.ask_as(
+        &agent,
+        "POST",
+        send,
+        Some(&json!({"target":"d","action":"future.zoom","params":params})),
+    );
+    assert_eq!(result.0, 200);
+    let e = event(&mut events);
+    assert_eq!(e["action"], "future.zoom");
+    assert_eq!(e["params"], params);
+    assert_eq!(e["command_id"], result.1["commands"][0]["command_id"]);
+    let ack = format!("{send}/{}/receipt", e["command_id"].as_str().unwrap());
+    snapshot["commands"] = json!([]);
+    snapshot["ui"]["composer_text"] = json!("new draft");
+    host.post(
+        &ack,
+        json!({"status":"applied","device_id":"d","state":snapshot}),
+    );
+    assert_eq!(host.get(ui)["ui"], snapshot["ui"]);
+    assert_eq!(host.get(catalog)["commands"], json!([]));
+    assert_eq!(
+        host.ask(
+            "POST",
+            send,
+            Some(&json!({"target":"d","action":"future.zoom"}))
+        )
+        .0,
+        400
+    );
+}
+
+#[test]
+fn agent_cli_discovers_filters_and_dispatches_wave_two() {
+    let place = Place::new("control-wave-two");
+    let host = place.start_with_token(OWNER);
+    let snapshot = registry();
+    host.post("/client-control/state", snapshot.clone());
+    let cli = pod_app(&place, &host);
+    assert_eq!(cli(&["commands"])["commands"], snapshot["commands"]);
+    assert_eq!(
+        cli(&["commands", "--category", "canvas", "--search", "SCALE"])["commands"],
+        json!([snapshot["commands"][0]])
+    );
+    assert_eq!(
+        cli(&["commands", "--category", "other", "--search", "zoom"])["commands"],
+        json!([])
+    );
+    assert_eq!(cli(&["ui"]), snapshot["ui"]);
+    assert_eq!(cli(&["composer", "get"]), "draft");
+    for (args, id, params) in [
+        (
+            vec!["open", "artifact", "a"],
+            "open.artifact",
+            json!({"id":"a"}),
+        ),
+        (
+            vec!["composer", "append", "true"],
+            "composer.append",
+            json!({"text":"true"}),
+        ),
+        (
+            vec!["chat", "search", "alpha"],
+            "chat.filter",
+            json!({"query":"alpha"}),
+        ),
+        (
+            vec!["theme-studio", "set-token", "size", "2"],
+            "theme_studio.set_token",
+            json!({"key":"size","value":2}),
+        ),
+        (
+            vec!["call", "add", "alice"],
+            "call.add_agent",
+            json!({"session":"alice"}),
+        ),
+        (vec!["app", "apply-update"], "app.apply_update", json!({})),
+        (
+            vec!["do", "future.zoom", "--params", r#"{"factor":1.25}"#],
+            "future.zoom",
+            json!({"factor":1.25}),
+        ),
+        (
+            vec!["do", "future.queued", "--force"],
+            "future.queued",
+            json!({}),
+        ),
+    ] {
+        let sent = cli(&args);
+        assert_eq!(sent["commands"][0]["action"], id);
+        assert_eq!(sent["commands"][0]["params"], params);
+    }
+    assert_eq!(
+        host.get("/client-control/devices/d/pending")["commands"]
+            .as_array()
+            .unwrap()
+            .len(),
+        8
+    );
 }
