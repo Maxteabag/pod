@@ -47,9 +47,7 @@ if [[ "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub
     extra="$extra server-rs"
 fi
 dest="/var/tmp/casual-eval-$sha-reel-$(python3 -c 'import secrets;print(secrets.token_hex(6))')"
-if [[ $# == 3 ]]; then
-    out="$scratch"
-else
+if [[ $# == 2 ]]; then
     out="$lab/artifacts/$(date +%s%3N)-$track-$scenario-$(basename "$model")"
     mkdir -m 700 "$out"
     echo "$out"
@@ -58,6 +56,12 @@ else
         prefix="CASUAL_TEST_ACK_ONLY=1 "
     fi
     echo "${prefix}scripts/casual-round1/probe $sha $model" > "$out/command"
+fi
+# Stream matrix evidence immediately. A provider or recorder failure
+# must not erase observations made before the process exited.
+(
+if [[ $# == 2 ]]; then
+    exec > "$out/transcript.jsonl" 2> "$out/runner.log"
 fi
 tar -C "$scratch/scripts/casual-eval" -cf - launch inside.sh fixture.py run.py $extra |
 ssh -T ai-swarm "set -eu
@@ -75,10 +79,9 @@ chmod 755 $dest/{launch,clarp-host,clarp-shim}
 chmod 644 $dest/inside.sh $dest/*.py
 if test -d $dest/server-rs; then chmod -R a+rX $dest/server-rs; fi
 sha256sum $dest/clarp-* >&2
-$dest/launch casual $scenario $model </dev/null" > "$out/transcript.jsonl" 2> "$out/runner.log"
-if [[ $# == 3 ]]; then
-    cat "$out/transcript.jsonl"
-else
+$dest/launch casual $scenario $model </dev/null"
+)
+if [[ $# == 2 ]]; then
     if [[ "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub || "$model" == failure-stub ]]; then
         tail -1 "$out/transcript.jsonl"
         exit 0
