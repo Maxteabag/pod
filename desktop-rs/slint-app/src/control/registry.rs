@@ -19,28 +19,28 @@ macro_rules! commands {
     }
 }
 commands! {
-    SettingSet "setting.set" "key value:any";
+    SettingSet "setting.set" "key,value:any";
     SettingPatch "setting.patch" "patch:object";
-    HostAdd "host.add" "url name? pairing_code? token? activate?:boolean";
-    HostSwitch "host.switch" "host_id? name?";
-    HostEdit "host.edit" "host_id name? url?";
-    HostRemove "host.remove" "host_id? name?";
-    MenuSet "menubar.set" "tabs:array pinned_dashboards?:array";
-    MenuAdd "menubar.add" "tab index?:integer";
+    HostAdd "host.add" "url,name?,pairing_code?,token?,activate?:boolean";
+    HostSwitch "host.switch" "host_id?,name?";
+    HostEdit "host.edit" "host_id,name?,url?";
+    HostRemove "host.remove" "host_id?,name?";
+    MenuSet "menubar.set" "tabs:array,pinned_dashboards?:array";
+    MenuAdd "menubar.add" "tab,index?:integer";
     MenuRemove "menubar.remove" "tab";
     MenuReorder "menubar.reorder" "tabs:array";
     MenuPin "menubar.pin_dashboard" "dashboard_id";
     MenuUnpin "menubar.unpin_dashboard" "dashboard_id";
     NavOpen "nav.open" "route";
-    ChatOpen "chat.open" "session host_id?";
+    ChatOpen "chat.open" "session,host_id?";
     AudioMute "audio.mute" "";
     AudioUnmute "audio.unmute" "";
-    OracleStart "oracle.start" "fresh?:boolean contact?";
+    OracleStart "oracle.start" "fresh?:boolean,contact?";
     OracleStop "oracle.stop" "";
     CallStart "call.start" "session";
     CallEnd "call.end" "";
     SheetDismiss "sheet.dismiss" "";
-    PresetApply "preset.apply" "settings?:object route? host_id?";
+    PresetApply "preset.apply" "settings?:object,route?,host_id?";
     Refresh "state.refresh" "";
     Back "nav.back" "";
     Section "nav.settings_section" "section";
@@ -52,10 +52,10 @@ commands! {
     Dashboard "open.dashboard" "id";
     Media "open.media" "id";
     Goal "open.goal" "id";
-    New "chat.new" "name? backend? model? cwd? persona?";
+    New "chat.new" "name?,backend?,model?,cwd?,persona?";
     Pin "chat.pin" "session?";
     Unpin "chat.unpin" "session?";
-    Snooze "chat.snooze" "session? duration?";
+    Snooze "chat.snooze" "session?,duration?";
     Wake "chat.unsnooze" "session?";
     Mute "chat.mute" "session?";
     Unmute "chat.unmute" "session?";
@@ -81,12 +81,12 @@ commands! {
     Switch "call.switch_agent" "session";
     StudioOpen "theme_studio.open" "theme_id?";
     StudioClose "theme_studio.close" "";
-    Token "theme_studio.set_token" "key value:any";
+    Token "theme_studio.set_token" "key,value:any";
     Preview "theme_studio.preview" "source?";
     Save "theme_studio.save" "name?";
     Reset "theme_studio.reset" "";
     Delete "theme_studio.delete" "theme_id";
-    Resolve "decision.resolve" "id option_id? custom_text?";
+    Resolve "decision.resolve" "id,option_id?,custom_text?";
     Dismiss "decision.dismiss" "id";
     Next "story.next" "";
     Prev "story.prev" "";
@@ -96,15 +96,15 @@ commands! {
     Inspector "panel.inspector_toggle" "";
     Window "window.new" "";
     Focus "window.focus" "";
-    Pointer "window.pointer" "x:number y:number phase? button?";
-    Key "window.key" "text phase?";
+    Pointer "window.pointer" "x:number,y:number,phase?,button?";
+    Key "window.key" "text,phase?";
     Quit "app.quit" "";
     TrayMute "app.tray_mute" "muted:boolean";
     Check "app.check_update" "";
     Apply "app.apply_update" "";
     Reload "app.reload" "";
     Copy "app.copy_diagnostics" "";
-    Account "account.switch" "provider profile";
+    Account "account.switch" "provider,profile";
 }
 
 pub(super) fn legacy_ids() -> Vec<&'static str> {
@@ -118,7 +118,7 @@ pub(super) fn legacy_ids() -> Vec<&'static str> {
 fn schema(fields: &str) -> Value {
     let mut properties = json!({});
     let mut required = Vec::new();
-    for field in fields.split_whitespace() {
+    for field in fields.split(',').filter(|s| !s.is_empty()) {
         let (key, ty) = field.split_once(':').unwrap_or((field, "string"));
         if !key.ends_with('?') {
             required.push(key)
@@ -126,9 +126,9 @@ fn schema(fields: &str) -> Value {
         properties[key.trim_end_matches('?')] = match ty {
             "any" => json!({}),
             "array" => json!({"type":"array","items":{"type":"string"}}),
-            "MessageBlock" => schema("message_id index:integer"),
+            "MessageBlock" => schema("message_id,index:integer"),
             "ModuleJanitorDraft" => schema(
-                "hook:integer tier:integer debounce interval idle model prompt active:boolean",
+                "hook:integer,tier:integer,debounce,interval,idle,model,prompt,active:boolean",
             ),
             _ => json!({"type":ty}),
         };
@@ -152,7 +152,7 @@ fn callback_schema(args: &str) -> Value {
                 format!("arg{i}:{kind}")
             })
             .collect::<Vec<_>>()
-            .join(" "),
+            .join(","),
     )
 }
 

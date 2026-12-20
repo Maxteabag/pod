@@ -820,3 +820,7 @@ pub fn on_overlay_closed(window: &AppWindow, closed: &str) {
         }
     }
 }
+
+pub(crate) fn current_id() -> String {
+    super::CURRENT_ID.with_borrow(Clone::clone)
+}

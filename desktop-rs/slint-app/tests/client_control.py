@@ -29,8 +29,8 @@ class Host(ThreadingHTTPServer):
         if notify:
             self.events.put(cmd)
 
-    def wait(self, condition):
-        until = time.monotonic() + 20
+    def wait(self, condition, timeout=20):
+        until = time.monotonic() + timeout
         while not condition():
             assert not self.errors, self.errors
             assert child.poll() is None, child.returncode
@@ -111,6 +111,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def exercise(a, b):
+    # A cold software renderer can spend longer than a command timeout on
+    # startup. Begin timing receipts after the first authenticated upload.
+    a.wait(lambda: a.states, timeout=90)
     first = a.result("first")
     assert first["platform"] == "desktop" and "call.end" in first["supported_actions"]
     assert first["settings"]["appearance"]["theme"] == "orbital-rings"

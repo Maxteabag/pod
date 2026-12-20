@@ -23,7 +23,7 @@ fn sending_waits_for_uploads_and_appends_paths() {
     assert_eq!(outbound_text("hi", &[]).as_deref(), Some("hi"));
 }
 
-const PNG: &str = "/home/peter/.local/share/clarp-host/data/uploads/chat/u-0123456789abcdef01234567-shot.png";
+const PNG: &str = "/home/example/.local/share/clarp-host/data/uploads/chat/u-0123456789abcdef01234567-shot.png";
 
 #[test]
 fn upload_caption_and_image_only() {
