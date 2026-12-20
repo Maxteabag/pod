@@ -107,6 +107,8 @@ pub fn strip_prompt_context(text: &str) -> Option<String> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Answer,
+    /// Local evidence only. Never feed source lines to a model.
+    Citation,
     Cancel,
     Work,
     Steer,

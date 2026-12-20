@@ -2,6 +2,7 @@
 //! the same model, admission checks and steering as an ordinary owner send.
 mod chatter;
 mod mirror;
+mod source;
 mod topics;
 
 use crate::{agent::Unavailable, fleet::Member};
@@ -39,10 +40,35 @@ pub(crate) async fn decide(
         })
         .count()
         .into();
+    let observation = source::observation(text);
+    // Only a typed owner request on a live, owner-visible repair can
+    // consult local evidence. Never send checkout contents to a provider.
+    if observation
+        && mirror["brief"].is_string()
+        && !member.record.bound()
+        && !crate::features::package_control::managed(app)
+        && app.config.default_cwd == std::path::Path::new(&member.record.cwd)
+        && words.contains("quote")
+        && words.contains("line")
+    {
+        let cwd = app.config.default_cwd.clone();
+        let question = text.to_owned();
+        if let Ok(Some(answer)) =
+            tokio::task::spawn_blocking(move || source::quote(&cwd, &question)).await
+        {
+            return Ok((Action::Citation, answer));
+        }
+    }
     if !member.record.bound()
         && !crate::features::package_control::managed(app)
         && let Some(decision) = chatter::ask(mirror.clone(), text.to_owned()).await
     {
+        if observation && decision.0 != Action::Answer {
+            return Ok((
+                Action::Work,
+                "I'll check that without stopping the current work.".into(),
+            ));
+        }
         return Ok(decision);
     }
     if let Some(decision) = topics::answer(text, &mirror) {
@@ -139,6 +165,17 @@ pub(crate) fn project(rows: &mut Vec<Value>) {
         if row["role"] == "assistant"
             && let Some(obj) = row.as_object_mut()
         {
+            // A grounded citation is a final answer to its own question.
+            // Worker receipts remain notes and never count as answers.
+            if obj
+                .get("id")
+                .and_then(Value::as_str)
+                .is_some_and(|id| id.starts_with("casual-reply-u-"))
+                && obj.get("kind").and_then(Value::as_str) == Some("note")
+            {
+                obj.insert("phase".into(), "final".into());
+                obj.insert("kind".into(), Value::Null);
+            }
             obj.insert("display_cells".into(), Value::Array(Vec::new()));
             for field in [
                 "tools",
