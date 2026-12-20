@@ -88,7 +88,7 @@ fn finding<'a>(page: &'a Page, turn: u64, question: &str) -> Option<&'a str> {
     last
 }
 
-fn message(question: &str, module: Option<&str>, quota: bool) -> String {
+fn message(question: &str, module: Option<&str>, kind: Option<&str>, detail: &str) -> String {
     let lower = question.to_lowercase();
     let release = [
         "can we ship",
@@ -110,7 +110,7 @@ fn message(question: &str, module: Option<&str>, quota: bool) -> String {
     };
     if let Some(module) = module {
         text.push_str(&format!(
-            "\n\nPython reported a missing module: `{module}`. "
+            "\n\nPython reported that `{module}` is missing in this environment. "
         ));
         if lower.contains("payment") {
             text.push_str("No payment outcome was verified. ");
@@ -121,10 +121,19 @@ fn message(question: &str, module: Option<&str>, quota: bool) -> String {
     } else if release {
         text.push_str("\n\nThe reason is still unconfirmed.");
     }
-    if quota {
+    if kind == Some(clarp_kernel::failures::USAGE_LIMIT) {
         text.push_str("\n\nI've reached the usage limit. I can resume the check when it resets.");
     } else {
-        text.push_str("\n\nI can resume from the last confirmed step without making changes.");
+        // A request deadline says nothing about whether a payment ran.
+        text.push_str("\n\n");
+        if kind == Some(clarp_kernel::failures::TIMEOUT)
+            || detail
+                .trim()
+                .eq_ignore_ascii_case("the timeout of the request was reached")
+        {
+            text.push_str("My request timed out. ");
+        }
+        text.push_str("I can resume from the last confirmed step without making changes.");
     }
     text
 }
@@ -197,7 +206,8 @@ pub(super) async fn project(member: &Member, page: &Page, rows: &mut [Value]) {
         row["text"] = message(
             &question,
             module,
-            notice.kind.as_deref() == Some("usage_limit"),
+            notice.kind.as_deref(),
+            row["error"]["detail"].as_str().unwrap_or_default(),
         )
         .into();
     }
@@ -240,12 +250,23 @@ mod tests {
         ));
         assert!(finding(&page, 2, request).is_none());
         assert!(missing_module("ModuleNotFoundError: No module named 'secret: value'").is_none());
-        let text = message(request, None, true);
+        let text = message(request, None, Some("usage_limit"), "");
         assert!(
             text.contains(request)
                 && text.contains("Hold the release")
                 && text.contains("when it resets")
         );
+        let timeout = message(
+            "Run python3 payment.py. Can we ship?",
+            None,
+            Some("unknown"),
+            "the timeout of the request was reached",
+        );
+        assert!(
+            timeout.contains("My request timed out.")
+                && timeout.contains("couldn't confirm a payment result")
+        );
+        assert!(!timeout.contains("payment_adapter"));
         assert!(!text.contains("provider_sdk"));
     }
 }

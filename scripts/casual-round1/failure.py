@@ -95,7 +95,7 @@ def trial(root, mode):
         assert ("payment_adapter" in text) == (mode == "observed")
         assert "Readiness is unverified" in text and "safe to ship" not in text
         if mode == "observed":
-            assert "missing module" in text and "supplier" in text and "test environment" in text
+            assert "`payment_adapter` is missing" in text and "supplier" in text and "test environment" in text
         if mode == "quota":
             assert "usage limit" in text and "resets" in text
         assert terminal[0].get("phase") != "final"
