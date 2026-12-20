@@ -219,6 +219,11 @@ def exercise(a, b):
         assert catalog[key]["params_schema"]["type"] == "object"
         if owner != "PreviewWindow":
             assert catalog[key]["available"], key
+    assert "Paper Mono" in catalog["setting.set"]["description"]
+    a.enqueue("reading", "setting.set", key="appearance.font", value="Paper Mono")
+    assert a.result("reading")["settings"]["appearance"]["font"] == "Paper Mono"
+    a.enqueue("code", "setting.set", key="desktop.preferences.codefont", value="Paper Mono")
+    assert a.result("code")["settings"]["desktop"]["preferences"]["codefont"] == "Paper Mono"
     playback(a, catalog)
     a.enqueue("draft", "composer.set", text="Wave")
     assert a.result("draft")["ui"]["composer_text"] == "Wave"
@@ -236,6 +241,8 @@ def exercise(a, b):
     assert next(x for x in opened["commands"] if x["id"] == "theme_studio.save")["available"]
     a.enqueue("label", "theme_studio.set_token", key="label", value="Wave Two")
     assert a.result("label")["ui"]["active_sheet"] == "theme-studio"
+    a.enqueue("studio-font", "theme_studio.set_token", key="fontFamilies", value=["Paper Mono"])
+    assert a.result("studio-font")["ui"]["theme_studio_open"]
     a.enqueue("close", "ui.studio.cancel")
     assert not a.result("close")["ui"]["theme_studio_open"]
     a.enqueue("bad-arg", "ui.appwindow.setting_changed", arg0="theme", arg1="not an int")

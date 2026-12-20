@@ -54,6 +54,17 @@ app check-update|apply-update|reload|dismiss-sheet|focus-search|copy-diagnostics
 
 For example, `pod-app composer append " next step" --device ID` preserves text literally. To pass text starting with an option, put options first and use `pod-app --device ID composer set -- "--help"`. Theme token values accept JSON or plain strings.
 
+### Desktop fonts
+
+On Desktop builds that list Paper Mono in the `setting.set` description, use
+`pod-app set appearance.font "Paper Mono" --device ID` for the active theme
+or `pod-app set desktop.preferences.codefont "Paper Mono" --device ID` for
+code across themes. A saved Code font takes precedence over a monospace
+reading choice. In an open Theme Studio draft, use
+`pod-app theme-studio set-token fontFamilies '["Paper Mono"]' --device ID`
+for body text or set `grammar.displayFace` to `paper-mono` for headings
+when the key exists. Preview and check the receipt before saving.
+
 ### Audio and podcast playback
 
 On contract 275, check `pod-app commands --category audio --device ID` for the selected client's playback controls. Use the published audio artifact ID. Positions and deltas are in seconds. Chapter numbers are client indices. The optional `--speed` sets playback speed for the artifact. The older `audio speed` command changes the voice setting.
