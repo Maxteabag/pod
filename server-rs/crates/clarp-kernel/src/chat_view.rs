@@ -128,6 +128,8 @@ pub enum Action {
     Answer,
     /// Local evidence only. Never feed source lines to a model.
     Citation,
+    /// Refresh pending constraints on the actor thread before publishing.
+    Scope { turn: u64 },
     Inventory {
         turn: u64,
         snapshot: Box<TestInventory>,

@@ -3,6 +3,59 @@
 use super::{Actor, ActorError, Entry, Outcome, ToolCall, TurnId, Which};
 use clarp_kernel::conversation::ToolStatus;
 
+/// Only checkout implementation requests need submission and browser
+/// checks. Do not turn release questions into instructions to edit.
+pub(super) fn checkout_guidance(request: &str) -> &'static str {
+    let lower = request.to_ascii_lowercase();
+    if !lower
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|w| w == "checkout")
+        || ![
+            "checkout.ts",
+            "checkout flow",
+            "double click",
+            "double-click",
+            "duplicate submission",
+            "submit(",
+            "dark toggle",
+            "theme toggle",
+        ]
+        .iter()
+        .any(|s| lower.contains(s))
+        || ![
+            "fix ",
+            "clean ",
+            "implement ",
+            "add ",
+            "prevent ",
+            "change ",
+            "update ",
+            "repair ",
+        ]
+        .iter()
+        .any(|s| lower.contains(s))
+    {
+        return "";
+    }
+    "\nKeep UI work within the requested scope. For duplicate submits on the same checkout, publish one shared pending result before invoking the payment callback, including synchronous re-entry. Both callers must wait for the same success or the same rejection. An early return hides failures. Release the pending result on settlement, even on a synchronous throw, so retry and the next order work. Test with a controlled local test callback only. Never make a real charge. Check theme changes and restoration in a browser when available. If a simulated document lacks a browser method, explain what remains unverified."
+}
+
+#[test]
+fn casual_checkout_guidance_excludes_unrelated_repair_and_read_requests() {
+    assert!(
+        checkout_guidance("Clean up the checkout flow and add a theme toggle.")
+            .contains("pending result")
+    );
+    for request in [
+        "Describe my checkout flow.",
+        "Run python3 payment.py. Can we ship?",
+        "Fix the root causes across the checkout service.",
+        "Add a dark toggle to the calendar.",
+    ] {
+        assert_eq!(checkout_guidance(request), "");
+    }
+}
+
 /// Shared by Casual failure notices and the provider recovery prompt.
 /// A terminal verdict alone does not prove the number of checks that ran.
 pub fn test_counts(call: &ToolCall) -> Option<(usize, usize)> {

@@ -4,6 +4,8 @@ use clarp_kernel::chat_view::TestInventory;
 use std::path::Path;
 
 pub(crate) fn question(text: &str) -> bool {
+    let text = text.strip_prefix("please ").unwrap_or(text);
+    let text = text.strip_suffix(" right now").unwrap_or(text);
     matches!(
         text,
         "how many tests are there"

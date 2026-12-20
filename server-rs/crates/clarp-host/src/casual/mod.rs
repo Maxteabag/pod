@@ -3,6 +3,7 @@
 mod arithmetic;
 mod chatter;
 mod mirror;
+pub(crate) use mirror::published_scope;
 mod recovery;
 mod source;
 pub(crate) use source::inventory;
@@ -153,6 +154,9 @@ pub(crate) async fn decide(
         {
             return Ok((Action::Inventory { turn, snapshot: Box::new(snapshot) }, answer));
         }
+    }
+    if source::inventory::question(&words) && mirror["brief"].is_string() {
+        return Ok((Action::Work, "I can’t confirm the count from the files I can see. I’ll check the suite.".into()));
     }
     if observation && can_read && words.contains("quote") && words.contains("line") {
         let cwd = app.config.default_cwd.clone();

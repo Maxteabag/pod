@@ -602,6 +602,13 @@ impl Worker {
                     let result = actor.casual_retry_trace(&message).map(|trace| (trace, Outputs::default()));
                     return answered(result, answer).map(Some);
                 };
+                let (action, reply) = match action {
+                    clarp_kernel::chat_view::Action::Scope { turn } => {
+                        let scope = crate::casual::published_scope(actor, turn)?.unwrap_or(reply);
+                        (clarp_kernel::chat_view::Action::Citation, scope)
+                    }
+                    other => (other, reply),
+                };
                 let mut trace = message.trace_id.clone();
                 if matches!(action, clarp_kernel::chat_view::Action::Answer
                     | clarp_kernel::chat_view::Action::Citation
