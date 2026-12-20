@@ -17,7 +17,7 @@ impl Worker {
             while_busy,
             ..
         } = ask
-            && (matches!(*while_busy, Busy::Asked(_))
+            && (matches!(*while_busy, Busy::Asked(_) | Busy::CasualWork)
                 || (*while_busy == Busy::Unasked
                     && *admission == Admission::Queue
                     && marks.coordination.is_none()
@@ -36,6 +36,14 @@ impl Worker {
                 if !more {
                     break;
                 }
+            }
+            // Decide on the actor thread after reading the spool. An
+            // additional request cannot interrupt the existing operation
+            // simply because a provider lacks a steering window.
+            if *while_busy == Busy::CasualWork
+                && !self.actor.as_ref().is_some_and(Actor::steerable)
+            {
+                *while_busy = Busy::Asked(WhileBusy::AfterTurn);
             }
             if let Busy::Asked(asked) = *while_busy {
                 let plan =
@@ -124,7 +132,7 @@ impl Worker {
             && marks.coordination.is_none()
             && !transit_holds_queue
             // The owner asked for it to wait for the running turn (feature `send_while_busy`).
-            && !matches!(while_busy, Busy::Planned(Plan::Wait(_) | Plan::Steer))
+            && !matches!(while_busy, Busy::CasualWork | Busy::Planned(Plan::Wait(_) | Plan::Steer))
             && let Some(actor) = self.actor.as_ref()
             && let Some(goes) = actor.owner_goes_first(&message.origin)?
             && !(Actor::fork_answers(message)
@@ -315,6 +323,7 @@ impl Worker {
                     } else if forked {
                     } else if sent.queued
                         && !waits
+                        && while_busy != Busy::CasualWork
                         && matches!(self.setup.record.backend.as_str(), "claude" | "agy")
                         && let Ok(Some(offer)) = actor.request_takeover_hold(turn, now)
                         && let Some(program) = clarp_backend::program(&self.setup.record.backend)
