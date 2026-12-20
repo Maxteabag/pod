@@ -88,6 +88,12 @@ pub(crate) async fn decide(
         .filter(|l| l.origin.is_user())
         .map(|l| l.turn.0);
     let mut mirror = mirror::snapshot(member).await?;
+    if let Some(brief) = mirror["brief"].as_str()
+        && let Some(note) = clarp_actor::implementation_note(brief, text)
+        && chatter::clean(&note)
+    {
+        return Ok((Action::Steer, note));
+    }
     if progress
         && let Some(turn) = observed
         && mirror["brief"]

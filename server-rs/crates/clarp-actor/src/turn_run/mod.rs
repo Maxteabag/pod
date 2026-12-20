@@ -263,10 +263,11 @@ impl Actor {
                     format!("Use the recorded outcome of the earlier check ({}). Do not rerun it. If the outcome is unknown or blocked, keep the plan provisional and hold the rollout.\n{edits}\nRead all corrections below in order. Apply the latest time limit in the final plan itself, even when already acknowledged. Allocate the work, verification and sign-off within that window. If required checks cannot fit, defer cutover. Require a tested healthy rollback target. Before claiming a file is untracked or ignored, verify its path with git ls-files and git check-ignore. Omit unverified repository claims. Distinguish a failing test from a reported incident. A similar symptom does not prove a cause. Unless that incident was reproduced on the affected path and verified after the fix, describe the link as a hypothesis and specify the missing check. Do not edit files or launch helpers.", &check[4..])
                 };
             } else if checking {
-                message.text = format!("{check} Only run this check now. Wait for its exit and report the actual result briefly. Do not edit anything or start further work.");
+                message.text = format!("{}. Only run this check now. Wait for its exit and report the actual result briefly. Do not start setup, fetch dependencies or edit files. Further instructions follow after the check.", check.trim_end_matches('.'));
             } else if writer.is_some() {
+                let edits = casual_check::effective(edits, together.iter().chain(carried_join_messages.iter()));
                 message.text = format!(
-                    "Before editing, verify that the earlier check finished. If its exit is unknown, establish that first. Earlier requirement (do not repeat a completed check): {}\nOriginal follow-up: {edits}\nRead all later instructions below in order before acting. Later corrections supersede earlier requests. Never perform a withdrawn edit.",
+                    "Before editing, verify that the earlier check finished. If its exit is unknown, establish that first. Earlier requirement (do not repeat a completed check): {}\nFollow-up: {edits}\nRead all later instructions below in order before acting. Later corrections supersede earlier requests. Never perform a withdrawn edit. Resolve the latest scope before setup, downloads, installation or file changes. Do not prepare even a temporary version of a rejected choice.",
                     &check[4..]
                 );
             }
