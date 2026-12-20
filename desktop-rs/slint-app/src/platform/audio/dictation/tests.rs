@@ -289,6 +289,8 @@ fn an_early_final_releases_only_its_own_lease_before_a_roster_refresh() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("mic");
     let mut audio = Audio {
+        speech_rate: clarp_core::audio::PLAYBACK_RATE,
+        auto_play: true,
         player: Default::default(),
         coordinator: None,
         remote: Default::default(),
