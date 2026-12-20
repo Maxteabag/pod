@@ -130,22 +130,34 @@ def trial(root):
         second = send("question", question)
         assert second != first
 
+        question_seen = None
+
         def complete_quote():
-            for row in rows():
+            nonlocal question_seen
+            page = rows()
+            sampled_ms = (time.monotonic_ns() - started) / 1e6
+            if question_seen is None:
+                for user in page:
+                    if (user.get("role") == "user" and user.get("text") == question
+                            and user.get("trace_id") == second):
+                        question_seen = sampled_ms
+                        log("question_visible", row=user, delay_ms=question_seen)
+                        break
+            for row in page:
                 if (row["role"] == "assistant" and row.get("audience") == "user"
                         and row["trace_id"] == second and row.get("phase") == "final"
                         and all(word in row["text"] for word in
                                 ("auth.py:4", 'return token["expires"] >= now',
                                  "test_service.py:8", "equality"))):
-                    return row
+                    return row, sampled_ms
 
         try:
-            quote = until(complete_quote, 5)
+            quote, delay = until(complete_quote, 5)
         except TimeoutError:
             log("missed", rows=rows(), queue=host.ask("/turn-queue?session=" + session))
             raise
-        delay = (time.monotonic_ns() - started) / 1e6
         log("answer", row=quote, delay_ms=delay)
+        assert question_seen is not None and question_seen <= delay
         assert delay <= 5000 and (repo / "auth.py").read_text() == FILES["auth.py"]
         running()
         send("question", question)
