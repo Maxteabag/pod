@@ -1616,6 +1616,25 @@ def artifact_fixtures(kind, session, now_ms):
              "decision": question("q-click", "pending", [{"id": "coffee", "label": "Coffee"}, {"id": "tea", "label": "Tea"}],
                                   question="Coffee or tea?")},
         ]
+    if kind == "plan_goal":
+        return [{
+            "artifact_id": "rail-guide", "session": s, "type": "plan", "status": "active",
+            "title": "Sunday rail and ferry guide",
+            "plan": {
+                "plan_id": "winter-timetable", "title": "Sunday connections", "status": "active",
+                "completed_count": 1, "total_count": 3,
+                "goal": {"outcome": "Publish a step-free route from Oslo to the ferry at Bergen",
+                         "history": [{"at": now_ms - 3600000, "kind": "created"},
+                                     {"at": now_ms - 1800000, "kind": "checkpoint_recorded"},
+                                     {"at": now_ms - 120000, "kind": "evidence_added"}]},
+                "items": [
+                    {"item_id": "times", "title": "Check train and ferry times", "status": "completed"},
+                    {"item_id": "access", "title": "Verify the step-free walk to the quay with luggage",
+                     "status": "in_progress", "detail": "Confirm the ramp entrance"},
+                    {"item_id": "publish", "title": "Publish the route", "status": "pending"},
+                ],
+            },
+        }]
     if kind == "plan":
         def item(title, status, subtasks=(), detail=""):
             return {"item_id": title[:8], "title": title, "status": status, "detail": detail, "subtasks": list(subtasks)}

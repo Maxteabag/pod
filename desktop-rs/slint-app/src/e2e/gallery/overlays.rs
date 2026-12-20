@@ -7,10 +7,6 @@ use crate::{
 
 const PROMPT: &str = "Which milestones moved since the last planning review?";
 
-fn in_window(bounds: Option<Rect>) -> bool {
-    bounds.is_some_and(|r| r.2 > 0. && r.3 > 0. && within(&r, &(0., 0., 1280., 800.)))
-}
-
 fn capture(out: &str, name: &'static str, overlay: &'static str, inspect: fn(&AppWindow)) -> Stage {
     let out = out.to_owned();
     (
@@ -80,7 +76,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 "quick-summon-send",
             ] {
                 check(
-                    in_window(native_ui_checks::element(id).as_ref().map(rect)),
+                    in_window(window, native_ui_checks::element(id).as_ref().map(rect)),
                     id,
                 );
             }
@@ -102,6 +98,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             );
             check(
                 in_window(
+                    window,
                     native_ui_checks::element("quick-summon-option:rachel")
                         .as_ref()
                         .map(rect),
@@ -142,7 +139,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         );
         for voice in bridge.get_voices().iter() {
             check(
-                in_window(labelled(voice.label.as_str())),
+                in_window(window, labelled(voice.label.as_str())),
                 "voice choice fits in the window",
             );
         }
@@ -194,11 +191,11 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         |window| {
             let story = window.global::<StoryViewerBridge>();
             check(
-                in_window(labelled(story.get_title().as_str())),
+                in_window(window, labelled(story.get_title().as_str())),
                 "story title is drawn",
             );
             check(
-                in_window(labelled(story.get_caption().as_str())),
+                in_window(window, labelled(story.get_caption().as_str())),
                 "story caption is drawn",
             );
         },
@@ -232,9 +229,9 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             let title = labelled(story.get_title().as_str());
             let caption = labelled(story.get_caption().as_str());
             check(
-                in_window(title)
-                    && in_window(play)
-                    && in_window(caption)
+                in_window(window, title)
+                    && in_window(window, play)
+                    && in_window(window, caption)
                     && play
                         .zip(caption)
                         .is_some_and(|(p, c)| p.1 >= c.1 + c.3 + 6.),
