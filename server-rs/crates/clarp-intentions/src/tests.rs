@@ -1318,6 +1318,7 @@ fn reactions_are_trivial_only_without_a_request() {
         "you lost the thread?",
         "Really?!",
         "wtf?",
+        "lol nice!",
         "Har du mistet tråden?",
     ] {
         assert!(is_trivial_prompt(text), "{text}");
@@ -1325,6 +1326,7 @@ fn reactions_are_trivial_only_without_a_request() {
     for text in [
         "and the stories?",
         "Really? Who handles it?",
+        "lol nice, how did that work?",
         "You lost the thread? Summarize the chapter.",
     ] {
         assert!(!is_trivial_prompt(text), "{text}");
