@@ -165,6 +165,10 @@ pub fn assemble_payload(
                     .flatten()
             });
 
+        let kind = normalized_kind(&rec.kind).unwrap_or("task");
+        // Owner activity is fleet-wide. It cannot identify which question
+        // a helper or job is answering. Preserve explicit item links only.
+        let activity = matched_meta.filter(|_| kind != "question");
         let mut owner_session = rec.owner_session.clone();
         let mut owner_name = rec.owner_name.clone();
         let mut worker_sessions = rec.worker_sessions.clone();
@@ -175,6 +179,8 @@ pub fn assemble_payload(
             if owner_name.is_empty() {
                 owner_name = meta.owner_name.clone();
             }
+        }
+        if let Some(meta) = activity {
             live_state = meta.live_state.clone();
             if worker_sessions.is_empty()
                 && !matches!(status.as_str(), "done" | "verified_done" | "closed")
@@ -208,10 +214,12 @@ pub fn assemble_payload(
                 checkpoint = live_goal.checkpoint.clone();
             }
             updated_at = updated_at.max(live_goal.updated_at);
-            if live_state == "idle" {
+            // Goals carry the same owner-wide activity as the member.
+            if kind != "question" && live_state == "idle" {
                 live_state = live_goal.live_state.clone();
             }
-            if worker_sessions.is_empty()
+            if kind != "question"
+                && worker_sessions.is_empty()
                 && !matches!(status.as_str(), "done" | "verified_done" | "closed")
             {
                 for worker in &live_goal.worker_sessions {
@@ -235,7 +243,7 @@ pub fn assemble_payload(
             live_summary: String::new(),
             active_workers: Vec::new(),
             active_jobs: Vec::new(),
-            kind: normalized_kind(&rec.kind).unwrap_or("task").into(),
+            kind: kind.into(),
             answer: rec.answer,
             answered_at: rec.answered_at,
             answer_message_id: rec.answer_message_id,
@@ -261,7 +269,7 @@ pub fn assemble_payload(
             created_at: rec.created_at,
             updated_at,
         };
-        project_activity(&mut item, matched_meta);
+        project_activity(&mut item, activity);
         items.push(item);
     }
 

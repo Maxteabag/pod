@@ -28,8 +28,8 @@ struct ObserverCursor {
     revision: u64,
     begins_after: u64,
     last_agent_message_was_question: bool,
-    pending_reply: Option<(u64, Row)>,
-    ack_turns: HashSet<u64>,
+    // Only Decision Catcher needs the last reply of the main turn.
+    pending_decision: Option<(u64, Row)>,
     conversation: String,
 }
 
@@ -219,7 +219,7 @@ impl Observer {
                 };
                 self.process_entries(&member, &page.entries, &mut fresh, captures);
                 fresh.revision = next_cursor_revision(0, &page);
-                self.emit_settled_reply(&member, &mut fresh);
+                self.emit_settled_decision(&member, &mut fresh);
                 self.cursors.insert(agent_id.to_string(), fresh);
                 return;
             }
@@ -253,7 +253,7 @@ impl Observer {
                 break;
             }
         }
-        self.emit_settled_reply(&member, &mut cursor);
+        self.emit_settled_decision(&member, &mut cursor);
         self.cursors.insert(agent_id.to_string(), cursor);
     }
 
@@ -270,23 +270,23 @@ impl Observer {
         let _ = sender.send(row);
     }
 
-    fn emit_settled_reply(&mut self, member: &Member, cursor: &mut ObserverCursor) {
+    fn emit_settled_decision(&mut self, member: &Member, cursor: &mut ObserverCursor) {
         let view = member.agent.view();
-        if let Some(settled) = view.status.last.as_ref()
-            && cursor
-                .pending_reply
+        if let Some((turn, row)) = cursor.pending_decision.take() {
+            if view
+                .status
+                .live
                 .as_ref()
-                .is_some_and(|(turn, _)| *turn <= settled.id.0)
-            && let Some((turn, row)) = cursor.pending_reply.take()
-            && self
-                .seen
-                .insert(format!("{}:reply:{}", member.record.agent_id, row.id))
-        {
-            // A short acknowledgement suppresses intention capture only. The
-            // assistant may still need authorization for the next step.
-            decision_catcher::schedule(&self.app, &member.record.agent_id, &row, turn);
-            if !self.legacy && !cursor.ack_turns.remove(&turn) {
-                self.queue(&member.record.agent_id, row);
+                .is_some_and(|live| live.turn.0 == turn)
+            {
+                cursor.pending_decision = Some((turn, row));
+            } else if view
+                .status
+                .last
+                .as_ref()
+                .is_some_and(|last| last.id.0 == turn)
+            {
+                decision_catcher::schedule(&self.app, &member.record.agent_id, &row, turn);
             }
         }
     }
@@ -311,17 +311,39 @@ impl Observer {
                 Entry::Reply(reply) => {
                     cursor.last_agent_message_was_question =
                         agent_message_asks_question(&reply.text);
-                    if version.coordination.is_none() && version.ts_ms >= self.started_ms {
-                        cursor.pending_reply = Some((
-                            reply.turn,
-                            Row {
-                                conversation: member.record.conversation_id.clone(),
-                                id: reply.id.clone(),
-                                text: reply.text.clone(),
-                                at_ms: version.ts_ms,
-                                user: false,
-                            },
-                        ));
+                    let agent = &member.record.agent_id;
+                    if version.coordination.is_some()
+                        || version.ts_ms < self.started_ms
+                        || !self.seen.insert(format!("{agent}:reply:{}", reply.id))
+                    {
+                        continue;
+                    }
+                    let row = Row {
+                        conversation: cursor.conversation.clone(),
+                        id: reply.id.clone(),
+                        text: reply.text.clone(),
+                        at_ms: version.ts_ms,
+                        user: false,
+                    };
+                    // Forks commit under their own turn number. The main turn's
+                    // status.last may never name that turn. Send every committed
+                    // reply through the chat FIFO, in order with its user message.
+                    let view = member.agent.view();
+                    if view
+                        .status
+                        .live
+                        .as_ref()
+                        .is_some_and(|live| live.turn.0 == reply.turn)
+                        || view
+                            .status
+                            .last
+                            .as_ref()
+                            .is_some_and(|last| last.id.0 == reply.turn)
+                    {
+                        cursor.pending_decision = Some((reply.turn, row.clone()));
+                    }
+                    if !self.legacy {
+                        self.queue(agent, row);
                     }
                 }
                 Entry::Note(note) => {
@@ -366,20 +388,6 @@ impl Observer {
                         continue;
                     }
                     if !self.legacy {
-                        if let Some(turn) = version
-                            .read_into
-                            .as_ref()
-                            .map(|into| into.turn)
-                            .or(version.turn_number)
-                        {
-                            if clarp_intentions::text::is_trivial_prompt(&message.text)
-                                && version.read_into.is_none()
-                            {
-                                cursor.ack_turns.insert(turn);
-                            } else if !clarp_intentions::text::is_trivial_prompt(&message.text) {
-                                cursor.ack_turns.remove(&turn);
-                            }
-                        }
                         self.queue(
                             &member.record.agent_id,
                             Row {

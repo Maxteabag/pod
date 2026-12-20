@@ -106,10 +106,16 @@ pub(super) async fn run_chat(app: App, agent: String, mut inbox: mpsc::Unbounded
             };
             accept(&app, config.hook, &mut rows, row);
         }
-        if !rows.is_empty() {
-            run_batch(&app, &agent, &rows).await;
+        for exchange in exchanges(&rows) {
+            run_batch(&app, &agent, exchange).await;
         }
     }
+}
+
+// One inference can return only one action. Keep a fast answer with
+// its prompt, but let each subsequent reply see the previous write.
+fn exchanges(rows: &[Row]) -> impl Iterator<Item = &[Row]> {
+    rows.split_inclusive(|row| !row.user)
 }
 
 fn accept(app: &App, hook: Hook, rows: &mut Vec<Row>, row: Row) {
@@ -664,6 +670,53 @@ mod tests {
         apply_action(&mut records, "a", &rows, &before, verify(quote), 3).unwrap();
         assert_eq!(records[0].status, "verified_done");
         assert_eq!(records[0].evidence[0].label, quote);
+    }
+
+    #[test]
+    fn literary_answers_are_verified_separately_even_in_one_debounce_window() {
+        let mut records = vec![];
+        let asks = [
+            row(true, "What happens on page 30?"),
+            Row {
+                id: "ask2".into(),
+                ..row(true, "And the stories?")
+            },
+        ];
+        let replies = [
+            row(false, "Lucas returns to the house."),
+            Row {
+                id: "reply2".into(),
+                ..row(false, "He tells them in fragments.")
+            },
+        ];
+        for ask in &asks {
+            let create = serde_json::from_value(json!({
+                "action":"create","kind":"question","title":ask.text,"summary":ask.text
+            }))
+            .unwrap();
+            apply_action(&mut records, "a", std::slice::from_ref(ask), &[], create, 1).unwrap();
+        }
+        let batches = exchanges(&replies).collect::<Vec<_>>();
+        assert_eq!(batches.len(), 2);
+        for ((ask, reply), batch) in asks.iter().zip(&replies).zip(batches) {
+            let before = records.clone();
+            let id = before
+                .iter()
+                .find(|r| r.title == ask.text)
+                .unwrap()
+                .id
+                .clone();
+            let verify = Action::VerifyDone {
+                id: id.clone(),
+                evidence: reply.text.clone(),
+                answer: None,
+            };
+            apply_action(&mut records, "a", batch, &before, verify, 2).unwrap();
+            let saved = records.iter().find(|r| r.id == id).unwrap();
+            assert_eq!(saved.status, "verified_done");
+            assert_eq!(saved.answer, reply.text);
+            assert_eq!(saved.answer_message_id, reply.id);
+        }
     }
 
     #[test]
