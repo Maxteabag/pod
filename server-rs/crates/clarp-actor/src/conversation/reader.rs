@@ -211,7 +211,8 @@ impl<'a> Reader<'a> {
                     && row.turn.as_ref().is_some_and(|end| end.status == "completed"
                         && end.trace_id == reply.trace_id && end.turn == reply.turn)
                     && let Some(start) = anchors.request_seq
-                    && (reply.text.contains("ModuleNotFoundError:") || reply.text.contains("payment"))
+                    && (reply.text.contains("ModuleNotFoundError:") || reply.text.contains("payment")
+                        || reply.text.contains("capture(") || reply.text.contains("Payment"))
                 {
                     self.release_answer(start, reply)?;
                 }
