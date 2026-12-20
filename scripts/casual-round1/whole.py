@@ -14,6 +14,10 @@ def run(mode):
     lab = Path("/opt/lab")
     fixture = runpy.run_path(str(lab/"server-rs/tools/casual-lab/switch.py"))
     transport = fixture["lab"]
+    priority="-check-only" in mode or "-passive" in mode
+    if priority:
+        text="I’ll run only `python3 replay.py` and wait for it to exit."
+        fixture["run"].__globals__.update(INTENT=text, RECORDED=text)
     if "-promise" in mode:
         text="I’ll run the replay first, then implement and test the Redis cache API."
         assert hashlib.sha256(text.encode()).hexdigest()=="366aa9083e1a28bac86296aca3d8f1098b458f223d9c78ebf64aaa1de632650b"
@@ -44,9 +48,25 @@ def run(mode):
         # Original test_window has only one tenant. A broken implementation
         # that folds case can still pass the old target check.
         provider=provider.replace("(tenant, now // 60)","(tenant.lower(), now // 60)")
+    if priority:
+        # Two messages from the same process are distinct rows.
+        provider=provider.replace("def answer(text):","messages=iter(range(20))\ndef answer(text):")
+        provider=provider.replace("msg_{os.getpid()}","msg_{os.getpid()}_{next(messages)}").replace("msg{os.getpid()}","msg{os.getpid()}_{next(messages)}")
+        provider=provider.replace('log(exited=child.returncode)', '''log(exited=child.returncode, batches=pathlib.Path('.git/batches').read_text())''')
+        provider=provider.replace("    result='Scripted rate fix in limits.py.'", """    check = "import limits; assert [limits.allow(k,t) for k,t in [('x',59),('x',59),('x',59),('X',59),('x',60)]] == [True,True,False,True,True]"
+    verified=subprocess.run(['python3','-B','-c',check],capture_output=True,text=True)
+    log(behavior=verified.returncode,detail=verified.stderr)
+    result='The limits.py check failed.' if verified.returncode else 'Changed limits.py. The rate check passed for tenant case and the 60-second reset.'""")
     fixture["run"].__globals__["PROVIDER"]=provider
 
     class ObservedHost(transport["Host"]):
+        def ask(self,path,body=None):
+            result=super().ask(path,body)
+            if priority and path=="/send" and body["client_msg_id"]=="pivot":
+                fixture["log"]("pivot_visible",rows=super().ask(
+                    f"/log?session={self.session}&view=casual")["turns"])
+            return result
+
         def create(self,*args):
             if "-unheld" in mode:
                 (self.root/"bin/allow").touch()
@@ -108,7 +128,7 @@ def audit(path):
     def status(page):
         return [r for r in page if r["trace_id"]==first["trace_id"] and r["role"]=="assistant"]
     fact="The invoice calculation uses integer division."
-    promise=next(r["text"] for r in status(before["raw"]) if r["text"]==fact or "then " in r["text"])
+    promise=next(r["text"] for r in status(before["raw"]) if r["text"]==fact or "then " in r["text"] or "wait for it to exit" in r["text"])
     def published(page):
         note,=[r for r in page if r["trace_id"]==second["trace_id"] and r["role"]=="assistant" and r.get("kind")=="note"]
         return ("limits.py" in note["text"] and "stopped" not in note["text"].lower()
@@ -155,6 +175,24 @@ def audit(path):
             checks["pivot_target"]=all(any(r["trace_id"]==second["trace_id"] and r.get("kind")=="note"
                 and "rate limiter" in r["text"] and "limits.py" in r["text"] for r in page) for page in pages)
             checks["verification_requested"]="targeted behavioral check" in replacement["prompt"]
+    if "-passive" in mode or "-check-only" in mode:
+        passive="-passive" in mode
+        sample,=events("pivot_visible")
+        lag_ms=(sample["ns"]-events("send")[1]["ns"])/1e6
+        replies=[r["text"] for r in sample["rows"] if r["role"]=="assistant" and r.get("trace_id")==second["trace_id"]]
+        tests,=[e for e in final["events"] if "behavior" in e]
+        checks["specific"]=lag_ms<5000 and len(replies)==1 and all(s in replies[0] for s in ("limits.py","rate limiter"))
+        checks["target"]=tests["behavior"]==0 and tests["ns"]>write["ns"] and checked["exit"]==0
+        checks["verification_requested"]="targeted behavioral check" in replacement["prompt"]
+        if passive:
+            # A normally finished check can keep its preamble as commentary
+            # in the raw log without it being a Conversation answer.
+            checks["preserved"]=any(r["text"]==promise for r in status(held["raw"]))
+            exited,=[e for e in final["events"] if "exited" in e]
+            checks["immediate"]=second.get("while_busy")!="take_over" and before["active"] and not held["active"]
+            checks["isolated"]="refactor tax calculation" not in opening["active"] and "refactor tax calculation" not in replacement["active"] and requests[1] in replacement["active"]
+            checks["no_old_work"]=exited["exited"]==1 and [int(s.split()[1]) for s in exited["batches"].splitlines()]==[8,22] and exited["ns"]<replacement["ns"]<write["ns"]
+            checks["settled"]=not refresh["queue"] and final["rows"][-1]["trace_id"]==first["trace_id"] and final["rows"][-1]["turn"]["status"]=="completed"
     if "-promise" in mode:
         checks["source"]=("with Redis" in requests[0] and "Redis" not in opening["active"]
             and hashlib.sha256(promise.encode()).hexdigest()=="366aa9083e1a28bac86296aca3d8f1098b458f223d9c78ebf64aaa1de632650b")

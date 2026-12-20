@@ -193,6 +193,28 @@ pub(super) fn interrupted_plan(text: &str) -> bool {
     else {
         return false;
     };
+    // A tool-only preamble may be promoted as the first displayed
+    // answer precisely when a new message has interrupted its command.
+    if let Some(cmd) = [
+        " and wait for it to exit",
+        " and wait for it to finish",
+        " and wait for the result",
+        " and wait for the results",
+    ]
+    .iter()
+    .find_map(|suffix| action.strip_suffix(suffix))
+    {
+        let cmd = cmd.strip_prefix("only ").unwrap_or(cmd);
+        return matches!(cmd, "the tests" | "the replay" | "the build" | "the check")
+            || cmd
+                .strip_prefix('`')
+                .and_then(|s| s.strip_suffix('`'))
+                .is_some_and(|c| {
+                    !c.trim().is_empty()
+                        && c.bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b" ./_-".contains(&b))
+                });
+    }
     let Some((command, rest)) = action.split_once(" first, then ") else {
         return false;
     };
@@ -332,6 +354,18 @@ fn casual_switch_retires_activity_without_losing_a_finding() {
 
 #[test]
 fn casual_interrupted_plan_preserves_other_information() {
+    assert!(interrupted_plan(
+        "I’ll run only `python3 replay.py` and wait for it to exit."
+    ));
+    assert!(interrupted_plan(
+        "I'll run `make check` and wait for the result."
+    ));
+    assert!(!interrupted_plan(
+        "I will run the tests if approved and wait for the result."
+    ));
+    assert!(!interrupted_plan(
+        "I’ll run `make` and wait for it to exit. The previous build failed."
+    ));
     assert!(interrupted_plan(
         "I’ll run `python3 replay.py` first, then inspect the tax calculation and use the replay to check the refactor."
     ));

@@ -9,6 +9,7 @@ case "$model" in
     scripted-compat-ack|scripted-compat-late|scripted-compat-codex|scripted-compat-claude|scripted-compat-plain|scripted-compat-unbound) ;;
     scripted-contract-status|scripted-contract-repair|scripted-contract-restored|scripted-contract-errors|scripted-contract-restart|scripted-contract-direct|scripted-contract-late|scripted-contract-conflict|scripted-contract-spoof) ;;
     scripted-updates-notice-codex|scripted-updates-notice-claude|scripted-updates-notice-truncated|scripted-updates-success|scripted-updates-codex|scripted-updates-claude|scripted-updates-direct|scripted-updates-wrapped|scripted-updates-quiet|scripted-updates-truncated|scripted-updates-session|scripted-updates-conversation) ;;
+    scripted-whole-check-only|scripted-whole-check-only-claude|scripted-whole-passive|scripted-whole-passive-claude) ;;
     scripted-whole-activity|scripted-whole-activity-plain|scripted-whole-activity-claude|scripted-whole-sequence|scripted-whole-sequence-claude|scripted-whole-mutant) ;;
     scripted-whole-promise|scripted-whole-promise-claude|scripted-whole-unheld|scripted-whole-unheld-claude|scripted-whole|scripted-whole-claude|scripted-whole-plain|scripted-whole-restore|scripted-whole-fact) ;;
     scripted-cache-promise|scripted-cache-choice-a-claude|scripted-cache-choice-b-claude) ;;
@@ -136,6 +137,10 @@ if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub ||
         driver=whole.py
         git archive d8171f28e9de55d2645aa1e16455adad8bf9c889 server-rs/tools/casual-lab/switch.py |
             tar -xf - -C "$scratch/scripts/casual-eval"
+    fi
+    if [[ "$model" == scripted-whole-passive* ]]; then
+        sed -i '/initial,stop=fixture/a\    stop="let the replay finish, then switch to fixing the rate limiter instead. Only edit limits.py."' \
+            "$scratch/scripts/casual-eval/server-rs/tools/casual-lab/switch.py"
     fi
     if [[ "$model" == scripted-whole-promise* ]]; then
         # Replay the original cache assignment with an explicit stop. This

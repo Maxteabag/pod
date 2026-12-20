@@ -268,7 +268,14 @@ impl Actor {
             } else if checking {
                 message.text = format!("{}. Only run this check now. Wait for its exit and report the actual result briefly. Do not start setup, fetch dependencies or edit files. Further instructions follow after the check.", check.trim_end_matches('.'));
             } else if writer.is_some() {
-                let edits = casual_check::effective(edits, together.iter().chain(carried_join_messages.iter()));
+                let inputs = together.iter().chain(carried_join_messages.iter());
+                let edits = if inputs.clone().any(|m| m.origin.is_user_send() && m.text_chat
+                    && m.sender.is_none() && !m.in_call()
+                    && casual_check::after_check_switch(&message.text, &m.text).is_some()) {
+                    "The earlier edit was withdrawn. Apply only the replacement edit below.".to_owned()
+                } else {
+                    casual_check::effective(edits, inputs)
+                };
                 message.text = format!(
                     "Before editing, verify that the earlier check finished. If its exit is unknown, establish that first. Earlier requirement (do not repeat a completed check): {}\nFollow-up: {edits}\nRead all later instructions below in order before acting. Later corrections supersede earlier requests. Never perform a withdrawn edit. Resolve the latest scope before setup, downloads, installation or file changes. Do not prepare even a temporary version of a rejected choice.",
                     &check[4..]
