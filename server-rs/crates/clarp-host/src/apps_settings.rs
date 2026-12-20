@@ -331,11 +331,33 @@ pub fn routes() -> Router<App> {
         .route("/status", get(status))
         .route("/focus", post(focus))
         .route("/application-activity", post(activity))
-        .route("/upload", post(uploads::upload))
+        .route(
+            "/upload",
+            post(uploads::upload).layer(axum::extract::DefaultBodyLimit::disable()),
+        )
         .route("/upload/chunked/start", post(uploads::start))
-        .route("/upload/chunked/{id}", axum::routing::put(uploads::append).delete(uploads::abort))
+        .route(
+            "/upload/chunked/{id}",
+            axum::routing::put(uploads::append).delete(uploads::abort),
+        )
         .route("/upload/chunked/{id}/finish", post(uploads::finish))
-        .route("/upload-image/{session}/{name}", get(crate::upload_image::get))
+        .route(
+            "/uploads",
+            get(upload_library::list).layer(Extension(std::sync::Arc::new(Mutex::new(false)))),
+        )
+        .route(
+            "/uploads/{id}",
+            get(upload_library::get_record).delete(upload_library::delete),
+        )
+        .route("/uploads/{id}/content", get(upload_library::content))
+        .route(
+            "/upload-file/{session}/{stored_name}",
+            get(upload_library::by_name),
+        )
+        .route(
+            "/upload-image/{session}/{name}",
+            get(crate::upload_image::get),
+        )
         .route("/clog", post(crate::diagnostics::clog))
         .route("/client-log", get(crate::client_events::read))
         .route("/crash", post(app_diagnostics))

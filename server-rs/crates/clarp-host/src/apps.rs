@@ -193,6 +193,8 @@ async fn app_diagnostics(
     Ok(Json(json!({ "ok": true })))
 }
 
+#[path = "upload_library.rs"]
+mod upload_library;
 #[path = "uploads.rs"]
 mod uploads;
 pub(crate) use uploads::sweep as sweep_upload_chunks;
@@ -265,7 +267,13 @@ fn upload_directory(root: &Path, directory: &Path) -> Result<PathBuf, NotKept> {
     }
     std::fs::create_dir_all(root)?;
     let canonical_root = std::fs::canonicalize(root)?;
+    if !root.symlink_metadata()?.is_dir() {
+        return Err(NotKept::Invalid("invalid uploads root"));
+    }
     std::fs::create_dir_all(directory)?;
+    if !directory.symlink_metadata()?.is_dir() {
+        return Err(NotKept::Invalid("invalid session"));
+    }
     let directory = std::fs::canonicalize(directory)?;
     if directory.parent() != Some(canonical_root.as_path()) {
         return Err(NotKept::Invalid("invalid session"));
@@ -316,7 +324,7 @@ fn kept(
             return Err(NotKept::Another("upload id reused for different content"));
         }
         let existing = PathBuf::from(said(&record, "path"));
-        if !same_file(&existing) {
+        if existing.parent() != Some(directory.as_path()) || !same_file(&existing) {
             return Err(NotKept::Another(
                 "upload id record does not match the stored file",
             ));

@@ -8,8 +8,8 @@ use axum::response::{IntoResponse, Response};
 use futures_util::StreamExt;
 use serde_json::{Value, json};
 
-pub use clarp_privacy::routes::{CLASSES, Class, Names, class_of};
 use clarp_privacy::routes::{About, UNKNOWN_AGENT, effective_class, evaluate_named, path_segments};
+pub use clarp_privacy::routes::{CLASSES, Class, Names, class_of};
 
 use super::{REFUSED, Reader, Withheld, reader_of, refused, withheld_of};
 use crate::edge::{App, Principal};
@@ -38,6 +38,17 @@ pub async fn guard(State(app): State<App>, request: Request, next: Next) -> Resp
         Ok(reader) => reader,
         Err(refused) => return refused.into_response(),
     };
+    // The library scopes rows before counting or streaming. A query parameter
+    // cannot establish ownership, and an unidentified tool cannot browse.
+    if class == Class::Uploads {
+        if !matches!(reader, Reader::Owner | Reader::Agent { .. }) {
+            return crate::edge::ApiError::new(StatusCode::NOT_FOUND, "unknown upload")
+                .into_response();
+        }
+        let mut request = request;
+        request.extensions_mut().insert(reader);
+        return next.run(request).await;
+    }
     let mut response = judged(&app, request, next, class, &reader).await;
     let limited = matches!(
         principal,
@@ -73,6 +84,7 @@ async fn judged(
     let uri = request.uri().clone();
     match class {
         NoWords => next.run(request).await,
+        Class::Uploads => owner_only(),
         OwnerOnly(names) => {
             if named(app, &uri, names, &withheld).await == About::Readable {
                 return next.run(request).await;

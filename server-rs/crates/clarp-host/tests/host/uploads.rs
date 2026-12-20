@@ -369,3 +369,305 @@ fn chunked_upload_requires_matching_identity_and_regular_staging_files() {
     assert_ne!(start(&request), token);
     assert_eq!(std::fs::read(outside).unwrap(), b"untouched");
 }
+
+fn attach(host: &Host, session: &str, key: &str) -> Value {
+    let answer = fetch(
+        host,
+        &host.token,
+        "POST",
+        "/upload",
+        &[
+            ("X-Session", session),
+            ("X-File-Name", "Notes.pdf"),
+            ("X-Upload-Source", "desktop"),
+            ("X-Idempotency-Key", key),
+        ],
+        b"abcdefghij",
+    );
+    assert_eq!(answer.status, 200, "{}", answer.text());
+    serde_json::from_slice(&answer.body).unwrap()
+}
+
+#[test]
+fn library_receipts_filters_ranges_and_delete() {
+    let place = Place::new("upload-library");
+    let host = place.start_with_token("library-owner");
+    assert_eq!(
+        host.get("/server-info")["contract"]["features"]["uploads_library"],
+        281
+    );
+    let session = host.new_agent("Wittgenstein");
+    let saved = attach(&host, &session, "once");
+    let record = &saved["upload"];
+    assert!(record["id"].as_str().unwrap().starts_with("upl-"));
+    assert_eq!(record["agent_name"], "Wittgenstein");
+    assert_eq!(record["source"], "desktop");
+    assert_eq!(record["filename"], "Notes.pdf");
+    assert_eq!(record["mime_type"], "application/pdf");
+    assert_eq!(record["kind"], "document");
+    assert_eq!(
+        record["sha256"],
+        format!("{:x}", Sha256::digest(b"abcdefghij"))
+    );
+    assert_eq!(record["path"], saved["path"]);
+    let path = format!("/uploads/{}", record["id"].as_str().unwrap());
+    assert_eq!(host.get(&path), *record);
+    let other = attach(&host, "beta", "once");
+    assert_ne!(other["upload"]["id"], record["id"]);
+    let page = host.get("/uploads?limit=1&offset=1");
+    assert_eq!(page["total"], 2);
+    assert_eq!(page["total_bytes"], 20);
+    assert_eq!(page["uploads"].as_array().unwrap().len(), 1);
+    assert_eq!(page["sessions"].as_array().unwrap().len(), 2);
+    let filtered = host.get(&format!(
+        "/uploads?session={session}&kind=document&q=WITTGEN"
+    ));
+    assert_eq!(filtered["uploads"], json!([record]));
+    assert_eq!(
+        filtered["sessions"],
+        json!([{"session":session,"agent_name":"Wittgenstein","count":1,"total_bytes":10}])
+    );
+    assert_eq!(host.get("/uploads?kind=audio")["total"], 0);
+    assert_eq!(host.get("/uploads?q=NOTES")["total"], 2);
+    assert_eq!(host.get("/uploads?q=application%2FPDF")["total"], 2);
+    assert_eq!(host.get("/uploads?q=BETA")["total"], 1);
+    let by_name = format!(
+        "/upload-file/{session}/{}",
+        record["stored_name"].as_str().unwrap()
+    );
+    for url in [record["url"].as_str().unwrap(), &by_name] {
+        let read = |range: &str| fetch(&host, &host.token, "GET", url, &[("Range", range)], b"");
+        let part = read("bytes=2-4");
+        assert_eq!(part.status, 206);
+        assert_eq!(part.body, b"cde");
+        assert_eq!(part.header("content-range"), "bytes 2-4/10");
+        assert_eq!(part.header("accept-ranges"), "bytes");
+        assert_eq!(part.header("content-type"), "application/pdf");
+        assert_eq!(
+            part.header("content-disposition"),
+            "inline; filename=\"Notes.pdf\""
+        );
+        assert_eq!(part.header("x-upload-size"), "10");
+        assert_eq!(part.header("x-upload-id"), record["id"].as_str().unwrap());
+        assert_eq!(read("bytes=-2").body, b"ij");
+        assert_eq!(read("bytes=6-").body, b"ghij");
+        let multi = read("bytes=0-1,8-9");
+        assert_eq!(multi.status, 206);
+        assert!(multi.text().contains("\r\nab\r\n") && multi.text().contains("\r\nij\r\n"));
+        let invalid = read("bytes=10-");
+        assert_eq!(invalid.status, 416);
+        assert_eq!(invalid.header("content-range"), "bytes */10");
+    }
+    let (status, answer) = host.ask("DELETE", &path, None);
+    assert_eq!(status, 200);
+    assert_eq!(
+        answer,
+        json!({"ok":true,"id":record["id"],"freed_bytes":10})
+    );
+    assert!(!std::path::Path::new(saved["path"].as_str().unwrap()).exists());
+    assert_eq!(host.ask("GET", &path, None).0, 404);
+    let db = rusqlite::Connection::open(place.root.join("data/uploads.db")).unwrap();
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM uploads", [], |r| r.get::<_, u64>(0))
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        db.query_row("PRAGMA journal_mode", [], |r| r.get::<_, String>(0))
+            .unwrap(),
+        "wal"
+    );
+    std::fs::remove_file(other["path"].as_str().unwrap()).unwrap();
+    assert_eq!(host.get("/uploads")["total"], 0);
+}
+
+#[test]
+fn library_legacy_backfill_and_containment() {
+    let place = Place::new("legacy-uploads");
+    let root = place.root.join("data/uploads");
+    let dir = root.join("alpha");
+    std::fs::create_dir_all(&dir).unwrap();
+    let name = "u-638d78d8cc7451c6f717d200-New_Recording_4.m4a";
+    let outside = place.root.join("outside");
+    std::fs::write(&outside, b"private").unwrap();
+    std::fs::write(dir.join(name), b"sound").unwrap();
+    std::fs::write(dir.join("u-abc-temp.tmp"), b"temp").unwrap();
+    std::fs::write(dir.join(".upload.123"), b"temp").unwrap();
+    std::os::unix::fs::symlink(&outside, dir.join("u-abc-link")).unwrap();
+    std::os::unix::fs::symlink(&dir, root.join("alias")).unwrap();
+    let host = place.start_with_token("legacy-owner");
+    let list = host.get("/uploads");
+    assert_eq!(list["total"], 1, "{list}");
+    let item = &list["uploads"][0];
+    assert_eq!(item["filename"], "New_Recording_4.m4a");
+    assert_eq!(item["source"], "legacy");
+    assert_eq!(item["mime_type"], "audio/mp4");
+    assert_eq!(item["kind"], "audio");
+    assert_eq!(item["size_bytes"], 5);
+    let id = item["id"].as_str().unwrap();
+    let path = format!("/uploads/{id}");
+    wait_for("legacy digest", || {
+        host.get(&path)["sha256"] == format!("{:x}", Sha256::digest(b"sound"))
+    });
+    host.kill();
+    let host = place.start_with_token("legacy-owner");
+    assert_eq!(host.get("/uploads")["uploads"][0]["id"], id);
+    for url in [
+        "/upload-file/alpha/u-abc-link",
+        "/upload-file/alpha/..%2Foutside",
+        "/upload-file/%2E%2E/u-abc-test",
+        &format!("/upload-file/alias/{name}"),
+        "/uploads/..%2Foutside/content",
+    ] {
+        assert_eq!(
+            fetch(&host, &host.token, "GET", url, &[], b"").status,
+            404,
+            "{url}"
+        );
+    }
+    std::fs::remove_file(dir.join(name)).unwrap();
+    std::os::unix::fs::symlink(&outside, dir.join(name)).unwrap();
+    assert_eq!(host.ask("GET", &format!("{path}/content"), None).0, 404);
+    assert_eq!(host.ask("DELETE", &path, None).0, 404);
+    assert_eq!(std::fs::read(outside).unwrap(), b"private");
+}
+
+#[test]
+fn library_concurrent_retries_chunked_and_multipart() {
+    let place = Place::new("library-retries");
+    let host = place.start_with_token("library-owner");
+    let responses = std::thread::scope(|scope| {
+        let calls: Vec<_> = (0..6)
+            .map(|_| scope.spawn(|| attach(&host, "alpha", "same")))
+            .collect();
+        calls
+            .into_iter()
+            .map(|c| c.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    assert!(responses.iter().all(|v| v == &responses[0]));
+    let dir = place.root.join("data/uploads/alpha");
+    assert_eq!(files_under(&dir), 1);
+    let request = json!({"session":"alpha","filename":"movie.mp4","total_size":3,"source":"share_extension","idempotency_key":"movie"});
+    let (status, start) = host.ask("POST", START, Some(&request));
+    assert_eq!(status, 201);
+    let path = format!(
+        "/upload/chunked/{}",
+        start["chunk_upload_id"].as_str().unwrap()
+    );
+    assert_eq!(put_chunk(&host, &path, "0", b"abc").0, 200);
+    let (status, saved) = host.ask("POST", &format!("{path}/finish"), Some(&json!({})));
+    assert_eq!(status, 200);
+    assert_eq!(saved["upload"]["kind"], "video");
+    assert_eq!(saved["upload"]["source"], "share_extension");
+    assert_eq!(
+        host.ask("POST", START, Some(&request)),
+        (200, saved.clone())
+    );
+    assert_eq!(attach(&host, "alpha", "movie"), saved);
+    let form=b"--xyz\r\nContent-Disposition: form-data; name=\"file\"; filename=\"note.txt\"\r\nContent-Type: text/plain\r\n\r\nhello\r\n--xyz\r\nContent-Disposition: form-data; name=\"session\"\r\n\r\nalpha\r\n--xyz\r\nContent-Disposition: form-data; name=\"idempotency_key\"\r\n\r\nform\r\n--xyz--\r\n";
+    let answer = fetch(
+        &host,
+        &host.token,
+        "POST",
+        "/upload?source=desktop",
+        &[("Content-Type", "multipart/form-data; boundary=xyz")],
+        form,
+    );
+    assert_eq!(answer.status, 200, "{}", answer.text());
+    let form: Value = serde_json::from_slice(&answer.body).unwrap();
+    assert_eq!(form["upload"]["source"], "desktop");
+    assert_eq!(form["size"], 5);
+    assert_eq!(attach(&host, "alpha", "form"), form);
+    assert_eq!(files_under(&dir), 3);
+    host.kill();
+    let host = place.start_with_token("library-owner");
+    assert_eq!(attach(&host, "alpha", "same"), responses[0]);
+    std::fs::remove_file(responses[0]["path"].as_str().unwrap()).unwrap();
+    assert_ne!(attach(&host, "alpha", "same"), responses[0]);
+    assert_eq!(files_under(&dir), 3);
+}
+
+#[test]
+fn library_bound_privacy_scopes_files_summaries_and_replays() {
+    use crate::bound_privacy::{CODEX, agent_id, bound_agent, first_turn_token, own_home};
+    let place = Place::new("library-privacy");
+    let codex = place.root.join("codex");
+    program(&codex, CODEX);
+    let host = place.start_in(
+        "library-owner",
+        &[],
+        &[("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())],
+    );
+    let private = bound_agent(&host, "Private", &own_home(&place, "private-home"));
+    let other = host.new_agent("Other");
+    host.send(&other, "begin", "first");
+    wait_for("first turn", || host.state(&other) == "done");
+    let turn = first_turn_token(&place, &agent_id(&host, &other));
+    let tools = clarp_host::tool_token(&host.token);
+    let hidden = attach(&host, &private, "private");
+    let visible = attach(&host, &other, "visible");
+    let ask = |method: &str, path: &str| {
+        fetch(&host, &tools, method, path, &[("X-Clarp-Turn", &turn)], b"")
+    };
+    let list = ask("GET", "/uploads");
+    assert_eq!(list.status, 200, "{}", list.text());
+    let answer: Value = serde_json::from_slice(&list.body).unwrap();
+    assert_eq!(answer["uploads"], json!([visible["upload"]]));
+    assert_eq!(answer["total"], 1);
+    assert_eq!(answer["total_bytes"], 10);
+    assert!(!list.text().contains(&private));
+    assert_eq!(
+        ask("GET", visible["upload"]["url"].as_str().unwrap()).body,
+        b"abcdefghij"
+    );
+    let item = &hidden["upload"];
+    let path = format!("/uploads/{}", item["id"].as_str().unwrap());
+    for url in [
+        &path,
+        &format!("{path}/content"),
+        &format!(
+            "/upload-file/{private}/{}",
+            item["stored_name"].as_str().unwrap()
+        ),
+    ] {
+        assert_eq!(ask("GET", url).status, 404);
+    }
+    assert_eq!(ask("DELETE", &path).status, 404);
+    assert_eq!(
+        fetch(
+            &host,
+            &tools,
+            "POST",
+            "/upload",
+            &[
+                ("X-Clarp-Turn", &turn),
+                ("X-Session", &private),
+                ("X-Idempotency-Key", "private")
+            ],
+            b"x"
+        )
+        .status,
+        404
+    );
+    assert_eq!(host.ask_as(&tools, "GET", "/uploads", None).0, 404);
+    assert_eq!(host.ask_as("", "GET", "/uploads", None).0, 401);
+    let (limited, _) = pair(&host, "watch", "limited");
+    assert_eq!(host.ask_as(&limited, "GET", "/uploads", None).0, 403);
+    let (full, _) = pair(&host, "phone", "full");
+    assert_eq!(host.ask_as(&full, "GET", &path, None), (200, item.clone()));
+    let staged = host
+        .ask(
+            "POST",
+            START,
+            Some(&json!({"session":private,"filename":"private.bin"})),
+        )
+        .1;
+    let chunk = format!(
+        "/upload/chunked/{}",
+        staged["chunk_upload_id"].as_str().unwrap()
+    );
+    assert_eq!(ask("DELETE", &chunk).status, 404);
+    assert_eq!(host.ask("DELETE", &chunk, None).0, 200);
+    assert_eq!(host.get(&path), *item);
+}
