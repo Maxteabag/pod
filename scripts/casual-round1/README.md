@@ -103,3 +103,19 @@ settlement, a separate unfinished-verification warning, the one-row tail
 and the incremental Casual read. Variants supply no command evidence, an
 observed import failure already named in the text, or a verified missing
 module that the text did not name. This tests ordering, not a 95-second delay.
+
+### Polite evidence requests and mixed edits
+
+Run each wording against a fresh checkout. The policies and five-second
+assertions are identical to the plain scripted S02 repair probe.
+
+    scripts/casual-round1/probe <sha> scripted-please
+    scripts/casual-round1/probe <sha> scripted-can-you
+    scripts/casual-round1/probe <sha> mixed-stub
+
+The mixed probe holds the first scripted writer, submits ten separate
+question-plus-edit variants in independent sandboxes and checks the
+requested words reach a writable process. Each initial operation must finish
+on its own trace, with the requested edit observed after release. These
+fixtures test routing and a scripted file effect, not model understanding
+or live steering. All three probes run without network access.
