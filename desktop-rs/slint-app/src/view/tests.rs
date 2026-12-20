@@ -308,6 +308,26 @@ fn a_resolved_decision_shows_as_its_receipt_not_the_prompt() {
     assert_eq!(super::message_row(&rows[0], false, &Default::default(), "", None).receipt.key, "", "the user's own words stay a message");
 }
 
+#[test]
+fn spoken_markdown_matches_in_live_and_saved_replies() {
+    use clarp_core::live_present::{Entry, Kind};
+    let gist = "**Three agents** kept `1/1/70` out of the *sidebar*. See [notes](https://example.com).";
+    let messages = [Message::from_json(serde_json::json!({
+        "id": "a1", "role": "assistant", "text": format!("<speak>{gist}</speak>\nWritten reply.")
+    }).as_object().unwrap())];
+    let rows = clarp_core::presentation::present(&messages, &mut Default::default(), None).rows;
+    let saved = super::message_row(&rows[0], false, &Default::default(), "", None);
+    let live = crate::live_view::row(&Entry {
+        kind: Kind::Message, spoken_text: gist.into(), text: "Written reply.".into(), ..Default::default()
+    }, crate::live_view::message_blocks("Written reply."));
+    for row in [saved, live] {
+        assert_eq!(row.spoken, "Three agents kept 1/1/70 out of the sidebar. See notes.");
+        assert_eq!(row.spoken_styled, slint::StyledText::from_markdown(gist).unwrap());
+        assert_eq!(slint::Model::row_count(&row.blocks), 1);
+        assert_eq!(slint::Model::row_data(&row.blocks, 0).unwrap().text, "Written reply.");
+    }
+}
+
 /// A reply that was only spoken markup shows nothing, not its tags.
 #[test]
 fn coalesce_plain_prose_merges_paragraphs_and_lists_without_merging_links_or_code() {

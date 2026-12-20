@@ -172,6 +172,7 @@ export struct MessageRow {
     // A reply's spoken part, a quiet summary line above its written part
     // ("" for none, or a reply that is only spoken: #823).
     spoken: string,
+    spoken-styled: styled-text,
     blocks: [MessageBlock],
     // True when at least one prose/heading/quote block has rich formatting
     // (showing the inline "Select text" toggle on the hover action bar).

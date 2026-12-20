@@ -687,29 +687,21 @@ export component TranscriptRow inherits TranscriptLane {
                 view-bottom: root.view-bottom;
                 measuring: root.measuring;
             }
-            if root.message.spoken != "" && root.measuring: Text {
-                text: root.message.spoken;
-                color: Palette.text;
-                font-size: ChatText.body;
-                font-family: root.body-family;
-                line-height-factor: ChatText.body * Design.leading / Math.max(Grid.pixel, self.font-metrics.ascent - self.font-metrics.descent);
-                wrap: word-wrap;
-            }
-            if root.message.spoken != "" && !root.measuring: TextInput {
-                text: root.message.spoken;
-                color: Palette.text;
-                font-size: ChatText.body;
-                font-family: root.body-family;
-                line-height-factor: ChatText.body * Design.leading / Math.max(Grid.pixel, self.font-metrics.ascent - self.font-metrics.descent);
-                wrap: word-wrap;
-                read-only: true;
-                text-cursor-width: 0px;
-                single-line: false;
+            // Use the same shaped lines for the off-screen height and the visible row.
+            if root.message.spoken != "": StyledText {
+                width: root.content-width;
+                text: root.message.spoken-styled;
+                default-color: Palette.text;
+                default-font-size: ChatText.body;
+                default-font-family: root.body-family;
+                link-color: Palette.link;
+                link-clicked(url) => { root.link-clicked(url); }
+                selectable: !root.measuring;
                 selection-background-color: Palette.selection;
                 selection-foreground-color: Palette.selected-text;
                 accessible-role: text;
                 accessible-id: root.measuring ? "" : "spoken:" + root.message.id;
-                accessible-label: self.text;
+                accessible-label: root.message.spoken;
             }
             // IMPORTANT: Never wrap the message blocks in a conditional
             // `if ...: VerticalLayout` — Slint's ListView measures conditional layouts at

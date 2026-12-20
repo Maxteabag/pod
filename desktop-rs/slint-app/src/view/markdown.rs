@@ -90,6 +90,17 @@ pub(crate) fn styled(markdown: &str, literal: bool) -> slint::StyledText {
     styled_and_plain(markdown, literal).0
 }
 
+/// The summary's accessible words come from the same parse that supplies
+/// its selection offsets and link targets, in both live and saved replies.
+pub(crate) fn spoken_summary(markdown: &str) -> (SharedString, slint::StyledText) {
+    if markdown.is_empty() {
+        return Default::default();
+    }
+    let parsed = styled(markdown, false);
+    let words = i_slint_core::styled_text::get_raw_text(&parsed);
+    (words.as_ref().into(), parsed)
+}
+
 /// The words the find bar marks in the rows being built, and the inline
 /// HTML that marks them.
 #[derive(Debug, Clone, PartialEq, Eq)]
