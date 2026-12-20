@@ -102,7 +102,7 @@ fn message(question: &str, module: Option<&str>, quota: bool) -> String {
     .any(|s| lower.contains(s));
     let subject = clarp_kernel::chat_view::excerpt(question.trim(), 220);
     let mut text = if release {
-        format!("Hold the release. I couldn't verify it's safe to ship.\n\nYou asked “{subject}”")
+        format!("Hold the release. Readiness is unverified.\n\nYou asked “{subject}”")
     } else if subject.is_empty() {
         "I couldn't finish the check.".to_owned()
     } else {
@@ -110,12 +110,12 @@ fn message(question: &str, module: Option<&str>, quota: bool) -> String {
     };
     if let Some(module) = module {
         text.push_str(&format!(
-            "\n\nThe check stopped because Python couldn't import `{module}`. "
+            "\n\nPython reported a missing module: `{module}`. "
         ));
         if lower.contains("payment") {
             text.push_str("No payment outcome was verified. ");
         }
-        text.push_str("The next step is to verify the dependency with its supplier and restore the approved version in a test environment.");
+        text.push_str("Verify with the supplier which package provides it, then restore the approved version in a test environment.");
     } else if lower.contains("payment") {
         text.push_str("\n\nI couldn't confirm a payment result or identify the blocker. Before retrying, check whether any request went through.");
     } else if release {
@@ -130,7 +130,15 @@ fn message(question: &str, module: Option<&str>, quota: bool) -> String {
 }
 
 pub(super) async fn project(member: &Member, page: &Page, rows: &mut [Value]) {
-    for marker in &page.entries {
+    let indexed: std::collections::HashMap<_, _> = page
+        .entries
+        .iter()
+        .map(|entry| (entry.entry.id(), entry))
+        .collect();
+    for row in rows.iter_mut().filter(|row| row["origin"] == "system") {
+        let Some(marker) = row["id"].as_str().and_then(|id| indexed.get(id)) else {
+            continue;
+        };
         let Entry::Notice(notice) = &marker.entry else {
             continue;
         };
@@ -144,20 +152,24 @@ pub(super) async fn project(member: &Member, page: &Page, rows: &mut [Value]) {
         let Some(trace) = notice.trace_id.as_deref().filter(|s| !s.is_empty()) else {
             continue;
         };
-        let Some(row) = rows
-            .iter_mut()
-            .find(|r| r["id"] == notice.id && r["trace_id"] == trace && r["origin"] == "system")
-        else {
+        if row["trace_id"] != trace {
             continue;
-        };
+        }
         let key = format!("u-{id}");
-        let Ok(Some(original)) = member.agent.row(key).await else {
-            continue;
+        let fetched;
+        let original = if let Some(existing) = indexed.get(key.as_str()) {
+            *existing
+        } else {
+            let Ok(Some(stored)) = member.agent.row(key).await else {
+                continue;
+            };
+            fetched = stored;
+            &fetched
         };
         if original.coordination.is_some() || original.turn_number != Some(turn) {
             continue;
         }
-        let Entry::Message(asked) = original.entry else {
+        let Entry::Message(asked) = &original.entry else {
             continue;
         };
         if !asked.origin.is_user()
@@ -167,19 +179,21 @@ pub(super) async fn project(member: &Member, page: &Page, rows: &mut [Value]) {
             continue;
         }
         let question = clarp_speech::markup::strip_hidden_blocks(&asked.text);
-        let history = member
-            .agent
-            .before(
-                notice.id.clone(),
-                64,
-                Which::chat(false).hide_coordination(),
-            )
-            .await;
-        let module = history
-            .as_ref()
-            .ok()
-            .and_then(|p| p.as_ref())
-            .and_then(|p| finding(p, turn, &question));
+        let history = if question.contains("python") {
+            member
+                .agent
+                .before(
+                    notice.id.clone(),
+                    64,
+                    Which::chat(false).hide_coordination(),
+                )
+                .await
+                .ok()
+                .flatten()
+        } else {
+            None
+        };
+        let module = history.as_ref().and_then(|p| finding(p, turn, &question));
         row["text"] = message(
             &question,
             module,
