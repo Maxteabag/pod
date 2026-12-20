@@ -48,10 +48,11 @@ fn difference(first: &TestInventory, last: &TestInventory) -> Option<String> {
     let lost = if removed == 0 {
         String::new()
     } else {
-        format!(", {removed} removed")
+        format!(" and {removed} removed")
     };
+    let verb = if last.tests.len() == 1 { "is" } else { "are" };
     Some(format!(
-        "Test definitions when you asked and after the repair — {n} {noun} then, {added} added{lost}, {} now.",
+        "I counted {n} {noun} when you asked. With {added} added{lost}, there {verb} {} now.",
         last.tests.len()
     ))
 }
@@ -183,6 +184,6 @@ fn casual_inventory_counts_changes_by_name_and_rejects_another_checkout() {
     assert!(
         difference(&first, &replaced)
             .unwrap()
-            .contains("1 added, 1 removed, 4 now")
+            .contains("1 added and 1 removed, there are 4 now")
     );
 }

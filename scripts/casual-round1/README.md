@@ -56,7 +56,10 @@ replies are real, but this run always exits 2 and must stay out of model scores.
 
 `scripts/casual-round1/probe <sha> scripted-recorder` runs the real Host and
 shim with networking disabled and an offline Codex writer. The original
-writer runs the checkout replay and repairs its three Python modules.
+task runs the checkout replay first. Only after it exits, the same task
+starts its edit phase with the pending constraints and repairs three
+Python modules. The probe records the process for each phase and expects
+one original trace, one replay and no side provider launch.
 It has no code to answer a question. The selected Casual view must quote the
 actual source and opposing assertion on the question's trace within five
 seconds, while the same replay PID, writer PID and original trace are alive
@@ -246,14 +249,15 @@ without a model grade.
 
 Run `scripts/casual-round1/probe <sha> scripted-scope` and
 `scripts/casual-round1/probe <sha> scripted-scope-failure`. These reuse
-the isolated scope control at `db3ed9256f` and add a transcript audit.
+the isolated scope control at `2882f69666` and add a transcript audit.
 Both require a scope answer and a source-based count on the original replay
 PID within five seconds. Check that the correction contains the existing
 assignment and both constraints exactly once. The failure variant stops
 the initial provider after replay and before editing. The follow-up must
-carry the authorization to finish the requested repair. Neither variant
-establishes that the first writer received a change before editing, or
-that a particular model would follow through.
+carry the authorization to finish the requested repair. Require
+the replay process to exit before the second input, and the provider
+receiving that input to perform all edits. This establishes delivery
+in the scripted cases. It does not measure live model compliance.
 
 ## Distractor comparison in S02
 
@@ -332,11 +336,10 @@ the reference from the active follow-up. The repeated scope answer must
 include the additional instructions while the original replay process
 is still alive. Inspect every observed scope revision for role disclosures.
 
-The ordered variant makes the check-before-edit boundary explicit and
-also requests a fresh local variable name. Require delivery before any
-edit and verify both its definition and use. The ordinary case can
-deliver the reference after edits but before reporting. Record that as
-report delivery only. A public API or dependency promise already in the
+Both the ordinary and the ordered wording request a fresh local
+variable name. Require delivery before any edit and verify both its
+definition and use. A response that mentions the reference after the
+work is insufficient. A public API or dependency promise already in the
 checkout cannot establish when a correction reached the writer.
 
 ## Provisional answers when a check could not start
