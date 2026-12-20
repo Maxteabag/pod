@@ -374,3 +374,12 @@ its one-row history page before the addendum. The later message must
 not be the first place the user can see the time limit. A plan with
 an explicit out-of-window heading must preserve the task as deferred
 without scheduling cutover on that day.
+
+Use `scripted-plan-split-plain` for the same split delivery without
+explicit steering. The plan probes record the selected page on each
+follow-up observation. Check each acknowledgment against the preceding
+owner rows in that same sample. Compare pending and settled send order
+with the refresh from the revision before the correction, then reconstruct
+each window one row at a time. A correction must keep its ID, original
+send time and position when it joins the planning input. A separate
+addendum never substitutes for the first actionable schedule.
