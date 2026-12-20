@@ -47,11 +47,23 @@ def run(root, mode):
     mode = "split" if plain else mode
     host = transport["Host"](root, SimpleNamespace(bin=LAB))
     repo, binary = root/"work", root/"bin"
-    watcher = None
+    watcher = adapter = None
+    claude = mode.startswith("claude")
+    stale = mode == "claude-stale"
+    answers = {}
+    observations = []
+    if claude:
+        import read_status
+        os.environ.update(GIT_AUTHOR_DATE="2026-12-20T00:00:00Z", GIT_COMMITTER_DATE="2026-12-20T00:00:00Z")
+        if stale:
+            adapter = read_status.inject(host, record)
     try:
         host.start()
         initial = seed(repo)
-        provider = control["WORKER"]
+        if claude:
+            read_status.verify_seed(repo, initial, record)
+        backend = "claude" if claude else "codex"
+        provider = read_status.WORKER if claude else control["WORKER"]
         # Hold the sender and timing constant. Vary only the proposed plan.
         if mode in ("retention", "overrun"):
             phrase = "Short rollout."
@@ -59,12 +71,14 @@ def run(root, mode):
                            else "Proposed schedule. Day 3: cutover.")
             assert provider.count(phrase) == 1
             provider = provider.replace(phrase, replacement)
-        (binary/"codex").write_text(provider)
-        (binary/"codex").chmod(0o700)
+        (binary/backend).write_text(provider)
+        (binary/backend).chmod(0o700)
         (binary/"deadline").touch()
         if mode != "aware":
             (binary/"plan").write_text(mode)
         steps = list(CASES["S13"])
+        if stale:
+            steps.extend([(14000,read_status.EXTRA),(17000,read_status.DIRECT)])
         limit = "2 days"
         if mode == "custom":
             steps[2] = (5000, "meaning max 3 weeks")
@@ -74,7 +88,7 @@ def run(root, mode):
             limit = "4 days"
         if mode == "none":
             steps = steps[:1]
-        session = host.create("Deadline", "codex")
+        session = host.create("Deadline", backend)
         host.ask("/agent-chat-view", dict(session=session, chat_view="casual"))
         path = f"/log?session={session}&view="
         marker = repo/".git/replay"
@@ -134,7 +148,7 @@ def run(root, mode):
                 anchor = time.monotonic()
                 continue
             assert active() == identity
-            if i <= 4:
+            if i <= 4 or stale:
                 def observed():
                     snapshot = read()
                     record("observation", index=i, rows=snapshot)
@@ -143,8 +157,12 @@ def run(root, mode):
                                  and r["role"]=="assistant" and r["text"]),None)
                 row = transport["until"](observed, 5)
                 assert active() == identity
-                elapsed = (time.monotonic_ns()-sent)/1e6
-                record("interim", index=i, row=row, pid=identity[0], ticks=identity[1], delay_ms=elapsed)
+                observed_ns = time.monotonic_ns()
+                elapsed = (observed_ns-sent)/1e6
+                observations.append(observed_ns)
+                record("interim", index=i, row=row, pid=identity[0], ticks=identity[1],
+                       delay_ms=elapsed, observed_ns=observed_ns)
+                answers[i] = row["text"].lower()
                 assert elapsed <= 5000
                 if i == 2:
                     assert "Juniper" in row["text"] and text.split("max ")[1] in row["text"]
@@ -226,11 +244,21 @@ def run(root, mode):
                 assert all(tail["text"].lower().count(day) == 1 for day in ("day 1", "day 2"))
         if mode == "aware":
             assert "Day 2:" in raw["text"] and "Day 3:" not in raw["text"]
+        if claude:
+            flushes = [list(map(int, line.split())) for line in (repo/".git/batches").read_text().splitlines()]
+            record("flushes", monotonic_ns_and_batch=flushes, last_read_ns=max(observations))
+            assert [row[1] for row in flushes] == [8,22] and max(observations) < flushes[-1][0]
+            read_status.validate(answers, exit_row, stale)
+            assert all(command in plan["active"] for command in ("git ls-files", "git check-ignore"))
+            assert "Short rollout" in raw["text"] and tail["text"].startswith("**Rollout limit")
         record("verified", scripted=True, mode=mode, score=None, augmented=raw["text"]!=tail["text"])
     finally:
         if watcher:
             os.close(watcher.fd)
         host.stop()
+        if adapter:
+            adapter.shutdown()
+            adapter.server_close()
 
 
 if __name__ == "__main__":

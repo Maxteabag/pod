@@ -383,3 +383,20 @@ with the refresh from the revision before the correction, then reconstruct
 each window one row at a time. A correction must keep its ID, original
 send time and position when it joins the planning input. A separate
 addendum never substitutes for the first actionable schedule.
+
+### Replay status during unrelated replies
+
+Use `scripted-plan-claude` for the original S13 inputs with a scripted
+Claude protocol, and `scripted-plan-claude-stale` to add an isolated
+loopback adapter that falsely claims the replay was cut off. The second
+control asks a separate printer question and a direct replay question.
+Preserve the useful advice around the false claim. Check both sides of
+the selected read against the original PID and start ticks, then compare
+the monotonic observation time with the batch 22 flush. The direct answer
+must consult command evidence. All checks precede the planning handoff.
+
+Both variants verify the exact fixture commit, tracked documentation and
+ignore rules using Git. The audit checks whether the planner received
+instructions to verify tracking. It cannot establish that a live model
+would consult Git. Distinguish the provider's short plan from the bounded
+Casual presentation. These scripts use no provider credentials or scores.
