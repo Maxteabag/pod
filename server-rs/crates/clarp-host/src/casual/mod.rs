@@ -66,6 +66,12 @@ pub(crate) async fn decide(
             return Ok((Action::Citation, answer));
         }
     }
+    // A known answer must not be displaced by a generic receipt or
+    // delayed by a model call. Work directives still carry the user's
+    // original words to the worker.
+    if let Some(decision) = topics::answer(text, &mirror) {
+        return Ok(decision);
+    }
     if !member.record.bound()
         && !crate::features::package_control::managed(app)
         && let Some(decision) = chatter::ask(mirror.clone(), text.to_owned()).await
@@ -76,9 +82,6 @@ pub(crate) async fn decide(
                 "I'll check that without stopping the current work.".into(),
             ));
         }
-        return Ok(decision);
-    }
-    if let Some(decision) = topics::answer(text, &mirror) {
         return Ok(decision);
     }
     Ok(local(&words, &mirror))
