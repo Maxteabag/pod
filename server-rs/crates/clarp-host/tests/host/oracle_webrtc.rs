@@ -33,7 +33,7 @@ fn stand_in() -> Live {
         for mut stream in listener.incoming().flatten() {
             let mut first = [0_u8; 1];
             stream.peek(&mut first).unwrap();
-            if first == [b'P'] {
+            if first[0] == b'P' {
                 let mut read = BufReader::new(stream);
                 let mut line = String::new();
                 read.read_line(&mut line).unwrap();

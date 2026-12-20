@@ -365,17 +365,17 @@ mod tests {
     }
 
     #[test]
-    fn router_recall_parses_transcript_hits_after_preamble_and_facts() {
+    fn router_recall_parses_transcript_hits_after_preamble_and_facts() -> Result<(), &'static str> {
         let output = br#"[warming index]
 [{"fact_text":"different schema"},
  {"host":"studio","source":"codex","path":"/old/session.jsonl","text":"alpha","ts":null}]
 "#;
-        let hits = parse_recall(output).unwrap();
+        let hits = parse_recall(output).ok_or("missing transcript hits")?;
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].path, "/old/session.jsonl");
         assert_eq!(hits[0].text, "alpha");
         assert!(parse_recall(b"[broken]").is_none());
-        assert!(parse_recall(b"notice: []").unwrap().is_empty());
+        assert!(parse_recall(b"notice: []").is_some_and(|hits| hits.is_empty()));
         assert!(identifies(
             "/logs/rollout-2026-10-01-session-123.jsonl",
             "session-123"
@@ -383,5 +383,6 @@ mod tests {
         assert!(identifies("/logs/opencode.db#session-123", "session-123"));
         assert!(!identifies("/logs/session-1234.jsonl", "session-123"));
         assert!(!identifies("/logs/session-123.jsonl", ""));
+        Ok(())
     }
 }
