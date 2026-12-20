@@ -282,6 +282,7 @@ if [ "$name" = modules-ui ]; then
 fi
 fixture=tests/fake_host.py
 [ "$name" = recordings ] && fixture=tests/recordings_host.py
+[ "$name" = gallery-intentions ] && fixture=tests/intentions_host.py
 if [ "$name" = gallery-exports ]; then
     fixture=tests/export_host.py
     mkdir "$scratch/home/Downloads" || exit 1

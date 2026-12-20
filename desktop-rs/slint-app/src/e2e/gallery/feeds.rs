@@ -225,3 +225,67 @@ fn organization(w: &AppWindow) {
     }]));
     org.set_active_tab("members".into());
 }
+
+/// Open a plan whose goal has an outcome and a dated history.
+pub(super) fn goal(stages: &mut Vec<Stage>, out: &str) {
+    stages.push((
+        "seed goal history",
+        Box::new(|app, _, _| {
+            let seed = serde_json::json!({"session": "rachel", "types": ["plan_goal"]});
+            check(
+                control("/__control/artifact-chat", &seed).is_ok(),
+                "seed the plan with goal events",
+            );
+            app.engine.borrow_mut().load_artifacts_library();
+            true
+        }),
+    ));
+    stages.push(capture(
+        out,
+        "goal-01-card",
+        |w| {
+            rows(w).iter().any(|row| {
+                row.artifacts.iter().any(|card| {
+                    card.id == "rail-guide"
+                        && card.progress_count == "1/3"
+                        && !card.action.is_empty()
+                })
+            })
+        },
+        |w| {
+            w.global::<crate::ArtifactBridge>()
+                .invoke_open("rail-guide".into())
+        },
+    ));
+    stages.push(capture(
+        out,
+        "goal-02-history",
+        |w| {
+            let report = w.global::<crate::ReportBridge>();
+            w.get_overlay() == "report"
+                && report.get_summary().contains("step-free route")
+                && report
+                    .get_blocks()
+                    .iter()
+                    .any(|b| b.kind == "heading" && b.text == "Goal history")
+        },
+        |w| {
+            let body = w
+                .global::<crate::ReportBridge>()
+                .get_blocks()
+                .iter()
+                .map(|block| block.text.to_string())
+                .collect::<Vec<_>>()
+                .join("\n");
+            let order = body
+                .find("evidence added")
+                .zip(body.find("checkpoint recorded"))
+                .zip(body.find("created"));
+            check(
+                order.is_some_and(|((a, b), c)| a < b && b < c),
+                "goal events appear newest first",
+            );
+            headless::press(Key::Escape);
+        },
+    ));
+}

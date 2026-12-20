@@ -8,6 +8,7 @@ mod exports;
 mod feeds;
 mod field_ink;
 mod findbar;
+mod intentions;
 pub(super) mod labels;
 mod launch;
 mod library;
@@ -45,6 +46,11 @@ pub(super) fn verify_theme(name: &str, expected: &str) {
 fn shot(out: &str, name: &str) {
     verify_theme(name, &preset());
     super::shot(out, name);
+}
+
+fn in_window(w: &crate::AppWindow, bounds: Option<Rect>) -> bool {
+    let size = w.window().size().to_logical(w.window().scale_factor());
+    bounds.is_some_and(|r| r.2 > 0. && r.3 > 0. && within(&r, &(0., 0., size.width, size.height)))
 }
 
 fn dropdown_open(w: &crate::AppWindow) -> bool {
@@ -106,11 +112,13 @@ pub(super) fn start(name: &str, out: String) {
         "gallery-connection" => connection::stages(&mut stages, &out),
         "gallery-connection-scope" => connection::scope::stages(&mut stages, &out),
         "gallery-dashboard" => dashboard::stages(&mut stages, &out),
+        "gallery-intentions" => intentions::stages(&mut stages, &out),
         "gallery-library" => library::stages(&mut stages, &out),
         "gallery-launch-choices" => launch::choices::stages(&mut stages, &out),
         "gallery-launch-fit" => launch::compact::stages(&mut stages, &out),
         "gallery-launch-folders" => launch::folders::stages(&mut stages, &out),
         "gallery-launch" => launch::stages(&mut stages, &out),
+        "gallery-goal" => feeds::goal(&mut stages, &out),
         "gallery-feeds" => feeds::stages(&mut stages, &out),
         "gallery-overlays" => overlays::stages(&mut stages, &out),
         "gallery-errorbar" => errorbar::stages(&mut stages, &out),
