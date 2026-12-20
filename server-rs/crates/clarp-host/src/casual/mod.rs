@@ -2,6 +2,7 @@
 //! the same model, admission checks and steering as an ordinary owner send.
 mod chatter;
 mod mirror;
+mod recovery;
 mod source;
 mod topics;
 
@@ -153,13 +154,21 @@ fn local(words: &str, mirror: &Value) -> (Action, String) {
     (Action::Answer, answer.into())
 }
 
-pub(crate) fn project(rows: &mut Vec<Value>) {
+pub(crate) async fn project(
+    member: &Member,
+    page: &clarp_actor::conversation::Page,
+    rows: &mut Vec<Value>,
+) {
     rows.retain_mut(|row| {
         if row["origin"] == "system" {
-            if row["failure_kind"].is_null() {
+            if row["failure_kind"].is_null()
+                && !row["id"]
+                    .as_str()
+                    .is_some_and(|id| id.starts_with("marker-u-"))
+            {
                 return false;
             }
-            row["text"] = "I couldn't finish that. Want me to try again?".into();
+            row["text"] = "I couldn't complete the check. The result is unverified.".into();
         }
         row["view"] = "casual".into();
         if row["role"] == "assistant"
@@ -189,4 +198,5 @@ pub(crate) fn project(rows: &mut Vec<Value>) {
         }
         true
     });
+    recovery::project(member, page, rows).await;
 }
