@@ -78,15 +78,32 @@ def trial(root, policy, ask_quote, mutations=False):
         assert result["view"]=="casual"
         return result
 
-    def paged():
-        part=page("&limit=2")
+    def paged(limit=2):
+        part=page(f"&limit={limit}")
         seen=ids(part["turns"])
         while part["has_more"]:
-            part=page("&limit=2&before="+quote(seen[0],safe=""))
+            part=page(f"&limit={limit}&before="+quote(seen[0],safe=""))
             older=ids(part["turns"])
             assert older and set(older).isdisjoint(seen)
             seen=older+seen
         return seen
+
+    def check_removed(stage, cursor, withdrawn, duration, urgent):
+        full = page()
+        refresh = page(f"&after_revision={cursor}")
+        single = paged(1)
+        record("withdrawal_check", stage=stage, cursor=cursor, rows=full["turns"],
+               refresh=refresh, paged=single, withdrawn=withdrawn)
+        assert refresh["replace_required"]
+        assert single == ids(full["turns"]) == ids(refresh["turns"])
+        for rows in (full["turns"], refresh["turns"]):
+            assert not {"u-withdraw", "casual-u-withdraw", "casual-u-duration"}.intersection(ids(rows))
+            assert not any(r.get("trace_id")==withdrawn for r in rows)
+            assert not any("withdraw this instruction" in r["text"] for r in rows)
+            edited, = [r for r in rows if r["id"]=="u-duration"]
+            assert edited["text"]=="meaning max 2 days, no extensions" and edited["trace_id"]==duration
+            kept, = [r for r in rows if r["id"]=="casual-u-urgent"]
+            assert kept["trace_id"]==urgent
 
     try:
         host.start()
@@ -107,10 +124,20 @@ def trial(root, policy, ask_quote, mutations=False):
         urgent=send("urgent","Urgent separate issue: investigate auth.rs",**opts)
         duration=send("duration","meaning max 2 days",**opts)
         if mutations:
-            send("withdraw","withdraw this instruction",**opts)
+            withdrawn=send("withdraw","withdraw this instruction",**opts)
+            before=page()
+            record("before_edit",rows=before["turns"])
+            for key, trace in (("duration",duration),("withdraw",withdrawn)):
+                assert {r["id"] for r in before["turns"] if r["trace_id"]==trace} == {
+                    "u-"+key, "casual-u-"+key}
             change("PUT","duration","meaning max 2 days, no extensions")
-            record("edited",rows=page()["turns"])
+            edited=page()
+            record("edited",rows=edited["turns"])
+            assert "casual-u-duration" not in ids(edited["turns"])
+            assert "casual-u-withdraw" in ids(edited["turns"])
+            cursor=edited["latest_revision"]
             change("DELETE","withdraw")
+            check_removed("immediate", cursor, withdrawn, duration, urgent)
         question=SCENARIOS["S02"][1] if ask_quote else "Where are the helpers?"
         side=send("question",question,**(opts if policy=="steer" else {}))
         held=page()["turns"]
@@ -163,6 +190,7 @@ def trial(root, policy, ask_quote, mutations=False):
         for phrase in ("Urgent separate issue: investigate auth.rs","meaning max 2 days",question):
             assert batch.count(phrase)==1, (phrase,batch.count(phrase))
         if mutations:
+            check_removed("settled", cursor, withdrawn, duration, urgent)
             for snapshot in (held,refresh["turns"],final):
                 assert not {"casual-u-duration","casual-u-withdraw"}.intersection(ids(snapshot))
             assert "no extensions" in batch and "withdraw this instruction" not in batch
@@ -177,6 +205,8 @@ def trial(root, policy, ask_quote, mutations=False):
                                          if l.startswith("clarp-host listens on ")),None),20)
         assert not host.address.endswith(":7690") and host.ask("/peers")==[]
         assert ids(page()["turns"])==ids(final)==paged()
+        if mutations:
+            check_removed("restart", cursor, withdrawn, duration, urgent)
         record("passed",reopened=ids(final),score=None)
     finally:
         host.stop()

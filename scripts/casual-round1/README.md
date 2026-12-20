@@ -150,6 +150,14 @@ two-row pagination, refresh, reopening, distinct reply IDs and traces,
 and one occurrence of each user instruction in the grouped writer input.
 Session and Conversation keep execution order. This checks transport only.
 
+For each withdrawal the recorder first verifies the user row and its
+acknowledgment are present. It refreshes Casual from the last pre-delete
+revision before sending anything else, then repeats after settlement and
+restart. Compare the entire window with one-row pagination and check that
+the withdrawn trace and the superseded acknowledgment are gone while the
+unrelated receipt remains. A replacement window may have the same latest
+revision as the earlier page. Honor `replace_required` even in that case.
+
 ### Evidence during the four S13 interruptions
 
 `scripts/casual-round1/probe <sha> offline-stub` checks four separate
