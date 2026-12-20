@@ -1,4 +1,4 @@
-use super::{check, requests, run_stages, shot};
+use super::{Stage, check, requests, run_stages, shot};
 use crate::{PlaybackBridge, RecordingsBridge, control::registry::DesktopCommandRegistry};
 use serde_json::{Value, json};
 use slint::{ComponentHandle, Model};
@@ -6,6 +6,19 @@ use slint::{ComponentHandle, Model};
 fn command(name: &str, p: Value) {
     let result = DesktopCommandRegistry::recording(name, p);
     check(result.is_ok(), &format!("recording.{name} {result:?}"));
+}
+
+fn search_after_rows(count: usize, query: &'static str) -> Stage {
+    (
+        query,
+        Box::new(move |_, w, _| {
+            if w.global::<RecordingsBridge>().get_clips().row_count() != count {
+                return false;
+            }
+            command("search", json!({"query":query}));
+            true
+        }),
+    )
 }
 
 pub(super) fn run(out: String) {
@@ -81,34 +94,55 @@ pub(super) fn run(out: String) {
                     true,
                     "Host accepted the original WAV and retry key after restart",
                 );
+                command("notes", json!({"id":"rec_1","notes":"Morning birdsong"}));
+                true
+            }),
+        ),
+        (
+            "notes saved",
+            Box::new(|_, w, _| {
+                let bridge = w.global::<RecordingsBridge>();
+                if bridge
+                    .get_clips()
+                    .row_data(0)
+                    .is_none_or(|r| r.notes != "Morning birdsong")
+                {
+                    return false;
+                }
+                bridge.invoke_recording_action(
+                    "tags".into(),
+                    "rec_1".into(),
+                    "Nature, Outdoor".into(),
+                );
+                true
+            }),
+        ),
+        (
+            "tags saved",
+            Box::new(|_, w, _| {
+                if w.global::<RecordingsBridge>()
+                    .get_clips()
+                    .row_data(0)
+                    .is_none_or(|r| r.tags != "Nature, Outdoor" || r.notes != "Morning birdsong")
+                {
+                    return false;
+                }
                 command("search", json!({"query":"absent"}));
                 true
             }),
         ),
+        // Require an empty result between matches to rule out stale rows.
+        search_after_rows(0, ".wav"),
+        search_after_rows(1, "absent"),
+        search_after_rows(0, "Outdoor"),
+        search_after_rows(1, "absent"),
+        search_after_rows(0, "Dawn"),
+        search_after_rows(1, "absent"),
+        search_after_rows(0, "birdsong"),
         (
-            "no match",
-            Box::new(|_, w, _| {
-                if w.global::<RecordingsBridge>().get_clips().row_count() != 0 {
-                    return false;
-                }
-                command("search", json!({"query":"birdsong"}));
-                true
-            }),
-        ),
-        (
-            "search",
+            "search by birdsong",
             Box::new(|_, w, _| {
                 if w.global::<RecordingsBridge>().get_clips().row_count() != 1 {
-                    return false;
-                }
-                command("transcript", json!({"id":"rec_1"}));
-                true
-            }),
-        ),
-        (
-            "transcript",
-            Box::new(|_, w, _| {
-                if w.global::<RecordingsBridge>().get_transcript() != "Morning birdsong" {
                     return false;
                 }
                 command("play", json!({"id":"rec_1"}));
@@ -146,6 +180,7 @@ pub(super) fn run(out: String) {
                     w.get_surface() == "chats"
                         && draft.starts_with("Listen")
                         && draft.contains("pod-recordings get rec_1")
+                        && draft.contains("pod-recordings path rec_1")
                         && draft.contains("/recordings/dawn.wav"),
                     "active draft preserved and recording attached",
                 );

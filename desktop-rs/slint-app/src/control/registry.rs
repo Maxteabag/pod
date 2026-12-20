@@ -50,7 +50,8 @@ commands! {
     ClipStopSave "recording.stop_save" "";
     ClipDiscard "recording.discard" "";
     ClipSearch "recording.search" "query";
-    ClipTranscript "recording.transcript" "id";
+    ClipNotes "recording.notes" "id,notes";
+    ClipTags "recording.tags" "id,tags:array";
     ClipPlay "recording.play" "id";
     ClipSeek "recording.seek" "position_sec:number";
     ClipRename "recording.rename" "id,title";
@@ -436,6 +437,11 @@ mod tests {
                 );
             }
         }
+        let recording_actions: HashSet<_> = ids.iter().filter_map(|id| id.strip_prefix("recording.")).collect();
+        assert_eq!(recording_actions, HashSet::from([
+            "open", "start", "pause", "resume", "stop_save", "discard", "search",
+            "play", "seek", "rename", "notes", "tags", "delete", "send_to_agent",
+        ]));
         assert_eq!(legacy_ids().len(), 23);
         for &(cmd, id, _) in DEFINITIONS {
             assert!(ids.contains(id), "{cmd:?} not exported");

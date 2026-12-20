@@ -21,10 +21,11 @@ class RecordingsHost(host.Handler):
         host.record({"method": "GET", "path": url.path, "query": url.query})
         if url.path == "/recordings":
             query = parse_qs(url.query).get("q", [""])[0]
-            rows = [item for item in self.server.clips if query in item["transcript_text"]]
+            def matches(item):
+                values = [item.get(k, "") for k in ("title", "notes", "filename")]
+                return any(query.lower() in v.lower() for v in values + item.get("tags", []))
+            rows = [item for item in self.server.clips if matches(item)]
             return self.reply(200, {"recordings": rows})
-        if url.path == "/recordings/rec_1/transcript":
-            return self.reply(200, {"status": "ready", "text": "Morning birdsong"})
         if url.path == "/recordings/rec_1/audio":
             return self.reply_range(self.server.audio, "audio/wav")
         return self.reply(404, {})
@@ -53,6 +54,8 @@ class RecordingsHost(host.Handler):
         if self.headers["Content-Type"] == "audio/wav":
             assert data.startswith(b"RIFF") and len(data) == 32044
             assert self.headers["X-Recording-Duration-Ms"] == "1000"
+            assert self.headers["X-Recording-Auto-Transcribe"] == "false"
+            assert self.headers["X-Filename"].startswith("Recording ")
             key = self.headers["X-Upload-Id"]
             if not self.server.key:
                 self.server.key = key
@@ -61,10 +64,11 @@ class RecordingsHost(host.Handler):
             assert key == self.server.key and data == self.server.audio
             item = dict(id="rec_1", title="Dawn", filename="dawn.wav",
                         duration_ms=1000, file_path="/recordings/dawn.wav",
-                        transcript_status="ready", transcript_text="Morning birdsong")
+                        notes="", tags=[])
         else:
             assert json.loads(data)["upload_id"] == self.server.upload["upload_id"]
-            item = dict(id="rec_2", title="Long take", transcript_text="")
+            assert json.loads(data)["auto_transcribe"] is False
+            item = dict(id="rec_2", title="Long take")
         self.server.clips.append(item)
         return self.reply(201, item)
 

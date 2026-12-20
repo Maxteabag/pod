@@ -289,7 +289,7 @@ fn recordings_descriptor() -> FeatureDescriptor {
             in_palette: true,
         }],
         settings_section: None,
-        sse_event_kinds: &["recording.created", "recording.updated", "recording.deleted", "recording.transcribed"],
+        sse_event_kinds: &["recording.created", "recording.updated", "recording.deleted"],
         artifact_kinds: &[],
         data_requirements: &[],
         cross_host_enabled: false,

@@ -197,6 +197,7 @@ impl ApiClient {
                 upload.stream(request
                     .header("X-Filename", name)
                     .header("X-Recording-Device", "Desktop")
+                    .header("X-Recording-Auto-Transcribe", "false")
                     .header("X-Recording-Duration-Ms", duration))
             },
             Body::Upload(upload) => upload.stream(request),

@@ -71,7 +71,7 @@ fn snapshot(app: &App, w: &AppWindow, device: &str) -> Value {
         crate::artifact_panel::current_id()
     } else {
         match w.get_surface().as_str() {
-            "recordings" => engine.recordings().transcript.as_ref().map(|(id, _)| id.clone()).unwrap_or_default(),
+            "recordings" => String::new(),
             "intentions" => engine.selected_intention_id().to_owned(),
             "dashboards" => engine.selected_dashboard_id().to_owned(),
             _ => crate::artifacts_view::selected(app).unwrap_or_default(),

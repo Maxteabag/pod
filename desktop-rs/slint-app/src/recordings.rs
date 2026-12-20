@@ -24,7 +24,13 @@ pub fn wire(window: &AppWindow) {
     window
         .global::<RecordingsBridge>()
         .bind_recording_action(|action, id, value| {
-            let params = json!({"id":id.as_str(),"title":value.as_str(),"query":value.as_str()});
+            let params = match action.as_str() {
+                "tags" => json!({"id":id.as_str(),"tags":value.split(',').map(str::trim).filter(|s| !s.is_empty()).collect::<Vec<_>>()}),
+                "notes" => json!({"id":id.as_str(),"notes":value.as_str()}),
+                "rename" => json!({"id":id.as_str(),"title":value.as_str()}),
+                "search" => json!({"query":value.as_str()}),
+                _ => json!({"id":id.as_str()}),
+            };
             if let Err(e) = DesktopCommandRegistry::recording(&action, params)
                 && let Some(w) = crate::window()
             {
@@ -116,13 +122,6 @@ fn update(app: &App, w: &AppWindow) {
     if bridge.get_query() != state.query.as_str() {
         bridge.set_query(state.query.as_str().into())
     }
-    let (selected, text) = state
-        .transcript
-        .as_ref()
-        .map(|(id, t)| (id.as_str(), t.as_str()))
-        .unwrap_or_default();
-    bridge.set_selected(selected.into());
-    bridge.set_transcript(text.into());
     if !state.take_rows_changed() {
         return;
     }
@@ -143,7 +142,10 @@ fn update(app: &App, w: &AppWindow) {
             let detail = [
                 duration.as_str(),
                 time.as_str(),
-                v["transcript_status"].as_str().unwrap_or_default(),
+                v["original_filename"]
+                    .as_str()
+                    .or_else(|| v["filename"].as_str())
+                    .unwrap_or_default(),
             ]
             .into_iter()
             .filter(|value| !value.is_empty())
@@ -153,6 +155,15 @@ fn update(app: &App, w: &AppWindow) {
                 key: v["id"].as_str().unwrap_or_default().into(),
                 title: v["title"].as_str().unwrap_or("Recording").into(),
                 detail: detail.into(),
+                notes: v["notes"].as_str().unwrap_or_default().into(),
+                tags: v["tags"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+                    .into(),
             }
         })
         .collect();
@@ -231,22 +242,27 @@ pub fn apply(cmd: DesktopCommand, app: &Rc<App>, w: &AppWindow, p: &Value) -> Re
                 .cloned()
                 .ok_or("Recording not in library")?;
             match cmd {
-                ClipTranscript => app.engine.borrow_mut().load_recording_transcript(id),
-                ClipRename => app.engine.borrow_mut().edit_recording(
-                    id,
-                    Some(
-                        p["title"]
-                            .as_str()
-                            .map(str::trim)
-                            .filter(|s| !s.is_empty())
-                            .ok_or("Missing title")?,
-                    ),
-                ),
+                ClipRename | ClipNotes | ClipTags => {
+                    let patch = match cmd {
+                        ClipRename => {
+                            json!({"title": p["title"].as_str().map(str::trim).filter(|s|!s.is_empty()).ok_or("Missing title")?})
+                        }
+                        ClipNotes => json!({"notes": p["notes"].as_str().ok_or("Missing notes")?}),
+                        _ => {
+                            let tags = p["tags"].as_array().ok_or("Expected a list of tags")?;
+                            if !tags.iter().all(Value::is_string) {
+                                return Err("Expected text tags".into());
+                            }
+                            json!({"tags":tags})
+                        }
+                    };
+                    app.engine.borrow_mut().edit_recording(id, patch);
+                }
                 ClipDelete => {
                     if playback::recording_active() {
                         playback::close()
                     }
-                    app.engine.borrow_mut().edit_recording(id, None);
+                    app.engine.borrow_mut().delete_recording(id);
                 }
                 ClipSendToAgent => {
                     let session = app.active_session();
@@ -258,9 +274,8 @@ pub fn apply(cmd: DesktopCommand, app: &Rc<App>, w: &AppWindow, p: &Value) -> Re
                         draft.push('\n');
                     }
                     draft.push_str(&format!(
-                        "Recording: {} (pod-recordings get {})\n{}",
+                        "Recording: {} (pod-recordings get {id})\nAudio: {} (pod-recordings path {id})",
                         clip["title"].as_str().unwrap_or_default(),
-                        id,
                         clip["file_path"].as_str().unwrap_or_default()
                     ));
                     crate::commands::run(app, w, "chats");

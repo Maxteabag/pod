@@ -139,13 +139,13 @@ impl ApiClient {
 }
 
 impl ApiClient {
-    pub fn rename_recording(&self, tag: &str, path: &str, title: &str) {
+    pub fn patch_recording(&self, tag: &str, path: &str, patch: Value) {
         self.send_json(
             tag,
             Method::PATCH,
             path,
             &[],
-            Body::Json(json!({"title": title})),
+            Body::Json(patch),
             None,
             JsonMode::Normal,
         );
@@ -181,7 +181,7 @@ impl ApiClient {
             upload.chunked = true;
             let mut data = json!({
                 "upload_id": upload.id, "filename": upload.name, "mime_type": upload.content_type,
-                "duration_ms": duration, "source_device": "Desktop", "auto_transcribe": true
+                "duration_ms": duration, "source_device": "Desktop", "auto_transcribe": false
             });
             let reply = self.execute_upload(tag, target, auth.clone(), upload).await;
             let ApiReply::Json { object, .. } = reply else {
