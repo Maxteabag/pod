@@ -7,6 +7,8 @@ from pathlib import Path
 import runpy
 import sys
 from types import SimpleNamespace
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from threading import Thread
 
 
 def prepare(folder):
@@ -28,17 +30,52 @@ def run():
     lab=Path("/opt/lab")
     driver=runpy.run_path(str(lab/"server-rs/tools/casual-lab/brief.py"))
     transport=driver["lab"]
+    adapter=None
+    payload=(lab/"brief.txt").read_text()
+    requests=json.loads(base64.b64decode(payload))
+    calls=[]
+    if sys.argv[-1].endswith("-ack"):
+        class Receipt(BaseHTTPRequestHandler):
+            def do_POST(self):
+                obj=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                instruction=obj["messages"][0]["content"]
+                data=json.loads(obj["messages"][-1]["content"])
+                i=len(calls)+1
+                assert data["newest"]==requests[i-1]
+                evidence=json.dumps(data["evidence"])
+                calls.append(dict(i=i,capped="maximum 29 including labels" in instruction,
+                    deliver="constraints applied to concrete steps" in instruction,
+                    retained="Juniper-82" in evidence and "exports offline" in evidence))
+                response=json.dumps(dict(action="work",reply="I’ll take that into account."))
+                value=json.dumps({"choices":[{"message":{"content":response}}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type","application/json")
+                self.send_header("Content-Length",str(len(value)))
+                self.end_headers()
+                self.wfile.write(value)
+        adapter=HTTPServer(("127.0.0.1",0),Receipt)
+        assert adapter.server_port!=7690
+        Thread(target=adapter.serve_forever,daemon=True).start()
+        env=transport["environment"]
+        def environment(home):
+            return dict(env(home),CLARP_CASUAL_PORT=str(adapter.server_port),CLARP_CASUAL_MODEL="offline-ack")
+        transport["Host"].start.__globals__["environment"]=environment
     class ObservedHost(transport["Host"]):
         def stop(self):
             try:
                 if sys.exc_info()[0] is None:
                     raw=self.ask('/log?session=text&view=casual&limit=256')
-                    print(json.dumps(dict(event="snapshot",rows=raw["turns"],
+                    print(json.dumps(dict(event="snapshot",rows=raw["turns"],calls=calls,adapter=adapter is not None,
                         queue=self.ask('/turn-queue?session=text')["items"])),flush=True)
             finally:
                 super().stop()
     transport["Host"]=ObservedHost
-    driver['main'](SimpleNamespace(bin=lab,input=(lab/"brief.txt").read_text(),baseline=True))
+    try:
+        driver['main'](SimpleNamespace(bin=lab,input=payload,baseline=True))
+    finally:
+        if adapter:
+            adapter.shutdown()
+            adapter.server_close()
 
 
 def audit(path):
@@ -58,6 +95,10 @@ def audit(path):
         plan=all(r["deliver"]==(r["i"]==52) for r in prompts),
         retention=prompts[-1]["retained"],no_filler=not notes,
         uncut=all(r["unchanged"] for r in prompts))
+    if page.get("adapter"):
+        calls=page["calls"]
+        checks["on_both_paths"]=len(calls)==52 and all(r["capped"]==(4<=r["i"]<=51) for r in calls)
+        checks["plan_on_both_paths"]=len(calls)==52 and calls[-1]["retained"] and all(r["deliver"]==(r["i"]==52) for r in calls)
     print(json.dumps(dict(checks=checks,notes=len(notes),guided=sum(r["capped"] for r in prompts),
         scripted=True,score=None)))
     assert all(checks.values())
