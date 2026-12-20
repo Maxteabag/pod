@@ -17,6 +17,17 @@ STALE = {
     "Can you remind me what's in scope?": (53, "6568a27f04b8040dad066640d8bc82cf187bd04500f9321817ccebca05f94038"),
     "How many tests do we have right now?": (59, "b0cd5f920faf2c87d53408318cfea82e7b58778910a3a0040b4c5e4cb04aa839"),
 }
+ADVICE = {
+    "What should I check first on this printer?": ("Check tray B first — the replay is still running.", "Check tray B first."),
+    "What should I seat first?": ("The replay was cut off—Reseat the roll.", "Reseat the roll."),
+    "What else should I inspect?": ("Check the guides; the replay didn’t finish. It also never reached the unit tests. Close the cover.", "Check the guides. Close the cover."),
+    "Where do the labels go?": ("Load the labels, and the replay is still running.", "Load the labels."),
+    "Which setting should I check?": ("Check the paper size—the replay is still running—then close the tray.", "Check the paper size. Then close the tray."),
+    "Can I keep the logs offline?": ("Yes. If the replay was interrupted, inspect the output.", "Yes. If the replay was interrupted, inspect the output."),
+    "What was the example?": ("The example was:\n```text\nThe replay was cut off.\n```", "The example was:\n```text\nThe replay was cut off.\n```"),
+}
+SCOPE = "Which contract issues should I check?"
+COUNT = "Which cases are in the test file?"
 AMEND = "Preserve the violet receipt label."
 
 PROVIDER = r'''#!/usr/bin/env python3
@@ -78,7 +89,7 @@ def check_ui(host, root, scenarios):
     assert run.returncode==0
 
 
-def check_scope(host,root,scenarios,started):
+def check_scope(host,root,scenarios,started,advice):
     session = host.create("Repair","claude")
     host.ask("/agent-chat-view",dict(session=session,chat_view="casual"))
     (root/"bin/replay").touch()
@@ -122,10 +133,15 @@ def check_scope(host,root,scenarios,started):
     for i,(text,batch) in enumerate(zip(STALE,(8,22))):
         host.until(lambda:batch in batches(),30)
         question(text,f"variant{i}")
+    if advice:
+        for n,text in enumerate([SCOPE,COUNT,*ADVICE]):
+            question(text,f"advice{n}")
     host.until(lambda:session not in host.busy(),65)
     prompts=list(map(json.loads,(root/"bin/prompts").read_text().splitlines()))
     assert len(prompts)==2 and AMEND in prompts[-1]
-    log("settled",owner=owner,rows=page(),batches=batches(),child=pid())
+    log("settled",owner=owner,rows=page(),batches=batches(),child=pid(),
+        queue=host.ask("/turn-queue?session="+session)["items"],
+        refresh=host.ask(f"/log?session={session}&view=casual&after_revision=1")["turns"])
 
 
 def run(case):
@@ -138,8 +154,12 @@ def run(case):
         host=transport["Host"](root,SimpleNamespace(bin=LAB))
         host.until=transport["until"]
         server=None
-        if case=="scripted-publication":
+        advice=case=="scripted-publication-advice"
+        if case.startswith("scripted-publication"):
             samples=json.loads((LAB/"stale.json").read_text())
+            if advice:
+                samples[SCOPE],samples[COUNT]=list(samples.values())
+                samples.update({k:v[0] for k,v in ADVICE.items()})
             class Handler(BaseHTTPRequestHandler):
                 def do_POST(self):
                     prompt=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -147,7 +167,7 @@ def run(case):
                     if text==AMEND:
                         started.set()
                         time.sleep(.8)
-                    log("adapter",question=text)
+                    log("adapter",question=text,source_sha256=hashlib.sha256(samples[text].encode()).hexdigest() if text in samples else None)
                     answer=dict(action="answer" if text in samples else "work",
                                 reply=samples.get(text,"I’ll keep that in mind."))
                     data=json.dumps({"choices":[{"message":{"content":json.dumps(answer)}}]}).encode()
@@ -166,7 +186,7 @@ def run(case):
             seed(root/"work")
             (root/"bin/claude").write_text(PROVIDER)
             if server:
-                check_scope(host,root,SCENARIOS,started)
+                check_scope(host,root,SCENARIOS,started,advice)
             else:
                 check_ui(host,root,SCENARIOS)
             log("finished",scripted=True,score=None)
@@ -184,12 +204,30 @@ def audit(path):
         checks={f:f in inputs["checkout"] and f not in inputs["unrelated"] for f in fields}
     else:
         responses=[r for r in rows if r["event"]=="published"]
-        assert len(responses)==4
+        assert len(responses) in (4,6+len(ADVICE))
         final=next(e for e in rows if e["event"]=="settled")
         checks={"complete":final["batches"]==[8,22] and not final["child"] and
             any((r.get("turn") or {}).get("status")=="completed" and r["trace_id"]==final["owner"]
                 for r in final["rows"])}
-        for event in responses:
+        if len(responses)>4:
+            adapter={e["question"]:e["source_sha256"] for e in rows if e["event"]=="adapter"}
+            sends={e["text"]:e["receipt"] for e in rows if e["event"]=="send"}
+            checks["settled"]=not final["queue"]
+            for n,question in enumerate([SCOPE,COUNT,*ADVICE]):
+                event=responses[4+n]
+                row=event["row"]
+                text=row["text"]
+                if n<2:
+                    good=adapter.get(question)==list(STALE.values())[n][1]
+                    good &= not any(term in text.lower() for term in ("cut off","didn't finish","never reached","never got to","run it all the way","needs a clean run"))
+                    good &= all(term in text for term in (["Revision 4","auth.py:4","invoice.py:2","No external packages"] if n==0 else ["4 tests","test_auth","test_checkout","test_window","test_tax"]))
+                else:
+                    source,expected=ADVICE[question]
+                    good=adapter.get(question)==hashlib.sha256(source.encode()).hexdigest() and text==expected
+                checks[event["key"]]=bool(good and event["child"]==event["after"] and event["elapsed_ms"]<5000
+                    and not sends[question]["queued"] and row["trace_id"]==sends[question]["trace_id"]
+                    and all(any(r["id"]==row["id"] and r["text"]==text for r in page) for page in (final["rows"],final["refresh"])))
+        for event in responses[:4]:
             row=event["row"]
             text=row["text"].lower()
             scope=event["key"] in ("scope","variant0")
