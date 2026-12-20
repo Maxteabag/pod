@@ -391,7 +391,7 @@ pub(super) async fn log_answer(app: &App, query: LogQuery) -> Result<Value, ApiE
         if view == View::Casual
             && let Some(rows) = answer["turns"].as_array_mut()
         {
-            crate::casual::project(rows);
+            crate::casual::project(&member, &page, rows).await;
         }
         answer["view"] = json!(view);
     }
