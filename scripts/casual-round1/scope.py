@@ -1,0 +1,62 @@
+"""Run the same isolated S01 delivery control for both branches."""
+import json
+import os
+from pathlib import Path
+import runpy
+import sys
+from types import SimpleNamespace
+
+
+def main():
+    assert __debug__ and Path("/.dockerenv").exists() and os.getuid() == 1000
+    assert sys.argv[-1] in ("scripted-scope", "scripted-scope-failure")
+    lab = Path("/opt/lab")
+    scope = runpy.run_path(str(lab / "server-rs/tools/casual-lab/scope.py"))
+    scope["run"](SimpleNamespace(bin=lab, fixture=lab / "fixture.py",
+                                 interrupt=sys.argv[-1] == "scripted-scope-failure"))
+
+
+def audit(lines):
+    events = list(map(json.loads, lines))
+    assert events[-1]["event"] == "verified" and events[-1]["score"] is None
+    sends = [e for e in events if e["event"] == "send"]
+    receipts = [e["receipt"] for e in events if e["event"] == "receipt"]
+    held, = [e for e in events if e["event"] == "held"]
+    outcome, = [e for e in events if e["event"] == "outcome"]
+    assert len(sends) == len(receipts) == 5 and held["pid"]
+    assert len({r["trace_id"] for r in receipts}) == 5
+    answers = []
+    for i in (1, 4):
+        answer, = [e for e in events if e["event"] == "answer"
+                   and e["row"]["trace_id"] == receipts[i]["trace_id"]]
+        delay = (answer["ns"] - sends[i]["ns"]) / 1e6
+        assert 0 <= delay <= 5000 and answer["busy"]
+        assert sends[i]["pid"] == answer["pid"] == held["pid"]
+        text = answer["row"]["text"]
+        assert not any(term in text.lower() for term in
+                       ("i just", "still running", "not yet run", "say go", "passed", "failed"))
+        assert (sends[0]["text"] if i == 1 else "defined in") in text
+        answers.append(dict(text=text, delay_ms=delay))
+    for i, term in ((2, "public API"), (3, "dependencies")):
+        ack, = [r for r in held["page"]["turns"] if r["role"] == "assistant"
+                and r["trace_id"] == receipts[i]["trace_id"]]
+        assert term in ack["text"] and "take that into account" not in ack["text"]
+    prompts = [e for e in outcome["worker"] if "prompt" in e]
+    assert len(prompts) == 2
+    assert all("Preserve its authorization" in e["prompt"] for e in prompts)
+    assert all(prompts[-1]["prompt"].count(s["text"]) == 1 for s in sends)
+    interrupted = events[0]["interrupted"]
+    writes = [e for e in outcome["worker"] if "write" in e]
+    assert {e["pid"] for e in writes} == {prompts[int(interrupted)]["pid"]}
+    assert all((w["ns"] > prompts[-1]["ns"]) == interrupted for w in writes)
+    assert outcome["code"] == 0 and "Ran 4 tests" in outcome["tests"]
+    return dict(score=None, scripted=True, answers=answers,
+                interrupted=interrupted, constraints_before_edits=interrupted, tests=4)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--audit":
+        assert __debug__
+        print(json.dumps(audit(Path(sys.argv[2]).read_text().splitlines())))
+    else:
+        main()

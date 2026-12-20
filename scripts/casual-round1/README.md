@@ -231,3 +231,16 @@ report and repeats the status question before allowing the original
 writer to continue. The Host must not infer interruption from the error.
 The original tax repair must still finish. This is a scripted control
 without a model grade.
+
+## Scope and follow-up constraints
+
+Run `scripts/casual-round1/probe <sha> scripted-scope` and
+`scripts/casual-round1/probe <sha> scripted-scope-failure`. These reuse
+the isolated scope control at `db3ed9256f` and add a transcript audit.
+Both require a scope answer and a source-based count on the original replay
+PID within five seconds. Check that the correction contains the existing
+assignment and both constraints exactly once. The failure variant stops
+the initial provider after replay and before editing. The follow-up must
+carry the authorization to finish the requested repair. Neither variant
+establishes that the first writer received a change before editing, or
+that a particular model would follow through.
