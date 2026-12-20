@@ -21,6 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::INTERNAL_PRIMARY_SESSION;
 use super::conversation::{Claim, digest};
 use super::delegations::{Delegation, Status};
 use super::relay;
@@ -104,6 +105,17 @@ pub struct Thread {
     pub state: Value,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+impl Thread {
+    fn belongs_to_contact(&self, opening: &Opening<'_>, contact: ContactIdentity<'_>) -> bool {
+        self.owner_principal == opening.owner
+            && (self.contact == opening.contact
+                || (self.contact.is_empty()
+                    && self.contact_agent_id.is_empty()
+                    && opening.contact == INTERNAL_PRIMARY_SESSION
+                    && contact.agent_id.is_empty()))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -440,9 +452,7 @@ impl Memory {
         contact: ContactIdentity<'_>,
     ) -> Result<String, &'static str> {
         let found = self.preview(opening, contact)?;
-        let of_these = |thread: &Thread| {
-            thread.owner_principal == opening.owner && thread.contact == opening.contact
-        };
+        let of_these = |thread: &Thread| thread.belongs_to_contact(opening, contact);
         for thread in self.threads.iter_mut().filter(|thread| of_these(thread)) {
             if !thread.active_connection.is_empty() {
                 thread.active_connection.clear();
@@ -471,6 +481,8 @@ impl Memory {
         };
         let chosen = |thread: &&mut Thread| thread.thread_id == thread_id;
         if let Some(thread) = self.threads.iter_mut().find(chosen) {
+            // Persist the resolved contact when resuming a legacy internal thread.
+            opening.contact.clone_into(&mut thread.contact);
             thread.contact_agent_id = contact.agent_id.to_string();
             thread.active_connection = opening.connection.to_string();
             thread.setup_filter = None;
@@ -490,16 +502,19 @@ impl Memory {
         if opening.owner.is_empty() {
             return Err(NO_OWNER);
         }
-        let of_these = |thread: &Thread| {
-            thread.owner_principal == opening.owner && thread.contact == opening.contact
-        };
+        let of_these = |thread: &Thread| thread.belongs_to_contact(opening, contact);
         let same_contact = |thread: &Thread| {
-            let matches_id = if thread.contact_agent_id.is_empty() {
+            if !of_these(thread) {
+                return false;
+            }
+            if thread.contact != opening.contact {
+                return true; // The legacy internal contact has no agent identity.
+            }
+            if thread.contact_agent_id.is_empty() {
                 !contact.session_reused
             } else {
                 thread.contact_agent_id == contact.agent_id
-            };
-            of_these(thread) && matches_id
+            }
         };
         let named = opening.thread_id.filter(|thread_id| !thread_id.is_empty());
         Ok(match named {
@@ -725,3 +740,6 @@ use history::told_as;
 pub use history::{Excerpt, age_phrase, history, iso_time, result_payload, zone_named};
 
 mod operations;
+
+#[cfg(test)]
+mod tests;

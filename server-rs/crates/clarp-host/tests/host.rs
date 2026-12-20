@@ -26104,7 +26104,10 @@ fn a_phone_reaches_the_host_through_the_relay_and_is_never_the_administrator() {
 
     // A phone that asks for a WebSocket is told that this Host could not open it, and what
     // the relay says of a stream this session never had is answered so that it lets go.
-    let socket = json!({ "path": "/terminal/echo", "headers": { "authorization": bearer } });
+    let socket = json!({
+        "path": format!("/terminal/{session_name}"),
+        "headers": { "authorization": bearer },
+    });
     session.tell(relay_rules::json_frame(relay_rules::WS_OPEN, 901, &socket));
     let mut closed = None;
     while closed.is_none() {
@@ -26116,7 +26119,7 @@ fn a_phone_reaches_the_host_through_the_relay_and_is_never_the_administrator() {
     }
     assert_eq!(
         closed,
-        Some(json!({ "code": 1011, "reason": "Host WebSocket failed" }))
+        Some(json!({ "code": 1011, "reason": "no interactive terminal for the scripted backend" }))
     );
     session.tell(relay_rules::frame(relay_rules::WS_MSG, 902, b"\x01hello"));
     session.tell(relay_rules::frame(relay_rules::REQ_END, 903, &[]));
@@ -34981,20 +34984,21 @@ fn a_terminal_is_carried_through_the_relay_as_it_is_at_the_door() {
         json!({ "code": 1012, "reason": "Host stream gone" })
     );
 
-    // What the Host does not open is closed in the words for a socket that failed,
-    // whatever the Host answered instead: a device of limited scope, the administrator's
-    // token from elsewhere, a route that is no socket, a path that is no route.
-    let failed = json!({ "code": 1011, "reason": "Host WebSocket failed" });
+    // The relay carries the Host's refusal, with a fallback when a route gives no reason.
     let refused = [
-        ("/server-terminal", limited.as_str()),
-        ("/server-terminal", ADMIN),
-        ("/server-info", full.as_str()),
-        ("/terminal/echo", full.as_str()),
-        ("/nothing-here", full.as_str()),
+        (
+            "/server-terminal",
+            limited.as_str(),
+            "full device access required",
+        ),
+        ("/server-terminal", ADMIN, "unauthorized"),
+        ("/server-info", full.as_str(), "Host WebSocket failed"),
+        ("/terminal/echo", full.as_str(), "no such agent"),
+        ("/nothing-here", full.as_str(), "not found"),
     ];
-    for (number, (path, token)) in (20u32..).zip(refused) {
+    for (number, (path, token, reason)) in (20u32..).zip(refused) {
         let closed = refused_through_the_relay(&mut session, number, path, token);
-        assert_eq!(closed, failed, "{path}");
+        assert_eq!(closed, json!({ "code": 1011, "reason": reason }), "{path}");
     }
 
     // The phone goes: the shell and what it started end.
@@ -36038,15 +36042,14 @@ fn a_stream_of_speech_is_carried_through_the_relay_as_it_is_at_the_door() {
         engine.open.load(Ordering::SeqCst) == 0
     });
 
-    // What is no stream is closed as a socket that failed, whatever the Host said of it
-    // in words: an engine that finds no turns.
+    // The stream is refused because its engine does not detect turns.
     let asked = json!({ "path": "/stt/stream", "headers": { "authorization": bearer } });
     session.tell(relay_rules::json_frame(relay_rules::WS_OPEN, 4, &asked));
     let (kind, of, payload) = session.frame();
     assert_eq!((kind, of), (relay_rules::WS_CLOSE, 4));
     assert_eq!(
         serde_json::from_slice::<Value>(&payload).unwrap(),
-        json!({ "code": 1011, "reason": "Host WebSocket failed" })
+        json!({ "code": 1011, "reason": "engine does not detect turns on a stream: local" })
     );
     // The phone goes while a stream is open: the engine's socket is closed.
     let asked = json!({
@@ -44588,8 +44591,7 @@ fn a_call_of_the_oracle_is_carried_through_the_relay_as_it_is_at_the_door() {
         json!({ "code": 1000, "reason": "Host connection closed" })
     );
 
-    // What is no call is closed as a socket that failed, whatever the Host said of it in
-    // words.
+    // The relay carries the Oracle's refusal of the unsupported strategy.
     session.tell(relay_rules::json_frame(
         relay_rules::WS_OPEN,
         4,
@@ -44599,7 +44601,7 @@ fn a_call_of_the_oracle_is_carried_through_the_relay_as_it_is_at_the_door() {
     assert_eq!((kind, of), (relay_rules::WS_CLOSE, 4));
     assert_eq!(
         serde_json::from_slice::<Value>(&payload).unwrap(),
-        json!({ "code": 1011, "reason": "Host WebSocket failed" })
+        json!({ "code": 1011, "reason": "Unsupported Oracle delegation strategy" })
     );
     // The phone goes while a call is open: the voice is told that the call is over.
     session.tell(relay_rules::json_frame(

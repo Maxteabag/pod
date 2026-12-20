@@ -386,9 +386,57 @@ async fn request(
 
 // ---- a socket, served by the Host's own router -----------------------------------------------
 
+/// Read a short refusal from the router without waiting indefinitely on a response stream.
+async fn refusal_reason(response: Response) -> Option<String> {
+    const BODY_LIMIT: usize = 4 * 1024;
+    let content_type = response
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)?
+        .to_str()
+        .ok()?
+        .split(';')
+        .next()?
+        .trim()
+        .to_ascii_lowercase();
+    let json = content_type == "application/json" || content_type.ends_with("+json");
+    if !json && content_type != "text/plain" {
+        return None;
+    }
+    let mut body = response.into_body().into_data_stream();
+    let bytes = tokio::time::timeout(TAKEN_WITHIN, async {
+        let mut bytes = Vec::new();
+        while let Some(chunk) = body.next().await {
+            let chunk = chunk.ok()?;
+            let remaining = BODY_LIMIT - bytes.len();
+            bytes.extend_from_slice(&chunk[..chunk.len().min(remaining)]);
+            if bytes.len() == BODY_LIMIT {
+                break;
+            }
+        }
+        Some(bytes)
+    })
+    .await
+    .ok()??;
+    let clean = |text: &str| {
+        let words: Vec<_> = text
+            .split(|ch: char| ch.is_control() || ch.is_whitespace())
+            .filter(|word| !word.is_empty())
+            .collect();
+        (!words.is_empty()).then(|| words.join(" "))
+    };
+    if json {
+        let body: Value = serde_json::from_slice(&bytes).ok()?;
+        ["message", "error"]
+            .into_iter()
+            .find_map(|key| clean(body.get(key)?.as_str()?))
+    } else {
+        clean(&String::from_utf8_lossy(&bytes))
+    }
+}
+
 /// The work of one socket: asks the Host for it, and, where the Host opened it, carries
-/// what its route tells to the relay until the route is done. A socket the Host does not
-/// open is closed in the words for one that failed, whatever the Host answered instead.
+/// what its route tells to the relay until the route is done. A refusal can carry the
+/// route's explanation back to the phone.
 /// What the phone says is handed to the line by the session itself, and a phone that goes
 /// ends this work: the line's other end then hears that nobody is there.
 pub(super) async fn conversation(
@@ -402,14 +450,28 @@ pub(super) async fn conversation(
     let frame = |frame: Vec<u8>| Said::Frame { sid, serial, frame };
     let work = async {
         let line = Some(Carried::new(line));
-        let answered = asked(router, &meta, &local, Vec::new(), line).await;
-        let opened =
-            answered.is_some_and(|answer| answer.status() == StatusCode::SWITCHING_PROTOCOLS);
-        if !opened {
+        let Some(answered) = asked(router, &meta, &local, Vec::new(), line).await else {
             let failed = rules::closing(sid, rules::SOCKET_FAILED);
             let _ = say.send(frame(failed)).await;
             return;
+        };
+        let status = answered.status();
+        if status != StatusCode::SWITCHING_PROTOCOLS {
+            let reason = refusal_reason(answered).await;
+            let path = meta.path.split('?').next().unwrap_or_default();
+            eprintln!(
+                "Relay WebSocket refused {path} (HTTP {}): {}",
+                status.as_u16(),
+                reason.as_deref().unwrap_or("(no body)")
+            );
+            let close = reason.as_deref().map_or(rules::SOCKET_FAILED, |text| {
+                // The close frame has 125 payload bytes, including the two-byte code.
+                (1011, &text[..text.floor_char_boundary(123)])
+            });
+            let _ = say.send(frame(rules::closing(sid, close))).await;
+            return;
         }
+        drop(answered);
         let accepted = rules::json_frame(rules::WS_ACCEPT, sid, &json!({ "ok": true }));
         if say.send(frame(accepted)).await.is_err() {
             return;
