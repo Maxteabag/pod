@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use crate::org_view::check::{center, click, item};
 use crate::{AppWindow, HostDownBridge, LaunchHub, OrgBridge, headless};
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model};
 
 struct Walk {
     start: Instant,
@@ -13,6 +13,7 @@ struct Walk {
     prefix: String,
     prompt: String,
     original: String,
+    sent_frame: Option<u64>,
 }
 
 impl Walk {
@@ -195,6 +196,22 @@ impl Walk {
                 assert_eq!(sends[0]["body"]["session"], app.active_session());
                 assert_eq!(sends[0]["body"]["text"], self.prompt);
                 assert_eq!(app.engine.borrow().draft(&self.original), "keep");
+                // The loopback Host can receive the POST before the new pane
+                // paints. Capture the outgoing row after its first redraw.
+                if !app.active_messages().is_some_and(|rows| {
+                    rows.iter().any(|row| {
+                        row.author == "user"
+                            && item(w, &format!("row:{}", row.id))
+                                .is_some_and(|r| r.is_visible() && r.geometry().size.height > 1.)
+                    })
+                }) {
+                    return false;
+                }
+                let frame = headless::frames_drawn();
+                if frame == *self.sent_frame.get_or_insert(frame) {
+                    w.window().request_redraw();
+                    return false;
+                }
                 self.shot("sent");
                 app.engine.borrow_mut().select("pair:a1:a2");
                 crate::pump();
@@ -250,6 +267,7 @@ pub fn start(name: &str, out: String) {
         prefix: String::new(),
         prompt: String::new(),
         original: String::new(),
+        sent_frame: None,
     });
     let timer = slint::Timer::default();
     timer.start(
