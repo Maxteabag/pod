@@ -425,8 +425,10 @@ export component AppWindow inherits Window {
         y: 0px;
         width: root.width;
         height: root.height;
-        background: root.window-opacity < 1 ? Palette.window : transparent;
-        opacity: root.window-opacity;
+        // The Skia field sits behind this group. Keep it visible to backdrop
+        // filters and let the renderer fade the entire composed scene once.
+        background: !LiquidPrism.gpu && root.window-opacity < 1 ? Palette.window : transparent;
+        opacity: LiquidPrism.gpu ? 1 : root.window-opacity;
         keys := FocusScope {
             x: 0;
             y: 0;

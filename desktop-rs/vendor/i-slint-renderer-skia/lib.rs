@@ -849,7 +849,7 @@ impl SkiaRenderer {
             window.size().to_logical(window_inner.scale_factor()),
         );
 
-        let shader = effects::get(window).and_then(|effect| effect.background(skia_canvas, invoke_rendering_notifier));
+        let scene = effects::get(window).and_then(|effect| effect.background(skia_canvas, invoke_rendering_notifier));
         let mut dirty_region = None;
 
         {
@@ -864,7 +864,7 @@ impl SkiaRenderer {
                 let mut dirty_region_history = self.dirty_region_history.borrow_mut();
 
                 // Include the scene in damage history for every swapchain buffer.
-                if self.had_background_effect.replace(shader.is_some()) || shader.is_some() {
+                if self.had_background_effect.replace(scene.is_some()) || scene.is_some() {
                     partial_rendering_state.force_screen_refresh();
                 }
                 let buffer_dirty_region = if back_buffer_age > 0
@@ -963,8 +963,8 @@ impl SkiaRenderer {
                 }
             }
 
-            if let Some(shader) = shader {
-                skia_canvas.draw_paint(skia_safe::Paint::default().set_shader(shader));
+            if let Some(scene) = &scene {
+                scene.draw(skia_canvas);
             }
 
             for (component, origin) in components {
@@ -979,6 +979,10 @@ impl SkiaRenderer {
             }
 
             post_render(item_renderer);
+
+            if let Some(scene) = &scene {
+                scene.finish(skia_canvas);
+            }
 
             if let Some(path) = dirty_region_to_visualize {
                 let mut paint = skia_safe::Paint::new(

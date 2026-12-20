@@ -339,7 +339,10 @@ fn at_window_root(parent: &Node) -> bool {
         && elements(parent)
             .next()
             .is_some_and(|p| kind(&p) == "Window")
-        && get("opacity").as_deref() == Some("root.window-opacity")
+        && matches!(
+            get("opacity").as_deref(),
+            Some("root.window-opacity" | "LiquidPrism.gpu?1:root.window-opacity")
+        )
         && get("clip").is_none_or(|v| v == "false")
         && ["x", "y"]
             .iter()

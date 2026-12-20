@@ -141,7 +141,7 @@ pub(super) fn install(window: &AppWindow, old: &str, id: &str) {
 }
 
 impl Scene {
-    fn shader(&self, window: &AppWindow) -> Option<skia::Shader> {
+    fn shader(&self, window: &AppWindow) -> Option<effects::Background> {
         let prism = window.global::<LiquidPrism>();
         let size = window.window().size();
         if size.width == 0 || size.height == 0 {
@@ -169,7 +169,7 @@ impl Scene {
         }
         self.clock.set(clock);
         let color = window.global::<Palette>().get_window();
-        FieldFrame {
+        let frame = FieldFrame {
             physical: [size.width as f32, size.height as f32],
             scale: window.window().scale_factor(),
             base: [color.red(), color.green(), color.blue()].map(|x| f32::from(x) / 255.),
@@ -179,8 +179,19 @@ impl Scene {
             energy: clock.energy.x,
             time: clock.phase as f32,
             chat: window.get_surface() == "chats" && !window.get_selected_name().is_empty(),
-        }
-        .shader(&self.programs.field)
+        };
+        Self::compose(&self.programs.field, &frame, window.get_window_opacity())
+    }
+
+    fn compose(
+        effect: &RuntimeEffect,
+        frame: &FieldFrame,
+        opacity: f32,
+    ) -> Option<effects::Background> {
+        Some(effects::Background {
+            shader: frame.shader(effect)?,
+            opacity,
+        })
     }
 }
 
@@ -221,15 +232,17 @@ impl FieldFrame {
 }
 
 impl Effects for Scene {
-    fn background(&self, canvas: &Canvas, presenting: bool) -> Option<skia::Shader> {
+    fn background(&self, canvas: &Canvas, presenting: bool) -> Option<effects::Background> {
         let window = self.window.upgrade()?;
+        let gpu = window.global::<LiquidPrism>().get_gpu();
         if !presenting {
             // A raster screenshot must not switch the live window to fallback.
-            return self.announced.get().then(|| self.shader(&window)).flatten();
+            return (gpu && self.announced.get())
+                .then(|| self.shader(&window))
+                .flatten();
         }
         let shader = canvas
             .recording_context()
-            .filter(|_| window.get_window_opacity() >= 1.)
             .and_then(|_| self.shader(&window));
         let active = shader.is_some();
         if self.announced.replace(active) != active {
@@ -248,7 +261,9 @@ impl Effects for Scene {
                 }
             });
         }
-        shader
+        // Slint still owns the opacity group until the queued GPU flag
+        // change. Do not paint a second background during that handoff.
+        shader.filter(|_| gpu)
     }
 
     fn backdrop(
@@ -356,6 +371,47 @@ mod tests {
             let middle = draw(&frame);
             assert_ne!(middle.as_bytes(), current.as_bytes(), "{key}");
             assert_ne!(middle.as_bytes(), liquid.as_bytes(), "{key}");
+        }
+    }
+
+    #[test]
+    fn window_opacity_premultiplies_the_complete_scene_once() {
+        let programs = Programs::compile().unwrap();
+        let frame = FieldFrame {
+            physical: [96., 64.],
+            scale: 1.,
+            base: [0.02, 0.03, 0.05],
+            theme: index("orbital-rings").unwrap(),
+            previous: index("arctic-prism").unwrap(),
+            blend: 0.5,
+            time: STILL_PHASE,
+            energy: IDLE,
+            chat: true,
+        };
+        let draw = |opacity| {
+            let scene = Scene::compose(&programs.field, &frame, opacity).unwrap();
+            let mut surface = skia::surfaces::raster_n32_premul((96, 64)).unwrap();
+            let canvas = surface.canvas();
+            canvas.clear(skia::Color::TRANSPARENT);
+            scene.draw(canvas);
+            // Include translucent chrome as well as exposed field pixels.
+            let mut paint = skia::Paint::default();
+            paint.set_color(skia::Color::from_argb(160, 255, 210, 140));
+            canvas.draw_rect(skia::Rect::from_wh(32., 32.), &paint);
+            scene.finish(canvas);
+            canvas.peek_pixels().unwrap().bytes().unwrap().to_vec()
+        };
+        let opaque = draw(1.);
+        assert!(opaque.chunks_exact(4).all(|p| p[3] == 255));
+        assert!(opaque[32 * 96 * 4..].chunks_exact(4).any(|p| p[0] > 60));
+        for opacity in [0.99, 0.95, 0.85, 0.80] {
+            let pixels = draw(opacity);
+            for (pixel, reference) in pixels.chunks_exact(4).zip(opaque.chunks_exact(4)) {
+                assert!(pixel[..3].iter().all(|&c| c <= pixel[3]));
+                for (&actual, &full) in pixel.iter().zip(reference) {
+                    assert!(actual.abs_diff((f32::from(full) * opacity).round() as u8) <= 1);
+                }
+            }
         }
     }
 
