@@ -88,6 +88,9 @@ impl Actor {
                 return Ok(Stepped::Done);
             };
 
+            let casual = live.origin.is_user_send() && live.sender_agent_id.is_none()
+                && self.turn_settings.as_ref().is_some_and(|read|
+                    read().chat_view == clarp_kernel::chat_view::View::Casual);
             let accounts = self.profile.accounts;
             let already_refused = self.recorder.agent().refused_live_binding();
             let mut batch = self.recorder.batch();
@@ -573,7 +576,13 @@ impl Actor {
                             show(&mut live.drafts, turn, &live.origin, reply, t);
                             continue;
                         }
-                        Signal::Glimpse(glimpse) => {
+                        Signal::Glimpse(mut glimpse) => {
+                            if casual
+                                && let clarp_kernel::live::Glimpse::Message { id, text, .. } = &mut glimpse
+                            {
+                                conversation::casual::plain_failure(text);
+                                self.shown.casual_preamble(id, conversation::casual::announcement(text));
+                            }
                             // A plan the tool changes is work: what was said before it was said
                             // along the way.
                             if let clarp_kernel::live::Glimpse::Plan { steps, .. } = &glimpse
