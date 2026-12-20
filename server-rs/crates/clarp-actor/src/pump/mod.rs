@@ -94,6 +94,7 @@ impl Actor {
             let accounts = self.profile.accounts;
             let already_refused = self.recorder.agent().refused_live_binding();
             let mut batch = self.recorder.batch();
+            let mut pending_test_result = None;
             let mut signals = Vec::new();
             let mut shown: Vec<String> = Vec::new();
             let mut aloud: Vec<Spoken> = Vec::new();
@@ -706,9 +707,12 @@ impl Actor {
                     if casual && live.steering.separate.is_none()
                         && let Entry::Tool(call) = &piece
                         && let Some(note) = casual_updates::milestone(
-                            &batch, turn, call, &self.profile.cwd, t, notes_of(self.turn_notes, turn),
+                            &batch, turn, call, &self.profile.cwd, pending_test_result.as_ref(), notes_of(self.turn_notes, turn),
                         )?
                     {
+                        if notes_of(self.turn_notes, turn) == 0 {
+                            pending_test_result = Some(call.clone());
+                        }
                         batch.item(written(&Entry::Note(note), t)?);
                         self.turn_notes = (turn.0, notes_of(self.turn_notes, turn) + 1);
                     }

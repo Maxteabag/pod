@@ -2,53 +2,130 @@
 //! original user message survives the split between a check and its repair.
 use super::*;
 
-pub(super) fn requested(text: &str) -> bool {
-    wants_result(text, true)
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Preference {
+    Default,
+    Updates,
+    Passing,
+    Quiet,
 }
 
-fn wants_result(text: &str, passed: bool) -> bool {
-    let lower = text.to_ascii_lowercase().replace('’', "'");
-    if [
-        "no updates",
-        "no progress",
-        "don't update",
-        "don't send",
-        "do not update",
-        "do not send",
-        "stay quiet",
-        "stop updating",
-        "final only",
-        "only the final",
-        "no more updates",
-        "no interim",
-        "stop sending",
-        "just the final",
-        "don't keep me",
-        "do not keep me",
-        "without updates",
-    ]
-    .iter()
-    .any(|phrase| lower.contains(phrase))
-        || lower.contains("```")
-    {
-        return false;
-    }
-    lower.split(['.', '!', '\n', ';']).any(|part| {
-        let part = part.trim();
-        let request = part.strip_prefix("please ").unwrap_or(part);
-        (passed && request == "let me know when the tests pass")
-            || matches!(
-                request,
-                "let me know when something meaningful happens"
+fn preference(text: &str) -> Preference {
+    use Preference::*;
+    let lower = text
+        .to_ascii_lowercase()
+        .replace('’', "'")
+        .replace("actually, ", "actually ")
+        .replace(" but ", ", ")
+        .replace(" and ", ", ");
+    let mut choice = Default;
+    let mut fenced = false;
+    for line in lower.lines() {
+        if line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced || line.trim_start().starts_with('>') {
+            continue;
+        }
+        for part in line.split(['.', '!', ';', ',']) {
+            let mut s = part.trim();
+            let revised =
+                s.starts_with("actually ") || s.starts_with("instead ") || s.ends_with(" instead");
+            for prefix in ["actually ", "instead ", "but ", "please "] {
+                s = s.strip_prefix(prefix).unwrap_or(s);
+            }
+            s = s.strip_suffix(" instead").unwrap_or(s);
+            let negative = ["do not ", "don't ", "no need to ", "stop "]
+                .iter()
+                .find_map(|p| s.strip_prefix(p));
+            if matches!(
+                s,
+                "stay quiet"
+                    | "keep quiet"
+                    | "no updates"
+                    | "no more updates"
+                    | "no progress updates"
+                    | "no interim updates"
+                    | "no interim messages"
+                    | "no need for updates"
+                    | "no progress reports"
+                    | "without updates"
+                    | "only report at the end"
+                    | "just the final"
+                    | "only the final"
+                    | "only the final report"
+                    | "just the final report"
+                    | "final only"
+                    | "stop updating"
+            ) || (s.starts_with("no updates ") && !s.starts_with("no updates to "))
+                || negative.is_some_and(|action| {
+                    [
+                        "keep me posted",
+                        "keep me updated",
+                        "update me",
+                        "updating me",
+                        "let me know",
+                        "notify me",
+                        "interrupt me",
+                        "send updates",
+                        "send me updates",
+                        "send any updates",
+                        "send progress updates",
+                        "send me progress updates",
+                        "sending updates",
+                        "sending progress updates",
+                        "post updates",
+                        "post progress",
+                        "give me updates",
+                        "give me progress reports",
+                    ]
+                    .iter()
+                    .any(|verb| {
+                        action == *verb
+                            || action
+                                .strip_prefix(verb)
+                                .is_some_and(|rest| rest.starts_with(' '))
+                    })
+                })
+            {
+                choice = Quiet;
+            } else if choice != Quiet || revised {
+                match s {
+                    "let me know when the tests pass" => choice = Passing,
+                    "let me know when something meaningful happens"
                     | "keep me posted"
                     | "keep me updated"
                     | "send progress updates"
                     | "keep me posted on progress"
                     | "tell me when the tests finish"
                     | "let me know when the tests finish"
-                    | "keep me in the loop"
-            )
-    })
+                    | "keep me in the loop" => choice = Updates,
+                    _ => {}
+                }
+            }
+        }
+    }
+    choice
+}
+
+pub(super) fn requested(text: &str) -> bool {
+    matches!(preference(text), Preference::Updates | Preference::Passing)
+}
+
+pub(super) fn guidance(text: &str) -> &'static str {
+    match preference(text) {
+        Preference::Default => "",
+        Preference::Quiet => {
+            "\nThe user wants no progress reports. Save verified findings for the final answer."
+        }
+        Preference::Passing => {
+            "\nThe user requested an update only when tests pass. A confirmed verbose test result is shared automatically. Avoid duplicate announcements."
+        }
+        Preference::Updates => {
+            "\nKeep progress in this chat. Send a brief factual update when you verify a cause or blocker. No external notifications or setup. Complete verbose test results are shared automatically. Do not repeat counts as a separate update or infer a cause from them."
+        }
+    }
 }
 
 fn counts(text: &str, call: &ToolCall, cwd: &std::path::Path) -> Option<(usize, usize)> {
@@ -110,12 +187,32 @@ fn counts(text: &str, call: &ToolCall, cwd: &std::path::Path) -> Option<(usize, 
     Some((passed, failed))
 }
 
+/// A clean run of a different suite is not evidence of recovery. Compare
+/// the full verbose test identities, including their module and class.
+fn covers(prior: &ToolCall, current: &ToolCall) -> bool {
+    fn names(call: &ToolCall) -> std::collections::BTreeSet<&str> {
+        call.output
+            .as_deref()
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| {
+                line.strip_suffix(" ... ok")
+                    .or_else(|| line.strip_suffix(" ... FAIL"))
+            })
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .collect()
+    }
+    let old = names(prior);
+    !old.is_empty() && old.is_subset(&names(current))
+}
+
 pub(super) fn milestone(
     batch: &Batch<'_>,
     turn: TurnId,
     call: &ToolCall,
     cwd: &std::path::Path,
-    at: i64,
+    pending: Option<&ToolCall>,
     notes: u32,
 ) -> Result<Option<AgentNote>, ActorError> {
     let agent = batch.agent();
@@ -148,31 +245,49 @@ pub(super) fn milestone(
     let Some((passed, failed)) = counts(&message.text, call, cwd) else {
         return Ok(None);
     };
-    if failed > 0 && !wants_result(&message.text, false) {
+    if failed > 0 && preference(&message.text) != Preference::Updates {
         return Ok(None);
     }
     let total = passed + failed;
-    // Stable keys survive new attempts, reattachment and the repair handoff.
-    // Only a green rerun covering at least the earlier count warrants a
-    // second update. Never claim all the work is done from a test result.
+    // Store at most one initial result and one verified recovery. The
+    // first call may be in this same uncommitted spool window.
     let first = format!("casual-tests-{}", turn.0);
-    let id = match (notes, batch.log().find(&first)?) {
-        (0, None) => first,
-        (1, Some(prior)) if failed == 0 && at.saturating_sub(prior.ts_ms) >= 8_000 => {
-            let Some(Entry::Note(note)) = Entry::from_item(&prior).ok().flatten() else {
-                return Ok(None);
-            };
-            let prior_total = if note.text == "The test failed." {
-                Some(1)
+    let id = match notes {
+        0 if batch.log().find(&first)?.is_none() => first,
+        1 if failed == 0 => {
+            let saved;
+            let previous = if let Some(pending) = pending {
+                pending
             } else {
-                note.text
-                    .split_once(" of ")
-                    .and_then(|(_, rest)| rest.strip_suffix(" tests failed."))
-                    .and_then(|s| s.parse::<usize>().ok())
+                let Some(prior) = batch.log().find(&first)? else {
+                    return Ok(None);
+                };
+                let Some(Entry::Note(note)) = Entry::from_item(&prior).ok().flatten() else {
+                    return Ok(None);
+                };
+                if note.turn != turn.0 || note.trace_id != message.trace_id {
+                    return Ok(None);
+                }
+                // The original note and its tool result were written
+                // consecutively in a single journal transaction.
+                let Some(row) = batch.log().read_before(prior.seq, Kinds::ALL, 1)?.pop() else {
+                    return Ok(None);
+                };
+                let Some(Entry::Tool(tool)) = Entry::from_item(&row).ok().flatten() else {
+                    return Ok(None);
+                };
+                saved = tool;
+                &saved
             };
-            if note.turn != turn.0
-                || note.trace_id != message.trace_id
-                || prior_total.is_none_or(|n| n > total)
+            if previous.turn != turn.0
+                || previous.trace_id != message.trace_id
+                || !previous.origin.is_user_send()
+                || previous
+                    .ended_at_ms
+                    .is_none_or(|end| end > call.started_at_ms)
+                || !counts(&message.text, previous, cwd)
+                    .is_some_and(|(ok, bad)| bad > 0 && ok + bad <= total)
+                || !covers(previous, call)
             {
                 return Ok(None);
             }
@@ -216,7 +331,7 @@ fn casual_progress_needs_affirmative_request_and_matching_test_evidence() {
         assert!(!requested(request));
     }
     assert!(requested("Let me know when the tests pass."));
-    assert!(!wants_result("Let me know when the tests pass.", false));
+    assert!(preference("Let me know when the tests pass.") == Preference::Passing);
     let path = std::path::Path::new("/work");
     let text = "First run python3 demo.py and let it finish. Keep me updated.";
     let mut call = ToolCall {
@@ -344,4 +459,51 @@ fn casual_delivery_caveats_keep_the_commit_and_actual_blocker() {
         explain_delivery(&mut text, true);
         assert_eq!(text, example);
     }
+}
+
+#[test]
+fn casual_progress_negation_is_bound_to_its_object() {
+    for s in [
+        "Run python3 replay.py. Don’t edit anything. Keep me posted.",
+        "Do not update the README. Keep me posted.",
+        "Keep me posted. Do not send the files anywhere.",
+        "No updates to the files. Keep me posted.",
+        "No updates. Actually, keep me posted.",
+        "No progress reports. Keep me updated instead.",
+        "Do not edit anything and keep me posted.",
+    ] {
+        assert!(requested(s), "{s}");
+    }
+    for s in [
+        "Keep me posted. Do not update me.",
+        "Keep me posted, but only report at the end.",
+        "Keep me posted. Actually, no updates.",
+        "Keep me posted. Do not send me progress updates.",
+        "Keep me updated. Stop sending updates.",
+        "> Keep me posted.",
+        "```text\nKeep me posted.\n```",
+    ] {
+        assert!(!requested(s), "{s}");
+    }
+}
+
+#[test]
+fn casual_test_recovery_requires_the_original_suite() {
+    let result = |s: &str| ToolCall {
+        output: Some(s.into()),
+        ..Default::default()
+    };
+    let previous = result("test_a (orders.A.test_a) ... FAIL\ntest_b ... ok");
+    assert!(!covers(
+        &previous,
+        &result("test_a (billing.A.test_a) ... ok\ntest_b ... ok")
+    ));
+    assert!(!covers(
+        &previous,
+        &result("test_a (orders.A.test_a) ... ok")
+    ));
+    assert!(covers(
+        &previous,
+        &result("test_c ... ok\ntest_b ... ok\ntest_a (orders.A.test_a) ... ok")
+    ));
 }
