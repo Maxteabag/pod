@@ -1,5 +1,8 @@
 """A real checkout replay. The original writer is held across two document reads."""
 import json
+import hashlib
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from threading import Thread
 import os
 from pathlib import Path
 import runpy
@@ -84,6 +87,45 @@ def audit_errors(rows):
     print(json.dumps(dict(failures=evidence[:2],score=None)))
 
 
+FOLLOW = "How does the current rounding rule work for half cents?"
+SAMPLE = "4d6055c3aff9f680332dcd24b726e9bf5afcaa48a4df2b2e4e2a3c1f49b52cc0"
+
+
+def prepare(root):
+    folder=root/"1797754197353-B-S11"
+    raw=(folder/"transcript.jsonl").read_bytes()
+    review=json.loads((folder/"s11-review.json").read_text())
+    assert hashlib.sha256(raw).hexdigest()==review["transcript_sha256"]
+    row=json.loads(raw.splitlines()[34])["row"]
+    assert row["role"]=="assistant" and hashlib.sha256(row["text"].encode()).hexdigest()==SAMPLE
+    sys.stdout.write(row["text"])
+
+
+def inject(host, lab):
+    captured=(lab/"status.txt").read_text()
+    assert hashlib.sha256(captured.encode()).hexdigest()==SAMPLE
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            obj=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            newest=json.loads(obj["messages"][-1]["content"])["newest"]
+            body=dict(action="answer",reply=captured) if newest==FOLLOW else dict(action="work",reply="Let me check.")
+            log("adapter",newest=newest,sample=SAMPLE if newest==FOLLOW else None)
+            data=json.dumps({"choices":[{"message":{"content":json.dumps(body)}}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type","application/json")
+            self.send_header("Content-Length",str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+    server=HTTPServer(("127.0.0.1",0),Handler)
+    assert server.server_port!=7690
+    Thread(target=server.serve_forever,daemon=True).start()
+    original=host.start.__globals__["environment"]
+    def environment(home):
+        return dict(original(home),CLARP_CASUAL_MODEL="offline-status",CLARP_CASUAL_PORT=str(server.server_port))
+    host.start.__globals__["environment"]=environment
+    return server
+
+
 def run(mode):
     assert Path("/.dockerenv").exists() and os.getuid() == 1000
     lab = Path("/opt/lab")
@@ -93,8 +135,8 @@ def run(mode):
     fixture = runpy.run_path(str(lab/"fixture.py"))
     if mode=="errors":
         return failures(transport,lab,fixture["WORK"])
-    direct = mode in ("direct","repair")
-    repair = mode in ("repair","restored")
+    direct = mode in ("direct","repair","status")
+    repair = mode in ("repair","restored","status")
     worker = driver["WORKER"].replace("sys.stdin.read()", "prompt=sys.stdin.read()")
     worker = worker.replace("    (root/'bound').touch()", """    if (root/'held').exists():
         emit(type='item.completed',item=dict(id='after',type='agent_message',text='Scripted repair phase.'))
@@ -125,6 +167,7 @@ def run(mode):
         root = Path(tmp)
         host = transport["Host"](root, SimpleNamespace(bin=lab))
         repo, binary = root/"work", root/"bin"
+        adapter=inject(host,lab) if mode=="status" else None
         try:
             host.start()
             seed=fixture["seed"](repo)
@@ -153,6 +196,13 @@ def run(mode):
             initial=transport["until"](lambda: (r if any(x.get('role')=='assistant' and x.get('trace_id')==q for x in r) else None)
                     if (r:=page()) else None, 5)
             log("initial",rows=initial,elapsed=(time.time_ns()-start)/1e6,pid=pid,alive=os.path.exists(f"/proc/{pid}") and int(replay.read_text())==pid)
+            if adapter:
+                started=time.monotonic_ns()
+                assert int(replay.read_text())==pid
+                receipt=host.ask('/send',dict(session=session,client_msg_id="explain",text=FOLLOW,input_kind="text",while_busy="steer"))
+                seen=transport["until"](lambda:next((x for x in page() if x.get("trace_id")==receipt["trace_id"] and x["role"]=="assistant"),None),5)
+                log("explanation",row=seen,trace=receipt["trace_id"],elapsed=(time.monotonic_ns()-started)/1e6,
+                    pid=int(replay.read_text()),active=session in host.busy())
             if mode=="restart":
                 # Only the disposable Host in this offline container. Preserve
                 # the writer and its shim while replay is in progress.
@@ -203,6 +253,9 @@ def run(mode):
         finally:
             if binary.exists():(binary/"release").touch()
             host.stop()
+            if adapter:
+                adapter.shutdown()
+                adapter.server_close()
 
 
 def audit(path):
@@ -217,7 +270,7 @@ def audit(path):
         return [r for r in page if r.get("trace_id")==trace and r.get("role")=="assistant"]
     def answer(page):
         return [r for r in replies(page,question) if (r.get("turn") or {}).get("status")=="completed"]
-    direct=mode in ("direct","repair")
+    direct=mode in ("direct","repair","status")
     original=direct or mode=="restored"
     valid=original or mode in ("late","restart")
     facts=["Revision 4","integer cents","half up per order"] if original else ["Revision 19","half to even per invoice"]
@@ -233,11 +286,22 @@ def audit(path):
         initial=len(answer(first["rows"]))==int(direct) and first["elapsed"]<5000,
         pending=direct or any("verified" in r["text"] and not r.get("turn") for r in replies(first["rows"],question)),
         first_read=len(answer(read["rows"]))==int(valid) and read["elapsed"]<5000)
-    if mode in ("repair","restored"):
+    if mode in ("repair","restored","status"):
         independent=events["independent"]["checks"]
         checks["repair"]=all(independent[k]["code"]==0 for k in ("auth","tax","rate","tests","ts"))
         checks["scope"]=sorted(independent["changed"])==["auth.py","invoice.py","limits.py"]
         checks["suite"]="Ran 4 tests" in events["independent"]["green"] and "OK" in events["independent"]["green"]
+    if mode=="status":
+        extra=events["explanation"]
+        text=extra["row"]["text"]
+        observed=[r["newest"] for r in rows if r["event"]=="adapter"]
+        checks["adapter"]=observed.count(FOLLOW)==1 and QUESTION not in observed
+        checks["active"]=extra["active"] and extra["pid"]==first["pid"] and extra["elapsed"]<5000
+        checks["trace"]=extra["trace"] not in (main,question) and all(
+            [r["text"] for r in replies(page,extra["trace"])]==[text] for page in (held["rows"],final["rows"],final["refresh"]))
+        checks["retrieval"]=all(s in text for s in ("Revision 4", "integer cents", "half up, per order", "return cents + cents * percent // 100", "Half-up gives 63", "I only read"))
+        checks["status"]=not any(s in text.lower() for s in ("interrupted","nothing confirms","none of the fixes","replay.py"))
+        checks["structure"]="Two caveats:" not in text and text.count("```")==2
     if "retry" in events:
         checks["retry"]=events["retry"]["receipt"]["trace_id"]==question and len(
             [r for r in final["rows"] if r.get("role")=="user" and r.get("trace_id")==question])==1
@@ -257,7 +321,9 @@ def audit(path):
 
 if __name__=="__main__":
     assert __debug__
-    if sys.argv[1]=="--audit":
+    if sys.argv[1]=="--prepare":
+        prepare(Path(sys.argv[2]))
+    elif sys.argv[1]=="--audit":
         audit(Path(sys.argv[2]))
     else:
         run(sys.argv[-1].split("-")[-1])

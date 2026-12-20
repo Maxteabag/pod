@@ -44,6 +44,10 @@ fn side_answer(text: &str) -> String {
         start = end;
         let words = part.to_lowercase().replace('’', "'");
         let sentence = words.trim_start();
+        let sentence = sentence
+            .strip_prefix("- ")
+            .or_else(|| sentence.strip_prefix("* "))
+            .unwrap_or(sentence);
         let follows_check = removed
             && [
                 "the run ",
@@ -98,8 +102,27 @@ fn side_answer(text: &str) -> String {
         ]
         .iter()
         .any(|claim| words.contains(claim));
+        // A second sentence can refer back to the discarded status without
+        // repeating the name of the command. Missing evidence from a reader
+        // does not establish what the writer has or hasn't done.
+        let unsupported_followup = removed
+            && [
+                "nothing confirms it finished",
+                "nothing confirms it completed",
+                "there's no evidence it finished",
+                "there is no evidence it finished",
+                "none of the fixes or tests have been done",
+                "no tests have been run yet",
+                "no fixes have been made yet",
+            ]
+            .iter()
+            .any(|prefix| sentence.starts_with(prefix));
         let conditional = sentence.starts_with("if ") || sentence.starts_with("unless ");
-        if !conditional && ((about_check && status) || ((removed || about_check) && repeat)) {
+        if !conditional
+            && (unsupported_followup
+                || (about_check && status)
+                || ((removed || about_check) && repeat))
+        {
             removed = true;
             continue;
         }
@@ -111,7 +134,22 @@ fn side_answer(text: &str) -> String {
         }
         out.push_str(part);
     }
-    out.trim().to_owned()
+    let kept = out.trim();
+    // Drop a now-incorrect count only for a trailing two-item caveat
+    // list. Leave the remaining evidence and any code blocks intact.
+    if kept != text.trim()
+        && let Some((body, single)) = kept.rsplit_once("\nTwo caveats:\n- ")
+        && !single.contains('\n')
+        && let Some((_, original)) = text.trim().rsplit_once("\nTwo caveats:\n- ")
+        && original.lines().count() == 2
+        && original
+            .lines()
+            .nth(1)
+            .is_some_and(|line| line.starts_with("- "))
+    {
+        return format!("{body}\n{single}");
+    }
+    kept.to_owned()
 }
 
 fn parse(text: &str, side: bool) -> Option<(Action, String)> {
@@ -123,7 +161,7 @@ fn parse(text: &str, side: bool) -> Option<(Action, String)> {
         _ => return None,
     };
     let reply = value["reply"].as_str()?.trim();
-    let reply = if side && action == Action::Answer {
+    let reply = if side {
         side_answer(reply)
     } else {
         reply.to_owned()
@@ -190,6 +228,36 @@ fn casual_model_cannot_stop_work_or_leak_internals() {
         ),
         Some((Action::Steer, "Blue instead of green.".to_string()))
     );
+}
+
+#[test]
+fn casual_policy_facts_outlive_unsupported_replay_caveats() {
+    let facts = "Round once per invoice.\n\n```python\nreturn amount // 100\n```";
+    let status = "The earlier run was interrupted before it returned anything. Nothing confirms it finished, and none of the fixes or tests have been done yet.";
+    let reply = format!("{facts}\n\nTwo caveats:\n- I only read the current policy.\n- {status}");
+    assert_eq!(
+        side_answer(&reply),
+        format!("{facts}\n\nI only read the current policy.")
+    );
+    assert_eq!(
+        side_answer(&format!("{status} The manual specifies half up.")),
+        "The manual specifies half up."
+    );
+    for text in [
+        "Nothing confirms it finished. Check the document first.",
+        "If the replay was interrupted, check the output.",
+        "One step:\n- If the replay stopped, check the output.",
+        "The printer stopped. No fixes have been made yet.",
+    ] {
+        assert_eq!(side_answer(text), text);
+    }
+    for kind in ["answer", "work", "steer"] {
+        let raw = json!({"action":kind,"reply":format!("I’ll check the policy. {status}")});
+        assert_eq!(
+            parse(&raw.to_string(), true).unwrap().1,
+            "I’ll check the policy."
+        );
+    }
 }
 
 #[test]
