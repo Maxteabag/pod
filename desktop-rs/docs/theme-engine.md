@@ -108,9 +108,9 @@ starting point. An object containing just these settings is incomplete.
   transcript lane. The composer uses an even inset at least four pixels
   larger than its stroke. Its corner radius follows that actual inset.
 - `displayFace` selects `sans` (Figtree), `serif` (Lora),
-  `grotesque` (Space Grotesk) or `mono` (IBM Plex Mono). It defaults to
+  `grotesque` (Space Grotesk), `mono` (IBM Plex Mono) or `paper-mono` (Paper Mono). It defaults to
   the chrome family category. Keep `fontFamilies` for body text. The
-  desktop embeds these four families plus Nunito and Atkinson Hyperlegible Next.
+  desktop embeds these five families plus Nunito and Atkinson Hyperlegible Next.
   Every built-in starts with an embedded face. Older selections still
   appear in fallback order. File themes and personal font choices can
   continue to prefer system faces.

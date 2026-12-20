@@ -11,6 +11,7 @@ pub const BUNDLED_FAMILIES: &[(&str, bool)] = &[
     ("Lora", false),
     ("Nunito", false),
     ("IBM Plex Mono", true),
+    ("Paper Mono", true),
     ("Atkinson Hyperlegible Next", false),
 ];
 
