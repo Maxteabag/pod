@@ -111,8 +111,55 @@ fn earlier_reply<'a>(page: &'a Page, turn: u64, trace: &str) -> Option<&'a str> 
     })
 }
 
+// A short reference should identify the request even when the user reads
+// just the failure row. Never infer a file, result or cause from a topic.
+fn request_name(question: &str) -> Option<String> {
+    if let Some(name) = super::source::citation_module(question)
+        && super::chatter::clean(&name)
+    {
+        return Some(format!("the {name} line lookup"));
+    }
+    if super::asks_batch(question) {
+        return Some("the latest batch update".into());
+    }
+    let words: Vec<_> = question
+        .split_whitespace()
+        .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
+        .collect();
+    if !words.iter().any(|word| {
+        matches!(
+            word.to_ascii_lowercase().as_str(),
+            "debug" | "fix" | "repair"
+        )
+    }) {
+        return None;
+    }
+    let mut candidates = words.windows(2).filter_map(|pair| {
+        let name = pair[0];
+        (matches!(
+            pair[1].to_ascii_lowercase().as_str(),
+            "service" | "module" | "app" | "component" | "project"
+        ) && !matches!(
+            name.to_ascii_lowercase().as_str(),
+            "a" | "an" | "the" | "all" | "this" | "that" | "my" | "your" | "our" | "each" | "every"
+        ) && name.len() <= 40
+            && name
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+            && super::chatter::clean(name))
+        .then_some(name)
+    });
+    let first = candidates.next()?;
+    candidates
+        .all(|other| first.eq_ignore_ascii_case(other))
+        .then(|| format!("the {first} repair"))
+}
+
 fn unfinished(question: &str, answer: &str, module: Option<&str>) -> String {
-    let mut text = String::from("Verification is unfinished.");
+    let mut text = request_name(question).map_or_else(
+        || "Verification is unfinished.".to_owned(),
+        |name| format!("Verification is unfinished for {name}."),
+    );
     if let Some(name) = module {
         if answer
             .split(|c: char| !c.is_alphanumeric() && c != '_')
@@ -174,6 +221,27 @@ fn message(question: &str, module: Option<&str>, kind: Option<&str>, detail: &st
     {
         return format!(
             "I've reached the usage limit. I can resume the {plan} plan when it resets."
+        );
+    }
+    if !release
+        && !lower.contains("payment")
+        && module.is_none()
+        && let Some(name) = request_name(question)
+    {
+        if kind == Some(clarp_kernel::failures::USAGE_LIMIT) {
+            return format!("I've reached the usage limit. I can resume {name} when it resets.");
+        }
+        let cause = if kind == Some(clarp_kernel::failures::TIMEOUT)
+            || detail
+                .trim()
+                .eq_ignore_ascii_case("the timeout of the request was reached")
+        {
+            "My request timed out. "
+        } else {
+            ""
+        };
+        return format!(
+            "{cause}I couldn't finish {name}. I can check where it stopped and resume."
         );
     }
     let subject = subject(question);
@@ -300,6 +368,23 @@ mod tests {
     use super::*;
     use clarp_actor::conversation::Versioned;
     use serde_json::json;
+
+    #[test]
+    fn casual_names_failures_from_their_own_questions() {
+        let lookup = "what exact file and line is causing the inventory bug? please quote the offending line now";
+        let repair =
+            "First run the checks. Then debug failures across the shipping service and fix them.";
+        for (request, name) in [
+            (lookup, "inventory line lookup"),
+            (repair, "shipping repair"),
+        ] {
+            let text = message(request, None, Some("runner_exit"), "");
+            assert!(text.contains(name) && !text.contains(request));
+            assert!(unfinished(request, "partial", None).contains(name));
+        }
+        assert!(request_name("Fix the shipping service and billing service.").is_none());
+        assert!(request_name("Fix the service.").is_none());
+    }
 
     #[test]
     fn casual_quota_names_the_plan_without_repeating_the_brief() {

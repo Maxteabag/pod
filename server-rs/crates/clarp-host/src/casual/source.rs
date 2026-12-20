@@ -225,7 +225,7 @@ pub(super) fn observation(text: &str) -> bool {
 /// A source citation settles the entire send. Accept only a location
 /// question and a request to display evidence. Unconsumed words belong
 /// to the worker, even when they aren't familiar mutation verbs.
-fn citation_module(text: &str) -> Option<String> {
+pub(super) fn citation_module(text: &str) -> Option<String> {
     if text.len() > 512 || text.contains(['/', '\\', '\n', '\r']) || !observation(text) {
         return None;
     }

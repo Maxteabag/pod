@@ -94,6 +94,17 @@ pub(crate) async fn decide(
             return Ok((Action::Citation, answer));
         }
     }
+    // When no source evidence matched, the lookup still needs the
+    // worker. Keep the receipt distinct from an actual quotation.
+    if mirror["brief"].is_string()
+        && let Some(name) = source::citation_module(text)
+        && chatter::clean(&name)
+    {
+        return Ok((
+            Action::Work,
+            format!("I haven't verified the {name} line yet. I'll check it."),
+        ));
+    }
     // A known answer must not be displaced by a generic receipt or
     // delayed by a model call. Work directives still carry the user's
     // original words to the worker.
