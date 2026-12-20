@@ -49,7 +49,7 @@ if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub ||
     extra="$extra server-rs"
 fi
 root=/var/tmp
-if [[ "$model" == pivot-* ]]; then
+if [[ "$model" == pivot-* || "$track" == A ]]; then
     root=/fast
     sed -i 's|/var/tmp/casual-eval-|/fast/casual-eval-|' "$scratch/scripts/casual-eval/launch"
 fi
@@ -81,6 +81,8 @@ if test '$track' = B && test -x /var/tmp/casual-sandbox-b-${sha:0:10}/clarp-host
 elif test -f $root/casual-sandbox-mirror-$sha/ready; then
     ln $root/casual-sandbox-mirror-$sha/clarp-{host,shim} $dest/
     copied=no
+elif test -f /var/tmp/casual-sandbox-mirror-$sha/ready; then
+    cp /var/tmp/casual-sandbox-mirror-$sha/clarp-{host,shim} $dest/
 else
     cp /var/tmp/casual-eval-$sha/clarp-{host,shim} $dest/
 fi
