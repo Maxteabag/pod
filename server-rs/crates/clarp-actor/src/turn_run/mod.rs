@@ -254,6 +254,9 @@ impl Actor {
                 Vec::new()
             };
         let amendment = self.accepted_amendment(turn, &message)?;
+        let promised_report = self.turn_settings.as_ref().is_some_and(|read|
+            read().chat_view == clarp_kernel::chat_view::View::Casual)
+            && clarp_kernel::chat_view::promises_test_report(&message.text);
         // Transform only the provider input. The user row stays verbatim.
         if let Some((check, edits)) = casual_check::split(&message.text) {
             if (checking || writer.is_some()) && casual_check::planning(edits) {
@@ -369,6 +372,13 @@ impl Actor {
                 casual_text = message.text_chat && message.origin.is_user() && opening.is_none();
                 if casual_text {
                     let mut reminder = view.reminder(&self.profile.session);
+                    if promised_report
+                        || together.iter().chain(carried_join_messages.iter()).any(|m|
+                            m.origin.is_user_send() && m.sender.is_none() && !m.in_call()
+                                && clarp_kernel::chat_view::test_report_reminder(&m.text))
+                    {
+                        reminder.push_str("\nWhen the requested work is done, give one final report with actual test results, failures and remaining unverified checks. Include a later request for results in that same report. Before claiming compatibility, check the original signature and exercise an existing call. An earlier commitment is not evidence.");
+                    }
                     if casual_updates::requested(&message.text) {
                         reminder.push_str("\nKeep progress in this chat. Send a brief factual update when you verify a cause or blocker. No external notifications or setup. Complete verbose test results are shared automatically. Do not repeat counts as a separate update or infer a cause from them.");
                     }

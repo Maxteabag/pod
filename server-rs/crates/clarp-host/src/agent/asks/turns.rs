@@ -612,6 +612,7 @@ impl Worker {
                 let mut trace = message.trace_id.clone();
                 if matches!(action, clarp_kernel::chat_view::Action::Answer
                     | clarp_kernel::chat_view::Action::Citation
+                    | clarp_kernel::chat_view::Action::ReportReminder
                     | clarp_kernel::chat_view::Action::AwaitContract { .. }
                     | clarp_kernel::chat_view::Action::Inventory { .. }
                     | clarp_kernel::chat_view::Action::Progress { .. }

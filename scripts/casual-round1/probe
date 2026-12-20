@@ -4,6 +4,7 @@ set -euo pipefail
 sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
 case "$model" in
+    scripted-compat-codex|scripted-compat-claude|scripted-compat-plain|scripted-compat-unbound) ;;
     scripted-contract-repair|scripted-contract-restored|scripted-contract-errors|scripted-contract-restart|scripted-contract-direct|scripted-contract-late|scripted-contract-conflict|scripted-contract-spoof) ;;
     scripted-updates-success|scripted-updates-codex|scripted-updates-claude|scripted-updates-direct|scripted-updates-wrapped|scripted-updates-quiet|scripted-updates-truncated|scripted-updates-session|scripted-updates-conversation) ;;
     scripted-whole-unheld|scripted-whole-unheld-claude|scripted-whole|scripted-whole-claude|scripted-whole-plain|scripted-whole-restore|scripted-whole-fact) ;;
@@ -35,6 +36,7 @@ if [[ "$model" == scripted-scope* || "$model" == scripted-unique* ]]; then scena
 if [[ "$model" == scripted-publication ]]; then scenario=S01; fi
 if [[ "$model" == scripted-updates-* ]]; then scenario=S10; fi
 if [[ "$model" == scripted-contract-* ]]; then scenario=S11; fi
+if [[ "$model" == scripted-compat-* ]]; then scenario=S12; fi
 if [[ "$model" == scripted-checkout ]]; then scenario=S04; fi
 if [[ "$model" == scripted-decision ]]; then scenario=S06; fi
 if [[ "$model" == scripted-quota ]]; then scenario=quota; fi
@@ -86,6 +88,14 @@ if [[ "$model" == offline-stub ]]; then
 fi
 if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub || "$model" == failure-stub ]]; then
     driver=repair.py
+    if [[ "$model" == scripted-compat-* ]]; then
+        driver=compatibility.py
+        git archive 3ef96698978fbca4545bec0a892d06e4c77d442b server-rs/tools/casual-lab/compatibility.py |
+            tar -xf - -C "$scratch/scripts/casual-eval"
+        # A direct Casual answer has a completed terminal in the selected view.
+        sed -i "s/row.get('phase')=='final'/(row.get('turn') or {}).get('status')=='completed'/" \
+            "$scratch/scripts/casual-eval/server-rs/tools/casual-lab/compatibility.py"
+    fi
     if [[ "$model" == scripted-contract-* ]]; then
         driver=contract.py
         git archive ac9a0523f6b3bd0ecc134157d08bdfe89a22681c server-rs/tools/casual-lab/pending_policy.py |
@@ -282,6 +292,10 @@ if [[ $# == 2 ]]; then
         fi
         if [[ "$model" == scripted-contract-* ]]; then
             python3 -B scripts/casual-round1/contract.py --audit "$out/transcript.jsonl" |
+                tee "$out/checks.json"
+        fi
+        if [[ "$model" == scripted-compat-* ]]; then
+            python3 -B scripts/casual-round1/compatibility.py --audit "$out/transcript.jsonl" |
                 tee "$out/checks.json"
         fi
         tail -1 "$out/transcript.jsonl"

@@ -127,6 +127,17 @@ pub(crate) async fn decide(
         })
         .count()
         .into();
+    if let Some(turn) = observed
+        && mirror["brief_turn"].as_u64() == Some(turn)
+        && let Some(brief) = mirror["brief"].as_str()
+        && mirror["amendments"].as_array().is_some_and(Vec::is_empty)
+        && mirror["pending_user_words"].as_array().is_some_and(Vec::is_empty)
+        && clarp_kernel::chat_view::test_report_reminder(text)
+        && clarp_kernel::chat_view::promises_test_report(brief)
+        && member.agent.view().status.live.as_ref().map(|l| l.turn.0) == Some(turn)
+    {
+        return Ok((Action::ReportReminder, String::new()));
+    }
     if source::needs_worker(text) {
         return Ok((
             Action::Work,
@@ -140,6 +151,22 @@ pub(crate) async fn decide(
         && !member.record.bound()
         && !crate::features::package_control::managed(app)
         && app.config.default_cwd == std::path::Path::new(&member.record.cwd);
+    if source::interface::question(text)
+        && let Some(turn) = observed
+        && mirror["brief_turn"].as_u64() == Some(turn)
+        && let Some(brief) = mirror["brief"].as_str()
+        && mirror["amendments"].as_array().is_some_and(Vec::is_empty)
+        && mirror["pending_user_words"].as_array().is_some_and(Vec::is_empty)
+    {
+        let cwd = can_read.then(|| app.config.default_cwd.clone());
+        let brief = brief.to_owned();
+        if let Ok(Some(answer)) = tokio::task::spawn_blocking(move ||
+            source::interface::commitment(cwd.as_deref(), &brief)).await
+            && member.agent.view().status.live.as_ref().map(|l|l.turn.0) == Some(turn)
+        {
+            return Ok((Action::Citation, answer));
+        }
+    }
     if can_read && let Some(turn) = observed && contract::asks(text) {
         let cwd = app.config.default_cwd.clone();
         let directory = contract::directory(&cwd);

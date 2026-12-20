@@ -122,12 +122,47 @@ pub struct TestInventory {
     pub tests: std::collections::BTreeSet<[u8; 32]>,
 }
 
+/// A request for future results has no immediate test verdict.
+pub fn test_report_reminder(text: &str) -> bool {
+    let lower = text.trim().trim_end_matches(['.', '!']).to_ascii_lowercase();
+    matches!(lower.strip_prefix("please ").unwrap_or(&lower),
+        "show the test results when done" | "show me the test results when done"
+        | "report the test results when done" | "send the test results when done"
+        | "show the test results when finished")
+}
+
+/// The original task must already ask for the same report. Additional
+/// requirements and negations stay ordinary instructions.
+pub fn promises_test_report(brief: &str) -> bool {
+    let lower = brief.to_ascii_lowercase().replace('’', "'");
+    !lower.contains(['?', '\n', '…']) && !["don't ", "do not ", "never ", "skip ", "unless ", "only if ", "no tests"]
+        .iter().any(|p|lower.contains(p))
+        && lower.split(". ").any(|sentence| {
+            let clause = sentence.rsplit(", ").next().unwrap_or(sentence).trim_end_matches('.');
+            matches!(clause, "run tests and report evidence" | "run tests and report results"
+                | "run tests and report the results" | "run the tests and report the results"
+                | "run tests and show the results")
+        })
+}
+
+#[test]
+fn casual_test_reminders_must_not_absorb_extra_instructions() {
+    assert!(test_report_reminder("Show me the test results when done."));
+    assert!(!test_report_reminder("Show the test results when done and commit."));
+    assert!(promises_test_report("Fix the failures, run tests and report evidence. Preserve ledger.charge."));
+    assert!(!promises_test_report("Do not run tests and report evidence."));
+    assert!(!promises_test_report("Run tests and report evidence only if asked."));
+}
+
 /// Only a direct request from the user can select Cancel.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     Answer,
     /// Local evidence only. Never feed source lines to a model.
     Citation,
+    /// An existing test report already covers this reminder. Record only
+    /// the user message so the original job delivers the single report.
+    ReportReminder,
     /// Refresh pending constraints on the actor thread before publishing.
     Scope { turn: u64 },
     /// The owner asked for a source that could not yet be verified.

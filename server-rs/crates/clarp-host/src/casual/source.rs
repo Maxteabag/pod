@@ -2,6 +2,7 @@
 //! contradicts an explicit equality assertion in a test.
 use std::path::Path;
 pub(crate) mod contract;
+pub(super) mod interface;
 
 fn identifier(s: &str) -> bool {
     s.len() <= 64
