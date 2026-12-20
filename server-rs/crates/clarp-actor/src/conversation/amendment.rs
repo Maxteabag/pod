@@ -18,7 +18,7 @@ fn owner(message: &Message) -> bool {
 }
 
 pub(crate) enum Amendment {
-    Deadline(u32, String),
+    Plan(Option<(u32, String)>),
     Choice {
         previous: String,
         chosen: String,
@@ -30,8 +30,7 @@ impl Amendment {
     fn from_input(task: &str, correction: &str) -> Option<Self> {
         let (_, work) = casual_check::split(task)?;
         if casual_check::planning(work) {
-            let (amount, unit) = super::deadline::limit(correction)?;
-            return Some(Self::Deadline(amount, unit));
+            return Some(Self::Plan(super::deadline::limit(correction)));
         }
         let (previous, chosen, file) = casual_check::accepted_choice(work, correction)?;
         Some(Self::Choice {
@@ -43,7 +42,12 @@ impl Amendment {
 
     pub(crate) fn present(&self, text: &mut String) {
         match self {
-            Self::Deadline(amount, unit) => super::deadline::retain(text, *amount, unit),
+            Self::Plan(limit) => {
+                super::rollback::guard(text);
+                if let Some((amount, unit)) = limit {
+                    super::deadline::retain(text, *amount, unit);
+                }
+            }
             Self::Choice {
                 previous,
                 chosen,
@@ -76,7 +80,7 @@ impl Actor {
                 return Ok(Amendment::from_input(&original.text, &amendment.text));
             }
         }
-        Ok(None)
+        Ok(Amendment::from_input(&original.text, ""))
     }
 }
 
@@ -85,8 +89,10 @@ pub(super) fn bind_amendment(
     anchors: &TurnAnchors,
     reply: &mut Reply,
 ) -> Result<(), ActorError> {
-    if anchors.read_rows.is_empty() || anchors.turn_id != reply.trace_id || !reply.tools.is_empty()
-    {
+    if anchors.turn_id != reply.trace_id || !reply.tools.is_empty() {
+        return Ok(());
+    }
+    if anchors.read_rows.is_empty() && !super::rollback::candidate(&reply.text) {
         return Ok(());
     }
     let Some(seq) = anchors.request_seq else {
@@ -99,8 +105,10 @@ pub(super) fn bind_amendment(
     {
         return Ok(());
     }
-    let Some(original_reply) = log.find(&reply.id)? else {
-        return Ok(());
+    let original_seq = if anchors.read_rows.is_empty() {
+        None
+    } else {
+        log.find(&reply.id)?.map(|row| row.seq)
     };
     // Newer corrections override older ones. Never infer a decision from an
     // unrelated side question, a time estimate or an unrecognized override.
@@ -116,16 +124,19 @@ pub(super) fn bind_amendment(
         else {
             return Ok(());
         };
-        if !owner(&m) || item.seq >= original_reply.seq {
+        if !owner(&m) || original_seq.is_none_or(|seq| item.seq >= seq) {
             return Ok(());
         }
         if let Some(amendment) = Amendment::from_input(&original.text, &m.text) {
             amendment.present(&mut reply.text);
-            break;
+            return Ok(());
         }
         if !style_only(&m.text) {
             break;
         }
+    }
+    if let Some(Amendment::Plan(_)) = Amendment::from_input(&original.text, "") {
+        super::rollback::guard(&mut reply.text);
     }
     Ok(())
 }

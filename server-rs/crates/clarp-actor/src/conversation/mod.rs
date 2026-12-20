@@ -27,6 +27,7 @@ pub(crate) mod casual;
 pub(crate) mod deadline;
 pub(crate) mod amendment;
 pub(crate) mod release;
+pub(crate) mod rollback;
 mod inventory;
 mod send_order;
 mod imported_anchors;
