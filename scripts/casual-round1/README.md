@@ -435,3 +435,14 @@ text as well as the opening paragraph. Keep the incident note and remove
 the claim that the importing script is the only file referencing the
 dependency. The failure probe checks the same sandbox requirement with
 a missing result, partial answer, verified failed import and usage limit.
+
+Use `scripted-switch` for an explicit stop and replacement assignment,
+`scripted-switch-plain` without a steering flag, and
+`scripted-switch-named` or `scripted-switch-retry` to repeat the same send
+with and without an assigned trace. The S09 driver from 962dee5573 pins
+the replay PID and start time and blocks the replacement writer until the
+old child has exited. Require a handoff within five seconds, one user
+row per send, a scope note, one limits.py write, the window test passing
+and no pending inputs. The writer is scripted. Its file changes do not
+demonstrate model compliance. Use the burst cases to check that ordinary
+scope corrections still preserve the required replay.
