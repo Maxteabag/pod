@@ -81,6 +81,7 @@ pub struct Published {
     pub sse_frame: Bytes,
     pub preview: Option<PreviewMeta>,
     pub is_ring: bool,
+    pub is_client_command: bool,
     /// Pre-extracted `ring_id` when `is_ring` is true, avoiding per-subscriber JSON re-parsing.
     pub ring_id: Option<Arc<str>>,
     pub has_rows_from: bool,
@@ -302,6 +303,7 @@ impl Published {
             sse_frame,
             preview,
             is_ring,
+            is_client_command: event["type"] == "client_control.command",
             ring_id,
             has_rows_from,
             module,

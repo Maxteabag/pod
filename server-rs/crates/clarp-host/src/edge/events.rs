@@ -223,6 +223,7 @@ pub(super) fn event_frames(
         Principal::Administrator => clarp_kernel::calls::ADMINISTRATOR.to_string(),
         Principal::Tools => String::new(),
     };
+    let limited = matches!(principal, Principal::Device { scope: Scope::Limited, .. });
     let mobile = crate::packed::mobile_events(&headers);
     // One missing beat still fits inside the mobile client's 45-second watchdog.
     let interval = if mobile {
@@ -451,7 +452,9 @@ pub(super) fn event_frames(
                             }
                             // Skip SSE frames belonging to disabled Host modules or client-excluded
                             // optional modules while keeping `last` monotonic for catch-up/resume.
-                            if !module_filter.allows(published.module) {
+                            if (limited && published.is_client_command)
+                                || !module_filter.allows(published.module)
+                            {
                                 continue;
                             }
                             // Of a chat it previews, the change is folded into its preview; a

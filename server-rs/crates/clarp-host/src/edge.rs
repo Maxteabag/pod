@@ -11,9 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use axum::extract::{
-    ConnectInfo, Extension, MatchedPath, Path, Query, Request, State,
-};
+use axum::extract::{ConnectInfo, Extension, MatchedPath, Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -21,17 +19,13 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use clarp_actor::conversation::Which;
 use clarp_actor::{ByHand, ImportedRow, Steered, TakenOver};
-use clarp_kernel::addressed;
+use clarp_kernel::{addressed, coordination, helpers, python, trust};
 use clarp_kernel::contacts::{self, Launch};
 use clarp_kernel::control::Control;
 use clarp_kernel::conversation::{Message, Sender};
-use clarp_kernel::coordination;
-use clarp_kernel::helpers;
 use clarp_kernel::jobs::{Job, JobCommand};
 use clarp_kernel::journal::Reworded;
 use clarp_kernel::kept_portraits::{self, Portrait};
-use clarp_kernel::python;
-use clarp_kernel::trust;
 use clarp_kernel::turn::{Admission, Origin};
 use clarp_protocol::requests::{CreateAgentRequest, SendRequest, SessionRequest, StopRequest};
 use clarp_protocol::responses::{SelectResponse, SendResponse, StopResponse};
@@ -87,17 +81,8 @@ pub use types::{ApiError, Asker, Door};
 pub(crate) use types::body_text;
 use types::ErrorBody;
 
-/// What this desk keeps, declared once (`kept.rs`): the chat each client last opened, read by key alone (one
-/// for every client that ever opened one, and none is listed), judged as the object it reads.
-pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
-    OPENED,
-    crate::kept::Key::Plain,
-    crate::kept::fits::<serde_json::Map<String, Value>>,
-)
-.when_read()];
-
 /// The contract this Host speaks. Apps discover available features in `FEATURES`.
-pub const HOST_CONTRACT: u64 = 273;
+pub const HOST_CONTRACT: u64 = 274;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// Advertise optional capabilities only when this Host can serve them.
@@ -109,6 +94,7 @@ pub const FEATURES: &[(&str, u64)] = &[
     ("intentions_question_activity", 273),
     ("intentions_transparency", 271),
     ("decision_catcher_janitor", 272),
+    ("client_control", 274),
     ("audio_chapters", 269),
     ("artifact_libraries", 268),
     ("delegator_history", 267),

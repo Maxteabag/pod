@@ -97,6 +97,13 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/clips/{clip}/stream", OwnerOnly(Clip(1))),
     // Configuration and status carry no conversation content. Only
     // operators can see the arguments awaiting their approval.
+    ("/client-control/devices", NoWords),
+    ("/client-control/devices/{device_id}/state", NoWords),
+    ("/client-control/devices/{device_id}/pending", NoWords),
+    ("/client-control/schema", NoWords),
+    ("/client-control/commands/{command_id}", NoWords),
+    ("/client-control/history", NoWords),
+    ("/client-control/presets", NoWords),
     ("/connectors", NoWords),
     ("/connectors/{id}", NoWords),
     ("/connectors/{id}/{action}", NoWords),

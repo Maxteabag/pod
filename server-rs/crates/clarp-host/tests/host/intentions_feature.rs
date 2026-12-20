@@ -159,7 +159,7 @@ fn intentions_qa_filters_summaries_but_keeps_both_badges() {
     let place = Place::new("intentions-qa");
     let host = place.start_with("", &["--modules-preset", "full"]);
     let info = host.get("/server-info");
-    assert_eq!(info["contract"]["host"], 273);
+    assert_eq!(info["contract"]["host"], 274);
     assert_eq!(
         info["contract"]["features"]["intentions_question_activity"],
         273

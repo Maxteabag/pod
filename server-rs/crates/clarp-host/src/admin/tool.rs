@@ -434,6 +434,7 @@ pub(super) fn is_write_tool(name: &str, argv: &[String]) -> bool {
     let first = argv.first().map(String::as_str).unwrap_or("");
     let second = argv.get(1).map(String::as_str).unwrap_or("");
     match name {
+        "pod-app" | "clarp-app" => !matches!(first, "devices" | "state" | "schema" | "get" | "history"),
         "pod-admin" | "clarp-admin" => match first {
             "sessions" | "search" | "paths" | "doctor" | "client-log" | "location" | "update"
             | "rollback" => false,

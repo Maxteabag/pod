@@ -38,6 +38,7 @@ pub(crate) mod child;
 pub mod chip;
 mod cli_version;
 pub mod client_events;
+pub mod client_control;
 pub mod cold_starts;
 pub mod compact;
 pub mod config;

@@ -22,6 +22,7 @@ listed below.
 
 | Host contract | Min iOS contract | Host release | What changed |
 |---|---|---|---|
+| `274` (Rust only) | 1 | Client control | `client_control` adds device state and schema, queued commands and receipts, presets, settings snapshots and the `client_control.command` event. |
 | `273` (Rust only) | 1 | Q&A activity | `intentions_question_activity` means questions no longer inherit owner-wide worker sessions, jobs or activity summaries. Committed conversation fork replies can answer questions while the main turn runs. |
 | `272` (Rust only) | 1 | Decision catcher | `decision_catcher_janitor` adds the configurable `decision_catcher` janitor to Intentions. It turns unanswered agent questions into native approvals or choice cards with a source message reference. |
 | `271` (Rust only) | 1 | Intentions transparency | `intentions_transparency` adds optional `source_kind`, `active_workers`, `active_jobs` and `live_summary` to intention views. With Intentions enabled, undelivered Quick-Chat messages wait for triage. POST /intentions/{id}/action supports resume, reask, done and dismiss with optional target_session and note. |

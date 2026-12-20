@@ -159,6 +159,7 @@ impl Place {
             blobs,
             gallery,
             form_event_writer: Arc::default(),
+            client_control: Arc::default(),
             notification_writer: Arc::default(),
             skill_links: Arc::default(),
             turns: Arc::default(),

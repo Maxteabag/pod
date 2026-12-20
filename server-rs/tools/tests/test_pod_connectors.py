@@ -508,6 +508,10 @@ class Connectors(unittest.TestCase):
         installed = share / "tools/pod-connectors"
         self.assertEqual(CLI.read_bytes(), installed.read_bytes())
         self.assertTrue(os.access(installed, os.X_OK))
+        app = share / "tools/pod-app"
+        self.assertEqual(app.read_bytes(), (ROOT / "server-rs/tools/pod-app").read_bytes())
+        self.assertTrue(os.access(app, os.X_OK))
+        self.assertTrue(os.access(self.home / ".local/bin/pod-app", os.X_OK))
         skills = share / "releases" / version[:12] / "skills"
         manifest = json.loads((skills / "manifest.json").read_text())
         entry, = [row for row in manifest["skills"] if row["id"] == "pod-connectors"]

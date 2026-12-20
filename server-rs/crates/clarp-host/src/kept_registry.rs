@@ -17,6 +17,7 @@ pub static REGISTRY: &[&[crate::kept::Kind]] = &[
     crate::chip::KEPT,
     crate::edge::KEPT,
     crate::controller_actions::KEPT,
+    crate::client_control::KEPT,
     crate::usage::KEPT,
     crate::experience_watch::KEPT,
     crate::explain::KEPT,
