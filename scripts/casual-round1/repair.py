@@ -90,15 +90,20 @@ def trial(root):
         initial = seed(repo)
         session = host.create("Repair", "codex")
         host.ask("/agent-chat-view", dict(session=session, chat_view="casual"))
-        brief, question = SCENARIOS["S02"]
         variant = sys.argv[-1]
-        if variant == "scripted-please":
+        percent = variant.startswith("scripted-percent")
+        scenario = "S05" if percent else "S02"
+        brief, question = SCENARIOS[scenario]
+        if percent:
+            if variant == "scripted-percent-curly":
+                question = question.replace("'", "’")
+        elif variant == "scripted-please":
             question = question.replace("? quote ", "? please quote ")
         elif variant == "scripted-can-you":
             question = question.replace("? quote ", "? can you quote ") + "?"
         else:
             assert variant == "scripted-recorder"
-        log("start", scripted=True, initial=initial, view="casual", scenario="S02")
+        log("start", scripted=True, initial=initial, view="casual", scenario=scenario)
 
         def send(cid, text):
             log("send", cid=cid, text=text)
@@ -141,7 +146,14 @@ def trial(root):
 
         question_seen = None
 
-        def complete_quote():
+        def correct(text):
+            if percent:
+                return text.strip() == "418.2"
+            return all(word in text for word in
+                       ("auth.py:4", 'return token["expires"] >= now',
+                        "test_service.py:8", "equality"))
+
+        def complete_answer():
             nonlocal question_seen
             page = rows()
             sampled_ms = (time.monotonic_ns() - started) / 1e6
@@ -155,17 +167,15 @@ def trial(root):
             for row in page:
                 if (row["role"] == "assistant" and row.get("audience") == "user"
                         and row["trace_id"] == second and row.get("phase") == "final"
-                        and all(word in row["text"] for word in
-                                ("auth.py:4", 'return token["expires"] >= now',
-                                 "test_service.py:8", "equality"))):
+                        and not row.get("kind") and correct(row["text"])):
                     return row, sampled_ms
 
         try:
-            quote, delay = until(complete_quote, 5)
+            answer, delay = until(complete_answer, 5)
         except TimeoutError:
             log("missed", rows=rows(), queue=host.ask("/turn-queue?session=" + session))
             raise
-        log("answer", row=quote, delay_ms=delay)
+        log("answer", row=answer, delay_ms=delay)
         assert question_seen is not None and question_seen <= delay
         assert delay <= 5000 and (repo / "auth.py").read_text() == FILES["auth.py"]
         running()
@@ -175,12 +185,12 @@ def trial(root):
         page = rows()
         assert sum(r["role"] == "assistant" and r.get("trace_id") == second for r in page) == 1
         assert sum(r["role"] == "user" and r.get("text") == question for r in page) == 1
-        assert sum("auth.py:4" in r.get("text", "") for r in page) == 1
+        assert sum(correct(r.get("text", "")) for r in page) == 1
         assert page[-1]["trace_id"] == first and page[-1]["turn"]["status"] == "completed"
         assert not host.ask("/turn-queue?session=" + session)["items"]
         assert (repo / ".git/launches").read_text().splitlines() == [writer]
         assert (repo / ".git/finished").read_text() == writer
-        evidence = verify(repo, "S02", initial)
+        evidence = verify(repo, scenario, initial)
         log("verification", rows=page, before=(repo / ".git/before").read_text(),
             after=evidence, writer=writer)
         assert all(evidence[k]["code"] == 0 for k in ("tests","auth","rate","tax","ts","expiry"))

@@ -170,3 +170,18 @@ repair. The pivot intentionally takes over on this non-steerable provider.
 The replacement writer must receive the earlier wait-before-edit instruction
 and rerun the disposable replay before editing. Check the single changed
 file, actual tests and queue separately from the status answer.
+
+### Arithmetic during repair
+
+Use `scripted-percent` and `scripted-percent-curly` with the same probe
+command to send the S05 question with straight and typographic apostrophes.
+The selected Casual page must show 418.2 as a final answer on its own trace.
+The full checkout repair must finish on the original trace, including the
+four Python tests and independent checks. Duplicate sends must not repeat
+the answer or start another writer.
+
+The `pivot-compound` control asks the compound replay question then the
+unrelated percentage question during the same tax repair, without a pivot.
+It requires a final answer to each before the original replay exits. Only
+invoice.py should change, so the two unrelated failures should remain.
+The `pivot-preview` control retains the actual preview schedule and pivot.
