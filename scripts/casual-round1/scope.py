@@ -82,7 +82,15 @@ def audit(lines):
         assert end["turn_id"] == receipts[i]["trace_id"] and end["status"] == "completed"
         assert not any(term in text.lower() for term in
                        ("i just", "still running", "not yet run", "say go", "passed", "failed"))
-        assert (sends[0]["text"] if i == 1 else "defined in") in text
+        if i == 1:
+            assert sends[0]["text"] not in text and "Your brief was" not in text
+            assert len(text.split()) <= 20 and all(word in text.lower() for word in
+                ("replay.py", "checkout service", "fix", "current docs", "test", "evidence"))
+            assert text.index("replay.py") < text.index("fix")
+            assert all(row["text"] == text for page in (held["page"],outcome["page"])
+                       for row in page["turns"] if row["id"] == answer["row"]["id"])
+        else:
+            assert "defined in" in text
         answers.append(dict(text=text, delay_ms=delay))
     for i, term in ((2, "public API"), (3, "dependencies")):
         ack, = [r for r in held["page"]["turns"] if r["role"] == "assistant"
@@ -95,6 +103,8 @@ def audit(lines):
     check, work = sends[0]["text"].split(". Then ")
     assert check.removeprefix("First ") in prompts[0]["active"]
     assert work not in prompts[0]["active"]
+    assert prompts[-1]["prompt"].count(work) == 1
+    assert prompts[-1]["prompt"].count(sends[0]["text"]) <= 1
     assert prompts[-1]["active"].count(work) == 1 or (
         events[0]["interrupted"] and prompts[-1]["prompt"].count(work) == 1)
     assert answers[1]["text"] in prompts[-1]["prompt"]
