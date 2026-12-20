@@ -58,7 +58,7 @@ export global HostDownBridge {
     // show: it takes the chat area.
     in property <bool> full-page;
     // "Diagnostics copied" shows for a moment.
-    in property <bool> copied;
+    in property <string> copied-url;
     // Canonical one-line local Pod Host installer for Day-0 onboarding.
     in property <string> install-cmd: "curl -fsSL https://raw.githubusercontent.com/Maxteabag/pod/main/server-rs/tools/install-from-release | bash";
     // "Copied" shows briefly after copying the install command.
@@ -177,6 +177,18 @@ component StatusLine inherits HorizontalLayout {
     }
 }
 
+// Confirm at the action that copied the report, clear of the chat editor.
+component CopyDiagnostics inherits TextButton {
+    in property <string> host-url;
+    text: root.host-url != "" && HostDownBridge.copied-url == root.host-url
+        // i18n: Host-down panel, confirmation after copying the report
+        ? @tr("host_down.copied" => "Diagnostics copied")
+        // i18n: Host-down panel, button copying the report
+        : @tr("host_down.copy_diagnostics" => "Copy diagnostics");
+    accessible-id: "host-down-copy:" + root.host-url;
+    clicked => { HostDownBridge.copy-diagnostics(root.host-url); }
+}
+
 component Actions inherits HorizontalLayout {
     in property <HostDownPanel> panel;
     spacing: Space.small;
@@ -198,12 +210,7 @@ component Actions inherits HorizontalLayout {
         accessible-id: "host-down-switch";
         clicked => { HostDownBridge.switch-host(root.panel.url); }
     }
-    TextButton {
-        // i18n: Host-down panel, button (verb): copies a short private-data-free report to the clipboard
-        text: @tr("host_down.copy_diagnostics" => "Copy diagnostics");
-        accessible-id: "host-down-copy:" + root.panel.url;
-        clicked => { HostDownBridge.copy-diagnostics(root.panel.url); }
-    }
+    CopyDiagnostics { host-url: root.panel.url; }
 }
 
 // How the last attempt ended: closed until asked, small selectable monospace.
@@ -381,12 +388,7 @@ export component HostDownPage inherits Rectangle {
                             accessible-id: "host-down-try:" + root.panel.url;
                             clicked => { HostDownBridge.try-again(root.panel.url); }
                         }
-                        TextButton {
-                            // i18n: Host-down panel, button (verb): copies a short private-data-free report to the clipboard
-                            text: @tr("host_down.copy_diagnostics" => "Copy diagnostics");
-                            accessible-id: "host-down-copy:" + root.panel.url;
-                            clicked => { HostDownBridge.copy-diagnostics(root.panel.url); }
-                        }
+                        CopyDiagnostics { host-url: root.panel.url; }
                     }
                     if !root.panel.first-run && !root.panel.back: Actions { panel: root.panel; }
                     if !root.panel.back && (!root.panel.first-run || HostDownBridge.show-install) && root.panel.detail != "": Details { detail: root.panel.detail; }
@@ -454,21 +456,4 @@ export component DeviceOfflineBanner inherits Rectangle {
         // i18n: thin banner across the top of the window when this computer has no network (statement)
         Text { text: @tr("host_down.banner" => "This device is offline"); color: Palette.muted; font-size: ChromeText.detail; vertical-alignment: center; }
     }
-}
-
-// "Diagnostics copied", for a moment.
-export component HostDownToast inherits Rectangle {
-    in property <bool> shown;
-    visible: root.shown;
-    height: Grid.u14;
-    width: toast-text.preferred-width + Grid.u12;
-    border-radius: Design.chip;
-    background: Palette.raised;
-    border-width: Grid.pixel;
-    border-color: Palette.border;
-    accessible-role: text;
-    accessible-id: "host-down-toast";
-    accessible-label: toast-text.text;
-    // i18n: Host-down panel, toast after Copy diagnostics (past participle: the report was copied)
-    toast-text := Text { text: @tr("host_down.copied" => "Diagnostics copied"); color: Palette.chrome-text; font-size: ChromeText.detail; }
 }

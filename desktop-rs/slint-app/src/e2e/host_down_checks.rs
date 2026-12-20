@@ -58,13 +58,20 @@ pub fn host_down_check(out: String) {
             for private in ["127.0.0.1", "Fake Host", "fake-host", "probe-token", "rachel", "://"] {
                 check(!clipboard.contains(private), &format!("the diagnostics leave out {private}: {clipboard}"));
             }
-            check(bridge(window).get_copied(), "and say so");
+            check(bridge(window).get_copied_url() == down.url.as_str(), "confirm only for the copied Host");
             true
         })),
-        ("copied", Box::new(move |_app, _window, elapsed| {
+        ("copied", Box::new(move |_app, window, elapsed| {
             if elapsed < Duration::from_millis(200) {
                 return false;
             }
+            let id = format!("host-down-copy:{}", bridge(window).get_copied_url());
+            let copy = super::native_ui_checks::element(&id);
+            let card = super::native_ui_checks::element("host-down-panel");
+            check(copy.zip(card).is_some_and(|(button, panel)| {
+                button.accessible_label().as_deref() == Some("Diagnostics copied")
+                    && super::within(&super::rect(&button), &super::rect(&panel))
+            }), "the copy confirmation stays in the Host panel");
             shot(&o2, "host-down-02-copied");
             true
         })),

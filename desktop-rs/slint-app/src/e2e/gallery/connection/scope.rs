@@ -211,6 +211,15 @@ fn capture(
                 _ => unreachable!(),
             });
             tabs(w, state, &words, badge);
+            let note = translated(if scope == "host" {
+                "Synced on the connected Host across all devices"
+            } else {
+                "Saved locally on this computer"
+            });
+            let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+            let text = descendant(&tree, "settings-scope-note")
+                .and_then(|item| errorbar::label_bounds(&item, &note));
+            check(in_window(w, text), &format!("scope note {note:?} fits at {text:?}"));
             if scope == "host" {
                 detail(w, &words);
             }

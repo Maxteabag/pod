@@ -172,6 +172,42 @@ fn host_update_row(app: &App) -> Option<SettingRow> {
     })
 }
 
+// Older Hosts return a status string without the explicit readiness flag.
+fn diagnostics_label(health: &clarp_core::json::Object, loading: bool) -> String {
+    if loading {
+        // i18n: Settings > Host status, diagnostics are loading
+        return tr!("Loading…");
+    }
+    let ready = health.get("ready").and_then(Value::as_bool).or_else(|| {
+        match health.get("status")?.as_str()? {
+            "ok" => Some(true),
+            "error" | "failed" | "degraded" => Some(false),
+            _ => None,
+        }
+    });
+    match ready {
+        // i18n: Settings > Host status, diagnostics passed
+        Some(true) => tr!("Ready"),
+        // i18n: Settings > Host status, diagnostics found an issue
+        Some(false) => tr!("Needs attention"),
+        // i18n: Settings > Host status, no diagnostics result was reported
+        None => tr!("Not available"),
+    }
+}
+
+fn speech_queue_label(health: &clarp_core::json::Object) -> Option<String> {
+    let queue = health.get("tts_queue")?.as_object()?;
+    let count = |key: &str| queue.get(key).and_then(Value::as_u64);
+    let pending = count("pending");
+    let active = count("in_flight");
+    if pending.is_none() && active.is_none() {
+        return None;
+    }
+    let shown = |n: Option<u64>| n.map_or_else(|| "—".to_owned(), |n| n.to_string());
+    // i18n: Settings > Host status, jobs waiting and jobs being spoken
+    Some(tr!("{0} pending · {1} in flight", shown(pending), shown(active)))
+}
+
 /// What a section shows below its settings: the Host's status, the keys, versions.
 fn information(app: &App, section: &str, scope: SettingScope) -> Vec<SettingRow> {
     let engine = app.engine.borrow();
@@ -227,19 +263,7 @@ fn information(app: &App, section: &str, scope: SettingScope) -> Vec<SettingRow>
             let diagnostics = engine.diagnostics_health();
             let transcription = engine.transcription_capabilities();
             let caps = engine.parsed_transcription_capabilities();
-            let queue = diagnostics.get("tts_queue").and_then(Value::as_object).cloned().unwrap_or_default();
-            let count = |key: &str| queue.get(key).and_then(Value::as_i64).unwrap_or(0);
-            let ready = diagnostics.get("ready").and_then(Value::as_bool) == Some(true);
-            let diagnostics_state = if engine.host_status_loading() {
-                // i18n: Settings > Host status, the Diagnostics row's value while the Host's answer is loading
-                tr!("Loading…")
-            } else if ready {
-                // i18n: Settings > Host status, the Diagnostics row's value (adjective): the Host is ready
-                tr!("Ready")
-            } else {
-                // i18n: Settings > Host status, the Diagnostics row's value: something on the Host is wrong
-                tr!("Needs attention")
-            };
+            let diagnostics_state = diagnostics_label(diagnostics, engine.host_status_loading());
             let speech = if transcription.get("available").and_then(Value::as_bool) == Some(true) || caps.available {
                 // i18n: Settings > Host status, the Speech to text row's value (adjective): the Host can transcribe speech
                 tr!("Available")
@@ -247,7 +271,6 @@ fn information(app: &App, section: &str, scope: SettingScope) -> Vec<SettingRow>
                 // i18n: Settings > Host status, the Speech to text row's value (adjective): the Host cannot transcribe speech
                 tr!("Unavailable")
             };
-            let model = clarp_presenter::settings::format_transcription_engine_detail(caps);
             let host_version = if engine.server_version().is_empty() {
                 // i18n: Settings > About, the Host version row's value when the Host has not said its version
                 tr!("Unknown")
@@ -261,9 +284,12 @@ fn information(app: &App, section: &str, scope: SettingScope) -> Vec<SettingRow>
                 info(&tr!("Diagnostics"), &diagnostics_state, SettingScope::Host),
                 // i18n: Settings > Host status, information row label (noun): the Host's speech recognition
                 info(&tr!("Speech to text"), &speech, SettingScope::Host),
-                // i18n: Settings > Host status, information row label (noun): the model the Host transcribes speech with
-                info(&tr!("Transcription model"), &model, SettingScope::Host),
             ];
+            if !caps.engine.trim().is_empty() || !caps.default_model.trim().is_empty() {
+                let model = clarp_presenter::settings::format_transcription_engine_detail(caps);
+                // i18n: Settings > Host status, the active transcription model
+                rows.push(info(&tr!("Transcription model"), &model, SettingScope::Host));
+            }
             if caps.live_streaming_supported {
                 let live_state = if caps.live_streaming_enabled {
                     // i18n: Settings > Host status, the Live transcription row's value when live streaming is enabled
@@ -275,13 +301,10 @@ fn information(app: &App, section: &str, scope: SettingScope) -> Vec<SettingRow>
                 // i18n: Settings > Host status, information row label (noun): whether live streaming dictation is active
                 rows.push(info(&tr!("Live transcription"), &live_state, SettingScope::Host));
             }
-            rows.push(info(
-                // i18n: Settings > Host status, information row label (noun): the Host's queue of text-to-speech jobs; TTS is text to speech
-                &tr!("TTS queue"),
-                // i18n: Settings > Host status, the TTS queue row's value; {0} jobs waiting, {1} jobs being spoken now
-                &tr!("{0} pending · {1} in flight", count("pending"), count("in_flight")),
-                SettingScope::Host,
-            ));
+            if let Some(queue) = speech_queue_label(diagnostics) {
+                // i18n: Settings > Host status, text-to-speech queue
+                rows.push(info(&tr!("TTS queue"), &queue, SettingScope::Host));
+            }
             rows
         }
         ("KEYBOARD", SettingScope::Client) => {
@@ -883,6 +906,24 @@ pub fn reset(app: &Rc<App>, window: &AppWindow, id: &str, whole_section: bool) {
 #[cfg(test)]
 mod navigation {
     use super::*;
+
+    #[test]
+    fn host_status_distinguishes_missing_values_from_failures_and_zeros() {
+        use serde_json::json;
+        clarp_core::i18n::set_current("en");
+        let mut health = clarp_core::json::Object::new();
+        assert_eq!(diagnostics_label(&health, false), "Not available");
+        health.insert("status".into(), json!("ok"));
+        assert_eq!(diagnostics_label(&health, false), "Ready");
+        health.insert("ready".into(), json!(false));
+        assert_eq!(diagnostics_label(&health, false), "Needs attention");
+        assert_eq!(diagnostics_label(&health, true), "Loading…");
+        assert!(speech_queue_label(&health).is_none());
+        health.insert("tts_queue".into(), json!({"pending":0,"in_flight":0}));
+        assert_eq!(speech_queue_label(&health).as_deref(), Some("0 pending · 0 in flight"));
+        health.insert("tts_queue".into(), json!({"in_flight":2}));
+        assert_eq!(speech_queue_label(&health).as_deref(), Some("— pending · 2 in flight"));
+    }
 
     #[test]
     fn keys_cross_long_reference_sections_in_both_directions() {

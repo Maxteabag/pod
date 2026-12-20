@@ -68,9 +68,23 @@ fn janitor_row(janitor: &Janitor) -> ModuleJanitor {
         format!("{} · {scope} · {timing}", hook.description)
     };
     let budget = &janitor.token_budget;
-    let average = budget
-        .observed_avg_tokens
-        .map_or_else(|| tr!("unknown"), |avg| format!("{avg:.1}"));
+    let observed = match budget.observed_avg_tokens {
+        // i18n: Module details, measured token use and skipped runs
+        Some(average) => tr!(
+            "Observed · {} avg tokens · {} runs · {} zero-token skips · {} tokens in 24 h",
+            format!("{average:.1}"),
+            budget.observed_runs,
+            budget.observed_skipped_zero_token,
+            budget.observed_tokens_24h
+        ),
+        // i18n: Module details, the Host has not reported an average
+        None => tr!(
+            "Observed · {} runs · {} zero-token skips · {} tokens in 24 h",
+            budget.observed_runs,
+            budget.observed_skipped_zero_token,
+            budget.observed_tokens_24h
+        ),
+    };
     let estimate = tr!(
         "Estimated · {} tokens/call · {} tokens/active agent/day",
         budget.estimated_tokens_per_call,
@@ -89,13 +103,7 @@ fn janitor_row(janitor: &Janitor) -> ModuleJanitor {
         routing: present::routing(janitor).into(),
         estimate: group_last_metric(&estimate),
         estimate_label: estimate.into(),
-        observed: group_last_metric(&tr!(
-            "Observed · {} avg tokens · {} runs · {} zero-token skips · {} tokens in 24 h",
-            average,
-            budget.observed_runs,
-            budget.observed_skipped_zero_token,
-            budget.observed_tokens_24h
-        )),
+        observed: group_last_metric(&observed),
         customized: janitor.customized,
         active: janitor.current_config.enabled,
         runs: model(

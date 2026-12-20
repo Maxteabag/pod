@@ -78,6 +78,19 @@ fn feedback(w: &AppWindow) {
     );
 }
 
+fn device_key_visible(w: &AppWindow) {
+    let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let position = chrome_layout_checks::descendant(&tree, "connection-device-key").and_then(|input| {
+        let body = chrome_layout_checks::ancestors(input.clone())
+            .find(|item| item.downcast::<Flickable>().is_some())?;
+        Some((bounds(&input), bounds(&body)))
+    });
+    check(
+        position.is_some_and(|(input, body)| within(&input, &body)),
+        &format!("device key stays above refusal feedback: {position:?}"),
+    );
+}
+
 fn feedback_view(w: &AppWindow) -> Option<(Rect, Rect)> {
     let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
     let message = chrome_layout_checks::descendant(&tree, "connection-feedback")?;
@@ -152,6 +165,7 @@ pub(super) fn extend(stages: &mut Vec<Stage>, out: String) {
             drop(engine);
             check_states(w, "Sign in again", false);
             feedback(w);
+            device_key_visible(w);
             shot(&refused, "connection-refused");
             w.global::<ConnectionBridge>().invoke_repair_peer(
                 peer_url().into(),
@@ -184,6 +198,7 @@ pub(super) fn extend(stages: &mut Vec<Stage>, out: String) {
                     == Some(message.as_str()),
                 "the full refusal stays accessible",
             );
+            device_key_visible(w);
             shot(&long, "connection-long");
             if let Some((message, view)) = feedback_view(w) {
                 check(
@@ -210,6 +225,7 @@ pub(super) fn extend(stages: &mut Vec<Stage>, out: String) {
                 }),
                 &format!("the last line is visible at {place:?}"),
             );
+            device_key_visible(w);
             shot(&bottom, "connection-long-end");
             check(
                 click("connection-submit"),

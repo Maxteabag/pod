@@ -27,8 +27,9 @@ export component ComposerPlusMenuBody inherits Rectangle {
     VerticalLayout {
         padding: Space.small;
         spacing: Space.pin;
-        // Upload / Attach file
-        Rectangle {
+        // Keep the shortcut intact when the label needs to shrink.
+        file-row := Rectangle {
+            property <string> shortcut: Keys.resolve("composer", "attach", Keys.revision);
             height: Grid.u16;
             border-radius: Look.r-option;
             background: pm-file.pressed ? Palette.control : pm-file.has-hover ? Palette.hover : transparent;
@@ -43,10 +44,18 @@ export component ComposerPlusMenuBody inherits Rectangle {
                 padding-right: Space.room;
                 spacing: Space.room;
                 Image { source: @image-url("../icons/attach.svg"); width: Grid.u7; height: Grid.u7; colorize: Palette.muted; }
-                // i18n: composer "+" menu item: upload or attach a file
-                Text { text: @tr("Upload / Attach file"); color: Palette.text; font-size: ChromeText.hint; vertical-alignment: center; horizontal-stretch: 1; }
-                ShortcutKeycap {
-                    key: Keys.resolve("composer", "attach", Keys.revision);
+                Text {
+                    text: file-row.accessible-label;
+                    color: Palette.text;
+                    font-size: ChromeText.hint;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                    min-width: 0px;
+                }
+                if file-row.shortcut != "": ShortcutKeycap {
+                    key: file-row.shortcut;
+                    width: self.preferred-width;
                     accessible-id: "attach-file-shortcut";
                 }
             }
