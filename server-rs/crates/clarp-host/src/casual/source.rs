@@ -1,6 +1,7 @@
 //! Cite a comparison only when exactly one function in the named module
 //! contradicts an explicit equality assertion in a test.
 use std::path::Path;
+pub(crate) mod contract;
 
 fn identifier(s: &str) -> bool {
     s.len() <= 64

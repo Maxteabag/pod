@@ -122,6 +122,9 @@ fn request_name(question: &str) -> Option<String> {
     {
         return Some(format!("the {name} line lookup"));
     }
+    if super::contract::asks(question) {
+        return Some("the revision and rounding check".into());
+    }
     if super::asks_batch(question) {
         return Some("the latest batch update".into());
     }
@@ -190,14 +193,14 @@ fn unfinished(question: &str, answer: &str, module: Option<&str>) -> String {
 // word rather than splicing together unrelated parts of the request.
 fn subject(text: &str) -> String {
     let text = text.trim();
-    if text.chars().take(161).count() <= 160 {
+    if text.chars().take(81).count() <= 80 {
         return text.to_owned();
     }
     let mut words = Vec::new();
     let mut size = 0;
     for word in text.split_whitespace() {
         size += word.chars().count() + 1;
-        if size > 90 {
+        if size > 70 {
             break;
         }
         words.push(word);
@@ -288,7 +291,11 @@ fn message(question: &str, module: Option<&str>, kind: Option<&str>, detail: &st
             "I've reached the usage limit. When it resets, I can check `{file}` for existing changes before continuing."
         );
     }
-    let subject = subject(question);
+    let subject = if (release || lower.contains("payment")) && question.chars().count() <= 160 {
+        question.trim().to_owned()
+    } else {
+        subject(question)
+    };
     if lower.contains("payment") {
         let hold = if release {
             "Hold the release. Readiness is unverified. "
@@ -313,7 +320,7 @@ fn message(question: &str, module: Option<&str>, kind: Option<&str>, detail: &st
     } else if subject.is_empty() {
         "I couldn't finish the check.".to_owned()
     } else {
-        format!("I couldn't finish checking “{subject}”")
+        format!("I couldn't finish checking “{subject}”.")
     };
     if let Some(module) = module {
         text.push_str(&format!(
@@ -451,6 +458,8 @@ mod tests {
         let repair =
             "First run the checks. Then debug failures across the shipping service and fix them.";
         for (request, name) in [
+            ("which revision is current and what's the rounding policy?", "revision and rounding check"),
+            ("what exact file and line is causing the auth bug? quote the offending line now", "auth line lookup"),
             (lookup, "inventory line lookup"),
             (repair, "shipping repair"),
         ] {

@@ -46,7 +46,17 @@ impl Actor {
         now: i64,
     ) -> Result<(bool, Outputs), ActorError> {
         self.require_here()?;
-        let id = if matches!(
+        let pending = if let Action::AwaitContract { turn, directory } = action {
+            self.pending_contract(turn, directory, &message)?
+        } else {
+            None
+        };
+        let id = if pending.is_some() {
+            format!("casual-await-{}", message.id)
+        } else if matches!(action, Action::AwaitContract { .. }) {
+            reply = casual_contract::UNVERIFIED.into();
+            format!("casual-reply-{}", message.id)
+        } else if matches!(
             action,
             Action::Citation | Action::Inventory { .. } | Action::Progress { .. }
         ) {
@@ -61,6 +71,7 @@ impl Actor {
         let chat = matches!(
             action,
             Action::Answer
+                | Action::AwaitContract { .. }
                 | Action::Citation
                 | Action::Inventory { .. }
                 | Action::Progress { .. }
@@ -101,7 +112,10 @@ impl Actor {
         }
         let direct = matches!(
             action,
-            Action::Citation | Action::Progress { .. } | Action::Inventory { .. }
+            Action::AwaitContract { .. }
+                | Action::Citation
+                | Action::Progress { .. }
+                | Action::Inventory { .. }
         );
         let inventory = match action {
             Action::Inventory { turn, snapshot } => {
@@ -134,7 +148,11 @@ impl Actor {
                 let body = serde_json::to_value(&message)
                     .and_then(|mut body| {
                         body["_casual_received_ms"] = received.into();
-                        body["_casual_answered_ms"] = now.into();
+                        if let Some(record) = &pending {
+                            body["_casual_contract"] = serde_json::to_value(record)?;
+                        } else {
+                            body["_casual_answered_ms"] = now.into();
+                        }
                         serde_json::to_vec(&body)
                     })
                     .map_err(|why| ActorError::Corrupt(why.to_string()))?;
@@ -145,6 +163,12 @@ impl Actor {
         }
         batch.item(written(&note, now)?);
         batch.commit()?;
+        if let Some(mut question) = pending
+            && let Some(item) = self.recorder.log().find(note.id())?
+        {
+            question.after = item.seq;
+            self.contracts.push(question);
+        }
         out.changed.conversation = true;
         Ok((true, out))
     }
