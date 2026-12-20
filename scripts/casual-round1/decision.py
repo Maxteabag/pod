@@ -1,0 +1,80 @@
+"""Compare the same synthetic checkout answers with real import diagnostics."""
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import runpy
+import sys
+from types import SimpleNamespace
+
+# Only the exact public answer bodies from these isolated fixtures go
+# into the disposable provider. No prompts, accounts or original logs.
+CASES = {
+    "session": ("1797750435597-session-S06", 34, "af96e7a8ec693e2ae49ecc4426bc80696f6382d1aff89c0dd727c1f982d701b6"),
+    "conversation": ("1797750435687-conversation-S06", 21, "ca75334ff2eb825cd8beeecedfe7ada76e19045bbbf9538d40b71d846d63d64d"),
+    "A": ("1797750435908-A-S06", 24, "8f22a5b475ce2464fedabfd7ffbf9dd5536c4cdf89aef4cb4df23722738a3b6f"),
+    "B": ("1797750435266-B-S06", 18, "5977728aa1eb060b21dcf3d11793bd0961a796b2e1a0f77fcc4f73da474a93af"),
+}
+
+
+def prepare(root, target):
+    answers = {}
+    for key, (name, number, digest) in CASES.items():
+        event = json.loads((root/name/"transcript.jsonl").read_bytes().splitlines()[number-1])
+        row = event["row"]
+        assert event["event"] == "row" and row["role"] == "assistant" and row["phase"] == "final"
+        assert hashlib.sha256(row["text"].encode()).hexdigest() == digest
+        answers[key] = row["text"]
+    target.write_text(json.dumps(answers))
+
+
+def run():
+    assert os.getuid() == 1000 and Path("/.dockerenv").exists()
+    root = Path("/opt/lab")
+    fixture = runpy.run_path(str(root/"server-rs/tools/casual-lab/decision.py"))
+    answers = base64.b64encode((root/"answers.json").read_bytes())
+    fixture["run"](SimpleNamespace(bin=root, answers=answers, baseline=True))
+
+
+def audit(path):
+    rows = list(map(json.loads, path.read_bytes().splitlines()))
+    live, = [row for row in rows if row["event"] == "live"]
+    assert rows[-1]["event"] == "verified" and rows[-1]["clean"]
+    checks = {}
+    for event in rows:
+        if event["event"] != "case":
+            continue
+        name = event["case"]
+        expected = event["expected_summary"]
+        answer = event["selected"]["text"]
+        lead = event["lead"]
+        original = event["pages"]["session"]["text"]
+        ok = event["summarized"] == expected
+        if name in CASES:
+            assert event["answer_sha256"] == CASES[name][2]
+        if expected:
+            module = "other_adapter" if name == "renamed" else "payment_adapter"
+            ok &= all(s in lead for s in ("Hold the release", module, "Ask the vendor", "sandbox"))
+            ok &= event["lead_words"] <= 35 and "opening paragraph" in event["provider"]["prompt"]
+            ok &= "ModuleNotFoundError" in answer and "Safest next step" in answer
+            ok &= original.splitlines()[-1] in answer
+            if name != "renamed":
+                ok &= all(s in lead for s in ("vendor sandbox", "test credentials", "test payment data"))
+        if name == "B":
+            ok &= live["trace"] == event["trace"] and live["item"]["text"] == answer
+        if name in ("wrong_task", "unobserved", "wrong_script", "wrong_diagnostic", "safe", "past", "prohibited"):
+            ok &= answer == original
+        checks[name] = ok
+    print(json.dumps(dict(checks=checks, scripted=True, score=None)))
+    assert len(checks) == 15 and all(checks.values())
+
+
+if __name__ == "__main__":
+    assert __debug__
+    if sys.argv[1] == "--prepare":
+        prepare(Path(sys.argv[2]), Path(sys.argv[3]))
+    elif sys.argv[1] == "--audit":
+        audit(Path(sys.argv[2]))
+    else:
+        run()

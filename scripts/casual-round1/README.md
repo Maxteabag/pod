@@ -412,3 +412,16 @@ incident references separately. This comparison cannot establish a
 redemption path or a fix for reuse. Require the Casual plan to preserve
 the proposed change and identify the incident as needing verification.
 The underlying provider output must remain unchanged.
+
+## Release decision and blocked import
+
+Use `scripted-decision` to replay the four recorded S06 answers in an
+isolated Host. The preparer verifies the exact assistant body and copies
+only those four synthetic answers. The provider at `54e6d1d437` records
+a real import failure before emitting the supplied answer. No package,
+network access or payment credentials are used. A supported hold should
+name the missing module and a concrete recovery action in the first
+paragraph. Inspect the retained detail below. Compare the live answer,
+one-row read, refresh, raw Session and Conversation text, unchanged
+checkout and ten controls including wrong tasks and missing evidence.
+These checks measure presentation and evidence binding, not a model score.
