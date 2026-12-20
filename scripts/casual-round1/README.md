@@ -458,7 +458,7 @@ a missing result, partial answer, verified failed import and usage limit.
 Use `scripted-switch` for an explicit stop and replacement assignment,
 `scripted-switch-plain` without a steering flag, and
 `scripted-switch-named` or `scripted-switch-retry` to repeat the same send
-with and without an assigned trace. The S09 driver from 962dee5573 pins
+with and without an assigned trace. The S09 driver from d8171f28e9 pins
 the replay PID and start time and blocks the replacement writer until the
 old child has exited. Require a handoff within five seconds, one user
 row per send, a scope note, one limits.py write, the window test passing
@@ -467,7 +467,7 @@ demonstrate model compliance. Use the burst cases to check that ordinary
 scope corrections still preserve the required replay.
 
 `scripted-switch-claude` repeats the same stop on the Claude protocol.
-The controlled original worker fails if it reaches the edit boundary.
+The original check is not given permission to edit.
 The replacement waits for the recorder to see the replay child exit.
 
 Use `scripted-percent-series` to interrupt a single non-steerable replay with
@@ -583,3 +583,10 @@ through settlement. Handoff time is the held read, not first edit time.
 The monitor must reject exclusive scope even though the final diff lists
 only limits.py. A successful negative control means the breach was detected.
 All probes use synthetic providers with networking disabled.
+
+
+`scripted-whole-unheld` and `scripted-whole-unheld-claude` release the
+replacement writer before the first send. These are separate from the
+held observations. Compare the logged first write to the stop send.
+Check the entire write set and the original child state on handoff.
+The three retry and plain-send probes use the same whole-request monitor.
