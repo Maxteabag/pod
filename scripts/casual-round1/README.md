@@ -338,3 +338,14 @@ edit and verify both its definition and use. The ordinary case can
 deliver the reference after edits but before reporting. Record that as
 report delivery only. A public API or dependency promise already in the
 checkout cannot establish when a correction reached the writer.
+
+## Provisional answers when a check could not start
+
+Use `scripted-provisional` for isolated presentation checks with the
+scripted responses from `833a3bea48`. This does not run a replay or grade
+S13. Compare Casual history, a one-row page, the previous page, a
+replacement read and the live phase with unmodified Session and
+Conversation history. Keep the provisional plan and its limitations.
+A pure future announcement must not become another final answer beside
+the launch failure. Check separate turns, conditions, other operations
+and useful prior results, including a later provider failure.
