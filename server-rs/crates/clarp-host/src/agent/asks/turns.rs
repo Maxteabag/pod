@@ -560,7 +560,33 @@ impl Worker {
                 reply,
                 action,
                 answer,
-            } => answered(actor.casual(*message, reply, action, now), answer)?,
+            } => {
+                let result = actor.casual(*message, reply, action, now).and_then(|(ok, mut out)| {
+                    // A duplicate cancellation has no effects. Only a new Stop
+                    // disowns the active account and holds goal continuations.
+                    if action == clarp_kernel::chat_view::Action::Cancel && out.changed.status {
+                        if let (Some(pool), Some(_)) = (self.setup.pool(), self.pooled) {
+                            pool.disowned(&self.setup.record.agent_id);
+                        }
+                        let reason = clarp_kernel::control::paused_by(&Control::by("user"));
+                        let paused = with_goals(actor, now, |book, world| book.stopped(&reason, world));
+                        for change in &paused {
+                            let kept = keep_goal(
+                                actor,
+                                &self.setup.record,
+                                change,
+                                None,
+                                clarp_kernel::goals::ledger::Author::User,
+                                now,
+                            )?;
+                            out.changed.goals |= kept.changed.goals;
+                            out.changed.artifacts |= kept.changed.artifacts;
+                        }
+                    }
+                    Ok((ok, out))
+                });
+                answered(result, answer)?
+            }
             Ask::Note { id, text, answer } => answered(actor.note(&id, &text, now), answer)?,
             Ask::TransitCheckpointHeld { offer, held } => {
                 let whole = held.left_ms > 0

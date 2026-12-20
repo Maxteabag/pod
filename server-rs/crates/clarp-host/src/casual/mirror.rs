@@ -30,7 +30,7 @@ fn milestone(tool: &ToolCall) -> Value {
         "result":result.map(|s|clip(s,180))})
 }
 
-fn history(page: &Page) -> Value {
+fn history(page: &Page, active: Option<u64>) -> Value {
     let mut messages = Vec::new();
     let mut milestones = Vec::new();
     let mut error = None;
@@ -59,7 +59,8 @@ fn history(page: &Page) -> Value {
             .chain(standalone)
             .filter(|t| t.origin.is_user_send())
         {
-            let delta = milestone(tool);
+            let mut delta = milestone(tool);
+            delta["current"] = (active == Some(tool.turn)).into();
             if tool.status == ToolStatus::Error {
                 error = Some(delta.clone());
             }
@@ -77,7 +78,7 @@ fn history(page: &Page) -> Value {
         .rev()
         .filter(|(role, _)| *role == "user")
         .take(80)
-        .map(|(_, s)| clip(s, 120))
+        .map(|(_, s)| clarp_kernel::chat_view::excerpt(s, 120))
         .collect();
     let latest = milestones.len().saturating_sub(10);
     json!({"recent":recent,"older_user_words_newest_first":episodes,
@@ -89,7 +90,8 @@ pub(super) async fn snapshot(member: &Member) -> Result<Value, Unavailable> {
         .agent
         .tail(256, Which::chat(false).hide_coordination())
         .await?;
-    let mut mirror = history(&page);
+    let active = member.agent.view().status.live.as_ref().map(|l| l.turn.0);
+    let mut mirror = history(&page, active);
     let (queue, _) = member.agent.queue().await?;
     mirror["pending_user_words"] = Value::Array(
         queue
@@ -156,9 +158,13 @@ fn casual_long_history_keeps_early_facts_and_excludes_hidden_rows() {
         }
         page.entries.push(row);
     }
-    let mirror = history(&page);
+    let mirror = history(&page, None);
     assert_eq!(mirror["recent"][13][1], "fact-59");
     assert_eq!(mirror["older_user_words_newest_first"][45], "fact-0");
     assert!(!mirror.to_string().contains("fact-60"));
-    assert!(!history(&Page::default()).to_string().contains("fact-0"));
+    assert!(
+        !history(&Page::default(), None)
+            .to_string()
+            .contains("fact-0")
+    );
 }

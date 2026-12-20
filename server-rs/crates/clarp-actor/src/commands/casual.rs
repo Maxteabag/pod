@@ -59,3 +59,30 @@ impl Actor {
         Ok((true, out))
     }
 }
+
+impl Actor {
+    /// A standalone chat exchange has no provider history. Bring the user's
+    /// actual words along on the next tool request, even across a restart.
+    pub(crate) fn casual_context(&self, own: &str) -> Result<String, ActorError> {
+        let page = self.tail_of(
+            160,
+            Which::chat(false)
+                .hide_coordination()
+                .conversation_view(true),
+        )?;
+        let mut lines = Vec::new();
+        for row in page.entries.iter().take_while(|row| row.entry.id() != own) {
+            if row.coordination.is_some() || row.live {
+                continue;
+            }
+            match &row.entry {
+                Entry::Message(m) if m.origin.is_user() => lines.push(("user", m.text.as_str())),
+                Entry::Note(n) if n.id.starts_with("casual-") => {
+                    lines.push(("assistant", n.text.as_str()))
+                }
+                _ => {}
+            }
+        }
+        Ok(clarp_kernel::chat_view::context(&lines))
+    }
+}

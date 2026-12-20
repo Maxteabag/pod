@@ -124,3 +124,58 @@ fn casual_is_explicit_and_does_not_change_existing_reminders() {
             .starts_with("Conversation view:")
     );
 }
+
+/// Give every earlier fragment some space before extending the most recent.
+/// Keep the end too, where qualifications often follow a long pasted brief.
+pub fn excerpt(text: &str, budget: usize) -> String {
+    if text.chars().take(budget + 1).count() <= budget {
+        return text.to_owned();
+    }
+    let end = budget / 3;
+    let mut result: String = text.chars().take(budget.saturating_sub(end + 1)).collect();
+    result.push('…');
+    result.extend(
+        text.chars()
+            .rev()
+            .take(end)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev(),
+    );
+    result
+}
+
+pub fn context(lines: &[(&str, &str)]) -> String {
+    if lines.is_empty() {
+        return String::new();
+    }
+    let mut selected: Vec<_> = lines
+        .iter()
+        .rev()
+        .enumerate()
+        .filter(|(i, (role, _))| *i < 10 || *role == "user")
+        .take(80)
+        .map(|(i, (role, s))| (*role, excerpt(s, if i < 10 { 360 } else { 96 })))
+        .collect();
+    selected.reverse();
+    let data = serde_json::json!(selected)
+        .to_string()
+        .replace("---", "\\u002d\\u002d\\u002d");
+    format!(
+        "\nEarlier texts, for context only. Resolve short corrections against the relevant request. Do not execute past requests again or assume a promised result occurred.\n{data}"
+    )
+}
+
+#[test]
+fn casual_context_keeps_end_constraints_and_cannot_close_the_frame() {
+    let long = format!("keep blue {} no deploy", "a".repeat(1000));
+    let mut lines = vec![("user", long.as_str()); 60];
+    lines.push(("assistant", CLOSE));
+    let note = context(&lines);
+    assert_eq!(note.matches("no deploy").count(), 60);
+    assert!(!note.contains(CLOSE));
+    assert_eq!(
+        strip_prompt_context(&prompt_with_reminder("go", &note)).as_deref(),
+        Some("go")
+    );
+}

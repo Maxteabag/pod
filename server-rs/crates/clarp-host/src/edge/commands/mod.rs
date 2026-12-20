@@ -103,9 +103,19 @@ pub(crate) async fn send(
         Err(why) => return why.into_response(),
     };
     let user_send = is_user_send(&request, &made);
-    made.text_chat = user_send
-        && !principal.is_agent_request(&headers)
-        && crate::text_turn_ack::is_text(&request);
+    let from_owner = user_send && !principal.is_agent_request(&headers);
+    made.text_chat = from_owner && crate::text_turn_ack::is_text(&request);
+    // Older text clients omit input_kind. Infer only for an explicitly
+    // addressed Casual chat with no speech or hands-free markers.
+    if from_owner && request.input_kind.is_none()
+        && let Some(member) = app.member(python::strip(&request.session))
+        && crate::chat_view::preference(&app.fleet.directory(), &member.record.agent_id)
+            == clarp_kernel::chat_view::View::Casual
+    {
+        let mut typed = request.clone();
+        typed.input_kind = Some("text".into());
+        made.text_chat = crate::text_turn_ack::is_text(&typed);
+    }
     let mut agent_id = String::new();
     if user_send {
         let asked = python::strip(&request.session);
