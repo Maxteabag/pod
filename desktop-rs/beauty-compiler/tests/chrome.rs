@@ -592,26 +592,51 @@ fn portrait_defaults_and_fractional_edges_follow_the_decoder() {
 fn activity_fallback_appears_once_without_suppressing_idle_warnings() {
     let row = include_str!("../../slint-app/ui/sidebar/row.slint");
     let start = row
-        .find("if !root.status-preview && root.captions-below: Text")
+        .find("if root.show-preview && root.captions-below: Text")
         .unwrap();
     let below = &row[start..=start + row[start..].find('}').unwrap()];
     for (from, to) in [
         (below, ""),
-        (
-            "if !root.status-preview && !root.captions-below: Text",
-            "Text",
-        ),
-        (
-            "if !root.status-preview && root.captions-below: Text",
-            "Text",
-        ),
+        ("if root.show-preview && !root.captions-below: Text", "Text"),
+        ("if root.show-preview && root.captions-below: Text", "Text"),
         ("root.captions-below ? word-wrap : no-wrap", "no-wrap"),
         ("root.chat.activity == root.chat.preview", "true"),
-        ("root.chat.muted || root.chat.queued > 0", "root.chat.muted"),
+        (
+            "if root.show-preview || root.chat.muted || root.chat.queued > 0:",
+            "if root.show-preview || root.chat.muted:",
+        ),
+        (
+            r#"root.chat.preview != "" && !root.status-preview"#,
+            "!root.status-preview",
+        ),
         ("root.chat.busy && root.chat.activity", "root.chat.activity"),
     ] {
         rejects_change("show the busy status once at full width", row, from, to);
     }
+}
+
+#[test]
+fn caption_space_requires_content_and_keeps_every_status_visible() {
+    let row = include_str!("../../slint-app/ui/sidebar/row.slint");
+    let start = row.find("property <bool> has-captions:").unwrap();
+    let declaration = row[start..].split_once(';').unwrap().0;
+    for condition in [
+        "root.show-preview",
+        "root.chat.muted",
+        "root.chat.queued > 0",
+        r#"root.chat.moved != """#,
+        r#"root.chat.activity != """#,
+        "root.separate-stamp",
+    ] {
+        let broken = declaration.replace(condition, "false");
+        rejects_change("center a lone name", row, declaration, &broken);
+    }
+    rejects_change(
+        "give a crowded queue",
+        row,
+        "if !root.compact && root.has-captions: Rectangle",
+        "if !root.compact: Rectangle",
+    );
 }
 
 #[test]
