@@ -159,7 +159,8 @@ fn intentions_qa_filters_summaries_but_keeps_both_badges() {
     let place = Place::new("intentions-qa");
     let host = place.start_with("", &["--modules-preset", "full"]);
     let info = host.get("/server-info");
-    assert_eq!(info["contract"]["host"], 275);
+    assert!(info["contract"]["host"].as_u64().unwrap() >= 279);
+    assert_eq!(info["contract"]["features"]["intentions_hygiene"], 279);
     assert_eq!(
         info["contract"]["features"]["intentions_question_activity"],
         273
@@ -973,4 +974,145 @@ fn two_fork_answers_reach_capture_before_main_finishes_and_survive_idle() {
         listener.accept().unwrap_err().kind(),
         std::io::ErrorKind::WouldBlock
     );
+}
+
+#[test]
+fn hygiene_obeys_settings_guards_edits_and_skips_unchanged_chats() {
+    let place = Place::new("intentions-hygiene");
+    let (host, listener) = catcher_host(&place);
+    patch_janitor(&host, "decision_catcher", json!({"enabled":false}));
+    host.post(
+        "/agents",
+        json!({"name":"Oak","session":"oak","backend":"claude"}),
+    );
+    let hygiene = || {
+        host.get("/modules/intentions")["janitors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|j| j["id"] == "hygiene")
+            .unwrap()
+            .clone()
+    };
+    let cfg = hygiene()["current_config"].clone();
+    assert_eq!(cfg["enabled"], true);
+    assert_eq!(cfg["interval_seconds"], 1800);
+    let run = || {
+        host.ask(
+            "POST",
+            "/modules/intentions/janitors/hygiene/run",
+            Some(&json!({})),
+        )
+        .0
+    };
+    patch_janitor(&host, "hygiene", json!({"enabled":false}));
+    assert_eq!(run(), 409);
+    patch_janitor(&host, "hygiene", json!({"enabled":true,"hook":"manual"}));
+    for (id, title, status) in [
+        ("todo", "Publish the budget", "captured"),
+        ("noise", "Say the requested phrase", "captured"),
+        ("old", "Old title", "closed"),
+    ] {
+        assert_eq!(
+            host.ask(
+                "PUT",
+                &format!("/intentions/{id}"),
+                Some(&json!({"title":title,"owner_session":"oak","status":status}))
+            )
+            .0,
+            200
+        );
+    }
+    assert_eq!(run(), 202);
+    let (socket, input) = janitor_request(&listener, "hygiene");
+    assert_eq!(input["open_intentions"].as_array().unwrap().len(), 2);
+    classify(
+        socket,
+        json!({"actions":[
+            {"action":"dismiss","id":"todo","reason":"mistake"},
+            {"action":"dismiss","id":"noise","reason":"voice test"},
+            {"action":"clarify","id":"old","title":"Old title changed"},
+            {"action":"verify_done","id":"todo","evidence":"Build 3514"}
+        ]}),
+    );
+    wait_for("dismissal", || {
+        host.get("/intentions/noise")["status"] == "closed"
+    });
+    assert_eq!(host.get("/intentions/todo")["status"], "captured");
+    assert_eq!(host.get("/intentions/old")["title"], "Old title");
+    assert_eq!(run(), 202);
+    wait_for("unchanged receipt", || {
+        hygiene()["run_log"][0]["reason"] == "unchanged"
+    });
+    assert!(listener.accept().is_err());
+    patch_janitor(
+        &host,
+        "hygiene",
+        json!({"hook":"interval","interval_seconds":1}),
+    );
+    host.ask(
+        "PUT",
+        "/intentions/todo",
+        Some(&json!({"title":"Publish revised budget"})),
+    );
+    let (socket, _) = janitor_request(&listener, "hygiene");
+    patch_janitor(&host, "hygiene", json!({"hook":"manual"}));
+    classify(
+        socket,
+        json!({"action":"clarify","id":"todo","title":"Budget"}),
+    );
+    wait_for("stale response", || {
+        hygiene()["run_log"][0]["reason"] == "audit_snapshot_changed"
+    });
+    assert_eq!(
+        host.get("/intentions/todo")["title"],
+        "Publish revised budget"
+    );
+}
+
+#[test]
+fn capture_uses_prior_messages_only_for_context_and_applies_multiple_actions() {
+    let place = Place::new("intentions-context");
+    let (host, listener) = catcher_host(&place);
+    patch_janitor(&host, "decision_catcher", json!({"enabled":false}));
+    patch_janitor(
+        &host,
+        "capture",
+        json!({"enabled":true,"hook":"on_user_message","debounce_seconds":0}),
+    );
+    let s = host.new_agent("Recorder");
+    let first = "Design a recording module and document its API.";
+    host.send(&s, first, "first");
+    let (socket, input) = janitor_request(&listener, "capture");
+    assert_eq!(input["recent_context"], json!([]));
+    classify(
+        socket,
+        json!({"actions":[
+            {"action":"create","title":"Design recording module","summary":"Design the recording module"},
+            {"action":"create","title":"Document API","summary":"Document the API"}
+        ]}),
+    );
+    wait_for("two tasks", || {
+        host.get("/intentions")["summary"]["total"] == 2 && host.state(&s) == "done"
+    });
+    let follow = "Make it easy for agents to access and document automatic upload.";
+    host.send(&s, follow, "second");
+    let (socket, input) = janitor_request(&listener, "capture");
+    let context = input["recent_context"].as_array().unwrap();
+    assert_eq!(context[0]["text"], first);
+    assert!(context.iter().all(|r| r["text"] != follow));
+    assert_eq!(input["messages"], json!([{"role":"user","text":follow}]));
+    let actions=input["open_intentions"].as_array().unwrap().iter().map(|r|
+        json!({"action":"refine_merge","id":r["id"],"title":format!("Recordings: {}",r["title"].as_str().unwrap()),"summary":"Support automatic upload of recordings"})
+    ).collect::<Vec<_>>();
+    classify(socket, json!({"actions":actions}));
+    wait_for("both titles updated", || {
+        host.get("/intentions")["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["title"].as_str().unwrap().starts_with("Recordings:"))
+            .count()
+            == 2
+    });
 }

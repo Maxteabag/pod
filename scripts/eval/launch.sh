@@ -7,7 +7,8 @@ docker=(env -i PATH=/usr/bin:/bin HOME=/nonexistent /usr/bin/docker --host=unix:
 test "$("${docker[@]}" info --format '{{.ID}} {{.Name}}')" = '97e7ff8f-6f39-4bf8-b17d-b13c0c13a1f7 ws-pa-01'
 image=sha256:3ce660ccca4ccf3ae8314504fa02c4804ba8be9e5946c93e6ea735537df4beb7
 test "$("${docker[@]}" image inspect --format '{{.Id}}' "$image")" = "$image"
-[[ $1 =~ ^feat-janitor-eval-lab-[a-z0-9.-]+-[0-9a-f]{8}-janitor-eval-lab$ ]]
+[[ $1 =~ ^feat-(janitor-eval-lab|intentions-qa-sense)-[a-z0-9.-]+-[0-9a-f]{8}-janitor-eval-lab$ ]]
+[[ $4 == all || $4 == intentions ]]
 [[ $2 =~ ^(codex|opencode|offline|qwen)$ && $3 =~ ^[1-9][0-9]*$ ]]
 src=/fast/src/$1/server-rs/target/debug
 test "$(realpath "$src")" = "$src"
@@ -51,4 +52,4 @@ fi
     --read-only "${network[@]}" --ulimit nofile=65536:65536 --cap-add NET_ADMIN \
     --security-opt no-new-privileges \
     --tmpfs /tmp:exec,mode=1777 --tmpfs /var/tmp:exec,mode=1777 \
-    --mount "type=bind,src=$lab,dst=/opt/lab,readonly" "$image" bash /opt/lab/inside.sh "$2" "$3"
+    --mount "type=bind,src=$lab,dst=/opt/lab,readonly" "$image" bash /opt/lab/inside.sh "$2" "$3" "$4"

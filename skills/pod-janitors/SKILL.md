@@ -46,6 +46,21 @@ The manual `pod-story` command remains available with Stories enabled.
 
 ## Intentions and Q&A
 
+With `intentions_hygiene` (Host contract 279), Desktop Modules shows
+**Intentions and Q&A hygiene**. The owner can edit it with
+`PATCH /modules/intentions/janitors/hygiene` (enabled by default,
+`hook` of `interval`, `interval_seconds` of 1800). Use `manual` to stop the timer
+while allowing owner `POST /modules/intentions/janitors/hygiene/run`.
+A 202 queues a review. Check `GET /modules/intentions` for run receipts.
+Unchanged chats skip inference even on manual runs. Reviews can clarify,
+merge duplicates, dismiss chatter and verify delivered tasks and answers
+against committed assistant quotes. They never create requests.
+
+Capture uses up to eight prior messages as read-only reference context.
+Custom prompts may return a single action or `{"actions":[...]}` and
+include a repaired title on `refine_merge`. Quote the substantive content
+of delivered writing or research as task evidence. A promise is insufficient.
+
 With `decision_catcher_janitor` (Host contract 272), **Intentions → Decision
 catcher** is on by default when Intentions is installed. It waits six seconds
 after a user-facing reply, then checks for an unanswered question or approval.

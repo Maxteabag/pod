@@ -22,6 +22,7 @@ listed below.
 
 | Host contract | Min iOS contract | Host release | What changed |
 |---|---|---|---|
+| `279` (Rust only) | 1 | Intentions and Q&A | `intentions_hygiene` provides contextual capture, multiple actions, periodic review and owner POST /modules/intentions/janitors/hygiene/run. |
 | `278` (Rust only) | 1 | Resumable uploads | `chunked_upload_resume` returns received_bytes and resumed on chunked start. Repeat with the same session, upload_id, name and total_size to recover a staged upload. Offset conflicts return 409 with chunk_upload_id and received_bytes. |
 | `277` (Rust only) | 1 | Recordings | `recordings` adds the optional full-preset recording library. POST /recordings streams audio or references a completed upload. GET /recordings returns recordings and total with q, tag, limit and offset. Per-id routes support edits, deletion, Range audio, transcripts and transcription retries. Events use the recording. prefix. |
 | `276` (Rust only) | 1 | Chat attachments | `chunked_uploads` adds POST /upload/chunked/start, PUT /upload/chunked/{id} with X-Chunk-Offset, POST /upload/chunked/{id}/finish and DELETE /upload/chunked/{id}. POST /upload streams to disk without a per-file cap. Both paths share upload IDs and results. |

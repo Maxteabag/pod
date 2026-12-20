@@ -47,7 +47,7 @@ fn janitor(d: &FeatureDescriptor, id: &str) -> Result<JanitorSpec, ApiError> {
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Unknown module janitor"))
 }
 
-fn owner(app: &App, by: Principal, headers: &HeaderMap) -> Result<(), ApiError> {
+pub(super) fn owner(app: &App, by: Principal, headers: &HeaderMap) -> Result<(), ApiError> {
     if by.is_agent_request(headers) || !by.connector_owner(app) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -68,7 +68,7 @@ fn conflict(message: &str) -> ApiError {
     ApiError::new(StatusCode::FORBIDDEN, message)
 }
 
-fn db(data: &Path) -> rusqlite::Result<Connection> {
+pub(super) fn db(data: &Path) -> rusqlite::Result<Connection> {
     let db = Connection::open(data.join("modules.db"))?;
     db.busy_timeout(std::time::Duration::from_secs(3))?;
     db.execute_batch(
@@ -435,7 +435,9 @@ async fn toggle(app: &App, id: &str, enabled: bool) -> Result<Json<Value>, ApiEr
 }
 
 fn valid(spec: JanitorSpec, config: &JanitorConfig) -> bool {
-    let hook = if spec.prompt.is_empty() {
+    let hook = if spec.hook == Hook::Interval {
+        matches!(config.hook, Hook::Interval | Hook::Manual)
+    } else if spec.prompt.is_empty() {
         matches!(config.hook, Hook::IdleCheck | Hook::Interval | Hook::Manual)
     } else {
         matches!(
