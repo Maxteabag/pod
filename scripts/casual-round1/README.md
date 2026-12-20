@@ -306,3 +306,17 @@ requiring one provider launch. The `scripted-status`, `scripted-mix`
 and `scripted-control` probes reuse the matched busy-case inputs and
 compare actual replay events with the response or writer handoff.
 These are scripted Host checks. They have no model score.
+
+## Reuse completed checks after provider failure
+
+Run the probe with `scripted-recovery-reported`,
+`scripted-recovery-missing` and `scripted-recovery-truncated`. All use the
+same S13 sequence from `27933f2a62`. The scripted provider runs the real
+checkout replay, records its PID and exit separately, and fails after it.
+Only the first variant supplies complete test evidence to the Host.
+Inspect `inputs` for the next prompt. A reported check must carry its
+counts, names and reuse guidance. Missing or clipped evidence must leave
+the outcome unverified and request inspection of existing output. No raw
+traceback belongs in either prompt. These controls establish what was
+available to the recovery writer. They cannot prove how a live model
+would act or how many commands ran in a recording without process IDs.

@@ -4,6 +4,7 @@ set -euo pipefail
 sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
 case "$model" in
+    scripted-recovery-reported|scripted-recovery-missing|scripted-recovery-truncated) ;;
     scripted-status|scripted-mix|scripted-control) ;;
     scripted-burst|scripted-burst-plain|scripted-burst-claude|scripted-burst-after|scripted-burst-cancel|scripted-burst-stop|scripted-burst-fail|scripted-burst-session|scripted-burst-conversation|scripted-burst-preserve) ;;
     scripted-quota|scripted-compact|scripted-compact-please|scripted-compact-can-you|scripted-ungrounded|scripted-scope|scripted-scope-failure|pivot-fresh|pivot-fail-preview|pivot-fail-normal|pivot-fail-late|scripted-paired|pivot-compound|scripted-percent|scripted-percent-curly|scripted-percent-pair|pivot-preview|pivot-normal|pivot-late|pivot-silent|pivot-preserve|order-stub|failure-stub|mixed-stub|scripted-please|scripted-can-you|scripted-recorder|offline-stub|opencode/mimo-v2.6-flash-free|opencode/deepseek-v4.1-flash-free) ;; *) exit 2;; esac
@@ -19,6 +20,7 @@ if [[ "$model" == failure-stub ]]; then scenario=S06; test "$#" == 2; fi
 if [[ "$model" == scripted-* || "$model" == mixed-stub ]]; then scenario=S02; test "$#" == 2; fi
 if [[ "$model" == scripted-scope* ]]; then scenario=S01; fi
 if [[ "$model" == scripted-quota ]]; then scenario=quota; fi
+if [[ "$model" == scripted-recovery-* ]]; then scenario=S13; fi
 if [[ "$model" == scripted-burst* ]]; then scenario=B-BURST; fi
 case "$model" in
     scripted-status) scenario=B-STATUS ;;
@@ -43,7 +45,7 @@ extra=busy.py
 if [[ "$model" == opencode/* ]]; then
     revision=$(cat scripts/casual-round1/harness-revision)
     extra="busy.py busy_cases.py payment_observer.py"
-elif [[ "$scenario" == S02-COMPACT || "$scenario" == B-* ]]; then
+elif [[ "$model" == scripted-recovery-* || "$scenario" == S02-COMPACT || "$scenario" == B-* ]]; then
     revision=b0554b70b91ffc2d4f0153b5f6cdeeea2444c776
     extra="busy.py busy_cases.py payment_observer.py"
 elif [[ "$model" == failure-stub ]]; then
@@ -65,6 +67,11 @@ if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub ||
         driver=scope.py
         if [[ "$model" == scripted-quota ]]; then driver=quota.py; fi
         git archive db3ed9256fd3614f40a1e2deefbd68905eda45fc "server-rs/tools/casual-lab/$driver" |
+            tar -xf - -C "$scratch/scripts/casual-eval"
+    fi
+    if [[ "$model" == scripted-recovery-* ]]; then
+        driver=recovery.py
+        git archive 27933f2a62b333dfd3d53d6b9da386c39983068d server-rs/tools/casual-lab/interleaved.py |
             tar -xf - -C "$scratch/scripts/casual-eval"
     fi
     if [[ "$model" == scripted-burst* ]]; then
@@ -135,6 +142,10 @@ $dest/launch casual $scenario $model </dev/null"
 )
 if [[ $# == 2 ]]; then
     if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub || "$model" == failure-stub ]]; then
+        if [[ "$model" == scripted-recovery-* ]]; then
+            python3 -B scripts/casual-round1/recovery.py --audit "$out/transcript.jsonl" |
+                tee "$out/checks.json"
+        fi
         if [[ "$model" == scripted-burst* ]]; then
             python3 -B scripts/casual-round1/burst.py --audit "$out/transcript.jsonl" |
                 tee "$out/checks.json"
