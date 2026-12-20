@@ -133,3 +133,29 @@ pub(super) fn stars(s: Scene) -> SharedPixelBuffer<Rgba8Pixel> {
         )
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lower_blue_ring_has_a_warm_head_and_a_one_sided_tail() {
+        let s = Scene {
+            w: 512,
+            h: 288,
+            base: [0.; 3],
+            t: 0.,
+            e: 0.,
+        };
+        let image = rings(s);
+        let radius = 0.30 * (1. + (s.aspect() - 1.) * 0.24) * s.h as f32;
+        let sample = |angle: f32, offset: f32| {
+            let x = 0.22 * s.w as f32 + (radius + offset) * angle.cos();
+            let y = 0.82 * s.h as f32 + (radius + offset) * angle.sin();
+            image.as_slice()[y as usize * s.w + x as usize]
+        };
+        assert!(sample(0., 0.).r > 150);
+        // Just outside the bright rim the trail is strongest behind the head.
+        assert!(sample(-0.24, 4.).b > sample(0.24, 4.).b + 20);
+    }
+}

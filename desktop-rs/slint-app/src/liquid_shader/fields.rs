@@ -97,16 +97,22 @@ impl Scene {
     }
 }
 impl Field {
-    pub(super) fn render(self, base: Color, t: f32, e: f32) -> SharedPixelBuffer<Rgba8Pixel> {
+    pub(super) fn render(
+        self,
+        base: Color,
+        t: f32,
+        e: f32,
+        ribs: f32,
+    ) -> SharedPixelBuffer<Rgba8Pixel> {
         let (w, h) = match self {
-            Self::Glass(_) | Self::Silk | Self::Mesh | Self::Pool | Self::Muscat => {
-                (super::WIDTH, super::HEIGHT)
-            }
+            // Align every rim with the same subpixel phase, even on wide screens.
+            Self::Glass(_) => (16 * ribs as usize, super::HEIGHT),
+            Self::Silk | Self::Mesh | Self::Pool | Self::Muscat => (super::WIDTH, super::HEIGHT),
             _ => (512, 288),
         };
         let s = Scene { w, h, base, t, e };
         let frame = match self {
-            Self::Glass(i) => glass::prism(s, i),
+            Self::Glass(i) => glass::prism(s, i, ribs),
             Self::Silk => organic::silk(s),
             Self::Mesh => organic::mesh(s),
             Self::Pool => organic::pool(s),
@@ -141,7 +147,7 @@ mod tests {
             );
             let c = crate::view::color(theme["window"].as_str().unwrap()).unwrap();
             let base = [c.red(), c.green(), c.blue()];
-            let frame = |t| field.render(base.map(f32::from), t, 0.25);
+            let frame = |t| field.render(base.map(f32::from), t, 0.25, 49.);
             let still = frame(1.8);
             assert_eq!(still.as_bytes(), frame(1.8).as_bytes());
             assert_ne!(still.as_bytes(), frame(2.4).as_bytes());
@@ -159,7 +165,7 @@ mod tests {
         for (id, field) in THEMES {
             let mut times = std::array::from_fn::<_, 31, _>(|i| {
                 let start = std::time::Instant::now();
-                std::hint::black_box(field.render([6.; 3], 1.8 + i as f32 * 0.033, 0.85));
+                std::hint::black_box(field.render([6.; 3], 1.8 + i as f32 * 0.033, 0.85, 49.));
                 start.elapsed()
             });
             times.sort_unstable();
