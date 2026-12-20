@@ -4,7 +4,7 @@ set -euo pipefail
 sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
 case "$model" in
-    scripted-whole|scripted-whole-claude|scripted-whole-plain|scripted-whole-restore|scripted-whole-fact) ;;
+    scripted-whole-unheld|scripted-whole-unheld-claude|scripted-whole|scripted-whole-claude|scripted-whole-plain|scripted-whole-restore|scripted-whole-fact) ;;
     scripted-cache-choice-a-claude|scripted-cache-choice-b-claude) ;;
     pivot-guard|pivot-guard-late|pivot-guard-silent|pivot-guard-forced|pivot-guard-forced-late|pivot-guard-forced-silent|pivot-guard-queue) ;;
     scripted-publication|scripted-checkout) ;;
@@ -38,7 +38,7 @@ if [[ "$model" == scripted-provisional ]]; then scenario=provisional; fi
 if [[ "$model" == scripted-recovery-* || "$model" == scripted-plan-* ]]; then scenario=S13; fi
 if [[ "$model" == scripted-burst* ]]; then scenario=B-BURST; fi
 if [[ "$model" == scripted-switch* ]]; then scenario=S09; fi
-if [[ "$model" == scripted-whole* ]]; then scenario=S09; fi
+if [[ "$model" == scripted-whole* || "$model" == scripted-switch* ]]; then scenario=S09; fi
 if [[ "$model" == scripted-cache* ]]; then scenario=S03; fi
 if [[ "$model" == scripted-cache-drop* ]]; then scenario=S16; fi
 case "$model" in
@@ -82,7 +82,7 @@ if [[ "$model" == offline-stub ]]; then
 fi
 if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub || "$model" == failure-stub ]]; then
     driver=repair.py
-    if [[ "$model" == scripted-whole* ]]; then
+    if [[ "$model" == scripted-whole* || "$model" == scripted-switch* ]]; then
         driver=whole.py
         git archive d8171f28e9de55d2645aa1e16455adad8bf9c889 server-rs/tools/casual-lab/switch.py |
             tar -xf - -C "$scratch/scripts/casual-eval"
@@ -157,11 +157,6 @@ if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub ||
                 "$scratch/scripts/casual-eval/server-rs/tools/casual-lab/cache_pivot.py"
         fi
     fi
-    if [[ "$model" == scripted-switch* ]]; then
-        driver=burst.py
-        git archive 962dee557383ead3da0669eddf07b070f7e2d083 server-rs/tools/casual-lab/switch.py |
-            tar -xf - -C "$scratch/scripts/casual-eval"
-    fi
     if [[ "$scenario" == B-* && "$scenario" != B-BURST ]]; then
         driver=sequence.py
         cp scripts/casual-round1/pivot.py "$scratch/scripts/casual-eval/pivot.py"
@@ -231,7 +226,7 @@ $dest/launch casual $scenario $model </dev/null"
 )
 if [[ $# == 2 ]]; then
     if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub || "$model" == failure-stub ]]; then
-        if [[ "$model" == scripted-whole* ]]; then
+        if [[ "$model" == scripted-whole* || "$model" == scripted-switch* ]]; then
             python3 -B scripts/casual-round1/whole.py --audit "$out/transcript.jsonl" |
                 tee "$out/checks.json"
         fi
@@ -251,7 +246,7 @@ if [[ $# == 2 ]]; then
             python3 -B scripts/casual-round1/recovery.py --audit "$out/transcript.jsonl" |
                 tee "$out/checks.json"
         fi
-        if [[ "$model" == scripted-burst* || "$model" == scripted-switch* ]]; then
+        if [[ "$model" == scripted-burst* ]]; then
             python3 -B scripts/casual-round1/burst.py --audit "$out/transcript.jsonl" |
                 tee "$out/checks.json"
         fi
