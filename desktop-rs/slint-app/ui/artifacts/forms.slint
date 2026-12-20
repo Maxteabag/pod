@@ -1,3 +1,4 @@
+import { Glass } from "../glass.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
@@ -307,7 +308,7 @@ component FormLeafView inherits VerticalLayout {
         border-radius: Design.chip;
         border-width: Grid.pixel;
         border-color: input.has-focus ? Palette.accent : Palette.border;
-        background: Palette.sunken;
+        background: Glass.inset;
         accessible-role: text-input;
         accessible-label: root.leaf.text;
         if input.text == "": Text {
@@ -377,7 +378,7 @@ component FormLeafView inherits VerticalLayout {
     }
     if root.leaf.kind == "choice": Rectangle {
         border-radius: Design.chip;
-        background: Palette.sunken;
+        background: Glass.inset;
         VerticalLayout {
             padding: Space.pin;
             spacing: 0px;

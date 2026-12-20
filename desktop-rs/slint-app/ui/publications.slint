@@ -1,3 +1,4 @@
+import { Glass } from "glass.slint";
 import { Design } from "design.slint";
 import { Space, Grid, Defaults } from "@beauty/tokens.slint";
 import { Palette, Look, ChromeText, Focus } from "theme.slint";
@@ -119,7 +120,7 @@ export component PublicationsPanel inherits Rectangle {
             width: Math.min(Grid.u410, root.width - Grid.u20) - Grid.u1;
             height: Math.min(Grid.u380, root.height - Grid.u20) - Grid.u1;
             border-radius: Design.fine;
-            background: Palette.raised;
+            background: Glass.enabled ? transparent : Palette.raised;
         }
         VerticalLayout {
             HorizontalLayout {
@@ -237,7 +238,7 @@ export component PublicationsPanel inherits Rectangle {
                             width: self.height;
                             border-radius: Design.fine;
                             clip: true;
-                            background: Palette.window;
+                            background: Glass.layer;
                             border-width: Grid.pixel;
                             border-color: Palette.border;
                             if row.has-thumb: Image {

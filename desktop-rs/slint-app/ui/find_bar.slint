@@ -1,3 +1,4 @@
+import { Glass, GlassPopup } from "glass.slint";
 import { ChromeText, Palette } from "theme.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -96,7 +97,7 @@ component FindButton inherits Rectangle {
     }
 }
 
-component FindCard inherits Rectangle {
+component FindCard inherits GlassPopup {
     property <int> text-set: FindBridge.text-set;
     property <int> focus-request: FindBridge.focus-request;
     changed text-set => { field.text = FindBridge.text; }
@@ -113,10 +114,9 @@ component FindCard inherits Rectangle {
     property <bool> typing: field.has-focus;
     changed typing => { FindBridge.focus-changed(self.typing); }
     height: content.preferred-height;
-    background: Palette.raised;
     border-radius: rows.stacked ? Math.min(Design.card, Space.medium) : Design.card;
     border-width: Grid.pixel;
-    border-color: root.typing ? Palette.accent : Palette.border;
+    border-color: root.typing ? Palette.accent : Glass.rim;
     drop-shadow-blur: Grid.u9;
     drop-shadow-offset-y: Grid.u2;
     drop-shadow-color: Palette.shadow.with-alpha(0.188);

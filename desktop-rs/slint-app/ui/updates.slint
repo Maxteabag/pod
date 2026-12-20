@@ -1,6 +1,7 @@
 import { Chip } from "kit/chips.slint";
 import { LiquidPrism, LiquidBackdrop } from "liquid_backdrop.slint";
 import { NavBridge } from "features/nav_bridge.slint";
+import { Glass, GlassPage } from "glass.slint";
 import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -213,7 +214,7 @@ enum UpdateFilter { all, attention, jobs, artifacts }
 
 // What needs the user, what runs in the background and
 // what the agents produced. Ctrl+R refreshes; Escape goes back to the chats.
-export component Updates inherits Rectangle {
+export component Updates inherits GlassPage {
     in property <[StoryBubble]> stories;
     in property <[AttentionView]> attention;
     in property <[AttentionView]> snoozed;
@@ -255,7 +256,6 @@ export component Updates inherits Rectangle {
         }
     }
     property <bool> translucent: Design.glass && Design.surface-opacity < 1;
-    background: Palette.screen;
     if root.translucent && LiquidPrism.enabled && !LiquidPrism.gpu: LiquidBackdrop { opacity: 0.30; }
     // Holds the keyboard while the surface shows (keys go to the keyboard map).
     public function take-focus() { keys.focus(); }

@@ -1,19 +1,21 @@
+import { Glass, GlassPill, GlassSegment } from "glass.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText, Look, Palette } from "theme.slint";
 
-component CategoryPill inherits Rectangle {
+component CategoryPill inherits GlassSegment {
+    highlighted: root.selected;
     in property <string> label;
     in property <bool> selected;
     callback clicked();
     border-radius: Look.r-chip;
     border-width: Grid.pixel;
-    border-color: root.selected ? Palette.accent : Palette.border;
-    background: root.selected ? Palette.accent.with-alpha(0.16)
+    border-color: Glass.enabled && root.selected ? transparent : root.selected ? Palette.accent : Palette.border;
+    background: Glass.enabled && root.selected ? transparent : root.selected ? Palette.accent.with-alpha(0.16)
         : pill-touch.pressed ? Palette.control.darker(0.12)
-        : pill-touch.has-hover ? Palette.hover : Palette.control;
-    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        : pill-touch.has-hover ? Palette.hover : Glass.control;
+    animate background { duration: Glass.enabled ? 0ms : Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate border-color { duration: Glass.enabled ? 0ms : Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: tab;
     accessible-label: root.label;
     accessible-item-selected: root.selected;
@@ -80,7 +82,9 @@ export component CategoryGrid inherits ScrollView {
             font-weight: 600;
         }
     }
+    category-pill := GlassPill { border-radius: Look.r-chip; }
     for tab[i] in root.tabs: CategoryPill {
+        target-bounds <=> category-pill.target-bounds;
         x: Math.mod(i, root.columns) * (root.cell + root.gap);
         y: root.offset(i);
         height: root.pitch - root.gap;

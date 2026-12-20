@@ -1,4 +1,4 @@
-import { LiquidPrism } from "../liquid_backdrop.slint";
+import { GlassPopup } from "../glass.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
@@ -196,16 +196,14 @@ export component WorkspacePopover inherits Rectangle {
         }
     }
 
-    card := Rectangle {
+    card := GlassPopup {
+        opened: root.visible;
+        surface: Palette.window;
         width: Math.min(Grid.u114, parent.width - Grid.u8);
         height: workspace-scroll.height;
         x: (parent.width - self.width) / 2;
         y: Math.max(Grid.u4, parent.height - self.height - Grid.u28);
         border-radius: Look.r-menu;
-        border-width: Grid.pixel;
-        border-color: Palette.border;
-        backdrop-blur: LiquidPrism.gpu ? Grid.u5 : 0px;
-        background: LiquidPrism.gpu ? Palette.window.with-alpha(0.72) : Palette.window;
         drop-shadow-blur: Grid.u7;
         drop-shadow-color: Palette.shadow.with-alpha(0.251);
         accessible-role: AccessibleRole.list;

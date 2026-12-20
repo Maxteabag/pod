@@ -1,3 +1,4 @@
+import { Glass } from "../glass.slint";
 import { Design } from "../design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, Look, ChromeText } from "../theme.slint";
@@ -41,7 +42,7 @@ export component MetricCard inherits Rectangle {
     horizontal-stretch: 1;
     min-width: 0px;
     preferred-width: 0px;
-    background: Palette.raised;
+    background: Glass.card;
     border-width: Design.stroke;
     border-color: Palette.rule;
     border-radius: Look.r-card;

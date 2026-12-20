@@ -1,4 +1,5 @@
 import { LiquidPrism } from "../liquid_backdrop.slint";
+import { Glass, GlassSegment } from "../glass.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Palette, Look, ChromeText } from "../theme.slint";
@@ -34,7 +35,8 @@ export component TonePill inherits Rectangle {
     }
 }
 
-export component FilterChip inherits Rectangle {
+export component FilterChip inherits GlassSegment {
+    highlighted: root.selected;
     in property <string> label;
     in property <int> count;
     in property <bool> selected;
@@ -42,12 +44,11 @@ export component FilterChip inherits Rectangle {
     height: Grid.u15;
     width: chip-row.preferred-width;
     border-radius: Look.r-control;
-    background: root.selected ? Palette.accent
+    background: Glass.enabled && root.selected ? transparent : root.selected ? Palette.accent
         : touch.has-hover ? Palette.hover
-        : Palette.raised.with-alpha(0.68);
+        : Glass.control;
     border-width: Grid.pixel;
-    border-color: root.selected ? Palette.accent : Palette.rule;
-    animate background { duration: Look.t-fast; }
+    border-color: Glass.enabled && root.selected ? transparent : root.selected ? Palette.accent : Palette.border;
     accessible-role: button;
     accessible-label: root.label + " (" + root.count + ")";
     accessible-action-default => { root.clicked(); }
@@ -58,14 +59,14 @@ export component FilterChip inherits Rectangle {
         alignment: center;
         Text {
             text: root.label;
-            color: root.selected ? Palette.accent-text : Palette.text;
+            color: root.selected && !Glass.enabled ? Palette.accent-text : Palette.text;
             font-size: ChromeText.detail;
             font-weight: 600;
             vertical-alignment: center;
         }
         Text {
             text: root.count;
-            color: root.selected ? Palette.accent-text : Palette.text;
+            color: Glass.enabled && root.selected ? Palette.text : root.selected ? Palette.accent-text.with-alpha(0.8) : Palette.muted;
             font-size: ChromeText.note;
             font-weight: 600;
             vertical-alignment: center;
@@ -129,11 +130,7 @@ export component IntentionCard inherits Rectangle {
         : root.item.tone == "accent" ? Palette.accent
         : root.item.tone == "success" ? Palette.success
         : Palette.muted;
-    backdrop-blur: LiquidPrism.gpu ? Grid.u5 : 0px;
-    background: root.item.selected ? Palette.control.with-alpha(0.93)
-        : touch.has-hover ? Palette.hover : LiquidPrism.enabled ? Palette.raised.with-alpha(0.82) : Palette.raised;
-    animate background { duration: Look.t-fast; }
-    animate border-color { duration: Look.t-fast; }
+    background: root.item.selected ? Palette.control : touch.has-hover ? Palette.hover : Glass.card;
     border-width: root.item.selected ? Grid.optical1_5 : Grid.pixel;
     border-color: root.item.selected ? Palette.accent : touch.has-hover ? Palette.accent.with-alpha(0.55) : Palette.border;
     border-radius: Look.r-card;
@@ -232,7 +229,7 @@ export component IntentionCard inherits Rectangle {
                 height: Grid.u3;
                 y: Grid.optical5;
                 border-radius: Design.fine;
-                background: Palette.sunken;
+                background: Glass.inset;
                 Rectangle {
                     x: 0;
                     y: 0;

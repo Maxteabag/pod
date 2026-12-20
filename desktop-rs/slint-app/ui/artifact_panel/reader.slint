@@ -1,3 +1,4 @@
+import { Glass } from "../glass.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ListView } from "std-widgets.slint";
 import { Palette, Look } from "../theme.slint";
@@ -91,7 +92,7 @@ export component ReportNavigator inherits Rectangle {
     property <length> list-height: root.results ? Math.min(5, Math.max(1, root.total)) * Grid.u15 : 0px;
     height: root.list-y + root.list-height;
     vertical-stretch: 0;
-    background: Palette.raised;
+    background: Glass.card;
     clip: true;
     accessible-role: groupbox;
     accessible-id: "artifact-reader-navigation";

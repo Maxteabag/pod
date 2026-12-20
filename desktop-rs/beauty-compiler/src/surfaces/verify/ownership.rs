@@ -146,7 +146,9 @@ impl SurfaceAudit {
             let mut def = Definition {
                 location: location(&component),
                 rounded: binding(&body, "border-radius").is_some_and(|v| length(&v) != Some(0.)),
-                background: binding(&body, "background"),
+                background: binding(&body, "background").or_else(|| {
+                    (kind(&body) == "GlassPage").then(|| "GlassPage".to_owned())
+                }),
                 screen: kind(&body) == "Window"
                     || (name.ends_with("Surface") && name != "Surface")
                     || name.ends_with("Page")
@@ -280,6 +282,9 @@ fn owned(name: &str, bg: Option<&str>) -> bool {
             bg,
             Some(
                 "Palette.screen"
+                    | "GlassPage"
+                    | "Glass.page"
+                    | "Glass.enabled?Palette.sunken.with-alpha(Palette.light?0.80:0.76):Palette.sunken"
                     | "LiquidPrism.gpu||Design.glass?transparent:Palette.window"
                     | "LiquidPrism.gpu||Design.glass?Palette.screen:Palette.sunken"
                     | "LiquidPrism.gpu?Palette.window.with-alpha(0.52):Palette.window"

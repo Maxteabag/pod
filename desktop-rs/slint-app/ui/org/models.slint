@@ -1,3 +1,4 @@
+import { Glass, GlassSegment } from "../glass.slint";
 import { SettingRow } from "../settings.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
@@ -344,7 +345,7 @@ export component OrgCard inherits Rectangle {
     in property <string> title;
     in property <string> subtitle;
     border-radius: Look.r-card;
-    background: Palette.raised;
+    background: Glass.card;
     border-width: Grid.pixel;
     border-color: Palette.rule;
     VerticalLayout {
@@ -376,7 +377,8 @@ export component FormLabel inherits Text {
     font-weight: 600;
 }
 
-export component TabButton inherits Rectangle {
+export component TabButton inherits GlassSegment {
+    highlighted: root.active;
     in property <string> label;
     in property <string> tab-id;
     in property <bool> active;
@@ -384,14 +386,14 @@ export component TabButton inherits Rectangle {
     height: Grid.u16;
     min-width: tab-lbl.preferred-width + Grid.u11;
     border-radius: Look.r-control;
-    background: root.active ? Palette.accent : touch.has-hover ? Palette.hover : transparent;
+    background: root.active && !Glass.enabled ? Palette.accent : touch.has-hover ? Palette.hover : transparent;
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { root.picked(root.tab-id); }
     tab-lbl := Text {
         font-family: Palette.chrome-family;
         text: root.label;
-        color: root.active ? Palette.accent-text : Palette.chrome-text;
+        color: root.active && !Glass.enabled ? Palette.accent-text : Palette.chrome-text;
         font-size: ChromeText.hint;
         font-weight: root.active ? 600 : 500;
         horizontal-alignment: center;

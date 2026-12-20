@@ -1,8 +1,9 @@
+import { Glass } from "glass.slint";
 import { IconButton } from "kit/buttons.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { MetricGrid } from "dashboards/cards.slint";
-import { Palette, ChatLook, ChatText, Focus } from "theme.slint";
+import { Palette, ChatLook, ChatText, Focus, Look } from "theme.slint";
 import {
     ArtifactOption, CardHint, FormChartMark, FormChartTick, FormChartDot, FormChartKey,
     FormChart, FormTableColumn, FormTableCell, FormTableRow, FormTable, FormLeaf, FormRow,
@@ -47,9 +48,13 @@ export component ArtifactCard inherits Rectangle {
     max-width: Grid.u660;
     background: root.artifact.failed
         ? Palette.danger.with-alpha(0.07)
-        : (touch.has-hover && root.artifact.action != "" ? Palette.hover : Palette.raised);
+        : (touch.has-hover && root.artifact.action != "" ? Glass.hover : Glass.card);
     border-width: root.artifact.selected ? Grid.u1 : Grid.pixel;
-    border-color: root.artifact.selected ? Palette.accent : (root.artifact.failed ? Palette.danger.with-alpha(0.4) : Palette.border);
+    border-color: root.artifact.selected ? Palette.accent : (root.artifact.failed ? Palette.danger.with-alpha(0.4) : touch.has-hover ? Glass.glow : Glass.rim);
+    drop-shadow-blur: Glass.enabled ? Grid.u4 : 0px;
+    drop-shadow-offset-y: Glass.enabled ? Grid.u1 : 0px;
+    drop-shadow-color: Glass.enabled && touch.has-hover && touch.enabled ? Palette.accent.with-alpha(0.18) : transparent;
+    animate drop-shadow-color { duration: !Glass.motion ? 0ms : Look.t-fast; easing: ease-out; }
     border-radius: Design.control;
     accessible-role: groupbox;
     accessible-id: root.artifact.kind == "native_ui" && !root.measuring ? "native-card:" + root.artifact.id : "";

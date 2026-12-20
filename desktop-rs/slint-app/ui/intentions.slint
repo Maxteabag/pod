@@ -1,6 +1,8 @@
 import { LiquidPrism, LiquidBackdrop } from "liquid_backdrop.slint";
 import { NavBridge } from "features/nav_bridge.slint";
 import { IntentionDetail } from "intentions/detail.slint";
+import { Glass, GlassArrival, GlassPage, GlassPill } from "glass.slint";
+import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ScrollView, Spinner } from "std-widgets.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
@@ -12,9 +14,8 @@ import { FilterChip, IntentionCard } from "intentions/cards.slint";
 
 export { IntentionRow, IntentionPromptView, IntentionEvidenceView, IntentionHistoryView, IntentionsBridge }
 
-export component Intentions inherits Rectangle {
+export component Intentions inherits GlassPage {
     callback close();
-    background: Palette.screen;
     if LiquidPrism.enabled && !LiquidPrism.gpu: LiquidBackdrop { opacity: 0.32; }
     public function take-focus() { keys.focus(); }
     out property <bool> focused: keys.has-focus;
@@ -47,8 +48,9 @@ export component Intentions inherits Rectangle {
         y: 0;
         // Unified top header bar matching Look.header-height (44px Standard / 32px Keyboard).
         Rectangle {
-            height: Math.max(Grid.u24, Look.header-height);
-            background: Palette.window.with-alpha(0.82);
+            height: Look.header-height;
+            background: Glass.enabled ? Glass.layer : transparent;
+            backdrop-blur: Glass.blur;
             vertical-stretch: 0;
             HorizontalLayout {
                 padding-left: Space.large;
@@ -120,34 +122,40 @@ export component Intentions inherits Rectangle {
             }
         }
 
-        HorizontalLayout {
+        Rectangle {
             height: Grid.u23;
-            padding-left: Space.large;
-            spacing: Space.normal;
-            alignment: start;
-            FilterChip {
-                y: Grid.u4;
-                // i18n: Intentions filter including tasks and questions
-                label: @tr("All requests");
-                count: IntentionsBridge.count-tasks + IntentionsBridge.count-questions;
-                selected: IntentionsBridge.kind == "all";
-                clicked => { IntentionsBridge.choose-kind("all"); }
-            }
-            FilterChip {
-                y: Grid.u4;
-                // i18n: Intentions filter for action requests
-                label: @tr("Tasks");
-                count: IntentionsBridge.count-tasks;
-                selected: IntentionsBridge.kind == "task";
-                clicked => { IntentionsBridge.choose-kind("task"); }
-            }
-            FilterChip {
-                y: Grid.u4;
-                // i18n: Intentions filter for questions and answers
-                label: @tr("Q&A");
-                count: IntentionsBridge.count-questions;
-                selected: IntentionsBridge.kind == "question";
-                clicked => { IntentionsBridge.choose-kind("question"); }
+            kinds := GlassPill { }
+            HorizontalLayout {
+                padding-left: Space.large;
+                spacing: Space.normal;
+                alignment: start;
+                FilterChip {
+                    target-bounds <=> kinds.target-bounds;
+                    y: Grid.u4;
+                    // i18n: Intentions filter including tasks and questions
+                    label: @tr("All requests");
+                    count: IntentionsBridge.count-tasks + IntentionsBridge.count-questions;
+                    selected: IntentionsBridge.kind == "all";
+                    clicked => { IntentionsBridge.choose-kind("all"); }
+                }
+                FilterChip {
+                    target-bounds <=> kinds.target-bounds;
+                    y: Grid.u4;
+                    // i18n: Intentions filter for action requests
+                    label: @tr("Tasks");
+                    count: IntentionsBridge.count-tasks;
+                    selected: IntentionsBridge.kind == "task";
+                    clicked => { IntentionsBridge.choose-kind("task"); }
+                }
+                FilterChip {
+                    target-bounds <=> kinds.target-bounds;
+                    y: Grid.u4;
+                    // i18n: Intentions filter for questions and answers
+                    label: @tr("Q&A");
+                    count: IntentionsBridge.count-questions;
+                    selected: IntentionsBridge.kind == "question";
+                    clicked => { IntentionsBridge.choose-kind("question"); }
+                }
             }
         }
 
@@ -340,7 +348,7 @@ export component Intentions inherits Rectangle {
 
                         if !IntentionsBridge.loading && IntentionsBridge.items.length == 0: Rectangle {
                             min-height: Grid.u75;
-                            background: Palette.raised;
+                            background: Glass.card;
                             border-width: Grid.pixel;
                             border-color: Palette.rule;
                             border-radius: Look.r-card;

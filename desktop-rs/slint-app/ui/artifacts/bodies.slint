@@ -1,3 +1,4 @@
+import { Glass } from "../glass.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Palette, Focus, ChatText } from "../theme.slint";
@@ -166,7 +167,7 @@ export component OwnAnswer inherits HorizontalLayout {
             border-radius: Design.chip;
             border-width: Grid.pixel;
             border-color: field.has-focus ? Palette.accent : Palette.border;
-            background: Palette.sunken;
+            background: Glass.inset;
             if field.text == "": Text {
                 x: Grid.u4;
                 height: parent.height;
@@ -319,7 +320,7 @@ export component VideoBody inherits VerticalLayout {
         height: Grid.u90;
         border-radius: Design.chip;
         clip: true;
-        background: Palette.sunken;
+        background: Glass.inset;
         if root.artifact.has-poster: Image {
             width: parent.width;
             height: parent.height;
