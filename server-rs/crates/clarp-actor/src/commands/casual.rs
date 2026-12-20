@@ -122,6 +122,9 @@ impl Actor {
                 _ => {}
             }
         }
-        Ok(clarp_kernel::chat_view::context(&lines))
+        let history = clarp_kernel::chat_view::context(&lines);
+        Ok(format!(
+            "\nA new constraint updates the matching unfinished assignment. Preserve its authorization and prerequisites. Check what already happened, then finish the authorized work without asking for another go-ahead. Never resume stopped or revoked work, repeat an uncertain write or expand a planning request into edits. Distinguish observations from actions you performed. A requested step is not proof it ran.{history}"
+        ))
     }
 }
