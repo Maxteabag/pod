@@ -774,6 +774,7 @@ pub fn start_check(name: &str, out: String) {
         "fleet-brief" => conversation_checks::fleet_check(out),
         "audience-flip" => conversation_checks::audience_flip_check(out),
         "observe" => observe_checks::observe_check(out),
+        "intention-chat" => search_checks::intentions::run(out),
         "message-search" => search_checks::message_search_check(out),
         "host-search" => search_checks::host_search_check(out),
         "find-in-chat" => search_checks::find_in_chat_check(out),

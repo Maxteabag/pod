@@ -326,6 +326,7 @@ stall_feature = True
 # Why an agent cannot answer now (feature agent_availability, #918): on, as a
 # current Host has it; /__control/availability-feature turns it off.
 availability_feature = True
+intentions = {"items": [], "uncaptured_activity": [], "updated_at": 1}
 # Module manifest advertisement (feature `module_manifest` + top-level `modules`
 # array in /server-info): off until /__control/modules sets it.
 module_manifest = {"feature": False, "contract": None, "modules": None}
@@ -2165,7 +2166,8 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/tts/providers":
             return self.reply(200, {"provider": "elevenlabs", "fallback": "none"})
         if url.path == "/intentions":
-            return self.reply(200, {"items": [], "uncaptured_activity": [], "updated_at": 1})
+            with state_lock:
+                return self.reply(200, dict(intentions))
         if url.path == "/artifact-types":
             return self.reply(200, {"artifact_types": [], "org_connected": native_ui["org_connected"], "can_publish": native_ui["org_connected"]})
         if native_ui["enabled"] and url.path in ("/dashboards", "/dashboards/health"):
@@ -2976,6 +2978,10 @@ class Handler(BaseHTTPRequestHandler):
             # client reads it from /server-info when it connects).
             global availability_feature
             availability_feature = bool(body.get("on", True))
+            return self.reply(200, {"ok": True})
+        if url.path == "/__control/intentions":
+            with state_lock:
+                intentions["items"] = list(body["items"])
             return self.reply(200, {"ok": True})
         if url.path == "/__control/modules":
             # Test control: module_manifest feature + top-level modules array

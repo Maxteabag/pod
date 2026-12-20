@@ -117,6 +117,11 @@ fn command(target: &str, label: String) -> Item {
 
 const SEPARATOR: char = '\u{1f}';
 
+/// A single callback target for a message in a specific chat.
+pub(crate) fn message_target(session: &str, id: &str) -> String {
+    format!("{session}{SEPARATOR}{id}")
+}
+
 /// Escapes Markdown's punctuation so a snippet shows as typed.
 fn escape(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
@@ -143,7 +148,7 @@ pub fn items(engine: &mut Engine, query: &str, limit: usize) -> (Vec<Item>, Sear
             let who = who(&hit.role);
             // i18n: search page, a found message's line: marks a message found only in this computer's saved copy of the chat (adjective)
             let cached = if hit.source == Source::Cache { format!(" · {}", clarp_core::tr!("search.hit_cached" => "cached")) } else { String::new() };
-            Item::message(format!("{}{SEPARATOR}{}", hit.session, hit.id), format!("{} · {who} · {when}{cached}", engine.chat_name(&hit.session)), snippet)
+            Item::message(message_target(&hit.session, &hit.id), format!("{} · {who} · {when}{cached}", engine.chat_name(&hit.session)), snippet)
         })
         .collect();
     let mut items: Vec<Item> = items;
@@ -282,7 +287,7 @@ pub fn found(engine: &mut Engine, query: &str) -> Found {
             let name = if (known == hit.session || known.is_empty()) && !hit.name.is_empty() { hit.name.clone() } else { known };
             let badge = if results.hosts > 1 { engine.host_badge(&hit.session) } else { String::new() };
             let badge = if badge.is_empty() { badge } else { format!(" · {badge}") };
-            Item::message(format!("{}{SEPARATOR}{}", hit.session, hit.message_id), format!("{name} · {who} · {when}{badge}"), snippet)
+            Item::message(message_target(&hit.session, &hit.message_id), format!("{name} · {who} · {when}{badge}"), snippet)
         })
         .collect();
     if results.more {
@@ -318,7 +323,8 @@ struct Jump {
     id: String,
     branch: Option<clarp_core::branches::Source>,
     pane: String,
-    branch_before: Option<String>,
+    direct: bool,
+    before: Option<String>,
     /// Target timestamp in Unix epoch ms (when known from search/find), so
     /// backward paging stops once older pages pass it instead of walking the
     /// whole chat history.
@@ -452,14 +458,20 @@ pub fn jump(app: &Rc<App>, target: &str) {
 /// Opens `session` and brings message `id` into view once it shows; the
 /// chat alone when no message is named.
 pub fn open_message(app: &Rc<App>, session: &str, id: &str) {
-    if id.is_empty() {
-        app.engine.borrow_mut().select(session);
-        pump_now(app);
+    if session.is_empty() {
         return;
     }
+    let window = crate::window();
+    let direct = window.as_ref().is_some_and(|w| w.get_surface() == "intentions");
     app.engine.borrow_mut().select(session);
-    pump_now(app);
-    reveal(app, session, id);
+    if let Some(window) = window.filter(|w| w.get_surface() != "chats") {
+        crate::commands::run(app, &window, "chats");
+    } else {
+        pump_now(app);
+    }
+    if !id.is_empty() {
+        start_reveal(app, session, id, None, direct);
+    }
 }
 
 /// A chosen row's chat and message id.
@@ -470,18 +482,18 @@ pub fn split(target: &str) -> Option<(&str, &str)> {
 /// Brings message `id` of the open chat `session` into view and marks it,
 /// reading older pages until it is loaded.
 pub fn reveal(app: &Rc<App>, session: &str, id: &str) {
-    start_reveal(app, session, id, None);
+    start_reveal(app, session, id, None, false);
 }
 
 /// A branch jump may page through normal chat history, but must not
 /// reveal a different revision, change visibility or follow a reused route.
 pub fn reveal_branch(app: &Rc<App>, session: &str, source: clarp_core::branches::Source) {
     let id = source.message_id.clone();
-    start_reveal(app, session, &id, Some(source));
+    start_reveal(app, session, &id, Some(source), true);
 }
 
-fn start_reveal(app: &Rc<App>, session: &str, id: &str, branch: Option<clarp_core::branches::Source>) {
-    let epoch_ms = if branch.is_none() {
+fn start_reveal(app: &Rc<App>, session: &str, id: &str, branch: Option<clarp_core::branches::Source>, direct: bool) {
+    let epoch_ms = if !direct {
         app.engine.borrow().search_hit_epoch_ms(session, id)
     } else {
         None
@@ -492,7 +504,8 @@ fn start_reveal(app: &Rc<App>, session: &str, id: &str, branch: Option<clarp_cor
             id: id.to_owned(),
             pane: app.active_id().to_string(),
             branch,
-            branch_before: None,
+            direct,
+            before: None,
             epoch_ms,
             started: Instant::now(),
             pages: 0,
@@ -560,7 +573,7 @@ fn step(app: &Rc<App>) -> bool {
                 .filter(|m| m.revision > 0)
                 .find_map(|m| clarp_core::time_format::epoch_ms(&m.timestamp))
         });
-        let hidden = jump.branch.is_none() && engine.chat_hidden_coordination(&jump.session)
+        let hidden = !jump.direct && engine.chat_hidden_coordination(&jump.session)
             && !engine.coordination_visit(&jump.session)
             && conversation.is_some_and(|c| {
                 clarp_core::coordination::hides(clarp_core::coordination::read_visibility(c.coordination()))
@@ -621,15 +634,14 @@ fn step(app: &Rc<App>) -> bool {
         jump_failed(app, &jump);
         return false;
     }
-    // The search page limit is for speculative hits. A stored fork point
-    // has an explicit destination. Continue only while older rows arrive,
-    // retaining the overall deadline and the reader's visibility setting.
-    let next = if jump.branch.is_some() {
+    // Direct links and stored fork points can be older than the speculative
+    // search limit. Require cursor progress and keep the overall deadline.
+    let next = if jump.direct {
         let cursor = app.engine.borrow().conversation(&jump.session)
             .and_then(|chat| chat.rows().first().map(|row| row.id.clone()));
-        if more && cursor.is_some() && cursor != jump.branch_before {
+        if more && cursor.is_some() && cursor != jump.before {
             JUMP.with(|j| {
-                if let Some(held) = j.borrow_mut().as_mut() { held.branch_before = cursor; }
+                if let Some(held) = j.borrow_mut().as_mut() { held.before = cursor; }
             });
             OlderDecision::LoadOlder
         } else {

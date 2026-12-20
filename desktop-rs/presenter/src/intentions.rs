@@ -1,7 +1,7 @@
 //! Pure headless presenter for the Intentions surface and detail drawer.
 
 use chrono::{DateTime, Local, Utc};
-use clarp_core::intentions::IntentionItem;
+use clarp_core::intentions::{IntentionChat, IntentionItem};
 
 use crate::ports::{IntentionsDataPort, Presenter};
 
@@ -19,6 +19,7 @@ pub struct IntentionRowVm {
     pub status_label: String,
     pub tone: String,
     pub owner_label: String,
+    pub chat: IntentionChat,
     pub owner_session: String,
     pub checkpoint: String,
     pub evidence_count: i32,
@@ -67,7 +68,7 @@ pub struct IntentionDetailVm {
     pub tone: String,
     pub tracked: bool,
     pub owner_label: String,
-    pub owner_session: String,
+    pub chat: IntentionChat,
     pub live_state: String,
     pub workers: String,
     pub checkpoint: String,
@@ -180,6 +181,7 @@ pub fn project_intention_row(
         status_label: item.status.label().to_owned(),
         tone: item.status.tone().to_owned(),
         owner_label: owner_label_for(port, item),
+        chat: item.chat_target(),
         owner_session: item.owner_session.clone(),
         checkpoint: if item.question && !item.answer.is_empty() {
             item.answer.clone()
@@ -271,7 +273,7 @@ pub fn project_intentions_surface(
             tone: sel.status.tone().to_owned(),
             tracked: sel.is_tracked(),
             owner_label: owner_label_for(port, sel),
-            owner_session: sel.owner_session.clone(),
+            chat: sel.chat_target(),
             live_state: if sel.is_live_working() {
                 sel.live_state.replace('_', " ")
             } else {

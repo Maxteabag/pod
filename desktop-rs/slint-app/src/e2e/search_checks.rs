@@ -34,6 +34,7 @@
 //! leaves the composer typing.
 
 mod fenced;
+pub(super) mod intentions;
 
 use std::time::Duration;
 
