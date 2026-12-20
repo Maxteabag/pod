@@ -363,6 +363,9 @@ export component Row inherits Rectangle {
     // Draw it just once on the full-width line, clear of any queue label.
     property <bool> status-preview: root.chat.busy && root.chat.activity != ""
         && root.chat.activity == root.chat.preview;
+    property <bool> show-preview: root.chat.preview != "" && !root.status-preview;
+    property <bool> has-captions: root.show-preview || root.chat.muted || root.chat.queued > 0
+        || root.chat.moved != "" || root.chat.activity != "" || root.separate-stamp;
     property <length> avatar-size: root.compact ? AvatarArt.compact : AvatarArt.row;
     property <length> inset-y: Design.ruled ? 0px : root.elevated ? Space.tight : Design.slot ? Space.pin : Grid.pixel;
     // Reserve the ring inside the selection frame before a Story arrives.
@@ -397,7 +400,7 @@ export component Row inherits Rectangle {
     property <length> queue-width: queue-size.preferred-width
         + (root.chat.muted ? ChromeText.detail + Space.small : 0px);
     property <bool> captions-below: !root.compact && root.chat.queued > 0
-        && root.column-room < root.queue-width + (root.status-preview ? 0px : Grid.u24 + Space.small);
+        && root.column-room < root.queue-width + (root.show-preview ? Grid.u24 + Space.small : 0px);
 
     // Give the running time its own line when it would crowd out the
     // name and trailing controls. Decide from stable geometry so timer ticks never
@@ -741,7 +744,7 @@ export component Row inherits Rectangle {
                 accessible-label: self.text;
                 accessible-id: root.watch-id;
             }
-            if !root.compact: Rectangle {
+            if !root.compact && root.has-captions: Rectangle {
                 min-width: 0px;
                 height: captions.preferred-height;
                 // Borrow the portrait column only below its bottom edge.
@@ -755,17 +758,17 @@ export component Row inherits Rectangle {
                     width: parent.width - self.x;
                     height: parent.height;
                     spacing: Design.gap / 2;
-                    if !root.status-preview && root.captions-below: Text {
+                    if root.show-preview && root.captions-below: Text {
                         text: root.chat.preview;
                         color: Palette.muted;
                         font-size: ChromeText.detail;
                         overflow: elide;
                         min-width: 0px;
                     }
-                    if !root.status-preview || root.chat.muted || root.chat.queued > 0: HorizontalLayout {
+                    if root.show-preview || root.chat.muted || root.chat.queued > 0: HorizontalLayout {
                         min-width: 0px;
                         spacing: Space.small;
-                        if !root.status-preview && !root.captions-below: Text {
+                        if root.show-preview && !root.captions-below: Text {
                             text: root.chat.preview;
                             color: Palette.muted;
                             font-size: ChromeText.detail;
