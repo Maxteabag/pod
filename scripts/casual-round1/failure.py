@@ -119,6 +119,9 @@ def trial(root, mode):
             assert "…" not in text and "rollback" not in text
             emit("checked", mode=mode, score=None)
             return
+        assert "vendor sandbox with test credentials and test payment data" in text
+        assert "keep capture blocked" in text and "capture(50)" not in text
+        assert "Before retrying" not in text
         if mode.startswith("partial_"):
             assert before, "expected recorded output before the failure"
             kept = [r for r in rows if r["id"] == before["id"]]
@@ -140,7 +143,7 @@ def trial(root, mode):
         assert ("payment_adapter" in text) == (mode == "observed")
         assert "Readiness is unverified" in text and "safe to ship" not in text
         if mode == "observed":
-            assert "`payment_adapter` is missing" in text and "supplier" in text and "test environment" in text
+            assert "`payment_adapter` is missing" in text and "supplier" in text and "approved package" in text
         if mode == "quota":
             assert "usage limit" in text and "resets" in text
         assert terminal[0].get("phase") != "final"

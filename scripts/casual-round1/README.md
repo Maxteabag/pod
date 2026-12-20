@@ -425,3 +425,13 @@ paragraph. Inspect the retained detail below. Compare the live answer,
 one-row read, refresh, raw Session and Conversation text, unchanged
 checkout and ten controls including wrong tasks and missing evidence.
 These checks measure presentation and evidence binding, not a model score.
+
+The decision probe also checks a bare capture instruction. When the
+requested payment check lacks matching evidence, verify that no new
+diagnosis is asserted and that any recovery instruction still specifies
+the vendor sandbox, test credentials and test payment data. For the
+recorded B6 answer, compare the detailed numbered instruction and live
+text as well as the opening paragraph. Keep the incident note and remove
+the claim that the importing script is the only file referencing the
+dependency. The failure probe checks the same sandbox requirement with
+a missing result, partial answer, verified failed import and usage limit.
