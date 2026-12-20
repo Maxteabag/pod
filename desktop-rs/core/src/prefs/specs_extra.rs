@@ -255,6 +255,22 @@ pub(super) const SPECS_B: &[Spec] = &[
         scope: G,
     },
     Spec {
+        name: "recordingsmodule",
+        key: "modules/recordings",
+        // i18n: Settings, optional microphone recording library
+        label: en::tr!("Recordings"),
+        // i18n: Settings, automatic uploads go to the paired Host
+        description: en::tr!("Record audio and upload saved clips to your Host. Auto follows workspace mode."),
+        aliases: &["microphone", "recordings module", "voice notes"],
+        section: BEHAVIOUR,
+        kind: Kind::Choice {
+            default: "auto",
+            options: &[("auto", en::tr!("Auto")), ("on", en::tr!("On")), ("off", en::tr!("Off"))],
+            indexed: false,
+        },
+        scope: G,
+    },
+    Spec {
         name: "inpanelwebview",
         key: IN_PANEL_WEBVIEW_KEY,
         // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Preview HTML reports and forms in the side panel instead of opening your browser

@@ -1,0 +1,337 @@
+//! Host-scoped library. Only a finalized WAV is a queue entry. Its filename
+//! carries the duration and stable retry key, so no journal can get out of sync.
+use crate::Engine;
+use clarp_core::{json::Object, modules::ClarpModule};
+use serde_json::Value;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+
+#[derive(Default)]
+pub struct Recordings {
+    scope: Option<(u64, String)>,
+    pub items: Vec<Value>,
+    pub query: String,
+    pub notice: String,
+    pub pending: usize,
+    pub uploading: Option<String>,
+    pub transcript: Option<(String, String)>,
+    retries: std::collections::HashMap<String, Instant>,
+    rows_changed: std::cell::Cell<bool>,
+    next_scan: Option<Instant>,
+    refresh: bool,
+    list_tag: String,
+    detail_tag: String,
+}
+
+impl Recordings {
+    pub fn take_rows_changed(&self) -> bool {
+        self.rows_changed.replace(false)
+    }
+}
+
+fn queued(dir: &Path) -> std::io::Result<Vec<(String, u64)>> {
+    let mut entries = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_file() {
+            continue;
+        }
+        let name = entry.file_name();
+        if let Some((id, duration)) = name
+            .to_str()
+            .and_then(|s| s.strip_suffix(".wav"))
+            .and_then(|s| s.split_once('_'))
+            && uuid::Uuid::parse_str(id).is_ok()
+            && let Ok(duration) = duration.parse()
+        {
+            entries.push((id.to_owned(), duration));
+        }
+    }
+    entries.sort();
+    Ok(entries)
+}
+
+impl Engine {
+    pub fn recordings(&self) -> &Recordings {
+        &self.recordings
+    }
+
+    pub fn recording_directory(&self) -> Result<PathBuf, String> {
+        let id = self.server_id();
+        if id.is_empty() {
+            return Err("Connect to a Host before recording".into());
+        }
+        let base = self
+            .settings
+            .path()
+            .and_then(Path::parent)
+            .ok_or("No storage for recordings")?;
+        let key = id.as_bytes().iter().fold(String::new(), |mut s, b| {
+            use std::fmt::Write;
+            let _ = write!(s, "{b:02x}");
+            s
+        });
+        Ok(base.join("recordings").join(key))
+    }
+
+    pub fn recordings_tick(&mut self, visible: bool) {
+        let generation = self.api.media_generation();
+        if self
+            .recordings
+            .scope
+            .as_ref()
+            .is_none_or(|(g, id)| *g != generation || id != self.server_id())
+        {
+            self.recordings = Recordings {
+                scope: Some((generation, self.server_id.clone())),
+                rows_changed: std::cell::Cell::new(true),
+                refresh: true,
+                ..Default::default()
+            };
+        }
+        if !self.module_enabled(ClarpModule::Recordings) {
+            return;
+        }
+        if visible && self.recordings.refresh {
+            self.search_recordings(self.recordings.query.clone());
+            if let Some((id, _)) = self.recordings.transcript.clone() {
+                self.load_recording_transcript(&id);
+            }
+        }
+        if self.recordings.uploading.is_some()
+            || self
+                .recordings
+                .next_scan
+                .is_some_and(|t| t > Instant::now())
+        {
+            return;
+        }
+        self.recordings.next_scan = Some(Instant::now() + Duration::from_secs(5));
+        let Ok(dir) = self.recording_directory() else {
+            return;
+        };
+        if !dir.exists() {
+            return;
+        }
+        let entries = match queued(&dir) {
+            Ok(entries) => entries,
+            Err(e) => {
+                self.recordings.notice = e.to_string();
+                return;
+            }
+        };
+        self.recordings.pending = entries.len();
+        if self.confirmed_server_id().is_none() {
+            return;
+        }
+        let now = Instant::now();
+        self.recordings.retries.retain(|_, at| *at > now);
+        let Some((id, duration)) = entries
+            .iter()
+            .find(|(id, _)| !self.recordings.retries.contains_key(id))
+        else {
+            return;
+        };
+        let name = format!("{id}_{duration}.wav");
+        let file = match fs::File::open(dir.join(&name)) {
+            Ok(file) => file,
+            Err(e) => {
+                self.recordings.notice = e.to_string();
+                return;
+            }
+        };
+        let Ok(metadata) = file.metadata() else {
+            return;
+        };
+        // The Host uses the file stem as the initial title. Derive it from
+        // the saved file, so an offline retry keeps the same display name.
+        let filename = metadata
+            .modified()
+            .map(|time| {
+                let saved = chrono::DateTime::<chrono::Local>::from(time);
+                format!("Recording {}.wav", saved.format("%Y-%m-%d %H-%M-%S"))
+            })
+            .unwrap_or_else(|_| "Recording.wav".into());
+        let upload = clarp_net::Upload {
+            file,
+            size: metadata.len(),
+            name: filename,
+            content_type: "audio/wav".into(),
+            session: "recordings".into(),
+            id: id.clone(),
+            chunked: true,
+        };
+        self.recordings.uploading = Some(name.clone());
+        self.api
+            .save_recording(&format!("recordings:save:{name}"), upload, *duration);
+    }
+
+    pub fn recordings_saved(&mut self) {
+        self.recordings.next_scan = None;
+
+        self.recordings_tick(false);
+    }
+
+    pub fn search_recordings(&mut self, query: String) {
+        let state = &mut self.recordings;
+        state.query = query;
+        state.refresh = false;
+        state.list_tag = format!("recordings:list:{}", uuid::Uuid::new_v4());
+        self.api.get(
+            &state.list_tag,
+            "/recordings",
+            &[("q", &state.query), ("limit", "200")],
+        );
+    }
+
+    pub fn load_recording_transcript(&mut self, id: &str) {
+        self.recordings.detail_tag = format!("recordings:text:{}", uuid::Uuid::new_v4());
+        self.recordings.transcript = Some((id.into(), "Loading…".into()));
+        self.api.get(
+            &self.recordings.detail_tag,
+            &format!("/recordings/{id}/transcript"),
+            &[],
+        );
+    }
+
+    pub fn edit_recording(&mut self, id: &str, title: Option<&str>) {
+        let path = format!("/recordings/{id}");
+        if let Some(title) = title {
+            self.api.rename_recording("recordings:edit", &path, title);
+        } else {
+            self.api.delete("recordings:edit", &path);
+            self.recordings.transcript = None;
+        }
+    }
+
+    pub fn recordings_changed(&mut self) {
+        self.recordings.refresh = true;
+    }
+
+    pub(crate) fn recording_reply(&mut self, tag: &str, result: Result<&Object, &str>) -> bool {
+        if !tag.starts_with("recordings:") {
+            return false;
+        }
+        if self
+            .recordings
+            .scope
+            .as_ref()
+            .is_none_or(|(g, id)| *g != self.api.media_generation() || id != self.server_id())
+        {
+            return true;
+        }
+        if let Some(name) = tag.strip_prefix("recordings:save:") {
+            if self.recordings.uploading.as_deref() != Some(name) {
+                return true;
+            }
+            self.recordings.uploading = None;
+            let ack = result.and_then(|o| {
+                o.get("id")
+                    .or_else(|| o.get("recording")?.get("id"))
+                    .and_then(Value::as_str)
+                    .filter(|id| !id.is_empty())
+                    .ok_or("Missing recording ID")
+            });
+            let removed = ack.map_err(str::to_owned).and_then(|_| {
+                fs::remove_file(self.recording_directory()?.join(name)).map_err(|e| e.to_string())
+            });
+            if let Err(e) = removed {
+                self.recordings.notice = format!("Saved locally · Retrying: {e}");
+                if let Some((id, _)) = name.split_once('_') {
+                    self.recordings
+                        .retries
+                        .insert(id.into(), Instant::now() + Duration::from_secs(15));
+                }
+                self.recordings.next_scan = None;
+            } else {
+                self.recordings.notice.clear();
+                self.recordings.next_scan = None;
+                self.recordings.refresh = true;
+            }
+        } else if tag == self.recordings.list_tag {
+            match result {
+                Ok(o) => {
+                    self.recordings.rows_changed.set(true);
+                    self.recordings.items = o
+                        .get("recordings")
+                        .or_else(|| o.get("items"))
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default()
+                }
+                Err(e) => self.recordings.notice = e.into(),
+            }
+        } else if tag == self.recordings.detail_tag {
+            if let Some((_, text)) = &mut self.recordings.transcript {
+                *text = match result {
+                    Ok(o) => ["text", "error", "status"]
+                        .iter()
+                        .find_map(|k| o.get(*k)?.as_str().filter(|s| !s.is_empty()))
+                        .unwrap_or("No transcript")
+                        .into(),
+                    Err(e) => e.into(),
+                }
+            }
+        } else if tag == "recordings:edit" {
+            match result {
+                Ok(_) => self.recordings.refresh = true,
+                Err(e) => self.recordings.notice = e.into(),
+            }
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Config;
+    use clarp_core::settings::Settings;
+    use serde_json::json;
+
+    #[test]
+    fn only_finalized_clips_for_the_confirmed_host_are_acknowledged() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut e = Engine::new(
+            Config {
+                base_url: "http://127.0.0.1:1".into(),
+                token: String::new(),
+                settings: Settings::at(root.join("settings.json")),
+                workspace_store: None,
+                keyring: false,
+                transcript_cache: None,
+                form_events: None,
+            },
+            || {},
+        )
+        .unwrap();
+        assert!(e.recording_directory().is_err());
+        e.server_id = "host-a".into();
+        let dir = e.recording_directory().unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        let name = format!("{id}_450.wav");
+        let tag = format!("recordings:save:{name}");
+        fs::write(dir.join(&name), b"saved").unwrap();
+        fs::write(dir.join(format!("{id}.part")), b"in progress").unwrap();
+        fs::write(dir.join("unknown.wav"), b"ignored").unwrap();
+        assert_eq!(queued(&dir).unwrap(), vec![(id, 450)]);
+        e.recordings_tick(false);
+        e.recordings.uploading = Some(name.clone());
+        let ack = json!({"id":"rec_1"});
+        e.server_id = "host-b".into();
+        assert_ne!(dir, e.recording_directory().unwrap());
+        e.recording_reply(&tag, Ok(ack.as_object().unwrap()));
+        assert!(dir.join(&name).exists());
+        e.server_id = "host-a".into();
+        e.recording_reply(&tag, Ok(&Object::new()));
+        assert!(dir.join(&name).exists());
+        e.recordings.uploading = Some(name.clone());
+        e.recording_reply(&tag, Ok(ack.as_object().unwrap()));
+        assert!(!dir.join(&name).exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+}

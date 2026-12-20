@@ -80,23 +80,10 @@ fn from_microphone(live_pipe: Option<Arc<LiveAudioPipe>>) -> Result<Recording, S
     // The input stream is not Send: open it and read it on its own thread.
     let spawned = std::thread::Builder::new().name("clarp-microphone".into()).spawn(move || {
         use rodio::Source;
-        let builder = match rodio::microphone::MicrophoneBuilder::new().default_device().and_then(|b| b.default_config()) {
-            Ok(builder) => builder,
-            Err(error) => {
-                eprintln!("AudioController: no microphone: {error}");
-                // from_microphone waits on this; it cannot be gone.
-                let _ = started.send(Err(no_microphone()));
-                return;
-            }
-        };
-        let preferred = std::num::NonZero::new(16_000).and_then(|rate| builder.try_sample_rate(rate).ok());
-        let builder = preferred.unwrap_or(builder);
-        let builder = std::num::NonZero::new(1).and_then(|mono| builder.try_channels(mono).ok()).unwrap_or(builder);
-        let microphone = match builder.open_stream() {
-            Ok(microphone) => microphone,
-            Err(error) => {
-                eprintln!("AudioController: the microphone did not open: {error}");
-                let _ = started.send(Err(not_started()));
+        let microphone = match open_microphone() {
+            Ok(source) => source,
+            Err(message) => {
+                let _ = started.send(Err(message));
                 return;
             }
         };
@@ -144,4 +131,19 @@ fn from_microphone(live_pipe: Option<Arc<LiveAudioPipe>>) -> Result<Recording, S
         Ok(Err(message)) => Err(message),
         Err(_) => Err(not_started()),
     }
+}
+
+pub(crate) fn open_microphone() -> Result<impl rodio::Source, String> {
+    let builder = rodio::microphone::MicrophoneBuilder::new()
+        .default_device().and_then(|b| b.default_config()).map_err(|error| {
+            eprintln!("AudioController: no microphone: {error}");
+            no_microphone()
+        })?;
+    let preferred = std::num::NonZero::new(16_000).and_then(|rate| builder.try_sample_rate(rate).ok());
+    let builder = preferred.unwrap_or(builder);
+    let builder = std::num::NonZero::new(1).and_then(|mono| builder.try_channels(mono).ok()).unwrap_or(builder);
+    builder.open_stream().map_err(|error| {
+        eprintln!("AudioController: the microphone did not open: {error}");
+        not_started()
+    })
 }

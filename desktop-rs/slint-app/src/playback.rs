@@ -173,6 +173,10 @@ pub(crate) fn native_video_cards() -> bool {
 }
 
 /// Whether an item is open in the player.
+pub(crate) fn recording_active() -> bool {
+    NOW.with_borrow(|now| now.as_ref().is_some_and(|p| p.artifact.starts_with("recording:") && p.session.is_empty()))
+}
+
 pub fn active() -> bool {
     NOW.with(|now| now.borrow().is_some())
 }
@@ -259,7 +263,7 @@ fn open_item(app: &crate::App, request: Request, card: Option<card::Card>) {
         ticker: None,
         was_fullscreen: window.window().is_fullscreen(),
     };
-    let endpoint = client::select(app, &request.session);
+    let endpoint = client::select(app, &request.session, request.key.starts_with("recording:") && path.starts_with("/recordings/"));
     let primary = endpoint.is_some() && !clarp_core::all_hosts::is_peer_session(&request.session);
     let missing = if quick && primary { None } else { mpv::unavailable() };
     if request.kind == Kind::Video && native_video_cards()

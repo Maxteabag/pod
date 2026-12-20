@@ -192,6 +192,13 @@ impl ApiClient {
         let client = if form { &self.media } else { &self.api };
         let mut request = client.request(method, url).headers(auth_headers_with_value(auth.as_ref(), JSON_ACCEPT));
         request = match body {
+            Body::Recording(upload, duration) => {
+                let name = upload.name.clone();
+                upload.stream(request
+                    .header("X-Filename", name)
+                    .header("X-Recording-Device", "Desktop")
+                    .header("X-Recording-Duration-Ms", duration))
+            },
             Body::Upload(upload) => upload.stream(request),
             Body::None => request,
             Body::Json(value) => request

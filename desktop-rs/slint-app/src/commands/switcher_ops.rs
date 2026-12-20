@@ -434,7 +434,7 @@ pub fn switcher_chosen(app: &Rc<App>, window: &AppWindow, index: i32) {
             return;
         }
         switcher::Kind::Command => {
-            let leaves = ["quick-new-agent", "rename-agent", "new", "connection", "orchestrator", "updates", "artifacts-library", "intentions", "dashboards", "organization", "settings"];
+            let leaves = ["quick-new-agent", "rename-agent", "new", "connection", "orchestrator", "updates", "artifacts-library", "intentions", "recordings", "dashboards", "organization", "settings"];
             if leaves.contains(&item.target.as_str()) {
                 restore = false;
             }

@@ -75,6 +75,7 @@ mod artifacts_library_view;
 mod dashboards_view;
 mod native_ui;
 mod intentions_view;
+mod recordings;
 mod org_view;
 mod processes_view;
 mod updates_view;

@@ -729,6 +729,7 @@ fn wire_feature_views(state: &Rc<App>, window: &AppWindow) {
     profile_view::wire(window);
     publications_view::wire(window);
     intentions_view::wire(window);
+    crate::recordings::wire(window);
     dashboards_view::wire(window);
     crate::native_ui::wire(window);
     org_view::wire(window);

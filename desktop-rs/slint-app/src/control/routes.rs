@@ -49,7 +49,7 @@ pub(super) fn known(route: &str) -> bool {
             | "goals"
             | "decisions"
             | "artifacts"
-            | "intentions"
+            | "recordings" | "intentions"
             | "organization"
     ) || matches!(route.split_once('/'),Some(("chats"|"settings"|"dashboards",id)) if !id.is_empty())
 }
@@ -72,7 +72,7 @@ pub(super) fn validate(app: &App, route: &str) -> Result<(), String> {
     }
     if matches!(
         surface(route),
-        "updates" | "intentions" | "dashboards" | "organization"
+        "updates" | "recordings" | "intentions" | "dashboards" | "organization"
     ) && !app.features.borrow().is_command_allowed(surface(route))
     {
         return Err("surface unavailable".into());

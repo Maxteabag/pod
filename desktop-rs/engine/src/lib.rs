@@ -46,6 +46,8 @@ mod host_update;
 pub use host_update::HostUpdateState;
 pub mod host_down;
 mod intentions;
+mod recordings;
+pub use recordings::Recordings;
 pub mod module_catalogue;
 pub use clarp_net::modules;
 pub mod lifecycle;
@@ -571,6 +573,7 @@ pub struct Engine {
     native_canvas: Option<NativeCanvas>,
     render_specs: render_spec::RenderSpecs,
     intentions: intentions::Intentions,
+    recordings: Recordings,
     module_catalogue: module_catalogue::Modules,
     dashboards: dashboards::Dashboards,
     profile: profile::Profile,
@@ -804,6 +807,7 @@ impl Engine {
             native_canvas: None,
             render_specs: Default::default(),
             intentions: Default::default(),
+            recordings: Default::default(),
             module_catalogue: Default::default(),
             dashboards: Default::default(),
             profile: Default::default(),

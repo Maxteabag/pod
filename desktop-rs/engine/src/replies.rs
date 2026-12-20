@@ -173,6 +173,7 @@ impl Engine {
     }
 
     pub(crate) fn handle_json(&mut self, tag: &str, object: &Object) {
+        if self.recording_reply(tag, Ok(object)) { return; }
         let Some(tag) = self.current_reply_tag(tag) else {
             return;
         };
@@ -358,6 +359,7 @@ impl Engine {
     }
 
     pub(crate) fn handle_failure(&mut self, tag: &str, message: &str, status: u16) {
+        if self.recording_reply(tag, Err(message)) { return; }
         let Some(tag) = self.current_reply_tag(tag) else {
             return;
         };
