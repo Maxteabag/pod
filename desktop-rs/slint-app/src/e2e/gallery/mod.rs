@@ -15,6 +15,7 @@ mod launch;
 mod library;
 mod menus;
 mod marks;
+mod motion;
 mod onboarding;
 pub(super) mod options;
 mod overlays;
@@ -138,6 +139,7 @@ pub(super) fn start(name: &str, out: String) {
         "gallery-mark-focus" => marks::navigation::focus(&mut stages),
         "gallery-mark-input" => marks::input::stages(&mut stages, &out),
         "gallery-onboarding" => onboarding::stages(&mut stages, &out),
+        "gallery-motion" => motion::stages(&mut stages, &out),
         "gallery-menus" => menus::stages(&mut stages, &out),
         "gallery-exports" => exports::stages(&mut stages, &out),
         "gallery-panebar" => panebar::stages(&mut stages, &out),
