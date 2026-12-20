@@ -179,7 +179,9 @@ def run(root, variant):
         assert not host.ask("/turn-queue?session=" + session)["items"]
         record("delivery", scripted=True, score=None, reference=reference, name=name,
                delays_ms=delays, before_edit=before_edit, repeated_scope=first[5][1])
-        assert all(prompts[i] in first[5][1] for i in (2,3))
+        assert all(first[5][1].count(prompts[i]) == 1 for i in (2,3))
+        assert all(prompts[0] not in first[i][1] for i in (1,5))
+        assert first[5][1].startswith(first[1][1])
         record("verified", scripted=True, score=None)
     finally:
         host.stop()

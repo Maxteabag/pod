@@ -1,5 +1,7 @@
 //! Anchor a correction to work by identity. An unrelated question may be
 //! newer than the brief without becoming the objective.
+mod scope;
+
 use super::chatter::clean;
 use clarp_kernel::chat_view::Action;
 use serde_json::Value;
@@ -120,7 +122,12 @@ pub(super) fn constraint(text: &str) -> bool {
 
 pub(super) fn scope(brief: &str, additions: &Value) -> String {
     let mut reply = if !brief.is_empty() && brief.len() <= 360 && public_words(brief) {
-        format!("Your brief was “{brief}”")
+        let scope = scope::describe(brief);
+        if scope == brief {
+            format!("“{brief}”")
+        } else {
+            scope
+        }
     } else {
         let Some(part) = brief
             .lines()
@@ -214,7 +221,7 @@ pub(super) fn answer(text: &str, mirror: &Value) -> Option<(Action, String)> {
         }
     }
     let brief = mirror["brief"].as_str()?;
-    // Quote the assignment as requested work. It is not a status report.
+    // Report what was requested, without claiming execution.
     let normalized = words.replace('’', "'");
     let question = normalized.trim_end_matches('?');
     let question = ["please ", "can you remind me ", "could you remind me "]
@@ -386,7 +393,7 @@ fn casual_scope_uses_the_brief_and_preserves_instructions() {
         answer("What’s the scope?", &mirror),
         Some((
             Action::Citation,
-            "Your brief was “Check the service. No edits.”".into()
+            "“Check the service. No edits.”".into()
         ))
     );
     assert!(answer("What's the scope? Edit the file.", &mirror).is_none());

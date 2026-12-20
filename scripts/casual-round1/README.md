@@ -276,8 +276,10 @@ Run `scripts/casual-round1/probe <sha> scripted-scope` and
 `scripts/casual-round1/probe <sha> scripted-scope-failure`. These reuse
 the isolated scope control at `2882f69666` and add a transcript audit.
 Both require a scope answer and a source-based count on the original replay
-PID within five seconds. Check that the correction contains the existing
-assignment and both constraints exactly once. The failure variant stops
+PID within five seconds. The scope answer must give the prerequisite,
+repair target, specification and verification in at most 20 words on this
+fixture. The subsequent writer must receive the repair instruction and
+both constraints once each, even after an interrupted check. The failure variant stops
 the initial provider after replay and before editing. The follow-up must
 carry the authorization to finish the requested repair. Require
 the replay process to exit before the second input, and the provider
