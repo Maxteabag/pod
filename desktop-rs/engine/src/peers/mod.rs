@@ -270,7 +270,7 @@ impl Engine {
             self.take_chat_selection();
             self.changes.push(Change::Selection);
             if let Some(first) = self.roster.first_session().map(str::to_owned) {
-                self.select(&first);
+                self.open_session(&first, false);
             }
         }
     }
@@ -506,7 +506,7 @@ impl Engine {
                 p.engine.roster.first_session().map(|s| all_hosts::qualify(&p.server_id, s)))
         };
         if let Some(session) = session {
-            self.select(&session);
+            self.open_session(&session, false);
         } else if url != self.base_url {
             self.connect_to_server(url, "");
         } else {

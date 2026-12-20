@@ -173,8 +173,6 @@ pub struct App {
     pub(crate) sidebar_clock: std::cell::Cell<Option<(bool, &'static str)>>,
     /// A live-preview selection (explorer cursor): the keyboard stays put.
     pub previewing: std::cell::Cell<bool>,
-    /// Chats opened in this window, the most recent first (Ctrl+R).
-    pub recent: RefCell<Vec<String>>,
     /// Chats whose sub-agents show in the explorer; the rest fold them.
     pub unfolded: RefCell<std::collections::HashSet<String>>,
     /// Parents the reader explicitly closed over the current selection.

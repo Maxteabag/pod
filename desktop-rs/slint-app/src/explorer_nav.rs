@@ -5,7 +5,7 @@
 //! cloning per key-repeat tick) and
 //! [`clarp_presenter::explorer_nav::LivePreviewCoalescer`] backed by a single
 //! reusable [`slint::Timer`] (~90 ms single-shot) so rapid held-down arrow
-//! bursts trigger at most one `engine.select` + `pump_now` after movement
+//! bursts trigger at most one `engine.preview_chat` + `pump_now` after movement
 //! pauses.
 
 use std::cell::RefCell;
@@ -79,7 +79,7 @@ fn fire_preview(generation: u64) {
         return;
     }
     app.previewing.set(true);
-    app.engine.borrow_mut().select(&target);
+    app.engine.borrow_mut().preview_chat(&target);
     pump_now(&app);
     app.previewing.set(false);
     window.set_sidebar_cursor(target.as_str().into());

@@ -3674,8 +3674,8 @@ msgid "No organization or group skills found."
 msgstr "कोई संगठन या समूह कौशल नहीं मिला।"
 
 #. Ctrl+R recent agents list, shown when there is no other agent to go back to
-msgid "No other agents yet"
-msgstr "अभी तक कोई दूसरा एजेंट नहीं"
+msgid "No other recent agents"
+msgstr "हाल का कोई अन्य एजेंट नहीं है"
 
 #. artifacts gallery, empty state under the Other filter
 msgid "No other from this agent"

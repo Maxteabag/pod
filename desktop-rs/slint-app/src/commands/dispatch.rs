@@ -63,7 +63,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             // i18n: Ctrl+R recent agents list, placeholder of the search field
             window.set_switcher_placeholder(tr!("Recent agents").into());
             // i18n: Ctrl+R recent agents list, shown when there is no other agent to go back to
-            window.set_switcher_empty(tr!("No other agents yet").into());
+            window.set_switcher_empty(tr!("No other recent agents").into());
             // i18n: Ctrl+R recent agents list, the key hint line at the bottom; key names stay, the words say what each key does (verbs)
             window.set_switcher_hint(tr!("Up/Down move · Enter open · Esc close").into());
             refresh_switcher(app, window);
@@ -514,7 +514,13 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             let agent = !selected.is_empty() && !selected.starts_with("pair:");
             let recording = crate::platform::audio::with(|audio| audio.recording()).unwrap_or(false);
             if recording || (agent && !crate::launch_view::is_instant_open()) {
-                crate::platform::audio::with(|audio| audio.toggle_recording_for_session(&selected));
+                let started = crate::platform::audio::with(|audio| {
+                    audio.toggle_recording_for_session(&selected);
+                    audio.recording()
+                });
+                if started == Some(true) && !recording {
+                    app.engine.borrow_mut().record_interaction(&selected);
+                }
             }
         }
         "mute" => {

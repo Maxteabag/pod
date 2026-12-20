@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 use clarp_core::features::DesktopFeatureRegistry;
-use clarp_core::protocol::display_name;
+use clarp_core::protocol::{Agent, display_name};
 use clarp_engine::Engine;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -359,84 +359,70 @@ pub fn rank(items: Vec<Item>, query: &str) -> Vec<Item> {
 }
 
 
-/// Matching chat rows for global search and recent chats.
-pub fn agents(engine: &Engine, query: &str) -> Vec<Item> {
-    let needle = query.trim().to_lowercase();
-    let mut rows: Vec<(u8, Item)> = engine
-        .roster()
-        .agents()
-        .iter()
-        .filter(|agent| {
-            needle.is_empty()
-                || clarp_presenter::settings::contains_ignore_case(display_name(agent), &needle)
-                || clarp_presenter::settings::contains_ignore_case(&agent.session, &needle)
-                || clarp_presenter::settings::contains_ignore_case(
-                    &agent.working_directory,
-                    &needle,
-                )
-        })
-        .map(|agent| {
-            let rank = if needle.is_empty() { 0 } else { clarp_core::roster::switcher_rank(display_name(agent), &agent.session, &needle) };
-            let preview = agent.last_message_preview.as_ref().and_then(clarp_core::chat_preview::line);
-            let detail = crate::view::one_line(preview.as_deref().unwrap_or(&agent.last_message));
-            // Keep same-named chats on different Hosts distinguishable.
-            let detail = match (agent.host.is_empty(), detail.is_empty()) {
-                (true, _) => detail,
-                (false, true) => agent.host.clone(),
-                (false, false) => format!("{} · {detail}", agent.host),
-            };
-            let unread = agent.unread && !crate::triage::is_snoozed(engine, &agent.session);
-            let item = Item {
-                kind: Kind::Agent,
-                target: agent.session.clone(),
-                label: display_name(agent).to_owned(),
-                detail,
-                key: String::new(),
-                group: if unread { "unread" } else if agent.busy { "active" } else { "agent" },
-                description: String::new(),
-                aliases: &[],
-                value: String::new(),
-                entry: "",
-            };
-            (rank, item)
-        })
-        .collect();
-    rows.sort_by_key(|(rank, _)| *rank);
-    rows.into_iter().map(|(_, item)| item).collect()
+fn chat_item(engine: &Engine, agent: &Agent) -> Item {
+    let preview = agent.last_message_preview.as_ref().and_then(clarp_core::chat_preview::line);
+    let detail = crate::view::one_line(preview.as_deref().unwrap_or(&agent.last_message));
+    // Keep same-named chats on different Hosts distinguishable.
+    let detail = match (agent.host.is_empty(), detail.is_empty()) {
+        (true, _) => detail,
+        (false, true) => agent.host.clone(),
+        (false, false) => format!("{} · {detail}", agent.host),
+    };
+    let unread = agent.unread && !crate::triage::is_snoozed(engine, &agent.session);
+    Item {
+        kind: Kind::Agent,
+        target: agent.session.clone(),
+        label: display_name(agent).to_owned(),
+        detail,
+        key: String::new(),
+        group: if unread { "unread" } else if agent.busy { "active" } else { "agent" },
+        description: String::new(),
+        aliases: &[],
+        value: String::new(),
+        entry: "",
+    }
 }
 
-/// Ctrl+R: agents by recency, the open chat left out so the first row is
-/// the one before it. Chats opened in this window come first (most recent
-/// first), then the rest by their latest activity.
+fn matches_chat(agent: &Agent, needle: &str) -> bool {
+    needle.is_empty()
+        || [display_name(agent), &agent.session, &agent.working_directory].iter()
+            .any(|field| clarp_presenter::settings::contains_ignore_case(field, needle))
+}
+
+fn chat_rank(agent: &Agent, needle: &str) -> u8 {
+    if needle.is_empty() { 0 } else { clarp_core::roster::switcher_rank(display_name(agent), &agent.session, needle) }
+}
+
+/// Global search includes helpers.
+pub fn agents(engine: &Engine, query: &str) -> Vec<Item> {
+    let needle = query.trim().to_lowercase();
+    let mut rows: Vec<_> = engine.roster().agents().iter()
+        .filter(|a| matches_chat(a, &needle))
+        .collect();
+    rows.sort_by_cached_key(|a| chat_rank(a, &needle));
+    rows.into_iter().map(|a| chat_item(engine, a)).collect()
+}
+
+/// Ctrl+R leaves out the open chat so Enter goes back to the previous one.
 pub fn recent(engine: &Engine, opened: &[String], query: &str) -> Vec<Item> {
-    let selected = engine.selected_session();
-    let mut all = agents(engine, query);
-    let activity_by_session: HashMap<&str, i64> = engine
-        .roster()
-        .agents()
-        .iter()
-        .map(|a| (a.session.as_str(), a.last_activity))
+    recent_chats(engine.roster().agents(), engine.selected_session(), opened, query)
+        .into_iter().map(|a| chat_item(engine, a)).collect()
+}
+
+fn recent_chats<'a>(agents: &'a [Agent], selected: &str, opened: &[String], query: &str) -> Vec<&'a Agent> {
+    let needle = query.trim().to_lowercase();
+    let visits: HashMap<_, _> = opened.iter().enumerate().map(|(i, s)| (s.as_str(), i)).collect();
+    let mut rows: Vec<_> = agents.iter()
+        .filter(|a| a.session != selected && a.is_personal_chat())
+        .filter(|a| if needle.is_empty() { visits.contains_key(a.session.as_str()) } else { matches_chat(a, &needle) })
         .collect();
-    let opened_rank: HashMap<&str, usize> = opened
-        .iter()
-        .enumerate()
-        .map(|(idx, s)| (s.as_str(), idx))
-        .collect();
-    all.retain(|item| item.target != selected);
-    all.sort_by(|a, b| match (
-        opened_rank.get(a.target.as_str()),
-        opened_rank.get(b.target.as_str()),
-    ) {
-        (Some(x), Some(y)) => x.cmp(y),
-        (Some(_), None) => std::cmp::Ordering::Less,
-        (None, Some(_)) => std::cmp::Ordering::Greater,
-        (None, None) => activity_by_session
-            .get(b.target.as_str())
-            .copied()
-            .unwrap_or(0)
-            .cmp(&activity_by_session.get(a.target.as_str()).copied().unwrap_or(0)),
+    // Search expands beyond history. Rank matches within each group and
+    // break ties without relying on the roster's background activity order.
+    rows.sort_by_cached_key(|a| {
+        let visit = visits.get(a.session.as_str());
+        (visit.is_none(), chat_rank(a, &needle), visit, a.session.as_str())
     });
-    all
+    rows
 }
 
 // ---- launch dialogs
@@ -516,6 +502,43 @@ pub fn keep_selection(results: &[Item], selected_key: &str) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn chat(session: &str) -> Agent {
+        Agent { session: session.into(), persona: session.into(), ..Agent::default() }
+    }
+
+    #[test]
+    fn recent_excludes_helpers_and_non_personal_chats_even_with_stale_visits() {
+        let roster = [
+            chat("test-open"), chat("test-previous"),
+            Agent { role: "helper".into(), ..chat("test-orphan") },
+            Agent { parent_agent_id: "parent".into(), ..chat("test-child") },
+            Agent { helper_chat: true, ..chat("test-moved") },
+            Agent { role: "internal".into(), ..chat("test-internal") },
+            Agent { quiet: true, ..chat("test-quiet") },
+            Agent { janitor: true, ..chat("test-janitor") },
+            Agent { archived: true, ..chat("test-archived") },
+        ];
+        let visits: Vec<_> = roster.iter().map(|a| a.session.clone()).collect();
+        for query in ["", "test"] {
+            assert_eq!(recent_chats(&roster, "test-open", &visits, query), [&roster[1]]);
+        }
+    }
+
+    #[test]
+    fn recent_requires_personal_history_until_search_and_ranks_matches_within_groups() {
+        let roster = [
+            Agent { last_activity: i64::MAX, busy: true, ..chat("team") },
+            chat("my-team"), chat("team-alpha"), chat("other-team"),
+        ];
+        assert!(recent_chats(&roster, "", &[], " ").is_empty());
+        let visits = ["my-team".into(), "team-alpha".into()];
+        assert_eq!(recent_chats(&roster, "", &visits, ""), [&roster[1], &roster[2]]);
+        assert_eq!(recent_chats(&roster, "my-team", &visits, ""), [&roster[2]]);
+        assert_eq!(recent_chats(&roster, "", &visits, " TEAM "),
+            [&roster[2], &roster[1], &roster[0], &roster[3]]);
+        assert_eq!(recent_chats(&roster, "", &visits, "other"), [&roster[3]]);
+    }
 
     fn row(kind: &str, id: &str, label: &str, detail: &str, on: bool) -> SettingRow {
         (kind.to_owned(), id.to_owned(), label.to_owned(), detail.to_owned(), on)

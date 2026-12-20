@@ -3625,8 +3625,8 @@ msgid "No organization or group skills found."
 msgstr "未找到组织或群组技能。"
 
 #. Ctrl+R recent agents list, shown when there is no other agent to go back to
-msgid "No other agents yet"
-msgstr "还没有其他智能体"
+msgid "No other recent agents"
+msgstr "没有其他最近的智能体"
 
 #. artifacts gallery, empty state under the Other filter
 msgid "No other from this agent"

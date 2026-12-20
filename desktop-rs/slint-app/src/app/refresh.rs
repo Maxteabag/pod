@@ -68,11 +68,6 @@ impl App {
             queue_strip::fill_send_choices(&engine, &selected, &window);
         }
         if plan.selection { self.folded_selection.borrow_mut().clear(); }
-        if plan.selection && !selected.is_empty() {
-            let mut recent = self.recent.borrow_mut();
-            recent.retain(|s| *s != selected);
-            recent.insert(0, selected.clone());
-        }
         // The rendered timestamps are stored on all three sidebar lists.
         // Busy timers deliberately skip idle chats, which must still change
         // in the same frame as the transcript when the clock format changes.

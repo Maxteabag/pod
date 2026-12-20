@@ -172,7 +172,7 @@ pub fn open(
     let active_window = active_window.filter(|w| w.is_available() && !w.is_self_window());
     let targets = {
         let engine = app.engine.borrow();
-        let recent = app.recent.borrow();
+        let recent = engine.recent_sessions();
         presenter::build_targets(&*engine, &recent)
     };
     STATE.with(|cell| {
@@ -508,7 +508,7 @@ pub fn refresh(app: &Rc<App>, window: &AppWindow, changes: &[Change]) {
     {
         let new_targets = {
             let engine = app.engine.borrow();
-            let recent = app.recent.borrow();
+            let recent = engine.recent_sessions();
             presenter::build_targets(&*engine, &recent)
         };
         STATE.with(|cell| {

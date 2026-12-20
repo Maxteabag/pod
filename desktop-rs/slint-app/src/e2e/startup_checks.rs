@@ -50,7 +50,7 @@ const STARTUP_REBUILD_TIME: Duration = Duration::from_millis(150);
 /// Rebuilds for a burst of 40 Host events delivered together: the list is
 /// rebuilt once per wake, not once per event.
 const BURST_REBUILDS: usize = 10;
-/// Ctrl+R's recent agents, sorted by activity (0.2 ms; was 1.3 s).
+/// Ctrl+R's recent agents, with a populated personal history.
 const RECENT: Duration = Duration::from_millis(10);
 
 fn median(events: &[Event]) -> Duration {
@@ -158,8 +158,11 @@ pub(super) fn startup_check(out: String) {
             true
         })),
         ("recent", Box::new(move |app, _, _| {
+            let engine = app.engine.borrow();
+            check(engine.recent_sessions().is_empty(), "startup and Host events add no visits");
+            let visits: Vec<_> = engine.roster().agents().iter().map(|a| a.session.clone()).collect();
             let started = std::time::Instant::now();
-            let recent = crate::switcher::recent(&app.engine.borrow(), &[], "");
+            let recent = crate::switcher::recent(&engine, &visits, "");
             let took = started.elapsed();
             check(
                 recent.len() > 50 && took <= RECENT,

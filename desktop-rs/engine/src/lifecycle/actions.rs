@@ -95,8 +95,9 @@ impl Engine {
     /// Sends a failed message again under its own id, in place, so the Host
     /// launches it once (or answers a started one without a second turn).
     pub fn retry_failed_message(&mut self, session: &str, message_id: &str) {
-        on_peer!(self.peer_mut(session), |engine, local| engine.retry_failed_message(local, message_id));
-        self.resend_failed(session, message_id);
+        if self.resend_failed(session, message_id) {
+            self.record_interaction(session);
+        }
     }
 
     /// The selected chat's newest failed message, sent again.
