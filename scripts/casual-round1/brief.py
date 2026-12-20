@@ -60,12 +60,39 @@ def run():
         def environment(home):
             return dict(env(home),CLARP_CASUAL_PORT=str(adapter.server_port),CLARP_CASUAL_MODEL="offline-ack")
         transport["Host"].start.__globals__["environment"]=environment
+    def history_cost(root):
+        prompts=list(map(json.loads,(root/"bin/inputs").read_text().splitlines()))
+        assert len(prompts)==len(requests)
+        sizes=[]
+        for i,prompt in enumerate(prompts):
+            context,_=prompt.rsplit("--- End Clarp team context ---",1)
+            size=len(context.encode())
+            if i==0:
+                sizes.append(dict(bytes=size,shared=0,history=0))
+                continue
+            _,history=context.rsplit("Earlier texts, for context only.",1)
+            data=history.splitlines()[1]
+            records=json.loads(data)
+            prior=[]
+            shared=0
+            for role,body in records:
+                assert role=="user"
+                if isinstance(body,str):
+                    prior.append(body)
+                else:
+                    prior.extend(prefix+body["suffix_for_each"] for prefix in body["messages"])
+                    shared+=len(body["messages"])
+            assert prior==requests[:i]
+            sizes.append(dict(bytes=size,shared=shared,history=len(data.encode())))
+        return sizes
+
     class ObservedHost(transport["Host"]):
         def stop(self):
             try:
                 if sys.exc_info()[0] is None:
                     raw=self.ask('/log?session=text&view=casual&limit=256')
                     print(json.dumps(dict(event="snapshot",rows=raw["turns"],calls=calls,adapter=adapter is not None,
+                        context=history_cost(self.root),
                         queue=self.ask('/turn-queue?session=text')["items"])),flush=True)
             finally:
                 super().stop()
@@ -99,7 +126,9 @@ def audit(path):
         calls=page["calls"]
         checks["on_both_paths"]=len(calls)==52 and all(r["capped"]==(4<=r["i"]<=51) for r in calls)
         checks["plan_on_both_paths"]=len(calls)==52 and calls[-1]["retained"] and all(r["deliver"]==(r["i"]==52) for r in calls)
-    print(json.dumps(dict(checks=checks,notes=len(notes),guided=sum(r["capped"] for r in prompts),
+    costs=page.get("context",[])
+    print(json.dumps(dict(checks=checks,context_bytes=sum(r["bytes"] for r in costs),
+        history_bytes=sum(r["history"] for r in costs),max_shared=max([r["shared"] for r in costs] or [0]),notes=len(notes),guided=sum(r["capped"] for r in prompts),
         scripted=True,score=None)))
     assert all(checks.values())
 

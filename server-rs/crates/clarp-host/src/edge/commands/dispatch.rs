@@ -543,7 +543,7 @@ pub(in crate::edge) async fn send_as_with(
         if action != Action::Cancel && member.agent.view().status.stop_generation != generation {
             return Err(ApiError::new(StatusCode::CONFLICT, "Stopped before this message was sent"));
         }
-        if matches!(action, Action::Answer | Action::ReportReminder | Action::Citation | Action::Scope { .. } | Action::AwaitContract { .. } | Action::Inventory { .. } | Action::Progress { .. } | Action::Cancel) {
+        if matches!(action, Action::Answer | Action::ReportReminder | Action::Citation | Action::Scope { .. } | Action::AwaitContract { .. } | Action::Inventory { .. } | Action::Progress { .. } | Action::CancelCheck { .. } | Action::Cancel) {
             let mut message = message;
             if matches!(action, Action::Citation | Action::Scope { .. } | Action::AwaitContract { .. } | Action::Inventory { .. } | Action::Progress { .. }) {
                 message.sent_at_ms = Some(received_ms);

@@ -616,12 +616,14 @@ impl Worker {
                     | clarp_kernel::chat_view::Action::AwaitContract { .. }
                     | clarp_kernel::chat_view::Action::Inventory { .. }
                     | clarp_kernel::chat_view::Action::Progress { .. }
+                    | clarp_kernel::chat_view::Action::CancelCheck { .. }
                     | clarp_kernel::chat_view::Action::Cancel)
                     && let Some(saved) = actor.casual_retry_trace(&message)?
                 {
                     trace = Some(saved);
                 }
-                let cancel = action == clarp_kernel::chat_view::Action::Cancel;
+                let cancel = matches!(action, clarp_kernel::chat_view::Action::Cancel
+                    | clarp_kernel::chat_view::Action::CancelCheck { .. });
                 let result = actor.casual(*message, reply, action, now).and_then(|(ok, mut out)| {
                     // A duplicate cancellation has no effects. Only a new Stop
                     // disowns the active account and holds goal continuations.

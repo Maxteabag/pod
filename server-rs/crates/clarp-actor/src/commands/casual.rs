@@ -76,6 +76,7 @@ impl Actor {
                 | Action::Citation
                 | Action::Inventory { .. }
                 | Action::Progress { .. }
+                | Action::CancelCheck { .. }
                 | Action::Cancel
         );
         if self.has_message(&id)? || self.has_message(&message.id)? == chat {
@@ -97,7 +98,32 @@ impl Actor {
                     }
                 });
         }
-        if action == Action::Cancel {
+        let cancel = if let Action::CancelCheck { turn } = action {
+            let mut matches = false;
+            if let Some(live) = self
+                .recorder
+                .agent()
+                .live()
+                .filter(|live| live.id().0 == turn)
+                && self.mark(turn)?.is_none()
+                && self.recorder.agent().casual_writer().is_none()
+            {
+                let original = self.message_at(live.message_seq())?;
+                matches = original.origin.is_user_send()
+                    && original.sender.is_none()
+                    && !original.in_call()
+                    && casual_results::stops_check(&original.text, &message.text);
+            }
+            if !matches {
+                reply =
+                    "That check is no longer the active request. I left the current work alone."
+                        .into();
+            }
+            matches
+        } else {
+            action == Action::Cancel
+        };
+        if cancel {
             if self.live_turn().is_some() || !self.status().waiting.is_empty() {
                 let (told, stopped) = self.stop("user", now)?;
                 out = stopped;

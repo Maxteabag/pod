@@ -109,6 +109,12 @@ pub(crate) async fn decide(
             String::new(),
         ));
     }
+    if let Some(turn) = observed
+        && mirror["brief_turn"].as_u64()==Some(turn)
+        && mirror["brief"].as_str().is_some_and(|brief| clarp_actor::casual_results::stops_check(brief, text))
+    {
+        return Ok((Action::CancelCheck {turn},String::new()));
+    }
     if cancels_replay(&words)
         && mirror["brief"]
             .as_str()

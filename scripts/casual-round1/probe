@@ -4,6 +4,7 @@ set -euo pipefail
 sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
 case "$model" in
+    scripted-stop-named|scripted-stop-named-plain|scripted-stop-named-claude|scripted-stop-named-claude-plain|scripted-stop-question|scripted-stop-question-plain|scripted-stop-question-claude|scripted-stop-question-claude-plain|scripted-stop-scope|scripted-stop-scope-plain|scripted-stop-scope-claude|scripted-stop-scope-claude-plain) ;;
     scripted-brief|scripted-brief-ack|scripted-brief-depth) ;;
     scripted-compat-ack|scripted-compat-late|scripted-compat-codex|scripted-compat-claude|scripted-compat-plain|scripted-compat-unbound) ;;
     scripted-contract-status|scripted-contract-repair|scripted-contract-restored|scripted-contract-errors|scripted-contract-restart|scripted-contract-direct|scripted-contract-late|scripted-contract-conflict|scripted-contract-spoof) ;;
@@ -40,6 +41,7 @@ if [[ "$model" == scripted-updates-* ]]; then scenario=S10; fi
 if [[ "$model" == scripted-contract-* ]]; then scenario=S11; fi
 if [[ "$model" == scripted-compat-* ]]; then scenario=S12; fi
 if [[ "$model" == scripted-brief* ]]; then scenario=S07; fi
+if [[ "$model" == scripted-stop-* ]]; then scenario=S09; fi
 if [[ "$model" == scripted-checkout ]]; then scenario=S04; fi
 if [[ "$model" == scripted-decision ]]; then scenario=S06; fi
 if [[ "$model" == scripted-quota ]]; then scenario=quota; fi
@@ -91,6 +93,11 @@ if [[ "$model" == offline-stub ]]; then
 fi
 if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub || "$model" == failure-stub ]]; then
     driver=repair.py
+    if [[ "$model" == scripted-stop-* ]]; then
+        driver=stop.py
+        git archive 8e6ef3eb09c791bd03fb04bfb3a72a2467ad83db server-rs/tools/casual-lab/{burst,pivot}.py |
+            tar -xf - -C "$scratch/scripts/casual-eval"
+    fi
     if [[ "$model" == scripted-brief* ]]; then
         driver=brief.py
         if [[ "$model" == scripted-brief-depth ]]; then driver=depth.py; fi
@@ -321,6 +328,10 @@ if [[ $# == 2 ]]; then
         fi
         if [[ "$model" == scripted-brief* ]]; then
             python3 -B "scripts/casual-round1/$driver" --audit "$out/transcript.jsonl" |
+                tee "$out/checks.json"
+        fi
+        if [[ "$model" == scripted-stop-* ]]; then
+            python3 -B scripts/casual-round1/stop.py --audit "$out/transcript.jsonl" |
                 tee "$out/checks.json"
         fi
         tail -1 "$out/transcript.jsonl"

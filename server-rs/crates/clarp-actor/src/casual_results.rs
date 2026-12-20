@@ -191,6 +191,65 @@ pub(super) fn requested(text: &str) -> Option<&str> {
     Some(&text[..text.len() - tail.len()])
 }
 
+/// A stop for a named check cannot apply to an unrelated command or a
+/// later editing phase. The filename is data, never executed here.
+pub fn stops_check(brief: &str, request: &str) -> bool {
+    let Some((_, file)) = requested(brief).and_then(|c| c.split_once(' ')) else {
+        return false;
+    };
+    let text = request.trim().trim_end_matches(['.', '!', '?']).trim();
+    let lower = text.to_ascii_lowercase();
+    let words = lower
+        .strip_prefix("please ")
+        .or_else(|| lower.strip_prefix("actually "))
+        .unwrap_or(&lower);
+    let Some(rest) = words
+        .strip_prefix("stop ")
+        .or_else(|| words.strip_prefix("cancel "))
+    else {
+        return false;
+    };
+    let target = rest.strip_prefix("the ").unwrap_or(rest);
+    let start = lower.len() - target.len();
+    let target = target
+        .strip_suffix(" right now")
+        .or_else(|| target.strip_suffix(" now"))
+        .unwrap_or(target);
+    let Some(named) = text.get(start..start + target.len()) else {
+        return false;
+    };
+    named == file
+        || named.strip_prefix('`').and_then(|s| s.strip_suffix('`')) == Some(file)
+        || (file == "replay.py" && target == "replay")
+}
+
+#[test]
+fn casual_named_stop_requires_the_original_check() {
+    let brief = "Run python3 validate.py and let it finish before editing. Then fix tax.";
+    for ask in [
+        "Stop validate.py",
+        "please stop `validate.py`?",
+        "Cancel the validate.py right now.",
+    ] {
+        assert!(stops_check(brief, ask));
+    }
+    for other in [
+        "please stop replay.py",
+        "stop validate.py if it fails",
+        "stop validate.py and delete it",
+        "do not stop validate.py",
+        "actually leave tax alone",
+        "stop Validate.py",
+        "stop the replay",
+    ] {
+        assert!(!stops_check(brief, other));
+    }
+    assert!(stops_check(
+        "Run python3 replay.py first then refactor tax.",
+        "please stop the replay?"
+    ));
+}
+
 fn evidence<'a>(
     calls: impl Iterator<Item = &'a ToolCall>,
     turn: u64,
