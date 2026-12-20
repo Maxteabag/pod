@@ -18,18 +18,17 @@ pub(super) fn check(row: &Node, report: &mut impl FnMut(&str)) {
         }
     }
     let separate = previews.iter().any(|p| {
-        in_stack(p)
-            && visible_when(p).as_deref() == Some("!root.status-preview&&root.captions-below")
+        in_stack(p) && visible_when(p).as_deref() == Some("root.show-preview&&root.captions-below")
     });
     let companion = previews
         .iter()
-        .find(|p| visible_when(p).as_deref() == Some("!root.status-preview&&!root.captions-below"))
+        .find(|p| visible_when(p).as_deref() == Some("root.show-preview&&!root.captions-below"))
         .and_then(|p| elements(p).next())
         .filter(|line| {
             in_stack(line)
                 && kind(line) == "HorizontalLayout"
                 && visible_when(line).as_deref()
-                    == Some("!root.status-preview||root.chat.muted||root.chat.queued>0")
+                    == Some("root.show-preview||root.chat.muted||root.chat.queued>0")
         });
     if previews.len() != 2
         || !separate
@@ -37,12 +36,21 @@ pub(super) fn check(row: &Node, report: &mut impl FnMut(&str)) {
         || !matches!(activity.as_slice(), [a] if in_stack(a)
             && visible_when(a).as_deref() == Some(r#"root.chat.activity!="""#)
             && binding(a, "wrap").as_deref() == Some("root.captions-below?word-wrap:no-wrap"))
+        || binding(row, "show-preview").as_deref()
+            != Some(r#"root.chat.preview!=""&&!root.status-preview"#)
         || binding(row, "status-preview").as_deref()
             != Some(
                 r#"root.chat.busy&&root.chat.activity!=""&&root.chat.activity==root.chat.preview"#,
             )
     {
         report("C: show the busy status once at full width, clear of queue and mute labels");
+    }
+    if binding(row, "has-captions").as_deref()
+        != Some(
+            r#"root.show-preview||root.chat.muted||root.chat.queued>0||root.chat.moved!=""||root.chat.activity!=""||root.separate-stamp"#,
+        )
+    {
+        report("C: center a lone name and keep all sidebar indicators visible");
     }
     let arranged = matches!(queue.as_slice(), [label] if
         visible_when(label).as_deref() == Some("root.chat.queued>0")
@@ -73,7 +81,7 @@ pub(super) fn check(row: &Node, report: &mut impl FnMut(&str)) {
                 .next()
                 .and_then(|p| visible_when(&p))
                 .as_deref()
-                == Some("!root.compact")
+                == Some("!root.compact&&root.has-captions")
     });
     if !arranged
         || !clear
@@ -87,7 +95,7 @@ pub(super) fn check(row: &Node, report: &mut impl FnMut(&str)) {
                 ),
                 (
                     "captions-below",
-                    "!root.compact&&root.chat.queued>0&&root.column-room<root.queue-width+(root.status-preview?0px:Grid.u24+Space.small)",
+                    "!root.compact&&root.chat.queued>0&&root.column-room<root.queue-width+(root.show-preview?Grid.u24+Space.small:0px)",
                 ),
             ],
         )
