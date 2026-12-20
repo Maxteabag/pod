@@ -21,7 +21,7 @@ case "$model" in
     scripted-cache|scripted-cache-claude|scripted-cache-drop|scripted-cache-drop-claude|scripted-cache-ask|scripted-cache-ask-claude) ;;
     scripted-scope-grow|scripted-scope-sibling) ;;
     scripted-switch|scripted-switch-plain|scripted-switch-retry|scripted-switch-named|scripted-switch-claude|scripted-switch-fact) ;;
-    scripted-plan-claude-revert|scripted-plan-claude-rollback|scripted-plan-claude-depth|scripted-plan-claude|scripted-plan-claude-stale|scripted-plan-claude-claims|scripted-plan-split|scripted-plan-split-plain|scripted-plan-omitted|scripted-plan-custom|scripted-plan-stated|scripted-plan-aware|scripted-plan-changed|scripted-plan-none|scripted-plan-retention|scripted-plan-overrun) ;;
+    scripted-plan-claude-snapshot|scripted-plan-claude-revert|scripted-plan-claude-rollback|scripted-plan-claude-depth|scripted-plan-claude|scripted-plan-claude-stale|scripted-plan-claude-claims|scripted-plan-split|scripted-plan-split-plain|scripted-plan-omitted|scripted-plan-custom|scripted-plan-stated|scripted-plan-aware|scripted-plan-changed|scripted-plan-none|scripted-plan-retention|scripted-plan-overrun) ;;
     scripted-unique|scripted-unique-ordered|scripted-unique-failure) ;;
     scripted-recovery-reported|scripted-recovery-missing|scripted-recovery-truncated) ;;
     scripted-status|scripted-mix|scripted-control) ;;

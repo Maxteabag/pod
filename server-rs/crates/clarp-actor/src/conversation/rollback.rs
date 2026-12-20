@@ -1,20 +1,63 @@
 //! A revision in a proposed plan is not evidence that restoring it works.
 //! Limit this presentation rule to direct recovery instructions in plans
 //! following a check. Keep the trigger, containment and reconciliation steps.
-pub(crate) const GUIDANCE: &str = "Require a tested healthy rollback target before the first canary. Identify the exact build and cite its passing verification on the affected path and a successful restore drill. Never recommend the failing baseline, HEAD or a previous release merely because it is available. Without that evidence, defer cutover and keep the affected path paused on a trigger until a distinct recovery build passes the same checks. Preserve pending work for reconciliation.";
+pub(crate) const GUIDANCE: &str = "Require a tested healthy rollback target before the first canary. Identify the exact build and cite its passing verification on the affected path and a successful restore drill. Never recommend the failing baseline, HEAD or a previous release merely because it is available. Without that evidence, defer cutover and keep the affected path paused on a trigger until a distinct recovery build passes the same checks. A snapshot or legacy route is only a candidate. Check the restored state against the same failures and reconcile pending work before resuming. Do not infer vendor delivery dates from a rollout deadline. Require an explicit decision before dropping an integration from scope.";
 
 const GATE: &str = "**Recovery check** — Verify a separate recovery build before the first canary. Rehearse restoring it and rerun the affected checks. If either fails or is unconfirmed, defer cutover. On a trigger, keep the affected path paused until a build passes both.\n\n";
 
-const VERBS: [&str; 4] = [
+const VERBS: [&str; 5] = [
     "roll back ",
     "revert ",
     "restore ",
     "restores the previous ",
+    "stay on ",
 ];
 
 pub(super) fn candidate(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     VERBS.iter().any(|verb| lower.contains(verb))
+}
+
+/// Recognize bare snapshot references and ownership, without swallowing
+/// an explicit health qualification or instructions for a restore drill.
+fn snapshot_tail(destination: &str) -> Option<&str> {
+    let (label, tail) = destination.split_once("snapshot")?;
+    if !label.is_empty() && !label.ends_with(' ') {
+        return None;
+    }
+    let owner = label.trim().strip_prefix("the ").unwrap_or(label.trim());
+    let name = owner
+        .strip_suffix("'s")
+        .or_else(|| owner.strip_suffix("’s"));
+    (matches!(
+        owner,
+        "" | "the" | "a" | "pre-change" | "pre-deploy" | "previous" | "original"
+    ) || owner.len() == 1 && owner.as_bytes()[0].is_ascii_alphabetic()
+        || name.is_some_and(|s| !s.is_empty() && s.chars().all(char::is_alphanumeric)))
+    .then_some(tail)
+}
+
+fn on_trigger(prefix: &str) -> bool {
+    let clause = prefix.rsplit_once(". ").map_or(prefix, |(_, tail)| tail);
+    let Some(condition) = clause.strip_prefix("if ").and_then(|s| s.strip_suffix(',')) else {
+        return false;
+    };
+    !condition.contains(['?', '`', ','])
+        && [
+            " fires",
+            " trips",
+            " fails",
+            " fail",
+            " breaks",
+            " regresses",
+            " hasn't happened yet",
+            " hasn’t happened yet",
+            " is incomplete",
+            " is delayed",
+            " misses the deadline",
+        ]
+        .iter()
+        .any(|ending| condition.ends_with(ending))
 }
 
 fn instruction(line: &str) -> Option<String> {
@@ -41,9 +84,12 @@ fn instruction(line: &str) -> Option<String> {
             &line[line.len() - after.len()..]
         ));
     }
+    let prefix = prefix.strip_suffix(" immediately").unwrap_or(prefix);
     let header = prefix.trim_start_matches('*').trim_end_matches(':');
     if !(matches!(prefix, "" | "-" | "•")
         || prefix.ends_with('.')
+        || prefix == "immediately"
+        || on_trigger(prefix)
         || matches!(
             header,
             "rollback" | "rollback trigger" | "rollback trigger (unchanged)"
@@ -66,7 +112,7 @@ fn instruction(line: &str) -> Option<String> {
             &line[line.len() - suffix.len()..]
         )
     };
-    let dest = if verb == "restore " {
+    let dest = if matches!(verb, "restore " | "stay on ") {
         dest
     } else {
         let rest = [
@@ -79,22 +125,50 @@ fn instruction(line: &str) -> Option<String> {
         .iter()
         .find_map(|adverb| dest.strip_prefix(adverb))
         .unwrap_or(dest);
-        if rest != dest && rest.starts_with("if ") {
+        if rest != dest
+            && (rest.starts_with("if ")
+                || rest.starts_with("on any ") && rest.split('.').next()?.ends_with(" failure"))
+        {
             return Some(pause(&lower[start + verb.len() - 1..]));
         }
         rest.strip_prefix("to ")?
     };
-    let target = dest.split([' ', '.', ',', '\r', '\n', '!']).next()?;
-    let sha = target
-        .strip_prefix('`')
-        .and_then(|s| s.strip_suffix('`'))
-        .unwrap_or(target);
-    if !((7..=64).contains(&sha.len()) && sha.bytes().all(|b| b.is_ascii_hexdigit())
-        || matches!(sha, "head" | "head~1"))
-    {
+    let mut rest = if let Some(tail) = snapshot_tail(dest) {
+        // Restoring a backup is also an ordinary step in a rehearsal.
+        // Only override that verb when the instruction is tied to a trigger.
+        if matches!(verb, "restore " | "stay on ")
+            && !(on_trigger(prefix)
+                || header.starts_with("rollback trigger")
+                || tail.starts_with(" if ")
+                || tail.starts_with(" when "))
+        {
+            return None;
+        }
+        if verb == "stay on " && tail.starts_with(" rather than ") && on_trigger(prefix) {
+            // The deadline remains in force even without a safe fallback.
+            return Some(pause(tail));
+        }
+        tail
+    } else if verb == "stay on " {
         return None;
-    }
-    let mut rest = &dest[target.len()..];
+    } else if let Some(tail) = dest.strip_prefix("legacy routing") {
+        if tail.starts_with(" and reconcile ") {
+            return Some(pause(tail));
+        }
+        tail
+    } else {
+        let target = dest.split([' ', '.', ',', '\r', '\n', '!']).next()?;
+        let sha = target
+            .strip_prefix('`')
+            .and_then(|s| s.strip_suffix('`'))
+            .unwrap_or(target);
+        if !((7..=64).contains(&sha.len()) && sha.bytes().all(|b| b.is_ascii_hexdigit())
+            || matches!(sha, "head" | "head~1"))
+        {
+            return None;
+        }
+        &dest[target.len()..]
+    };
     for qualifier in [" straight away", " immediately"] {
         if let Some(after) = rest.strip_prefix(qualifier) {
             rest = after;
@@ -265,9 +339,46 @@ mod tests {
     }
 
     #[test]
+    fn casual_snapshot_is_a_candidate_until_the_affected_checks_pass() {
+        let mut plan = "Take a pre-change snapshot.\n**Rollback trigger.** Roll back straight away to the C snapshot if totals differ.\nIf a check fails, roll back to C’s snapshot straight away.\nIf the rollout is delayed, stay on the snapshot rather than extending it.\nImmediately restore legacy routing and reconcile affected orders.\nRoll back immediately on any correctness or recovery failure.".to_owned();
+        guard(&mut plan);
+        assert_eq!(plan.matches(GATE).count(), 1);
+        assert!(plan.contains("Take a pre-change snapshot."));
+        assert!(plan.contains("Pause the affected path if totals differ."));
+        assert!(plan.contains("If a check fails, pause the affected path."));
+        assert!(plan.contains(
+            "If the rollout is delayed, pause the affected path rather than extending it."
+        ));
+        assert!(
+            plan.contains("Immediately pause the affected path and reconcile affected orders.")
+        );
+        assert!(plan.ends_with(
+            "Pause the affected path immediately on any correctness or recovery failure."
+        ));
+        let once = plan.clone();
+        guard(&mut plan);
+        assert_eq!(plan, once);
+    }
+
+    #[test]
     fn casual_recovery_leaves_evidence_examples_and_conditions_intact() {
         for original in [
             "Never roll back to adc4321.",
+            "Take a snapshot of the current state before deployment.",
+            "Roll back to the verified snapshot if any check fails.",
+            "Restore the snapshot only after the dry run passes.",
+            "Restore the snapshot in a sandbox and rerun the affected checks.",
+            "Rehearsal. Restore the snapshot. Run the affected checks.",
+            "Stay on the snapshot.",
+            "Restore the snapshot.",
+            "Restore the snapshot if it passes the checks.",
+            "Never restore legacy routing and reconcile blindly.",
+            "If the snapshot is verified, roll back to the snapshot.",
+            "If the rollout fails, stay on the tested snapshot.",
+            "We could roll back to the pre-change snapshot.",
+            "Restore the snapshot if it passes verification.",
+            "Stay on the snapshot branch.",
+            "Don't roll back immediately on any correctness or recovery failure.",
             "Never roll back straight to adc4321.",
             "Roll back directly to adc4321 only after verification.",
             "Revert directly to adc4321 if it passes the checkout tests.",
