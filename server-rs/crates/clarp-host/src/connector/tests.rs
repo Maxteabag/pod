@@ -1,7 +1,10 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
+use crate::edge::ApiError;
 use crate::line::testing;
+
+const ORACLE_REFUSAL: &str = "Oracle contact changed; start a new conversation";
 
 /// The work of one socket of the relay's, asked of the route of the tests: what it
 /// says to the session, where the phone's words go in, and the work itself.
@@ -14,7 +17,32 @@ fn a_conversation(
     }
     let router = Router::new()
         .route("/echo", testing::echo(served.clone()))
-        .route("/broken", get(broken));
+        .route("/broken", get(broken))
+        .route(
+            "/oracle-refusal",
+            get(|| async { crate::line::refused(StatusCode::BAD_REQUEST, ORACLE_REFUSAL) }),
+        )
+        .route(
+            "/unauthorized",
+            get(|| async { ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized") }),
+        )
+        .route(
+            "/bound-conversation",
+            get(|| async {
+                ApiError::custom(
+                    StatusCode::FORBIDDEN,
+                    "bound_conversation",
+                    json!({"error": "bound_conversation", "message": format!("  Read\n\t{}  ", "é".repeat(70))}),
+                )
+            }),
+        )
+        .route(
+            "/long-refusal",
+            get(|| async {
+                let reason = "🙂".repeat(1100);
+                crate::line::refused(StatusCode::BAD_REQUEST, &reason)
+            }),
+        );
     let (say, said) = mpsc::channel::<Said>(WAITING_MOST);
     let meta = Meta {
         path: path.to_string(),
@@ -65,6 +93,23 @@ fn closed(code: u16, reason: &str) -> (u8, Vec<u8>) {
         rules::WS_CLOSE,
         rules::json_frame(rules::WS_CLOSE, 5, &said)[5..].to_vec(),
     )
+}
+
+#[tokio::test]
+async fn a_refused_upgrade_carries_a_short_single_line_reason() {
+    let served = Arc::new(AtomicUsize::new(0));
+    let cases = [
+        ("/oracle-refusal?token=fixture", ORACLE_REFUSAL.to_string()),
+        ("/unauthorized", "unauthorized".to_string()),
+        ("/bound-conversation", format!("Read {}", "é".repeat(59))),
+        ("/long-refusal", "🙂".repeat(30)),
+    ];
+    for (path, reason) in cases {
+        let (mut said, _heard, _work) = a_conversation(&served, path);
+        assert!(reason.len() <= 123);
+        assert_eq!(frame(&mut said).await, closed(1011, &reason), "{path}");
+        done(&mut said).await;
+    }
 }
 
 #[tokio::test]
