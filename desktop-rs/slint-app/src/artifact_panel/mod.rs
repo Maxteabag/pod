@@ -146,6 +146,14 @@ pub fn bind(window: &AppWindow) {
             close(&app, &window);
         }
     });
+    bridge.bind_audio_chapter(|index| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window())
+            && audio_panel_active(&window)
+            && crate::playback::audio::chapter(&app, &window, &serde_json::json!({"index":index})).is_err()
+        {
+            crate::artifacts_view::unavailable(&app);
+        }
+    });
     bridge.bind_toggle_panel(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             toggle(&app, &window);
@@ -385,6 +393,29 @@ pub(super) fn clear_pdf_bridge(bridge: &ArtifactPanelBridge<'_>) {
     if bridge.get_pdf_truncated() {
         bridge.set_pdf_truncated(false);
     }
+}
+
+pub(crate) fn audio_panel_active(window: &AppWindow) -> bool {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    bridge.get_open() && bridge.get_mode() == "audio"
+}
+
+// The embedded media page owns a separate decoder. Mount the native player
+// here so local controls and remote commands share one playhead.
+pub(crate) fn open_audio_player(app: &App, window: &AppWindow, id: &str) -> Result<(), String> {
+    let row = app.engine.borrow().artifact_row(id).ok_or("audio unavailable")?.into_owned();
+    let chapters: Vec<SharedString> = row["chapters"].as_array().into_iter().flatten()
+        .map(|chapter| chapter["title"].as_str().unwrap_or_default().into())
+        .collect();
+    crate::artifacts_view::cancel_pending_open(app);
+    pdf::show_inline_summary(app, window, &row, false);
+    let bridge = window.global::<ArtifactPanelBridge>();
+    bridge.set_audio_chapters(slint::ModelRc::new(slint::VecModel::from(chapters)));
+    bridge.set_mode("audio".into());
+    bridge.set_fullscreen(true);
+    bridge.invoke_fullscreen_changed(true);
+    crate::playback::audio::show_panel();
+    Ok(())
 }
 
 pub(crate) fn open_artifact(app: &App, window: &AppWindow, id: &str) {

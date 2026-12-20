@@ -256,7 +256,7 @@ fn fanout_waits_for_each_receipt_and_preserves_target_order() {
 }
 
 fn pod_app<'a>(place: &'a Place, host: &'a Host) -> impl Fn(&[&str]) -> Value + 'a {
-    let agent = clarp_host::tool_token(OWNER);
+    let agent = clarp_host::tool_token(&host.token);
     let bin = place.root.join("bin");
     let tools = place.root.join("tools");
     std::fs::create_dir_all(&bin).unwrap();
@@ -509,6 +509,11 @@ fn playback_shortcuts_queue_in_order_and_ui_reports_audio() {
             "audio.play_artifact",
             json!({"id":"pod","position_sec":12.5,"chapter_index":2,"speed":1.25}),
         ),
+        (
+            vec!["audio", "play-artifact", "pod", "--background"],
+            "audio.play_artifact",
+            json!({"id":"pod","open_player":false}),
+        ),
         (vec!["audio", "pause"], "audio.pause", json!({})),
         (vec!["audio", "resume"], "audio.resume", json!({})),
         (
@@ -554,4 +559,62 @@ fn playback_shortcuts_queue_in_order_and_ui_reports_audio() {
         assert_eq!(command["action"], id, "{args:?}");
         assert_eq!(command["params"], params, "{args:?}");
     }
+}
+
+#[test]
+fn audio_find_searches_readable_sessions_without_a_paired_device() {
+    use crate::audio_artifacts::{TOKEN, publication, upload};
+    use crate::bound_privacy::{CODEX, bound_agent, own_home};
+
+    let place = Place::new("control-discovery");
+    let codex = place.root.join("codex");
+    program(&codex, CODEX);
+    let host = place.start_in(
+        TOKEN,
+        &[],
+        &[("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())],
+    );
+    let first = host.new_agent("Narrator");
+    let other = host.new_agent("Singer");
+    let private = bound_agent(&host, "Private", &own_home(&place, "private-home"));
+    for (session, id) in [
+        (&first, "book-one"),
+        (&other, "book-two"),
+        (&private, "secret-book"),
+    ] {
+        let asset = upload(&host, session, "book.mp3", "audio/mpeg", b"ID3book");
+        let mut book = publication(session, id, &asset);
+        book["payload"]["chapters"] = json!([
+            {"title":"Opening","start_ms":0}, {"title":format!("Lesson {id}"),"start_ms":1500}
+        ]);
+        let (status, value) = host.ask("POST", "/artifacts", Some(&book));
+        assert_eq!(status, 201, "{value}");
+    }
+    assert_eq!(
+        host.get("/artifacts")["artifacts"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    let cli = pod_app(&place, &host);
+    let all = cli(&["audio", "list"]);
+    assert_eq!(all["artifacts"].as_array().unwrap().len(), 2, "{all}");
+    assert!(!all.to_string().contains("secret-book"));
+    let hit = cli(&["audio", "find", "LeSSon BOOK-one", "--limit", "1"]);
+    assert_eq!(hit["artifacts"][0]["session"], first);
+    assert_eq!(
+        hit["artifacts"][0]["chapters"][1],
+        json!({
+            "chapter_index":1,"title":"Lesson book-one","start_sec":1.5
+        })
+    );
+    assert_eq!(
+        cli(&["audio", "find", "--session", &other])["artifacts"][0]["artifact_id"],
+        "book-two"
+    );
+    assert_eq!(
+        cli(&["audio", "find", "--session", &private])["artifacts"],
+        json!([])
+    );
 }

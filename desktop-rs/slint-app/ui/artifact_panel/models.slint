@@ -217,6 +217,9 @@ export global ArtifactPanelBridge {
     callback toggle-panel();
     callback open-chat-artifacts(string);
     callback select-item(string);
+    in property <[string]> audio-chapters;
+    in property <int> audio-index: -1;
+    callback audio-chapter(int);
     callback step-item(int);
     callback show-list();
     callback open-browser();

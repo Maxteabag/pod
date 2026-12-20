@@ -458,6 +458,11 @@ pub fn close() {
     if let Some(window) = crate::window() {
         let bridge = window.global::<PlaybackBridge>();
         window.global::<crate::ArtifactBridge>().set_player_audio(SharedString::new());
+        let panel = window.global::<crate::ArtifactPanelBridge>();
+        if panel.get_mode() == "audio" {
+            panel.set_mode("report".into());
+            panel.set_audio_index(-1);
+        }
         if bridge.get_fullscreen() && !playing.was_fullscreen {
             window.window().set_fullscreen(false);
         }

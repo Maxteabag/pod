@@ -165,21 +165,21 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
     {
         return refused;
     }
-    let answer = answered(app, call, owner_token).await;
+    let answer = answered(app, call, owner_token, &reader).await;
     match withheld {
         Some(withheld) => crate::bound_privacy::tool_blanked(answer, &withheld),
         None => answer,
     }
 }
 
-async fn answered(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
+async fn answered(app: &App, call: &ToolCall, owner_token: bool, reader: &crate::bound_privacy::Reader) -> ToolAnswer {
     // A tool of an optional feature is answered by the feature that claims it, when the Host
     // was composed with it; otherwise it is a tool this Host does not have.
     if let Some(feature) = app.features.agent_tool(&call.tool) {
         return feature.run_agent_tool(app, call).await;
     }
     match call.tool.as_str() {
-        "pod-app" | "clarp-app" => crate::client_control::tool(app, call).await,
+        "pod-app" | "clarp-app" => crate::client_control::tool(app, call, reader).await,
         "pod-agent-bg" | "clarp-agent-bg" => agent_bg(app, call).await,
         "pod-goal" | "pod-agent-tasks" | "clarp-goal" | "clarp-agent-tasks" => {
             goal(app, call).await

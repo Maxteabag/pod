@@ -23,6 +23,9 @@ impl Args<'_> {
         Ok(match words {
             ["play-artifact", id] if !id.trim().is_empty() => {
                 let mut params = json!({"id":id});
+                if self.number("background", false)? {
+                    params["open_player"] = json!(false);
+                }
                 if let Some(value) = self.flags.remove("position") {
                     params["position_sec"] = json!(position(value)?);
                 }

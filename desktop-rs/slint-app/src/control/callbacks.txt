@@ -114,6 +114,7 @@ ArtifactPanelBridge reader_toggle void -
 ArtifactPanelBridge revert_edit void -
 ArtifactPanelBridge save_as_artifact void -
 ArtifactPanelBridge save_edit void -
+ArtifactPanelBridge audio_chapter void int
 ArtifactPanelBridge select_item void string
 ArtifactPanelBridge select_version void int
 ArtifactPanelBridge show_list void -

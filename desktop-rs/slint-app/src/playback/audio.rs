@@ -8,6 +8,10 @@ use serde_json::{Value, json};
 use slint::ComponentHandle;
 use std::time::Duration;
 
+pub(crate) fn show_panel() {
+    card::promote(card::Surface::Gallery);
+}
+
 pub(crate) fn active() -> bool {
     NOW.with_borrow(|slot| slot.as_ref().is_some_and(|p| p.kind == Kind::Audio))
 }
@@ -235,7 +239,12 @@ pub(crate) fn chapter(app: &App, w: &AppWindow, params: &Value) -> Result<(), St
     if NOW.with_borrow(|slot| slot.as_ref().is_some_and(|p| p.path == path)) {
         return seek(app, w, &json!({"position_sec":start}));
     }
+    let panel = crate::artifact_panel::audio_panel_active(w);
     play(app, id, &json!({"chapter_index":i,"speed":state["speed"]}))?;
+    if panel {
+        w.global::<crate::ArtifactPanelBridge>().set_mode("audio".into());
+        show_panel();
+    }
     if state["state"] == "paused" {
         pause(app, w, true)?
     }

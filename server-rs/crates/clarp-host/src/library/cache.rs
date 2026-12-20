@@ -2,7 +2,17 @@
 
 use super::*;
 
-pub(super) fn select_artifacts(fleet: &Fleet, listing: &Listing, reader: &crate::bound_privacy::Reader) -> Vec<PreparedArtifact> {
+type Listed<'a> = (&'a Arc<Member>, &'a Arc<View>, &'a Artifact);
+
+/// Share GET /artifacts visibility and ordering. In-process searches can
+/// filter before taking a result limit without materializing HTTP pages.
+fn matching_artifacts<'a>(
+    fleet: &'a Fleet,
+    listing: &Listing,
+    reader: &crate::bound_privacy::Reader,
+    matches: impl Fn(&Artifact) -> bool,
+) -> Vec<Listed<'a>> {
+    let matches = &matches;
     let needle_owned: String = listing.search.to_lowercase().chars().take(200).collect();
     let needle = needle_owned.as_str();
     let mut found: Vec<(&Arc<Member>, &Arc<View>, &Artifact)> = fleet
@@ -30,6 +40,7 @@ pub(super) fn select_artifacts(fleet: &Fleet, listing: &Listing, reader: &crate:
                             .created_from
                             .is_none_or(|from| artifact.created_at >= from)
                         && listing.created_to.is_none_or(|to| artifact.created_at < to)
+                        && matches(artifact)
                 })
                 .map(move |artifact| (member, view, artifact))
         })
@@ -46,6 +57,29 @@ pub(super) fn select_artifacts(fleet: &Fleet, listing: &Listing, reader: &crate:
             .cmp(&time(left))
             .then_with(|| right.artifact_id.cmp(&left.artifact_id))
     });
+    found
+}
+
+pub(crate) fn search_readable(
+    app: &App,
+    reader: &crate::bound_privacy::Reader,
+    session: &str,
+    limit: usize,
+    matches: impl Fn(&Artifact) -> bool,
+    project: impl Fn(&Artifact) -> Value,
+) -> Vec<Value> {
+    let (mut fleet, _) = Fleet::scoped_with_books(&app.fleet.directory(), session, "");
+    fleet.0.retain(|(member, _)| crate::bound_privacy::may_read(reader, &member.record));
+    let listing = Listing { session: session.into(), ..Listing::default() };
+    matching_artifacts(&fleet, &listing, reader, matches)
+        .into_iter()
+        .take(limit)
+        .map(|(_, _, artifact)| project(artifact))
+        .collect()
+}
+
+pub(super) fn select_artifacts(fleet: &Fleet, listing: &Listing, reader: &crate::bound_privacy::Reader) -> Vec<PreparedArtifact> {
+    let found = matching_artifacts(fleet, listing, reader, |_| true);
     let limit = usize::try_from(listing.limit.clamp(1, 500)).unwrap_or(1);
     let offset = usize::try_from(listing.offset.max(0)).unwrap_or(0);
     found

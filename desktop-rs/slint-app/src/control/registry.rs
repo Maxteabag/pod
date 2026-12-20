@@ -58,7 +58,7 @@ commands! {
     ClipDelete "recording.delete" "id";
     ClipSendToAgent "recording.send_to_agent" "id";
 
-    PlayArtifact "audio.play_artifact" "id,position_sec?:number,chapter_index?:integer,speed?:number";
+    PlayArtifact "audio.play_artifact" "id,position_sec?:number,chapter_index?:integer,speed?:number,open_player?:boolean";
     AudioPause "audio.pause" "";
     AudioResume "audio.resume" "";
     AudioStop "audio.stop" "";
@@ -203,7 +203,7 @@ fn command_schema(cmd: DesktopCommand, fields: &str) -> Value {
 
 fn description(id: &str) -> String {
     match id {
-        "audio.play_artifact" => "Play a published audio artifact or podcast. Position is absolute within the selected chapter file.".into(),
+        "audio.play_artifact" => "Play a published audio artifact or podcast. Opens the player unless open_player is false. Position is absolute within the selected chapter file.".into(),
         "audio.chapter" => "Go to a zero-based chapter index or step one chapter forward or back.".into(),
         "audio.seek" => "Seek to an absolute position or move by a signed number of seconds.".into(),
         "audio.status" => "Read current artifact playback, position, speed and chapter.".into(),
@@ -435,6 +435,10 @@ mod tests {
             assert!(ids.insert(id), "duplicate command {id}");
             assert_eq!(entry["params_schema"]["type"], "object", "{id}");
             assert!(entry["available"].is_boolean());
+            if id == "audio.play_artifact" {
+                assert_eq!(entry["params_schema"]["properties"]["open_player"]["type"], "boolean");
+                assert_eq!(entry["params_schema"]["required"], json!(["id"]));
+            }
             for field in ["category", "description"] {
                 assert!(
                     !entry[field].as_str().unwrap().is_empty(),

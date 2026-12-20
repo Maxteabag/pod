@@ -1,4 +1,6 @@
 mod audio;
+mod discovery;
+use crate::bound_privacy::Reader;
 mod wave2;
 use super::*;
 use crate::tools::{ToolAnswer, ToolCall};
@@ -12,7 +14,10 @@ const USAGE: &str = "pod-app [--device ID|ios|desktop|all] [--json] [--wait-ms 0
   menubar add TAB [--index N] | menubar remove TAB | menubar pin-dashboard|unpin-dashboard ID
   theme list|get|set THEME | nav ROUTE | chat open SESSION [--host-id ID]
   audio mute|unmute|speed NUMBER | oracle start [--fresh] [--contact NAME] | oracle stop
-  audio play-artifact ID [--position SEC] [--chapter N] [--speed X]
+  audio find|list [QUERY] [--session SESSION] [--limit N] [--json] (all readable sessions, default 20)
+  audio play-artifact ID [--position SEC] [--chapter N] [--speed X] [--background]
+    Chapters are zero-based. Updated apps open the player unless --background is set.
+    During voice turns acknowledge before play, then stay silent.
   audio pause|resume|stop|status | audio seek SEC|--delta SEC | audio chapter INDEX|--next|--prev
   commands [--category NAME] [--search TEXT] | ui
   open artifact|decision|story|dashboard|media|goal ID | open settings SECTION
@@ -49,9 +54,11 @@ impl<'a> Args<'a> {
             };
             let (key, value) = if let Some(pair) = flag.split_once('=') {
                 pair
-            } else if matches!(flag, "json" | "no-activate" | "force" | "next" | "prev")
-                || (matches!(flag, "fresh" | "activate")
-                    && !matches!(it.peek().copied(), Some("true" | "false")))
+            } else if matches!(
+                flag,
+                "json" | "no-activate" | "force" | "background" | "next" | "prev"
+            ) || (matches!(flag, "fresh" | "activate")
+                && !matches!(it.peek().copied(), Some("true" | "false")))
             {
                 (flag, "true")
             } else {
@@ -248,12 +255,18 @@ async fn inspect(app: &App, target: &str, args: &mut Args<'_>) -> Result<Value> 
     }
 }
 
-async fn execute(app: &App, call: &ToolCall, args: &mut Args<'_>) -> Result<Value> {
+async fn execute(
+    app: &App,
+    call: &ToolCall,
+    reader: &Reader,
+    args: &mut Args<'_>,
+) -> Result<Value> {
     let device = args.flags.remove("device");
     let wait_ms = args.number("wait-ms", 0u64)?;
     let target = device.unwrap_or("all");
     let words = args.words.clone();
     match words.as_slice() {
+        ["audio", "find" | "list", rest @ ..] => return discovery::find(app, reader, args, rest),
         ["devices"] => return Ok(json!({"devices":devices(app,target).await?})),
         ["schema"] => return schema::describe(app, target).await,
         ["theme", "list"] => return Ok(json!(schema::THEMES)),
@@ -360,7 +373,7 @@ async fn execute(app: &App, call: &ToolCall, args: &mut Args<'_>) -> Result<Valu
     .await
 }
 
-pub(crate) async fn tool(app: &App, call: &ToolCall) -> ToolAnswer {
+pub(crate) async fn tool(app: &App, call: &ToolCall, reader: &Reader) -> ToolAnswer {
     if call.argv.is_empty()
         || call
             .argv
@@ -376,7 +389,7 @@ pub(crate) async fn tool(app: &App, call: &ToolCall) -> ToolAnswer {
         Err(e) => return ToolAnswer::said(2, e.message()),
     };
     let json = args.flags.remove("json").is_some();
-    match execute(app, call, &mut args)
+    match execute(app, call, reader, &mut args)
         .await
         .and_then(|v| args.done().map(|()| v))
     {
@@ -388,6 +401,8 @@ pub(crate) async fn tool(app: &App, call: &ToolCall) -> ToolAnswer {
                     .is_some_and(|items| items.iter().any(|item| item["status"] == "failed"));
             let shown = if json {
                 value.to_string()
+            } else if matches!(args.words.as_slice(), ["audio", "find" | "list", ..]) {
+                discovery::display(&value)
             } else if let Some(s) = value.as_str() {
                 s.into()
             } else {
