@@ -5,7 +5,7 @@ fn check_spoken_body(window: &crate::AppWindow, expected: &str) {
     use super::row_overlap_checks::{assert_tiled, rect, visit};
     use i_slint_core::{
         accessibility::AccessibleStringProperty, item_rendering::RenderText, item_tree::ItemRc,
-        items::StyledTextItem, lengths::LogicalLength, styled_text::get_raw_text, window::WindowInner,
+        items::{StyledTextItem, TextInput}, lengths::LogicalLength, styled_text::get_raw_text, window::WindowInner,
     };
 
     let root = ItemRc::new_root(WindowInner::from_pub(window.window()).component());
@@ -33,23 +33,30 @@ fn check_spoken_body(window: &crate::AppWindow, expected: &str) {
     check(needed.height > body * 1.5 && needed.height <= height + 1.0 && needed.width <= width + 1.0
         && left >= row_left - 1.0 && left + width <= row_left + row_width + 1.0,
         &format!("wrapped summary fits its row: shaped {needed:?}, field {:?}, row {:?}", rect(&item), rect(&row)));
-    let mut found = 0;
+    let mut prose = false;
+    let mut quote = false;
     visit(&row, &mut |child| {
         if !child.is_visible() { return true; }
-        let Some(label) = child.downcast::<StyledTextItem>() else { return false };
-        let label = label.as_pin_ref();
-        let content = label.text();
-        let words = get_raw_text(&content);
-        if words.starts_with("Written pipeline") || words.starts_with("Quoted authority") {
-            let (x, _, w, h) = rect(child);
-            let size = adapter.renderer().text_size(label, child, Some(LogicalLength::new(w)), RenderText::wrap(label));
-            check((x + w - left - width).abs() <= 1.0 && size.width <= w + 1.0 && size.height <= h + 1.0,
-                &format!("written prose and quote fit the same right edge: {size:?} in {:?}", rect(child)));
-            found += 1;
-        }
+        let (x, _, w, h) = rect(child);
+        let limit = Some(LogicalLength::new(w));
+        let size = if let Some(input) = child.downcast::<TextInput>() {
+            let input = input.as_pin_ref();
+            if !input.text().starts_with("Written pipeline") { return false; }
+            prose = true;
+            adapter.renderer().text_size(input, child, limit, input.wrap())
+        } else if let Some(label) = child.downcast::<StyledTextItem>() {
+            let label = label.as_pin_ref();
+            if !get_raw_text(&label.text()).starts_with("Quoted authority") { return false; }
+            quote = true;
+            adapter.renderer().text_size(label, child, limit, RenderText::wrap(label))
+        } else {
+            return false;
+        };
+        check((x + w - left - width).abs() <= 1.0 && size.width <= w + 1.0 && size.height <= h + 1.0,
+            &format!("written prose and quote fit the same right edge: {size:?} in {:?}", rect(child)));
         false
     });
-    check(found == 2, "measured both the written paragraph and the inset quote");
+    check(prose && quote, "measured selectable plain prose and the inset Markdown quote");
     assert_tiled("wrapped spoken paragraph");
 }
 
@@ -57,7 +64,7 @@ const GIST: &str = "The gist: **three persistent GPT-6.3-Astra agents** reviewed
 const WORDS: &str = "The gist: three persistent GPT-6.3-Astra agents reviewed the pipeline to production. The sidebar showed 1/1/70 for empty chats. See the last word in the report for final authority.";
 
 fn spoken_reply() -> String {
-    format!("<speak>{}</speak>\n## Build report\n\nWritten pipeline checks cover the entire deployment path through the [release process](https://example.com) and its final authority.\n\n> Quoted authority over the pipeline to production rests with the [release owner](https://example.com).", GIST.replacen("gist:", "gist: <vox>um,</vox>", 1))
+    format!("<speak>{}</speak>\n## Build report\n\nWritten pipeline checks cover the entire deployment path through the release process and its final authority.\n\n> Quoted authority over the pipeline to production rests with the [release owner](https://example.com).", GIST.replacen("gist:", "gist: <vox>um,</vox>", 1))
 }
 
 /// Keep the comparison reply visible while the reading face and lane change.
