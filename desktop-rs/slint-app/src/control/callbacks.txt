@@ -504,3 +504,4 @@ UpdatesBridge snooze_decision void string,string,string,int,int
 VoiceBridge choose void string
 VoiceBridge close void -
 VoiceBridge preview void string
+RecordingsBridge recording_action void string,string,string

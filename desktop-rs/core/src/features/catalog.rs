@@ -261,6 +261,41 @@ fn notifications_descriptor() -> FeatureDescriptor {
     }
 }
 
+fn recordings_descriptor() -> FeatureDescriptor {
+    FeatureDescriptor {
+        id: ClarpModule::Recordings,
+        is_core: false,
+        nav_item: Some(NavRailItemSpec {
+            id: "nav.recordings",
+            feature: ClarpModule::Recordings,
+            placement: NavPlacement::Primary,
+            order: 130,
+            icon: "recordings",
+            label: "Recordings",
+            accessible_id: "",
+            action: NavRailAction::Surface("recordings"),
+            badge: None,
+            shortcut: None,
+            in_sidebar_footer: false,
+            sidebar_label: "Recordings",
+            sidebar_accessible_id: "workspace-menu-recordings",
+            workspace_menu_order: Some(35),
+        }),
+        extra_nav_items: Vec::new(),
+        commands: vec![CommandSpec {
+            id: "recordings",
+            feature: ClarpModule::Recordings,
+            shortcut: None,
+            in_palette: true,
+        }],
+        settings_section: None,
+        sse_event_kinds: &["recording.created", "recording.updated", "recording.deleted"],
+        artifact_kinds: &[],
+        data_requirements: &[],
+        cross_host_enabled: false,
+    }
+}
+
 fn intentions_descriptor() -> FeatureDescriptor {
     FeatureDescriptor {
         id: ClarpModule::Intentions,
@@ -607,6 +642,7 @@ pub fn catalog() -> Vec<Box<dyn PodDesktopFeature>> {
         Box::new(feature(ClarpModule::Voice, voice_descriptor)),
         Box::new(feature(ClarpModule::Calls, calls_descriptor)),
         Box::new(feature(ClarpModule::Oracle, oracle_descriptor)),
+        Box::new(feature(ClarpModule::Recordings, recordings_descriptor)),
         Box::new(feature(ClarpModule::Meetings, meetings_descriptor)),
         Box::new(feature(ClarpModule::Stories, stories_descriptor)),
         Box::new(feature(ClarpModule::Goals, goals_descriptor)),

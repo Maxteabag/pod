@@ -43,6 +43,21 @@ commands! {
     PresetApply "preset.apply" "settings?:object,route?,host_id?";
     Refresh "state.refresh" "";
     Back "nav.back" "";
+    ClipOpen "recording.open" "";
+    ClipStart "recording.start" "";
+    ClipPause "recording.pause" "";
+    ClipResume "recording.resume" "";
+    ClipStopSave "recording.stop_save" "";
+    ClipDiscard "recording.discard" "";
+    ClipSearch "recording.search" "query";
+    ClipNotes "recording.notes" "id,notes";
+    ClipTags "recording.tags" "id,tags:array";
+    ClipPlay "recording.play" "id";
+    ClipSeek "recording.seek" "position_sec:number";
+    ClipRename "recording.rename" "id,title";
+    ClipDelete "recording.delete" "id";
+    ClipSendToAgent "recording.send_to_agent" "id";
+
     PlayArtifact "audio.play_artifact" "id,position_sec?:number,chapter_index?:integer,speed?:number";
     AudioPause "audio.pause" "";
     AudioResume "audio.resume" "";
@@ -314,6 +329,12 @@ impl DesktopCommandRegistry {
             )
         })
     }
+    pub(crate) fn recording(action: &str, params: Value) -> Result<(), String> {
+        let id = format!("recording.{action}");
+        let cmd = DEFINITIONS.iter().find(|(_, key, _)| *key == id).ok_or("unknown recording command")?.0;
+        Self::tray(cmd, params)
+    }
+
     pub(crate) fn tray(cmd: DesktopCommand, params: Value) -> Result<(), String> {
         let (Some(app), Some(w)) = (crate::app(), crate::window()) else {
             return Err("window unavailable".into());
@@ -421,6 +442,11 @@ mod tests {
                 );
             }
         }
+        let recording_actions: HashSet<_> = ids.iter().filter_map(|id| id.strip_prefix("recording.")).collect();
+        assert_eq!(recording_actions, HashSet::from([
+            "open", "start", "pause", "resume", "stop_save", "discard", "search",
+            "play", "seek", "rename", "notes", "tags", "delete", "send_to_agent",
+        ]));
         assert_eq!(legacy_ids().len(), 23);
         for &(cmd, id, _) in DEFINITIONS {
             assert!(ids.contains(id), "{cmd:?} not exported");

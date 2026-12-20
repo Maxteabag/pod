@@ -1,0 +1,310 @@
+mod capture;
+use crate::{
+    App, AppWindow, RecordingRow, RecordingsBridge,
+    control::{
+        bindings::*,
+        registry::{
+            DesktopCommand::{self, *},
+            DesktopCommandRegistry,
+        },
+    },
+    playback,
+};
+use capture::Capture;
+use serde_json::{Value, json};
+use slint::ComponentHandle;
+use std::{cell::RefCell, rc::Rc, time::Duration};
+
+thread_local! {
+    static MIC:RefCell<Option<Capture>>=const { RefCell::new(None) };
+    static TIMER:slint::Timer=slint::Timer::default();
+}
+
+pub fn wire(window: &AppWindow) {
+    window
+        .global::<RecordingsBridge>()
+        .bind_recording_action(|action, id, value| {
+            let params = match action.as_str() {
+                "tags" => json!({"id":id.as_str(),"tags":value.split(',').map(str::trim).filter(|s| !s.is_empty()).collect::<Vec<_>>()}),
+                "notes" => json!({"id":id.as_str(),"notes":value.as_str()}),
+                "rename" => json!({"id":id.as_str(),"title":value.as_str()}),
+                "search" => json!({"query":value.as_str()}),
+                _ => json!({"id":id.as_str()}),
+            };
+            if let Err(e) = DesktopCommandRegistry::recording(&action, params)
+                && let Some(w) = crate::window()
+            {
+                w.global::<RecordingsBridge>().set_problem(e.into());
+            }
+        });
+    TIMER.with(|timer| {
+        timer.start(
+            slint::TimerMode::Repeated,
+            Duration::from_millis(250),
+            || {
+                if let (Some(app), Some(w)) = (crate::app(), crate::window()) {
+                    update(&app, &w)
+                }
+            },
+        )
+    });
+}
+
+pub fn open(app: &App, w: &AppWindow) {
+    w.set_surface("recordings".into());
+    crate::updates_view::clear_if_hidden(w);
+    crate::artifacts_library_view::clear_if_hidden(w);
+    crate::intentions_view::clear_if_hidden(w);
+    crate::dashboards_view::clear_if_hidden(w);
+    crate::org_view::clear_if_hidden(w);
+    crate::motion::sync(app, w);
+    app.engine.borrow_mut().recordings_changed();
+    update(app, w);
+}
+
+fn clock(ms: u64) -> String {
+    format!("{:02}:{:02}", ms / 60000, ms / 1000 % 60)
+}
+
+fn update(app: &App, w: &AppWindow) {
+    let visible = w.get_surface() == "recordings";
+    let bridge = w.global::<RecordingsBridge>();
+    MIC.with_borrow_mut(|slot| {
+        if let Some(mic) = slot.as_ref() {
+            // Never keep capturing invisibly or resume on a different Host.
+            if !visible || app.engine.borrow().recording_directory().as_ref() != Ok(&mic.directory)
+            {
+                mic.pause(true);
+            }
+            match mic.done.try_recv() {
+                Ok(Ok(true)) => app.engine.borrow_mut().recordings_saved(),
+                Ok(Ok(false)) => {}
+                Ok(Err(e)) => bridge.set_problem(e.into()),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    bridge.set_problem("Microphone stopped".into())
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    bridge.set_elapsed(clock(mic.elapsed()).into());
+                    bridge.set_paused(mic.paused());
+                    bridge.set_saving(mic.stopping());
+                    bridge.set_capturing(true);
+                    return;
+                }
+            }
+            *slot = None;
+            bridge.set_capturing(false);
+        }
+    });
+    app.engine.borrow_mut().recordings_tick(visible);
+    if !visible {
+        if playback::recording_active() {
+            playback::close()
+        }
+        return;
+    }
+    bridge.set_player(playback::recording_active());
+    let engine = app.engine.borrow();
+    let state = engine.recordings();
+    let status = if state.uploading.is_some() {
+        format!("Uploading · {} pending", state.pending)
+    } else if state.pending > 0 {
+        format!("{} saved locally", state.pending)
+    } else if state.items.len() == 1 {
+        "1 recording".into()
+    } else {
+        format!("{} recordings", state.items.len())
+    };
+    bridge.set_status(if state.notice.is_empty() {
+        status.into()
+    } else {
+        state.notice.as_str().into()
+    });
+    if bridge.get_query() != state.query.as_str() {
+        bridge.set_query(state.query.as_str().into())
+    }
+    if !state.take_rows_changed() {
+        return;
+    }
+    let rows = state
+        .items
+        .iter()
+        .map(|v| {
+            let time = v["recorded_at_ms"]
+                .as_i64()
+                .and_then(chrono::DateTime::from_timestamp_millis)
+                .map(|d| {
+                    d.with_timezone(&chrono::Local)
+                        .format("%b %d, %H:%M")
+                        .to_string()
+                })
+                .unwrap_or_default();
+            let duration = clock(v["duration_ms"].as_u64().unwrap_or_default());
+            let detail = [
+                duration.as_str(),
+                time.as_str(),
+                v["original_filename"]
+                    .as_str()
+                    .or_else(|| v["filename"].as_str())
+                    .unwrap_or_default(),
+            ]
+            .into_iter()
+            .filter(|value| !value.is_empty())
+            .collect::<Vec<_>>()
+            .join("  ·  ");
+            RecordingRow {
+                key: v["id"].as_str().unwrap_or_default().into(),
+                title: v["title"].as_str().unwrap_or("Recording").into(),
+                detail: detail.into(),
+                notes: v["notes"].as_str().unwrap_or_default().into(),
+                tags: v["tags"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+                    .into(),
+            }
+        })
+        .collect();
+    crate::model_sync::sync_model_rc(&bridge.get_clips(), rows, |rows| bridge.set_clips(rows));
+}
+
+pub fn apply(cmd: DesktopCommand, app: &Rc<App>, w: &AppWindow, p: &Value) -> Result<(), String> {
+    if !matches!(cmd, ClipStopSave | ClipDiscard)
+        && !app.features.borrow().is_command_allowed("recordings")
+    {
+        return Err("Recordings unavailable".into());
+    }
+    w.global::<RecordingsBridge>().set_problem("".into());
+    app.engine.borrow_mut().recordings_tick(false);
+    match cmd {
+        ClipOpen => open(app, w),
+        ClipStart => {
+            if MIC.with_borrow(Option::is_some) {
+                return Err("Already recording".into());
+            }
+            if playback::recording_active() {
+                playback::close()
+            }
+            let mic = Capture::start(app.engine.borrow().recording_directory()?)?;
+            MIC.set(Some(mic));
+            open(app, w);
+        }
+        ClipPause | ClipResume | ClipStopSave | ClipDiscard => MIC.with_borrow(|slot| {
+            let mic = slot
+                .as_ref()
+                .filter(|m| !m.stopping())
+                .ok_or("No active recording")?;
+            if matches!(cmd, ClipStopSave | ClipDiscard) {
+                mic.finish(cmd == ClipStopSave)
+            } else {
+                if cmd == ClipResume && app.engine.borrow().recording_directory()? != mic.directory
+                {
+                    return Err("Switch back to the recording Host to resume".into());
+                }
+                mic.pause(cmd == ClipPause)
+            }
+            Ok::<_, String>(())
+        })?,
+        ClipSearch => app
+            .engine
+            .borrow_mut()
+            .search_recordings(p["query"].as_str().ok_or("Missing query")?.into()),
+        ClipSeek => {
+            if !playback::recording_active() {
+                return Err("No recording playing".into());
+            }
+            playback::seek_to(
+                p["position_sec"]
+                    .as_f64()
+                    .filter(|n| *n >= 0.)
+                    .ok_or("Invalid position")?,
+            )
+        }
+        _ => {
+            let id = p["id"]
+                .as_str()
+                .filter(|id| {
+                    !id.is_empty()
+                        && id
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                })
+                .ok_or("Invalid recording ID")?;
+            let clip = app
+                .engine
+                .borrow()
+                .recordings()
+                .items
+                .iter()
+                .find(|v| v["id"] == id)
+                .cloned()
+                .ok_or("Recording not in library")?;
+            match cmd {
+                ClipRename | ClipNotes | ClipTags => {
+                    let patch = match cmd {
+                        ClipRename => {
+                            json!({"title": p["title"].as_str().map(str::trim).filter(|s|!s.is_empty()).ok_or("Missing title")?})
+                        }
+                        ClipNotes => json!({"notes": p["notes"].as_str().ok_or("Missing notes")?}),
+                        _ => {
+                            let tags = p["tags"].as_array().ok_or("Expected a list of tags")?;
+                            if !tags.iter().all(Value::is_string) {
+                                return Err("Expected text tags".into());
+                            }
+                            json!({"tags":tags})
+                        }
+                    };
+                    app.engine.borrow_mut().edit_recording(id, patch);
+                }
+                ClipDelete => {
+                    if playback::recording_active() {
+                        playback::close()
+                    }
+                    app.engine.borrow_mut().delete_recording(id);
+                }
+                ClipSendToAgent => {
+                    let session = app.active_session();
+                    if session.is_empty() || clarp_core::all_hosts::is_peer_session(&session) {
+                        return Err("Select a chat on this Host first".into());
+                    }
+                    let mut draft = app.active_draft();
+                    if !draft.is_empty() {
+                        draft.push('\n');
+                    }
+                    draft.push_str(&format!(
+                        "Recording: {} (pod-recordings get {id})\nAudio: {} (pod-recordings path {id})",
+                        clip["title"].as_str().unwrap_or_default(),
+                        clip["file_path"].as_str().unwrap_or_default()
+                    ));
+                    crate::commands::run(app, w, "chats");
+                    app.set_draft_at(&app.active_id(), &draft, draft.len());
+                    app.focus_composer();
+                }
+                ClipPlay => {
+                    if w.get_surface() != "recordings" {
+                        open(app, w)
+                    }
+                    playback::open(
+                        app,
+                        playback::Request {
+                            key: format!("recording:{id}"),
+                            session: String::new(),
+                            kind: playback::Kind::Audio,
+                            path: format!("/recordings/{id}/audio"),
+                            title: clip["title"].as_str().unwrap_or_default().into(),
+                            filename: clip["filename"].as_str().unwrap_or("recording.wav").into(),
+                            poster: None,
+                            duration_ms: clip["duration_ms"].as_i64().unwrap_or_default(),
+                            autoplay: true,
+                        },
+                    );
+                }
+                _ => return Err("Unknown recording action".into()),
+            }
+        }
+    }
+    update(app, w);
+    Ok(())
+}

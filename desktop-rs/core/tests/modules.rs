@@ -10,7 +10,7 @@ use serde_json::json;
 
 #[test]
 fn canonical_module_ids_keys_and_aliases_cover_all_modules() {
-    assert_eq!(ClarpModule::ALL.len(), 19);
+    assert_eq!(ClarpModule::ALL.len(), 20);
     let expected = [
         (ClarpModule::Chats, "chats", "chats"),
         (ClarpModule::Settings, "settings", "settings"),
@@ -22,6 +22,7 @@ fn canonical_module_ids_keys_and_aliases_cover_all_modules() {
         (ClarpModule::Calls, "calls", "calls"),
         (ClarpModule::Oracle, "oracle", "oracle"),
         (ClarpModule::Meetings, "meetings", "meetings"),
+        (ClarpModule::Recordings, "recordings", "recordings"),
         (ClarpModule::Stories, "stories", "stories"),
         (ClarpModule::Dashboards, "dashboards", "dashboards"),
         (ClarpModule::Goals, "goals", "goals"),
@@ -77,7 +78,7 @@ fn presets_match_standard_minimal_and_full_profiles() {
     }
     assert_eq!(ModulePreset::Standard.modules().len(), 6);
     assert_eq!(ModulePreset::Minimal.modules().len(), 3);
-    assert_eq!(ModulePreset::Full.modules().len(), 19);
+    assert_eq!(ModulePreset::Full.modules().len(), 20);
 }
 
 #[test]
@@ -414,4 +415,23 @@ fn artifact_feed_and_transcription_helpers_follow_enabled_consumers() {
     prefs::set_text(&mut settings, "modulespreset", "minimal").unwrap();
     assert!(!needs_artifacts_and_attention_feed(&settings, None));
     assert!(!needs_transcription_capabilities(&settings, None));
+}
+
+#[test]
+fn recordings_can_override_workspace_mode_but_not_a_host_manifest() {
+    let mut settings = Settings::in_memory();
+    let enabled = |s: &Settings| module_enabled(s, None, ClarpModule::Recordings);
+    assert!(enabled(&settings));
+    prefs::set_text(&mut settings, "recordingsmodule", "off").unwrap();
+    assert!(!enabled(&settings));
+    assert!(module_enabled(&settings, None, ClarpModule::Meetings));
+    prefs::set_text(&mut settings, "modulespreset", "minimal").unwrap();
+    prefs::set_text(&mut settings, "recordingsmodule", "on").unwrap();
+    assert!(enabled(&settings));
+    let host = HostModuleManifest::from_server_info(
+        json!({"capabilities":{"features":["module_manifest"]},"modules":["chats"]}).as_object().unwrap()
+    );
+    assert!(!module_enabled(&settings, Some(&host), ClarpModule::Recordings));
+    prefs::set_text(&mut settings, "recordingsmodule", "auto").unwrap();
+    assert!(!enabled(&settings));
 }

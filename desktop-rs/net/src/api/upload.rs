@@ -137,3 +137,71 @@ impl ApiClient {
         result
     }
 }
+
+impl ApiClient {
+    pub fn patch_recording(&self, tag: &str, path: &str, patch: Value) {
+        self.send_json(
+            tag,
+            Method::PATCH,
+            path,
+            &[],
+            Body::Json(patch),
+            None,
+            JsonMode::Normal,
+        );
+    }
+
+    pub fn save_recording(&self, tag: &str, upload: Upload, duration: u64) {
+        self.send_json(
+            tag,
+            Method::POST,
+            "/recordings",
+            &[],
+            Body::Recording(upload, duration),
+            None,
+            JsonMode::Normal,
+        );
+    }
+
+    // Both stages use the original pairing, including after a Host switch.
+    pub(super) async fn execute_recording(
+        &self,
+        tag: &str,
+        url: Url,
+        auth: Option<HeaderValue>,
+        mut upload: Upload,
+        duration: u64,
+    ) -> ApiReply {
+        let body = if upload.size > 2 * CHUNK {
+            let mut target = url.clone();
+            target.set_path(&format!(
+                "{}/upload",
+                url.path().trim_end_matches("/recordings")
+            ));
+            upload.chunked = true;
+            let mut data = json!({
+                "upload_id": upload.id, "filename": upload.name, "mime_type": upload.content_type,
+                "duration_ms": duration, "source_device": "Desktop", "auto_transcribe": false
+            });
+            let reply = self.execute_upload(tag, target, auth.clone(), upload).await;
+            let ApiReply::Json { object, .. } = reply else {
+                return reply;
+            };
+            if let Some(path) = object.get("path") {
+                data["path"] = path.clone();
+            }
+            Body::Json(data)
+        } else {
+            Body::Recording(upload, duration)
+        };
+        self.execute_mutate_json(
+            tag,
+            Method::POST,
+            url,
+            auth,
+            body,
+            Some(std::time::Duration::from_secs(180)),
+        )
+        .await
+    }
+}

@@ -319,6 +319,7 @@ pub struct ApiClient {
 
 enum Body {
     Upload(Upload),
+    Recording(Upload, u64),
     None,
     Json(Value),
     Bytes { body: Vec<u8>, content_type: String, headers: Vec<(String, String)> },
@@ -715,6 +716,8 @@ impl ApiClient {
         self.runtime.spawn(async move {
             let reply = if let Some(read) = read {
                 this.execute_get_json(&tag, url, auth, generation, read, timeout, mode).await
+            } else if let Body::Recording(upload, duration) = body {
+                this.execute_recording(&tag, url, auth, upload, duration).await
             } else if let Body::Upload(upload) = body {
                 this.execute_upload(&tag, url, auth, upload).await
             } else {
