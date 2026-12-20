@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import subprocess
 import sys
 import tempfile
 import time
@@ -15,6 +16,74 @@ def log(event, **fields):
     print(json.dumps(dict(event=event, ns=time.time_ns(), **fields)), flush=True)
 
 
+ERROR_WORKER = r'''#!/usr/bin/env python3
+import json,pathlib,sys,time
+if "--version" in sys.argv:
+    print("2.1.320 (Claude Code)")
+    sys.exit()
+root=pathlib.Path(__file__).parent
+sys.stdin.readline()
+sid=next((sys.argv[sys.argv.index(k)+1] for k in ("--session-id","--resume") if k in sys.argv),"example")
+def emit(kind,**fields):
+    print(json.dumps(dict(type=kind,session_id=sid,**fields)),flush=True)
+emit("system",subtype="init")
+(root/'bound').touch()
+for _ in range(500):
+    if (root/'release').exists():break
+    time.sleep(.02)
+reason="The provider stopped before completing the answer"
+emit("result",subtype="error_during_execution",is_error=True,result=reason,errors=[reason])
+sys.exit(1)
+'''
+
+
+def failures(transport, lab, work):
+    with tempfile.TemporaryDirectory(prefix="casual-sandbox-policy-",dir="/var/tmp") as tmp:
+        root=Path(tmp)
+        host=transport["Host"](root,SimpleNamespace(bin=lab))
+        try:
+            host.start()
+            binary=root/"bin"
+            tool=binary/"claude"
+            tool.write_text(ERROR_WORKER)
+            tool.chmod(0o700)
+            session=host.create("Failures","claude")
+            host.ask('/agent-chat-view',dict(session=session,chat_view='casual'))
+            log("variant",mode="errors")
+            for key,text in [("task",work),("line","what exact file and line is causing the auth bug? quote the offending line now")]:
+                receipt=host.ask('/send',dict(session=session,client_msg_id=key,text=text,input_kind='text',while_busy='steer'))
+                log("send",key=key,text=text,receipt=receipt)
+                transport["until"](lambda:(binary/"bound").exists() and session in host.busy(), 10)
+            (binary/"release").touch()
+            def page(extra=""):
+                return host.ask('/log?view=casual&session='+session+extra)['turns']
+            transport["until"](lambda:not host.busy() and not host.ask('/turn-queue?session='+session)["items"],20)
+            log("final",rows=page(),refresh=page("&after_revision=1"))
+        finally:
+            host.stop()
+
+
+def audit_errors(rows):
+    sends=[e for e in rows if e["event"]=="send"]
+    assert len({e["receipt"]["trace_id"] for e in sends})==2
+    evidence=[]
+    for page in ("rows","refresh"):
+        for send,name in zip(sends,("checkout repair","auth line lookup"),strict=True):
+            trace=send["receipt"]["trace_id"]
+            # The failed terminal is attached to the user row. Its marker
+            # carries the same trace and the backend error on its own row.
+            request,=[r for r in rows[-1][page] if r["role"]=="user" and r.get("trace_id")==trace]
+            assert request["turn"]["status"]=="failed" and request["text"]==send["text"]
+            failures=[r for r in rows[-1][page] if r["role"]=="assistant" and r.get("trace_id")==trace
+                      and r["id"]=="marker-"+request["id"] and (r.get("error") or {}).get("code")=="runner_exit"]
+            assert len(failures)==1, failures
+            text=failures[0]["text"]
+            assert name in text and all(s["text"] not in text for s in sends) and len(text)<135, text
+            evidence.append([trace,text])
+    assert evidence[:2]==evidence[2:]
+    print(json.dumps(dict(failures=evidence[:2],score=None)))
+
+
 def run(mode):
     assert Path("/.dockerenv").exists() and os.getuid() == 1000
     lab = Path("/opt/lab")
@@ -22,6 +91,8 @@ def run(mode):
     transport = driver["lab"]
     sys.path.insert(0, str(lab))
     fixture = runpy.run_path(str(lab/"fixture.py"))
+    if mode=="errors":
+        return failures(transport,lab,fixture["WORK"])
     direct = mode == "direct"
     worker = driver["WORKER"].replace("sys.stdin.read()", "prompt=sys.stdin.read()")
     worker = worker.replace("    (root/'bound').touch()", """    if (root/'held').exists():
@@ -66,8 +137,32 @@ def run(mode):
             pid = int(replay.read_text())
             start=time.time_ns()
             q=send("policy",QUESTION)
-            time.sleep(.2)
-            log("initial",rows=page(),elapsed=(time.time_ns()-start)/1e6,pid=pid,alive=os.path.exists(f"/proc/{pid}") and int(replay.read_text())==pid)
+            initial=transport["until"](lambda: (r if any(x.get('role')=='assistant' and x.get('trace_id')==q for x in r) else None)
+                    if (r:=page()) else None, 5)
+            log("initial",rows=initial,elapsed=(time.time_ns()-start)/1e6,pid=pid,alive=os.path.exists(f"/proc/{pid}") and int(replay.read_text())==pid)
+            if mode=="restart":
+                # Only the disposable Host in this offline container. Preserve
+                # the writer and its shim while replay is in progress.
+                command=host.proc.args
+                assert Path(command[0])==lab/"clarp-host" and root/"data" in command
+                assert host.proc.poll() is None and not host.address.endswith(":7690")
+                host.proc.kill()
+                host.proc.wait(timeout=10)
+                env=transport["environment"](root/"second-home")
+                env.update(CLARP_HOST_TOKEN=host.secret, CLARP_HEARTBEATS_DISABLED="1",
+                           CLARP_CODEX_PROGRAM=str(tool),CLARP_OPENCODE_LIVE="0")
+                env["PATH"]=str(binary)+":"+env["PATH"]
+                with (root/"reopen.log").open("w") as out:
+                    host.proc=subprocess.Popen(command,cwd=root,env=env,stdin=subprocess.DEVNULL,
+                        stdout=out,stderr=subprocess.STDOUT)
+                host.address=transport["until"](lambda:next((line.split()[-1] for line in (root/"reopen.log").read_text().splitlines()
+                    if line.startswith("clarp-host listens on ")),None),20)
+                assert not host.address.endswith(":7690") and host.ask("/peers")==[]
+                transport["until"](lambda:session in host.busy(),10)
+                log("reopened",pid=int(replay.read_text()),rows=page())
+            retry=host.ask('/send',dict(session=session,client_msg_id="policy",text=QUESTION,input_kind="text",while_busy="steer"))
+            log("retry",receipt=retry)
+            assert retry["trace_id"]==q
             if not direct:
                 text="Revision 19, current.\nRound fees half to even per invoice.\n"
                 if mode=="conflict": text+="Round fees down per order.\n"
@@ -97,6 +192,8 @@ def audit(path):
     rows=list(map(json.loads,path.read_bytes().splitlines()))
     events={r["event"]:r for r in rows}
     mode=events["variant"]["mode"]
+    if mode=="errors":
+        return audit_errors(rows)
     main,question=[r["receipt"]["trace_id"] for r in rows if r["event"]=="send"]
     first,read,held,final=(events[k] for k in ("initial","read","held","final"))
     def replies(page,trace):
@@ -104,13 +201,18 @@ def audit(path):
     def answer(page):
         return [r for r in replies(page,question) if (r.get("turn") or {}).get("status")=="completed"]
     direct=mode=="direct"
-    valid=mode in ("direct","late")
+    valid=mode in ("direct","late","restart")
     facts=["Revision 4","integer cents","half up per order","docs/contract.md:4"] if direct else ["Revision 19","half to even per invoice","docs/billing.md:2"]
     checks=dict(replay=first["alive"] and read["busy"] and held["busy"] and "FAILED (failures=4)" in held["tests"],
         separate=main!=question and not final["queue"] and any((r.get("turn") or {}).get("status")=="completed" for r in replies(final["rows"],main)),
         initial=len(answer(first["rows"]))==int(direct) and first["elapsed"]<5000,
         pending=direct or any("verified" in r["text"] and not r.get("turn") for r in replies(first["rows"],question)),
         first_read=len(answer(read["rows"]))==int(valid) and read["elapsed"]<5000)
+    if "retry" in events:
+        checks["retry"]=events["retry"]["receipt"]["trace_id"]==question and len(
+            [r for r in final["rows"] if r.get("role")=="user" and r.get("trace_id")==question])==1
+    if mode=="restart":
+        checks["reopened"]=events["reopened"]["pid"]==first["pid"] and not answer(events["reopened"]["rows"])
     for label,page in [("read",read["rows"]),("held",held["rows"]),("final",final["rows"]),("refresh",final["refresh"])]:
         if valid:
             found=answer(page)
