@@ -70,7 +70,33 @@ pub(crate) async fn decide(
             "I don’t have a confirmed replay result for the current request.".into(),
         ));
     }
+    let progress = matches!(
+        words.as_str(),
+        "any progress" | "any updates" | "any update" | "status" | "progress"
+    );
+    let observed = member
+        .agent
+        .view()
+        .status
+        .live
+        .as_ref()
+        .filter(|l| l.origin.is_user())
+        .map(|l| l.turn.0);
     let mut mirror = mirror::snapshot(member).await?;
+    if progress
+        && let Some(turn) = observed
+        && mirror["brief"]
+            .as_str()
+            .is_some_and(|s| s.to_lowercase().contains("replay"))
+    {
+        return Ok((
+            Action::Progress {
+                turn,
+                replay_status: true,
+            },
+            String::new(),
+        ));
+    }
     if cancels_replay(&words)
         && mirror["brief"]
             .as_str()

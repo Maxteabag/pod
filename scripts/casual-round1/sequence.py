@@ -90,7 +90,7 @@ def run(root, scenario):
         else:
             assert paths == {"auth.py"} and "FAILED (failures=3)" in tests.stderr
             assert [p["role"] for p in prompts] == ["initial", "mixed"]
-            assert prompts[1]["ns"] > end["ns"] and prompts[1]["active"] == CASES[scenario][1][1]
+            assert prompts[1]["ns"] > end["ns"] and prompts[1]["active"].strip() == CASES[scenario][1][1]
             record("handoff", delay_ms=(prompts[1]["ns"]-sends[1])/1e6)
         record("verified", scenario=scenario, score=None)
     finally:
