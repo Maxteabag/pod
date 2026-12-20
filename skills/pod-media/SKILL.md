@@ -31,7 +31,13 @@ the bytes inline. Use the saved path directly.
 For an authenticated client, POST JSON to `/upload/chunked/start` with
 `filename` and optional `session`, `upload_id`, `content_type`, `total_size`.
 PUT raw bytes to `/upload/chunked/{chunk_upload_id}` with `X-Chunk-Offset`
-starting at zero. Check `received_bytes` after each piece (32 MiB maximum).
+starting at zero for a new upload. On contract 278 with `chunked_upload_resume`,
+repeat start after an interruption with the same session, upload_id, filename
+and total_size. Use the returned token and start at `received_bytes` (zero for
+a fresh upload, `resumed: true` for an existing one). A 409 chunk offset
+mismatch includes the committed offset in `received_bytes`. Only continue
+with the same source file and supply its SHA-256 at finish.
+Check `received_bytes` after each piece (32 MiB maximum).
 Retry the same bytes at the same offset. POST JSON with optional `sha256`
 to the same URL plus `/finish`, or DELETE the staging URL to abort.
 Incomplete uploads expire after 24 hours of inactivity. Keep using the
