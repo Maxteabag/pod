@@ -46,6 +46,11 @@ CASES = (
     "Audio lifecycle",
     "Vocabulary",
     "Quota monitor",
+    "Recording module follow-up",
+    "Dictated company name",
+    "Delivered research report",
+    "Thinking aloud",
+    "Hygiene sweep",
 )
 
 
@@ -175,6 +180,7 @@ def run(args, save, evidence):
         mirror,
         args.provider,
         str(args.repeat),
+        args.scope,
     ]
     ssh = [
         "ssh",
@@ -218,6 +224,7 @@ def run(args, save, evidence):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--scope", choices=["all", "intentions"], default="all")
     parser.add_argument("--repeat", type=int, default=2)
     parser.add_argument(
         "--keep-mirror",
@@ -247,6 +254,7 @@ def main():
         }
         for r in range(1, args.repeat + 1)
         for i, name in enumerate(CASES, 1)
+        if args.scope == "all" or i <= 6 or i >= 24
     }
 
     def save(item=None, error=""):

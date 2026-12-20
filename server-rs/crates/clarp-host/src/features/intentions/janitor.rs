@@ -1,5 +1,9 @@
 //! Chat-scoped debounce and serialized application of structured janitor actions.
 
+mod context;
+mod evidence;
+pub(super) mod hygiene;
+use evidence::{concrete, supporting_reply};
 use std::time::{Duration, Instant};
 
 use clarp_intentions::model::{
@@ -54,6 +58,7 @@ enum Action {
         evidence: Option<String>,
     },
     RefineMerge {
+        title: Option<String>,
         id: String,
         summary: String,
     },
@@ -112,7 +117,7 @@ pub(super) async fn run_chat(app: App, agent: String, mut inbox: mpsc::Unbounded
     }
 }
 
-// One inference can return only one action. Keep a fast answer with
+// Keep a fast answer with
 // its prompt, but let each subsequent reply see the previous write.
 fn exchanges(rows: &[Row]) -> impl Iterator<Item = &[Row]> {
     rows.split_inclusive(|row| !row.user)
@@ -199,44 +204,71 @@ async fn run_batch(app: &App, agent: &str, rows: &[Row]) {
     let open_items = before.iter().map(|r| json!({
         "id":r.id,"kind":r.kind,"title":clip(&r.title, 240),"summary":clip(&r.summary, 1200),"state":r.status,
     })).collect::<Vec<_>>();
+    let recent = context::recent(member, &rows[0]).await;
     let input = json!({
-        "messages":rows.iter().map(|r| json!({
-            "role": if r.user {"user"} else {"assistant"}, "text":clip(&r.text, 16000),
-        })).collect::<Vec<_>>(),
+        "recent_context":recent,
+        "context_rule":"Read only for references and transcription corrections. Never create or verify from context.",
+        "messages":context::messages(&rows),
         "open_intentions":open_items,
     });
     let start = Instant::now();
-    let evaluated = inference::evaluate(app, ("intentions", "capture"), chat, &config, &policy, &input).await;
+    let evaluated = inference::evaluate(
+        app,
+        ("intentions", "capture"),
+        chat,
+        &config,
+        &policy,
+        &input,
+    )
+    .await;
     let latency = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
     match evaluated {
-        Err(Failure::Skipped(reason)) => {
-            record(app, "intentions", "capture", "skipped", Some(0), latency, Some(reason))
-        }
-        Err(Failure::Error(reason, tokens)) => {
-            record(app, "intentions", "capture", "error", tokens, latency, Some(reason))
-        }
+        Err(Failure::Skipped(reason)) => record(
+            app,
+            "intentions",
+            "capture",
+            "skipped",
+            Some(0),
+            latency,
+            Some(reason),
+        ),
+        Err(Failure::Error(reason, tokens)) => record(
+            app,
+            "intentions",
+            "capture",
+            "error",
+            tokens,
+            latency,
+            Some(reason),
+        ),
         Ok((verdict, tokens)) => {
             // Recheck the configuration and identity after the network call. An owner policy
             // change or chat switch invalidates the result even when the request had been sent.
-            let still_current = runtime_config(app, "intentions", "capture").as_ref()
-                == Some(&(config, policy))
-                && app
-                    .fleet
-                    .directory()
-                    .by_id(agent)
-                    .is_some_and(|m| m.record.conversation_id == chat.conversation_id);
+            let still_current =
+                runtime_config(app, "intentions", "capture").as_ref() == Some(&(config, policy))
+                    && app.fleet.directory().by_id(agent).is_some_and(|m| {
+                        m.record == *chat && m.agent.view().status.moved.is_none()
+                    });
             let outcome = if still_current {
-                serde_json::from_value(verdict)
+                serde_json::from_value::<Verdict<Action>>(verdict)
                     .ok()
                     .map_or(Err("janitor_action_invalid"), |action| {
-                        apply(app, session, &rows, &before, action)
+                        apply(app, session, &rows, &before, action.actions())
                     })
             } else {
                 Err("janitor_configuration_or_chat_changed")
             };
             match outcome {
                 Ok(outcome) => record(app, "intentions", "capture", outcome, tokens, latency, None),
-                Err(reason) => record(app, "intentions", "capture", "error", tokens, latency, Some(reason)),
+                Err(reason) => record(
+                    app,
+                    "intentions",
+                    "capture",
+                    "error",
+                    tokens,
+                    latency,
+                    Some(reason),
+                ),
             }
         }
     }
@@ -248,37 +280,29 @@ pub(super) fn clip(text: &str, count: usize) -> &str {
         .map_or(text, |(end, _)| &text[..end])
 }
 
-fn concrete(evidence: &str, rows: &[Row]) -> bool {
-    let receipt = evidence.split_whitespace().any(|word| {
-        let word = word.trim_matches(|c: char| !c.is_ascii_alphanumeric());
-        (7..=64).contains(&word.len())
-            && word.bytes().all(|b| b.is_ascii_hexdigit())
-            && word.bytes().any(|b| b.is_ascii_digit())
-    });
-    // Demand an observable receipt in the actual committed reply. A promise
-    // that happens to mention a path is insufficient.
-    let lower = evidence.to_ascii_lowercase();
-    let promise = [
-        "i will",
-        "i'll",
-        "i can",
-        "going to",
-        "will run",
-        "will create",
-        "would",
-        "plan to",
-    ]
-    .iter()
-    .any(|phrase| lower.contains(phrase));
-    let check = (lower.contains("passed") || lower.contains("exit code 0"))
-        && lower.bytes().any(|b| b.is_ascii_digit());
-    let artifact =
-        (lower.contains("wrote ") || lower.contains("created ") || lower.contains("published "))
-            && (lower.contains('/') || lower.contains("artifact"));
-    evidence.len() <= 2_000
-        && !promise
-        && (receipt || check || artifact)
-        && rows.iter().any(|r| !r.user && r.text.contains(evidence))
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Verdict<T> {
+    Many { actions: Vec<T> },
+    Single(T),
+}
+
+impl<T> Verdict<T> {
+    fn actions(self) -> Vec<T> {
+        match self {
+            Self::Many { actions } => actions,
+            Self::Single(action) => vec![action],
+        }
+    }
+}
+
+fn finish_task(request: &mut UpsertIntentionRequest, evidence: String) {
+    request.status = Some("verified_done".into());
+    request.append_evidence = Some(vec![IntentionEvidence {
+        kind: "reply_receipt".into(),
+        label: evidence,
+        target: String::new(),
+    }]);
 }
 
 fn answer_question(
@@ -292,11 +316,7 @@ fn answer_question(
     if answer.trim().is_empty() || evidence.is_empty() || evidence.len() > 2000 {
         return false;
     }
-    let Some(reply) = rows
-        .iter()
-        .rev()
-        .find(|r| !r.user && r.text.contains(evidence))
-    else {
+    let Some(reply) = supporting_reply(evidence, rows) else {
         return false;
     };
     request.kind = Some("question".into());
@@ -317,20 +337,44 @@ fn apply(
     session: &str,
     rows: &[Row],
     before: &[TrackedIntentionRecord],
-    action: Action,
+    actions: Vec<Action>,
 ) -> Result<&'static str, &'static str> {
     let root = super::root(app);
     let now = app.clock.now_ms();
-    let _lock = lock_store();
-    let mut records = load_tracked_records(&root, now);
-    let Some((id, outcome)) = apply_action(&mut records, session, rows, before, action, now)?
-    else {
+    let lock = lock_store();
+    let mut records = clarp_intentions::store::try_load_tracked_records(&root, now)
+        .map_err(|_| "intention_read_failed")?;
+    // Deduplicate replays against the store at entry. Separate requests
+    // in one user message may legitimately share the prompt id.
+    let replay = records
+        .iter()
+        .filter(|r| r.owner_session == session)
+        .any(|r| {
+            r.prompt_entries
+                .iter()
+                .any(|p| rows.iter().any(|q| q.user && q.id == p.message_id))
+        });
+    let mut titles = std::collections::HashSet::new();
+    let mut changes = Vec::new();
+    for action in actions {
+        if let Action::Create { title, .. } = &action
+            && (replay || !titles.insert(title.trim().to_lowercase()))
+        {
+            continue;
+        }
+        if let Some(change) = apply_action(&mut records, session, rows, before, action, now)? {
+            changes.push(change);
+        }
+    }
+    let Some(&(_, outcome)) = changes.last() else {
         return Ok("ignored");
     };
     save_tracked_records(&root, &records).map_err(|_| "intention_write_failed")?;
-    drop(_lock);
-    app.hub
-        .publish(json!({"type":"intention-updated","id":id}), now);
+    drop(lock);
+    for (id, _) in changes {
+        app.hub
+            .publish(json!({"type":"intention-updated","id":id}), now);
+    }
     Ok(outcome)
 }
 
@@ -366,24 +410,19 @@ fn apply_action(
             answer,
             evidence,
         } if !prompts.is_empty() => {
-            if records
-                .iter()
-                .filter(|r| r.owner_session == session)
-                .any(|r| {
-                    r.prompt_entries
-                        .iter()
-                        .any(|p| prompts.iter().any(|q| q.id == p.message_id))
-                })
-            {
-                return Ok(None);
-            }
             request.kind = kind;
             // A fast reply may have settled in the same debounce window as its question.
-            if request.kind.as_deref() == Some("question")
-                && let (Some(answer), Some(quote)) = (answer, evidence)
+            if let Some(quote) = evidence
                 && let Some(last_user) = rows.iter().rposition(|r| r.user)
             {
-                answer_question(&mut request, &rows[last_user + 1..], &answer, &quote, now);
+                let replies = &rows[last_user + 1..];
+                if request.kind.as_deref() == Some("question") {
+                    if let Some(answer) = answer {
+                        answer_question(&mut request, replies, &answer, &quote, now);
+                    }
+                } else if concrete(&quote, replies) {
+                    finish_task(&mut request, quote);
+                }
             }
             request.title = Some(clip(&title, 240).to_owned());
             request.summary = Some(clip(&summary, 4000).to_owned());
@@ -391,7 +430,8 @@ fn apply_action(
             request.prompt_entries = Some(prompts);
             (crate::ids::uuid(), "created")
         }
-        Action::RefineMerge { id, summary } if !prompts.is_empty() => {
+        Action::RefineMerge { id, summary, title } if !prompts.is_empty() => {
+            request.title = title.map(|t| clip(&t, 240).to_owned());
             request.summary = Some(clip(&summary, 4000).to_owned());
             request.prompt_entries = Some(prompts);
             (id, "updated")
@@ -437,12 +477,7 @@ fn apply_action(
             (id, "closed")
         }
         Action::VerifyDone { id, evidence, .. } if concrete(&evidence, rows) => {
-            request.status = Some("verified_done".into());
-            request.append_evidence = Some(vec![IntentionEvidence {
-                kind: "reply_receipt".into(),
-                label: evidence,
-                target: String::new(),
-            }]);
+            finish_task(&mut request, evidence);
             (id, "closed")
         }
         Action::Cancel { id } if !prompts.is_empty() => {
@@ -570,6 +605,35 @@ mod tests {
             text: text.into(),
             user,
             at_ms: 1,
+        }
+    }
+
+    #[test]
+    fn receipts_include_substantive_work_and_reject_deferrals_even_when_cropped() {
+        for quote in [
+            "Build 3514",
+            "Merged PR #487",
+            "Updated the billing dashboard",
+            "Deployed api-gateway",
+            "Dismissed ticket 401",
+            "Saved /docs/review.md",
+            "Parking demand peaks during ferry arrivals. Forecast arrivals from public schedules and pilot a live availability board at the terminal.",
+        ] {
+            assert!(concrete(quote, &[row(false, quote)]), "{quote}");
+            assert!(!concrete(quote, &[row(true, quote)]));
+            assert!(!concrete(
+                quote,
+                &[row(false, &format!("I’ll check {quote}"))]
+            ));
+        }
+        for text in [
+            "OK",
+            "Done.",
+            "I will publish the report tomorrow.",
+            "Build 3514 is still running.",
+            "Let me check the data and get back to you with the complete report, including proposed opportunities and implementation costs.",
+        ] {
+            assert!(!concrete(text, &[row(false, text)]), "{text}");
         }
     }
 

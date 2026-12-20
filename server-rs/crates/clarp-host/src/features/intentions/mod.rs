@@ -57,10 +57,12 @@ pub fn build(build: &FeatureBuild<'_>) -> Result<Arc<dyn PodHostFeature>, String
         auto_capture: build.config.intentions_auto_capture,
         observer: OnceLock::new(),
         deliveries: Arc::default(),
+        hygiene: Arc::default(),
     }))
 }
 
 struct Intentions {
+    hygiene: Arc<janitor::hygiene::Worker>,
     deliveries: Arc<delivery::Deliveries>,
     /// `intentions.auto_capture`: allow legacy capture without a model.
     auto_capture: bool,
@@ -82,7 +84,7 @@ impl PodHostFeature for Intentions {
     }
 
     fn routes(&self) -> Router<App> {
-        routes::routes()
+        routes::routes().merge(self.hygiene.routes())
     }
 
     fn start_workers(&self, ctx: &FeatureContext<'_>) {
@@ -93,6 +95,7 @@ impl PodHostFeature for Intentions {
             && !inference::has_personal_codex_subscription_lane();
         self.observer.get_or_init(|| observer::start(ctx.app, legacy));
         tokio::spawn(janitor::idle_loop(ctx.app.clone()));
+        tokio::spawn(self.hygiene.clone().periodic(ctx.app.clone()));
     }
 
     fn service(&self) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
