@@ -13,6 +13,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
+use slint::ComponentHandle;
 
 use super::{Stage, check, control, run_stages, shot};
 use crate::headless;
@@ -38,6 +39,32 @@ fn label(id: &str) -> String {
 
 fn clipboard() -> String {
     std::env::var_os("CLARP_TEST_CLIPBOARD").and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default()
+}
+
+fn scroll_source(x: f32, y: f32, delta: f32) {
+    use slint::platform::Key;
+    headless::hold(Key::Shift);
+    headless::wheel(x + 24., y + 12., delta);
+    headless::release(Key::Shift);
+}
+
+fn code_bounds(window: &crate::AppWindow, scene: &str, id: &str) {
+    let Some(input) = element(id) else {
+        check(false, "missing code input");
+        return;
+    };
+    let (x, y, width, height) = super::rect(&input);
+    let frame = if id == "code-input" { "code-block" } else { "reader-source-viewport" };
+    let Some(view) = element(frame) else {
+        check(false, "missing source viewport");
+        return;
+    };
+    let (left, top, w, h) = super::rect(&view);
+    let scale = window.window().scale_factor();
+    let bounds = [x.max(left), y.max(top), (x + width).min(left + w), (y + height).min(top + h)]
+        .map(|v| (v * scale).round() as i32);
+    check(bounds[0] < bounds[2] && bounds[1] < bounds[3],
+        &format!("visible code {scene} {bounds:?} at {scale}x"));
 }
 
 pub(super) fn codeblocks_check(out: String) {
@@ -66,6 +93,12 @@ pub(super) fn codeblocks_check(out: String) {
     };
     let (o1, o2, o3, o4, o5) = (out.clone(), out.clone(), out.clone(), out.clone(), out.clone());
     let (s1, s2, s3, s4, s5, s6) = (since.clone(), since.clone(), since.clone(), since.clone(), since.clone(), since);
+    let expected_theme = theme.clone();
+    let selected = out.clone();
+    let scrolled = out.clone();
+    let origin = Rc::new(Cell::new(None));
+    let start = origin.clone();
+    let moved = origin.clone();
     let mut stages: Vec<Stage> = vec![
         ("live", Box::new(move |app, _, _| {
             // Replacing the history before the initial request returns can
@@ -81,7 +114,7 @@ pub(super) fn codeblocks_check(out: String) {
             crate::pump();
             true
         })),
-        ("drawn", Box::new(move |app, _, _| {
+        ("drawn", Box::new(move |app, window, _| {
             let loaded = app.engine.borrow().conversation("rachel").is_some_and(|c| !c.loading() && c.rows().iter().any(|r| r.id.as_str() == "a2"));
             if !loaded || element("code-copy").is_none() || !settled(&s1, 800) {
                 return false;
@@ -89,6 +122,14 @@ pub(super) fn codeblocks_check(out: String) {
             check(label("code-block") == "Python", &format!("the code's line names its language: {:?}", label("code-block")));
             check(element("code-expand").is_some(), "the code's header has an Expand icon");
             check(element("table-expand").is_some(), "the table wider than the chat has an expand icon");
+            super::gallery::verify_theme("code header", &expected_theme);
+            if let Ok(requested) = std::env::var("CLARP_LANGUAGE")
+                && clarp_core::i18n::LANGUAGES.iter().any(|language| language.tag == requested)
+            {
+                let active = clarp_core::i18n::current();
+                check(active == requested, &format!("code locale {requested} active {active}"));
+            }
+            code_bounds(window, "codeblocks-01-header", "code-input");
             shot(&o1, "codeblocks-01-header");
             check(press("code-copy"), "the code's copy icon is pressed");
             check(clipboard() == CODE, &format!("its copy puts the code on the clipboard: {:?}", clipboard()));
@@ -101,6 +142,36 @@ pub(super) fn codeblocks_check(out: String) {
                 return false;
             }
             check(label("code-copy") == clarp_core::i18n::translate("", "Copy code", "", None, &[]), &format!("after a moment it says Copy code again: {:?}", label("code-copy")));
+            let Some(input) = element("code-input") else { return false };
+            let Some(frame) = element("code-block") else { return false };
+            let (x, y, width, _) = super::rect(&input);
+            if width > frame.size().width {
+                start.set(Some((x, y)));
+                scroll_source(x, y, -120.);
+            }
+            true
+        })),
+        ("pan the long source line", Box::new(move |_, window, elapsed| {
+            let Some((x, y)) = moved.get() else { return true };
+            if elapsed < Duration::from_millis(350) { return false; }
+            let Some(input) = element("code-input") else { return false };
+            let (left, top, _, _) = super::rect(&input);
+            check(left < x - 1. && (top - y).abs() < 1.,
+                &format!("Shift+wheel moves only the code horizontally from {x},{y} to {left},{top}"));
+            code_bounds(window, "codeblocks-01-panned", "code-input");
+            shot(&scrolled, "codeblocks-01-panned");
+            scroll_source(x, y, 120.);
+            headless::pointer_exit();
+            true
+        })),
+        ("return to the first code column", Box::new(move |_, _, elapsed| {
+            if let Some((x, y)) = origin.get() {
+                if elapsed < Duration::from_millis(350) { return false; }
+                let Some(input) = element("code-input") else { return false };
+                let (left, top, _, _) = super::rect(&input);
+                check((left - x).abs() < 1. && (top - y).abs() < 1.,
+                    "reverse Shift+wheel restores the original code position");
+            }
             check(press("code-expand"), "the code's Expand icon is pressed");
             true
         })),
@@ -110,15 +181,17 @@ pub(super) fn codeblocks_check(out: String) {
             }
             check(element("block-view-code").is_some(), "Expand opened the code over the window");
             check(element("block-view-wrap").and_then(|e| e.accessible_checked()) == Some(true), "it is wrapped");
+            code_bounds(window, "codeblocks-02-viewer-wrapped", "block-view-code");
             shot(&o2, "codeblocks-02-viewer-wrapped");
             check(press("block-view-wrap"), "the wrap icon is pressed");
             true
         })),
-        ("unwrapped", Box::new(move |_, _, _| {
+        ("unwrapped", Box::new(move |_, window, _| {
             if !settled(&s4, 300) {
                 return false;
             }
             check(element("block-view-wrap").and_then(|e| e.accessible_checked()) == Some(false), "the wrap icon turns wrapping off");
+            code_bounds(window, "codeblocks-02-viewer-unwrapped", "block-view-code");
             shot(&o3, "codeblocks-02-viewer-unwrapped");
             headless::press(slint::platform::Key::Escape);
             true
@@ -128,7 +201,29 @@ pub(super) fn codeblocks_check(out: String) {
                 return false;
             }
             check(true, "Escape closes the viewer");
-            check(element("code-input").is_some(), "the code block renders a directly selectable TextInput");
+            let Some(input) = element("code-input") else { return false };
+            check(input.size().width > 0. && input.size().height > 0., "the code block renders a directly selectable TextInput");
+            // Exercise the native selection path independently of the header's
+            // Copy action, which puts the whole block on the clipboard.
+            let (x, y, _, _) = super::rect(&input);
+            headless::click(x + 3., y + 6.);
+            use slint::platform::Key;
+            headless::press_with(&[Key::Control], Key::Home);
+            for _ in "def summarize".chars() {
+                headless::press_with(&[Key::Shift], Key::RightArrow);
+            }
+            headless::press_with(&[Key::Control], "c");
+            true
+        })),
+        ("copy selected code", Box::new(move |_, window, elapsed| {
+            if elapsed < Duration::from_millis(300) { return false; }
+            check(crate::platform::keyboard::focused_selected_text(window.window()).as_deref() == Some("def summarize"),
+                "the source input holds the selected prefix");
+            check(crate::platform::clipboard::text().as_deref() == Some("def summarize"),
+                "Ctrl+C copies only the selected code prefix");
+            code_bounds(window, "codeblocks-02-selection", "code-input");
+            shot(&selected, "codeblocks-02-selection");
+            headless::press(slint::platform::Key::RightArrow);
             check(press("table-expand"), "the table's expand icon is pressed");
             true
         })),
