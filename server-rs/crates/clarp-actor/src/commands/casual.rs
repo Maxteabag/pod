@@ -71,6 +71,7 @@ impl Actor {
         let chat = matches!(
             action,
             Action::Answer
+                | Action::ReportReminder
                 | Action::AwaitContract { .. }
                 | Action::Citation
                 | Action::Inventory { .. }
@@ -161,7 +162,9 @@ impl Actor {
                 batch.item(written(&Entry::Message(message), now)?);
             }
         }
-        batch.item(written(&note, now)?);
+        if action != Action::ReportReminder {
+            batch.item(written(&note, now)?);
+        }
         batch.commit()?;
         if let Some(mut question) = pending
             && let Some(item) = self.recorder.log().find(note.id())?
