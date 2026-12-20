@@ -35,3 +35,15 @@ For a transport-only check, use `scripts/casual-round1/probe <sha> offline-stub`
 This uses recorder `67df15cf45` for the scripted transport only. It runs the actual Host and checkout replay in a container without networking.
 The scripted worker logs input and cannot produce a plan. The Host's local
 replies are real, but this run always exits 2 and must stay out of model scores.
+
+## S02 interruption regression
+
+`scripts/casual-round1/probe <sha> scripted-recorder` runs the real Host and
+shim with networking disabled and an offline Codex writer. The original
+writer runs the checkout replay and repairs its three Python modules.
+It has no code to answer a question. The selected Casual view must quote the
+actual source and opposing assertion on the question's trace within five
+seconds, while the same replay PID, writer PID and original trace are alive
+and steering is unavailable. A duplicate send must add no answer or worker.
+The original trace must complete and independent unit and boundary checks
+must pass. This probe provides no model or UX score.

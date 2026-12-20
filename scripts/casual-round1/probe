@@ -3,8 +3,9 @@
 set -euo pipefail
 sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
-case "$model" in offline-stub|opencode/mimo-v2.6-flash-free|opencode/deepseek-v4.1-flash-free) ;; *) exit 2;; esac
+case "$model" in scripted-recorder|offline-stub|opencode/mimo-v2.6-flash-free|opencode/deepseek-v4.1-flash-free) ;; *) exit 2;; esac
 scenario=S13
+if [[ "$model" == scripted-recorder ]]; then scenario=S02; test "$#" == 2; fi
 if [[ $# == 3 ]]; then
     case "$3" in S13|S16) scenario=$3 ;; *) exit 2 ;; esac
 fi
@@ -23,11 +24,16 @@ if [[ "$model" == offline-stub ]]; then
     test "$#" == 2
     python3 -B scripts/casual-round1/offline.py "$scratch/scripts/casual-eval"
 fi
+if [[ "$model" == scripted-recorder ]]; then
+    cp scripts/casual-round1/repair.py "$scratch/scripts/casual-eval/run.py"
+    git archive "$sha" server-rs/tools/feedback-lab/{run.py,backend.py} | tar -xf - -C "$scratch/scripts/casual-eval"
+    extra="busy.py server-rs"
+fi
 dest="/var/tmp/casual-eval-$sha-reel-$(python3 -c 'import secrets;print(secrets.token_hex(6))')"
 if [[ $# == 3 ]]; then
     out="$scratch"
 else
-    out="$lab/artifacts/$(date +%s%3N)-A-S13-$(basename "$model")"
+    out="$lab/artifacts/$(date +%s%3N)-A-$scenario-$(basename "$model")"
     mkdir -m 700 "$out"
     echo "$out"
     echo "scripts/casual-round1/probe $sha $model" > "$out/command"
@@ -44,11 +50,16 @@ else
 fi
 chmod 755 $dest/{launch,clarp-host,clarp-shim}
 chmod 644 $dest/inside.sh $dest/*.py
+if test -d $dest/server-rs; then chmod -R a+rX $dest/server-rs; fi
 sha256sum $dest/clarp-* >&2
 $dest/launch casual $scenario $model </dev/null" > "$out/transcript.jsonl" 2> "$out/runner.log"
 if [[ $# == 3 ]]; then
     cat "$out/transcript.jsonl"
 else
+    if [[ "$model" == scripted-recorder ]]; then
+        tail -1 "$out/transcript.jsonl"
+        exit 0
+    fi
     if [[ "$model" == offline-stub ]]; then
         echo "OFFLINE TRANSPORT ONLY — no score"
         exit 2
