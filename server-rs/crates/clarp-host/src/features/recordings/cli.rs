@@ -1,8 +1,8 @@
 use super::*;
 
 const USAGE: &str = "pod-recordings list [--search QUERY] [--tag TAG] [--limit N] [--json]
-pod-recordings get ID [--json] | latest [--path|--transcript|--json]
-pod-recordings path ID | transcript ID | transcribe ID | delete ID
+pod-recordings get ID [--json] | latest [--path|--json]
+pod-recordings path ID | delete ID
 pod-recordings rename ID TITLE | notes ID TEXT | tag ID TAGS";
 
 pub(super) fn tags(s: &str) -> Vec<String> {
@@ -22,13 +22,7 @@ pub(super) async fn run(app: &App, argv: &[String]) -> ToolAnswer {
     }
 }
 fn summary(r: &Recording) -> String {
-    format!(
-        "{}\t{}\t{}\t{}",
-        r.id,
-        r.title,
-        r.tags.join(","),
-        r.transcript_status
-    )
+    format!("{}\t{}\t{}", r.id, r.title, r.tags.join(","))
 }
 async fn execute(app: &App, args: &[String]) -> Answer<String> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
@@ -71,7 +65,7 @@ async fn execute(app: &App, args: &[String]) -> Answer<String> {
                     .join("\n"))
             };
         }
-        ["latest"] | ["latest", "--path" | "--transcript" | "--json"] => {
+        ["latest"] | ["latest", "--path" | "--json"] => {
             let page = store::list(
                 app,
                 Filter {
@@ -85,10 +79,9 @@ async fn execute(app: &App, args: &[String]) -> Answer<String> {
                 args.get(1).copied().unwrap_or("get"),
             )
         }
-        [op @ ("path" | "transcript" | "get"), id] => (store::one(app, id.to_string()).await?, *op),
+        [op @ ("path" | "get"), id] => (store::one(app, id.to_string()).await?, *op),
         ["get", id, "--json"] => (store::one(app, id.to_string()).await?, "--json"),
         ["delete", id] => return Ok(store::remove(app, id.to_string()).await?.to_string()),
-        ["transcribe", id] => (store::enqueue(app, id.to_string(), false).await?, "summary"),
         [op, id, text] => {
             let mut edit = Edit::default();
             match *op {
@@ -103,11 +96,6 @@ async fn execute(app: &App, args: &[String]) -> Answer<String> {
     };
     match output {
         "path" | "--path" => Ok(r.file_path.to_string_lossy().into_owned()),
-        "transcript" | "--transcript" if r.transcript_status == "ready" => Ok(r.transcript_text),
-        "transcript" | "--transcript" => Err(bad(&format!(
-            "transcript {} {}",
-            r.transcript_status, r.transcript_error
-        ))),
         "--json" => serde_json::to_string(&r).map_err(disk),
         "get" => serde_json::to_string_pretty(&r).map_err(disk),
         _ => Ok(summary(&r)),

@@ -5,18 +5,7 @@ const OWNER: &str = "recordings-owner";
 #[test]
 fn recordings_round_trip_through_agent_and_module_toggle() {
     let place = Place::new("recordings-round-trip");
-    let worker = place.root.join("whisper.sh");
-    std::fs::write(&worker, WHISPER_STAND_IN).unwrap();
-    let host = place.start_in(
-        OWNER,
-        &[
-            "--whisper-python",
-            "sh",
-            "--whisper-worker",
-            worker.to_str().unwrap(),
-        ],
-        &[("ELEVEN_API_KEY", "")],
-    );
+    let host = place.start_with_token(OWNER);
     let info = host.get("/server-info");
     assert_eq!(info["contract"]["features"]["recordings"], 277);
     assert!(
@@ -44,9 +33,12 @@ fn recordings_round_trip_through_agent_and_module_toggle() {
     let path = r["file_path"].as_str().unwrap();
     let item = format!("/recordings/{id}");
     let audio = format!("{item}/audio");
-    let transcript = format!("{item}/transcript");
+
     assert_eq!(r["title"], "Warm up");
-    assert_eq!(r["transcript_status"], "pending");
+    assert_audio_only(&r);
+    assert_eq!(info["contract"]["features"]["recordings_audio_only"], 280);
+    assert_eq!(host.ask("GET", &format!("{item}/transcript"), None).0, 404);
+    assert_eq!(host.ask("POST", &format!("{item}/transcribe"), None).0, 404);
     assert_eq!(r["duration_ms"], 1234);
     assert_eq!(std::fs::read(path).unwrap(), b"0123456789");
     let retry = upload();
@@ -55,12 +47,7 @@ fn recordings_round_trip_through_agent_and_module_toggle() {
         serde_json::from_slice::<Value>(&retry.body).unwrap()["id"],
         id
     );
-    wait_for("automatic recording transcript", || {
-        host.get(&transcript)["status"] == "ready"
-    });
-    let text = "Open the log of 10 bytes.";
-    assert_eq!(host.get(&transcript)["text"], text);
-    for q in ["warm", "SING", "sample.m4a", "LOG", id] {
+    for q in ["warm", "SING", "sample.m4a", id] {
         let (status, page) = host.ask_as(
             &token,
             "GET",
@@ -97,13 +84,16 @@ fn recordings_round_trip_through_agent_and_module_toggle() {
         &wrapper,
     )
     .unwrap();
-    let cli = |args: &[&str]| {
-        let out = place
+    let run = |args: &[&str]| {
+        place
             .command(&wrapper)
             .env("POD_TOOL_TOKEN", &token)
             .env("POD_HOST_ADDR", &host.address)
             .args(args)
-            .ended();
+            .ended()
+    };
+    let cli = |args: &[&str]| {
+        let out = run(args);
         assert!(
             out.status.success(),
             "{args:?}: {}",
@@ -113,14 +103,25 @@ fn recordings_round_trip_through_agent_and_module_toggle() {
     };
     assert_eq!(cli(&["latest", "--path"]), path);
     assert_eq!(cli(&["path", id]), path);
-    assert_eq!(cli(&["latest", "--transcript"]), text);
-    assert_eq!(cli(&["transcript", id]), text);
+    for args in [vec!["latest", "--json"], vec!["get", id, "--json"]] {
+        assert_eq!(serde_json::from_str::<Value>(&cli(&args)).unwrap(), r);
+    }
+    assert!(!cli(&["--help"]).contains("transcri"));
+    for args in [
+        ["latest", "--transcript"],
+        ["transcript", id],
+        ["transcribe", id],
+    ] {
+        assert!(!run(&args).status.success(), "{args:?}");
+    }
     cli(&["rename", id, "Take two"]);
     cli(&["notes", id, "rehearsal"]);
     cli(&["tag", id, "studio,live"]);
     assert_eq!(host.get(&item)["title"], "Take two");
     let results: Value = serde_json::from_str(&cli(&[
         "list",
+        "--limit",
+        "1",
         "--search",
         "rehearsal",
         "--tag",
@@ -129,12 +130,9 @@ fn recordings_round_trip_through_agent_and_module_toggle() {
     ]))
     .unwrap();
     assert_eq!(results["recordings"][0]["id"], id);
-    assert_eq!(
-        host.ask_as(&token, "POST", &format!("{item}/transcribe"), None)
-            .0,
-        200
-    );
-    wait_for("agent retry", || host.get(&transcript)["status"] == "ready");
+    assert_eq!(results["recordings"][0]["notes"], "rehearsal");
+    assert_eq!(results["recordings"][0]["tags"], json!(["studio", "live"]));
+    assert_audio_only(&results["recordings"][0]);
     cli(&["delete", id]);
     assert!(!std::path::Path::new(path).exists());
     assert_eq!(host.ask("GET", &item, None).0, 404);
@@ -144,6 +142,7 @@ fn recordings_round_trip_through_agent_and_module_toggle() {
     let host = place.start_with_token(OWNER);
     assert_eq!(host.ask("GET", "/recordings", None).0, 404);
     assert!(host.get("/server-info")["contract"]["features"]["recordings"].is_null());
+    assert!(host.get("/server-info")["contract"]["features"]["recordings_audio_only"].is_null());
     assert_ne!(
         tool(&host, &place.root, None, &["pod-recordings", "list"]).0,
         0
@@ -172,14 +171,13 @@ fn recordings_import_completed_uploads_and_preserve_them_across_restart() {
     );
     assert_eq!(uploaded.status, 200, "{}", uploaded.text());
     let upload: Value = serde_json::from_slice(&uploaded.body).unwrap();
-    let data =
-        json!({"upload_id":"receipt","auto_transcribe":false,"notes":"recorded","tags":["tag"]});
+    let data = json!({"upload_id":"receipt","notes":"recorded","tags":["tag"]});
     let (code, r) = host.ask("POST", "/recordings", Some(&data));
     assert_eq!(code, 201, "{r}");
     assert_eq!(r["size_bytes"], 5);
     assert_ne!(r["file_path"], upload["path"]);
     assert_eq!(host.ask("POST", "/recordings", Some(&data)).0, 200);
-    let by_path = json!({"path":upload["path"],"client_id":"by-path","auto_transcribe":false});
+    let by_path = json!({"path":upload["path"],"client_id":"by-path"});
     assert_eq!(host.ask("POST", "/recordings", Some(&by_path)).0, 201);
     assert_eq!(host.ask("POST", "/recordings", Some(&by_path)).0, 200);
     assert_eq!(
@@ -213,7 +211,7 @@ fn recordings_stream_over_fifty_mib_and_broadcast_changes() {
     wait_for("events connected", || !events.lock().unwrap().is_empty());
     let mut socket = TcpStream::connect(&host.address).unwrap();
     let size = 65 * 1024 * 1024;
-    write!(socket,"POST /recordings HTTP/1.1\r\nHost: test\r\nConnection: close\r\nContent-Type: audio/wav\r\nContent-Length: {size}\r\nX-Recording-Auto-Transcribe: false\r\n\r\n").unwrap();
+    write!(socket,"POST /recordings HTTP/1.1\r\nHost: test\r\nConnection: close\r\nContent-Type: audio/wav\r\nContent-Length: {size}\r\n\r\n").unwrap();
     for _ in 0..size / 65536 {
         socket.write_all(&[42; 65536]).unwrap();
     }
@@ -242,6 +240,10 @@ fn recordings_stream_over_fifty_mib_and_broadcast_changes() {
                 .any(|e| e["type"] == *kind && e["id"] == r["id"])
         })
     });
+    for event in events.lock().unwrap().iter().filter(|e| e["id"] == r["id"]) {
+        assert_audio_only(event);
+        assert_ne!(event["type"], "recording.transcribed");
+    }
 }
 
 #[test]
@@ -268,8 +270,7 @@ fn recordings_concurrent_chunk_receipt_replay_is_one_file() {
         assert_eq!(sent.status, 200, "{}", sent.text());
     }
     let upload = host.post(&format!("{chunk}/finish"), json!({}));
-    let body =
-        json!({"path":upload["path"],"upload_id":"chunked-recording","auto_transcribe":false});
+    let body = json!({"path":upload["path"],"upload_id":"chunked-recording"});
     let import = || host.ask("POST", "/recordings", Some(&body));
     let (a, b) = std::thread::scope(|s| {
         let a = s.spawn(import);
@@ -285,53 +286,64 @@ fn recordings_concurrent_chunk_receipt_replay_is_one_file() {
     assert_eq!(files_under(&place.root.join("data/recordings")), 1);
 }
 
-#[test]
-fn recordings_long_wav_decodes_in_bounded_clips_and_reports_completion() {
-    if Command::new("ffmpeg").arg("-version").output().is_err() {
-        eprintln!("Skipping long recording fixture because ffmpeg is unavailable");
-        return;
+fn assert_audio_only(value: &Value) {
+    for key in value.as_object().unwrap().keys() {
+        assert!(!key.starts_with("transcript_"), "{value}");
     }
-    let place = Place::new("recordings-long");
-    let worker = place.root.join("whisper.sh");
-    std::fs::write(&worker, WHISPER_STAND_IN).unwrap();
-    let host = place.start_in(
-        "",
-        &[
-            "--whisper-python",
-            "sh",
-            "--whisper-worker",
-            worker.to_str().unwrap(),
-        ],
-        &[("ELEVEN_API_KEY", "")],
+}
+
+#[test]
+fn recordings_upgrade_reindexes_legacy_rows_without_resuming_jobs() {
+    let place = Place::new("recordings-upgrade");
+    let host = place.start_with_token(OWNER);
+    let headers = [
+        ("Content-Type", "audio/wav"),
+        ("X-Filename", "Song.wav"),
+        ("X-Upload-Id", "old"),
+        ("X-Recording-Auto-Transcribe", "true"),
+    ];
+    let uploaded = fetch(&host, OWNER, "POST", "/recordings", &headers, b"music");
+    assert_eq!(uploaded.status, 201);
+    let original: Value = serde_json::from_slice(&uploaded.body).unwrap();
+    host.kill();
+    let path = place.root.join("data/recordings.sqlite");
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch(
+        "ALTER TABLE recordings ADD COLUMN full_bearer INTEGER NOT NULL DEFAULT 0;
+         CREATE INDEX jobs ON recordings(json_extract(body,'$.transcript_status'));
+         UPDATE recordings SET searchable = searchable || ' hiddenwords',
+             body = json_set(body, '$.transcript_text','hiddenwords',
+                 '$.transcript_status','running', '$.transcript_language','en',
+                 '$.transcript_error','');",
+    )
+    .unwrap();
+    drop(db);
+    let host = place.start_with_token(OWNER);
+    assert_eq!(host.get("/recordings?q=hiddenwords")["total"], 0);
+    assert_eq!(host.get("/recordings?q=song")["recordings"][0], original);
+    let retry = fetch(&host, OWNER, "POST", "/recordings", &headers, b"music");
+    assert_eq!(retry.status, 200);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&retry.body).unwrap(),
+        original
     );
-    let events = host.listen();
-    let pcm = vec![0; 17 * 1024 * 1024];
-    let wav = clarp_kernel::speech_stream::wav(&pcm);
-    let response = fetch(
-        &host,
-        "",
-        "POST",
-        "/recordings",
-        &[("Content-Type", "audio/wav")],
-        &wav,
+    let url = original["audio_url"].as_str().unwrap();
+    assert_eq!(fetch(&host, OWNER, "GET", url, &[], &[]).body, b"music");
+    let db = rusqlite::Connection::open(path).unwrap();
+    let body: String = db
+        .query_row("SELECT body FROM recordings", [], |row| row.get(0))
+        .unwrap();
+    assert_audio_only(&serde_json::from_str(&body).unwrap());
+    let jobs: i64 = db
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE name='jobs'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(jobs, 0);
+    assert_eq!(
+        fetch(&host, OWNER, "POST", "/recordings", &headers[..2], b"new").status,
+        201
     );
-    assert_eq!(response.status, 201, "{}", response.text());
-    let r: Value = serde_json::from_slice(&response.body).unwrap();
-    let id = r["id"].as_str().unwrap();
-    let item = format!("/recordings/{id}");
-    wait_for("transcription event", || {
-        events
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|event| event["type"] == "recording.transcribed" && event["id"] == id)
-    });
-    let completed = host.get(&item);
-    assert_eq!(completed["transcript_status"], "ready", "{completed}");
-    let expected = pcm
-        .chunks(clarp_kernel::speech_stream::HELD_MOST)
-        .map(|chunk| format!("Open the log of {} bytes.", chunk.len() + 44))
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert_eq!(completed["transcript_text"], expected);
 }
