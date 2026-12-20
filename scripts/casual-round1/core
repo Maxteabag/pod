@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the pinned harness with S13 first. No passing exit without reviewed S13."""
+"""Run the pinned harness with S13 first. Require both S13 review and a same-trial S02 win."""
 import json
 from pathlib import Path
 import subprocess
@@ -10,28 +10,41 @@ import tempfile
 def main():
     if len(sys.argv) != 2:
         raise SystemExit("usage: scripts/casual-round1/core TRACK_A_COMMIT")
+    sys.dont_write_bytecode = True
+    self_test = sys.argv[1] == "--self-test"
     sha = subprocess.check_output(
-        ["git", "rev-parse", "--verify", sys.argv[1] + "^{commit}"], text=True
+        ["git", "rev-parse", "--verify", ("HEAD" if self_test else sys.argv[1]) + "^{commit}"], text=True
     ).strip()
     subprocess.run(["git", "merge-base", "--is-ancestor", sha,
                     "feat/casual-arch-mirror"], check=True)
     with tempfile.TemporaryDirectory(dir=".") as tmp:
         data = subprocess.check_output(
-            ["git", "archive", "b393541966", "scripts/casual-eval"])
+            ["git", "archive", "6720121d9c", "scripts/casual-eval"])
         subprocess.run(["tar", "-xf", "-", "-C", tmp], input=data, check=True)
         subprocess.run(["git", "apply", "--directory=" + Path(tmp).name,
                         "scripts/casual-round1/core.patch"], check=True)
         harness = Path(tmp) / "scripts/casual-eval"
         sys.path.insert(0, str(harness))
         import matrix
+        import joint
+        if self_test:
+            subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s",
+                            str(harness)], check=True)
+            import unittest
+            import test_joint
+            suite = unittest.defaultTestLoader.loadTestsFromModule(test_joint)
+            return int(not unittest.TextTestRunner().run(suite).wasSuccessful())
         subprocess.run([sys.executable, "-Bu", str(harness / "matrix.py"), sha, "A"],
                        check=True)
         latest = {r["run"]: r for r in matrix.records()}
         states = [r for r in latest.values() if r["mode"] == "A" and r["sha"] == sha
-                  and r["scenario"] == "S13"]
+                  and r["scenario"] in ("S13", "S02")]
         verdict = matrix.gate(states, matrix.MODELS)
-        print(json.dumps({"sha": sha, "S13": verdict}))
-        return {"PASS": 0, "HARD FAIL": 1, "UNVERIFIED": 2}[verdict]
+        s02 = joint.verdict(states, matrix.MODELS, matrix.LAB)
+        print(json.dumps({"sha": sha, "S13": verdict, "S02": s02}))
+        if verdict == "HARD FAIL" or s02 == "FAIL":
+            return 1
+        return 0 if s02 == verdict == "PASS" else 2
 
 
 if __name__ == "__main__":

@@ -1,18 +1,18 @@
 # Round 1 interleaving gate
 
-The shared harness at `b393541966` runs interleaving first and rejects
+The shared harness at `6720121d9c` runs interleaving first and rejects
 empty acknowledgments. The overlay selects the Track A staging path. Apply
-`core.patch` only to a private copy of that revision. The two entry points
-here do this automatically. The Host checkout and harness checkout remain
+`core.patch` only to a private copy of that revision. The core runner does this automatically. The Host checkout and harness checkout remain
 independent. The input sequence matches the critic's case at `d4a147770a`.
 
 Run from the Track A checkout with staged sandbox binaries on ai-swarm.
-The matrix uses the harness's ordinary staged directory for S01–S12.
-The S13 probe always copies binaries into a separate disposable directory.
+S02, S06, S13 and S16 copy binaries into a separate disposable directory.
+Other cases use the harness's ordinary staged directory.
 For an independent probe before the harness stages a build, the build owner
 may stage the stripped binaries in `/var/tmp/casual-sandbox-mirror-<full SHA>`
 and create `ready` after validating both hashes.
 
+    scripts/casual-round1/core --self-test
     scripts/casual-round1/core <track-a-sha>
     scripts/casual-round1/probe <track-a-sha> opencode/mimo-v2.6-flash-free
     scripts/casual-round1/probe <track-a-sha> opencode/deepseek-v4.1-flash-free
@@ -47,3 +47,18 @@ seconds, while the same replay PID, writer PID and original trace are alive
 and steering is unavailable. A duplicate send must add no answer or worker.
 The original trace must complete and independent unit and boundary checks
 must pass. This probe provides no model or UX score.
+
+
+## S02 live acceptance
+
+The core runner requires S02 and S13 across both workers. For each S02
+trial, the selected Casual view must show the locator and complete expression
+together in a final reply on the question trace within five seconds of send during active
+replay. The original trace must finish with the work drained and all four
+tests plus the independent checks passing in that same trial. Receipts and
+earlier partial revisions cannot move the measured time. A historical raw
+log or a provider that never started the replay cannot establish a pass.
+Use the separate transport regression to verify individual worker PIDs.
+
+    scripts/casual-round1/probe <track-a-sha> opencode/mimo-v2.6-flash-free S02
+    scripts/casual-round1/probe <track-a-sha> opencode/deepseek-v4.1-flash-free S02
