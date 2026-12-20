@@ -117,7 +117,9 @@ pub(super) async fn snapshot(member: &Member) -> Result<Value, Unavailable> {
         && message.origin.is_user()
         && member.agent.view().status.live.as_ref().map(|l| l.turn) == Some(live.turn)
     {
-        mirror["brief"] = clarp_kernel::chat_view::excerpt(&message.text, 1800).into();
+        let subject = super::topics::anchor(&message.text, &mirror["recent"]);
+        let brief = clarp_kernel::chat_view::excerpt(subject, 1800);
+        mirror["brief"] = brief.into();
     }
     let tools: Vec<_> = live
         .into_iter()
