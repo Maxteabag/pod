@@ -145,8 +145,14 @@ def playback(a, catalog):
     for name in ("play_artifact", "pause", "resume", "stop", "seek", "chapter", "status"):
         assert "audio." + name in catalog
     assert len(catalog["audio.seek"]["params_schema"]["oneOf"]) == 2
+    a.enqueue("background", "audio.play_artifact", id="episode", open_player=False)
+    background = a.result("background")["ui"]
+    assert background["audio_playback"]["artifact_id"] == "episode"
+    assert not background["artifacts_panel_open"], background
     a.enqueue("play", "audio.play_artifact", id="episode", position_sec=12.5, chapter_index=0, speed=1.25)
-    mounted = a.result("play")["ui"]["audio_playback"]
+    ui = a.result("play")["ui"]
+    assert ui["artifacts_panel_open"] and ui["active_item"] == "episode", ui
+    mounted = ui["audio_playback"]
     assert mounted["artifact_id"] == "episode" and mounted["speed"] == 1.25, mounted
     a.wait(lambda: a.states[-1]["ui"]["audio_playback"]["state"] == "playing")
     assert "/media/episode" in a.media
@@ -163,12 +169,15 @@ def playback(a, catalog):
     assert a.result("ambiguous", "failed")["ui"]["audio_playback"]["position_sec"] == 20
     a.enqueue("chapter", "audio.chapter", delta=1)
     assert a.result("chapter")["ui"]["audio_playback"]["position_sec"] == 30
+    a.enqueue("chapter-button", "ui.artifactpanel.audio_chapter", arg0=0)
+    assert a.result("chapter-button")["ui"]["audio_playback"]["position_sec"] == 0
     a.enqueue("other-file", "audio.chapter", index=2)
     a.result("other-file")
     a.wait(lambda: "/media/closing" in a.media and a.states[-1]["ui"]["audio_playback"]["state"] == "paused")
     a.enqueue("status", "audio.status")
     status = a.result("status")["ui"]["audio_playback"]
     assert a.receipts["status"][-1]["result"] == status
+    assert a.receipts["status"][-1]["state"]["ui"]["artifacts_panel_open"]
     assert status["chapter_index"] == 2 and status["title"] == "Episode" and status["duration_sec"] == 15, status
     a.enqueue("resume", "audio.resume")
     assert a.result("resume")["ui"]["audio_playback"]["state"] == "playing"

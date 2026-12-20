@@ -1,4 +1,5 @@
 import { ArtifactsLibraryBridge, MoveLibraryEditor } from "artifacts_library.slint";
+import { MediaPlayer } from "playback.slint";
 import { TextButton } from "kit/buttons.slint";
 import { FormBody } from "artifacts/forms.slint";
 import { ArtifactListRow } from "artifact_panel/list_row.slint";
@@ -425,6 +426,22 @@ export component ArtifactSidePanel inherits Rectangle {
         // =====================================================================
 
         if root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "native_ui": NativeCanvas { }
+
+        if root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "audio": VerticalLayout {
+            MediaPlayer {
+                vertical-stretch: 2;
+                reduced-motion: ChatLook.reduced-motion;
+            }
+            if ArtifactPanelBridge.audio-chapters.length > 0: chapter-list := ListView {
+                vertical-stretch: 1;
+                for title[index] in ArtifactPanelBridge.audio-chapters: TextButton {
+                    text: (index + 1) + "  " + title;
+                    primary: index == ArtifactPanelBridge.audio-index;
+                    width-limit: chapter-list.visible-width;
+                    clicked => { ArtifactPanelBridge.audio-chapter(index); }
+                }
+            }
+        }
 
         // 1a. Chat Artifacts List view
         list-container := Rectangle {

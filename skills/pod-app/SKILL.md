@@ -1,6 +1,6 @@
 ---
 name: pod-app
-description: Discover and run Pod iOS and Desktop commands, inspect live UI, play audio and podcast artifacts, edit drafts and themes, control chats, calls, settings and saved Hosts.
+description: Discover and run Pod iOS and Desktop commands, inspect live UI, find and play audiobooks, audio and podcast artifacts, edit drafts and themes, control chats, calls, settings and saved Hosts.
 ---
 
 # Pod app control
@@ -67,10 +67,15 @@ when the key exists. Preview and check the receipt before saving.
 
 ### Audio and podcast playback
 
-On contract 275, check `pod-app commands --category audio --device ID` for the selected client's playback controls. Use the published audio artifact ID. Positions and deltas are in seconds. Chapter numbers are client indices. The optional `--speed` sets playback speed for the artifact. The older `audio speed` command changes the voice setting.
+**Voice turns.** When starting an audiobook, podcast, or audio artifact for the user during a voice turn, do NOT speak after starting playback. Emit any brief acknowledgment before running `pod-app audio play-artifact` (or finish silently without `<speak>`), so post-action speech never interrupts playback.
+
+On Hosts listing `audio find` in `pod-app --help`, search all readable sessions before choosing a device. Use `--session` to narrow the search. Title, summary, session, artifact ID and chapter titles match case-insensitively. Read `.artifacts[]` and use the exact zero-based `chapters[].chapter_index` (chapter 13 is normally index 12). The default limit is 20 matches.
+
+On contract 275, check `pod-app commands --category audio --device ID` for the selected client's playback controls. Use the published audio artifact ID. Positions and deltas are in seconds. The optional `--speed` sets playback speed for the artifact. The older `audio speed` command changes the voice setting.
 
 ```text
-audio play-artifact ID [--position SEC] [--chapter N] [--speed X]
+audio find [QUERY] [--session SESSION] [--limit N] [--json]
+audio play-artifact ID [--position SEC] [--chapter N] [--speed X] [--background]
 audio pause
 audio resume
 audio stop
@@ -84,14 +89,28 @@ audio status
 
 `pod-app ui --device ID --json` shows the last reported `audio_playback` object, including state and any reported artifact ID, title, position, duration, speed and chapter index. For a fresh client result run `pod-app audio status --device ID --wait-ms 5000 --json`.
 
-**Hands-free in the car.** Use the exact phone ID for both commands. Wait for the first command's applied receipt before changing audio sources. If either command stays pending, check history before retrying.
+Updated iOS and Desktop clients open the full-screen player by default. Use `--background` only when the user asks to keep playback docked or in the background and the device schema supports `open_player`. Older clients receive no new parameter by default.
 
-“End this call and play the podcast.”
+**Play an audiobook chapter.** Run each step in sequence. Select the matching ID, chapter index and exact phone ID from the results.
+
+```sh
+pod-app audio find "Set Your Voice Free" --json
+pod-app devices --json
+pod-app call status --device "$PHONE" --wait-ms 5000 --json
+```
+
+If a call is active, end it for the handoff and continue only after an applied receipt.
 
 ```sh
 pod-app call end --device "$PHONE" --wait-ms 5000 --json |
-  jq -e '.commands[0].status == "applied"' &&
-  pod-app audio play-artifact "$PODCAST_ID" --device "$PHONE" --wait-ms 5000
+  jq -e '.commands[0].status == "applied"'
+```
+
+Once clear, play and verify the receipt. If either command stays pending, check history before retrying. If playback is preparing, check `audio status` silently until it reports playing or failed.
+
+```sh
+pod-app audio play-artifact "$ID" --chapter "$N" --device "$PHONE" --wait-ms 5000 --json |
+  jq -e '.commands[0].status == "applied"'
 ```
 
 “Stop the podcast and call my agent.”

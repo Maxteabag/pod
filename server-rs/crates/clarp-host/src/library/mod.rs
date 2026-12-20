@@ -77,7 +77,7 @@ pub(crate) use artifact_routes::{change, create, label_document, posted, posted_
 pub use cache::LibraryCache;
 pub(crate) use cache::{
     ArtifactsCacheHint, ArtifactsCacheKey, BookWatch, cached_library_response,
-    lookup_scoped_artifacts, parse_artifacts_cache_key, store_scoped_artifacts,
+    lookup_scoped_artifacts, parse_artifacts_cache_key, search_readable, store_scoped_artifacts,
 };
 pub(crate) use decision_routes::KEPT as DECISION_OWNERS;
 pub(crate) use decision_routes::{

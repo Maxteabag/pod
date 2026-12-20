@@ -1,8 +1,8 @@
 use super::*;
 
-const TOKEN: &str = "chapter-test";
+pub(super) const TOKEN: &str = "chapter-test";
 
-fn upload(host: &Host, session: &str, name: &str, mime: &str, bytes: &[u8]) -> Value {
+pub(super) fn upload(host: &Host, session: &str, name: &str, mime: &str, bytes: &[u8]) -> Value {
     let response = fetch(
         host,
         TOKEN,
@@ -19,7 +19,7 @@ fn upload(host: &Host, session: &str, name: &str, mime: &str, bytes: &[u8]) -> V
     serde_json::from_slice(&response.body).unwrap()
 }
 
-fn publication(session: &str, id: &str, asset: &Value) -> Value {
+pub(super) fn publication(session: &str, id: &str, asset: &Value) -> Value {
     json!({
         "session": session, "artifact_id": id, "type": "audio", "title": "Test audiobook",
         "payload": {"url": asset["url"], "mime_type": asset["mime_type"], "file_name": asset["file_name"]}

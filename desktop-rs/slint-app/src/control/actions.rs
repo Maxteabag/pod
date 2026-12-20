@@ -27,7 +27,18 @@ pub(super) fn apply(
         | ClipNotes | ClipTags | ClipPlay | ClipSeek | ClipRename | ClipDelete | ClipSendToAgent => {
             crate::recordings::apply(cmd, app, w, p)?
         }
-        PlayArtifact => audio::play(app, id()?, p)?,
+        PlayArtifact => {
+            let id = id()?;
+            let open = match p.get("open_player") {
+                None => true,
+                Some(Value::Bool(open)) => *open,
+                _ => return Err("expected boolean open_player".into()),
+            };
+            audio::play(app, id, p)?;
+            if open {
+                artifact_panel::open_audio_player(app, w, id)?;
+            }
+        }
         AudioPause | AudioResume => audio::pause(app, w, cmd == AudioPause)?,
         AudioSeek => audio::seek(app, w, p)?,
         AudioChapter => audio::chapter(app, w, p)?,

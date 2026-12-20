@@ -1,6 +1,6 @@
 # Desktop commands
 
-Desktop publishes `commands` and `ui` with device state and receipts. On a Host advertising `client_control_v2`, state goes to `POST /client-control/state`. A Host advertising only `client_control` continues to receive the device-specific PUT. The 23 legacy IDs remain in `supported_actions`.
+Desktop publishes `commands` and `ui` with device state and receipts. Use `pod-app audio find "title or chapter" --json` on updated Hosts to search readable sessions. Copy the artifact ID and zero-based chapter index. On a Host advertising `client_control_v2`, state goes to `POST /client-control/state`. A Host advertising only `client_control` continues to receive the device-specific PUT. The 23 legacy IDs remain in `supported_actions`.
 
 Run `pod-app do composer.set --params '{"text":"Draft"}' --device ID` on a v2 Host with an active chat. Read `ui.composer_text` from the resulting state. The low-level commands use positional keys in Slint declaration order. For example, `ui.appwindow.settings_searched` takes `{"arg0":"audio"}`. A message block is addressed by message ID and block index within the active pane. The registry never deserializes arbitrary rendered Slint objects.
 
@@ -17,7 +17,9 @@ The static check compares declarations, binding sites and the component forwardi
 
 ## Podcast and audio playback
 
-On a Host advertising `client_control_v2`, use `pod-app audio play-artifact ID` with optional `--chapter N`, `--position SEC`, and `--speed X`. Chapters are zero-based. A chapter selects its published file and default start. An explicit position overrides the start in that file. The current Host can load an artifact by ID before it appears on the library page. Only a verified media card can start playback.
+Use `pod-app audio find "title or chapter" --json` on updated Hosts to search readable sessions. Copy the artifact ID and zero-based chapter index. On a Host advertising `client_control_v2`, use `pod-app audio play-artifact ID` with optional `--chapter N`, `--position SEC`, and `--speed X`. Chapters are zero-based. A chapter selects its published file and default start. An explicit position overrides the start in that file. The current Host can load an artifact by ID before it appears on the library page. Only a verified media card can start playback.
+
+Playback opens the full-screen artifact panel by default. Its player and chapter list control the same audio as the CLI. Pass `--background` (`open_player: false`) to leave the current view in place. Omit the field for older clients. Desktop queues incoming voice clips while primary audio is preparing, playing or paused. During voice turns, acknowledge before starting playback and stay silent afterward.
 
 `audio.pause` and `audio.resume` are idempotent. `audio.seek` accepts either `position_sec` or signed `delta_sec`. `audio.chapter` accepts either `index` or a `delta` of 1 or -1. Changing chapter files preserves speed and pause state. `audio.stop` leaves a video alone. For an explicit handoff, wait for `call.end` before starting an episode, or for `audio.stop` before starting a call.
 
