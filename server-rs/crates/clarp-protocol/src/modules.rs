@@ -35,6 +35,7 @@ pub enum Module {
     Notifications,
     Oracle,
     Podcasts,
+    /// Audio library with automatic Host sync, playback, metadata search and agent file access.
     Recordings,
     Settings,
     Stories,

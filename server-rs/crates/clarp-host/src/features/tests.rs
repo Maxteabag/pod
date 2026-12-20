@@ -363,10 +363,10 @@ fn every_event_a_feature_declares_is_owned_by_it_whether_or_not_it_is_registered
 
 #[test]
 fn disabled_calls_voice_and_meetings_are_never_registered_and_prepare_no_speech() {
-    let config = config_with("no-cvm", without(&["calls", "voice", "meetings", "recordings"]));
+    let config = config_with("no-cvm", without(&["calls", "voice", "meetings"]));
     assert!(!wants_shared(&config, speech::SPEECH_KEY));
     let registry = compose(&config);
-    for key in ["calls", "voice", "meetings", "recordings"] {
+    for key in ["calls", "voice", "meetings"] {
         assert!(!registry.has(key), "{key}");
         assert!(!registry.manifest().contains(&key.to_string()), "{key}");
     }
@@ -376,6 +376,7 @@ fn disabled_calls_voice_and_meetings_are_never_registered_and_prepare_no_speech(
             .service::<crate::calls::opening_launch::Gate>()
             .is_none()
     );
+    assert!(registry.has("recordings"));
     assert!(!registry.shares(speech::SPEECH_KEY));
     assert!(!registry.shares(speech::GENERATION_KEY));
     assert!(

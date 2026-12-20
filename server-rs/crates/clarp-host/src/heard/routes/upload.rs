@@ -50,18 +50,7 @@ pub(super) fn plan(
         return Err(refuse(StatusCode::FORBIDDEN, "full device bearer required"));
     }
 
-    destination(app, directory, session, requested, in_call, route)
-}
-
-pub(super) fn destination(
-    app: &App,
-    directory: &Directory,
-    session: &str,
-    requested: &str,
-    in_call: bool,
-    route: Route,
-) -> Result<Option<Upload>, Told> {
-    let (own, language) = spoken_to(directory, directory.named(session), &app.ears.language);
+    let (own, language) = spoken_to(directory, member, &app.ears.language);
     let call = in_call.then(|| call::policy(app, directory));
     if call.as_ref().is_some_and(|policy| !policy.error.is_empty()) {
         return Err(refuse(StatusCode::CONFLICT, "call policy invalid"));

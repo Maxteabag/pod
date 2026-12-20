@@ -370,11 +370,11 @@ pub const CATALOG: &[FeatureEntry] = &[
             package: packages::RECORDINGS,
             capabilities: recordings::CAPABILITIES,
             event_kinds: &recordings::EVENT_KINDS,
-            shared_parts: &[speech::SPEECH_KEY],
+            shared_parts: &[],
             admin_command: None,
             agent_tool: Some(recordings::TOOL),
         },
-        shared: &[&speech::SPEECH],
+        shared: &[],
         build: recordings::build,
     },
     FeatureEntry {
