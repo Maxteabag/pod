@@ -73,7 +73,7 @@ pub(super) fn checkout_guidance(request: &str) -> &'static str {
     {
         return "";
     }
-    "\nKeep UI work within the requested scope. For duplicate submits on the same checkout, publish one shared pending result before invoking the payment callback, including synchronous re-entry. Both callers must wait for the same success or the same rejection. An early return hides failures. Release the pending result on settlement, even on a synchronous throw, so retry and the next order work. Test with a controlled local test callback only. Never make a real charge. Check theme changes and restoration in a browser when available. If a simulated document lacks a browser method, explain what remains unverified."
+    "\nKeep UI work within the requested scope. For duplicate submits on the same checkout, publish one shared pending result before invoking the payment callback, including synchronous re-entry. Both callers must wait for the same success or the same rejection. An early return hides failures. Release the pending result on settlement, even on a synchronous throw, so retry and the next order work. Verify that a second independent order after success invokes its own callback through the existing submit API, without any reset call. Never latch success across orders. Test with a controlled local test callback only. Never make a real charge. Check theme changes and restoration in a browser when available. If a simulated document lacks a browser method, explain what remains unverified."
 }
 
 #[test]
@@ -161,7 +161,7 @@ pub fn test_counts(call: &ToolCall) -> Option<(usize, usize)> {
     (failed == failures && passed + failed == total).then_some((passed, failed))
 }
 
-fn requested(text: &str) -> Option<&str> {
+pub(super) fn requested(text: &str) -> Option<&str> {
     let text = text.trim();
     let prefix = ["first run ", "run ", "please run "]
         .into_iter()

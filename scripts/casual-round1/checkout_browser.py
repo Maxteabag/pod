@@ -11,12 +11,13 @@ import tempfile
 
 PIN = "b75773c9ff604d67e4109bb487063feca547e335"
 ARCHIVES = ("1797751610747-A-S04", "1797751610826-B-S04")
+CLAUDE = ("1797752494221-A-S04", "1797752495145-B-S04")
 ART = Path.home()/"Shared/Agents/casual-ux-lab/artifacts"
 
 
 def sources(driver):
     result, digests = {}, {}
-    for key in ARCHIVES:
+    for key in ARCHIVES + CLAUDE:
         folder = ART/key
         raw = (folder/"transcript.jsonl").read_bytes()
         evidence = json.loads(raw.splitlines()[-1])
@@ -54,6 +55,11 @@ def run():
             assert not report[ARCHIVES[-1]]["checks"]["bothPending"]
             assert not report[ARCHIVES[-1]]["checks"]["sharedRejection"]
             assert report["corrected"]["passed"] and report[ARCHIVES[0]]["passed"]
+            for key in CLAUDE:
+                checks = report[key]["checks"]
+                assert not checks["nextOrder"] and report[key]["pay"]["nextOrder"] == report[key]["pay"]["retry"] == 2
+                assert checks["bothPending"] and checks["sharedRejection"]
+            assert report["corrected"]["pay"]["nextOrder"] == 3
             reports.append(report)
         assert reports[0] == reports[1]
         print(json.dumps(dict(harness=PIN, sources=digests, runs=reports,

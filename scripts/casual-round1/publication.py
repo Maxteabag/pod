@@ -180,7 +180,7 @@ def audit(path):
     assert rows[-1]["event"]=="finished"
     inputs={r["case"]:r["prompt"] for r in rows if r["event"]=="input"}
     if inputs:
-        fields=("pending result","before invoking","same rejection","retry","browser","test callback")
+        fields=("pending result","before invoking","same rejection","retry","browser","test callback","second independent order","existing submit API","without any reset call")
         checks={f:f in inputs["checkout"] and f not in inputs["unrelated"] for f in fields}
     else:
         responses=[r for r in rows if r["event"]=="published"]

@@ -4,6 +4,7 @@ set -euo pipefail
 sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
 case "$model" in
+    scripted-updates-direct|scripted-updates-wrapped|scripted-updates-quiet|scripted-updates-truncated|scripted-updates-session|scripted-updates-conversation) ;;
     scripted-whole-unheld|scripted-whole-unheld-claude|scripted-whole|scripted-whole-claude|scripted-whole-plain|scripted-whole-restore|scripted-whole-fact) ;;
     scripted-cache-choice-a-claude|scripted-cache-choice-b-claude) ;;
     pivot-guard|pivot-guard-late|pivot-guard-silent|pivot-guard-forced|pivot-guard-forced-late|pivot-guard-forced-silent|pivot-guard-queue) ;;
@@ -31,6 +32,7 @@ if [[ "$model" == failure-stub ]]; then scenario=S06; test "$#" == 2; fi
 if [[ "$model" == scripted-* || "$model" == mixed-stub ]]; then scenario=S02; test "$#" == 2; fi
 if [[ "$model" == scripted-scope* || "$model" == scripted-unique* ]]; then scenario=S01; fi
 if [[ "$model" == scripted-publication ]]; then scenario=S01; fi
+if [[ "$model" == scripted-updates-* ]]; then scenario=S10; fi
 if [[ "$model" == scripted-checkout ]]; then scenario=S04; fi
 if [[ "$model" == scripted-decision ]]; then scenario=S06; fi
 if [[ "$model" == scripted-quota ]]; then scenario=quota; fi
@@ -82,6 +84,11 @@ if [[ "$model" == offline-stub ]]; then
 fi
 if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub || "$model" == failure-stub ]]; then
     driver=repair.py
+    if [[ "$model" == scripted-updates-* ]]; then
+        driver=milestones.py
+        git archive 963155f4a7a1e281ff1b3141f293158ebcf86167 server-rs/tools/casual-lab/milestone.py |
+            tar -xf - -C "$scratch/scripts/casual-eval"
+    fi
     if [[ "$model" == scripted-whole* || "$model" == scripted-switch* ]]; then
         driver=whole.py
         git archive d8171f28e9de55d2645aa1e16455adad8bf9c889 server-rs/tools/casual-lab/switch.py |
@@ -257,6 +264,10 @@ if [[ $# == 2 ]]; then
         if [[ "$model" == scripted-scope* ]]; then
             python3 -B scripts/casual-round1/scope.py --audit "$out/transcript.jsonl" |
                 tee "$out/authorization.json"
+        fi
+        if [[ "$model" == scripted-updates-* ]]; then
+            python3 -B scripts/casual-round1/milestones.py --audit "$out/transcript.jsonl" |
+                tee "$out/checks.json"
         fi
         tail -1 "$out/transcript.jsonl"
         exit 0
