@@ -5,7 +5,17 @@ use super::{Path, identifier, read_source};
 struct Boundary<'a> {
     function: &'a str,
     key: Option<&'a str>,
+    guard: Option<&'a str>,
     inclusive: bool,
+}
+
+fn quoted_key(s: &str) -> Option<&str> {
+    let quote = s.chars().next()?;
+    if !matches!(quote, '\'' | '"') {
+        return None;
+    }
+    let key = s.strip_prefix(quote)?.strip_suffix(quote)?;
+    identifier(key).then_some(key)
 }
 
 fn boundary<'a>(source: &'a str, number: usize, line: &'a str) -> Option<Boundary<'a>> {
@@ -29,18 +39,7 @@ fn boundary<'a>(source: &'a str, number: usize, line: &'a str) -> Option<Boundar
         "" => None,
         subscript => {
             let subscript = subscript.strip_prefix('[')?.strip_suffix(']')?;
-            let key = subscript
-                .strip_prefix('"')
-                .and_then(|s| s.strip_suffix('"'))
-                .or_else(|| {
-                    subscript
-                        .strip_prefix('\'')
-                        .and_then(|s| s.strip_suffix('\''))
-                })?;
-            if !identifier(key) {
-                return None;
-            }
-            Some(key)
+            Some(quoted_key(subscript)?)
         }
     };
     // Reject reassignments, extra functions, branches and earlier exits except
@@ -51,17 +50,20 @@ fn boundary<'a>(source: &'a str, number: usize, line: &'a str) -> Option<Boundar
     {
         return None;
     }
-    if body.len() != 1
-        && !(body.len() == 3
-            && body[0].starts_with(&format!("    if not {first}.get("))
-            && body[0].ends_with("):")
-            && body[1] == "        return False")
-    {
-        return None;
-    }
+    let guard = match body.as_slice() {
+        [_] => None,
+        [condition, "        return False", _] => {
+            let field = condition
+                .strip_prefix(&format!("    if not {first}.get("))?
+                .strip_suffix("):")?;
+            Some(quoted_key(field)?)
+        }
+        _ => return None,
+    };
     Some(Boundary {
         function,
         key,
+        guard,
         inclusive: op.ends_with('='),
     })
 }
@@ -98,10 +100,7 @@ fn literal_equal(args: &str, key: Option<&str>, guard: Option<&str>) -> bool {
         if !identifier(name)
             || !seen.insert(name)
             || value.is_empty()
-            || !(value.bytes().all(|b| b.is_ascii_digit())
-                || (value.starts_with('"')
-                    && value.ends_with('"')
-                    && identifier(value.trim_matches('"'))))
+            || !(value.bytes().all(|b| b.is_ascii_digit()) || quoted_key(value).is_some())
         {
             return false;
         }
@@ -109,7 +108,7 @@ fn literal_equal(args: &str, key: Option<&str>, guard: Option<&str>) -> bool {
             matched = value == right;
         }
         if Some(name) == guard {
-            guarded = value != "0" && !value.is_empty();
+            guarded = value.bytes().any(|b| b != b'0');
         }
     }
     matched && guarded
@@ -198,21 +197,9 @@ pub(super) fn witness(
     let Boundary {
         function,
         key,
+        guard,
         inclusive,
     } = boundary(source, number, line)?;
-    let guard = if let Some(s) = source.lines().find(|s| s.starts_with("    if not ")) {
-        let name = s
-            .split_once(".get(")?
-            .1
-            .strip_suffix("):")?
-            .trim_matches(['"', '\'']);
-        if !identifier(name) {
-            return None;
-        }
-        Some(name)
-    } else {
-        None
-    };
     let call = format!("{stem}.{function}(");
     let mut found = None;
     let mut count = 0;
@@ -266,12 +253,21 @@ pub(super) fn witness(
                 if expected == inclusive {
                     return None;
                 }
-                found = Some((name.clone(), i + 1, tests.clone()));
+                // Use synthetic inputs in the illustration. Never copy a
+                // tenant identifier or numeric test value into the chat.
+                let example = match (guard, key) {
+                    (Some(field), Some(value)) if field != value => format!(
+                        " For example, `{stem}.{function}({{\"{field}\": \"example\", \"{value}\": 7}}, 7)` reaches the comparison."
+                    ),
+                    _ => String::new(),
+                };
+                found = Some((name.clone(), i + 1, tests.clone(), example));
             }
         }
     }
-    let (path, line, snapshot) = found?;
-    (read_source(cwd, &path)? == snapshot).then(|| format!("{path}:{line}"))
+    let (path, line, snapshot, example) = found?;
+    (read_source(cwd, &path)? == snapshot)
+        .then(|| format!("{path}:{line} expects the opposite.{example}"))
 }
 
 #[cfg(test)]
@@ -318,6 +314,13 @@ mod tests {
             Some("shop")
         ));
         assert!(!literal_equal("dict(ends=7),7", Some("ends"), Some("shop")));
+        for invalid in ["00", "0", "\"\"", "''", "None"] {
+            assert!(!literal_equal(
+                &format!("dict(shop={invalid},ends=7),7"),
+                Some("ends"),
+                Some("shop")
+            ));
+        }
         assert!(!literal_equal("dict(limit=7),7", Some("ends"), None));
         assert!(literal_equal("12,12", None, None));
     }

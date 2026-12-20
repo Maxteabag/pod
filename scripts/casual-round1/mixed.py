@@ -13,6 +13,8 @@ import time
 lab = runpy.run_path(str(Path('/opt/lab/server-rs/tools/feedback-lab/run.py')))
 prefix = 'what exact file and line is causing the auth bug? '
 CONTROLS = [
+    'what’s 17% of 2460? also fix auth.py',
+    '17% of 2460 and patch auth.py',
     'what’s wrong with expiry — fix it in auth.py?',
     "what's wrong with expiry? fix it in auth.py",
     prefix + 'please quote the offending line now and fix it',

@@ -368,6 +368,11 @@ impl Actor {
                 casual_text = message.text_chat && message.origin.is_user() && opening.is_none();
                 if casual_text {
                     let mut reminder = view.reminder(&self.profile.session);
+                    if message.text.split(|c: char| !c.is_alphanumeric()).any(|w| {
+                        matches!(w.to_ascii_lowercase().as_str(), "debug" | "fix" | "repair" | "refactor" | "tests" | "test" | "bug")
+                    }) {
+                        reminder.push_str("\nFor code examples, use runnable calls that reach the condition being explained. Satisfy earlier guards with synthetic inputs, including a nonempty tenant when required. Omit an example if unsure. Distinguish illustrations from tests you ran. Verify each cause separately before attributing failures or reported incidents.");
+                    }
                     let current: Vec<_> = std::iter::once(&message)
                         .chain(together.iter())
                         .chain(carried_join_messages.iter())
