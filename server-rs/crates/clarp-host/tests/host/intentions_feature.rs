@@ -496,7 +496,7 @@ fn patch_janitor(host: &Host, id: &str, settings: Value) {
     assert_eq!(status, 200, "{body}");
 }
 
-fn classifier_request(listener: &TcpListener, text: &str) -> TcpStream {
+fn janitor_request(listener: &TcpListener, janitor: &str) -> (TcpStream, Value) {
     let mut connection = None;
     wait_for("classifier request", || {
         connection = listener.accept().ok();
@@ -511,10 +511,21 @@ fn classifier_request(listener: &TcpListener, text: &str) -> TcpStream {
     assert!(
         request
             .to_lowercase()
-            .contains("x-pod-janitor-id: decision_catcher"),
+            .contains(&format!("x-pod-janitor-id: {janitor}")),
         "{request}"
     );
-    assert!(request.contains(text), "{request}");
+    let (_, body) = request.split_once("\r\n\r\n").unwrap();
+    let body: Value = serde_json::from_str(body).unwrap();
+    let input = serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap();
+    (socket, input)
+}
+
+fn classifier_request(listener: &TcpListener, text: &str) -> TcpStream {
+    let (socket, input) = janitor_request(listener, "decision_catcher");
+    assert!(
+        input["candidate"].as_str().unwrap().contains(text),
+        "{input}"
+    );
     socket
 }
 
@@ -665,6 +676,138 @@ fn decision_catcher_publishes_once_and_rechecks_before_writing() {
     logged("disabled", 2);
     assert!(cards(&disabled).is_empty());
     assert_eq!(host.get("/attention")["count"], 2);
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}
+
+#[test]
+fn tell_user_from_coordination_answers_the_question_before_idle_check() {
+    let place = Place::new("intentions-tell-user");
+    let (tokens, release, holds) = coordination::stand_in(&place);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let host = place.start_in(
+        "modules-owner-token",
+        &[],
+        &[
+            ("CLARP_MODULES_ENABLE", "intentions"),
+            (
+                "CLARP_CLAUDE_PROGRAM",
+                place.root.join("claude").to_str().unwrap(),
+            ),
+            ("POD_JANITOR_LOCAL_URL", &url),
+            ("POD_JANITOR_LOCAL_MODEL", "fixture"),
+        ],
+    );
+    patch_janitor(&host, "capture", json!({"debounce_seconds":0}));
+    patch_janitor(&host, "decision_catcher", json!({"debounce_seconds":0}));
+    host.post(
+        "/agents",
+        json!({"name":"Oak","session":"oak","backend":"claude"}),
+    );
+    let hold = || std::fs::write(holds.join("oak"), "").unwrap();
+    let finish = || {
+        std::fs::write(release.join("oak"), "").unwrap();
+        wait_for("Oak settled", || host.state("oak") == "done");
+    };
+    let token = || std::fs::read_to_string(tokens.join("oak")).unwrap_or_default();
+    let capture = |role: &str, text: &str, verdict: Value| {
+        let (socket, input) = janitor_request(&listener, "capture");
+        assert_eq!(input["messages"], json!([{"role":role,"text":text}]));
+        classify(socket, verdict);
+        input
+    };
+    hold();
+    let question = "How many tests passed in the nightly build?";
+    host.send("oak", question, "nightly");
+    capture(
+        "user",
+        question,
+        json!({"action":"create","kind":"question",
+        "title":"Nightly results","summary":question}),
+    );
+    wait_for("question saved and turn running", || {
+        !token().is_empty() && host.get("/intentions")["summary"]["total"] == 1
+    });
+    let first = token();
+    let id = host.get("/intentions")["items"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let path = format!("/intentions/{id}");
+    finish();
+    capture("assistant", "on it", json!({"action":"ignore"}));
+
+    // The follow-up turn is hidden. Its note alone must reach the janitor,
+    // even before the turn finishes, with the original message ID as evidence.
+    hold();
+    let (exit, _, err) = tool(
+        &host,
+        &place.root,
+        None,
+        &[
+            "clarp-admin",
+            "prompt",
+            "--from",
+            "remote-helper",
+            "--to",
+            "oak",
+            "--text",
+            "Private result",
+        ],
+    );
+    assert_eq!(exit, 0, "{err}");
+    wait_for("coordination turn", || {
+        !token().is_empty() && token() != first
+    });
+    let note = "42 tests passed. Want to explore further?";
+    let told = host.post(
+        "/tools/run",
+        json!({"tool":"clarp-admin",
+        "argv":["tell-user","--from","oak","--text",note],
+        "env":{"CLARP_PROVIDER_TURN":token()}}),
+    );
+    assert_eq!(told["exit"], 0, "{told}");
+    let receipt: Value = serde_json::from_str(told["stdout"].as_str().unwrap()).unwrap();
+    assert!(receipt["message_id"].as_str().unwrap().contains("-tell-"));
+    let input = capture(
+        "assistant",
+        note,
+        json!({"action":"answer_question",
+        "id":id,"answer":"42","evidence":"42 tests passed."}),
+    );
+    assert_eq!(input["open_intentions"][0]["id"], id);
+    wait_for("answered by note", || {
+        host.get(&path)["status"] == "verified_done"
+    });
+    finish();
+
+    // Wait for a real idle sweep by letting it flag a different open item.
+    let (status, body) = host.ask(
+        "PUT",
+        "/intentions/control",
+        Some(&json!({
+            "title":"Unanswered control","owner_session":"oak","status":"active"
+        })),
+    );
+    assert_eq!(status, 200, "{body}");
+    patch_janitor(
+        &host,
+        "idle",
+        json!({"enabled":true,"interval_seconds":1,"idle_threshold_seconds":0}),
+    );
+    wait_for("control flagged", || {
+        host.get("/intentions/control")["status"] == "possibly_dropped"
+    });
+    let saved = host.get(&path);
+    assert_eq!(saved["status"], "verified_done");
+    assert_eq!(saved["answer"], "42");
+    assert_eq!(saved["answer_message_id"], receipt["message_id"]);
+    assert_eq!(saved["evidence"][0]["label"], "42 tests passed.");
+    assert_eq!(host.get("/attention?decision_format=2")["count"], 0);
     assert_eq!(
         listener.accept().unwrap_err().kind(),
         std::io::ErrorKind::WouldBlock

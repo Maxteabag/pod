@@ -8,6 +8,7 @@ use clarp_intentions::model::{
 use clarp_intentions::ops::apply_upsert_record;
 use clarp_intentions::store::{load_tracked_records, lock_store, save_tracked_records};
 use clarp_intentions::text::{is_trivial_prompt, normalize_status};
+use clarp_kernel::conversation::Note;
 use clarp_protocol::module_policy::Hook;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -25,6 +26,20 @@ pub(super) struct Row {
     pub text: String,
     pub at_ms: i64,
     pub user: bool,
+}
+
+impl Row {
+    // Keep the committed text and message ID together for both the assistant
+    // transcript and the exact-quote checks that attach evidence to a record.
+    pub(super) fn note(note: &Note, conversation: &str, at_ms: i64) -> Self {
+        Self {
+            id: note.id.clone(),
+            conversation: conversation.to_owned(),
+            text: note.text.clone(),
+            at_ms,
+            user: false,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -612,6 +627,40 @@ mod tests {
                 assert_eq!(old, saved);
             }
         }
+    }
+
+    #[test]
+    fn tell_user_can_verify_a_task_only_with_a_quoted_receipt() {
+        let note = Note {
+            id: "note-agent-tell-123".into(),
+            turn: 7,
+            text: "Finished. 12 tests passed.".into(),
+            trace_id: None,
+        };
+        let rows = [Row::note(&note, "chat", 2)];
+        let mut records = vec![];
+        let create = serde_json::from_value(json!({
+            "action":"create","kind":"task","title":"Run tests","summary":"Test the build"
+        }))
+        .unwrap();
+        apply_action(&mut records, "a", &[row(true, "Run tests")], &[], create, 1).unwrap();
+        let before = records.clone();
+        let verify = |quote: &str| Action::VerifyDone {
+            id: before[0].id.clone(),
+            evidence: quote.to_owned(),
+            answer: None,
+        };
+        for quote in ["Finished.", "13 tests passed."] {
+            assert_eq!(
+                apply_action(&mut records, "a", &rows, &before, verify(quote), 3),
+                Ok(None)
+            );
+            assert_eq!(records, before);
+        }
+        let quote = "12 tests passed.";
+        apply_action(&mut records, "a", &rows, &before, verify(quote), 3).unwrap();
+        assert_eq!(records[0].status, "verified_done");
+        assert_eq!(records[0].evidence[0].label, quote);
     }
 
     #[test]
