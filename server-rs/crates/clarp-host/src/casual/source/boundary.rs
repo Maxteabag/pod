@@ -115,6 +115,79 @@ fn literal_equal(args: &str, key: Option<&str>, guard: Option<&str>) -> bool {
     matched && guarded
 }
 
+/// Recognize a narrow subset of test bodies without importing the file.
+/// An example in a helper, a disabled test or a shadowed module reference
+/// cannot establish the expected result of the requested function.
+fn assertions<'a>(tests: &'a str, stem: &str) -> Option<Vec<(usize, &'a str)>> {
+    use std::collections::HashSet;
+    if tests.contains(['\\', '\t', '\r', ';']) || tests.contains("load_tests") {
+        return None;
+    }
+    let mut imports = HashSet::new();
+    let mut definitions = HashSet::new();
+    let mut class = None;
+    let mut body = None;
+    let mut evidence = Vec::new();
+    for (i, line) in tests.lines().enumerate() {
+        let code = line.trim_start();
+        if code.is_empty() || code.starts_with('#') {
+            continue;
+        }
+        let indent = line.len() - code.len();
+        if indent == 0 {
+            body = None;
+            class = None;
+            if let Some(names) = code.strip_prefix("import ") {
+                for name in names.split(',').map(str::trim) {
+                    if !identifier(name) || !imports.insert(name) {
+                        return None;
+                    }
+                }
+                continue;
+            }
+            if let Some(name) = code
+                .strip_prefix("class ")
+                .and_then(|s| s.strip_suffix("(unittest.TestCase):"))
+            {
+                if !imports.contains("unittest")
+                    || !identifier(name)
+                    || imports.contains(name)
+                    || !definitions.insert((None, name))
+                {
+                    return None;
+                }
+                class = Some(name);
+                continue;
+            }
+        }
+        let header = if class.is_some() { 4 } else { 0 };
+        if indent == header {
+            let signature = if class.is_some() { "(self):" } else { "():" };
+            let name = code.strip_prefix("def ")?.strip_suffix(signature)?;
+            if !identifier(name)
+                || !definitions.insert((class, name))
+                || (class.is_none() && imports.contains(name))
+            {
+                return None;
+            }
+            body = (name.starts_with("test") && imports.contains(stem)).then_some(header + 4);
+            continue;
+        }
+        // Only direct assertions, with no intervening assignments or control
+        // flow. Fall back to the worker for more complex Python.
+        if let Some(expected) = body {
+            if indent != expected
+                || !(code.starts_with("assert ")
+                    || (class.is_some() && code.starts_with("self.assert")))
+            {
+                return None;
+            }
+            evidence.push((i, code));
+        }
+    }
+    Some(evidence)
+}
+
 pub(super) fn witness(
     cwd: &Path,
     stem: &str,
@@ -168,8 +241,7 @@ pub(super) fn witness(
         }) {
             continue;
         }
-        for (i, s) in tests.lines().enumerate() {
-            let s = s.trim();
+        for (i, s) in assertions(&tests, stem)? {
             let (expected, body) = if let Some(b) = s
                 .strip_prefix("self.assertFalse(")
                 .and_then(|b| b.strip_suffix(')'))
@@ -205,6 +277,33 @@ pub(super) fn witness(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn casual_boundary_requires_a_direct_test_assertion() {
+        let assertion = "    assert not orders.valid(4,4)";
+        let module = |head: &str| format!("import orders\n{head}\n{assertion}\n");
+        let valid = module("def test_order():");
+        assert_eq!(
+            assertions(&valid, "orders").unwrap(),
+            vec![(2, assertion.trim())]
+        );
+        for head in [
+            "def helper():",
+            "def test_order(orders):",
+            "def test_order():\n    return",
+            "def test_order():\n    orders = other",
+            "@skip\ndef test_order():",
+            "def test_order():\n    pass\ndef test_order():",
+            "if False:",
+        ] {
+            assert!(
+                assertions(&module(head), "orders")
+                    .unwrap_or_default()
+                    .is_empty(),
+                "{head}"
+            );
+        }
+    }
 
     #[test]
     fn casual_boundary_requires_the_actual_equal_inputs() {
