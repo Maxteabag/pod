@@ -367,6 +367,12 @@ impl Actor {
                         .map(|m| m.id.as_str())
                         .collect();
                     reminder.push_str(&self.casual_context(&current)?);
+                    if (attempt > 1 || self.recorder.agent().live_from_queue())
+                        && message.sender.is_none() && !message.in_call()
+                        && self.mark(turn.0)?.is_none()
+                    {
+                        reminder.push_str(&self.casual_results(turn, message_seq, attempt)?);
+                    }
                     reminder
                 } else {
                     String::new()

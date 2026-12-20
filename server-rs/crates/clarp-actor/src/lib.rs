@@ -42,6 +42,7 @@ use clarp_kernel::conversation::{
 use clarp_kernel::failures;
 pub mod bookkeeping;
 mod casual_check;
+pub mod casual_results;
 use clarp_kernel::launch_refused;
 pub mod delegation;
 pub mod fork;
