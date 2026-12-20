@@ -160,7 +160,10 @@ fn intentions_qa_filters_summaries_but_keeps_both_badges() {
     let host = place.start_with("", &["--modules-preset", "full"]);
     let info = host.get("/server-info");
     assert_eq!(info["contract"]["host"], 272);
-    assert_eq!(info["contract"]["features"]["decision_catcher_janitor"], 272);
+    assert_eq!(
+        info["contract"]["features"]["decision_catcher_janitor"],
+        272
+    );
     assert_eq!(info["contract"]["features"]["intentions_transparency"], 271);
     assert_eq!(
         host.get("/server-info")["contract"]["features"]["intentions_qa"],
@@ -452,9 +455,7 @@ fn intentions_show_owner_and_helper_jobs() {
     assert_eq!(item["live_summary"], "Running: Compile");
 }
 
-#[test]
-fn decision_catcher_publishes_once_and_rechecks_before_writing() {
-    let place = Place::new("decision-catcher");
+fn catcher_host(place: &Place) -> (Host, TcpListener) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -467,32 +468,116 @@ fn decision_catcher_publishes_once_and_rechecks_before_writing() {
             ("POD_JANITOR_LOCAL_MODEL", "fixture"),
         ],
     );
-    let catcher = || {
-        host.get("/modules/intentions")["janitors"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|j| j["id"] == "decision_catcher")
-            .unwrap()
-            .clone()
-    };
-    let defaults = catcher()["current_config"].clone();
+    let defaults = catcher(&host)["current_config"].clone();
     assert_eq!(defaults["enabled"], true);
     assert_eq!(defaults["debounce_seconds"], 6);
     assert_eq!(defaults["hook"], "on_turn_finished");
-    let patch = |id: &str, settings: Value| {
-        let (status, body) = host.ask(
-            "PATCH",
-            &format!("/modules/intentions/janitors/{id}"),
-            Some(&settings),
-        );
-        assert_eq!(status, 200, "{body}");
-    };
-    patch("capture", json!({"enabled":false}));
-    patch("decision_catcher", json!({"debounce_seconds":0}));
+    patch_janitor(&host, "capture", json!({"enabled":false}));
+    patch_janitor(&host, "decision_catcher", json!({"debounce_seconds":0}));
+    (host, listener)
+}
+
+fn catcher(host: &Host) -> Value {
+    host.get("/modules/intentions")["janitors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|j| j["id"] == "decision_catcher")
+        .unwrap()
+        .clone()
+}
+
+fn patch_janitor(host: &Host, id: &str, settings: Value) {
+    let (status, body) = host.ask(
+        "PATCH",
+        &format!("/modules/intentions/janitors/{id}"),
+        Some(&settings),
+    );
+    assert_eq!(status, 200, "{body}");
+}
+
+fn classifier_request(listener: &TcpListener, text: &str) -> TcpStream {
+    let mut connection = None;
+    wait_for("classifier request", || {
+        connection = listener.accept().ok();
+        connection.is_some()
+    });
+    let (mut socket, _) = connection.unwrap();
+    socket.set_nonblocking(false).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let request = whole_request(&mut socket);
+    assert!(
+        request
+            .to_lowercase()
+            .contains("x-pod-janitor-id: decision_catcher"),
+        "{request}"
+    );
+    assert!(request.contains(text), "{request}");
+    socket
+}
+
+fn classify(mut socket: TcpStream, verdict: Value) {
+    let body = json!({"choices":[{"message":{"content":verdict.to_string()}}],
+            "usage":{"total_tokens":33}})
+    .to_string();
+    write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+}
+
+#[test]
+fn decision_catcher_ignores_invented_options_but_publishes_a_real_choice() {
+    let place = Place::new("decision-calibration");
+    let (host, listener) = catcher_host(&place);
+    let session = host.new_agent("Writer");
+    let questions =
+        || host.get(&format!("/artifacts?session={session}&type=question"))["artifacts"].clone();
+    let stories = "Which specific childhood stories do you picture Lucas telling Erika, and which do you picture him telling Vilde?";
+    host.send(&session, stories, "stories");
+    classify(
+        classifier_request(&listener, stories),
+        json!({
+            "action":"create_decision","response_type":"single_choice","blocks_progress":true,
+            "title":"Childhood Stories for Erika and Vilde","question":stories,
+            "options":[{"id":"specify","label":"Specify stories for each conversation"},
+                       {"id":"later","label":"Decide later"},{"id":"own","label":"Write my own answer"}]
+        }),
+    );
+    wait_for("ignored fabricated choice", || {
+        catcher(&host)["run_log"][0]["outcome"] == "ignored"
+    });
+    assert_eq!(questions(), json!([]));
+    assert_eq!(host.get("/attention?decision_format=2")["count"], 0);
+
+    let database = "Which database should I provision, Postgres or SQLite?";
+    host.send(&session, database, "database");
+    classify(
+        classifier_request(&listener, database),
+        json!({
+            "action":"create_decision","response_type":"single_choice","blocks_progress":false,
+            "title":"Provision database","question":database,
+            "options":[{"id":"pg","label":"Postgres"},{"id":"sqlite","label":"SQLite"}]
+        }),
+    );
+    wait_for("published database choice", || {
+        catcher(&host)["run_log"][0]["outcome"] == "created"
+    });
+    assert_eq!(host.get("/attention?decision_format=2")["count"], 1);
+    let cards = questions();
+    assert_eq!(cards.as_array().unwrap().len(), 1);
+    let decision = &cards[0]["decision"];
+    assert_eq!(decision["blocks_progress"], false);
+    assert_eq!(decision["options"][0]["label"], "Postgres");
+    assert_eq!(decision["options"][1]["label"], "SQLite");
+}
+
+#[test]
+fn decision_catcher_publishes_once_and_rechecks_before_writing() {
+    let place = Place::new("decision-catcher");
+    let (host, listener) = catcher_host(&place);
     let logged = |reason: &str, n| {
         wait_for(reason, || {
-            catcher()["run_log"]
+            catcher(&host)["run_log"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -507,35 +592,14 @@ fn decision_catcher_publishes_once_and_rechecks_before_writing() {
     // write is visible, without depending on scheduling or a fixed sleep.
     let pending = |session: &str, id: &str| {
         host.send(session, "Should I deploy now?", id);
-        let mut connection = None;
-        wait_for("classifier request", || {
-            connection = listener.accept().ok();
-            connection.is_some()
-        });
-        let (mut socket, _) = connection.unwrap();
-        socket.set_nonblocking(false).unwrap();
-        socket
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
-        let request = whole_request(&mut socket);
-        assert!(
-            request
-                .to_lowercase()
-                .contains("x-pod-janitor-id: decision_catcher"),
-            "{request}"
-        );
-        assert!(request.contains("Should I deploy now?"), "{request}");
-        socket
+        classifier_request(&listener, "Should I deploy now?")
     };
-    let respond = |mut socket: TcpStream| {
+    let respond = |socket| {
         let verdict = json!({"action":"create_decision","response_type":"approval",
             "title":"Deploy the service","question":"Should I deploy now?",
             "context":"The release is ready.","yes_label":"Deploy","no_label":"Wait",
             "blocks_progress":true,"urgency":"normal"});
-        let body = json!({"choices":[{"message":{"content":verdict.to_string()}}],
-            "usage":{"total_tokens":33}})
-        .to_string();
-        write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        classify(socket, verdict);
     };
     let cards = |session: &str| {
         host.get(&format!("/artifacts?session={session}&type=decision"))["artifacts"]
@@ -564,7 +628,7 @@ fn decision_catcher_publishes_once_and_rechecks_before_writing() {
         card["decision"]["decision_id"]
     );
     wait_for("recorded usage", || {
-        catcher()["run_log"][0]["tokens_used"] == 33
+        catcher(&host)["run_log"][0]["tokens_used"] == 33
     });
     host.send(&first, "Should I deploy now?", "first");
     host.send(&first, "Should I deploy now?", "second");
@@ -594,7 +658,7 @@ fn decision_catcher_publishes_once_and_rechecks_before_writing() {
 
     let disabled = host.new_agent("Disabled");
     let held = pending(&disabled, "ask-before");
-    patch("decision_catcher", json!({"enabled":false}));
+    patch_janitor(&host, "decision_catcher", json!({"enabled":false}));
     respond(held);
     logged("disabled", 1);
     host.send(&disabled, "Should I deploy now?", "ask-after");

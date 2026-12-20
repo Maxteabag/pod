@@ -250,27 +250,76 @@ fn field(value: &Value, key: &str, max: usize) -> String {
     clip(&clean_for_display(raw, true), max).trim().to_owned()
 }
 
-fn choices(answer: &Value) -> Vec<Value> {
+fn placeholder(label: &str) -> bool {
+    let normalized = label
+        .trim_matches(|c: char| !c.is_alphanumeric())
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+        .replace('’', "'");
+    matches!(
+        normalized.as_str(),
+        "" | "write my own answer"
+            | "write own answer"
+            | "custom answer"
+            | "other"
+            | "decide later"
+            | "i'll decide later"
+            | "later"
+            | "ask later"
+            | "ask me later"
+            | "not sure"
+            | "skip"
+            | "skip for now"
+            | "hold off"
+            | "provide details"
+            | "provide more details"
+            | "answer in chat"
+            | "tell me"
+            | "spør senere"
+            | "hopp over"
+            | "bestem senere"
+            | "skriv eget svar"
+            | "annet"
+    ) || normalized.starts_with("tell me ")
+        || matches!(
+            normalized.split_whitespace().next(),
+            Some("specify" | "describe" | "explain" | "share")
+        )
+}
+
+fn choices(answer: &Value) -> Option<Vec<Value>> {
     let mut options: Vec<Value> = Vec::new();
-    for option in answer["options"].as_array().into_iter().flatten() {
+    for option in answer["options"].as_array()? {
         let id = field(option, "id", 81);
         let label = field(option, "label", 160);
+        // Check even invalid IDs and the fourth choice shown only in context.
+        // Removing a placeholder could misrepresent the alternatives on offer.
+        if !label.is_empty() && placeholder(&label) {
+            return None;
+        }
         if id.is_empty()
             || id.len() > 80
             || label.is_empty()
             || !id
                 .bytes()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
-            || options.iter().any(|o| o["id"] == id || o["label"] == label)
+            || options.iter().any(|o| {
+                o["id"] == id
+                    || o["label"]
+                        .as_str()
+                        .is_some_and(|l| l.eq_ignore_ascii_case(&label))
+            })
         {
             continue;
         }
         options.push(json!({"id":id,"label":label,"description":field(option,"description",400)}));
-        if options.len() == 4 {
-            break;
+        if options.len() > 4 {
+            return None;
         }
     }
-    options
+    (options.len() >= 2).then_some(options)
 }
 
 fn sanitize(answer: &Value) -> Check<Option<Map<String, Value>>> {
@@ -293,30 +342,15 @@ fn sanitize(answer: &Value) -> Check<Option<Map<String, Value>>> {
             fields.insert("no_label".into(), json!(field(answer, "no_label", 60)));
         }
         Some("single_choice") => {
-            let mut options = choices(answer);
+            let Some(mut options) = choices(answer) else {
+                return Ok(None);
+            };
             // Native questions take two or three buttons and a free-text answer.
             if options.len() == 4 {
                 let extra = options.remove(3);
                 context.push_str(&format!("\n+ {}", field(&extra, "label", 160)));
             }
-            if options.len() < 2 {
-                // A malformed clarification is never permission for an action.
-                let norwegian = question.split_whitespace().any(|w| {
-                    matches!(
-                        w.to_lowercase().as_str(),
-                        "hvilken" | "hvilket" | "hva" | "skal" | "vil" | "jeg" | "du" | "hvor"
-                    )
-                });
-                let (later, skip) = if norwegian {
-                    ("Spør senere", "Hopp over")
-                } else {
-                    ("Ask later", "Skip")
-                };
-                options = vec![
-                    json!({"id":"later","label":later}),
-                    json!({"id":"skip","label":skip}),
-                ];
-            } else if options
+            if options
                 .iter()
                 .any(|o| o["id"] == answer["recommended_option_id"])
             {
@@ -516,10 +550,128 @@ mod tests {
             json!([{"id":"east","label":"East"}]),
         ] {
             answer["options"] = bad;
-            let fallback = sanitize(&answer).unwrap().unwrap();
-            assert_eq!(fallback["response_type"], "single_choice");
-            assert_eq!(fallback["options"].as_array().unwrap().len(), 2);
-            assert!(!fallback.contains_key("recommended_option_id"));
+            assert_eq!(sanitize(&answer).unwrap(), None);
+        }
+    }
+
+    fn choice(labels: &[&str]) -> Value {
+        let options: Vec<_> = labels
+            .iter()
+            .enumerate()
+            .map(|(i, label)| json!({"id":format!("pick_{i}"),"label":label}))
+            .collect();
+        json!({"action":"create_decision","response_type":"single_choice",
+            "title":"Choose an approach","question":"Which should I implement?",
+            "blocks_progress":true,"options":options})
+    }
+
+    #[test]
+    fn ignores_fabricated_brainstorming_and_clarification_cards() {
+        let mut stories = choice(&[
+            "Specify stories for each conversation",
+            "Decide later",
+            "Write my own answer",
+        ]);
+        stories["title"] = json!("Childhood Stories for Erika and Vilde");
+        stories["question"] = json!(
+            "Which specific childhood stories do you picture Lucas telling Erika, and which do you picture him telling Vilde?"
+        );
+        assert_eq!(sanitize(&stories).unwrap(), None);
+        let mut clarification = choice(&["Provide more details", "Decide later", "Custom answer"]);
+        clarification["question"] = json!("What do you think?");
+        clarification["blocks_progress"] = json!(false);
+        assert_eq!(sanitize(&clarification).unwrap(), None);
+    }
+
+    #[test]
+    fn one_placeholder_invalidates_even_an_otherwise_valid_choice() {
+        for label in [
+            "Write my own answer",
+            "Write own answer",
+            "Custom answer",
+            "Other",
+            "Decide later",
+            "Later",
+            "Not sure",
+            "Skip for now",
+            "Specify stories",
+            "Provide details",
+            "Provide more details",
+            "Describe the project",
+            "Explain your idea",
+            "Answer in chat",
+            "Tell me more",
+            "Share your thoughts",
+            "I’ll decide later",
+            "Hold off",
+            "  ASK   later… ",
+            "Skip",
+            "Spør senere",
+            "Hopp over",
+        ] {
+            let answer = choice(&["Postgres", "SQLite", "MySQL", label]);
+            assert_eq!(sanitize(&answer).unwrap(), None, "{label}");
+        }
+        let mut invalid = choice(&["Postgres", "SQLite", "Other"]);
+        invalid["options"][2]["id"] = json!("bad id");
+        assert_eq!(sanitize(&invalid).unwrap(), None);
+        assert_eq!(sanitize(&choice(&["SQLite", "sqlite"])).unwrap(), None);
+    }
+
+    #[test]
+    fn preserves_concrete_choices_and_actual_blocking_state() {
+        for labels in [
+            &["Dark + Light", "Dark only"][..],
+            &["Postgres", "SQLite"],
+            &["Deploy now", "Wait for CI", "Cancel & clear"],
+            &["Option A", "Option B"],
+            &["Both dark and light", "Light only"],
+        ] {
+            for blocking in [false, true] {
+                let mut answer = choice(labels);
+                answer["blocks_progress"] = json!(blocking);
+                let fields = sanitize(&answer).unwrap().unwrap();
+                assert_eq!(fields["blocks_progress"], blocking);
+                assert_eq!(fields.contains_key("priority_reason"), blocking);
+                let options = fields["options"].as_array().unwrap();
+                assert_eq!(options.len(), labels.len());
+                for (option, label) in options.iter().zip(labels) {
+                    assert_eq!(option["label"], *label);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn accepts_explicit_action_approvals() {
+        for question in [
+            "Send the reviewed email to Ada?",
+            "Spend 10 credits?",
+            "Deploy to production?",
+        ] {
+            let answer = json!({"action":"create_decision","response_type":"approval",
+                "title":"Approval needed","question":question,"blocks_progress":true,
+                "yes_label":"Yes","no_label":"No"});
+            let fields = sanitize(&answer).unwrap().unwrap();
+            assert_eq!(fields["response_type"], "approval");
+            assert_eq!(fields["question"], question);
+            assert!(!fields.contains_key("options"));
+        }
+    }
+
+    #[test]
+    fn default_prompt_requires_an_action_and_forbids_invented_choices() {
+        let prompt = include_str!("decision-catcher-prompt.txt");
+        for rule in [
+            r#"Default to {"action":"ignore"}"#,
+            "before taking a specific action",
+            "Ignore conversational, brainstorming, Socratic and open-ended",
+            "Ignore open clarification without concrete options",
+            "Never invent options or add placeholders or deferrals",
+            "explicit yes/no authorization",
+            "2-4 concrete, mutually exclusive options explicitly presented in candidate",
+        ] {
+            assert!(prompt.contains(rule), "{rule}");
         }
     }
 }
