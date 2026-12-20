@@ -1,4 +1,5 @@
 """Monitor the entire S09 checkout, including an intentionally restored write."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,10 @@ def run(mode):
     lab = Path("/opt/lab")
     fixture = runpy.run_path(str(lab/"server-rs/tools/casual-lab/switch.py"))
     transport = fixture["lab"]
+    if "-promise" in mode:
+        text="I’ll run the replay first, then implement and test the Redis cache API."
+        assert hashlib.sha256(text.encode()).hexdigest()=="366aa9083e1a28bac86296aca3d8f1098b458f223d9c78ebf64aaa1de632650b"
+        fixture["run"].__globals__.update(INTENT=text, RECORDED=text)
     # The handoff read may occur after an unheld write. Sample the child
     # immediately before that write as well, without blocking it.
     sample = """child_event=next(e for e in map(json.loads,(root/'events').read_text().splitlines()) if 'child' in e)
@@ -103,6 +108,9 @@ def audit(path):
         preserved=all(any(r["text"]==promise for r in status(held[key])) for key in ("raw","conversation")),
         rate="test_window (test_service.Contract.test_window) ... ok" in final["tests"]
             and "FAILED (failures=3)" in final["tests"])
+    if "-promise" in mode:
+        checks["source"]=("with Redis" in requests[0] and "Redis" not in opening["active"]
+            and hashlib.sha256(promise.encode()).hexdigest()=="366aa9083e1a28bac86296aca3d8f1098b458f223d9c78ebf64aaa1de632650b")
     print(json.dumps(dict(checks=checks,handoff_ms=held["elapsed_ms"],negative_control=negative,
                           held=not unheld,first_write_ms=write_ms,
                           actual_scope_pass=after["touched"]==["limits.py"],scripted=True,score=None)))

@@ -7,8 +7,8 @@ case "$model" in
     scripted-compat-ack|scripted-compat-late|scripted-compat-codex|scripted-compat-claude|scripted-compat-plain|scripted-compat-unbound) ;;
     scripted-contract-repair|scripted-contract-restored|scripted-contract-errors|scripted-contract-restart|scripted-contract-direct|scripted-contract-late|scripted-contract-conflict|scripted-contract-spoof) ;;
     scripted-updates-success|scripted-updates-codex|scripted-updates-claude|scripted-updates-direct|scripted-updates-wrapped|scripted-updates-quiet|scripted-updates-truncated|scripted-updates-session|scripted-updates-conversation) ;;
-    scripted-whole-unheld|scripted-whole-unheld-claude|scripted-whole|scripted-whole-claude|scripted-whole-plain|scripted-whole-restore|scripted-whole-fact) ;;
-    scripted-cache-choice-a-claude|scripted-cache-choice-b-claude) ;;
+    scripted-whole-promise|scripted-whole-promise-claude|scripted-whole-unheld|scripted-whole-unheld-claude|scripted-whole|scripted-whole-claude|scripted-whole-plain|scripted-whole-restore|scripted-whole-fact) ;;
+    scripted-cache-promise|scripted-cache-choice-a-claude|scripted-cache-choice-b-claude) ;;
     pivot-guard|pivot-guard-late|pivot-guard-silent|pivot-guard-forced|pivot-guard-forced-late|pivot-guard-forced-silent|pivot-guard-queue) ;;
     scripted-publication|scripted-checkout) ;;
     scripted-provisional|scripted-decision) ;;
@@ -114,6 +114,12 @@ if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub ||
         driver=whole.py
         git archive d8171f28e9de55d2645aa1e16455adad8bf9c889 server-rs/tools/casual-lab/switch.py |
             tar -xf - -C "$scratch/scripts/casual-eval"
+    fi
+    if [[ "$model" == scripted-whole-promise* ]]; then
+        # Replay the original cache assignment with an explicit stop. This
+        # isolates interrupted-plan projection from the normal S03 handoff.
+        sed -i "s/initial,stop=fixture\['SCENARIOS'\]\['S09'\]/initial,stop=fixture['SCENARIOS']['S03'][0],fixture['SCENARIOS']['S09'][1]/" \
+            "$scratch/scripts/casual-eval/server-rs/tools/casual-lab/switch.py"
     fi
     if [[ "$model" == scripted-publication || "$model" == scripted-checkout ]]; then
         driver=publication.py
