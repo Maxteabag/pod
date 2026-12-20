@@ -22,6 +22,27 @@ fn sample(w: &AppWindow, area: Rect) -> Option<[u8; 3]> {
         .map(|p| p.0)
 }
 
+// Mike's photo fills the source. A point one ninth down its diagonal
+// lies inside a soft corner and outside a circle. Wait for the decoder
+// to supply the expected mask, then wait for the next paint.
+fn current_shape(w: &AppWindow, theme: &str) -> bool {
+    let Some(pixels) = w
+        .get_chats()
+        .iter()
+        .find(|r| r.session == "mike")
+        .and_then(|r| r.portrait.to_rgba8())
+    else {
+        return false;
+    };
+    let side = pixels.width() as usize;
+    let round =
+        clarp_core::reading_theme::grammar(theme).avatar == beauty_compiler::grammar::Avatar::Round;
+    pixels
+        .as_slice()
+        .get((side / 9) * (side + 1))
+        .is_some_and(|pixel| if round { pixel.a < 16 } else { pixel.a > 239 })
+}
+
 pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     let partial = std::env::var_os("CLARP_MOTION_PARTIAL").is_some();
     if partial {
@@ -47,6 +68,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     ] {
         let out = out.to_owned();
         let mut started = None;
+        let mut shaped = None;
         let first = Rc::new(Cell::new(None));
         stages.push((
             step,
@@ -74,13 +96,19 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     })));
                     return false;
                 };
-                if elapsed - since < Duration::from_millis(750)
+                if !current_shape(w, theme) {
+                    shaped = None;
+                    return false;
+                }
+                let frame = headless::frames_drawn();
+                if frame == *shaped.get_or_insert(frame) || elapsed - since < Duration::from_millis(750)
                     || headless::frames_drawn() < before + 2
                 {
                     return false;
                 }
                 headless::after_draw(None);
                 verify_theme(step, theme);
+                check(current_shape(w, theme), &format!("{step} settled portrait has the expected shape after {:?}", elapsed - since));
                 check(
                     w.get_chats().iter().any(|row| {
                         row.session == "rachel" && row.preview.is_empty() && row.stamp.is_empty()
@@ -207,6 +235,17 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     row.session == "rachel" && row.preview.is_empty() && row.stamp.is_empty()
                 }),
                 "the populated roster row stays private after refresh",
+            );
+            let mid = |id| {
+                element(id).map(|e| {
+                    let (_, y, _, height) = rect(&e);
+                    y + height / 2.
+                })
+            };
+            let centers = mid("sidebar-name:rachel").zip(mid("sidebar-avatar:rachel"));
+            check(
+                centers.is_some_and(|(name, face)| (name - face).abs() <= 2.),
+                &format!("a name without a preview centers beside its portrait {centers:?}"),
             );
             super::super::shot(&folder, "roster-previews");
             true
