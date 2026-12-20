@@ -41,6 +41,12 @@ pub(crate) async fn decide(
         })
         .count()
         .into();
+    if source::needs_worker(text) {
+        return Ok((
+            Action::Work,
+            "I'll check the code and follow your instructions.".into(),
+        ));
+    }
     let observation = source::observation(text);
     // Only a typed owner request on a live, owner-visible repair can
     // consult local evidence. Never send checkout contents to a provider.

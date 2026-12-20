@@ -222,36 +222,147 @@ pub(super) fn observation(text: &str) -> bool {
         })
 }
 
+/// A source citation settles the entire send. Accept only a location
+/// question and a request to display evidence. Unconsumed words belong
+/// to the worker, even when they aren't familiar mutation verbs.
+fn citation_module(text: &str) -> Option<String> {
+    if text.len() > 512 || text.contains(['/', '\\', '\n', '\r']) || !observation(text) {
+        return None;
+    }
+    let text = text.trim().to_ascii_lowercase();
+    let (question, request) = text.split_once('?')?;
+    let mut head = question.split_whitespace();
+    if !matches!(head.next(), Some("what" | "which" | "where")) {
+        return None;
+    }
+    let mut module = None;
+    let mut file = false;
+    let mut line = false;
+    let mut words = head.peekable();
+    while let Some(word) = words.next() {
+        match word {
+            "file" => file = true,
+            "line" => line = true,
+            "exact" | "and" | "number" | "the" | "is" | "in" | "causing" | "causes"
+            | "contains" | "this" | "that" | "has" | "of" | "for" => (),
+            _ if module.is_none()
+                && identifier(word)
+                && matches!(words.peek(), Some(&("bug" | "issue" | "error" | "module"))) =>
+            {
+                module = Some(word);
+                words.next();
+            }
+            _ if module.is_none() && word.ends_with(".py") => module = word.strip_suffix(".py"),
+            _ => return None,
+        }
+    }
+    if !file || !line {
+        return None;
+    }
+    let mut tail = request
+        .trim()
+        .trim_end_matches(['?', '.', '!'])
+        .split_whitespace()
+        .peekable();
+    tail.next_if_eq(&"please");
+    if tail
+        .next_if(|s| matches!(*s, "can" | "could" | "would"))
+        .is_some()
+        && tail.next() != Some("you")
+    {
+        return None;
+    }
+    tail.next_if_eq(&"please");
+    if tail.next() != Some("quote") {
+        return None;
+    }
+    tail.next_if(|s| matches!(*s, "the" | "that" | "this"));
+    tail.next_if(|s| {
+        matches!(
+            *s,
+            "exact" | "offending" | "relevant" | "failing" | "original"
+        )
+    });
+    tail.next_if_eq(&"return");
+    match tail.next()? {
+        "it" | "line" | "expression" | "statement" | "code" => (),
+        name if name.ends_with(".py") && module.is_none() => module = name.strip_suffix(".py"),
+        _ => return None,
+    }
+    tail.next_if_eq(&"verbatim");
+    tail.next_if_eq(&"now");
+    tail.next_if_eq(&"please");
+    let name = module?;
+    (tail.next().is_none() && identifier(name)).then(|| name.to_owned())
+}
+
+/// A mixed send must not be consumed by the optional chat model either.
+pub(super) fn needs_worker(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    let mut words = lower
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty());
+    if words.clone().any(|w| w == "quote") && words.clone().any(|w| w == "line" || w == "file") {
+        return citation_module(text).is_none();
+    }
+    text.contains('?')
+        && words.any(|w| {
+            matches!(
+                w,
+                "fix"
+                    | "edit"
+                    | "patch"
+                    | "rewrite"
+                    | "replace"
+                    | "rename"
+                    | "refactor"
+                    | "correcting"
+            )
+        })
+}
+
 pub(super) fn quote(cwd: &Path, text: &str) -> Option<String> {
     #[cfg(target_os = "linux")]
     {
-        let lower = text.to_ascii_lowercase();
-        let words: Vec<_> = lower
-            .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
-            .filter(|w| !w.is_empty())
-            .collect();
-        if words.len() <= 32
-            && words.contains(&"line")
-            && words.contains(&"quote")
-            && words.contains(&"file")
-            && !text.contains(['/', '\\'])
-            && observation(text)
-        {
-            // Require an explicit module name or a single named issue.
-            // Never probe every word in a sentence as a file path.
-            let mut names = words.windows(2).filter_map(|pair| {
-                (matches!(pair[1], "py" | "bug" | "issue" | "module" | "error")
-                    && !matches!(pair[0], "the" | "a" | "this" | "that" | "an" | "py")
-                    && identifier(pair[0]))
-                .then_some(pair[0])
-            });
-            let name = names.next()?;
-            if names.all(|other| other == name) {
-                return lookup(cwd, name);
-            }
-        }
+        lookup(cwd, &citation_module(text)?)
     }
-    None
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (cwd, text);
+        None
+    }
+}
+
+#[test]
+fn casual_evidence_must_consume_the_whole_request() {
+    let ask = |suffix: &str| format!("what exact file and line is causing the auth bug? {suffix}");
+    for suffix in [
+        "quote the offending line now",
+        "please quote the offending line now",
+        "can you quote the offending line now?",
+        "Could you please quote the relevant line?",
+    ] {
+        assert_eq!(citation_module(&ask(suffix)).as_deref(), Some("auth"));
+        assert!(!needs_worker(&ask(suffix)));
+    }
+    for suffix in [
+        "please quote the offending line now and replace it",
+        "can you quote the offending line now, correcting the comparison?",
+        "quote the line now? then change it",
+        "quote the line and make it strict",
+        "please quote the line; tighten the condition",
+        "quote it before renaming it",
+    ] {
+        assert!(citation_module(&ask(suffix)).is_none());
+        assert!(needs_worker(&ask(suffix)));
+    }
+    assert!(needs_worker(
+        "what's wrong with expiry — fix it in auth.py?"
+    ));
+    assert!(needs_worker("what file and line? quote it and update it"));
+    assert!(needs_worker(
+        "what exact file and line fixes the auth bug? please quote the line"
+    ));
 }
 
 #[cfg(all(test, target_os = "linux"))]

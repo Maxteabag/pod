@@ -3,7 +3,7 @@
 set -euo pipefail
 sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
-case "$model" in failure-stub|scripted-recorder|offline-stub|opencode/mimo-v2.6-flash-free|opencode/deepseek-v4.1-flash-free) ;; *) exit 2;; esac
+case "$model" in failure-stub|mixed-stub|scripted-please|scripted-can-you|scripted-recorder|offline-stub|opencode/mimo-v2.6-flash-free|opencode/deepseek-v4.1-flash-free) ;; *) exit 2;; esac
 track=A
 if git merge-base --is-ancestor "$sha" feat/casual-arch-challenger &&
     ! git merge-base --is-ancestor "$sha" feat/casual-arch-mirror; then
@@ -11,7 +11,7 @@ if git merge-base --is-ancestor "$sha" feat/casual-arch-challenger &&
 fi
 scenario=S13
 if [[ "$model" == failure-stub ]]; then scenario=S06; test "$#" == 2; fi
-if [[ "$model" == scripted-recorder ]]; then scenario=S02; test "$#" == 2; fi
+if [[ "$model" == scripted-* || "$model" == mixed-stub ]]; then scenario=S02; test "$#" == 2; fi
 if [[ $# == 3 ]]; then
     case "$3" in S02|S06|S13|S16) scenario=$3 ;; *) exit 2 ;; esac
 fi
@@ -34,13 +34,12 @@ if [[ "$model" == offline-stub ]]; then
     test "$#" == 2
     python3 -B scripts/casual-round1/offline.py "$scratch/scripts/casual-eval"
 fi
-if [[ "$model" == scripted-recorder || "$model" == failure-stub ]]; then
+if [[ "$model" == scripted-* || "$model" == mixed-stub || "$model" == failure-stub ]]; then
     driver=repair.py
-    if [[ "$model" == failure-stub ]]; then
-        driver=failure.py
-        sed -i 's/^network=bridge$/network=none/' "$scratch/scripts/casual-eval/launch"
-        grep -qx network=none "$scratch/scripts/casual-eval/launch"
-    fi
+    if [[ "$model" == failure-stub ]]; then driver=failure.py; fi
+    if [[ "$model" == mixed-stub ]]; then driver=mixed.py; fi
+    sed -i 's/^network=bridge$/network=none/' "$scratch/scripts/casual-eval/launch"
+    grep -qx network=none "$scratch/scripts/casual-eval/launch"
     cp "scripts/casual-round1/$driver" "$scratch/scripts/casual-eval/run.py"
     git archive "$sha" server-rs/tools/feedback-lab/{run.py,backend.py} | tar -xf - -C "$scratch/scripts/casual-eval"
     extra="$extra server-rs"
@@ -74,7 +73,7 @@ $dest/launch casual $scenario $model </dev/null" > "$out/transcript.jsonl" 2> "$
 if [[ $# == 3 ]]; then
     cat "$out/transcript.jsonl"
 else
-    if [[ "$model" == scripted-recorder || "$model" == failure-stub ]]; then
+    if [[ "$model" == scripted-* || "$model" == mixed-stub || "$model" == failure-stub ]]; then
         tail -1 "$out/transcript.jsonl"
         exit 0
     fi

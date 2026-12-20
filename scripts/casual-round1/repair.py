@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import runpy
 import subprocess
+import sys
 import tempfile
 import time
 from types import SimpleNamespace
@@ -90,6 +91,13 @@ def trial(root):
         session = host.create("Repair", "codex")
         host.ask("/agent-chat-view", dict(session=session, chat_view="casual"))
         brief, question = SCENARIOS["S02"]
+        variant = sys.argv[-1]
+        if variant == "scripted-please":
+            question = question.replace("? quote ", "? please quote ")
+        elif variant == "scripted-can-you":
+            question = question.replace("? quote ", "? can you quote ") + "?"
+        else:
+            assert variant == "scripted-recorder"
         log("start", scripted=True, initial=initial, view="casual", scenario="S02")
 
         def send(cid, text):
@@ -99,6 +107,7 @@ def trial(root):
             log("receipt", cid=cid, receipt=r)
             if cid == "question":
                 assert r.get("while_busy") != "take_over" and not r.get("fallback"), r
+                assert not r["queued"] and r["queue_depth"] == 0, r
             return r["trace_id"]
 
         def rows():
