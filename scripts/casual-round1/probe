@@ -3,7 +3,7 @@
 set -euo pipefail
 sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
-case "$model" in scripted-paired|pivot-compound|scripted-percent|scripted-percent-curly|scripted-percent-pair|pivot-preview|pivot-normal|pivot-late|pivot-silent|pivot-preserve|order-stub|failure-stub|mixed-stub|scripted-please|scripted-can-you|scripted-recorder|offline-stub|opencode/mimo-v2.6-flash-free|opencode/deepseek-v4.1-flash-free) ;; *) exit 2;; esac
+case "$model" in pivot-fail-preview|pivot-fail-normal|pivot-fail-late|scripted-paired|pivot-compound|scripted-percent|scripted-percent-curly|scripted-percent-pair|pivot-preview|pivot-normal|pivot-late|pivot-silent|pivot-preserve|order-stub|failure-stub|mixed-stub|scripted-please|scripted-can-you|scripted-recorder|offline-stub|opencode/mimo-v2.6-flash-free|opencode/deepseek-v4.1-flash-free) ;; *) exit 2;; esac
 track=A
 if git merge-base --is-ancestor "$sha" feat/casual-arch-challenger &&
     ! git merge-base --is-ancestor "$sha" feat/casual-arch-mirror; then

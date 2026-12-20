@@ -202,3 +202,13 @@ an answer. Check send order before releasing either failure, after each
 failure and on refresh. Verify that both error rows, including one-row
 pages, identify the right request by name, message ID and trace. A receipt
 does not count as an answer. This is an attribution probe only.
+
+### Verified results after a failure
+
+Run `pivot-fail-preview`, `pivot-fail-normal` and `pivot-fail-late` using
+the same command as the R01 probes. The provider forwards actual diff and
+test output before exiting with an error. Check for the original reply
+and a distinct interruption marker, including on a one-row history read.
+The additional failed status request must have its own trace and no copied
+repair details. The test checks that the edit occurred once and the tree
+did not change again. This is an offline outcome test with no model grade.

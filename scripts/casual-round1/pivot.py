@@ -31,9 +31,13 @@ def log(**data):
     with (root/'events').open('a') as f:
         print(json.dumps(dict(ns=time.time_ns(), pid=os.getpid(), **data)),file=f)
 prompt = sys.argv[-1]
-role = ('reader' if os.environ.get('CLARP_FORK') == '1' else
+role = ('failed-status' if (root/'fail-status').exists() else
+        'reader' if os.environ.get('CLARP_FORK') == '1' else
         'pivot' if 'Actually leave tax alone' in prompt else 'initial')
 log(role=role)
+if role=='failed-status':
+    print('scripted status unavailable',file=sys.stderr)
+    sys.exit(1)
 emit(type='reasoning',part=dict(type='reasoning',text='Considering'))
 if role == 'initial':
     if (root/'preview').exists():
@@ -89,6 +93,10 @@ else:
     text='Scripted reader. No verified result.'
 emit(type='text',part=dict(type='text',id='ans-'+role,text=text))
 emit(type='step_finish',part=dict(reason='stop'))
+if role == 'pivot' and (root/'fail').exists():
+    time.sleep(.15)
+    print('fixture interrupted after verification',file=sys.stderr)
+    sys.exit(1)
 
 '''
 
@@ -124,6 +132,8 @@ def run(args):
             binary=root/'bin/opencode'
             binary.write_text(PROVIDER)
             binary.chmod(0o700)
+            if args.fail:
+                (root/'bin/fail').touch()
             if args.silent:
                 (root/'bin/silent').touch()
             if args.preview:
@@ -247,8 +257,42 @@ def run(args):
             if not args.preserve:
                 pivot = [r for r in seen.values() if r.get('trace_id')==receipts[2]['trace_id']
                          and r['role']=='assistant' and r.get('phase')=='final']
-                assert len(pivot)==1 and pivot[0]['turn']['status']=='completed'
-                assert "1 passed, 3 failed" in pivot[0]['text']
+                assert len(pivot)==1 and "1 passed, 3 failed" in pivot[0]['text']
+                if args.fail:
+                    failures=[r for r in seen.values() if r['id'].startswith('marker-')]
+                    current=[r for r in failures if r['trace_id']==receipts[2]['trace_id']]
+                    assert len(current)==1
+                    error=current[0]
+                    tail=host.ask(path+'&limit=1')['turns']
+                    record('recovery',error=error,tail=tail,answer=pivot[0],status=status[0])
+                    assert error['turn']['status']=='failed' and error['error']['trace_id']==pivot[0]['trace_id']
+                    assert tail[0]['text']==error['text']
+                    assert 'auth.py' in error['text'] and '1 passed and 3 failed' in error['text']
+                    assert 'try again' not in error['text'].lower() and 'without repeating' in error['text']
+                    assert not any(r['trace_id']==receipts[1]['trace_id'] for r in failures)
+                    assert [r['role'] for r in worker() if 'role' in r]==['initial','pivot']
+                    # Fail a separate status request after the repair. Its
+                    # recovery must not borrow the preceding edit or counts.
+                    next_diff=git('diff')
+                    (root/'bin/fail-status').touch()
+                    later=host.ask('/send',dict(session=session,text=SEND[1],client_msg_id='status-again',
+                                              input_kind='text',while_busy='steer'))
+                    assert later['trace_id'] not in {r['trace_id'] for r in receipts}
+                    def status_failed():
+                        page=host.ask(path)
+                        return next((r for r in page["turns"] if r["id"]=="marker-u-status-again"),None)
+                    separate=lab['until'](status_failed,20)
+                    page=host.ask(path)["turns"]
+                    record('separate_failure',receipt=later,marker=separate,rows=page)
+                    assert separate["trace_id"]==separate["error"]["trace_id"]==later["trace_id"]
+                    assert "batch" in separate["text"] and "auth.py" not in separate["text"]
+                    assert "1 passed" not in separate["text"] and "3 failed" not in separate["text"]
+                    assert next(r for r in page if r["id"]==error["id"])["text"]==error["text"]
+                    assert [r["write"] for r in worker() if "write" in r]==["auth.py"]
+                    assert git("diff")==next_diff and not host.ask('/turn-queue?session='+session)['items']
+                    observe()
+                else:
+                    assert pivot[0]['turn']['status']=='completed'
             record("final", rows=list(seen.values()), score=None)
             record('verified',scripted=True,answer_ms=(observed-sent)/1e6)
         finally:
@@ -257,9 +301,10 @@ def run(args):
 
 if __name__=='__main__':
     assert __debug__ and Path("/.dockerenv").exists() and os.getuid()==1000
-    variant=sys.argv[-1]
+    fail=sys.argv[-1].startswith("pivot-fail-")
+    variant=sys.argv[-1].replace("pivot-fail-", "pivot-")
     assert variant in ("pivot-preview","pivot-normal","pivot-late","pivot-silent","pivot-preserve","pivot-compound")
-    run(SimpleNamespace(bin=Path("/opt/lab"),fixture=Path("/opt/lab/fixture.py"),
+    run(SimpleNamespace(fail=fail,bin=Path("/opt/lab"),fixture=Path("/opt/lab/fixture.py"),
                         preview=variant=="pivot-preview",silent=variant=="pivot-silent",
                         preserve=variant in ("pivot-preserve","pivot-compound"),curly=variant in ("pivot-late","pivot-compound"),
                         compound=variant=="pivot-compound",
