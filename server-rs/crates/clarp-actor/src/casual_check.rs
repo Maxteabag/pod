@@ -132,6 +132,34 @@ struct Flags {
 }
 
 impl Actor {
+    /// A replacement may revoke the edit while still requiring the
+    /// check. Decide against the current owner on the actor thread.
+    pub fn casual_preserves_check(&self, message: &super::Message) -> Result<bool, ActorError> {
+        if !self.casual_check_active()
+            || message.in_call()
+            || !message.text_chat
+            || message.sender.is_some()
+            || !message.origin.is_user()
+            || !self
+                .turn_settings
+                .as_ref()
+                .is_some_and(|read| read().chat_view == clarp_kernel::chat_view::View::Casual)
+        {
+            return Ok(false);
+        }
+        let Some(live) = self.recorder.agent().live() else {
+            return Ok(false);
+        };
+        let original = self.message_at(live.message_seq())?;
+        Ok(original.origin.is_user()
+            && original.sender.is_none()
+            && !original.in_call()
+            && split(&original.text).is_some_and(|(check, edits)| {
+                check.to_ascii_lowercase().contains("let it finish")
+                    && replaces_edit(edits, &message.text)
+            }))
+    }
+
     pub(super) fn checking(&self, seq: u64, text: &str) -> Result<bool, ActorError> {
         Ok(self.recorder.agent().casual_writer().is_none()
             && split(text).is_some()
@@ -150,9 +178,78 @@ impl Actor {
     }
 }
 
+/// Only an unambiguous edit correction. A cancellation or explicit
+/// direction to bypass the check must retain its normal behavior.
+fn replaces_edit(edits: &str, text: &str) -> bool {
+    let lower = text.trim().to_ascii_lowercase();
+    let Some((subject, replacement)) = lower
+        .strip_prefix("actually ")
+        .unwrap_or(&lower)
+        .strip_prefix("leave ")
+        .and_then(|s| s.split_once(" alone. only "))
+    else {
+        return false;
+    };
+    let task = edits.split_once(", ").map_or(edits, |(first, _)| first);
+    let task = task.to_ascii_lowercase();
+    let task = task.strip_prefix("then ").unwrap_or(&task);
+    let edit = |s: &str| {
+        ["fix ", "change ", "edit ", "repair ", "refactor "]
+            .iter()
+            .any(|verb| s.starts_with(verb))
+    };
+    edit(task)
+        && edit(replacement)
+        && !subject.is_empty()
+        && subject
+            .split_whitespace()
+            .all(|word| word.chars().all(char::is_alphanumeric))
+        && format!(" {task} ").contains(&format!(" {subject} "))
+        && !lower.contains(['?', '\n', '\r', ';'])
+        && !replacement.split(|c: char| !c.is_alphanumeric()).any(|s| {
+            matches!(
+                s,
+                "abort"
+                    | "stop"
+                    | "cancel"
+                    | "skip"
+                    | "interrupt"
+                    | "now"
+                    | "immediately"
+                    | "unless"
+                    | "if"
+                    | "bypass"
+            )
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::split;
+
+    #[test]
+    fn casual_replacement_respects_check_and_retires_only_the_old_edit() {
+        let old = "Then fix rounding in totals.py, run the tests and summarize.";
+        let new = "Actually leave rounding alone. Only fix expiry in auth.py.";
+        assert!(super::replaces_edit(old, new));
+        let m = super::super::Message {
+            text: new.into(),
+            text_chat: true,
+            ..Default::default()
+        };
+        let active = super::effective(old, [&m].into_iter());
+        assert!(!active.contains("totals.py"));
+        assert!(active.contains("run the tests and summarize"));
+        for correction in [
+            "Leave rounding alone. Only fix expiry now.",
+            "Leave rounding alone. Only fix expiry. Stop the check.",
+            "Leave rounding alone. Only fix expiry if approved.",
+            "Leave something else alone. Only fix expiry.",
+            "Stop the check and edit auth.py.",
+        ] {
+            assert!(!super::replaces_edit(old, correction), "{correction}");
+        }
+    }
 
     #[test]
     fn casual_ordered_python_repair_defers_edits_until_the_check_finishes() {

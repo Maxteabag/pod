@@ -435,6 +435,8 @@ pub enum ByHand {
 /// What became of a waiting message its user had take over the running turn (issue 867).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TakenOver {
+    /// A scope-only correction is waiting for a required check.
+    WaitingForCheck,
     /// The running turn was told to stop for it, and it runs next.
     Done,
     /// It does not wait: it ran, was taken back, never was, or is being read into the turn.

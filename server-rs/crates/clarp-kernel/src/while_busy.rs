@@ -101,6 +101,7 @@ impl Done {
                 "This agent can't take a message mid-turn: stopped and sent"
             }
             (Reason::NotWords, _) => "Files and / commands wait for the turn to end",
+            (Reason::NotCuttable, WhileBusy::Steer) => "I'll finish the check before applying your correction.",
             (Reason::NotCuttable, _) => "This turn can't be stopped: your message waits for it",
             (Reason::NotSteerable, _) => "This agent can't take a message mid-turn: sent after it",
         })
