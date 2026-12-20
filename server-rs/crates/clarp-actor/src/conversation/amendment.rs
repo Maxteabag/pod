@@ -1,4 +1,6 @@
 //! Bind a pending decision to the latest explicit owner correction.
+mod vendor;
+
 use super::{Entry, ReadAt, Reply, anchors::TurnAnchors};
 use crate::{Actor, ActorError, Message, TurnId, casual_check};
 use clarp_ports::log::AgentLog;
@@ -43,6 +45,7 @@ impl Amendment {
     pub(crate) fn present(&self, text: &mut String) {
         match self {
             Self::Plan(limit) => {
+                vendor::guard(text);
                 super::rollback::guard(text);
                 if let Some((amount, unit)) = limit {
                     super::deadline::retain(text, *amount, unit);
@@ -92,7 +95,10 @@ pub(super) fn bind_amendment(
     if anchors.turn_id != reply.trace_id || !reply.tools.is_empty() {
         return Ok(());
     }
-    if anchors.read_rows.is_empty() && !super::rollback::candidate(&reply.text) {
+    if anchors.read_rows.is_empty()
+        && !super::rollback::candidate(&reply.text)
+        && !vendor::candidate(&reply.text)
+    {
         return Ok(());
     }
     let Some(seq) = anchors.request_seq else {
@@ -135,8 +141,8 @@ pub(super) fn bind_amendment(
             break;
         }
     }
-    if let Some(Amendment::Plan(_)) = Amendment::from_input(&original.text, "") {
-        super::rollback::guard(&mut reply.text);
+    if let Some(plan @ Amendment::Plan(_)) = Amendment::from_input(&original.text, "") {
+        plan.present(&mut reply.text);
     }
     Ok(())
 }
