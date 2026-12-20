@@ -242,14 +242,14 @@ fn migrate_renamed_ids_maps_legacy_clarp_preferences_to_pod() {
 }
 
 #[test]
-fn repo_manifest_keeps_nine_core_skills_and_gates_connectors_on_the_cli() {
+fn repo_manifest_keeps_ten_core_skills_and_gates_connectors_on_the_cli() {
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../skills/manifest.json");
     let Ok(bytes) = std::fs::read(&path) else {
         return;
     };
     let items = manifest(Some(&bytes)).unwrap();
-    assert_eq!(items.len(), 47);
+    assert_eq!(items.len(), 48);
 
     for removed in [
         "clarp-countdown",
@@ -288,6 +288,7 @@ fn repo_manifest_keeps_nine_core_skills_and_gates_connectors_on_the_cli() {
         "pod-decisions",
         "pod-files",
         "pod-media",
+        "pod-recordings",
         "pod-self-prompt",
         "pod-sessions",
         "pod-sub-agents",

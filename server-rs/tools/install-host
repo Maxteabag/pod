@@ -1220,7 +1220,7 @@ tools=0
 # Primary suffixes installed in $share/tools/ as `pod-<suffix>` with silent `clarp-<suffix>` aliases.
 # Never install a bare `pod` binary (collides with CocoaPods on macOS).
 primary_suffixes=(
-    admin app connectors goal sub-agent agent-artifacts agent-bg agent-tasks
+    admin app recordings connectors goal sub-agent agent-artifacts agent-bg agent-tasks
     media-publish story memory status-fork adopt tui
     message-watch podcast-history github-workflow-artifact
 )
@@ -1239,7 +1239,7 @@ for suffix in $( {
     printf '%s\n' "${rust_suffixes[@]}" "${stub_suffixes[@]}"
     ls "$python_share"/bin 2>/dev/null | sed -n 's/^clarp-//p' || true
 } | sort -u); do
-    case "$suffix" in app|connectors|ctl|sub-agent|media-publish|status-fork|adopt|message-watch) continue ;; esac
+    case "$suffix" in app|recordings|connectors|ctl|sub-agent|media-publish|status-fork|adopt|message-watch) continue ;; esac
     cat > "$share/tools/.pod-$suffix.new" <<EOF
 #!/bin/sh
 # Written by install-host: one of an agent's own tools on the Pod Host.
@@ -1256,6 +1256,11 @@ install -m 755 "$here/tools/pod-app" "$share/tools/.pod-app.new"
 mv -f "$share/tools/.pod-app.new" "$share/tools/pod-app"
 _link_clarp_alias app
 rust_tools+=(pod-app clarp-app)
+tools=$((tools + 1))
+install -m 755 "$here/tools/pod-recordings" "$share/tools/.pod-recordings.new"
+mv -f "$share/tools/.pod-recordings.new" "$share/tools/pod-recordings"
+_link_clarp_alias recordings
+rust_tools+=(pod-recordings clarp-recordings)
 tools=$((tools + 1))
 # Every backend gets the same executable, including its MCP stdio transport.
 install -m 755 "$here/tools/pod-connectors" "$share/tools/.pod-connectors.new"

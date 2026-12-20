@@ -2,6 +2,7 @@
   "version": 1,
   "skills": [
     {"id": "pod-app", "pack": "core", "description": "Inspect and control Pod iOS and Desktop apps with pod-app"},
+    {"id": "pod-recordings", "pack": "core", "description": "Search saved recordings, read transcripts and open local audio with pod-recordings"},
     {"id": "pod-media", "pack": "core", "description": "Publish files into Pod chat"},
     {"id": "pod-stories", "pack": "optional", "default_enabled": false, "description": "Publish visual-first Stories (screenshots, GIFs, short videos) to the Pod Story strip"},
     {"id": "pod-dashboards", "pack": "optional", "default_enabled": false, "description": "Create, update, list, and delete custom native SwiftUI or HTML dashboards served by the Pod Host"},

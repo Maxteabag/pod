@@ -9,7 +9,7 @@ pub const TOO_LARGE: &str = "request body too large";
 
 pub fn limit(method: &str, path: &str) -> Option<usize> {
     match (method, path) {
-        ("POST", "/media" | "/tools/media" | "/upload" | "/transcribe") => None,
+        ("POST", "/media" | "/tools/media" | "/upload" | "/recordings" | "/transcribe") => None,
         ("POST", "/pairing/exchange") => Some(PAIRING_LIMIT),
         ("POST", "/agents/import") => Some(IMPORT_LIMIT),
         ("POST" | "PUT" | "PATCH" | "DELETE", _) => Some(JSON_LIMIT),

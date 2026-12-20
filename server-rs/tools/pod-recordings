@@ -1,0 +1,8 @@
+#!/bin/sh
+# Keep the CLI on the same Host and tool credential as the invoking turn.
+unset CLARP_WRAPPER_HANDOVER
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1
+if [ -x "$here/../bin/clarp-host" ]; then
+    exec "$here/../bin/clarp-host" tool pod-recordings "$@"
+fi
+exec clarp-host tool pod-recordings "$@"
