@@ -105,7 +105,21 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         out,
         "menu-context",
         |_| element("plus-attach-file").is_some(),
-        |_| {
+        |w| {
+            use i_slint_core::{item_tree::ItemRc, window::WindowInner};
+            let inner = WindowInner::from_pub(w.window());
+            let row = inner.active_popups().iter().find_map(|popup| {
+                let tree = ItemRc::new_root(popup.component.clone());
+                chrome_layout_checks::descendant(&tree, "plus-attach-file")
+            });
+            let label = row.as_ref().and_then(|r| errorbar::label_bounds(r, "Attach file"));
+            let key = row.as_ref()
+                .and_then(|r| chrome_layout_checks::descendant(r, "attach-file-shortcut"))
+                .and_then(|keycap| errorbar::label_bounds(&keycap, "Ctrl+Shift+O"));
+            check(
+                label.zip(key).is_some_and(|(l,k)| l.0 + l.2 < k.0),
+                &format!("Attach file {label:?} and its full shortcut {key:?} fit side by side"),
+            );
             headless::click(1020., 182.);
         },
     ));

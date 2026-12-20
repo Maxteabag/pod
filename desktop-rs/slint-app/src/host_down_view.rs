@@ -17,6 +17,7 @@ use crate::{App, AppWindow, HostDownBridge, HostDownPanel, HostDownRow};
 thread_local! {
     /// The Host the full page shows ("" for the primary's).
     static PAGE: RefCell<String> = const { RefCell::new(String::new()) };
+    static COPY_TIMER: slint::Timer = slint::Timer::default();
     static TICK: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
 }
 
@@ -229,14 +230,16 @@ pub fn window_focused(app: &App) {
     }
 }
 
-/// "Diagnostics copied", for two seconds.
-fn show_copied(window: &AppWindow) {
-    window.global::<HostDownBridge>().set_copied(true);
+/// Repeating Copy restarts the confirmation on the most recent Host.
+fn show_copied(window: &AppWindow, url: slint::SharedString) {
+    window.global::<HostDownBridge>().set_copied_url(url);
     let weak = window.as_weak();
-    slint::Timer::single_shot(Duration::from_secs(2), move || {
-        if let Some(window) = weak.upgrade() {
-            window.global::<HostDownBridge>().set_copied(false);
-        }
+    COPY_TIMER.with(|timer| {
+        timer.start(slint::TimerMode::SingleShot, Duration::from_secs(2), move || {
+            if let Some(window) = weak.upgrade() {
+                window.global::<HostDownBridge>().set_copied_url(Default::default());
+            }
+        });
     });
 }
 
@@ -318,7 +321,7 @@ pub fn wire(window: &AppWindow) {
         let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
         let text = app.engine.borrow().host_diagnostics(&url, platform(), env!("CARGO_PKG_VERSION"), option_env!("CLARP_BUILD").unwrap_or("dev"));
         match crate::platform::clipboard::copy(&text) {
-            Ok(()) => show_copied(&window),
+            Ok(()) => show_copied(&window, url),
             Err(error) => eprintln!("clarp-slint: could not copy the diagnostics: {error}"),
         }
     });

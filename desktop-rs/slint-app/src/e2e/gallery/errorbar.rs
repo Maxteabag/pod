@@ -99,6 +99,20 @@ fn inspect(w: &AppWindow, share: f32, scene: &str) {
     let Some(card) = find(&chat, "error-card:marker-u3") else {
         return check(false, "missing failure card");
     };
+    let sentence = find(&card, "error-sentence:marker-u3");
+    let count = find(&card, "error-count:marker-u3");
+    let words = card.accessible_string_property(
+        i_slint_core::accessibility::AccessibleStringProperty::Label,
+    ).unwrap_or_default();
+    let text = sentence.as_ref().and_then(|s| label_bounds(s, &words));
+    let badge = count.as_ref().map(bounds);
+    check(
+        text.zip(badge).is_some_and(|(t, b)| {
+            within(&t, &bounds(&card)) && within(&b, &bounds(&card))
+                && (t.0 + t.2 <= b.0 || b.1 + b.3 <= t.1)
+        }),
+        &format!("the full sentence {text:?} clears the repeat badge {badge:?} inside {:?}", bounds(&card)),
+    );
     let mut buttons: Vec<Rect> = Vec::new();
     for (id, label) in [
         (

@@ -115,11 +115,11 @@ fn host_status(w: &AppWindow) {
     check_scope(w, "host");
     let info = |label: &str| w.get_setting_rows().iter()
         .find(|r| r.kind == "info" && r.label == label).map(|r| r.detail.to_string());
-    // The fake Host omits ready and both queue counts.
-    check(info("Diagnostics").as_deref() == Some("Needs attention"),
+    // This Host reports status "ok" without the newer flag or speech metrics.
+    check(info("Diagnostics").as_deref() == Some("Ready"),
         &format!("Host diagnostics {:?}", info("Diagnostics")));
-    check(info("TTS queue").as_deref() == Some("0 pending · 0 in flight"),
-        &format!("Host speech queue {:?}", info("TTS queue")));
+    check(info("TTS queue").is_none() && info("Transcription model").is_none(),
+        "unreported speech counts and model are omitted");
     check(row(w, "voice-provider").is_some_and(|r| r.label == "Voice engine" && r.detail == "elevenlabs"),
         &format!("Host voice engine {:?}", row(w, "voice-provider").map(|r| r.detail)));
     check(row(w, "timestamps").is_none() && row(w, LAYOUT).is_none(), "Host excludes local chat and layout controls");

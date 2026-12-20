@@ -15,7 +15,7 @@ import { PublicationsPanel } from "publications.slint";
 import { VoiceDialog } from "voice.slint";
 import { OrchestratorDialog } from "orchestrator.slint";
 import { FontPicker } from "fonts.slint";
-import { HostDownBridge, HostDownPage, HostDownToast } from "host_down.slint";
+import { HostDownBridge, HostDownPage } from "host_down.slint";
 import { FormConfirmDialog } from "artifacts.slint";
 import { LinkHints, LinkHintLayer } from "link_hints.slint";
 import { QuickSummonOverlay, QuickSummonToast, QuickSummonBridge } from "quick_summon.slint";
@@ -77,11 +77,6 @@ export component AppOverlays inherits Rectangle {
         height: parent.height;
         panel: HostDownBridge.page;
         closable: true;
-    }
-    HostDownToast {
-        x: (parent.width - self.width) / 2;
-        y: parent.height - root.footer-inset - self.height - Grid.u12;
-        shown: HostDownBridge.copied;
     }
     if QuickSummonBridge.toast != "": QuickSummonToast {
         x: (parent.width - self.width) / 2;

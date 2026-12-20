@@ -383,6 +383,15 @@ component ConnectionRow inherits Rectangle {
     }
 }
 
+component ConnectionField inherits Field {
+    in property <length> viewport;
+    callback reveal(length, length);
+    property <length> focused-viewport: self.has-focus ? self.viewport : 0px;
+    changed focused-viewport => {
+        if (self.focused-viewport > 0px) { root.reveal(self.absolute-position.y, self.height); }
+    }
+}
+
 // ConnectionPage.qml: the Host's address and a token, or a one-time pairing
 // code; the device token then stays in the keyring. The Hosts connected to
 // before are listed above, each one click from being the Host again.
@@ -437,6 +446,13 @@ export component ConnectionPage inherits Modal {
     property <length> footer-height: actions.y + actions.height + Space.panel;
     card-height: fields.preferred-height + root.footer-height;
     dismissed => { if (root.can-cancel || root.state == "live" || root.show-first-run) { root.cancel(); } }
+    // Failure feedback can take space away from an already focused field.
+    // Move only when focus or viewport height changes, never on wheel input.
+    function reveal-field(top: length, span: length) {
+        let y = top - body.absolute-position.y - body.content-y;
+        body.content-y = Look.reveal(body.content-y, y, span + Space.tight,
+            body.visible-height, body.content-height);
+    }
     // Keep the status and the primary action in view when saved Hosts
     // or large text make the fields taller than the dialog.
     body := ScrollView {
@@ -508,14 +524,18 @@ export component ConnectionPage inherits Modal {
                     Text { text: host.url; color: Palette.muted; font-size: ChromeText.micro; overflow: elide; }
                 }
             }
-            server := Field {
+            server := ConnectionField {
+                viewport: body.visible-height;
+                reveal(top, span) => { root.reveal-field(top, span); }
                 input-id: "connection-address";
                 // i18n: Connection page, remote computer address field
                 placeholder-text: @tr("Computer address");
                 // i18n: Connection page, accessibility label of the field for the Host's address (noun)
                 accessible-label: @tr("Server");
             }
-            token := Field {
+            token := ConnectionField {
+                viewport: body.visible-height;
+                reveal(top, span) => { root.reveal-field(top, span); }
                 input-id: "connection-device-key";
                 // i18n: Connection page, placeholder of the optional device token field (not required for local Hosts)
                 placeholder-text: @tr("Device key (optional on this computer)");
@@ -533,11 +553,13 @@ export component ConnectionPage inherits Modal {
                 action-text: @tr("Pair");
                 action-enabled: code.text != "" && !root.connecting;
                 action-clicked => { root.submit(true); }
-                code := Field {
+                code := ConnectionField {
                     x: 0px;
                     y: parent.content-y;
                     width: parent.content-width;
                     height: parent.content-height;
+                    viewport: body.visible-height;
+                    reveal(top, span) => { root.reveal-field(top, span); }
                     input-id: "connection-code";
                     // i18n: Pairing field, hint for the one-time secret
                     placeholder-text: @tr("Pairing link or code");
@@ -556,7 +578,9 @@ export component ConnectionPage inherits Modal {
                 action-text: @tr("Sign in");
                 action-enabled: root.org-domain-text != "" && !root.connecting && !OrgGovBridge.managed-host-busy;
                 action-clicked => { root.add-managed(root.org-domain-text); }
-                Field {
+                ConnectionField {
+                    viewport: body.visible-height;
+                    reveal(top, span) => { root.reveal-field(top, span); }
                     input-id: "connection-organization";
                     x: 0px;
                     y: parent.content-y;

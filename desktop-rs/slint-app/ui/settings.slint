@@ -445,8 +445,15 @@ export component Settings inherits Rectangle {
                     Math.max(0px, self.room - self.client-fit));
                 property <bool> show-name: root.host-label != "" && !self.compact
                     && self.host-limit >= self.host-fit + Space.gutter + 3 * ChromeText.small;
-                property <bool> stacked: scope-frame.width + Space.medium + Grid.u28 > self.width;
-                height: scope-frame.height + (self.stacked ? Space.small + scope-note.preferred-height : 0px);
+                note-measure := Text {
+                    visible: false;
+                    text: scope-note.text;
+                    font-size: ChromeText.detail;
+                }
+                property <bool> stacked: scope-frame.width + Space.medium + note-measure.preferred-width > self.width;
+                // In short windows preserve enough space for a complete keyboard result.
+                property <bool> show-note: !self.stacked || root.height >= Grid.u160;
+                height: scope-frame.height + (self.show-note && self.stacked ? Space.small + scope-note.preferred-height : 0px);
                 scope-frame := Rectangle {
                     x: 0;
                     y: 0;
@@ -585,6 +592,9 @@ export component Settings inherits Rectangle {
                     }
                 }
                 scope-note := Text {
+                    visible: scope-bar.show-note;
+                    accessible-id: "settings-scope-note";
+                    wrap: word-wrap;
                     x: scope-bar.stacked ? 0px : scope-frame.width + Space.medium;
                     y: scope-bar.stacked ? scope-frame.height + Space.small : 0px;
                     width: Math.max(0px, parent.width - self.x);

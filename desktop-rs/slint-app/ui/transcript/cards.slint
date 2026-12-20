@@ -825,6 +825,22 @@ component ErrorActionButton inherits Rectangle {
     }
 }
 
+component ErrorSentence inherits Text {
+    in property <ErrorCard> card;
+    in property <bool> measuring;
+    text: root.card.sentence;
+    color: root.card.severity == "info" ? Palette.muted : Palette.text;
+    font-size: ChatText.body;
+    font-family: Palette.body-family;
+    wrap: word-wrap;
+    min-width: 0px;
+    horizontal-stretch: 1;
+    vertical-alignment: center;
+    accessible-role: text;
+    accessible-id: root.measuring ? "" : "error-sentence:" + root.card.id;
+    accessible-label: self.text;
+}
+
 // A failed turn's card (docs/turn-errors.md): an icon and colour by
 // severity, the Host's sentence, a count for repeats, the buttons (the
 // first the primary one) and a closed Details with the provider's words and
@@ -851,6 +867,9 @@ export component TurnErrorCard inherits Rectangle {
     property <length> inset: Space.medium * ChatText.scale;
     property <length> action-gap: Space.small * ChatText.scale;
     property <length> action-width: Math.max(Grid.pixel, root.width - 2 * root.inset);
+    // Leave the full line for the explanation in a narrow split. A long
+    // word beside the icon can otherwise push the count into the scrollbar.
+    property <bool> narrow-header: root.action-width < 12 * ChatText.body;
     property <bool> stack-actions: natural-actions.preferred-width > root.action-width;
     natural-actions := HorizontalLayout {
         visible: false;
@@ -879,18 +898,8 @@ export component TurnErrorCard inherits Rectangle {
                     vertical-alignment: center;
                 }
             }
-            Text {
-                text: root.card.sentence;
-                color: root.card.severity == "info" ? Palette.muted : Palette.text;
-                font-size: ChatText.body;
-                font-family: Palette.body-family;
-                wrap: word-wrap;
-                horizontal-stretch: 1;
-                vertical-alignment: center;
-                accessible-role: text;
-                accessible-id: root.measuring ? "" : "error-sentence:" + root.card.id;
-                accessible-label: self.text;
-            }
+            if root.narrow-header: Rectangle { horizontal-stretch: 1; }
+            if !root.narrow-header: ErrorSentence { card: root.card; measuring: root.measuring; }
             if root.card.count > 1: Rectangle {
                 width: count-text.preferred-width + Grid.u5 * ChatText.scale;
                 height: Grid.u9 * ChatText.scale;
@@ -909,6 +918,7 @@ export component TurnErrorCard inherits Rectangle {
                 }
             }
         }
+        if root.narrow-header: ErrorSentence { card: root.card; measuring: root.measuring; }
         if root.card.actions.length > 0 && !root.stack-actions: HorizontalLayout {
             spacing: root.action-gap;
             alignment: start;

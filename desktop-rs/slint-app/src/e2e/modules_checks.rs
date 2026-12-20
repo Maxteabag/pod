@@ -226,6 +226,13 @@ pub(super) fn run(out: String) {
                     "observed usage and recent logs are mapped from the Host",
                 );
                 check(
+                    detail.janitors.row_data(1).is_some_and(|row| {
+                        row.observed.replace('\u{a0}', " ")
+                            == "Observed · 0 runs · 5 zero-token skips · 0 tokens in 24 h"
+                    }),
+                    "without an average, keep the real run, skip and token counts",
+                );
+                check(
                     detail.instruction_cost == "0 tokens/turn"
                         && detail.instructions.row_count() == 0,
                     "Intentions adds zero instruction tokens per turn",
