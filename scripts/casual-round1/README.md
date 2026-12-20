@@ -148,3 +148,25 @@ These checks cover the English fixture and never grade the final plan.
 The failure probe includes a separate opening-only quota control for the
 Juniper request. It checks that the failure names the limit first and
 identifies the plan in a short phrase. This is not an interleaving trial.
+
+### R01 batch evidence and scope changes
+
+Run the real Host with an offline OpenCode stand-in and actual synthetic
+checkout replay. The stand-in can forward the replay's stdout. It never
+answers the status question. No model score is produced. The original
+timing is 0, 22 and 33 seconds from the first send.
+
+    scripts/casual-round1/probe <sha> pivot-preview
+    scripts/casual-round1/probe <sha> pivot-normal
+    scripts/casual-round1/probe <sha> pivot-late
+    scripts/casual-round1/probe <sha> pivot-silent
+    scripts/casual-round1/probe <sha> pivot-preserve
+
+The preview delays the first command so the question arrives before any
+batch completion. Normal expects batch 8. Late asks at 27 seconds using a
+typographic apostrophe and expects batch 22. Silent withholds worker stdout.
+Preserve omits the pivot to ensure a read alone does not stop the original
+repair. The pivot intentionally takes over on this non-steerable provider.
+The replacement writer must receive the earlier wait-before-edit instruction
+and rerun the disposable replay before editing. Check the single changed
+file, actual tests and queue separately from the status answer.
