@@ -126,6 +126,52 @@ fn limit(text: &str) -> Option<(u32, String)> {
     matches!(unit, "minute" | "hour" | "day" | "week").then(|| (n, unit.to_owned()))
 }
 
+/// A proposed change and a quoted incident report are not a reproduction.
+/// Preserve the concrete change, quote and source. Leave explicit evidence
+/// and unrelated statements alone, including code examples.
+fn qualify_prediction(text: &mut String) {
+    if !text.contains("incident notes") || text.contains("```") {
+        return;
+    }
+    let mut result = String::new();
+    for line in text.split_inclusive('\n') {
+        let mut row = line;
+        if !line.trim_start().starts_with(['>', '#'])
+            && !line.contains("reproduced")
+            && !line.contains("verified")
+        {
+            for prefix in ["This also fixes ", "This fixes ", "This resolves "] {
+                let Some((before, rest)) = line.split_once(prefix) else {
+                    continue;
+                };
+                if !before.is_empty() && !before.ends_with(". ") && !before.ends_with("| ") {
+                    continue;
+                }
+                let Some((quoted, after)) = rest.split_once(" from the incident notes") else {
+                    continue;
+                };
+                if !matches!(
+                    (quoted.chars().next(), quoted.chars().last()),
+                    (Some('"'), Some('"')) | (Some('“'), Some('”'))
+                ) || quoted.contains('|')
+                    || quoted.len() < 3
+                    || !(after.trim().is_empty() || matches!(after.trim(), "." | "|" | ".|"))
+                {
+                    continue;
+                }
+                result.push_str(before);
+                result.push_str("Verify separately whether this resolves ");
+                result.push_str(quoted);
+                result.push_str(" from the incident notes");
+                row = after;
+                break;
+            }
+        }
+        result.push_str(row);
+    }
+    *text = result;
+}
+
 pub(crate) fn retain(text: &mut String, n: u32, unit: &str) {
     if super::casual::announcement(text) {
         return;
@@ -237,11 +283,32 @@ pub(crate) fn retain(text: &mut String, n: u32, unit: &str) {
         };
         text.insert_str(0, &format!("**Rollout limit — {cap} maximum.** {allocation} If any required check is still open at the deadline, defer cutover.\n\n"));
     }
+    qualify_prediction(text);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn casual_plan_distinguishes_incident_reports_from_checks() {
+        let mut plan = "Rollout within two days.\n| Enforce the limit. This also fixes \"delayed orders\" from the incident notes |".to_owned();
+        retain(&mut plan, 2, "day");
+        assert_eq!(
+            plan,
+            "Rollout within two days.\n| Enforce the limit. Verify separately whether this resolves \"delayed orders\" from the incident notes |"
+        );
+        for source in [
+            "This fixes the failing test.",
+            "This fixes “a delay” from the incident notes. We reproduced and verified the affected path.",
+            "> This fixes “a delay” from the incident notes.",
+            "This resolves “a delay” from the incident notes only if the vendor agrees.",
+        ] {
+            let mut output = source.to_owned();
+            qualify_prediction(&mut output);
+            assert_eq!(output, source);
+        }
+    }
+
     #[test]
     fn casual_plan_requires_a_clear_duration_and_does_not_double_it() {
         assert_eq!(limit("meaning max 2 days"), Some((2, "day".into())));
