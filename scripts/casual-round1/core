@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""Run the pinned harness with S13 first. No passing exit without reviewed S13."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+def main():
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: scripts/casual-round1/core TRACK_A_COMMIT")
+    sha = subprocess.check_output(
+        ["git", "rev-parse", "--verify", sys.argv[1] + "^{commit}"], text=True
+    ).strip()
+    subprocess.run(["git", "merge-base", "--is-ancestor", sha,
+                    "feat/casual-arch-mirror"], check=True)
+    with tempfile.TemporaryDirectory(dir=".") as tmp:
+        data = subprocess.check_output(
+            ["git", "archive", "76f9a5fa47", "scripts/casual-eval"])
+        subprocess.run(["tar", "-xf", "-", "-C", tmp], input=data, check=True)
+        subprocess.run(["git", "apply", "--directory=" + Path(tmp).name,
+                        "scripts/casual-round1/core.patch"], check=True)
+        harness = Path(tmp) / "scripts/casual-eval"
+        sys.path.insert(0, str(harness))
+        import matrix
+        subprocess.run([sys.executable, "-Bu", str(harness / "matrix.py"), sha, "A"],
+                       check=True)
+        latest = {r["run"]: r for r in matrix.records()}
+        states = [r for r in latest.values() if r["mode"] == "A" and r["sha"] == sha
+                  and r["scenario"] == "S13" and "s13_verdict" in r]
+        for model in matrix.MODELS:
+            checks = [r["s13_verdict"] for r in states if r["model"] == model]
+            print(json.dumps({"model": model, "S13": checks}))
+        if any(r["s13_verdict"] == "HARD FAIL" for r in states):
+            return 1
+        if ({r["model"] for r in states} != set(matrix.MODELS)
+                or any(r["s13_verdict"] != "PASS" for r in states)):
+            return 2
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
