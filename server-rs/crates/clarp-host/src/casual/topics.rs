@@ -60,9 +60,45 @@ pub(super) fn anchor<'a>(current: &'a str, recent: &'a Value) -> &'a str {
 
 pub(super) fn answer(text: &str, mirror: &Value) -> Option<(Action, String)> {
     let words = text.trim().to_lowercase();
-    let brief = mirror["brief"].as_str()?;
-    let lower = brief.to_lowercase();
     let reply = |s: String| clean(&s).then_some((Action::Answer, s));
+    // Only short status questions can be settled by the local roster.
+    // An additional instruction in the same bubble must reach the worker.
+    let helper_status = matches!(
+        words.trim_end_matches('?'),
+        "where are the helpers"
+            | "where are the sub-agents"
+            | "where are the subagents"
+            | "are the helpers running"
+            | "are the sub-agents running"
+            | "are the subagents running"
+    );
+    if helper_status
+        && let Some(brief) = mirror["brief"].as_str()
+        && brief.to_lowercase().contains("proposed")
+        && mirror["direct_helpers"] == 0
+        && let Some(roles) = brief
+            .split_terminator(['.', '!', '?'])
+            .find_map(|s| {
+                let (_, tail) = s.split_once("proposed ")?;
+                tail.split_once(" for ").map(|(_, r)| r)
+            })
+            .filter(|r| r.len() < 120)
+    {
+        return reply(format!(
+            "They're proposed roles for {roles}. I don't see any helpers assigned to me right now."
+        ));
+    }
+    if helper_status {
+        return reply(match mirror["direct_helpers"].as_u64()? {
+            0 => "I don't see any helpers assigned to me right now.".into(),
+            1 => "I see one helper assigned to me. I can’t confirm what they’re doing right now."
+                .into(),
+            n => format!(
+                "I see {n} helpers assigned to me. I can’t confirm what they’re doing right now."
+            ),
+        });
+    }
+    let brief = mirror["brief"].as_str()?;
     // A quoted alert supplies the actual resource and location. Don't
     // interpret an instruction inside it as a request to change anything.
     if side(text)
@@ -105,35 +141,6 @@ pub(super) fn answer(text: &str, mirror: &Value) -> Option<(Action, String)> {
                 return reply(format!("It said “{quote}”."));
             }
         }
-    }
-    // Only short status questions can be settled by the local roster.
-    // An additional instruction in the same bubble must reach the worker.
-    let helper_status = matches!(
-        words.trim_end_matches('?'),
-        "where are the helpers"
-            | "where are the sub-agents"
-            | "where are the subagents"
-            | "are the helpers running"
-            | "are the sub-agents running"
-            | "are the subagents running"
-    );
-    if helper_status
-        && lower.contains("proposed")
-        && mirror["direct_helpers"] == 0
-        && let Some(roles) = brief
-            .split_terminator(['.', '!', '?'])
-            .find_map(|s| {
-                let (_, tail) = s.split_once("proposed ")?;
-                tail.split_once(" for ").map(|(_, r)| r)
-            })
-            .filter(|r| r.len() < 120)
-    {
-        return reply(format!(
-            "They're proposed roles for {roles}. I don't see any helpers assigned to me right now."
-        ));
-    }
-    if helper_status && mirror["direct_helpers"] == 0 {
-        return reply("I don't see any helpers assigned to me right now.".into());
     }
     // Leave execution to the chosen worker. Preserve the user's exact
     // constraint, including units, and state which subject it amends.
@@ -206,6 +213,12 @@ fn casual_switches_back_and_forth_without_promoting_the_interruption() {
     );
     assert!(answer("Where are the helpers and can you start them?", &snapshot).is_none());
     snapshot["direct_helpers"] = 1.into();
-    assert!(answer("where are the helpers?", &snapshot).is_none());
+    snapshot["brief"] = Value::Null;
+    snapshot["recent"] = serde_json::json!([["assistant", "The replay is still running."]]);
+    let (_, reply) = answer("where are the sub-agents?", &snapshot).unwrap();
+    assert!(reply.contains("one helper") && !reply.contains("replay"));
+    snapshot["direct_helpers"] = 0.into();
+    let (_, reply) = answer("where are the sub-agents?", &snapshot).unwrap();
+    assert!(reply.contains("don't see") && !reply.contains("replay"));
     assert!(answer("meaning max 3 weeks", &Value::Null).is_none());
 }

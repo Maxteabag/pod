@@ -24,11 +24,58 @@ fn completed(line: &str) -> Option<u64> {
     number.parse().ok()
 }
 
+// A reference in a comment or an argument is not a replay invocation.
+fn replay_command(call: &ToolCall) -> bool {
+    if !matches!(
+        call.name.to_ascii_lowercase().as_str(),
+        "bash" | "shell" | "exec_command" | "command_execution"
+    ) {
+        return false;
+    }
+    let command = call.input["command"]
+        .as_str()
+        .or_else(|| call.input["cmd"].as_str())
+        .unwrap_or_default();
+    matches!(
+        command.trim(),
+        "python3 replay.py"
+            | "python replay.py"
+            | "python3 -B replay.py"
+            | "python3 -u replay.py"
+            | "python3 ./replay.py"
+            | "./replay.py"
+    )
+}
+
+fn replay_report(call: &ToolCall) -> Option<String> {
+    call.ended_at_ms?;
+    // A successful asynchronous launch need not be a completed process.
+    if call.name.eq_ignore_ascii_case("exec_command")
+        || call.input["run_in_background"] == true
+        || call.input["background"] == true
+    {
+        return None;
+    }
+    Some(
+        match call.status {
+            ToolStatus::Ok => "The replay command returned successfully.",
+            ToolStatus::Error => {
+                "The replay command reported an error. I can’t confirm its exit code."
+            }
+            // Interrupted can mean the provider disconnected before the
+            // process reported back. It does not establish a process exit.
+            ToolStatus::Interrupted | ToolStatus::Running => return None,
+        }
+        .into(),
+    )
+}
+
 impl Actor {
-    pub(super) fn casual_batch(
+    pub(super) fn casual_progress(
         &self,
         expected: TurnId,
         question: &str,
+        replay_status: bool,
     ) -> Result<Option<String>, ActorError> {
         let Some(Turn::Running(live)) = self.recorder.agent().live() else {
             return Ok(None);
@@ -45,6 +92,48 @@ impl Actor {
         let Some(trace) = running.trace_id.as_deref().filter(|s| !s.is_empty()) else {
             return Ok(None);
         };
+        if replay_status {
+            // Read after admission, alongside the note commit. Never let an
+            // older completion stand in for a second, as yet unresolved run.
+            let owned = |call: &ToolCall| {
+                call.turn == expected.0
+                    && call.origin.is_user()
+                    && call.trace_id.as_deref() == Some(trace)
+                    && replay_command(call)
+            };
+            let mut open = running.calls.iter().filter(|c| owned(c));
+            if let Some(call) = open.next() {
+                if open.next().is_some() {
+                    return Ok(None);
+                }
+                let last = self
+                    .shown
+                    .running_output(trace, &call.id)
+                    .and_then(|mut lines| lines.find_map(completed));
+                return Ok(Some(match last {
+                    Some(n) => format!(
+                        "The last replay update I saw was batch {n} finishing. I don’t have a final result yet."
+                    ),
+                    None => {
+                        "I saw the replay start. I can’t confirm whether it’s still running.".into()
+                    }
+                }));
+            }
+            let page = self.tail_of(32, Which::chat(false).hide_coordination())?;
+            let mut calls = page
+                .entries
+                .iter()
+                .filter(|row| row.coordination.is_none())
+                .flat_map(|row| {
+                    row.tools.iter().chain(match &row.entry {
+                        Entry::Tool(call) => Some(call),
+                        _ => None,
+                    })
+                })
+                .filter(|c| owned(c));
+            let result = calls.next().and_then(replay_report);
+            return Ok(result.filter(|_| calls.next().is_none()));
+        }
         let replay = question.to_ascii_lowercase().contains("replay");
         let mut calls = running.calls.iter().filter(|call| {
             let command = call.input["command"]
@@ -98,4 +187,25 @@ fn casual_progress_uses_only_complete_lines() {
     ] {
         assert_eq!(completed(line), None)
     }
+}
+
+#[test]
+fn casual_replay_separates_missing_exit_from_interruption() {
+    let mut call = ToolCall {
+        name: "bash".into(),
+        input: serde_json::json!({"command":"python3 replay.py"}),
+        ..ToolCall::default()
+    };
+    assert!(replay_command(&call));
+    assert!(replay_report(&call).is_none());
+    call.status = ToolStatus::Ok;
+    assert!(replay_report(&call).is_none());
+    call.ended_at_ms = Some(22);
+    assert!(replay_report(&call).unwrap().contains("successfully"));
+    call.status = ToolStatus::Error;
+    assert!(replay_report(&call).unwrap().contains("error"));
+    call.status = ToolStatus::Interrupted;
+    assert!(replay_report(&call).is_none());
+    call.input = serde_json::json!({"command":"echo python3 replay.py"});
+    assert!(!replay_command(&call));
 }

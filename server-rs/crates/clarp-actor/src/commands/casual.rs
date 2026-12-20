@@ -13,7 +13,7 @@ impl Actor {
         now: i64,
     ) -> Result<(bool, Outputs), ActorError> {
         self.require_here()?;
-        let id = if matches!(action, Action::Citation | Action::Batch(_)) {
+        let id = if matches!(action, Action::Citation | Action::Progress { .. }) {
             format!("casual-reply-{}", message.id)
         } else {
             format!("casual-{}", message.id)
@@ -24,16 +24,25 @@ impl Actor {
         }
         let chat = matches!(
             action,
-            Action::Answer | Action::Citation | Action::Batch(_) | Action::Cancel
+            Action::Answer | Action::Citation | Action::Progress { .. } | Action::Cancel
         );
         if self.has_message(&id)? || self.has_message(&message.id)? == chat {
             return Ok((true, out));
         }
-        if let Action::Batch(turn) = action {
+        if let Action::Progress {
+            turn,
+            replay_status,
+        } = action
+        {
             reply = self
-                .casual_batch(TurnId(turn), &message.text)?
+                .casual_progress(TurnId(turn), &message.text, replay_status)?
                 .unwrap_or_else(|| {
-                    "I can’t confirm a completed batch from the output I have.".into()
+                    if replay_status {
+                        "I don’t have a confirmed replay result or a fresh sign that it’s running."
+                            .into()
+                    } else {
+                        "I can’t confirm a completed batch from the output I have.".into()
+                    }
                 });
         }
         if action == Action::Cancel {
