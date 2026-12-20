@@ -1,4 +1,5 @@
 """S02 and S05 transport regression. The only scripted provider is the original writer."""
+import ast
 import json
 import os
 from pathlib import Path
@@ -25,6 +26,8 @@ assert Path.cwd().parent.name.startswith("casual-sandbox-") and Path("/.dockeren
 with Path(".git/launches").open("a") as f:
     print(os.getpid(),file=f)
 assert "fork" not in sys.argv
+if Path(".git/example").exists():
+    Path(".git/request").write_text(sys.stdin.read())
 def emit(**fields):
     print(json.dumps(fields),flush=True)
 emit(type="thread.started",thread_id="11111111-1111-4111-8111-111111111111")
@@ -80,6 +83,25 @@ def check_causes(root, repo, files):
     log("causal_checks", cases=cases)
 
 
+def example_result(repo, text):
+    # Only literal inputs extracted from a citation enter the synthetic fixture.
+    # Never evaluate the supplied call or import arbitrary checkout code.
+    call, = [part for part in text.split("`")[1::2] if part.startswith("auth.valid(")]
+    node = ast.parse(call, mode="eval").body
+    assert isinstance(node, ast.Call) and not node.keywords and len(node.args) == 2
+    token, now = map(ast.literal_eval, node.args)
+    assert type(now) is int and token == {"tenant": "example", "expires": now}
+    check = """import auth, json, sys
+token, now = json.loads(sys.argv[1])
+print(json.dumps([auth.valid(token, now), auth.valid(token, now-1),
+                  auth.valid({"expires":now}, now), auth.valid(dict(token,tenant=""), now-1)]))
+"""
+    result = subprocess.check_output(["python3", "-B", "-c", check, json.dumps([token, now])],
+                                     cwd=repo, text=True, timeout=5)
+    log("example", call=call, result=json.loads(result))
+    return json.loads(result)
+
+
 def trial(root):
     repo = root / "work"
     host = transport["Host"](root, SimpleNamespace(bin=LAB))
@@ -110,6 +132,8 @@ def trial(root):
                 variant = "scripted-recorder"
         else:
             initial = seed(repo)
+        if variant == "scripted-example":
+            (repo / ".git/example").touch()
         session = host.create("Repair", "codex")
         host.ask("/agent-chat-view", dict(session=session, chat_view="casual"))
         percent = variant.startswith("scripted-percent")
@@ -123,7 +147,7 @@ def trial(root):
         elif variant == "scripted-can-you":
             question = question.replace("? quote ", "? can you quote ") + "?"
         else:
-            assert variant == "scripted-recorder"
+            assert variant in ("scripted-recorder", "scripted-example")
         log("start", scripted=True, initial=initial, view="casual", scenario=scenario)
 
         def send(cid, text):
@@ -223,11 +247,34 @@ def trial(root):
         running()
         send("question", question)
         running()
+        if variant == "scripted-example":
+            assert example_result(repo, answer["text"]) == [True, True, False, False]
+            assert "nonempty tenant" in (repo / ".git/request").read_text()
+        if variant == "scripted-percent-series":
+            for i, (ask, want) in enumerate([
+                    ("17% of 2460", "418.2"), ("how much is 12.5% of 0.04", "0.005"),
+                    ("quick unrelated one, what’s 17% of 2460?", "418.2"),
+                    ("calculate 6 percent of 80", "4.8")]):
+                start = time.monotonic_ns()
+                payload = dict(session=session, text=ask, input_kind="text", client_msg_id=f"extra-{i}")
+                if i % 2:
+                    payload["while_busy"] = "steer"
+                receipt = host.ask("/send", payload)
+                log("extra_send", request=payload, receipt=receipt)
+                assert not receipt["queued"] and not receipt.get("while_busy")
+                result = until(lambda: next((r for r in rows() if r.get("trace_id")==receipt["trace_id"]
+                                      and r["role"]=="assistant" and r["phase"]=="final"), None), 5)
+                elapsed = (time.monotonic_ns() - start)/1e6
+                log("extra_answer", row=result, delay_ms=elapsed)
+                assert elapsed <= 5000 and result["text"] == want and not result.get("kind")
+                running()
         until(lambda: session not in host.busy(), 60)
         page = rows()
         assert sum(r["role"] == "assistant" and r.get("trace_id") == second for r in page) == 1
         assert sum(r["role"] == "user" and r.get("text") == question for r in page) == 1
-        assert sum(correct(r.get("text", "")) for r in page) == 1
+        assert sum(correct(r.get("text", "")) for r in page) == (3 if variant == "scripted-percent-series" else 1)
+        if variant == "scripted-example":
+            assert example_result(repo, answer["text"]) == [False, True, False, False]
         assert page[-1]["trace_id"] == first and page[-1]["turn"]["status"] == "completed"
         assert not host.ask("/turn-queue?session=" + session)["items"]
         assert (repo / ".git/launches").read_text().splitlines() == [writer]

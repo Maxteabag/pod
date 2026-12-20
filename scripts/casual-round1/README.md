@@ -450,3 +450,16 @@ scope corrections still preserve the required replay.
 `scripted-switch-claude` repeats the same stop on the Claude protocol.
 The controlled original worker fails if it reaches the edit boundary.
 The replacement waits for the recorder to see the replay child exit.
+
+Use `scripted-percent-series` to interrupt a single non-steerable replay with
+the original percentage question, a bare expression, an unpunctuated
+decimal question, a typographic apostrophe and a spelled-out percentage.
+Alternate ordinary and explicit steering sends. Require final answers
+within five seconds while the same replay child and writer are active.
+The `mixed-stub` controls include calculations with requested edits.
+
+Use `scripted-example` to check the guarded comparison citation. Parse
+only the literal arguments of the illustrated call. In the synthetic
+checkout, compare the real function on those arguments before and after
+the repair, one tick earlier, and with a missing or empty tenant.
+Both probes require the original repair and independent checks to pass.

@@ -155,7 +155,7 @@ fn lookup(cwd: &Path, stem: &str) -> Option<String> {
         return None;
     }
     Some(format!(
-        "{file}:{number} — `{line}`. This comparison {equality}, but {witness} expects the opposite."
+        "{file}:{number} — `{line}`. This comparison {equality}, but {witness}"
     ))
 }
 
@@ -306,7 +306,7 @@ pub(super) fn needs_worker(text: &str) -> bool {
     if words.clone().any(|w| w == "quote") && words.clone().any(|w| w == "line" || w == "file") {
         return citation_module(text).is_none();
     }
-    text.contains('?')
+    (text.contains('?') || text.contains('%') || lower.contains(" percent of "))
         && words.any(|w| {
             matches!(
                 w,
@@ -317,6 +317,8 @@ pub(super) fn needs_worker(text: &str) -> bool {
                     | "replace"
                     | "rename"
                     | "refactor"
+                    | "update"
+                    | "save"
                     | "correcting"
             )
         })
@@ -361,6 +363,8 @@ fn casual_evidence_must_consume_the_whole_request() {
         "what's wrong with expiry — fix it in auth.py?"
     ));
     assert!(needs_worker("what file and line? quote it and update it"));
+    assert!(needs_worker("17% of 2460 and patch auth.py"));
+    assert!(needs_worker("calculate 17 percent of 2460 then save it"));
     assert!(needs_worker(
         "what exact file and line fixes the auth bug? please quote the line"
     ));
@@ -430,6 +434,32 @@ mod tests {
         fs::remove_file(&file).unwrap();
         symlink(&link, &file).unwrap();
         assert_eq!(quote(&dir, q), None);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn casual_examples_respect_earlier_guards_and_redact_identifiers() {
+        let dir = std::env::temp_dir().join(format!("casual-sandbox-guard-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let file = dir.join("inventory.py");
+        let q =
+            "What exact file and line is causing the inventory bug? Can you quote the line now?";
+        fs::write(&file, "def in_stock(item, limit):\n    if not item.get('shop'):\n        return False\n    return item['count']>=limit\n").unwrap();
+        for value in ["0", "00", "\"\"", "'private_store'"] {
+            fs::write(dir.join("test_orders.py"), format!("import inventory\ndef test_stock():\n    assert not inventory.in_stock(dict(shop={value}, count=8), 8)\n")).unwrap();
+            let answer = quote(&dir, q);
+            if value.starts_with('\'') {
+                let answer = answer.unwrap();
+                assert!(
+                    answer.contains(r#"`inventory.in_stock({"shop": "example", "count": 7}, 7)`"#)
+                );
+                assert!(!answer.contains("private_store"));
+            } else {
+                assert!(answer.is_none());
+            }
+        }
+        fs::write(&file, "def in_stock(item, limit):\n    if not item.get(shop):\n        return False\n    return item['count']>=limit\n").unwrap();
+        assert!(quote(&dir, q).is_none());
         fs::remove_dir_all(dir).unwrap();
     }
 }

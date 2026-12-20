@@ -5,6 +5,7 @@ sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
 case "$model" in
     scripted-provisional|scripted-decision) ;;
+    scripted-example|scripted-percent-series) ;;
     scripted-switch|scripted-switch-plain|scripted-switch-retry|scripted-switch-named|scripted-switch-claude) ;;
     scripted-plan-claude|scripted-plan-claude-stale|scripted-plan-claude-claims|scripted-plan-split|scripted-plan-split-plain|scripted-plan-omitted|scripted-plan-custom|scripted-plan-stated|scripted-plan-aware|scripted-plan-changed|scripted-plan-none|scripted-plan-retention|scripted-plan-overrun) ;;
     scripted-unique|scripted-unique-ordered|scripted-unique-failure) ;;

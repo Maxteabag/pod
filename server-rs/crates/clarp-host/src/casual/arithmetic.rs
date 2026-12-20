@@ -21,7 +21,7 @@ fn decimal(text: &str) -> Option<(u128, usize)> {
 }
 
 pub(super) fn percentage(question: &str) -> Option<String> {
-    if !question.contains('%') {
+    if !question.contains('%') && !question.to_ascii_lowercase().contains("percent") {
         return None;
     }
     let normalized = question
@@ -30,7 +30,7 @@ pub(super) fn percentage(question: &str) -> Option<String> {
         .join(" ")
         .to_ascii_lowercase()
         .replace('’', "'");
-    let text = normalized.strip_suffix('?')?;
+    let text = normalized.strip_suffix('?').unwrap_or(&normalized);
     let text = [
         "quick unrelated one,",
         "quick question,",
@@ -41,10 +41,14 @@ pub(super) fn percentage(question: &str) -> Option<String> {
     .find_map(|prefix| text.strip_prefix(prefix))
     .unwrap_or(text)
     .trim();
-    let expr = ["what's ", "what is ", "how much is "]
+    let text = text.strip_prefix("please ").unwrap_or(text);
+    let expr = ["what's ", "what is ", "how much is ", "calculate "]
         .iter()
-        .find_map(|prefix| text.strip_prefix(prefix))?;
-    let (percent, base) = expr.split_once("% of ")?;
+        .find_map(|prefix| text.strip_prefix(prefix))
+        .unwrap_or(text);
+    let (percent, base) = expr
+        .split_once("% of ")
+        .or_else(|| expr.split_once(" percent of "))?;
     let (p, ps) = decimal(percent)?;
     let (b, bs) = decimal(base)?;
     let scale = ps + bs + 2;
@@ -72,6 +76,11 @@ mod tests {
             ("what's 12.5% of 0.04?", "0.005"),
             ("What is 20% of 500?", "100"),
             ("how much is 0% of 1?", "0"),
+            ("17% of 2460", "418.2"),
+            ("17 % of 2460?", "418.2"),
+            ("please calculate 6 percent of 80", "4.8"),
+            ("what’s 17% of 2460", "418.2"),
+            ("how much is 12.5% of 0.04", "0.005"),
         ] {
             assert_eq!(percentage(q).as_deref(), Some(expected));
         }
@@ -83,6 +92,10 @@ mod tests {
             "quick unrelated one, what’s 17% of 2460? Actually leave tax alone.",
             "What is 1% of 2% of 40?",
             "What is 2% of 4 EUR?",
+            "17% of 2460 and patch auth.py",
+            "calculate 6 percent of 80 then save it",
+            "17% of 2460\nstop that",
+            "replace 17% of 2460",
         ] {
             assert!(percentage(q).is_none());
         }
