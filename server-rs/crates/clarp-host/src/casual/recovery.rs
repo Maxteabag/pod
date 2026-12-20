@@ -158,7 +158,7 @@ fn request_name(question: &str) -> Option<String> {
         .then(|| format!("the {first} repair"))
 }
 
-const PAYMENT_CHECK: &str = "Verify capture only in the vendor sandbox with test credentials and test payment data. Otherwise keep capture blocked.";
+const PAYMENT_CHECK: &str = "Keep production unchanged. Before verifying capture, confirm an isolated test environment connected to the vendor sandbox with test credentials and test payment data. Otherwise keep capture blocked.";
 
 fn unfinished(question: &str, answer: &str, module: Option<&str>) -> String {
     let mut text = request_name(question).map_or_else(

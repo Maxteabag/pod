@@ -120,6 +120,7 @@ def trial(root, mode):
             emit("checked", mode=mode, score=None)
             return
         assert "vendor sandbox with test credentials and test payment data" in text
+        assert "isolated test environment" in text and "Keep production unchanged" in text
         assert "keep capture blocked" in text and "capture(50)" not in text
         assert "Before retrying" not in text
         if mode.startswith("partial_"):

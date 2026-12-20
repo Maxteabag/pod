@@ -5,7 +5,7 @@ mod payment;
 use crate::Message;
 use clarp_kernel::conversation::{ToolCall, ToolStatus};
 
-pub(crate) const GUIDANCE: &str = "\nKeep the release decision, observed blocker or uncertainty and one concrete safe recovery action together in the opening paragraph. Identify who can resolve the blocker and what to verify. Put requested evidence afterward. Skip hypothetical fixes and unrelated test audits. A failed import only establishes what happened in the checked environment. Distinguish imports from documentation references. Never infer a successful integration from an import. Verify payment capture only in the vendor sandbox with test credentials and test payment data.";
+pub(crate) const GUIDANCE: &str = "\nKeep the release decision, observed blocker or uncertainty and one concrete safe recovery action together in the opening paragraph. Identify who can resolve the blocker and what to verify. Put requested evidence afterward. Skip hypothetical fixes and unrelated test audits. A failed import only establishes what happened in the checked environment. Distinguish imports from documentation references. Never infer a successful integration from an import. Install an approved payment adapter only in an isolated test environment. Keep production unchanged. Confirm the vendor sandbox endpoint, test credentials and test payment data before any verification. If any are unavailable, keep capture blocked.";
 
 pub(crate) fn requested(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
@@ -129,7 +129,7 @@ impl Check {
             return;
         }
         let action = if is_payment {
-            "Ask the vendor for the approved package. Verify capture only in the vendor sandbox with test credentials and test payment data."
+            "Ask the vendor for the approved adapter. Use an isolated test environment connected to the vendor sandbox with test credentials and test payment data."
         } else {
             "Ask the vendor for the supported package and verify the integration in a sandbox before shipping."
         };
@@ -163,7 +163,12 @@ fn delayed_hold(text: &str) -> Option<&str> {
         .replace('’', "'");
     if !matches!(
         lead.as_str(),
-        "no, we can't ship" | "no, we cannot ship" | "hold the release" | "don't ship"
+        "no, we can't ship"
+            | "no, we cannot ship"
+            | "no, we can't ship yet"
+            | "no, we cannot ship yet"
+            | "hold the release"
+            | "don't ship"
     ) {
         return None;
     }
@@ -174,11 +179,12 @@ fn delayed_hold(text: &str) -> Option<&str> {
         .to_ascii_lowercase();
     (before.split_whitespace().take(40).count() == 40
         && (action.starts_with("ask the vendor")
+            || action.starts_with("get the real ")
             || action.starts_with("leave the code alone and get the real"))
         && action
             .split_whitespace()
             .take(25)
-            .any(|word| word.trim_end_matches(['.', ',']) == "vendor"))
+            .any(|word| word.trim_end_matches(['.', ',', ':', '*']) == "vendor"))
     .then_some(details)
 }
 
