@@ -1,3 +1,4 @@
+import { Glass } from "../glass.slint";
 import { FlowAction } from "../kit/flow_action.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
@@ -67,7 +68,7 @@ export component ArtifactPanelImageView inherits VerticalLayout {
     spacing: Space.room;
     if ArtifactPanelBridge.images.length > 0 && ArtifactPanelBridge.image-index >= 0 && ArtifactPanelBridge.image-index < ArtifactPanelBridge.images.length: Rectangle {
         vertical-stretch: 1;
-        background: Palette.window;
+        background: Glass.layer;
         border-radius: Design.chip;
         clip: true;
         image-scroll := ScrollView {
@@ -98,7 +99,7 @@ export component ArtifactPanelImageView inherits VerticalLayout {
 
 export component ArtifactPanelSteerBar inherits Rectangle {
     vertical-stretch: 0;
-    background: Palette.raised;
+    background: Glass.card;
     // Give adjacent presets the same room as the entry in a narrow pane.
     property <length> side: root.width < Grid.u130 ? Space.small : Space.room;
     height: steer-col.preferred-height;
@@ -162,7 +163,7 @@ export component ArtifactPanelSteerBar inherits Rectangle {
                 width: Math.max(0px, send.x - Space.small);
                 height: entry.height;
                 border-radius: Design.control;
-                background: Palette.sunken;
+                background: Glass.inset;
                 border-width: Grid.pixel;
                 border-color: steer-input.has-focus ? Palette.accent : Palette.border;
                 clip: true;

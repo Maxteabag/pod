@@ -1,3 +1,4 @@
+import { Glass } from "glass.slint";
 import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -56,7 +57,7 @@ export component ReportView inherits Modal {
     card-height: Grid.u1000;
     dismissed => { root.done(); }
     Rectangle {
-        background: Palette.sunken;
+        background: Glass.inset;
         border-radius: Design.fine;
         VerticalLayout {
             padding: Space.wide;

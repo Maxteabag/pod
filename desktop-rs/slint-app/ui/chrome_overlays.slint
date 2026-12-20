@@ -1,3 +1,4 @@
+import { Glass, GlassPopup } from "glass.slint";
 import { ConnectionStatus } from "kit/connection_status.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Design } from "design.slint";
@@ -40,7 +41,8 @@ export component ShortcutBar inherits Rectangle {
         && status.width + Space.large + self.hint-room > self.lane;
     height: !self.visible ? 0px : self.stacked ? Grid.u15 + status.height + Space.tight
         : Math.max(Grid.u15, status.height);
-    background: Palette.sunken;
+    background: Glass.enabled ? Palette.sunken.with-alpha(0.78) : Palette.sunken;
+    backdrop-blur: Glass.blur;
     Rectangle { y: 0; height: Grid.pixel; background: Palette.border; }
     hint-strip := Flickable {
         x: Space.normal;
@@ -215,7 +217,8 @@ export component HelpOverlay inherits Rectangle {
     property <length> edges: 2 * Space.inset + Space.normal;
     property <bool> inline-groups: root.row-width + root.edges <= root.limit;
     property <length> key-width: Math.max(Grid.pixel, Math.min(keys.preferred-width, (panel.width - root.edges) / 2));
-    panel := Rectangle {
+    panel := GlassPopup {
+        opened: root.visible;
         accessible-role: list;
         accessible-id: "help";
         accessible-label: root.title;
@@ -223,9 +226,7 @@ export component HelpOverlay inherits Rectangle {
         height: Math.max(Grid.pixel, Math.min(root.height - Grid.u20, help-column.preferred-height + 2 * Space.inset));
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        background: Palette.raised;
-        border-width: Grid.pixel;
-        border-color: Palette.border;
+
         border-radius: Design.control;
         TouchArea { }
         // The overlay is created on demand. Own the keys while it is

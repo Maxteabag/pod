@@ -1,3 +1,4 @@
+import { GlassArrival } from "glass.slint";
 import { Design } from "design.slint";
 import { Space, Grid, Defaults } from "@beauty/tokens.slint";
 import { Palette, ChromeText } from "theme.slint";
@@ -122,6 +123,12 @@ export component StoryViewer inherits Rectangle {
         y: (parent.height - self.height) / 2;
         border-radius: Design.card;
         background: Defaults.media-base;
+        arrival := GlassArrival {
+            showing: root.visible;
+            identity: StoryViewerBridge.session + "/" + StoryViewerBridge.slide-index;
+        }
+        opacity: 0.72 + 0.28 * arrival.progress;
+        transform-scale: 0.977 + 0.023 * arrival.progress;
         border-width: Grid.pixel;
         border-color: Palette.border;
         clip: true;

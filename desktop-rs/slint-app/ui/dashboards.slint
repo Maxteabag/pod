@@ -1,3 +1,4 @@
+import { Glass, GlassArrival, GlassPage } from "glass.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ListView, ScrollView, Spinner } from "std-widgets.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
@@ -9,9 +10,8 @@ import { DashToneBadge } from "dashboards/cards.slint";
 
 export { NativeBridge, DashBand, DashColumn, DashChoice, DashboardListItem, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow, DashBlockView, DashboardsBridge }
 
-export component Dashboards inherits Rectangle {
+export component Dashboards inherits GlassPage {
     callback close();
-    background: Palette.window;
     public function take-focus() { keys.focus(); }
     out property <bool> focused: keys.has-focus;
     property <length> max-content-width: Grid.u680;
@@ -41,6 +41,8 @@ export component Dashboards inherits Rectangle {
         // Unified top header bar matching Look.header-height (44px Standard / 32px Keyboard).
         Rectangle {
             height: Look.header-height;
+            background: Glass.enabled ? Glass.layer : transparent;
+            backdrop-blur: Glass.blur;
             vertical-stretch: 0;
             HorizontalLayout {
                 padding-left: Space.large;
@@ -147,7 +149,7 @@ export component Dashboards inherits Rectangle {
             // An empty library needs only the instructions on the canvas.
             if DashboardsBridge.dashboards.length > 0: Rectangle {
                 width: Grid.u130;
-                background: Palette.sunken;
+                background: Glass.inset;
                 VerticalLayout {
                     ListView {
                         vertical-stretch: 1;
@@ -215,12 +217,15 @@ export component Dashboards inherits Rectangle {
             // Right canvas
             Rectangle {
                 horizontal-stretch: 1;
-                background: Palette.window;
+                background: Glass.layer;
+                detail-arrival := GlassArrival { identity: DashboardsBridge.selected-id; }
+                opacity: 0.66 + 0.34 * detail-arrival.progress;
+                transform-scale: 0.989 + 0.011 * detail-arrival.progress;
                 VerticalLayout {
                     // Active dashboard toolbar
                     if DashboardsBridge.selected-id != "": Rectangle {
                         height: Math.max(Grid.u25, heading.preferred-height + Space.medium);
-                        background: Palette.raised;
+                        background: Glass.card;
                         HorizontalLayout {
                             padding-left: Space.large;
                             padding-right: Space.medium;
@@ -326,7 +331,7 @@ export component Dashboards inherits Rectangle {
                             if DashboardsBridge.selected-id == "" && !DashboardsBridge.loading: Rectangle {
                                 width: Math.max(0px, dashboard-view.visible-width - 2 * Space.inset);
                                 min-height: Grid.u90;
-                                background: Palette.raised;
+                                background: Glass.card;
                                 border-width: Grid.pixel;
                                 border-color: Palette.rule;
                                 border-radius: Look.r-card;
@@ -379,7 +384,7 @@ export component Dashboards inherits Rectangle {
 
                             // HTML dashboard viewer card
                             if DashboardsBridge.active-kind == "html" && DashboardsBridge.html-has-content: Rectangle {
-                                background: Palette.raised;
+                                background: Glass.card;
                                 border-width: Grid.pixel;
                                 border-color: Palette.rule;
                                 border-radius: Look.r-card;
@@ -413,7 +418,7 @@ export component Dashboards inherits Rectangle {
                                         wrap: word-wrap;
                                     }
                                     if DashboardsBridge.html-preview != "": Rectangle {
-                                        background: Palette.window;
+                                        background: Glass.layer;
                                         border-width: Grid.pixel;
                                         border-color: Palette.rule;
                                         border-radius: Look.r-control;
@@ -446,7 +451,7 @@ export component Dashboards inherits Rectangle {
                             }
 
                             if DashboardsBridge.selected-id != "" && DashboardsBridge.active-kind == "native" && !DashboardsBridge.detail-loading && DashboardsBridge.blocks.length == 0: Rectangle {
-                                background: Palette.raised;
+                                background: Glass.card;
                                 border-width: Grid.pixel;
                                 border-color: Palette.rule;
                                 border-radius: Look.r-card;

@@ -1,3 +1,4 @@
+import { Glass, GlassPopup } from "../glass.slint";
 import { ScrollView } from "std-widgets.slint";
 import { VoiceBridge } from "../voice.slint";
 import { EmptyChat } from "empty_chat.slint";
@@ -68,7 +69,10 @@ export component Pane inherits Rectangle {
     callback reported(bool, bool, length, bool, bool, int);
     // Whether multiple panes are shown side-by-side so crisp pane borders show.
     in property <bool> multi-pane: false;
-    background: LiquidPrism.gpu && !root.pane.is-artifact ? Palette.window.with-alpha(root.welcome-prism ? 0.12 : 0.5) : LiquidPrism.enabled && !root.pane.is-artifact ? Palette.window : root.pane.is-artifact ? Palette.sunken : transparent;
+    // The reader owns the blur and tint, including in fullscreen.
+    background: root.pane.is-artifact ? (Glass.enabled ? transparent : Palette.sunken)
+        : LiquidPrism.gpu ? Palette.window.with-alpha(root.welcome-prism ? 0.12 : 0.5)
+        : LiquidPrism.enabled ? Palette.window : transparent;
     border-width: root.multi-pane && !Design.borderless ? (root.pane.active ? Grid.optical1_5 : Grid.pixel) : 0px;
     border-color: root.pane.active ? (Palette.accent.with-alpha(0.70)) : Palette.border;
     border-radius: (root.multi-pane ? Design.chip : 0px);
@@ -432,11 +436,8 @@ export component Pane inherits Rectangle {
         width: Math.min(Math.max(Grid.u110, 15 * ChromeText.detail), Math.max(Grid.pixel, root.width - Grid.u8));
         height: persona-body.height;
         close-policy: close-on-click-outside;
-        persona-body := Rectangle {
-            background: Palette.raised;
+        persona-body := GlassPopup {
             border-radius: Look.r-menu;
-            border-width: Grid.pixel;
-            border-color: Palette.border;
             drop-shadow-blur: Grid.u9;
             drop-shadow-offset-y: Grid.u3;
             drop-shadow-color: Palette.shadow.with-alpha(0.220);

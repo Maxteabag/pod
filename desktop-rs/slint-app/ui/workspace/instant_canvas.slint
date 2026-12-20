@@ -1,3 +1,4 @@
+import { Glass, GlassPage } from "../glass.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
@@ -22,7 +23,7 @@ component Starter inherits Rectangle {
     min-height: root.compact ? Grid.u22 : Math.max(Grid.u31, copy.preferred-height);
     vertical-stretch: 0;
     border-radius: Design.card;
-    background: touch.has-hover ? Palette.hover : Palette.raised;
+    background: touch.has-hover ? Palette.hover : Glass.card;
     border-width: Grid.pixel;
     border-color: touch.has-hover ? Palette.accent.with-alpha(0.45) : Palette.rule;
     accessible-role: button;
@@ -44,7 +45,7 @@ component Starter inherits Rectangle {
 }
 
 // Instant New Chat Canvas: compact top pill bar, greeting header, and 4 starter chips.
-export component InstantCanvas inherits Rectangle {
+export component InstantCanvas inherits GlassPage {
     in property <string> pane-id;
     callback open-picker(length);
     in property <bool> has-session;
@@ -80,7 +81,6 @@ export component InstantCanvas inherits Rectangle {
         },
     ];
     callback open-persona-popup(length, length);
-    background: Palette.window;
     accessible-role: groupbox;
     accessible-id: "instant-new-chat-canvas";
     // i18n: Instant New Chat Canvas accessibility label
@@ -111,7 +111,7 @@ export component InstantCanvas inherits Rectangle {
                 y: Grid.optical3;
                 width: Math.min(inst-llm-row.preferred-width, header.setup-limit);
                 border-radius: Design.card;
-                background: inst-llm-touch.has-hover ? Palette.hover : Palette.raised;
+                background: inst-llm-touch.has-hover ? Palette.hover : Glass.card;
                 border-width: Grid.pixel;
                 border-color: Palette.rule;
                 accessible-role: button;
@@ -149,7 +149,7 @@ export component InstantCanvas inherits Rectangle {
                 y: Grid.optical3;
                 width: Math.min(inst-dir-row.preferred-width, header.setup-limit);
                 border-radius: Design.card;
-                background: inst-dir-touch.has-hover ? Palette.hover : Palette.raised;
+                background: inst-dir-touch.has-hover ? Palette.hover : Glass.card;
                 border-width: Grid.pixel;
                 border-color: Palette.rule;
                 accessible-role: button;
@@ -178,7 +178,7 @@ export component InstantCanvas inherits Rectangle {
                 y: Grid.optical3;
                 width: Math.min(inst-per-row.preferred-width, header.action-limit);
                 border-radius: Design.card;
-                background: inst-per-touch.has-hover ? Palette.hover : Palette.raised;
+                background: inst-per-touch.has-hover ? Palette.hover : Glass.card;
                 border-width: Grid.pixel;
                 border-color: Palette.rule;
                 accessible-role: button;

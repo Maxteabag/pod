@@ -1,4 +1,4 @@
-import { LiquidPrism } from "liquid_backdrop.slint";
+import { GlassPopup } from "glass.slint";
 import { ListScrollbar } from "kit/list_scrollbar.slint";
 import { ScrollView } from "std-widgets.slint";
 import { ChromeText } from "theme.slint";
@@ -231,15 +231,12 @@ export component ProcessPopover inherits Rectangle {
     public function take-focus() { keys.focus(); }
     keys := FocusScope { }
     TouchArea { clicked => { root.dismissed(); } }
-    card := Rectangle {
+    card := GlassPopup {
+        opened: root.visible;
         width: root.mode == "output" ? Math.min(Grid.u320, root.width - Grid.u16) : Math.min(Grid.u210, root.width - Grid.u16);
         height: process-scroll.height + 2 * Space.normal;
         x: root.centered ? (root.width - self.width) / 2 : Math.max(Grid.u4, Math.min(root.anchor-x - self.width, root.width - self.width - Grid.u4));
         y: root.centered ? Math.max(Grid.u4, (root.height - self.height) / 3) : Math.max(Grid.u4, Math.min(root.anchor-y + Grid.u2, root.height - self.height - Grid.u4));
-        backdrop-blur: LiquidPrism.gpu ? Grid.u5 : 0px;
-        background: LiquidPrism.gpu ? Palette.raised.with-alpha(0.72) : Palette.raised;
-        border-width: Grid.pixel;
-        border-color: Palette.border;
         border-radius: Design.card;
         // Keep the bottom fill parallel to the card. A following question
         // or note owns that edge, leaving the join with its row straight.

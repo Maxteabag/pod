@@ -1,3 +1,4 @@
+import { Glass, GlassPill } from "../glass.slint";
 import { TooltipArea } from "../tooltip.slint";
 import { FlowAction } from "../kit/flow_action.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -12,7 +13,8 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
     in-out property <bool> export-menu-open;
     in-out property <bool> version-menu-open;
     vertical-stretch: 0;
-    background: Palette.window;
+    background: Glass.layer;
+    backdrop-blur: Glass.blur;
     // Stack Fullscreen and Close when the side-by-side buttons would
     // force another row of tabs. Keep both pinned clear of the labels.
     property <length> pair-width: Math.max(canvas.natural + diffs.natural,
@@ -30,6 +32,13 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
         height: terminal.end-position.top + terminal.height;
         x: root.edge;
         y: (root.height - self.height) / 2;
+        GlassPill {
+            border-radius: Look.r-chip;
+            target-bounds: ArtifactPanelBridge.aux-tab == "canvas" ? canvas.pill
+                : ArtifactPanelBridge.aux-tab == "diffs" ? diffs.pill
+                : ArtifactPanelBridge.aux-tab == "jobs" ? jobs.pill : terminal.pill;
+            visible: Glass.enabled && ArtifactPanelBridge.aux-tab != "sources";
+        }
         canvas := ToolGroup {
             room: strip.width;
             shared-height: strip.line;
@@ -218,7 +227,8 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
     in property <bool> show-toolbar;
     in property <bool> show-switcher;
     vertical-stretch: 0;
-    background: Palette.raised;
+    background: Glass.card;
+    backdrop-blur: Glass.blur;
     property <bool> external: ArtifactPanelBridge.mode != "list" && (ArtifactPanelBridge.browser || ArtifactPanelBridge.can-open-external);
     property <bool> compact-actions: root.width < Grid.u180 + 3 * ChromeText.label;
     property <bool> has-utilities: root.show-source-view || ArtifactPanelBridge.reader-kind != ""
@@ -356,7 +366,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
         // Collapsible overflow menu strip (inside header layout so embedded WebView adjusts cleanly)
         if root.export-menu-open && ArtifactPanelBridge.mode != "list": Rectangle {
             border-radius: Look.r-control;
-            background: Palette.sunken;
+            background: Glass.inset;
             border-width: Grid.pixel;
             border-color: Palette.rule;
             height: export-col.preferred-height;
@@ -582,13 +592,15 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                     height: tabs-row.preferred-height;
                     width: tabs-row.preferred-width;
                     border-radius: Design.chip;
-                    background: Palette.sunken;
+                    background: Glass.inset;
                     border-width: Grid.pixel;
                     border-color: Palette.border;
+                    tab-pill := GlassPill { border-radius: Design.chip; }
                     tabs-row := HorizontalLayout {
                         padding: Space.pin;
                         spacing: Space.pin;
                         if ArtifactPanelBridge.mode != "code": TabPill {
+                            target-bounds <=> tab-pill.target-bounds;
                             accessible-id: "artifact-tab-preview";
                             // i18n: artifact side panel, rendered preview tab
                             label: @tr("Preview");
@@ -600,6 +612,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                             }
                         }
                         TabPill {
+                            target-bounds <=> tab-pill.target-bounds;
                             accessible-id: "artifact-tab-source";
                             // i18n: artifact side panel, raw source tab
                             label: ArtifactPanelBridge.mode == "code" ? @tr("Code") : @tr("Source");
@@ -610,6 +623,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                             }
                         }
                         if !ArtifactPanelBridge.read-only || ArtifactPanelBridge.version-count > 1: TabPill {
+                            target-bounds <=> tab-pill.target-bounds;
                             accessible-id: "artifact-tab-diff";
                             // i18n: artifact side panel, version diff tab
                             label: @tr("Diff");
@@ -816,7 +830,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
         // Collapsible Version History picker strip
         if root.version-menu-open && ArtifactPanelBridge.versions.length > 0: Rectangle {
             border-radius: Design.chip;
-            background: Palette.sunken;
+            background: Glass.inset;
             border-width: Grid.pixel;
             border-color: Palette.border;
             height: ver-list-col.preferred-height;

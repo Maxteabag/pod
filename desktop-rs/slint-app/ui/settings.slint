@@ -1,3 +1,4 @@
+import { Glass, GlassPage, GlassPill, GlassSegment } from "glass.slint";
 import { TooltipArea } from "tooltip.slint";
 import { ConnectionLabels } from "kit/connection_status.slint";
 import { SettingsCategories, SettingsScopeBadge } from "settings_categories.slint";
@@ -178,7 +179,7 @@ component SoftwareUpdateCard inherits Rectangle {
 }
 
 // Search filters the model in Rust. Tab and arrows move between actions.
-export component Settings inherits Rectangle {
+export component Settings inherits GlassPage {
     in property <[SettingRow]> rows;
     in-out property <int> current;
     callback activated(string);
@@ -202,7 +203,6 @@ export component Settings inherits Rectangle {
     public function focus-search() { search.focus(); }
     out property <bool> list-focused: keys.has-focus;
     out property <bool> search-focused: search.has-focus;
-    background: Palette.window;
 
     property <int> update-action;
     changed current => {
@@ -370,6 +370,8 @@ export component Settings inherits Rectangle {
             spacing: 0px;
             Rectangle {
                 height: Look.header-height;
+                background: Glass.enabled ? Glass.layer : transparent;
+                backdrop-blur: Glass.blur;
                 vertical-stretch: 0;
                 HorizontalLayout {
                     width: Math.min(parent.width, Grid.u520);
@@ -462,12 +464,15 @@ export component Settings inherits Rectangle {
                     border-radius: Math.min(self.height / 2, Design.control);
                     border-width: Grid.pixel;
                     border-color: Palette.border;
-                    background: Palette.sunken;
+                    background: Glass.inset;
+                    scope-pill := GlassPill { border-radius: client-tab.border-radius; }
                     scope-track := HorizontalLayout {
                         padding: Space.tight;
                         spacing: Space.tight;
                         // Tab 1: This Computer (client-local settings.json)
-                        client-tab := Rectangle {
+                        client-tab := GlassSegment {
+                            highlighted: self.selected;
+                            target-bounds <=> scope-pill.target-bounds;
                             accessible-id: "settings-this-computer";
                             property <bool> selected: root.scope != "host";
                             height: scope-frame.height - 2 * Space.tight;
@@ -477,8 +482,8 @@ export component Settings inherits Rectangle {
                                 : scope-bar.client-fit;
                             border-radius: Look.inner-radius(scope-frame.border-radius, scope-frame.height, Space.tight);
                             border-width: Grid.pixel;
-                            border-color: self.selected ? Palette.accent : transparent;
-                            background: self.selected ? Palette.accent.with-alpha(0.16)
+                            border-color: self.selected && !Glass.enabled ? Palette.accent : transparent;
+                            background: self.selected && !Glass.enabled ? Palette.accent.with-alpha(0.16)
                                 : client-touch.pressed ? Palette.control.darker(0.12)
                                 : client-touch.has-hover ? Palette.hover : transparent;
                             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -512,15 +517,17 @@ export component Settings inherits Rectangle {
                             }
                         }
                         // Tab 2: Connected Host (server-wide settings & status)
-                        host-tab := Rectangle {
+                        host-tab := GlassSegment {
+                            highlighted: self.selected;
+                            target-bounds <=> scope-pill.target-bounds;
                             property <bool> selected: root.scope == "host";
                             height: scope-frame.height - 2 * Space.tight;
                             width: scope-bar.compact ? scope-bar.room - client-tab.width
                                 : Math.min(scope-bar.host-limit, Math.max(scope-bar.host-fit, host-seg.preferred-width));
                             border-radius: Look.inner-radius(scope-frame.border-radius, scope-frame.height, Space.tight);
                             border-width: Grid.pixel;
-                            border-color: self.selected ? Palette.accent : transparent;
-                            background: self.selected ? Palette.accent.with-alpha(0.16)
+                            border-color: self.selected && !Glass.enabled ? Palette.accent : transparent;
+                            background: self.selected && !Glass.enabled ? Palette.accent.with-alpha(0.16)
                                 : host-touch.pressed ? Palette.control.darker(0.12)
                                 : host-touch.has-hover ? Palette.hover : transparent;
                             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }

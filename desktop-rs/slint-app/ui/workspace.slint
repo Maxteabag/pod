@@ -1,3 +1,4 @@
+import { GlassArrival } from "glass.slint";
 import { LiquidPrism } from "liquid_backdrop.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Backdrop, Design } from "design.slint";
@@ -126,6 +127,9 @@ export component Workspace inherits Rectangle {
     property <length> area-height: root.height - root.top;
     // AppWindow already fills Palette.window behind Workspace; keeping this
     // transparent avoids a redundant full-window fill on every frame.
+
+    arrival := GlassArrival { showing: root.visible; }
+    opacity: 0.76 + 0.24 * arrival.progress;
 
     if Design.backdrop-key != "" && !LiquidPrism.gpu: Backdrop { width: root.width; height: root.height; }
     // Follow the measured tab edges, including translated labels and resizes.

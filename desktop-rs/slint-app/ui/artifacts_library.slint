@@ -1,3 +1,4 @@
+import { Glass, GlassPage, GlassPill, GlassSegment } from "glass.slint";
 import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -151,7 +152,8 @@ component AgentBadge inherits Rectangle {
     }
 }
 
-component LibraryFilterChip inherits Rectangle {
+component LibraryFilterChip inherits GlassSegment {
+    highlighted: root.selected;
     in property <string> label;
     in property <int> count;
     in property <bool> selected;
@@ -160,14 +162,14 @@ component LibraryFilterChip inherits Rectangle {
     height: Grid.u14;
     width: chip-row.preferred-width;
     border-radius: Look.r-control;
-    background: root.selected ? Palette.accent
+    background: Glass.enabled && root.selected ? transparent : root.selected ? Palette.accent
         : touch.pressed ? Palette.control.darker(0.10)
         : touch.has-hover ? Palette.hover
-        : Palette.control;
+        : Glass.control;
     border-width: Grid.pixel;
-    border-color: root.selected ? Palette.accent : Palette.border;
-    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    border-color: Glass.enabled && root.selected ? transparent : root.selected ? Palette.accent : Palette.border;
+    animate background { duration: Glass.enabled ? 0ms : Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate border-color { duration: Glass.enabled ? 0ms : Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
     accessible-label: root.label + " (" + root.count + ")";
     accessible-checked: root.selected;
@@ -180,14 +182,14 @@ component LibraryFilterChip inherits Rectangle {
         alignment: center;
         Text {
             text: root.label;
-            color: root.selected ? Palette.accent-text : Palette.text;
+            color: root.selected && !Glass.enabled ? Palette.accent-text : Palette.text;
             font-size: ChromeText.small;
             font-weight: 600;
             vertical-alignment: center;
         }
         Text {
             text: root.count;
-            color: root.selected ? Palette.accent-text.with-alpha(0.82) : Palette.muted;
+            color: Glass.enabled && root.selected ? Palette.text : root.selected ? Palette.accent-text.with-alpha(0.82) : Palette.muted;
             font-size: ChromeText.note;
             font-weight: 600;
             vertical-alignment: center;
@@ -256,13 +258,17 @@ component ArtifactLibraryCard inherits Rectangle {
 
     background: root.selected ? Palette.control
         : card-touch.pressed && root.item.can-open ? Palette.control
-        : card-touch.has-hover && root.item.can-open ? Palette.hover
-        : Palette.raised;
+        : card-touch.has-hover && root.item.can-open ? Glass.hover
+        : Glass.card;
     border-width: root.selected ? Grid.optical1_5 : Grid.pixel;
     border-color: root.selected ? Palette.accent
         : root.item.failed ? Palette.danger.with-alpha(0.55)
-        : card-touch.has-hover && root.item.can-open ? Palette.border
+        : card-touch.has-hover && root.item.can-open ? Glass.glow
         : Palette.rule;
+    drop-shadow-blur: Glass.enabled ? Grid.u4 : 0px;
+    drop-shadow-offset-y: Glass.enabled ? Grid.u1 : 0px;
+    drop-shadow-color: Glass.enabled && card-touch.has-hover && root.item.can-open ? Palette.accent.with-alpha(0.18) : transparent;
+    animate drop-shadow-color { duration: !Glass.motion ? 0ms : Look.t-fast; easing: ease-out; }
     border-radius: Design.card;
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -390,10 +396,9 @@ component ArtifactLibraryCard inherits Rectangle {
     }
 }
 
-export component ArtifactsLibrary inherits Rectangle {
+export component ArtifactsLibrary inherits GlassPage {
     callback close();
 
-    background: Palette.window;
     public function take-focus() { keys.focus(); }
     public function focus-search() { search-field.focus(); }
     out property <bool> focused: keys.has-focus;
@@ -511,6 +516,8 @@ export component ArtifactsLibrary inherits Rectangle {
         // Unified top header bar matching Look.header-height (44px Standard / 32px Keyboard).
         Rectangle {
             height: Look.header-height;
+            background: Glass.enabled ? Glass.layer : transparent;
+            backdrop-blur: Glass.blur;
             vertical-stretch: 0;
             HorizontalLayout {
                 padding-left: Space.section;
@@ -579,7 +586,7 @@ export component ArtifactsLibrary inherits Rectangle {
         // Search + category filter bar
         Rectangle {
             vertical-stretch: 0;
-            background: Palette.sunken;
+            background: Glass.inset;
             VerticalLayout {
                 padding-left: Space.section;
                 padding-right: Space.section;
@@ -617,10 +624,12 @@ export component ArtifactsLibrary inherits Rectangle {
                     vertical-scrollbar-policy: always-off;
                     content-width: Math.max(self.visible-width, library-strip.preferred-width);
                     content-height: Grid.u14;
+                    libraries := GlassPill { }
                     library-strip := HorizontalLayout {
                         alignment: start;
                         spacing: Space.small;
                         LibraryFilterChip {
+                            target-bounds <=> libraries.target-bounds;
                             label: @tr("All Libraries");
                             count: ArtifactsLibraryBridge.total-count;
                             selected: ArtifactsLibraryBridge.selected-library == "";
@@ -633,6 +642,7 @@ export component ArtifactsLibrary inherits Rectangle {
                             vertical-alignment: center;
                         }
                         for library in ArtifactsLibraryBridge.custom-libraries: LibraryFilterChip {
+                            target-bounds <=> libraries.target-bounds;
                             label: library.name;
                             count: library.count;
                             selected: ArtifactsLibraryBridge.selected-library == library.key;
@@ -654,6 +664,7 @@ export component ArtifactsLibrary inherits Rectangle {
                             vertical-alignment: center;
                         }
                         for library in ArtifactsLibraryBridge.agent-libraries: LibraryFilterChip {
+                            target-bounds <=> libraries.target-bounds;
                             label: library.name;
                             count: library.count;
                             selected: ArtifactsLibraryBridge.selected-library == library.key;
@@ -696,10 +707,12 @@ export component ArtifactsLibrary inherits Rectangle {
                     vertical-scrollbar-policy: always-off;
                     content-width: Math.max(self.visible-width, chips-row.preferred-width);
                     content-height: Grid.u14;
+                    kinds := GlassPill { }
                     chips-row := HorizontalLayout {
                         spacing: Space.small;
                         alignment: start;
                         LibraryFilterChip {
+                            target-bounds <=> kinds.target-bounds;
                             // i18n: Artifacts Library, filter chip showing all artifact categories
                             label: @tr("All");
                             count: ArtifactsLibraryBridge.count-all;
@@ -710,6 +723,7 @@ export component ArtifactsLibrary inherits Rectangle {
                             }
                         }
                         LibraryFilterChip {
+                            target-bounds <=> kinds.target-bounds;
                             // i18n: Artifacts Library, filter chip for reports, documents, and research artifacts
                             label: @tr("Reports");
                             count: ArtifactsLibraryBridge.count-reports;
@@ -720,6 +734,7 @@ export component ArtifactsLibrary inherits Rectangle {
                             }
                         }
                         LibraryFilterChip {
+                            target-bounds <=> kinds.target-bounds;
                             // i18n: Artifacts Library, filter chip for plans and interactive forms
                             label: @tr("Plans & Forms");
                             count: ArtifactsLibraryBridge.count-plans;
@@ -730,6 +745,7 @@ export component ArtifactsLibrary inherits Rectangle {
                             }
                         }
                         LibraryFilterChip {
+                            target-bounds <=> kinds.target-bounds;
                             // i18n: Artifacts Library, filter chip for decisions and questions
                             label: @tr("Decisions");
                             count: ArtifactsLibraryBridge.count-decisions;
@@ -740,6 +756,7 @@ export component ArtifactsLibrary inherits Rectangle {
                             }
                         }
                         LibraryFilterChip {
+                            target-bounds <=> kinds.target-bounds;
                             // i18n: Artifacts Library, filter chip for images, videos, audio, and stories
                             label: @tr("Media");
                             count: ArtifactsLibraryBridge.count-media;
@@ -750,6 +767,7 @@ export component ArtifactsLibrary inherits Rectangle {
                             }
                         }
                         LibraryFilterChip {
+                            target-bounds <=> kinds.target-bounds;
                             // i18n: Artifacts Library, filter chip for PDFs, downloadable files, and folders
                             label: @tr("Files");
                             count: ArtifactsLibraryBridge.count-files;
@@ -810,7 +828,7 @@ export component ArtifactsLibrary inherits Rectangle {
 
                 if !ArtifactsLibraryBridge.loading && ArtifactsLibraryBridge.items.length == 0: Rectangle {
                     min-height: Grid.u75;
-                    background: Palette.raised;
+                    background: Glass.card;
                     border-width: Grid.pixel;
                     border-color: Palette.rule;
                     border-radius: Look.r-card;

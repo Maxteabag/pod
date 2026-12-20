@@ -1,3 +1,4 @@
+import { GlassPopup } from "glass.slint";
 import { ListScrollbar } from "kit/list_scrollbar.slint";
 import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
@@ -133,13 +134,10 @@ export component SelectBox inherits Rectangle {
         // Two six-pixel insets, with a two-pixel gap only between rows.
         height: Math.min(8, root.model.length) * Grid.u16 + Space.room;
         close-policy: close-on-click-outside;
-        Rectangle {
+        GlassPopup {
             width: parent.width;
             height: parent.height;
-            background: Palette.raised;
             border-radius: Look.r-menu;
-            border-width: Grid.pixel;
-            border-color: Palette.border;
             drop-shadow-blur: Grid.u10;
             drop-shadow-offset-y: Grid.u3;
             drop-shadow-color: Palette.shadow.with-alpha(0.220);

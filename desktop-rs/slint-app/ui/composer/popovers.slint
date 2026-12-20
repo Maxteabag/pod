@@ -1,3 +1,4 @@
+import { GlassPopup } from "../glass.slint";
 import { Keys } from "../tooltip.slint";
 import { ShortcutKeycap } from "../kit/chips.slint";
 import { PickerGrid } from "picker_grid.slint";
@@ -7,17 +8,14 @@ import { Palette, Look } from "../theme.slint";
 import { MentionBridge } from "models.slint";
 import { ScrollView } from "std-widgets.slint";
 
-export component ComposerPlusMenuBody inherits Rectangle {
+export component ComposerPlusMenuBody inherits GlassPopup {
     in property <string> pane-id;
     callback attach-file();
     callback attach-folder();
     callback capture-or-paste();
     callback trigger-skills();
 
-    background: Palette.raised;
     border-radius: Look.r-menu;
-    border-width: Grid.pixel;
-    border-color: Palette.border;
     drop-shadow-blur: Grid.u10;
     drop-shadow-offset-y: Grid.u3;
     drop-shadow-color: Palette.shadow.with-alpha(0.220);
@@ -248,7 +246,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
     }
 }
 
-export component ComposerModelMenuBody inherits Rectangle {
+export component ComposerModelMenuBody inherits GlassPopup {
     in property <string> pane-id;
     in property <length> available;
     callback close-requested();
@@ -345,10 +343,7 @@ export component ComposerModelMenuBody inherits Rectangle {
         }
     }
 
-    background: Palette.raised;
     border-radius: Look.r-menu;
-    border-width: Grid.pixel;
-    border-color: Palette.border;
     drop-shadow-blur: Grid.u10;
     drop-shadow-offset-y: Grid.u3;
     drop-shadow-color: Palette.shadow.with-alpha(0.220);

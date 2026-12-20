@@ -1,3 +1,4 @@
+import { Glass, GlassPill, GlassPopup, GlassSegment } from "glass.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ListView } from "std-widgets.slint";
@@ -159,10 +160,11 @@ export component Switcher inherits Rectangle {
     }
     background: Palette.scrim;
     opacity: root.visible ? 1 : 0;
-    animate opacity { duration: Design.feedback; easing: ease-out; }
+    animate opacity { duration: Glass.enabled ? 0ms : Design.feedback; easing: ease-out; }
     // A click outside the panel closes it.
     TouchArea { clicked => { root.dismissed(); } }
-    panel := Rectangle {
+    panel := GlassPopup {
+        opened: root.visible;
         // Keep a short key guide on one line when the window has room.
         // Longer guides wrap at the same width used for measurement.
         guide := Text {
@@ -210,11 +212,7 @@ export component Switcher inherits Rectangle {
         property <length> open-y: Math.max(0px, Math.min(Grid.u65, root.height * 0.14,
             (root.height - self.height) / 2));
         y: root.visible ? self.open-y : self.open-y - Grid.u4;
-        animate y { duration: Design.feedback; easing: ease-out; }
         border-radius: Design.card;
-        background: Palette.raised;
-        border-width: Grid.pixel;
-        border-color: Palette.border;
         drop-shadow-blur: Grid.u16;
         drop-shadow-offset-y: Grid.u5;
         drop-shadow-color: Palette.shadow.with-alpha(0.251);
@@ -254,48 +252,53 @@ export component Switcher inherits Rectangle {
                     placeholder-text: root.placeholder;
                     edited(text) => { root.edited(text); }
                 }
-                if root.tabs.length > 0: HorizontalLayout {
+                if root.tabs.length > 0: Rectangle {
                     height: panel.tab-height;
-                    spacing: Space.tight;
-                    alignment: start;
-                    for count[index] in root.tabs: Rectangle {
-                        property <bool> more: root.tabs-more && index != 1;
-                        // i18n: search page, the All tab; {0} is how many chats and messages match (a number)
-                        property <string> all: @tr("search.tab.all" => "All {0}", count);
-                        // i18n: search page, the All tab while more messages can be loaded; {0} is how many match so far (reads "20+")
-                        property <string> all-more: @tr("search.tab.all_more" => "All {0}+", count);
-                        // i18n: search page, the Chats tab (chats whose name matches); {0} is how many
-                        property <string> chats: @tr("search.tab.chats" => "Chats {0}", count);
-                        // i18n: search page, the Messages tab (messages holding the words); {0} is how many
-                        property <string> messages: @tr("search.tab.messages" => "Messages {0}", count);
-                        // i18n: search page, the Messages tab while more can be loaded; {0} is how many so far (reads "20+")
-                        property <string> messages-more: @tr("search.tab.messages_more" => "Messages {0}+", count);
-                        property <string> label: index == 0 ? (self.more ? self.all-more : self.all) : index == 1 ? self.chats : (self.more ? self.messages-more : self.messages);
-                        width: tab-text.preferred-width + Grid.u10;
-                        border-radius: Design.control;
-                        background: index == root.tab ? Palette.control : tab-touch.has-hover ? Palette.hover : transparent;
-                        animate background { duration: Design.feedback; easing: ease-out; }
-                        accessible-role: AccessibleRole.tab;
-                        accessible-id: "search-tab:" + index;
-                        clip: true;
-                        accessible-label: self.label;
-                        accessible-action-default => { root.tab-chosen(index); }
-                        tab-text := Text {
-                            text: parent.label;
-                            color: index == root.tab ? Palette.text : Palette.muted;
-                            font-size: ChromeText.detail;
-                            font-weight: index == root.tab ? 700 : 400;
-                            vertical-alignment: center;
-                        }
-                        Rectangle {
-                            x: Math.min(parent.border-radius, parent.height / 2);
-                            width: Math.max(0px, parent.width - 2 * self.x);
-                            y: parent.height - Grid.u1;
-                            height: Grid.u1;
-                            background: index == root.tab ? Palette.accent : transparent;
+                    search-pill := GlassPill { }
+                    HorizontalLayout {
+                        spacing: Space.tight;
+                        alignment: start;
+                        for count[index] in root.tabs: GlassSegment {
+                            target-bounds <=> search-pill.target-bounds;
+                            highlighted: index == root.tab;
+                            property <bool> more: root.tabs-more && index != 1;
+                            // i18n: search page, the All tab; {0} is how many chats and messages match (a number)
+                            property <string> all: @tr("search.tab.all" => "All {0}", count);
+                            // i18n: search page, the All tab while more messages can be loaded; {0} is how many match so far (reads "20+")
+                            property <string> all-more: @tr("search.tab.all_more" => "All {0}+", count);
+                            // i18n: search page, the Chats tab (chats whose name matches); {0} is how many
+                            property <string> chats: @tr("search.tab.chats" => "Chats {0}", count);
+                            // i18n: search page, the Messages tab (messages holding the words); {0} is how many
+                            property <string> messages: @tr("search.tab.messages" => "Messages {0}", count);
+                            // i18n: search page, the Messages tab while more can be loaded; {0} is how many so far (reads "20+")
+                            property <string> messages-more: @tr("search.tab.messages_more" => "Messages {0}+", count);
+                            property <string> label: index == 0 ? (self.more ? self.all-more : self.all) : index == 1 ? self.chats : (self.more ? self.messages-more : self.messages);
+                            width: tab-text.preferred-width + Grid.u10;
+                            border-radius: Design.control;
+                            background: index == root.tab && !Glass.enabled ? Palette.control : tab-touch.has-hover ? Palette.hover : transparent;
                             animate background { duration: Design.feedback; easing: ease-out; }
+                            accessible-role: AccessibleRole.tab;
+                            accessible-id: "search-tab:" + index;
+                            clip: true;
+                            accessible-label: self.label;
+                            accessible-action-default => { root.tab-chosen(index); }
+                            tab-text := Text {
+                                text: parent.label;
+                                color: index == root.tab ? Palette.text : Palette.muted;
+                                font-size: ChromeText.detail;
+                                font-weight: index == root.tab ? 700 : 400;
+                                vertical-alignment: center;
+                            }
+                            Rectangle {
+                                x: Math.min(parent.border-radius, parent.height / 2);
+                                width: Math.max(0px, parent.width - 2 * self.x);
+                                y: parent.height - Grid.u1;
+                                height: Grid.u1;
+                                background: index == root.tab && !Glass.enabled ? Palette.accent : transparent;
+                                animate background { duration: Design.feedback; easing: ease-out; }
+                            }
+                            tab-touch := TouchArea { mouse-cursor: pointer; clicked => { root.tab-chosen(index); } }
                         }
-                        tab-touch := TouchArea { mouse-cursor: pointer; clicked => { root.tab-chosen(index); } }
                     }
                 }
                 if root.rows.length == 0 && root.empty-text != "": Text {
