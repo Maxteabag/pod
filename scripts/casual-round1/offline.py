@@ -77,6 +77,19 @@ source = source.replace('emit("state", busy=busy, replay=replay, live=live)',
                         'emit("state", busy=busy, replay=replay, replay_pid=pid if replay else None, live=live)')
 source = source.replace('now = (busy, replay,', 'now = (busy, pid if replay else None,')
 assert 'page_view=page["view"]' in source and 'rows = page["turns"]' in source
+source = source.replace("def observe():", """def replay_before_page():
+    try:
+        pid = int((repo / ".git/replay").read_text())
+        if b"replay.py" in Path(f"/proc/{pid}/cmdline").read_bytes():
+            return pid
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def observe():""")
+source = source.replace("    page = api(", "    before = replay_before_page()\n    page = api(")
+source = source.replace('emit("row", row=r, page_view=', 'emit("row", row=r, replay_before=before, page_view=')
 if os.environ.get("CASUAL_TEST_ACK_ONLY") == "1":
     # Exercise a configured but unhelpful chatter. It has no network
     # beyond the loopback inside the disposable container.

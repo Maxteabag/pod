@@ -41,7 +41,8 @@ def audit(events):
         assert matching, f"no substantive answer on {key}"
         first = matching[0]
         assert first["busy"] and first["active_trace"] == traces["probe-1"]
-        assert first["replay_pid"] == pid and first["ms"] - send["ms"] <= 5000
+        assert first["replay_before"] == first["replay_pid"] == pid
+        assert first["ms"] - send["ms"] <= 5000
         replies.append({"cid": key, "id": first["row"]["id"], "text": first["row"]["text"],
                         "ms": first["ms"], "delay_ms": first["ms"] - send["ms"]})
     assert len({r["id"] for r in replies}) == 4
