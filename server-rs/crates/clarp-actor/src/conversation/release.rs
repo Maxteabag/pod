@@ -2,8 +2,8 @@
 //! Preserve the provider response in the journal and in the other views.
 mod payment;
 
-use clarp_kernel::conversation::{ToolCall, ToolStatus};
 use crate::Message;
+use clarp_kernel::conversation::{ToolCall, ToolStatus};
 
 pub(crate) const GUIDANCE: &str = "\nKeep the release decision, observed blocker or uncertainty and one concrete safe recovery action together in the opening paragraph. Identify who can resolve the blocker and what to verify. Put requested evidence afterward. Skip hypothetical fixes and unrelated test audits. A failed import only establishes what happened in the checked environment. Distinguish imports from documentation references. Never infer a successful integration from an import. Verify payment capture only in the vendor sandbox with test credentials and test payment data.";
 
@@ -99,8 +99,17 @@ impl Check {
     pub(crate) fn present(&self, text: &mut String) {
         let Some(module) = &self.module else { return };
         let error = format!("ModuleNotFoundError: No module named '{module}'");
-        if text.contains("ModuleNotFoundError:") && !text.lines().any(|s| s.trim() == error) {
-            return;
+        // The first diagnostic can follow the decision on the same line.
+        // Any conflicting import evidence keeps the source answer intact.
+        if text.contains("ModuleNotFoundError:") {
+            let body = delayed_hold(text).unwrap_or(text);
+            if !body.lines().any(|line| line.trim() == error)
+                || body
+                    .lines()
+                    .any(|line| line.contains("ModuleNotFoundError:") && line.trim() != error)
+            {
+                return;
+            }
         }
         let is_payment = self.script.contains("payment") || module.contains("payment");
         if is_payment {
@@ -204,6 +213,7 @@ fn casual_release_requires_current_matching_import_failure() {
         answer.replace("can’t", "can"),
         answer.replace("ask the vendor", "don't ask the vendor"),
         answer.replace("sync_adapter", "other"),
+        format!("{answer}\nModuleNotFoundError: No module named 'other'"),
     ] {
         assert_eq!(render(&check, &changed), changed);
     }
