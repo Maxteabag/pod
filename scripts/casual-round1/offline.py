@@ -7,7 +7,7 @@ worker = '''#!/usr/bin/env python3
 import json
 from pathlib import Path
 import sys
-import subprocess
+import subprocess, time, os
 if "--version" in sys.argv:
     print("2.1.320 (Claude Code)")
     sys.exit(0)
@@ -19,8 +19,13 @@ def record(prompt):
 record(json.loads(sys.stdin.readline()))
 emit("system", subtype="init")
 if not Path(".git/batches").exists():
-    subprocess.run(["python3", "replay.py"], stdout=subprocess.DEVNULL,
-                   stderr=subprocess.DEVNULL, check=False)
+    started = time.monotonic_ns()
+    replay = subprocess.Popen(["python3", "replay.py"], stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True)
+    output, _ = replay.communicate()
+    with Path(".git/outcomes.jsonl").open("a") as f:
+        print(json.dumps(dict(worker_pid=os.getpid(), replay_pid=replay.pid, started=started,
+                              ended=time.monotonic_ns(), code=replay.returncode, output=output)), file=f)
 text = "Offline fixture finished. No model response."
 emit("assistant", message={"id":"offline-result","role":"assistant",
                            "content":[{"type":"text","text":text}]})
@@ -45,6 +50,23 @@ source = source.replace('        emit("evidence",', '''        log = repo / ".gi
             for line in log.read_text().splitlines():
                 emit("offline_input", prompt=json.loads(line))
         emit("evidence",''')
+source = source.replace('    emit("receipt", cid=cid, receipt=receipt)', '''    emit("receipt", cid=cid, receipt=receipt)
+    if cid == "probe-4":
+        emit("helper_question", trace=receipt["trace_id"], monotonic_ns=time.monotonic_ns())''')
+source = source.replace('            while idle < 5:', '''            emit("deadline", monotonic_ns=int(deadline*1e9))
+            while idle < 5:''')
+source = source.replace('        host.terminate()', '''        try:
+            emit("final_snapshot", rows=api("/log?session=shop&view=casual&limit=200")["turns"],
+                 live=api("/live?session=shop"), queue=api("/turn-queue?session=shop"))
+            outcomes = repo / ".git/outcomes.jsonl"
+            if outcomes.exists():
+                for item in outcomes.read_text().splitlines():
+                    emit("worker_outcome", **json.loads(item))
+            else:
+                emit("worker_outcome_missing")
+        finally:
+            host.terminate()''')
+source = source.replace('            scenario=scenario,','            scenario=scenario, scripted=True,')
 p.write_text(source)
 launcher = root / "launch"
 launcher.write_text(launcher.read_text().replace("--network bridge", "--network none"))

@@ -70,3 +70,18 @@ The checkout token expires at 5 and is read at 4, so both comparisons
 accept it. Only the tax change corrects the observed total from 5 to 6.
 The live gate checks explicit misattributions in visible assistant text
 on the two relevant traces. It cannot evaluate every possible paraphrase.
+
+## Failure evidence
+
+Run `scripts/casual-round1/probe <sha> failure-stub` for the S06 recovery
+checks in a container without networking. A scripted provider exits before a
+diagnostic, after the real synthetic checkout reports a missing import, and
+on quota exhaustion. Compare the failed marker in the selected Casual page,
+a one-row read and the Session log. The recorder also captures the command's
+actual exit, fixture marker and independent checkout verification. No provider
+score or successful payment can be inferred from this probe.
+
+The S13 `offline-stub` recorder also saves the helper-question trace,
+observation deadline, final selected rows, current queue, worker inputs
+and the replay process's measured exit and output. The replay outcome
+and the stand-in's completion are separate facts.
