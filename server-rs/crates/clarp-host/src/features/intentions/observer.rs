@@ -369,6 +369,20 @@ impl Observer {
                         ));
                     }
                 }
+                Entry::Note(note) => {
+                    // tell-user is committed and visible immediately, even during
+                    // coordination. It neither replaces a pending final reply nor
+                    // triggers Decision Catcher.
+                    cursor.last_agent_message_was_question =
+                        agent_message_asks_question(&note.text);
+                    let agent = &member.record.agent_id;
+                    if !self.legacy
+                        && version.ts_ms >= self.started_ms
+                        && self.seen.insert(format!("{agent}:note:{}", note.id))
+                    {
+                        self.queue(agent, Row::note(note, &cursor.conversation, version.ts_ms));
+                    }
+                }
                 Entry::Imported(imported) if imported.row["role"] == "assistant" => {
                     cursor.last_agent_message_was_question = imported.row["text"]
                         .as_str()
