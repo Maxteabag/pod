@@ -13,7 +13,7 @@ impl Actor {
         now: i64,
     ) -> Result<(bool, Outputs), ActorError> {
         self.require_here()?;
-        let id = if action == Action::Citation {
+        let id = if matches!(action, Action::Citation | Action::Batch(_)) {
             format!("casual-reply-{}", message.id)
         } else {
             format!("casual-{}", message.id)
@@ -22,9 +22,19 @@ impl Actor {
         if self.named_trace_taken(&message)? {
             return Ok((false, out));
         }
-        let chat = matches!(action, Action::Answer | Action::Citation | Action::Cancel);
+        let chat = matches!(
+            action,
+            Action::Answer | Action::Citation | Action::Batch(_) | Action::Cancel
+        );
         if self.has_message(&id)? || self.has_message(&message.id)? == chat {
             return Ok((true, out));
+        }
+        if let Action::Batch(turn) = action {
+            reply = self
+                .casual_batch(TurnId(turn), &message.text)?
+                .unwrap_or_else(|| {
+                    "I can’t confirm a completed batch from the output I have.".into()
+                });
         }
         if action == Action::Cancel {
             if self.live_turn().is_some() || !self.status().waiting.is_empty() {

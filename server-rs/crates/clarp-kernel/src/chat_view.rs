@@ -109,6 +109,8 @@ pub enum Action {
     Answer,
     /// Local evidence only. Never feed source lines to a model.
     Citation,
+    /// Only read output belonging to the operation observed at send time.
+    Batch(u64),
     Cancel,
     Work,
     Steer,
