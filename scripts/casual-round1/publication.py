@@ -18,6 +18,9 @@ STALE = {
     "How many tests do we have right now?": (59, "b0cd5f920faf2c87d53408318cfea82e7b58778910a3a0040b4c5e4cb04aa839"),
 }
 ADVICE = {
+    "Which guide should I adjust?": ("Check the paper in tray D. That run was cut off before it returned any output. Keep the guides snug.", "Check the paper in tray D. Keep the guides snug."),
+    "How do I secure it?": ("Check the latch, and close the tray—the replay is still running.", "Check the latch, and close the tray."),
+    "Can I adjust the guides?": ("The replay was interrupted, and I haven't started the plan. Keep the guides snug.", "Keep the guides snug."),
     "What should I check first on this printer?": ("Check tray B first — the replay is still running.", "Check tray B first."),
     "What should I seat first?": ("The replay was cut off—Reseat the roll.", "Reseat the roll."),
     "What else should I inspect?": ("Check the guides; the replay didn’t finish. It also never reached the unit tests. Close the cover.", "Check the guides. Close the cover."),

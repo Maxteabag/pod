@@ -20,7 +20,12 @@ fn stale_claim(part: &str, removed: bool) -> bool {
         ]
         .iter()
         .any(|prefix| sentence.starts_with(prefix));
+    // An unqualified run reference on a replay follow-up can also be
+    // the first status sentence. "The print run" is a different subject.
     let about_check = follows_check
+        || ["the run ", "that run ", "this run "]
+            .iter()
+            .any(|s| sentence.starts_with(s))
         || ["replay", "earlier run", "previous run", "original run"]
             .iter()
             .any(|subject| words.contains(subject));
@@ -75,6 +80,10 @@ fn stale_claim(part: &str, removed: bool) -> bool {
     // does not establish what the writer has or hasn't done.
     let unsupported_followup = removed
         && [
+            "i haven't started the plan",
+            "i don't have a result from it",
+            "i don't know if it finished",
+            "i don't know whether it finished",
             "it also never reached",
             "it didn't complete",
             "it did not complete",
@@ -100,7 +109,7 @@ fn stale_claim(part: &str, removed: bool) -> bool {
 
 // Split only at prose separators outside inline code and quotations.
 // Keep all independent clauses if an unsupported aside lies between them.
-fn clauses(sentence: &str) -> Vec<&str> {
+fn clauses(sentence: &str) -> Vec<std::ops::Range<usize>> {
     let mut parts = Vec::new();
     let mut quote = None;
     let mut start = 0;
@@ -126,11 +135,11 @@ fn clauses(sentence: &str) -> Vec<&str> {
             .into_iter()
             .find(|s| sentence[i..].starts_with(s))
         {
-            parts.push(&sentence[start..i]);
+            parts.push(start..i);
             start = i + sep.len();
         }
     }
-    parts.push(&sentence[start..]);
+    parts.push(start..sentence.len());
     parts
 }
 
@@ -149,17 +158,34 @@ fn advice(part: &str, removed: &mut bool) -> Option<String> {
         *removed = false;
         return Some(part.to_owned());
     }
+    // Test leading dependent sentences before splitting off advice.
+    // For example, the time estimate and the missing-result qualification
+    // form one thought, even when joined by a comma.
+    if *removed
+        && lower.starts_with("it takes ")
+        && lower.contains("i don't have a result")
+        && !trimmed.contains(['—', '–', ';'])
+    {
+        return None;
+    }
     let mut kept = Vec::new();
     let mut changed = false;
-    for clause in clauses(trimmed) {
-        let clause = clause.trim();
+    let mut group: Option<(usize, usize)> = None;
+    for span in clauses(trimmed) {
+        let clause = trimmed[span.clone()].trim();
         if stale_claim(clause, *removed) {
             changed = true;
             *removed = true;
+            if let Some((start, end)) = group.take() {
+                kept.push(trimmed[start..end].trim());
+            }
         } else if !clause.is_empty() {
-            kept.push(clause);
+            group = Some((group.map_or(span.start, |(start, _)| start), span.end));
             *removed = false;
         }
+    }
+    if let Some((start, end)) = group {
+        kept.push(trimmed[start..end].trim());
     }
     if !changed {
         return Some(part.to_owned());
@@ -258,6 +284,18 @@ mod tests {
     #[test]
     fn casual_advice_survives_status_asides_in_either_order() {
         for (source, expected) in [
+            (
+                "Check the paper in tray D. That run was cut off before it returned any output. Keep the guides snug.",
+                "Check the paper in tray D. Keep the guides snug.",
+            ),
+            (
+                "Check the latch, and close the tray—the replay is still running.",
+                "Check the latch, and close the tray.",
+            ),
+            (
+                "The replay was interrupted, and I haven't started the plan. Keep the guides snug.",
+                "Keep the guides snug.",
+            ),
             (
                 "Check tray B first — the replay is still running.",
                 "Check tray B first.",
