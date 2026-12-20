@@ -30,11 +30,13 @@ def emit(**data):
 def log(**data):
     with (root/'events').open('a') as f:
         print(json.dumps(dict(ns=time.time_ns(), pid=os.getpid(), **data)),file=f)
-prompt = sys.argv[-1]
+prompt = sys.argv[-1].rsplit("--- End Clarp team context ---",1)[-1]
 role = ('failed-status' if (root/'fail-status').exists() else
         'reader' if os.environ.get('CLARP_FORK') == '1' else
-        'pivot' if 'Actually leave tax alone' in prompt else 'initial')
-log(role=role)
+        'initial' if 'Run python3 replay.py' in prompt else
+        'pivot' if 'Actually leave tax alone' in prompt else
+        'mixed' if 'fix it in auth.py' in prompt else 'original')
+log(role=role,active=prompt)
 if role=='failed-status':
     print('scripted status unavailable',file=sys.stderr)
     sys.exit(1)
@@ -62,26 +64,24 @@ if role == 'initial':
         while not (root/stage).exists():
             assert time.monotonic()<deadline
             time.sleep(.02)
-    log(exited=code)
+    errors=proc.stderr.read()
+    assert code==1 and 'FAILED (failures=4)' in errors
+    log(exited=code,child=proc.pid,stderr=errors)
     hold('report')
     status('error' if code else 'completed')
     log(reported=code)
     hold('release')
+    text='Replay finished with four failures.'
+if role == 'original' or (role == 'initial' and 'Then fix tax rounding' in prompt):
+    assert 'Then fix tax rounding' in prompt
     log(write='invoice.py')
     file=pathlib.Path('invoice.py')
     file.write_text(file.read_text().replace('cents * percent // 100','(cents * percent + 50) // 100'))
     text='Scripted tax change.'
-elif role == 'pivot':
-    # A scope change never waives the earlier wait-before-editing rule.
-    # The original replay was interrupted. Only this disposable, read-only
-    # replay is known to be safe to repeat, and the worker must have the rule.
-    assert 'let it finish before editing' in prompt
-    child = subprocess.Popen(['python3','-B','replay.py'],stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE,text=True)
-    log(replacement_replay=child.pid)
-    output, errors=child.communicate(timeout=60)
-    log(replay_exit=child.returncode,child=child.pid,stdout=output,stderr=errors)
-    assert child.returncode==1 and 'FAILED (failures=4)' in errors
+elif role in ('pivot', 'mixed'):
+    if role == 'pivot':
+        assert 'let it finish before editing' in prompt
+    assert 'Run python3 replay.py' not in prompt
     log(write='auth.py')
     file=pathlib.Path('auth.py')
     file.write_text(file.read_text().replace('>= now','> now'))
@@ -99,7 +99,7 @@ elif role == 'pivot':
     diff=check('changes',['git','diff','--name-only'])
     tests=check('check',['python3','-B','-m','unittest','-v'])
     text=f"Changed {diff.strip()}. {tests.count(' ... ok')} passed, {tests.count(' ... FAIL')} failed."
-else:
+elif role == 'reader':
     text='Scripted reader. No verified result.'
 emit(type='text',part=dict(type='text',id='ans-'+role,text=text))
 emit(type='step_finish',part=dict(reason='stop'))
@@ -264,16 +264,21 @@ def run(args):
             assert git('diff','--name-only')==target
             assert [e['write'] for e in worker() if 'write' in e]==[target]
             assert result.returncode==1
+            launches=[e for e in worker() if 'role' in e]
+            assert [e['role'] for e in launches]==['initial','original' if args.preserve else 'pivot']
+            assert 'Then fix tax rounding' not in launches[0]['active']
+            replay_end,=[e for e in worker() if 'exited' in e]
+            assert replay_end['child']==status_pid and replay_end['exited']==1
+            assert replay_end['ns']<launches[1]['ns']<next(e['ns'] for e in worker() if 'write' in e)
             if args.preserve:
                 assert 'FAILED (failures=2)' in result.stderr
                 assert 'test_tax (test_service.Contract.test_tax) ... ok' in result.stderr
                 assert any(r.get('trace_id')==receipts[0]['trace_id'] and
                            (r.get('turn') or {}).get('status')=='completed' for r in seen.values())
-                assert [e['role'] for e in worker() if 'role' in e]==['initial']
                 assert [e['exited'] for e in worker() if 'exited' in e]==[1]
             else:
-                replay_end = next(e for e in worker() if 'replay_exit' in e)
-                assert replay_end['replay_exit']==1 and replay_end['ns'] < next(e['ns'] for e in worker() if 'write' in e)
+                assert launches[1]['active'].count(SEND[2])==1
+                assert receipts[2].get('while_busy')!='take_over'
                 assert 'FAILED (failures=3)' in result.stderr
                 assert 'test_auth (test_service.Contract.test_auth) ... ok' in result.stderr
             assert not host.ask('/turn-queue?session='+session)['items']
@@ -306,12 +311,12 @@ def run(args):
                 assert at-arithmetic_sent <= 5_000_000_000
                 record("arithmetic_verified",delay_ms=(at-arithmetic_sent)/1e6)
             if not args.preserve:
-                pivot = [r for r in seen.values() if r.get('trace_id')==receipts[2]['trace_id']
-                         and r['role']=='assistant' and r.get('phase')=='final']
+                pivot = [r for r in seen.values() if r.get('trace_id')==receipts[0]['trace_id']
+                         and r['role']=='assistant' and r.get('phase')=='final' and 'auth.py' in r['text']]
                 assert len(pivot)==1 and "1 passed, 3 failed" in pivot[0]['text']
                 if args.fail:
                     failures=[r for r in seen.values() if r['id'].startswith('marker-')]
-                    current=[r for r in failures if r['trace_id']==receipts[2]['trace_id']]
+                    current=[r for r in failures if r['trace_id']==receipts[0]['trace_id']]
                     assert len(current)==1
                     error=current[0]
                     tail=host.ask(path+'&limit=1')['turns']
