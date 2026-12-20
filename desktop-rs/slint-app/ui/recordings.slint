@@ -6,7 +6,7 @@ import { IconTextButton, TextButton } from "kit/buttons.slint";
 import { MediaPlayer, PlaybackBridge } from "playback.slint";
 import { LiquidPrism } from "liquid_backdrop.slint";
 
-export struct RecordingRow { key: string, title: string, detail: string }
+export struct RecordingRow { key: string, title: string, detail: string, notes: string, tags: string }
 export global RecordingsBridge {
     in property <[RecordingRow]> clips;
     in property <string> status;
@@ -16,8 +16,6 @@ export global RecordingsBridge {
     in property <bool> paused;
     in property <bool> saving;
     in property <bool> player;
-    in property <string> transcript;
-    in property <string> selected;
     in-out property <string> query;
     callback recording-action(string, string, string);
 }
@@ -25,7 +23,9 @@ export global RecordingsBridge {
 component ClipCard inherits Rectangle {
     in property <RecordingRow> clip-row;
     property <bool> confirming;
-    property <bool> editing;
+    property <string> editing;
+    property <string> clip-id: root.clip-row.key;
+    changed clip-id => { root.editing = ""; root.confirming = false; }
     background: LiquidPrism.gpu ? Palette.control.with-alpha(0.48) : Palette.control;
     border-color: Palette.border;
     border-width: Grid.pixel;
@@ -57,39 +57,63 @@ component ClipCard inherits Rectangle {
             font-size: ChromeText.small;
             overflow: elide;
         }
+        if root.clip-row.notes != "": Text {
+            text: root.clip-row.notes;
+            color: Palette.text;
+            font-size: ChromeText.body;
+            wrap: word-wrap;
+        }
+        if root.clip-row.tags != "": Text {
+            text: root.clip-row.tags;
+            color: Palette.accent;
+            font-size: ChromeText.small;
+            wrap: word-wrap;
+        }
         HorizontalLayout {
             spacing: Space.room;
-            TextButton {
-                text: @tr("Transcript");
-                clicked => { RecordingsBridge.recording-action("transcript", root.clip-row.key, ""); }
-            }
             TextButton {
                 text: @tr("Send to Agent");
                 clicked => { RecordingsBridge.recording-action("send_to_agent", root.clip-row.key, ""); }
             }
             Rectangle { horizontal-stretch: 1; }
             TextButton {
-                text: root.editing ? @tr("Cancel") : @tr("Rename");
-                clicked => { root.editing = !root.editing; root.confirming = false; }
+                text: @tr("Rename");
+                enabled: root.editing == "";
+                clicked => { root.editing = "rename"; root.confirming = false; }
+            }
+            TextButton {
+                text: @tr("Notes");
+                enabled: root.editing == "";
+                clicked => { root.editing = "notes"; root.confirming = false; }
+            }
+            TextButton {
+                text: @tr("Tags");
+                enabled: root.editing == "";
+                clicked => { root.editing = "tags"; root.confirming = false; }
             }
             TextButton {
                 text: root.confirming ? @tr("Cancel") : @tr("Delete");
                 danger: true;
-                clicked => { root.confirming = !root.confirming; root.editing = false; }
+                clicked => { root.confirming = !root.confirming; root.editing = ""; }
             }
         }
-        if root.editing: HorizontalLayout {
+        if root.editing != "": HorizontalLayout {
             spacing: Space.room;
-            title-field := Field {
-                text: root.clip-row.title;
-                accessible-label: @tr("Recording title");
+            editor := Field {
+                init => { self.text = root.editing == "rename" ? root.clip-row.title : root.editing == "notes" ? root.clip-row.notes : root.clip-row.tags; }
+                placeholder-text: root.editing == "rename" ? @tr("Recording title") : root.editing == "notes" ? @tr("Notes") : @tr("Tags separated by commas");
+                accessible-label: self.placeholder-text;
+            }
+            TextButton {
+                text: @tr("Cancel");
+                clicked => { root.editing = ""; }
             }
             TextButton {
                 text: @tr("Save");
                 primary: true;
                 clicked => {
-                    RecordingsBridge.recording-action("rename", root.clip-row.key, title-field.text);
-                    root.editing = false;
+                    RecordingsBridge.recording-action(root.editing, root.clip-row.key, editor.text);
+                    root.editing = "";
                 }
             }
         }
@@ -100,12 +124,6 @@ component ClipCard inherits Rectangle {
                 RecordingsBridge.recording-action("delete", root.clip-row.key, "");
                 root.confirming = false;
             }
-        }
-        if RecordingsBridge.selected == root.clip-row.key: Text {
-            text: RecordingsBridge.transcript;
-            color: Palette.text;
-            font-size: ChromeText.body;
-            wrap: word-wrap;
         }
     }
 }
@@ -129,7 +147,7 @@ export component Recordings inherits Rectangle {
             }
             Field {
                 text <=> RecordingsBridge.query;
-                placeholder-text: @tr("Search titles and transcripts");
+                placeholder-text: @tr("Search titles, notes, tags and filenames");
                 accessible-label: @tr("Search recordings");
                 search-icon: true;
                 clearable: true;

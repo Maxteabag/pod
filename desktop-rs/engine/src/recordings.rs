@@ -17,19 +17,45 @@ pub struct Recordings {
     pub notice: String,
     pub pending: usize,
     pub uploading: Option<String>,
-    pub transcript: Option<(String, String)>,
     retries: std::collections::HashMap<String, Instant>,
     rows_changed: std::cell::Cell<bool>,
     next_scan: Option<Instant>,
     refresh: bool,
     list_tag: String,
-    detail_tag: String,
 }
 
 impl Recordings {
     pub fn take_rows_changed(&self) -> bool {
         self.rows_changed.replace(false)
     }
+}
+
+// Older Hosts can return matches outside the audio library fields.
+const SEARCH_FIELDS: &[&str] = &["title", "notes", "filename", "original_filename"];
+
+fn matches_search(item: &Value, query: &str) -> bool {
+    query.is_empty()
+        || SEARCH_FIELDS
+            .iter()
+            .map(|field| &item[*field])
+            .chain(item["tags"].as_array().into_iter().flatten())
+            .filter_map(Value::as_str)
+            .any(|value| value.to_lowercase().contains(query))
+}
+
+fn library_item(item: &Value) -> Value {
+    let fields = SEARCH_FIELDS.iter().copied().chain([
+        "id",
+        "tags",
+        "file_path",
+        "duration_ms",
+        "recorded_at_ms",
+    ]);
+    Value::Object(
+        fields
+            .filter_map(|field| Some((field.to_owned(), item.get(field)?.clone())))
+            .collect(),
+    )
 }
 
 fn queued(dir: &Path) -> std::io::Result<Vec<(String, u64)>> {
@@ -97,9 +123,6 @@ impl Engine {
         }
         if visible && self.recordings.refresh {
             self.search_recordings(self.recordings.query.clone());
-            if let Some((id, _)) = self.recordings.transcript.clone() {
-                self.load_recording_transcript(&id);
-            }
         }
         if self.recordings.uploading.is_some()
             || self
@@ -187,24 +210,14 @@ impl Engine {
         );
     }
 
-    pub fn load_recording_transcript(&mut self, id: &str) {
-        self.recordings.detail_tag = format!("recordings:text:{}", uuid::Uuid::new_v4());
-        self.recordings.transcript = Some((id.into(), "Loading…".into()));
-        self.api.get(
-            &self.recordings.detail_tag,
-            &format!("/recordings/{id}/transcript"),
-            &[],
-        );
+    pub fn edit_recording(&mut self, id: &str, patch: Value) {
+        self.api
+            .patch_recording("recordings:edit", &format!("/recordings/{id}"), patch);
     }
 
-    pub fn edit_recording(&mut self, id: &str, title: Option<&str>) {
-        let path = format!("/recordings/{id}");
-        if let Some(title) = title {
-            self.api.rename_recording("recordings:edit", &path, title);
-        } else {
-            self.api.delete("recordings:edit", &path);
-            self.recordings.transcript = None;
-        }
+    pub fn delete_recording(&mut self, id: &str) {
+        self.api
+            .delete("recordings:edit", &format!("/recordings/{id}"));
     }
 
     pub fn recordings_changed(&mut self) {
@@ -255,25 +268,18 @@ impl Engine {
             match result {
                 Ok(o) => {
                     self.recordings.rows_changed.set(true);
+                    let query = self.recordings.query.trim().to_lowercase();
                     self.recordings.items = o
                         .get("recordings")
                         .or_else(|| o.get("items"))
                         .and_then(Value::as_array)
-                        .cloned()
-                        .unwrap_or_default()
+                        .into_iter()
+                        .flatten()
+                        .filter(|item| matches_search(item, &query))
+                        .map(library_item)
+                        .collect()
                 }
                 Err(e) => self.recordings.notice = e.into(),
-            }
-        } else if tag == self.recordings.detail_tag {
-            if let Some((_, text)) = &mut self.recordings.transcript {
-                *text = match result {
-                    Ok(o) => ["text", "error", "status"]
-                        .iter()
-                        .find_map(|k| o.get(*k)?.as_str().filter(|s| !s.is_empty()))
-                        .unwrap_or("No transcript")
-                        .into(),
-                    Err(e) => e.into(),
-                }
             }
         } else if tag == "recordings:edit" {
             match result {
@@ -291,6 +297,16 @@ mod tests {
     use crate::Config;
     use clarp_core::settings::Settings;
     use serde_json::json;
+
+    #[test]
+    fn search_and_library_expose_only_clip_metadata() {
+        let item = json!({"title":"Dawn","notes":"Birdsong","tags":["Nature"],"filename":"rec_1.wav","original_filename":"Riverside.wav","other":"hidden"});
+        for query in ["dawn", "bird", "nature", "rec_1", "riverside"] {
+            assert!(matches_search(&item, query));
+        }
+        assert!(!matches_search(&item, "hidden"));
+        assert!(library_item(&item).get("other").is_none());
+    }
 
     #[test]
     fn only_finalized_clips_for_the_confirmed_host_are_acknowledged() {
