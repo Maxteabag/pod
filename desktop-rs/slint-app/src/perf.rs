@@ -139,11 +139,30 @@ pub fn redraw_started() {
     REDRAW.with(|r| r.set(Some(Instant::now())));
 }
 
+// Record completion times separately from submission durations so a
+// vsync wait outside the paint call is included in frame pacing.
+#[cfg(feature = "e2e")]
+thread_local! {
+    static PROBE: RefCell<Option<Vec<(Instant, Duration)>>> = const { RefCell::new(None) };
+}
+
+#[cfg(feature = "e2e")]
+pub fn probe_redraws(enable: bool) -> Vec<(Instant, Duration)> {
+    PROBE.replace(enable.then(Vec::new)).unwrap_or_default()
+}
+
 /// The real window's redraw is over (the first thing the event loop runs
 /// after it).
 pub fn redraw_finished() {
     if let Some(started) = REDRAW.with(std::cell::Cell::take) {
-        frame_took(started.elapsed());
+        let elapsed = started.elapsed();
+        frame_took(elapsed);
+        #[cfg(feature = "e2e")]
+        PROBE.with_borrow_mut(|probe| {
+            if let Some(samples) = probe {
+                samples.push((Instant::now(), elapsed));
+            }
+        });
     }
 }
 

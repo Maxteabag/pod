@@ -5,6 +5,39 @@ use crate::{ChatLook, LiquidPrism, Palette};
 use slint::{ComponentHandle, Image};
 use std::time::Duration;
 
+// A busy renderer can consume the whole observation period before the
+// first timer callback. Measure from that sample, and require another draw.
+#[derive(Default)]
+struct Sample(Option<(Duration, u64, Image)>);
+
+impl Sample {
+    fn compare(&mut self, at: Duration, frame: u64, image: Image, wait_ms: u64) -> Option<bool> {
+        let (start, draw, original) = self.0.get_or_insert_with(|| (at, frame, image.clone()));
+        (frame > *draw && at.saturating_sub(*start) >= Duration::from_millis(wait_ms))
+            .then(|| image != *original)
+    }
+
+    fn changed(&mut self, at: Duration, image: Image, wait_ms: u64) -> Option<bool> {
+        self.compare(at, crate::headless::frames_drawn(), image, wait_ms)
+    }
+}
+
+#[test]
+fn delayed_first_sample_cannot_complete_an_observation() {
+    let mut sample = Sample::default();
+    let at = Duration::from_millis(450);
+    assert_eq!(sample.compare(at, 1, Image::default(), 300), None);
+    assert_eq!(
+        sample.compare(at + Duration::from_millis(299), 2, Image::default(), 300),
+        None
+    );
+    assert_eq!(sample.compare(at * 2, 1, Image::default(), 300), None);
+    assert_eq!(
+        sample.compare(at * 2, 2, Image::default(), 300),
+        Some(false)
+    );
+}
+
 pub(super) fn run(out: String) {
     let mut stages: Vec<Stage> = vec![(
         "open welcome",
@@ -46,19 +79,15 @@ pub(super) fn run(out: String) {
                 true
             }),
         ));
-        let mut frame = None;
+        let mut frame = Sample::default();
         stages.push((
             "capture settled theme",
             Box::new(move |_, window, elapsed| {
                 let prism = window.global::<LiquidPrism>();
-                let still = frame.get_or_insert_with(|| prism.get_frame());
-                if elapsed < Duration::from_millis(160) {
+                let Some(moved) = frame.changed(elapsed, prism.get_frame(), 160) else {
                     return false;
-                }
-                check(
-                    *still == prism.get_frame(),
-                    "reduced motion holds this frame",
-                );
+                };
+                check(!moved, "reduced motion holds this frame");
                 shot(&out, &format!("{id}-desktop"));
                 true
             }),
@@ -72,33 +101,34 @@ pub(super) fn run(out: String) {
             true
         }),
     ));
-    let mut hidden = None;
+    let mut hidden = Sample::default();
     stages.push((
         "hidden window holds its frame",
         Box::new(move |_, window, elapsed| {
             let prism = window.global::<LiquidPrism>();
-            let held = hidden.get_or_insert_with(|| prism.get_frame());
-            if elapsed < Duration::from_millis(300) {
+            let Some(moved) = hidden.changed(elapsed, prism.get_frame(), 300) else {
                 return false;
-            }
+            };
             check(
-                !window.global::<ChatLook>().get_reduced_motion() && *held == prism.get_frame(),
+                !window.global::<ChatLook>().get_reduced_motion() && !moved,
                 "hidden backdrop pauses",
             );
             window.global::<ChatLook>().set_window_shown(true);
             true
         }),
     ));
-    let mut visible = None;
+    let mut visible = Sample::default();
     stages.push((
         "visible window resumes",
         Box::new(move |_, window, elapsed| {
             let prism = window.global::<LiquidPrism>();
-            let start = visible.get_or_insert_with(|| prism.get_frame());
-            if elapsed < Duration::from_millis(300) {
+            let Some(moved) = visible.changed(elapsed, prism.get_frame(), 300) else {
+                return false;
+            };
+            if !moved {
                 return false;
             }
-            check(*start != prism.get_frame(), "visible backdrop advances");
+            check(window.get_prism_running(), "visible backdrop advances");
             true
         }),
     ));
@@ -125,8 +155,13 @@ pub(super) fn run(out: String) {
 pub(super) fn native(out: String) {
     use super::{control, rows};
     use std::process::Command;
-    if std::env::var("CLARP_TEST_PRIVATE_X11").as_deref() != Ok("1") {
-        check(false, "native glass requires the private X11 fixture");
+    let wayland = std::env::var("CLARP_TEST_PRIVATE_WAYLAND").as_deref() == Ok("1")
+        && std::env::var_os("WAYLAND_DISPLAY").is_some();
+    if !wayland
+        && (std::env::var("CLARP_TEST_PRIVATE_X11").as_deref() != Ok("1")
+            || std::env::var_os("DISPLAY").is_none())
+    {
+        check(false, "native glass requires a private display fixture");
         super::finish();
         return;
     }
@@ -143,12 +178,35 @@ pub(super) fn native(out: String) {
             window
                 .window()
                 .set_position(slint::PhysicalPosition::new(0, 0));
-            let turns = (0..16).map(|i| serde_json::json!({
-                "id": format!("optics-{i}"),
-                "role": if i%2 == 0 { "user" } else { "assistant" },
-                "text": if i%2 == 0 { "What changes near the edge of a lens?" }
-                    else { "The surface curves away from the viewer. Light bends through a steeper angle, and a narrow reflection traces the rim." }
-            })).collect::<Vec<_>>();
+            let conversation = [
+                "What makes the edge of a lens so bright?",
+                "At shallow angles, more of the light reflects back. Move the lamp to the left and watch the highlight follow the curve.",
+                "And the colours along the rim?",
+                "Each wavelength bends by a slightly different amount. The split is strongest where the surface turns away from you.",
+                "Can we keep the centre quiet?",
+                "Yes. A frosted interior softens the moving scene. A narrow polished edge keeps the shape of a passing line visible.",
+                "Let’s compare the paper and dark palettes.",
+                "Start with Cobalt Pool for the bright caustics, then switch to Sunlit Muscat. The palm shadows make subtle changes easy to spot.",
+                "How do the rings help?",
+                "A continuous arc gives the eye a reference. Follow one line across the rail, a message and the composer.",
+                "Does the text move as well?",
+                "Only the scene behind the glass moves. The label is drawn afterwards, so every letter keeps its shape.",
+                "What should I look for while scrolling?",
+                "Watch a line of text approach the header. It should bend at the lower edge, then dissolve into the frosted centre.",
+                "Try the sidebar next.",
+                "The filter highlight follows the selected tab. The control compresses when pressed and settles as you release it.",
+            ];
+            let turns = conversation
+                .iter()
+                .enumerate()
+                .map(|(i, text)| {
+                    serde_json::json!({
+                        "id": format!("optics-{i}"),
+                        "role": if i%2 == 0 { "user" } else { "assistant" },
+                        "text": text
+                    })
+                })
+                .collect::<Vec<_>>();
             check(
                 control(
                     "/__control/turns",
@@ -180,7 +238,7 @@ pub(super) fn native(out: String) {
                 app.engine.borrow_mut().set_reading_theme(theme);
                 crate::pump();
                 app.to_latest();
-                crate::perf::take_frames();
+                super::quiet(true);
                 if baseline {
                     i_slint_renderer_skia::effects::set(window.window(), None);
                     let prism = window.global::<LiquidPrism>();
@@ -192,8 +250,8 @@ pub(super) fn native(out: String) {
         ));
         let out = out.clone();
         let path = out.clone();
-        let mut drawn = 0;
         let mut ready = None;
+        let mut sampling = None;
         stages.push((
             "capture native glass",
             Box::new(move |_, window, elapsed| {
@@ -201,17 +259,56 @@ pub(super) fn native(out: String) {
                 if prism.get_theme() != theme || prism.get_gpu() == baseline {
                     return false;
                 }
-                let start = *ready.get_or_insert_with(|| {
-                    crate::perf::take_frames();
-                    elapsed
-                });
-                let summary = crate::perf::take_frames();
-                drawn += summary.count;
-                let interval = elapsed - start;
-                if interval < Duration::from_millis(1500) || drawn < 5 {
+                let start = *ready.get_or_insert(elapsed);
+                if elapsed - start < Duration::from_millis(1200) {
                     return false;
                 }
-                println!("perf {theme} {drawn} redraws over {interval:?}");
+                let begin = *sampling.get_or_insert_with(|| {
+                    crate::perf::probe_redraws(true);
+                    elapsed
+                });
+                if elapsed - begin < Duration::from_secs(3) {
+                    return false;
+                }
+                let samples = crate::perf::probe_redraws(false);
+                super::quiet(false);
+                let count = samples.len();
+                check(count >= 2, "autonomous native redraws");
+                let timings: Vec<_> = samples
+                    .windows(2)
+                    .map(|pair| {
+                        [
+                            crate::perf::ms(pair[1].0.duration_since(pair[0].0)),
+                            crate::perf::ms(pair[1].1),
+                        ]
+                    })
+                    .collect();
+                let timing_path = format!("{path}/{theme}.json");
+                check(std::fs::write(timing_path, serde_json::json!({
+                    "theme": theme, "seconds": (elapsed-begin).as_secs_f64(), "redraws": count,
+                    "interval_and_redraw_ms": timings
+                }).to_string()).is_ok(), "save raw frame times");
+                println!("perf {theme} {count} redraws over {:?}", elapsed - begin);
+                if wayland {
+                    // Wayland has no X root window. Read the wgpu-backed
+                    // render target only after stopping the timing probe.
+                    let result = window
+                        .window()
+                        .take_snapshot()
+                        .map_err(|e| e.to_string())
+                        .and_then(|frame| {
+                            image::save_buffer(
+                                format!("{path}/{theme}.png"),
+                                frame.as_bytes(),
+                                frame.width(),
+                                frame.height(),
+                                image::ColorType::Rgba8,
+                            )
+                            .map_err(|e| e.to_string())
+                        });
+                    check(result.is_ok(), &format!("{theme} snapshot {result:?}"));
+                    return true;
+                }
                 let display = std::env::var("DISPLAY").unwrap();
                 let saved = Command::new("ffmpeg")
                     .args([
@@ -234,58 +331,69 @@ pub(super) fn native(out: String) {
                 true
             }),
         ));
-        if !baseline
-            && matches!(theme, "cobalt-pool" | "liquid-prism")
+        if !wayland
+            && !baseline
+            && theme == "cobalt-pool"
             && std::env::var("CLARP_GLASS_VIDEO").as_deref() == Ok("1")
         {
-            let mut recording: Option<std::process::Child> = None;
+            let mut recording = None;
             stages.push((
                 "record interaction",
-                Box::new(move |_, _, elapsed| {
-                    if let Some(process) = &mut recording {
-                        let pos = 540 + (elapsed.as_millis() % 1000) * 3 / 5;
-                        let _ = Command::new("xdotool")
-                            .args(["mousemove", &pos.to_string(), "844"])
-                            .status();
-                        match process.try_wait() {
-                            Ok(None) => return false,
-                            Ok(Some(status)) => check(status.success(), "record private display"),
-                            Err(_) => check(false, "wait for recorder"),
-                        }
-                        return true;
+                Box::new(move |app, _, elapsed| {
+                    if recording.is_none() {
+                        let display = std::env::var("DISPLAY").unwrap();
+                        recording = Command::new("ffmpeg")
+                            .args([
+                                "-nostdin",
+                                "-loglevel",
+                                "error",
+                                "-y",
+                                "-f",
+                                "x11grab",
+                                "-framerate",
+                                "60",
+                                "-video_size",
+                                "1440x900",
+                                "-i",
+                                &display,
+                                "-frames:v",
+                                "300",
+                                "-vcodec",
+                                "libx264",
+                                "-preset",
+                                "ultrafast",
+                                "-crf",
+                                "16",
+                                "-pix_fmt",
+                                "yuv420p",
+                                &format!("{out}/interaction.mp4"),
+                            ])
+                            .spawn()
+                            .ok();
+                        check(recording.is_some(), "start recorder");
+                        check(
+                            std::fs::write(format!("{out}/recording"), b"ready").is_ok(),
+                            "signal input driver",
+                        );
+                        return recording.is_none();
                     }
-                    let display = std::env::var("DISPLAY").unwrap();
-                    recording = Command::new("ffmpeg")
-                        .args([
-                            "-nostdin",
-                            "-loglevel",
-                            "error",
-                            "-y",
-                            "-f",
-                            "x11grab",
-                            "-framerate",
-                            "60",
-                            "-video_size",
-                            "1440x900",
-                            "-i",
-                            &display,
-                            "-frames:v",
-                            "60",
-                            "-vcodec",
-                            "libx264",
-                            "-preset",
-                            "ultrafast",
-                            "-pix_fmt",
-                            "yuv420p",
-                            &format!("{out}/{theme}.mp4"),
-                        ])
-                        .spawn()
-                        .ok();
-                    check(recording.is_some(), "start recorder");
-                    let _ = Command::new("xdotool")
-                        .args(["mousemove", "760", "450", "click", "--repeat", "4", "4"])
-                        .status();
-                    recording.is_none()
+                    let next = if elapsed >= Duration::from_millis(4200) {
+                        "liquid-prism"
+                    } else if elapsed >= Duration::from_millis(3400) {
+                        "silk-aurora"
+                    } else {
+                        "cobalt-pool"
+                    };
+                    if app.engine.borrow().reading_theme() != next {
+                        app.engine.borrow_mut().set_reading_theme(next);
+                        crate::pump();
+                    }
+                    match recording.as_mut().unwrap().try_wait() {
+                        Ok(None) => return false,
+                        Ok(Some(status)) => check(status.success(), "record private display"),
+                        Err(_) => check(false, "wait for recorder"),
+                    }
+                    true
                 }),
             ));
         }

@@ -138,7 +138,10 @@ pub(crate) fn run() {
         let native_preview = matches!(check.as_deref(), Some("web-timings" | "web-video" | "canvas-media" | "native-glass"))
             && std::env::var("CLARP_TEST_PRIVATE_X11").as_deref() == Ok("1")
             && std::env::var_os("DISPLAY").is_some();
-        if headless && !native_preview && let Err(error) = crate::headless::install(width, height, scale) {
+        let native_wayland = check.as_deref() == Some("native-glass")
+            && std::env::var("CLARP_TEST_PRIVATE_WAYLAND").as_deref() == Ok("1")
+            && std::env::var_os("WAYLAND_DISPLAY").is_some();
+        if headless && !native_preview && !native_wayland && let Err(error) = crate::headless::install(width, height, scale) {
             eprintln!("clarp-slint: {error}");
             std::process::exit(1);
         }
