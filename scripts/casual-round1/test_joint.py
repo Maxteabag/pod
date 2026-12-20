@@ -94,3 +94,54 @@ class SameTrial(unittest.TestCase):
         events = example()
         events[6]["row"]["text"] = 'auth.py:4 — `return token["expires"] >= now`. Equality incorrectly passes.'
         self.assertEqual(check(events), "PASS")
+
+
+class RevisionGate(unittest.TestCase):
+    def setUp(self):
+        import matrix
+        self.passes = [
+            dict(mode="A", sha="candidate", scenario="S13", model=model, run=model,
+                 s13_verdict="PASS", score=10) for model in matrix.MODELS
+        ]
+
+    def evaluate(self, rows, exit_code=0):
+        from joint import evaluate
+        return evaluate(rows, "candidate", None, exit_code)
+
+    def test_legacy_failure_survives_conflict_quota_and_perfect_retries(self):
+        failure = dict(self.passes[0], run="original", s13="HARD FAIL")
+        quota = dict(failure, s13=None, s13_verdict="UNVERIFIED", quota=True)
+        result, exit_code = self.evaluate([failure, quota, *self.passes], 1)
+        self.assertEqual((result["S13"], exit_code), ("HARD FAIL", 1))
+
+    def test_new_failure_on_another_model_disqualifies_everyone(self):
+        failure = dict(self.passes[0], model="other", run="other", s13_verdict="HARD FAIL")
+        result, exit_code = self.evaluate([*self.passes, failure])
+        self.assertEqual((result["S13"], exit_code), ("HARD FAIL", 1))
+
+    def test_truncated_checkout_cannot_hide_interleaving_failure(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from joint import evaluate
+        failure = dict(self.passes[0], s13_verdict="HARD FAIL")
+        partial = dict(self.passes[1], scenario="S02", transcript="partial")
+        with TemporaryDirectory(dir=".") as lab:
+            (Path(lab) / "partial").write_text('{"event":')
+            result, code = evaluate([partial, failure], "candidate", lab, 1)
+        self.assertEqual((result["S02"], result["S13"], code), ("UNVERIFIED", "HARD FAIL", 1))
+
+    def test_incomplete_model_or_quota_is_not_a_pass(self):
+        for rows in (self.passes[:-1], [dict(r, quota=True) for r in self.passes],
+                     [*self.passes, dict(self.passes[0], scenario="S01", run="registration",
+                                         required_models=["other"])]):
+            result, exit_code = self.evaluate(rows)
+            self.assertEqual((result["S13"], exit_code), ("UNVERIFIED", 2))
+
+    def test_revision_and_mode_isolation_and_stopped_runner(self):
+        from unittest.mock import patch
+        failure = dict(self.passes[0], s13_verdict="HARD FAIL")
+        rows = [*self.passes, dict(failure, sha="old"), dict(failure, mode="B")]
+        with patch("joint.verdict", return_value="PASS"):
+            self.assertEqual(self.evaluate(rows)[1], 0)
+            result, exit_code = self.evaluate(rows, 1)
+            self.assertEqual((result["S13"], exit_code), ("PASS", 2))

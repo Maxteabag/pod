@@ -1,13 +1,13 @@
 --- a/scripts/casual-eval/matrix.py
 +++ b/scripts/casual-eval/matrix.py
-@@ -214,7 +214,9 @@
+@@ -438,7 +438,9 @@
          s,
          model,
      ]
--    if s in ("S02", "S06", "S13", "S16", *B_CASES):
-+    if mode == "A" and s in ("S02", "S06", "S13", "S16"):
+-    if s in ("S02", "S06", "S07", "S13", "S16", *B_CASES):
++    if mode == "A" and s in ("S02", "S06", "S07", "S13", "S16"):
 +        cmd = ["scripts/casual-round1/probe", sha, model, s]
-+    elif s in ("S02", "S06", "S13", "S16", *B_CASES):
++    elif s in ("S02", "S06", "S07", "S13", "S16", *B_CASES):
          revision = subprocess.check_output(
              ["git", "rev-parse", "HEAD"], text=True
          ).strip()

@@ -16,7 +16,11 @@ if [[ "$model" == failure-stub ]]; then scenario=S06; test "$#" == 2; fi
 if [[ "$model" == scripted-* || "$model" == mixed-stub ]]; then scenario=S02; test "$#" == 2; fi
 if [[ "$model" == scripted-percent* ]]; then scenario=S05; fi
 if [[ $# == 3 ]]; then
-    case "$3" in S02|S06|S13|S16) scenario=$3 ;; *) exit 2 ;; esac
+    case "$3" in
+        S02|S06|S13|S16) scenario=$3 ;;
+        S07) [[ "$model" == opencode/* ]]; scenario=$3 ;;
+        *) exit 2 ;;
+    esac
 fi
 lab="$HOME/Shared/Agents/casual-ux-lab"
 test ! -e "$lab/STOP"
@@ -24,7 +28,10 @@ scratch=$(mktemp -d .round-one-XXXXXXXX)
 trap 'rm -r -- "$scratch"' EXIT
 revision=b393541966
 extra=busy.py
-if [[ "$model" == opencode/* || "$model" == failure-stub ]]; then
+if [[ "$model" == opencode/* ]]; then
+    revision=$(cat scripts/casual-round1/harness-revision)
+    extra="busy.py busy_cases.py payment_observer.py"
+elif [[ "$model" == failure-stub ]]; then
     revision=6720121d9c
     extra="busy.py busy_cases.py"
 fi
