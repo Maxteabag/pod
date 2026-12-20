@@ -69,7 +69,6 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/artifact-types/{type_id}", NoWords),
     ("/artifacts", Words(Query)),
     ("/artifact-libraries", NoWords),
-    ("/artifact-libraries/{library_id}", NoWords),
     ("/artifacts/{*rest}", Words(Artifact(1))),
     ("/attention", Words(Query)),
     ("/attention/inbox", Words(Query)),
@@ -95,8 +94,6 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/clips/recoverable", Words(Query)),
     ("/clips/{clip}/complete.mp3", OwnerOnly(Clip(1))),
     ("/clips/{clip}/stream", OwnerOnly(Clip(1))),
-    // Configuration and status carry no conversation content. Only
-    // operators can see the arguments awaiting their approval.
     ("/client-control/devices", NoWords),
     ("/client-control/devices/{device_id}/state", NoWords),
     ("/client-control/devices/{device_id}/pending", NoWords),
@@ -104,6 +101,8 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/client-control/commands/{command_id}", NoWords),
     ("/client-control/history", NoWords),
     ("/client-control/presets", NoWords),
+    // Configuration and status carry no conversation content. Only
+    // operators can see the arguments awaiting their approval.
     ("/connectors", NoWords),
     ("/connectors/{id}", NoWords),
     ("/connectors/{id}/{action}", NoWords),
@@ -171,10 +170,7 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/oracle/status", Words(Query)),
     ("/oracle/v2", OwnerOnly(Nobody)),
     ("/oracle/v2/capability", NoWords),
-    ("/oracle/v2/calls", OwnerOnly(Nobody)),
     ("/oracle/v2/calls/status", OwnerOnly(Nobody)),
-    ("/oracle/v2/calls/control", OwnerOnly(Nobody)),
-    ("/oracle/v2/calls/close", OwnerOnly(Nobody)),
     ("/oracle/realtime", OwnerOnly(Nobody)),
     ("/oracle/voice-provider", NoWords),
     ("/orchestrator/decisions", Words(Query)),
@@ -191,6 +187,7 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/podcast-history", Words(Query)),
     ("/podcast-history/sources", Words(Query)),
     ("/remote-action", NoWords),
+    ("/e2e/tunnel", OwnerOnly(Nobody)),
     ("/server-info", NoWords),
     ("/server-terminal", OwnerOnly(Nobody)),
     ("/server-update", NoWords),
@@ -215,6 +212,7 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/transcription/discover", NoWords),
     ("/tts/providers", NoWords),
     ("/turn-queue", Words(Query)),
+    ("/upload-image/{session}/{name}", OwnerOnly(Nobody)),
     ("/viz", NoWords),
     ("/vocab/assignments", OwnerOnly(Nobody)),
     ("/vocab/budgets", NoWords),

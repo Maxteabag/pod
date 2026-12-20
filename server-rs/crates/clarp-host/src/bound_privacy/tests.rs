@@ -472,7 +472,21 @@ fn declared_reads() -> Vec<(String, String)> {
         let ast = syn::parse_file(&text).unwrap();
         let mut visitor = DeclaredReads {
             file: path.display().to_string(),
-            loop_paths: Vec::new(),
+            // Literal module constants can name routes before or after their declarations.
+            // Loop bindings still take precedence over these file-level names.
+            loop_paths: ast
+                .items
+                .iter()
+                .filter_map(|item| {
+                    let syn::Item::Const(c) = item else { return None };
+                    if is_test_attr(&c.attrs) {
+                        return None;
+                    }
+                    let syn::Expr::Lit(lit) = c.expr.as_ref() else { return None };
+                    let syn::Lit::Str(path) = &lit.lit else { return None };
+                    path.value().starts_with('/').then(|| (c.ident.to_string(), vec![path.value()]))
+                })
+                .collect(),
             found: Vec::new(),
         };
         syn::visit::visit_file(&mut visitor, &ast);
