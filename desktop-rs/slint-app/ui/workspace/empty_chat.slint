@@ -7,7 +7,6 @@ import { HostDownBridge } from "../host_down.slint";
 import { VoiceBridge } from "../voice.slint";
 import { AgentAvatar } from "../avatar.slint";
 import { PaneView } from "models.slint";
-import { LiquidPrism } from "../liquid_backdrop.slint";
 
 export component EmptyChat inherits Rectangle {
     in property <PaneView> pane;
@@ -36,7 +35,6 @@ export component EmptyChat inherits Rectangle {
                 source: @image-url("../icons/clarp.svg");
                 width: Grid.u22;
                 height: Grid.u22;
-                colorize: LiquidPrism.enabled ? transparent : Palette.accent;
             }
         }
         Text {
