@@ -13,7 +13,7 @@ case "$model" in
     scripted-whole-activity|scripted-whole-activity-plain|scripted-whole-activity-claude|scripted-whole-sequence|scripted-whole-sequence-claude|scripted-whole-mutant) ;;
     scripted-whole-promise|scripted-whole-promise-claude|scripted-whole-unheld|scripted-whole-unheld-claude|scripted-whole|scripted-whole-claude|scripted-whole-plain|scripted-whole-restore|scripted-whole-fact) ;;
     scripted-cache-promise|scripted-cache-choice-a-claude|scripted-cache-choice-b-claude) ;;
-    pivot-guard|pivot-guard-late|pivot-guard-silent|pivot-guard-forced|pivot-guard-forced-late|pivot-guard-forced-silent|pivot-guard-queue) ;;
+    pivot-history|pivot-guard|pivot-guard-late|pivot-guard-silent|pivot-guard-forced|pivot-guard-forced-late|pivot-guard-forced-silent|pivot-guard-queue) ;;
     scripted-publication|scripted-checkout) ;;
     scripted-provisional|scripted-decision) ;;
     scripted-example|scripted-percent-series|scripted-percent-claude) ;;
@@ -224,6 +224,10 @@ if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub ||
         extra="$extra pivot.py"
     fi
     if [[ "$model" == scripted-paired ]]; then driver=paired.py; fi
+    if [[ "$model" == pivot-* || "$driver" == sequence.py ]]; then
+        cp scripts/casual-round1/pivot_input.py "$scratch/scripts/casual-eval/"
+        extra="$extra pivot_input.py"
+    fi
     if [[ "$model" == pivot-* ]]; then driver=pivot.py; fi
     if [[ "$model" == pivot-guard* ]]; then
         driver=prerequisite.py

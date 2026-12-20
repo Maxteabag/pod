@@ -11,6 +11,16 @@ def run(mode):
     assert Path("/.dockerenv").exists() and os.getuid()==1000
     lab=Path("/opt/lab")
     probe=runpy.run_path(str(lab/"server-rs/tools/casual-lab/pivot.py"))
+    # Reuse the same strict current-input boundary as the primary probe.
+    source=probe["PROVIDER"]
+    start=source.index("prompt = sys.argv[-1].rsplit(")
+    end=source.index("emit(type='reasoning'",start)
+    probe["run"].__globals__["PROVIDER"]=source[:start]+"""sys.path.insert(0, "/opt/lab")
+from pivot_input import describe
+selection=describe(sys.argv[-1],reader=os.environ.get("CLARP_FORK")=="1")
+role,prompt=selection["role"],selection["active"]
+log(**selection,provider_input=sys.argv[-1])
+"""+source[end:]
     transport=probe["lab"]
     emit=probe["record"]
 
