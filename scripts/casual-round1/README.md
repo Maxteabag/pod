@@ -95,3 +95,11 @@ first complete answer, with both measured from the question send. Each
 must carry the question trace. Compare the recorded Host and shim hashes
 with the intended build before attributing a result. Scripted measurements
 are separate from live provider trials.
+
+The failure probe also sends a scripted substantive reply before forcing the
+provider to exit. It waits for the recorder to observe the reply in the raw
+log, then releases the failure. It checks the same reply ID and words after
+settlement, a separate unfinished-verification warning, the one-row tail
+and the incremental Casual read. Variants supply no command evidence, an
+observed import failure already named in the text, or a verified missing
+module that the text did not name. This tests ordering, not a 95-second delay.
