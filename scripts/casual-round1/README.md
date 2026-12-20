@@ -130,3 +130,17 @@ and queue edits and withdrawal. It checks pending rows, send timestamps,
 two-row pagination, refresh, reopening, distinct reply IDs and traces,
 and one occurrence of each user instruction in the grouped writer input.
 Session and Conversation keep execution order. This checks transport only.
+
+### Evidence during the four S13 interruptions
+
+`scripts/casual-round1/probe <sha> offline-stub` checks four separate
+question traces against the first relevant selected reply on each. It
+requires the same active writer trace and replay PID on all four samples,
+the checkout replay result, no edits, a drained queue and the two-day
+constraint received exactly once in the later worker input. The forced
+variant `CASUAL_TEST_ACK_ONLY=1 scripts/casual-round1/probe <sha> offline-stub`
+configures a loopback model stand-in that can only acknowledge work. It
+must receive just the initial request. The Host must answer the four
+interruptions on its own. A successful transport check writes
+`interruption-checks.json` and exits 2 to prevent a model verdict.
+These checks cover the English fixture and never grade the final plan.

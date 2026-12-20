@@ -53,7 +53,11 @@ else
     out="$lab/artifacts/$(date +%s%3N)-$track-$scenario-$(basename "$model")"
     mkdir -m 700 "$out"
     echo "$out"
-    echo "scripts/casual-round1/probe $sha $model" > "$out/command"
+    prefix=""
+    if [[ "$model" == offline-stub && "${CASUAL_TEST_ACK_ONLY:-}" == 1 ]]; then
+        prefix="CASUAL_TEST_ACK_ONLY=1 "
+    fi
+    echo "${prefix}scripts/casual-round1/probe $sha $model" > "$out/command"
 fi
 tar -C "$scratch/scripts/casual-eval" -cf - launch inside.sh fixture.py run.py $extra |
 ssh -T ai-swarm "set -eu
@@ -80,6 +84,7 @@ else
         exit 0
     fi
     if [[ "$model" == offline-stub ]]; then
+        python3 -B scripts/casual-round1/interleaving.py "$out"
         echo "OFFLINE TRANSPORT ONLY — no score"
         exit 2
     fi
