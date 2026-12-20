@@ -768,7 +768,9 @@ component ErrorActionContent inherits HorizontalLayout {
     padding-left: Space.room * ChatText.scale;
     padding-right: Space.room * ChatText.scale;
     spacing: Space.small * ChatText.scale;
-    if root.action.done: Image {
+    // The card already confirms the copy below the actions. In a stacked
+    // column the extra check can split the last word and grow the button.
+    if root.action.done && (!root.stacked || root.action.id != "copy_details"): Image {
         y: (parent.height - self.height) / 2;
         source: @image-url("../icons/check.svg");
         width: Grid.u6 * ChatText.scale;

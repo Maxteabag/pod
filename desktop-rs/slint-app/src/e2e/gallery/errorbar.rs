@@ -80,7 +80,7 @@ pub(in crate::e2e) fn label_item(button: &ItemRc, label: &str) -> Option<ItemRc>
     matched
 }
 
-fn inspect(w: &AppWindow, share: f32, scene: &str) {
+fn inspect(w: &AppWindow, share: f32, scene: &str, copy_height: &Cell<Option<f32>>) {
     let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
     let pane = w
         .get_panes()
@@ -145,7 +145,14 @@ fn inspect(w: &AppWindow, share: f32, scene: &str) {
                 bounds(&chat)
             ),
         );
+        if scene == "errorbar-copied" && id == COPY {
+            check(
+                copy_height.get().is_some_and(|before| (before - area.3).abs() <= 1.),
+                &format!("copy confirmation preserves button height {:?} to {}", copy_height.get(), area.3),
+            );
+        }
         if scene == "errorbar-narrow" && id == COPY && within(&area, &bounds(&chat)) {
+            copy_height.set(Some(area.3));
             headless::click(area.0 + area.2 / 2., area.1 + area.3 / 2.);
         }
         buttons.push(area);
@@ -194,7 +201,9 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             true
         }),
     ));
+    let copy_height = Rc::new(Cell::new(None));
     for name in ["errorbar-half", "errorbar-narrow", "errorbar-copied"] {
+        let copy_height = copy_height.clone();
         let out = out.to_owned();
         stages.push((
             name,
@@ -203,7 +212,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     return false;
                 }
                 shot(&out, name);
-                inspect(w, if name == "errorbar-half" { 0.5 } else { 0.3 }, name);
+                inspect(w, if name == "errorbar-half" { 0.5 } else { 0.3 }, name, &copy_height);
                 if name == "errorbar-half"
                     && let Some(split) = w.get_splits().row_data(0)
                 {
