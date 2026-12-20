@@ -17,6 +17,8 @@ pub enum Busy {
     Unasked,
     /// An additional Casual request can join or wait, never take over.
     CasualWork,
+    /// Replace only the owner's turn observed when the request arrived.
+    CasualReplace(u64),
     /// Asked, not yet read against the agent.
     Asked(WhileBusy),
     /// Read: what to do with it.

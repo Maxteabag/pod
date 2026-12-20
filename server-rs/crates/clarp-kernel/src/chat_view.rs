@@ -126,6 +126,8 @@ pub enum Action {
         replay_status: bool,
     },
     Cancel,
+    /// An explicit stop followed by a replacement assignment.
+    Replace { turn: u64 },
     Work,
     Steer,
 }

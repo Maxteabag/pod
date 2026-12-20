@@ -568,10 +568,10 @@ pub(in crate::edge) async fn send_as_with(
         }
         // Explicit steering can abort a provider that cannot accept input.
         // Reserve that fallback for corrections, never an unrelated request.
-        while_busy = if action == Action::Steer {
-            crate::agent::Busy::Asked(WhileBusy::Steer)
-        } else {
-            crate::agent::Busy::CasualWork
+        while_busy = match action {
+            Action::Replace { turn } => crate::agent::Busy::CasualReplace(turn),
+            Action::Steer => crate::agent::Busy::Asked(WhileBusy::Steer),
+            _ => crate::agent::Busy::CasualWork,
         };
         acknowledgement = Some((message.clone(), reply, action));
     }

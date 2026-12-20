@@ -5,6 +5,7 @@ mod chatter;
 mod mirror;
 mod recovery;
 mod source;
+mod switch;
 mod topics;
 
 use crate::{agent::Unavailable, fleet::Member};
@@ -45,6 +46,9 @@ pub(crate) async fn decide(
         .as_ref()
         .filter(|l| l.origin.is_user())
     {
+        if let Some(reply) = switch::replacement(text) {
+            return Ok((Action::Replace { turn: live.turn.0 }, reply));
+        }
         if replay_status || asks_batch(text) {
             return Ok((
                 Action::Progress {
