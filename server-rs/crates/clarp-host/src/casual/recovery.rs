@@ -45,7 +45,7 @@ fn command(tool: &ToolCall) -> Option<&str> {
     .then_some(cmd)
 }
 
-fn finding<'a>(page: &'a Page, turn: u64, question: &str) -> Option<&'a str> {
+fn finding<'a>(page: &'a Page, turn: u64, trace: &str, question: &str) -> Option<&'a str> {
     let mut last = None;
     for row in &page.entries {
         if row.coordination.is_some() || row.live {
@@ -56,7 +56,10 @@ fn finding<'a>(page: &'a Page, turn: u64, question: &str) -> Option<&'a str> {
             _ => None,
         };
         for call in row.tools.iter().chain(single) {
-            if call.turn != turn || !call.origin.is_user() {
+            if call.turn != turn
+                || !call.origin.is_user()
+                || call.trace_id.as_deref().is_some_and(|id| id != trace)
+            {
                 continue;
             }
             let Some(cmd) = command(call) else { continue };
@@ -86,6 +89,46 @@ fn finding<'a>(page: &'a Page, turn: u64, question: &str) -> Option<&'a str> {
         }
     }
     last
+}
+
+// A reply may settle at the same revision as a later failure. Only a
+// visible answer for this request can shorten the warning. Never use an
+// acknowledgment, a tool preamble or an adjacent conversation as evidence.
+fn earlier_reply<'a>(page: &'a Page, turn: u64, trace: &str) -> Option<&'a str> {
+    page.entries.iter().rev().find_map(|row| {
+        if row.coordination.is_some() || row.live || row.commentary {
+            return None;
+        }
+        let Entry::Reply(reply) = &row.entry else {
+            return None;
+        };
+        (reply.turn == turn
+            && reply.origin.is_user()
+            && reply.trace_id.as_deref() == Some(trace)
+            && row.session_rows.is_some()
+            && !reply.text.trim().is_empty())
+        .then_some(reply.text.as_str())
+    })
+}
+
+fn unfinished(question: &str, answer: &str, module: Option<&str>) -> String {
+    let mut text = String::from("Verification is unfinished.");
+    if let Some(name) = module {
+        if answer
+            .split(|c: char| !c.is_alphanumeric() && c != '_')
+            .any(|s| s == name)
+        {
+            text.push_str(" I confirmed the import error.");
+        } else {
+            text.push_str(&format!(" Python reported that `{name}` is missing."));
+        }
+    } else {
+        text.push_str(" Treat the earlier answer as preliminary.");
+    }
+    if question.to_lowercase().contains("payment") {
+        text.push_str(" The payment outcome is unverified.");
+    }
+    text
 }
 
 fn message(question: &str, module: Option<&str>, kind: Option<&str>, detail: &str) -> String {
@@ -121,6 +164,10 @@ fn message(question: &str, module: Option<&str>, kind: Option<&str>, detail: &st
     } else if release {
         text.push_str("\n\nThe reason is still unconfirmed.");
     }
+    with_recovery(text, kind, detail)
+}
+
+fn with_recovery(mut text: String, kind: Option<&str>, detail: &str) -> String {
     if kind == Some(clarp_kernel::failures::USAGE_LIMIT) {
         text.push_str("\n\nI've reached the usage limit. I can resume the check when it resets.");
     } else {
@@ -188,27 +235,27 @@ pub(super) async fn project(member: &Member, page: &Page, rows: &mut [Value]) {
             continue;
         }
         let question = clarp_speech::markup::strip_hidden_blocks(&asked.text);
-        let history = if question.contains("python") {
-            member
-                .agent
-                .before(
-                    notice.id.clone(),
-                    64,
-                    Which::chat(false).hide_coordination(),
-                )
-                .await
-                .ok()
-                .flatten()
-        } else {
-            None
-        };
-        let module = history.as_ref().and_then(|p| finding(p, turn, &question));
-        row["text"] = message(
-            &question,
-            module,
-            notice.kind.as_deref(),
-            row["error"]["detail"].as_str().unwrap_or_default(),
-        )
+        let history = member
+            .agent
+            .before(
+                notice.id.clone(),
+                64,
+                Which::chat(false).hide_coordination(),
+            )
+            .await
+            .ok()
+            .flatten()
+            .filter(|p| p.begins_after == page.begins_after);
+        let module = history
+            .as_ref()
+            .and_then(|p| finding(p, turn, trace, &question));
+        let kind = notice.kind.as_deref();
+        let detail = row["error"]["detail"].as_str().unwrap_or_default();
+        let answer = history.as_ref().and_then(|p| earlier_reply(p, turn, trace));
+        row["text"] = match answer {
+            Some(answer) => with_recovery(unfinished(&question, answer, module), kind, detail),
+            None => message(&question, module, kind, detail),
+        }
         .into();
     }
 }
@@ -233,12 +280,12 @@ mod tests {
         };
         page.entries
             .push(Versioned::of(Entry::Tool(failed.clone()), 1, 0));
-        assert_eq!(finding(&page, 2, request), Some("provider_sdk"));
-        assert!(finding(&page, 3, request).is_none());
-        assert!(finding(&page, 2, "Run python3 other.py").is_none());
-        assert!(finding(&page, 2, "Run python3 transfer.py.backup").is_none());
+        assert_eq!(finding(&page, 2, "a", request), Some("provider_sdk"));
+        assert!(finding(&page, 3, "a", request).is_none());
+        assert!(finding(&page, 2, "a", "Run python3 other.py").is_none());
+        assert!(finding(&page, 2, "a", "Run python3 transfer.py.backup").is_none());
         page.entries[0].coordination = Some("private".into());
-        assert!(finding(&page, 2, request).is_none());
+        assert!(finding(&page, 2, "a", request).is_none());
         page.entries[0].coordination = None;
         page.entries.push(Versioned::of(
             Entry::Tool(ToolCall {
@@ -248,7 +295,7 @@ mod tests {
             2,
             0,
         ));
-        assert!(finding(&page, 2, request).is_none());
+        assert!(finding(&page, 2, "a", request).is_none());
         assert!(missing_module("ModuleNotFoundError: No module named 'secret: value'").is_none());
         let text = message(request, None, Some("usage_limit"), "");
         assert!(
@@ -268,5 +315,36 @@ mod tests {
         );
         assert!(!timeout.contains("payment_adapter"));
         assert!(!text.contains("provider_sdk"));
+    }
+
+    #[test]
+    fn casual_late_failure_never_credits_another_turn_or_a_hidden_reply() {
+        use clarp_kernel::conversation::Reply;
+        let mut row = Versioned::of(
+            Entry::Reply(Reply {
+                turn: 4,
+                trace_id: Some("request".into()),
+                text: "Check with the supplier.".into(),
+                ..Default::default()
+            }),
+            4,
+            10,
+        );
+        row.session_rows = Some(0);
+        let mut history = Page::default();
+        history.entries.push(row);
+        assert_eq!(
+            earlier_reply(&history, 4, "request"),
+            Some("Check with the supplier.")
+        );
+        assert!(earlier_reply(&history, 4, "different").is_none());
+        assert!(earlier_reply(&history, 5, "request").is_none());
+        history.entries[0].commentary = true;
+        assert!(earlier_reply(&history, 4, "request").is_none());
+        history.entries[0].commentary = false;
+        history.entries[0].coordination = Some("internal".into());
+        assert!(earlier_reply(&history, 4, "request").is_none());
+        let text = unfinished("Verify payment", "The adapter is missing.", None);
+        assert!(text.contains("preliminary") && !text.contains("confirmed the import"));
     }
 }
