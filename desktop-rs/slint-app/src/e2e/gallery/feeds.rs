@@ -32,7 +32,7 @@ fn seed_updates() -> Result<(), String> {
     )
 }
 
-fn capture(
+pub(super) fn capture(
     out: &str,
     name: &'static str,
     ready: fn(&AppWindow) -> bool,
