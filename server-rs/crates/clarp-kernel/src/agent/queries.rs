@@ -43,6 +43,11 @@ impl Agent {
             && !self.joins.contains_key(&queued.id)
     }
 
+    /// The first attempt allowed to act on edits after a Casual check.
+    pub fn casual_writer(&self) -> Option<u32> {
+        self.casual_writer
+    }
+
     /// The waiting messages that go to the tool with the message of the turn that is being
     /// started, as [`Command::Join`] with [`Join::together`] takes them: those directly
     /// behind it in the mailbox, in order, newer than it, while each [`goes_together`]. The
@@ -53,7 +58,10 @@ impl Agent {
         let Some(Turn::Starting(starting)) = &self.live else {
             return Vec::new();
         };
-        if starting.attempt > 1 || starting.ran_before || !starting.origin.is_user_send() {
+        if !starting.origin.is_user_send()
+            || ((starting.attempt > 1 || starting.ran_before)
+                && self.casual_writer != Some(starting.attempt))
+        {
             return Vec::new();
         }
         let mut newest = self

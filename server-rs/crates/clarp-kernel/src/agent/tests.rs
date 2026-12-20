@@ -3034,3 +3034,32 @@ fn a_message_given_back_fewer_times_goes_back_again_ahead_of_newer_work() {
     assert_eq!(a.live(), Some(4));
     assert_eq!(given_back(&a), vec![(5, 2), (6, 1), (7, 0)]);
 }
+
+#[test]
+fn casual_writer_takes_corrections_once_at_the_check_boundary() {
+    let mut a = Driven::new();
+    a.user(10);
+    a.send(Command::TurnStarted { turn: TurnId(1) }).unwrap();
+    for seq in [11, 12, 13] {
+        a.user(seq);
+    }
+    a.send(Command::TurnParked {
+        turn: TurnId(1),
+        wait: Wait::Retry { until_ms: 0, resume: false },
+        kind: CASUAL_WRITE.into(),
+        reason: "Check returned".into(),
+    }).unwrap();
+    a.send(Command::TurnRetried { turn: TurnId(1) }).unwrap();
+    assert_eq!(take_together(&mut a, 1), vec![2, 3, 4]);
+    a.send(Command::TurnStarted { turn: TurnId(1) }).unwrap();
+    a.send(dropped(1)).unwrap();
+    a.user(14);
+    a.send(Command::TurnRetried { turn: TurnId(1) }).unwrap();
+    assert!(a.agent.waiting_together().is_empty());
+    let replay = Agent::replay(&a.history).unwrap();
+    assert_eq!(replay.casual_writer(), Some(2));
+    assert_eq!(gathered(&a, 1), vec![(2, 11), (3, 12), (4, 13)]);
+    a.finish(1);
+    assert_eq!(a.agent.casual_writer(), None);
+    assert_eq!(a.live(), Some(5));
+}

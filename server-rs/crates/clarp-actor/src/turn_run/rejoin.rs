@@ -368,6 +368,7 @@ impl Actor {
         let told_speech = launched || steering.joined_told;
         let input_skipped = steering.input_skipped;
         self.live = Some(LiveTurn {
+            checking: self.checking(message_seq, &message.text)?,
             steering,
             opening: opening_message(&message),
             launch_model: message

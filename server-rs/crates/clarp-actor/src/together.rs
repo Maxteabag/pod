@@ -73,7 +73,8 @@ impl Actor {
             };
             // A different call, legacy call header or carried message keeps its
             // own turn. Stop at that boundary to preserve the order of the words.
-            if !message.can_be_read_together()
+            if (agent.casual_writer().is_some() && self.explicitly_waits(queued.message_seq)?)
+                || !message.can_be_read_together()
                 || message.voice_call != carrier.voice_call
                 || !matches!(self.mark(next.0), Ok(None))
             {

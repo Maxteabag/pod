@@ -346,6 +346,21 @@ impl Actor {
                                 }
                                 None => (outcome, None),
                             };
+                            // Only a completed check opens the edit phase. Use the same
+                            // durable turn and trace, including across a Host restart.
+                            if live.checking && !stopping && outcome == RunOutcome::Completed {
+                                batch.command(Command::TurnParked {
+                                    turn,
+                                    wait: Wait::Retry { until_ms: t, resume: false },
+                                    kind: clarp_kernel::agent::CASUAL_WRITE.into(),
+                                    reason: "Reviewing instructions before editing".into(),
+                                }, t).map_err(JournalError::Refused)?;
+                                live.drafts.clear();
+                                live.tools.clear();
+                                live.calls.clear();
+                                self.shown_events.extend(self.shown.settle("completed", t));
+                                continue;
+                            }
                             // An attempt that was stopped for its account did not fail: the
                             // turn waits for an account, and the pool is told that nothing
                             // of it runs. One that completed all the same is the turn's end.
@@ -607,7 +622,7 @@ impl Actor {
                             continue;
                         }
                         Signal::Answered => {
-                            live.answered = true;
+                            live.answered = !live.checking;
                             continue;
                         }
                         Signal::Limits(said) => {

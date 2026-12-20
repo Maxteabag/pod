@@ -37,6 +37,20 @@ impl Worker {
                     break;
                 }
             }
+            // A Casual check runs to its exit. Hold edit corrections in send
+            // order for the writer, even when the provider accepts live input.
+            // Explicit after-turn requests still have their own queue boundary.
+            if matches!(*while_busy, Busy::CasualWork | Busy::Asked(WhileBusy::Steer))
+                && *admission == Admission::Queue
+                && marks.coordination.is_none()
+                && message.origin.is_user()
+                && message.sender.is_none()
+                && message.text_chat && !message.in_call()
+                && self.actor.as_ref().is_some_and(Actor::casual_check_active)
+                && super::super::chat_view(&self.setup) == clarp_kernel::chat_view::View::Casual
+            {
+                *while_busy = Busy::Planned(Plan::Wait(BusyDone::as_asked(WhileBusy::Steer)));
+            }
             // Decide on the actor thread after reading the spool. An
             // additional request cannot interrupt the existing operation
             // simply because a provider lacks a steering window.
@@ -244,7 +258,9 @@ impl Worker {
                     return Ok(None);
                 }
                 let waits = matches!(while_busy, Busy::Planned(Plan::Wait(_)));
-                marks.wait_for_turn = waits;
+                marks.wait_for_turn = matches!(while_busy,
+                    Busy::Planned(Plan::Wait(done)) if done.done != WhileBusy::Steer
+                );
                 let live = actor.live_turn();
                 let held = crate::held::Held::new(thread, "a send's commit");
                 let mut sent = actor

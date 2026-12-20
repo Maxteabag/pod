@@ -212,10 +212,26 @@ impl Actor {
             && !self.recorder.agent().starts_at_once(admission)
             && self.turn_settings.as_ref().is_some_and(|read|
                 read().chat_view == clarp_kernel::chat_view::View::Casual);
-        let encoded = if reservation.is_some() || marks.wait_for_turn || ordered {
+        let check = admission == Admission::Queue
+            && message.text_chat
+            && !ordered
+            && marks.coordination.is_none()
+            && reservation.is_none()
+            && message.origin.is_user_send()
+            && message.sender.is_none()
+            && !message.in_call()
+            && self.recorder.agent().starts_at_once(admission)
+            && self.turn_settings.as_ref().is_some_and(|read|
+                read().chat_view == clarp_kernel::chat_view::View::Casual)
+            && casual_check::split(&message.text).is_some()
+            && clarp_backend::agy_acp::attached(&message.text).is_empty();
+        let encoded = if reservation.is_some() || marks.wait_for_turn || ordered || check {
             serde_json::to_value(message).and_then(|mut row| {
                 if let Some(reservation) = reservation {
                     row["_call_opening"] = reservation;
+                }
+                if check {
+                    row["_casual_check"] = true.into();
                 }
                 if ordered {
                     row["_casual_order"] = (self.recorder.last_seq() + 1).into();
