@@ -469,6 +469,7 @@ fn changed_heights(before: &[(String, f32)], after: &[(String, f32)]) -> Vec<(St
 fn scroll_stages(out: &str) -> Vec<Stage> {
     let out = out.to_owned();
     let (out2, out3) = (out.clone(), out.clone());
+    let reader_out = out.clone();
     let offset = Rc::new(Cell::new(0.0f32));
     let offset2 = offset.clone();
     let held = Rc::new(Cell::new(0.0f32));
@@ -547,18 +548,27 @@ fn scroll_stages(out: &str) -> Vec<Stage> {
             // (K reaching cards off screen is the artifact-keys check's.)
             let shown = crate::artifacts_view::on_screen(app);
             check(shown.contains(&selected(window)) && selected(window) != "form-stale-all", &format!("K again selects the card above, on screen: {:?} of {shown:?}", selected(window)));
+            // Queue the same placement as a late J/K row measurement in
+            // this frame. The reader's Page Up must supersede it.
+            let id = selected(window);
+            if let Some(index) = rows(window).iter().position(|row| row.artifacts.iter().any(|a| a.id == id.as_str())) {
+                app.seek_row(index, false);
+            } else {
+                check(false, "the selected card has a transcript row");
+            }
             headless::press(slint::platform::Key::PageUp);
             headless::press(slint::platform::Key::PageUp);
             headless::press(slint::platform::Key::PageUp);
             true
         })),
-        ("selection off screen", Box::new(|app, window, elapsed| {
+        ("selection off screen", Box::new(move |app, window, elapsed| {
             // A card the list dropped lapses once the cards still drawn
             // have reported a few times since.
             let gone = !crate::artifacts_view::on_screen(app).contains(&app.artifact_cursor.borrow());
             if (!gone || elapsed < Duration::from_millis(600)) && elapsed < Duration::from_secs(5) {
                 return false;
             }
+            shot(&reader_out, "artifacts-90b-page-up");
             let before = (opened().len(), window.get_overlay().to_string());
             headless::press("o");
             let after = (opened().len(), window.get_overlay().to_string());

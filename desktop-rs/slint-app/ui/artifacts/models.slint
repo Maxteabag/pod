@@ -286,6 +286,7 @@ export global ArtifactBridge {
     // The reader scrolled the chat themselves: J/K stop bringing a card
     // into view.
     callback reader-moved();
+    callback card-seek-active() -> bool;
     // A click on a card's hint: what its key does.
     callback hint(string, string);
     // A click on an image in a message (its block, its tile): enlarge it.

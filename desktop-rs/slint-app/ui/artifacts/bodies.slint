@@ -354,6 +354,9 @@ export component VideoBody inherits VerticalLayout {
 // An audio card's player (iOS: play/pause, progress, m:ss / m:ss and a
 // status line), one row and one line, whatever its state.
 export component MediaBody inherits VerticalLayout {
+    in property <string> pane-id;
+    in property <bool> measuring;
+    in property <bool> show-hints;
     in property <ArtifactItem> artifact;
     in property <color> tint;
     property <bool> expanded: root.artifact.player-key != "" && root.artifact.player-key == ArtifactBridge.player-audio;
@@ -386,12 +389,30 @@ export component MediaBody inherits VerticalLayout {
             vertical-alignment: center;
         }
     }
-    Text {
-        height: Grid.optical15 * ChatText.scale;
-        text: root.artifact.media-text;
-        color: root.artifact.media-state == "failed" || root.artifact.action == "" ? Palette.warning : Palette.muted;
-        font-size: ChatText.note;
-        overflow: elide;
+    // Keep one footer for both idle and keyboard-selected clips. Starting
+    // playback must not push the following message down by a row.
+    HorizontalLayout {
+        height: Grid.u10 * ChatText.scale;
+        spacing: Space.small;
+        if root.show-hints: HintRow {
+            artifact: root.artifact;
+            pane-id: root.pane-id;
+            measuring: root.measuring;
+            horizontal-stretch: 1;
+        }
+        if !root.show-hints || root.artifact.media-text != "": Text {
+            min-width: 0px;
+            max-width: root.show-hints ? parent.width / 2 : parent.width;
+            text: root.artifact.media-text != "" ? root.artifact.media-text : root.artifact.action;
+            color: root.artifact.media-state == "failed" || root.artifact.action == "" ? Palette.warning
+                : root.artifact.media-text == "" ? Palette.link : Palette.muted;
+            font-size: ChatText.note;
+            horizontal-alignment: root.show-hints ? right : left;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: text;
+            accessible-label: self.text;
+        }
     }
 }
 

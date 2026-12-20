@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::{Stage, check, control, report, rows, run_stages, shot};
+use super::{Stage, check, control, report, run_stages, shot};
 use slint::{ComponentHandle, Model};
 
 use crate::headless;
@@ -242,10 +242,10 @@ struct Sample {
 }
 
 /// The reader's place by the rows drawn (see `Sample::truth`).
-fn truth(window: &crate::AppWindow) -> f32 {
+fn truth(app: &crate::App, window: &crate::AppWindow) -> f32 {
     use i_slint_backend_testing::ElementQuery;
     let (Some((_, top, _, height)), before) = (viewport(), super::view().before) else { return -1.0 };
-    let rows = rows(window);
+    let Some(rows) = app.active_messages() else { return -1.0 };
     let inset = message_gap(window) / 2.0;
     let mut drawn: Vec<(String, f32, f32)> = ElementQuery::from_root(window)
         .match_predicate(|e| e.accessible_id().is_some_and(|id| id.starts_with("row:")))
@@ -340,7 +340,9 @@ fn pass(state: Rc<RefCell<Pass>>, label: &'static str, down: bool, by_key: bool,
                 return true;
             }
             let offset = report().offset;
-            let count = rows(window).len();
+            // Poll the model length without cloning the entire transcript
+            // and all of its nested models on every settling tick.
+            let count = app.active_messages().map_or(0, |m| m.row_count());
             // A step is read once the rows that landed in it are measured:
             // their heights move the thumb in the step they landed in, not
             // in the next one, however long measuring takes.
@@ -355,20 +357,30 @@ fn pass(state: Rc<RefCell<Pass>>, label: &'static str, down: bool, by_key: bool,
             } else {
                 (false, false)
             };
-            let measuring = measured.1 > 0 || (older && (loading || window.global::<crate::Motion>().get_held()));
-            let drawn_thumb = thumb();
+            let measuring = measured != (count, 0) || (older && (loading || window.global::<crate::Motion>().get_held()));
+            // The gate cannot sample a moving or unmeasured frame.
+            // Avoid three full element-tree searches on those polls.
+            let drawn_thumb = if measuring || st.gate.still == 0 { None } else { thumb() };
             let endpoint = !older && drawn_thumb.is_some_and(|t| if down {
                 (t.top + t.height - t.track_bottom).abs() <= 1.5
             } else { (t.top - t.track_top).abs() <= 1.5 });
             let step = st.gate.poll(offset, count, measuring, endpoint, down);
             if step == Step::Wait { return false; }
+            // During initial layout the thumb uses estimated heights. Check
+            // its size at the first settled sample, before sending any input.
+            if first && st.acts == 0 && app.active_session() == SHORT {
+                check(measured == (count, 0) && count >= 90 && report().at_end && report().follows,
+                    &format!("short chat fully measured before scrolling ({measured:?}, {count} rows)"));
+                check(drawn_thumb.is_some_and(|t| t.height > 26.0),
+                    &format!("its settled thumb is bigger than the smallest: {drawn_thumb:?}"));
+            }
             // One sample per settled input (including its final endpoint),
             // never duplicate a sample just because the next event is pending.
             if let Some(thumb) = drawn_thumb {
                 let before = super::view().before;
                 let book_total = before.row_data(before.row_count().saturating_sub(1)).unwrap_or(-1.0);
                 let viewport_height = viewport().map_or(-1.0, |(_, _, _, height)| height);
-                st.samples.push(Sample { thumb, offset, rows: count, truth: truth(window), book_total, viewport_height, measured });
+                st.samples.push(Sample { thumb, offset, rows: count, truth: truth(app, window), book_total, viewport_height, measured });
             }
             if step == Step::End || step == Step::Stalled || st.acts >= most {
                 // Optional CI-only accessibility probe, read after deciding
@@ -498,8 +510,12 @@ fn drag(label: &'static str, to: f32, done: impl Fn(&Thumb, f32) + 'static) -> S
 
 /// `--check scrollbar --out DIR`.
 pub(super) fn scrollbar_check(out: String) {
+    // Use the desktop software window's retained buffer. A poll with no
+    // visible changes should not repaint the entire viewport while the
+    // app is measuring rows off screen.
+    headless::pace(headless::Pacing { partial: true, hz: 0 });
     let state = Rc::new(RefCell::new(Pass::default()));
-    let (out1, out2) = (out.clone(), out);
+    let (out1, out2, released, grown) = (out.clone(), out.clone(), out.clone(), out);
     let count = Rc::new(RefCell::new(0usize));
     let mut stages: Vec<Stage> = vec![
         ("live", Box::new(|app, _, _| {
@@ -519,14 +535,14 @@ pub(super) fn scrollbar_check(out: String) {
             crate::pump();
             true
         })),
-        ("short chat opened", Box::new(|app, window, elapsed| {
-            let (_, (_, waiting)) = app.measured_height("");
-            if (rows(window).len() < 90 || waiting > 0) && elapsed < Duration::from_secs(5) || elapsed < Duration::from_millis(1500) {
+        ("short chat opened", Box::new(|app, _, elapsed| {
+            let shown = app.active_messages().map_or(0, |m| m.row_count());
+            let ready = app.active_session() == SHORT && shown >= 90 && report().follows && report().at_end;
+            if elapsed < Duration::from_millis(1500) || (!ready && elapsed < Duration::from_secs(5)) {
                 return false;
             }
-            check(report().follows && report().at_end, &format!("the chat of {} rows opens at its end", rows(window).len()));
-            let thumb = thumb();
-            check(thumb.is_some_and(|t| t.height > 26.0), &format!("its thumb is bigger than the smallest: {thumb:?}"));
+            check(ready, &format!("the short chat of {shown} rows opens at its end"));
+            check(thumb().is_some(), "the short chat has a visible thumb while opening");
             true
         })),
     ];
@@ -555,8 +571,8 @@ pub(super) fn scrollbar_check(out: String) {
         })),
         ("opened", Box::new({
             let count = count.clone();
-            move |_, window, elapsed| {
-                let shown = rows(window).len();
+            move |app, _, elapsed| {
+                let shown = app.active_messages().map_or(0, |m| m.row_count());
                 if shown < 300 && elapsed < Duration::from_secs(4) || elapsed < Duration::from_millis(1500) {
                     return false;
                 }
@@ -570,12 +586,16 @@ pub(super) fn scrollbar_check(out: String) {
         })),
         // Every row is measured off screen soon after the chat opens.
         ("measured", Box::new(|app, _, elapsed| {
+            let shown = app.active_messages().map_or(0, |m| m.row_count());
             let (_, (measured, waiting)) = app.measured_height("");
-            if waiting > 0 && elapsed < Duration::from_secs(10) {
+            let ready = shown > 0 && measured == shown && waiting == 0;
+            if !ready && elapsed < Duration::from_secs(10) {
                 return false;
             }
-            println!("perf scrollbar: {measured} rows measured off screen in {:?} after the chat opened", app.measuring_took());
-            check(waiting == 0 && measured > 0, &format!("every row is measured ({measured} measured, {waiting} waiting)"));
+            if ready {
+                println!("perf scrollbar: {measured} rows measured off screen in {:?} after the chat opened", app.measuring_took());
+            }
+            check(ready, &format!("every row is measured ({measured}/{shown} measured, {waiting} waiting)"));
             let misfits = misfits();
             check(misfits.is_empty(), &format!("each drawn row is as tall as measured off screen ({} differ: {})", misfits.len(), misfits.join("; ")));
             true
@@ -583,12 +603,12 @@ pub(super) fn scrollbar_check(out: String) {
     ];
     stages.extend(long);
     stages.extend(pass(state.clone(), "first pass up by wheel", false, false, true, 74));
-    stages.push(("all pages", Box::new(|app, window, elapsed| {
+    stages.push(("all pages", Box::new(|app, _, elapsed| {
         let (_, (measured, waiting)) = app.measured_height("");
         if waiting > 0 && elapsed < Duration::from_secs(10) {
             return false;
         }
-        let shown = rows(window).len();
+        let shown = app.active_messages().map_or(0, |m| m.row_count());
         check(shown >= 300, &format!("reading up to the top brought the whole chat: {shown} rows"));
         check(waiting == 0 && measured == shown, &format!("and every row of it is measured ({measured} measured, {waiting} waiting)"));
         true
@@ -624,11 +644,12 @@ pub(super) fn scrollbar_check(out: String) {
     stages.push(drag("dragging the thumb to the end", 1.3, |thumb, _| {
         check((thumb.top + thumb.height - thumb.track_bottom).abs() <= 1.5, &format!("a thumb dragged past the end stays at the end of its track ({:.1}, track to {:.1})", thumb.top + thumb.height, thumb.track_bottom));
     }));
-    stages.push(("dragged to the end", Box::new(|_, _, elapsed| {
+    stages.push(("dragged to the end", Box::new(move |_, _, elapsed| {
         if elapsed < Duration::from_millis(800) {
             return false;
         }
         let (visible, numbers) = super::scroll_checks::last_row_visible();
+        shot(&released, "scrollbar-03-released");
         check(visible && report().follows, &format!("a thumb dragged to the end shows the last row and follows again (follows {}): {numbers}", report().follows));
         true
     })));
@@ -656,11 +677,11 @@ pub(super) fn scrollbar_check(out: String) {
         app.to_latest();
         true
     })));
+    let added = Rc::new(std::cell::Cell::new(None::<Instant>));
     stages.push(("a thousand rows", Box::new({
-        let mut since: Option<Instant> = None;
-        let mut measured_at: Option<u128> = None;
-        move |app, window, elapsed| {
-            let Some(added) = since else {
+        let since = added.clone();
+        move |app, _, elapsed| {
+            if since.get().is_none() {
                 if elapsed < Duration::from_millis(500) {
                     return false;
                 }
@@ -669,39 +690,61 @@ pub(super) fn scrollbar_check(out: String) {
                     turn(SESSION, i, &mut turns);
                 }
                 check(control("/__control/upsert", &json!({"session": SESSION, "turns": turns})).is_ok(), &format!("the Host adds {} rows", turns.len()));
-                since = Some(Instant::now());
+                since.set(Some(Instant::now()));
                 return false;
-            };
-            let messages = rows(window);
-            let shown = messages.len();
+            }
+            let Some(messages) = app.active_messages() else { return false };
             let last_id = format!("{SESSION}-{}-a", FOLLOW_TURNS - 1);
-            let complete = messages.last().is_some_and(|row| row.id == last_id.as_str());
-            let (_, (measured, waiting)) = app.measured_height("");
-            // (The book counts the rows as of its last update.)
-            if (!complete || shown < 1000 || waiting > 0 || measured != shown) && elapsed < Duration::from_secs(12) {
-                return false;
-            }
-            let took = *measured_at.get_or_insert_with(|| added.elapsed().as_millis());
-            println!("perf scrollbar: the last measuring pass took {:?}", app.measuring_took());
-            // The follower is pinned to the end on the next frames.
-            if !super::scroll_checks::last_row_visible().0 && elapsed < Duration::from_secs(14) {
-                return false;
-            }
-            // What each change to the chat's rows costs the book.
-            let start = Instant::now();
-            for _ in 0..20 {
-                app.measure_rows();
-            }
-            let update = start.elapsed().as_micros() / 20;
-            println!("perf scrollbar: {shown} rows shown and measured within {took} ms of the Host adding them; one update of the book over them takes {update} µs");
-            check(complete, &format!("the mixed transcript ends with {last_id}"));
-            check(shown >= 1000 && waiting == 0 && measured == shown, &format!("a chat of {shown} rows is measured ({measured} measured, {waiting} waiting)"));
+            let shown = messages.row_count();
+            let complete = shown >= 1000 && messages.row_data(shown - 1).is_some_and(|row| row.id == last_id.as_str());
             let (visible, numbers) = super::scroll_checks::last_row_visible();
-            check(visible && report().follows, &format!("a follower stays at the end as the rows arrive (follows {}): {numbers}", report().follows));
-            let thumb = thumb();
-            check(thumb.is_some_and(|t| (t.top + t.height - t.track_bottom).abs() <= 1.5), &format!("and the thumb is at the end of its track: {thumb:?}"));
+            if (!complete || !visible || !report().follows) && elapsed < SEGMENT {
+                return false;
+            }
+            check(complete, &format!("the Host update includes the final reply {last_id}"));
+            check(visible && report().follows, &format!("the last reply is visible while earlier rows are measured: {numbers}"));
             true
         }
+    })));
+    // Off-screen work yields to painting. Require progress in bounded
+    // segments without confusing the arrival of the tail with completion.
+    for remaining in [400, 300, 200, 100] {
+        stages.push(("measure older rows", Box::new(move |app, _, elapsed| {
+            let (_, (measured, waiting)) = app.measured_height("");
+            let reached = measured + waiting >= 1000 && waiting <= remaining;
+            if !reached && elapsed < SEGMENT {
+                return false;
+            }
+            check(reached, &format!("at most {remaining} rows left to measure ({measured} measured, {waiting} waiting)"));
+            true
+        })));
+    }
+    stages.push(("all rows measured", Box::new(move |app, _, elapsed| {
+        let (_, (measured, waiting)) = app.measured_height("");
+        if waiting > 0 && elapsed < SEGMENT {
+            return false;
+        }
+        let Some(messages) = app.active_messages() else { return false };
+        let shown = messages.row_count();
+        let last_id = format!("{SESSION}-{}-a", FOLLOW_TURNS - 1);
+        let complete = shown > 0 && messages.row_data(shown - 1).is_some_and(|row| row.id == last_id.as_str());
+        let took = added.get().expect("turns added").elapsed().as_millis();
+        println!("perf scrollbar: the last measuring pass took {:?}", app.measuring_took());
+        // What each change to the chat's rows costs the book.
+        let start = Instant::now();
+        for _ in 0..20 {
+            app.measure_rows();
+        }
+        let update = start.elapsed().as_micros() / 20;
+        println!("perf scrollbar: {shown} rows shown, {measured} measured, {waiting} waiting {took} ms after the Host added them; one update of the book over them takes {update} µs");
+        check(complete, &format!("the mixed transcript ends with {last_id}"));
+        check(shown >= 1000 && waiting == 0 && measured == shown, &format!("a chat of {shown} rows is measured ({measured} measured, {waiting} waiting)"));
+        let (visible, numbers) = super::scroll_checks::last_row_visible();
+        shot(&grown, "scrollbar-04-grown");
+        check(visible && report().follows, &format!("a follower stays at the end as the rows arrive (follows {}): {numbers}", report().follows));
+        let thumb = thumb();
+        check(thumb.is_some_and(|t| (t.top + t.height - t.track_bottom).abs() <= 1.5), &format!("and the thumb is at the end of its track: {thumb:?}"));
+        true
     })));
     run_stages(stages);
 }
@@ -733,6 +776,16 @@ mod settling_tests {
         gate.acted(-1200.0);
         for _ in 0..3 { assert_eq!(gate.poll(-1200.0, 99, false, true, true), Step::Wait); }
         assert_eq!(gate.poll(-1200.0, 99, false, true, true), Step::End);
+    }
+
+    #[test]
+    fn opening_thumb_needs_two_still_polls_after_the_last_measurement() {
+        let mut gate = StepGate::default();
+        for _ in 0..5 {
+            assert_eq!(gate.poll(-900., 93, true, true, false), Step::Wait);
+        }
+        assert_eq!(gate.poll(-900., 93, false, true, false), Step::Wait);
+        assert_eq!(gate.poll(-900., 93, false, true, false), Step::Advance);
     }
 
     #[test]

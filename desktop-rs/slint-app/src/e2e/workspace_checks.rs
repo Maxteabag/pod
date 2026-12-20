@@ -137,6 +137,12 @@ pub(super) fn composer_check(out: String) {
                 return false;
             }
             check(view().quota_notice.starts_with("Claude is out of quota"), &format!("the quota notice shows: {:?}", view().quota_notice));
+            let pane = app_now().active_id();
+            let bounds = |id: &str| native_ui_checks::element(&format!("{id}:{pane}")).as_ref().map(rect);
+            let boxes = (bounds("steer-chip"), bounds("queue-manage"), bounds("composer-surface"));
+            check(matches!(boxes, (Some((x, _, _, _)), Some((right, _, width, _)), Some((editor, _, span, _)))
+                if (x - editor).abs() <= 1.0 && (right + width - editor - span).abs() <= 1.0),
+                &format!("queue and Manage align with the composer edges: {boxes:?}"));
             gallery::labels::quota(window);
             shot(&out2, "composer-01-notices");
             app_now().focus_composer();

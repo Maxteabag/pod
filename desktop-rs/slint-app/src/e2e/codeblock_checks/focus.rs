@@ -18,7 +18,7 @@ fn docked(window: &AppWindow) -> bool {
 }
 
 pub(super) fn stages(out: String) -> Vec<Stage> {
-    let folded = out.clone();
+    let returned = out.clone();
     vec![
         (
             "transcript focus in chat",
@@ -62,7 +62,7 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
             }),
         ),
         (
-            "focus the folded chat beside the dock",
+            "return to the editor beside the dock",
             Box::new(move |app, window, elapsed| {
                 if elapsed < Duration::from_millis(300) {
                     return false;
@@ -72,37 +72,17 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
                 check(
                     docked(window)
                         && !app.engine.borrow().panes().active_is_artifact()
-                        && focused == Some(format!("chat:{id}")),
-                    &format!(
-                        "Ctrl+Alt+Left gives the keyboard to chat {id} with the dock open, got {focused:?}"
-                    ),
-                );
-                check(
-                    element(&format!("composer-box:{id}")).is_none(),
-                    "the empty composer occupies no space",
-                );
-                shot(&folded, "codeblocks-04-folded");
-                headless::press("i");
-                true
-            }),
-        ),
-        (
-            "type beside the dock",
-            Box::new(|app, window, elapsed| {
-                if elapsed < Duration::from_millis(300) {
-                    return false;
-                }
-                let id = app.active_id();
-                let focus = keyboard_region(window);
-                check(
-                    docked(window)
                         && app.active_report().composer_focused
-                        && focus == Some(format!("composer-box:{id}"))
-                        && element(&format!("composer-box:{id}"))
-                            .is_some_and(|e| e.size().height >= 24.),
-                    &format!("i opens the editor in {id} beside code, got {focus:?}"),
+                        && focused == Some(format!("composer-box:{id}")),
+                    &format!("Ctrl+Alt+Left returns to the composer in {id} beside code, got {focused:?}"),
                 );
-                headless::type_text("Review 42");
+                check(
+                    app.active_draft().is_empty()
+                        && element(&format!("composer-box:{id}")).is_some_and(|e| e.size().height >= 24.),
+                    "the empty editor is visible and ready for typing",
+                );
+                shot(&returned, "codeblocks-04-returned");
+                headless::type_text("inspect 42");
                 true
             }),
         ),
@@ -113,7 +93,7 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
                     return false;
                 }
                 check(
-                    docked(window) && app.active_draft() == "Review 42",
+                    docked(window) && app.active_draft() == "inspect 42",
                     &format!(
                         "the chat receives exactly the typed text, got {:?}",
                         app.active_draft()

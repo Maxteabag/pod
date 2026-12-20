@@ -4,7 +4,7 @@
 //! moves when it comes), a dot on it when a message arrives below while
 //! the reader is up, which stays while a reply streams and after it
 //! finished below, and it brings the chat back to its end, where both go.
-//! Stop says its word beside its icon in the composer's one line. A draft
+//! Stop replaces the mic on the same baseline after a send. A draft
 //! that grows the composer to several lines leaves the window's scale and
 //! size as they were. During a turn the strip above the composer lists
 //! each waiting message with Send now; a Send now the Host refuses says the
@@ -133,8 +133,11 @@ pub fn buttons_check(out: String) {
     let direct_stop_baseline = stop_baseline.clone();
     let direct_stop_count = stop_baseline.clone();
     let steer_stop_baseline = stop_baseline.clone();
+    let idle_center = Rc::new(Cell::new(None));
+    let idle = idle_center.clone();
+    let mut settled_frame = None;
     let stages: Vec<Stage> = vec![
-        ("ready", Box::new(|app, window, elapsed| {
+        ("ready", Box::new(move |app, window, elapsed| {
             let open = app.engine.borrow().conversation("rachel").is_some_and(|c| !c.loading() && !c.rows().is_empty());
             if !open || !report().composer_focused || elapsed < Duration::from_millis(300) {
                 return false;
@@ -143,6 +146,7 @@ pub fn buttons_check(out: String) {
             check(!drawn("composer-stop"), "an idle agent shows no Stop button");
             check_window_size_free(window, "with the composer one line high");
             ONE_LINE.with(|line| line.set(element("composer-editor").map_or(0.0, |e| e.size().height)));
+            idle.set(element("composer-voice").map(|e| e.absolute_position().y + e.size().height / 2.));
             headless::type_text(LONG_DRAFT);
             true
         })),
@@ -178,14 +182,29 @@ pub fn buttons_check(out: String) {
             check(set.is_ok(), &format!("Rachel works: {set:?}"));
             true
         })),
-        ("stop shown", Box::new(move |_, _, elapsed| {
-            if !drawn("composer-stop") {
+        ("stop shown", Box::new(move |_, window, elapsed| {
+            let Some(button) = element("composer-stop") else {
                 check(elapsed < Duration::from_secs(5), "while the agent works the composer shows Stop");
                 return elapsed >= Duration::from_secs(5);
+            };
+            // The editor has already shrunk when the outer composer is
+            // still animating. Record a fresh frame in the final slot.
+            let stop = button.size();
+            let center = button.absolute_position().y + stop.height / 2.;
+            let aligned = idle_center.get().is_some_and(|y| (center - y).abs() <= 1.);
+            if elapsed < Duration::from_secs(3) {
+                if !aligned {
+                    settled_frame = None;
+                    return false;
+                }
+                if headless::frames_drawn() == *settled_frame.get_or_insert_with(headless::frames_drawn) {
+                    window.window().request_redraw();
+                    return false;
+                }
             }
-            let stop = element("composer-stop").map(|e| e.size()).unwrap_or_default();
+            check(aligned, &format!("Stop settles at the idle mic center {:?}, got {center}", idle_center.get()));
             let editor = element("composer-editor").map(|e| e.size()).unwrap_or_default();
-            check(stop.width >= 28.0 && (stop.width - stop.height).abs() <= 2.0, &format!("Standard mode Stop is a sleek circular button: {}x{}", stop.width, stop.height));
+            check(stop.width >= 28.0 && (stop.width - stop.height).abs() <= 2.0, &format!("Stop has a square hit target: {}x{}", stop.width, stop.height));
             check(!drawn("composer-send"), "while busy with an empty draft, Send stays hidden");
             check(stop.height <= editor.height + 0.5, &format!("and keeps the composer one line high: Stop {} tall, the line {}", stop.height, editor.height));
             shot(&out2, "buttons-02-stop");

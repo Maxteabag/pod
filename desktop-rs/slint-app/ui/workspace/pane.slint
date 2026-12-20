@@ -9,6 +9,7 @@ import { Palette, ChatLook, Look, ChatText, SendFlight, ChromeText } from "../th
 import { Composer, MentionBridge, QueueStrip } from "../composer.slint";
 import { LaunchHub } from "../launch.slint";
 import { Transcript } from "../transcript.slint";
+import { ArtifactBridge } from "../artifacts.slint";
 import { AgentDialogs } from "../agent_dialogs.slint";
 import { FindBridge, FindBar } from "../find_bar.slint";
 import { HostDownCard, HostDownBridge } from "../host_down.slint";
@@ -118,6 +119,8 @@ export component Pane inherits Rectangle {
             root.to-latest-seen = root.pane.to-latest;
             transcript.scroll-to-latest();
         }
+        // A reader can scroll after J/K queued a card position and before
+        // the pane receives it. Consume cancelled requests without moving.
         if (root.scroll-request-seen != root.pane.scroll-request) {
             root.scroll-request-seen = root.pane.scroll-request;
             if (root.pane.scroll-kind == "row") {
@@ -126,13 +129,15 @@ export component Pane inherits Rectangle {
                 transcript.keep-row(Math.round(root.pane.scroll-amount));
             } else if (root.pane.scroll-kind == "pages") {
                 transcript.scroll-pages(root.pane.scroll-amount);
-            } else {
+            } else if (root.pane.scroll-kind != "card" || (root.pane.active && ArtifactBridge.card-seek-active())) {
                 transcript.scroll-by(root.pane.scroll-amount * Grid.pixel, "seek");
             }
         }
         if (root.seek-request-seen != root.pane.seek-request) {
             root.seek-request-seen = root.pane.seek-request;
-            transcript.seek-row(root.pane.seek-index, root.pane.seek-down);
+            if (root.pane.active && ArtifactBridge.card-seek-active()) {
+                transcript.seek-row(root.pane.seek-index, root.pane.seek-down);
+            }
         }
         if (root.stopped-seen != root.pane.stopped) {
             root.stopped-seen = root.pane.stopped;
@@ -217,6 +222,11 @@ export component Pane inherits Rectangle {
         triggered => {
             let request = root.pending-focus;
             root.pending-focus = "";
+            // A newly mounted chat can still have a queued focus request
+            // when Ctrl+F opens. Leave typed search words in the field.
+            if (FindBridge.open && FindBridge.pane == root.pane.id && FindBridge.focus-on-open) {
+                return;
+            }
             root.take-focus(request);
         }
     }

@@ -297,29 +297,29 @@ impl App {
             self.publish_pane(index, view);
         }
     }
-    /// Scrolls the active transcript by `delta` px (down for positive).
-    pub fn scroll_by(&self, delta: f32) {
+    fn request_scroll(&self, kind: &'static str, amount: f32) {
         self.bump(|p| {
             p.scroll_request += 1;
-            p.scroll_amount = delta;
-            p.scroll_kind = "";
+            p.scroll_amount = amount;
+            p.scroll_kind = kind;
         });
+    }
+    /// Scrolls the active transcript by `delta` px (down for positive).
+    #[cfg(feature = "e2e")]
+    pub fn scroll_by(&self, delta: f32) {
+        self.request_scroll("pixels", delta);
+    }
+    /// A pixel adjustment that expires when the reader cancels card navigation.
+    pub fn scroll_card_by(&self, delta: f32) {
+        self.request_scroll("card", delta);
     }
     /// Scrolls the active transcript by `pages` of its height.
     pub fn scroll_pages(&self, pages: f32) {
-        self.bump(|p| {
-            p.scroll_request += 1;
-            p.scroll_amount = pages;
-            p.scroll_kind = "pages";
-        });
+        self.request_scroll("pages", pages);
     }
     /// Brings row `index` of the active transcript to the top of its view.
     pub fn scroll_to_row(&self, index: usize) {
-        self.bump(|p| {
-            p.scroll_request += 1;
-            p.scroll_amount = index as f32;
-            p.scroll_kind = "row";
-        });
+        self.request_scroll("row", index as f32);
     }
 
     /// Brings row `index` of the active transcript into view by the rows'
