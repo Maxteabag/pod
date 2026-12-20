@@ -4,6 +4,7 @@ set -euo pipefail
 sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
 case "$model" in
+    scripted-contract-direct|scripted-contract-late|scripted-contract-conflict|scripted-contract-spoof) ;;
     scripted-updates-success|scripted-updates-codex|scripted-updates-claude|scripted-updates-direct|scripted-updates-wrapped|scripted-updates-quiet|scripted-updates-truncated|scripted-updates-session|scripted-updates-conversation) ;;
     scripted-whole-unheld|scripted-whole-unheld-claude|scripted-whole|scripted-whole-claude|scripted-whole-plain|scripted-whole-restore|scripted-whole-fact) ;;
     scripted-cache-choice-a-claude|scripted-cache-choice-b-claude) ;;
@@ -33,6 +34,7 @@ if [[ "$model" == scripted-* || "$model" == mixed-stub ]]; then scenario=S02; te
 if [[ "$model" == scripted-scope* || "$model" == scripted-unique* ]]; then scenario=S01; fi
 if [[ "$model" == scripted-publication ]]; then scenario=S01; fi
 if [[ "$model" == scripted-updates-* ]]; then scenario=S10; fi
+if [[ "$model" == scripted-contract-* ]]; then scenario=S11; fi
 if [[ "$model" == scripted-checkout ]]; then scenario=S04; fi
 if [[ "$model" == scripted-decision ]]; then scenario=S06; fi
 if [[ "$model" == scripted-quota ]]; then scenario=quota; fi
@@ -84,6 +86,11 @@ if [[ "$model" == offline-stub ]]; then
 fi
 if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub || "$model" == failure-stub ]]; then
     driver=repair.py
+    if [[ "$model" == scripted-contract-* ]]; then
+        driver=contract.py
+        git archive ac9a0523f6b3bd0ecc134157d08bdfe89a22681c server-rs/tools/casual-lab/pending_policy.py |
+            tar -xf - -C "$scratch/scripts/casual-eval"
+    fi
     if [[ "$model" == scripted-updates-* ]]; then
         driver=milestones.py
         git archive 963155f4a7a1e281ff1b3141f293158ebcf86167 server-rs/tools/casual-lab/milestone.py |
@@ -271,6 +278,10 @@ if [[ $# == 2 ]]; then
         fi
         if [[ "$model" == scripted-updates-* ]]; then
             python3 -B scripts/casual-round1/milestones.py --audit "$out/transcript.jsonl" |
+                tee "$out/checks.json"
+        fi
+        if [[ "$model" == scripted-contract-* ]]; then
+            python3 -B scripts/casual-round1/contract.py --audit "$out/transcript.jsonl" |
                 tee "$out/checks.json"
         fi
         tail -1 "$out/transcript.jsonl"

@@ -130,6 +130,8 @@ pub enum Action {
     Citation,
     /// Refresh pending constraints on the actor thread before publishing.
     Scope { turn: u64 },
+    /// The owner asked for a source that could not yet be verified.
+    AwaitContract { turn: u64, directory: [u8; 32] },
     Inventory {
         turn: u64,
         snapshot: Box<TestInventory>,

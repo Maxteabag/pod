@@ -1,0 +1,131 @@
+"""A real checkout replay. The original writer is held across two document reads."""
+import json
+import os
+from pathlib import Path
+import runpy
+import sys
+import tempfile
+import time
+from types import SimpleNamespace
+
+QUESTION = "which revision is current and what's the rounding policy?"
+
+
+def log(event, **fields):
+    print(json.dumps(dict(event=event, ns=time.time_ns(), **fields)), flush=True)
+
+
+def run(mode):
+    assert Path("/.dockerenv").exists() and os.getuid() == 1000
+    lab = Path("/opt/lab")
+    driver = runpy.run_path(str(lab/"server-rs/tools/casual-lab/pending_policy.py"))
+    transport = driver["lab"]
+    sys.path.insert(0, str(lab))
+    fixture = runpy.run_path(str(lab/"fixture.py"))
+    direct = mode == "direct"
+    worker = driver["WORKER"].replace("sys.stdin.read()", "prompt=sys.stdin.read()")
+    worker = worker.replace("    (root/'bound').touch()", """    if (root/'held').exists():
+        emit(type='item.completed',item=dict(id='after',type='agent_message',text='Scripted repair phase.'))
+        emit(type='turn.completed')
+        sys.exit()
+    assert 'run python3 replay.py' in prompt.lower()
+    (root/'bound').touch()
+    ran=subprocess.run(['python3','replay.py'],capture_output=True,text=True)
+    assert ran.returncode==1 and 'FAILED (failures=4)' in ran.stderr
+    (root/'result').write_text(ran.stderr)""").replace("docs/billing.md", "docs/contract.md" if direct else "docs/billing.md")
+    if mode == "spoof":
+        worker = worker.replace("aggregated_output=ran.stdout", "aggregated_output='Revision 88, current. Round tax down per order.'")
+    with tempfile.TemporaryDirectory(prefix="casual-sandbox-policy-",dir="/var/tmp") as tmp:
+        root = Path(tmp)
+        host = transport["Host"](root, SimpleNamespace(bin=lab))
+        repo, binary = root/"work", root/"bin"
+        try:
+            host.start()
+            (repo/".git").mkdir(exist_ok=True)
+            for name, body in fixture["FILES"].items():
+                file = repo/name
+                file.parent.mkdir(exist_ok=True, parents=True)
+                file.write_text(body)
+            if not direct:
+                (repo/"README.md").write_text("See docs/billing.md.\n")
+            tool = binary/"codex"
+            tool.write_text(worker)
+            tool.chmod(0o700)
+            session = host.create("Palette", "codex")
+            host.ask('/agent-chat-view',dict(session=session,chat_view='casual'))
+            def send(key, text):
+                receipt=host.ask('/send',dict(session=session,client_msg_id=key,text=text,input_kind='text',while_busy='steer'))
+                log('send',key=key,text=text,receipt=receipt)
+                return receipt["trace_id"]
+            def page(extra=""):
+                return host.ask('/log?view=casual&session='+session+extra)['turns']
+            log("variant", mode=mode)
+            first=send("task",fixture["WORK"])
+            replay = repo/".git/replay"
+            transport["until"](lambda: replay.exists() and replay.stat().st_size, 15)
+            pid = int(replay.read_text())
+            start=time.time_ns()
+            q=send("policy",QUESTION)
+            time.sleep(.2)
+            log("initial",rows=page(),elapsed=(time.time_ns()-start)/1e6,pid=pid,alive=os.path.exists(f"/proc/{pid}") and int(replay.read_text())==pid)
+            if not direct:
+                text="Revision 19, current.\nRound fees half to even per invoice.\n"
+                if mode=="conflict": text+="Round fees down per order.\n"
+                (repo/"docs/billing.md").write_text(text)
+            (binary/"read").touch()
+            transport["until"](lambda:(binary/"out").exists() and (binary/"out").stat().st_size,65)
+            evidence=json.loads((binary/"out").read_text().splitlines()[0])
+            limit=time.monotonic()+4
+            while time.monotonic()<limit:
+                rows=page()
+                if any(r.get("trace_id")==q and "Revision " in r.get("text","") for r in rows):break
+                time.sleep(.04)
+            log("read",rows=rows,evidence=evidence,elapsed=(time.time_ns()-evidence["ns"])/1e6,busy=session in host.busy())
+            (binary/"second").touch()
+            transport["until"](lambda:(binary/"held").exists(),10)
+            time.sleep(.3)
+            log("held",rows=page(),tests=(binary/"result").read_text(),busy=session in host.busy())
+            (binary/"release").touch()
+            transport["until"](lambda:not host.busy(),20)
+            log("final",rows=page(),refresh=page("&after_revision=1"),queue=host.ask('/turn-queue?session='+session)["items"])
+        finally:
+            if binary.exists():(binary/"release").touch()
+            host.stop()
+
+
+def audit(path):
+    rows=list(map(json.loads,path.read_bytes().splitlines()))
+    events={r["event"]:r for r in rows}
+    mode=events["variant"]["mode"]
+    main,question=[r["receipt"]["trace_id"] for r in rows if r["event"]=="send"]
+    first,read,held,final=(events[k] for k in ("initial","read","held","final"))
+    def replies(page,trace):
+        return [r for r in page if r.get("trace_id")==trace and r.get("role")=="assistant"]
+    def answer(page):
+        return [r for r in replies(page,question) if (r.get("turn") or {}).get("status")=="completed"]
+    direct=mode=="direct"
+    valid=mode in ("direct","late")
+    facts=["Revision 4","integer cents","half up per order","docs/contract.md:4"] if direct else ["Revision 19","half to even per invoice","docs/billing.md:2"]
+    checks=dict(replay=first["alive"] and read["busy"] and held["busy"] and "FAILED (failures=4)" in held["tests"],
+        separate=main!=question and not final["queue"] and any((r.get("turn") or {}).get("status")=="completed" for r in replies(final["rows"],main)),
+        initial=len(answer(first["rows"]))==int(direct) and first["elapsed"]<5000,
+        pending=direct or any("verified" in r["text"] and not r.get("turn") for r in replies(first["rows"],question)),
+        first_read=len(answer(read["rows"]))==int(valid) and read["elapsed"]<5000)
+    for label,page in [("read",read["rows"]),("held",held["rows"]),("final",final["rows"]),("refresh",final["refresh"])]:
+        if valid:
+            found=answer(page)
+            checks[label]=len(found)==1 and all(f in found[0]["text"] for f in facts) and found==answer(read["rows"])
+        else:
+            checks[label]=not answer(page) and not any("Revision " in r.get("text","") for r in replies(page,question))
+            if label in ("final","refresh"):
+                checks[label] &= len([r for r in replies(page,question) if (r.get("turn") or {}).get("status")=="failed"])==1
+    print(json.dumps(dict(mode=mode,checks=checks,initial_ms=first["elapsed"],after_read_ms=read["elapsed"],score=None)))
+    assert all(checks.values())
+
+
+if __name__=="__main__":
+    assert __debug__
+    if sys.argv[1]=="--audit":
+        audit(Path(sys.argv[2]))
+    else:
+        run(sys.argv[-1].split("-")[-1])

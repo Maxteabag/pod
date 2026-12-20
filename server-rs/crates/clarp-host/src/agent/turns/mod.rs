@@ -72,6 +72,23 @@ impl Worker {
 
     /// Does what the actor decided, and tells the clients what changed.
     pub(super) fn after(&mut self, mut out: Outputs) {
+        if (out.changed.conversation || out.changed.status)
+            && self.actor.as_ref().is_some_and(|actor| actor.has_contract_questions())
+            && super::chat_view(&self.setup) == clarp_kernel::chat_view::View::Casual
+        {
+            let now = self.now_ms();
+            let cwd = std::path::Path::new(&self.setup.record.cwd);
+            let allowed = !self.setup.record.bound();
+            if let Some(actor) = self.actor.as_mut() {
+                match actor.answer_contracts(now, |directory, call| {
+                    if !allowed || directory != crate::casual::contract::directory(cwd) { return None; }
+                    crate::casual::contract::lookup(cwd, Some(call))
+                }) {
+                    Ok(updated) => out.changed.conversation |= updated,
+                    Err(error) => eprintln!("clarp-host: failed to resolve a contract question: {error}"),
+                }
+            }
+        }
         // Freeze the inventory before a subsequent task can change the
         // checkout. The actor requests a rescan only for an observed repair.
         if out.changed.status

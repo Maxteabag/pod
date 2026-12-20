@@ -42,6 +42,7 @@ use clarp_kernel::conversation::{
 use clarp_kernel::failures;
 pub mod bookkeeping;
 mod casual_check;
+mod casual_contract;
 pub use casual_check::implementation_note;
 pub mod casual_results;
 mod casual_updates;
@@ -417,6 +418,7 @@ pub struct Actor {
     /// How many notes for the user the newest turn that left one has left: its number and the
     /// count, kept as they are written, for its end ([`TurnEnd::note_count`]).
     turn_notes: (u64, u32),
+    contracts: Vec<casual_contract::Pending>,
     /// The agent's conversation fork, where it has one ([`fork`]).
     fork: fork::Lane,
     /// The process of the turn that ended before it, while it runs: no turn is launched until

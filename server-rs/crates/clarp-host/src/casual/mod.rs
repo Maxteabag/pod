@@ -6,7 +6,7 @@ mod mirror;
 pub(crate) use mirror::published_scope;
 mod recovery;
 mod source;
-pub(crate) use source::inventory;
+pub(crate) use source::{contract, inventory};
 mod switch;
 mod topics;
 
@@ -140,6 +140,18 @@ pub(crate) async fn decide(
         && !member.record.bound()
         && !crate::features::package_control::managed(app)
         && app.config.default_cwd == std::path::Path::new(&member.record.cwd);
+    if can_read && let Some(turn) = observed && contract::asks(text) {
+        let cwd = app.config.default_cwd.clone();
+        let directory = contract::directory(&cwd);
+        let answer = tokio::task::spawn_blocking(move || contract::lookup(&cwd, None)).await;
+        if member.agent.view().status.live.as_ref().map(|l| l.turn.0) == Some(turn) {
+            if let Ok(Some(answer)) = answer {
+                return Ok((Action::Citation, answer));
+            }
+            return Ok((Action::AwaitContract { turn, directory },
+                "I haven’t verified the current revision or rounding rule yet.".into()));
+        }
+    }
     if can_read
         && let Some(turn) = observed
         && source::inventory::question(&words)

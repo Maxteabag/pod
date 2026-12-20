@@ -24,9 +24,6 @@ pub(super) fn answer_end(
         return Ok(None);
     };
     if question.kind != clarp_kernel::journal::kind::MESSAGE
-        || question.seq.checked_add(1) != Some(row.revision / super::REVISION_STEP)
-        // The journal advances each successive display row by a millisecond.
-        || question.ts_ms.saturating_add(1) != row.ts_ms
         || question.turn.is_some()
         || note.text.trim().is_empty()
     {
@@ -40,11 +37,14 @@ pub(super) fn answer_end(
         received: Option<i64>,
         #[serde(rename = "_casual_answered_ms")]
         answered: Option<i64>,
+        #[serde(rename = "_casual_contract")]
+        pending: Option<crate::casual_contract::Pending>,
     }
     let DirectQuestion {
         message,
         received,
         answered,
+        pending,
     } = serde_json::from_slice(&question.body)
         .map_err(|why| crate::ActorError::Corrupt(why.to_string()))?;
     if message.id != id
@@ -56,6 +56,26 @@ pub(super) fn answer_end(
     {
         return Ok(None);
     }
+    let seq = row.revision / super::REVISION_STEP;
+    if let Some(pending) = pending {
+        let Some(receipt) = log.find(&format!("casual-await-{id}"))? else {
+            return Ok(None);
+        };
+        if pending.question != id
+            || pending.trace != *trace
+            || answered.is_some()
+            || receipt.kind != clarp_kernel::journal::kind::AGENT_NOTE
+            || question.seq.checked_add(1) != Some(receipt.seq)
+            || receipt.seq >= seq
+            || !matches!(Entry::from_item(&receipt), Ok(Some(Entry::Note(n))) if n.turn == 0 && n.trace_id == note.trace_id)
+        {
+            return Ok(None);
+        }
+    } else if question.seq.checked_add(1) != Some(seq)
+        || question.ts_ms.saturating_add(1) != row.ts_ms
+    {
+        return Ok(None);
+    }
     // Earlier journals don't have a receive time. Never invent a duration.
     let ended_at_ms = answered.unwrap_or(row.ts_ms);
     let started_at_ms = received.filter(|at| *at <= ended_at_ms);
@@ -64,7 +84,12 @@ pub(super) fn answer_end(
         turn: note.turn,
         closes: note.id.clone(),
         trace_id: Some(trace.clone()),
-        status: "completed".into(),
+        status: if note.text == crate::casual_contract::UNVERIFIED {
+            "failed"
+        } else {
+            "completed"
+        }
+        .into(),
         started_at_ms,
         ended_at_ms,
         tool_count: 0,

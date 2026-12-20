@@ -615,6 +615,7 @@ impl Actor {
             shown_revision: 0,
             remembered: Remembered::default(),
             turn_notes: (0, 0),
+            contracts: Vec::new(),
             fork: fork::Lane::default(),
             lingering: None,
             primed: None,
@@ -651,6 +652,9 @@ impl Actor {
         };
         if let Some((turn, message_seq)) = noting {
             self.turn_notes = (turn.0, self.notes_since(turn, message_seq)?);
+            if self.turn_settings.as_ref().is_some_and(|read| read().chat_view == clarp_kernel::chat_view::View::Casual) {
+                self.recover_contracts(turn, message_seq)?;
+            }
         }
         Ok(())
     }
