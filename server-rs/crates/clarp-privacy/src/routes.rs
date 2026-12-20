@@ -95,6 +95,8 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/clips/{clip}/complete.mp3", OwnerOnly(Clip(1))),
     ("/clips/{clip}/stream", OwnerOnly(Clip(1))),
     ("/client-control/devices", NoWords),
+    ("/client-control/devices/{device_id}/commands", NoWords),
+    ("/client-control/devices/{device_id}/ui", NoWords),
     ("/client-control/devices/{device_id}/state", NoWords),
     ("/client-control/devices/{device_id}/pending", NoWords),
     ("/client-control/schema", NoWords),

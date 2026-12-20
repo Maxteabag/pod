@@ -92,6 +92,7 @@ def test_optional_features_keep_their_introduction_contract():
         272: {"decision_catcher_janitor"},
         273: {"intentions_question_activity"},
         274: {"client_control"},
+        275: {"client_control_v2"},
     }
     offered = features()
     for number, names in expected.items():

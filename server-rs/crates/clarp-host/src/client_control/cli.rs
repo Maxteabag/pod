@@ -1,3 +1,4 @@
+mod wave2;
 use super::*;
 use crate::tools::{ToolAnswer, ToolCall};
 use queue::Dispatch;
@@ -10,7 +11,16 @@ const USAGE: &str = "pod-app [--device ID|ios|desktop|all] [--json] [--wait-ms 0
   menubar add TAB [--index N] | menubar remove TAB | menubar pin-dashboard|unpin-dashboard ID
   theme list|get|set THEME | nav ROUTE | chat open SESSION [--host-id ID]
   audio mute|unmute|speed NUMBER | oracle start [--fresh] [--contact NAME] | oracle stop
-  do ACTION [--params JSON] | preset list|save NAME [JSON]|apply NAME|delete NAME
+  commands [--category NAME] [--search TEXT] | ui
+  open artifact|decision|story|dashboard|media|goal ID | open settings SECTION
+  composer get|clear|send [TEXT] | composer set|append TEXT
+  chat list | chat search QUERY | chat new [NAME] [--backend B] [--model M] [--cwd PATH] [--persona P]
+  chat pin|unpin|snooze|unsnooze|mute|unmute|archive|unarchive SESSION
+  theme-studio open|preview [ID] | theme-studio close|reset | theme-studio delete ID
+  theme-studio set-token KEY VALUE | theme-studio save [NAME]
+  call status|end|mute|unmute|speaker | call start|add|hold|resume|switch|remove SESSION
+  app check-update|apply-update|reload|dismiss-sheet|focus-search|copy-diagnostics
+  do ACTION [--params JSON] [--force] | preset list|save NAME [JSON]|apply NAME|delete NAME
   snapshot | rollback | history [--limit N]
 Lists accept JSON arrays or comma-separated items. Default target is the most recently seen device.
 Inspect state and schema before sending commands. Pending means queued, not applied.";
@@ -36,7 +46,7 @@ impl<'a> Args<'a> {
             };
             let (key, value) = if let Some(pair) = flag.split_once('=') {
                 pair
-            } else if matches!(flag, "json" | "no-activate")
+            } else if matches!(flag, "json" | "no-activate" | "force")
                 || (matches!(flag, "fresh" | "activate")
                     && !matches!(it.peek().copied(), Some("true" | "false")))
             {
@@ -153,7 +163,7 @@ impl<'a> Args<'a> {
                 object(self.flags.remove("params").unwrap_or("{}"))?,
             ),
             ["rollback"] => ("preset.apply", json!({})),
-            _ => return Err(bad(USAGE)),
+            _ => return self.wave2(&words),
         };
         Ok((name.into(), params))
     }
@@ -195,7 +205,13 @@ fn setting<'a>(state: &'a Value, key: &str) -> Result<&'a Value> {
     })
 }
 
-async fn inspect(app: &App, target: &str, words: &[&str]) -> Result<Value> {
+async fn inspect(app: &App, target: &str, args: &mut Args<'_>) -> Result<Value> {
+    let words = args.words.as_slice();
+    let (category, search) = if words == ["commands"] {
+        (args.flags.remove("category"), args.flags.remove("search"))
+    } else {
+        (None, None)
+    };
     let mut values = serde_json::Map::new();
     for d in devices(app, target).await? {
         let s = &d["state"];
@@ -207,6 +223,9 @@ async fn inspect(app: &App, target: &str, words: &[&str]) -> Result<Value> {
                 }
                 state
             }
+            ["commands"] => wave2::filtered(s, category, search),
+            ["ui"] => s["ui"].clone(),
+            ["composer", "get"] => s["ui"]["composer_text"].clone(),
             ["get", key] => setting(s, key)?.clone(),
             ["theme"] | ["theme", "get"] => setting(s, "appearance.theme")?.clone(),
             ["menubar", "get"] => setting(s, "menubar")?.clone(),
@@ -261,11 +280,14 @@ async fn execute(app: &App, call: &ToolCall, args: &mut Args<'_>) -> Result<Valu
     };
     let (action, params) = match words.as_slice() {
         ["state"]
+        | ["commands"]
+        | ["ui"]
+        | ["composer", "get"]
         | ["get", _]
         | ["theme"]
         | ["theme", "get"]
         | ["host", "list"]
-        | ["menubar", "get"] => return inspect(app, &target, &words).await,
+        | ["menubar", "get"] => return inspect(app, &target, args).await,
         ["snapshot"] => {
             args.done()?;
             return snapshot(app, &target).await;
@@ -304,6 +326,7 @@ async fn execute(app: &App, call: &ToolCall, args: &mut Args<'_>) -> Result<Valu
         ),
         _ => args.action()?,
     };
+    let force = matches!(words.as_slice(), ["do", _]) && args.number("force", false)?;
     args.done()?;
     let turn = call
         .env
@@ -326,6 +349,7 @@ async fn execute(app: &App, call: &ToolCall, args: &mut Args<'_>) -> Result<Valu
             params,
             actor,
             wait_ms,
+            force,
         },
         words == ["rollback"],
     )
@@ -337,6 +361,7 @@ pub(crate) async fn tool(app: &App, call: &ToolCall) -> ToolAnswer {
         || call
             .argv
             .iter()
+            .take_while(|s| s.as_str() != "--")
             .any(|s| matches!(s.as_str(), "--help" | "-h"))
         || call.argv[0] == "help"
     {

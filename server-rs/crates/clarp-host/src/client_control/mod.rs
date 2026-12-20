@@ -106,6 +106,7 @@ async fn state_row(app: &App, id: &str, state: Value) -> Result<(u64, Row)> {
         || state["device_id"] != id
         || !matches!(state["platform"].as_str(), Some("ios" | "desktop"))
         || !state["settings"].is_object()
+        || !schema::valid_extensions(&state)
     {
         return Err(bad("invalid_device_state"));
     }

@@ -173,6 +173,8 @@ pub(super) struct Dispatch {
     pub actor: String,
     #[serde(default)]
     pub wait_ms: u64,
+    #[serde(default)]
+    pub force: bool,
 }
 
 fn empty() -> Value {
@@ -190,6 +192,13 @@ async fn enqueue(app: App, request: Dispatch, rollback: bool) -> Result<Vec<Pend
     let targets = devices(&app, &request.target).await?;
     if targets.is_empty() {
         return Err(missing("unknown_device"));
+    }
+    // Validate the entire fanout against a single snapshot before any writes or events.
+    if targets
+        .iter()
+        .any(|d| !schema::accepts(&d["state"], &request.action, request.force))
+    {
+        return Err(bad("unsupported_action"));
     }
     let mut index = Index::load(&app).await?;
     if index.0.iter().filter(|e| e.pending).count() + targets.len() > MAX_PENDING {
