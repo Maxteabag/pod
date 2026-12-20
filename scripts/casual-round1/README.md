@@ -185,3 +185,10 @@ unrelated percentage question during the same tax repair, without a pivot.
 It requires a final answer to each before the original replay exits. Only
 invoice.py should change, so the two unrelated failures should remain.
 The `pivot-preview` control retains the actual preview schedule and pivot.
+
+`scripted-percent-pair` sends both typographic questions before the first
+batch flush during the full checkout repair. With no forwarded stdout,
+the Host must acknowledge uncertainty without naming a batch. The two
+answers must have distinct traces, zero queue depth and the same ongoing
+repair and replay processes before and after. The full verification above
+still applies.

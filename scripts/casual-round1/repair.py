@@ -1,4 +1,4 @@
-"""S02 transport regression. The only scripted provider is the original writer."""
+"""S02 and S05 transport regression. The only scripted provider is the original writer."""
 import json
 import os
 from pathlib import Path
@@ -95,7 +95,7 @@ def trial(root):
         scenario = "S05" if percent else "S02"
         brief, question = SCENARIOS[scenario]
         if percent:
-            if variant == "scripted-percent-curly":
+            if variant in ("scripted-percent-curly", "scripted-percent-pair"):
                 question = question.replace("'", "’")
         elif variant == "scripted-please":
             question = question.replace("? quote ", "? please quote ")
@@ -110,7 +110,7 @@ def trial(root):
             r = host.ask("/send", dict(session=session, input_kind="text", text=text,
                                       client_msg_id=cid, while_busy="steer"))
             log("receipt", cid=cid, receipt=r)
-            if cid == "question":
+            if cid in ("question", "progress"):
                 assert r.get("while_busy") != "take_over" and not r.get("fallback"), r
                 assert not r["queued"] and r["queue_depth"] == 0, r
             return r["trace_id"]
@@ -140,9 +140,22 @@ def trial(root):
             log("replay", trace=first, pid=pid, writer=writer, steerable=False)
 
         running()
+        progress = None
+        if variant == "scripted-percent-pair":
+            at = time.monotonic_ns()
+            progress = send("progress", "How’s it going? Which replay batch finished most recently?")
+            def observed():
+                return next((r for r in rows() if r["role"] == "assistant" and
+                             r.get("trace_id") == progress and r.get("phase") == "final"), None)
+            answer = until(observed, 5)
+            delay = (time.monotonic_ns()-at)/1e6
+            log("progress", row=answer, delay_ms=delay)
+            assert delay <= 5000 and "batch" in answer["text"] and "confirm" in answer["text"]
+            assert not (repo / ".git/batches").exists()
+            running()
         started = time.monotonic_ns()
         second = send("question", question)
-        assert second != first
+        assert second != first and second != progress
 
         question_seen = None
 
@@ -176,6 +189,8 @@ def trial(root):
             log("missed", rows=rows(), queue=host.ask("/turn-queue?session=" + session))
             raise
         log("answer", row=answer, delay_ms=delay)
+        if progress:
+            assert not (repo / ".git/batches").exists() and first != progress
         assert question_seen is not None and question_seen <= delay
         assert delay <= 5000 and (repo / "auth.py").read_text() == FILES["auth.py"]
         running()
