@@ -956,9 +956,9 @@ msgstr "请在“新会话”中选择后端"
 msgid "Choose a contact"
 msgstr "选择联系人"
 
-#. composer, error banner when attaching a file that cannot be read or is too big
-msgid "Choose a readable file no larger than 50 MB"
-msgstr "请选择可读取且不超过 50 MB 的文件"
+#. composer, error banner when attaching a file that cannot be read or is empty
+msgid "Choose a readable, nonempty file"
+msgstr "请选择可读取的非空文件"
 
 #. Keys help (?), on a card in the chat: what a key does, beside the key "1-9"
 msgid "Choose an answer"
@@ -1481,10 +1481,6 @@ msgstr "无法启动默认终端"
 #. composer, error banner: the pasted image could not be kept
 msgid "Could not store the pasted image"
 msgstr "无法保存粘贴的图片"
-
-#. composer, error banner: the pasted image could not be kept; images up to 50 MB
-msgid "Could not store the pasted image (maximum 50 MB)"
-msgstr "无法保存粘贴的图片（最大 50 MB）"
 
 #. agent profile, Backend picker: the Host could not check this backend
 msgid "Couldn't check"

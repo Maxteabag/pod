@@ -163,6 +163,15 @@ fn route_classes_are_unique_and_fail_closed_on_unknown_routes() {
 }
 
 #[test]
+fn upload_writes_do_not_open_a_read_surface() {
+    // The table covers GET/HEAD only. Every upload mutation must fail closed as a read.
+    for route in ["/upload", "/upload/chunked/start", "/upload/chunked/{id}", "/upload/chunked/{id}/finish"] {
+        assert_eq!(class_of(route), None);
+        assert_eq!(effective_class(route), Class::OwnerOnly(Names::Nobody));
+    }
+}
+
+#[test]
 fn operator_status_routes_explicitly_keep_the_restricted_read_policy() {
     for route in ["/audio-central/status", "/host/activity"] {
         assert_eq!(

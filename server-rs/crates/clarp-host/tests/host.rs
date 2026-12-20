@@ -317,6 +317,8 @@ mod transcription_agent;
 mod transcription_errors;
 #[path = "host/transcription_inventory.rs"]
 mod transcription_inventory;
+#[path = "host/uploads.rs"]
+mod uploads;
 #[path = "host/voice_events.rs"]
 mod voice_events;
 #[path = "host/voice_maps.rs"]

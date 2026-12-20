@@ -152,14 +152,10 @@ pub(super) fn capture_window_screenshot_blocking(
         // i18n: Quick chat window capture, error when capturing the selected window fails
         return Err(tr!("Could not capture window screenshot"));
     }
-    let bytes = std::fs::read(&path).map_err(|_| {
-        let _ = std::fs::remove_file(&path);
-        // i18n: Quick chat window capture, error reading the captured screenshot
-        tr!("Could not capture window screenshot")
-    })?;
-    if bytes.is_empty()
-        || bytes.len() as u64 > clarp_core::attachments::MAX_UPLOAD_BYTES
-        || !clarp_core::media::is_png(&bytes)
+    let mut signature = [0; 8];
+    if std::fs::File::open(&path)
+        .and_then(|mut file| std::io::Read::read_exact(&mut file, &mut signature)).is_err()
+        || !clarp_core::media::is_png(&signature)
     {
         let _ = std::fs::remove_file(&path);
         // i18n: Quick chat window capture, error when the screenshot is unavailable for attachment

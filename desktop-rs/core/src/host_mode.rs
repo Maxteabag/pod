@@ -157,7 +157,7 @@ impl HostModeInfo {
     }
 }
 
-fn has_server_info_feature(info: &Object, name: &str) -> bool {
+pub fn has_server_info_feature(info: &Object, name: &str) -> bool {
     let in_capabilities = info
         .get("capabilities")
         .and_then(|c| c.get("features"))

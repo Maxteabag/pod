@@ -50,6 +50,7 @@ impl Engine {
                 .is_some_and(|features| features.iter().any(|f| f.as_str() == Some(name)))
         };
         self.decision_snooze_offered = features_have("decision_snooze");
+        self.chunked_uploads = clarp_core::host_mode::has_server_info_feature(object, "chunked_uploads");
         self.note_upload_image_offer(object);
         self.history.offered = features_have("contact_session_history") && features_have("guarded_session_switch");
         let without_archived = features_have(SNAPSHOT_WITHOUT_ARCHIVED_FEATURE);

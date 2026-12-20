@@ -21,6 +21,8 @@ use clarp_core::tr;
 
 pub mod connectors;
 mod execute;
+mod upload;
+pub use upload::Upload;
 mod focus;
 mod host_update;
 pub use host_update::{HostUpdateStart, HostUpdateStatus};
@@ -316,6 +318,7 @@ pub struct ApiClient {
 }
 
 enum Body {
+    Upload(Upload),
     None,
     Json(Value),
     Bytes { body: Vec<u8>, content_type: String, headers: Vec<(String, String)> },
@@ -712,6 +715,8 @@ impl ApiClient {
         self.runtime.spawn(async move {
             let reply = if let Some(read) = read {
                 this.execute_get_json(&tag, url, auth, generation, read, timeout, mode).await
+            } else if let Body::Upload(upload) = body {
+                this.execute_upload(&tag, url, auth, upload).await
             } else {
                 this.execute_mutate_json(&tag, method, url, auth, body, timeout).await
             };

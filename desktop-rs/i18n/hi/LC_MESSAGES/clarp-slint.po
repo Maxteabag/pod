@@ -976,9 +976,9 @@ msgstr "नया सेशन में कोई बैकएंड चुन�
 msgid "Choose a contact"
 msgstr "कोई संपर्क चुनें"
 
-#. composer, error banner when attaching a file that cannot be read or is too big
-msgid "Choose a readable file no larger than 50 MB"
-msgstr "पढ़ी जा सकने वाली, 50 MB से छोटी फ़ाइल चुनें"
+#. composer, error banner when attaching a file that cannot be read or is empty
+msgid "Choose a readable, nonempty file"
+msgstr "पढ़ी जा सकने वाली ऐसी फ़ाइल चुनें जो खाली न हो"
 
 #. Keys help (?), on a card in the chat: what a key does, beside the key "1-9"
 msgid "Choose an answer"
@@ -1504,10 +1504,6 @@ msgstr "डिफ़ॉल्ट टर्मिनल शुरू नहीं
 #. composer, error banner: the pasted image could not be kept
 msgid "Could not store the pasted image"
 msgstr "पेस्ट की गई इमेज सेव नहीं की जा सकी"
-
-#. composer, error banner: the pasted image could not be kept; images up to 50 MB
-msgid "Could not store the pasted image (maximum 50 MB)"
-msgstr "पेस्ट की गई इमेज सेव नहीं की जा सकी (ज़्यादा से ज़्यादा 50 MB)"
 
 #. agent profile, Backend picker: the Host could not check this backend
 msgid "Couldn't check"

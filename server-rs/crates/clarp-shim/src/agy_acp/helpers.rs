@@ -92,14 +92,14 @@ pub(super) fn prompt_blocks(
             // A link is what every agent of the protocol takes.
             Kind::Link => (true, u64::MAX),
         };
-        if !allowed {
+        let kind = if size > most || (kind != Kind::Link && size > shared::INLINE_MOST - carried) {
+            Kind::Link
+        } else if !allowed {
             refused("not taken")?;
             continue;
-        }
-        if size > most || (kind != Kind::Link && carried + size > shared::ATTACHED_MOST) {
-            refused("too large")?;
-            continue;
-        }
+        } else {
+            kind
+        };
         let name = path
             .file_name()
             .and_then(|name| name.to_str())

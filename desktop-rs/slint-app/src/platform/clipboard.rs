@@ -132,11 +132,6 @@ pub fn attach_image(engine: &mut clarp_engine::Engine, session: &str, png: Vec<u
         engine.report_error(&clarp_core::tr!("Clipboard image is empty or too large"));
         return;
     }
-    if png.len() as u64 > clarp_core::attachments::MAX_UPLOAD_BYTES {
-        // i18n: composer, error banner: the pasted image could not be kept; images up to 50 MB
-        engine.report_error(&clarp_core::tr!("Could not store the pasted image (maximum 50 MB)"));
-        return;
-    }
     let Some(folder) = clarp_core::media::cache_dir().map(|dir| dir.join("clipboard-images")) else {
         // i18n: composer, error banner: the pasted image could not be kept
         engine.report_error(&clarp_core::tr!("Could not store the pasted image"));
