@@ -155,6 +155,7 @@ pub fn is_trivial_prompt(text: &str) -> bool {
                 | "whoa"
                 | "damn"
                 | "lol"
+                | "lol nice"
                 | "lmao"
                 | "haha"
                 | "hahaha"

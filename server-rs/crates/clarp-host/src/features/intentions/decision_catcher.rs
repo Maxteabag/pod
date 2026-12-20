@@ -195,8 +195,12 @@ impl Candidate {
         let (member, _, input) = self.snapshot(app).await?;
         let (cfg, policy) = config(app)?;
         let start = Instant::now();
+        *tokens = None;
         let result = inference::evaluate(app, ("intentions", ID), &member.record, &cfg, &policy, &input).await;
         *latency = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+        if matches!(&result, Err(Failure::Skipped(_))) {
+            *tokens = Some(0);
+        }
         let (answer, usage) = result?;
         *tokens = usage;
         let Some(mut fields) = sanitize(&answer)? else {
@@ -234,10 +238,12 @@ pub(super) fn schedule(app: &App, agent: &str, row: &Row, turn: u64) {
         reference: format!("decision-catcher:{agent}:{}", row.id),
     };
     tokio::spawn(async move {
-        let (mut tokens, mut latency) = (None, 0);
+        // An admission skip costs nothing. Once inference returns, preserve
+        // its actual usage even if a competing write prevents publication.
+        let (mut tokens, mut latency) = (Some(0), 0);
         match candidate.run(&app, &mut tokens, &mut latency).await {
             Ok(outcome) => record(&app, "intentions", ID, outcome, tokens, latency, None),
-            Err(Failure::Skipped(reason)) => record(&app, "intentions", ID, "skipped", Some(0), 0, Some(reason)),
+            Err(Failure::Skipped(reason)) => record(&app, "intentions", ID, "skipped", tokens, latency, Some(reason)),
             Err(Failure::Error(reason, usage)) => {
                 record(&app, "intentions", ID, "error", usage.or(tokens), latency, Some(reason))
             }

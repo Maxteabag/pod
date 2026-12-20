@@ -605,17 +605,15 @@ fn decision_catcher_ignores_invented_options_but_publishes_a_real_choice() {
 fn decision_catcher_publishes_once_and_rechecks_before_writing() {
     let place = Place::new("decision-catcher");
     let (host, listener) = catcher_host(&place);
-    let logged = |reason: &str, n| {
+    let logged = |reason: &str, tokens: u64| {
         wait_for(reason, || {
             catcher(&host)["run_log"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .filter(|r| {
-                    r["reason"] == reason && r["outcome"] == "skipped" && r["tokens_used"] == 0
+                .any(|r| {
+                    r["reason"] == reason && r["outcome"] == "skipped" && r["tokens_used"] == tokens
                 })
-                .count()
-                >= n
         });
     };
     // The scripted backend echoes the text. Hold inference until a competing
@@ -662,7 +660,7 @@ fn decision_catcher_publishes_once_and_rechecks_before_writing() {
     });
     host.send(&first, "Should I deploy now?", "first");
     host.send(&first, "Should I deploy now?", "second");
-    logged("already_asked", 1);
+    logged("already_asked", 0);
     assert_eq!(cards(&first).len(), 1);
 
     let manual = host.new_agent("Manual");
@@ -676,23 +674,23 @@ fn decision_catcher_publishes_once_and_rechecks_before_writing() {
     );
     assert_eq!(status, 201, "{response}");
     respond(held);
-    logged("already_asked", 2);
+    logged("already_asked", 33);
     assert_eq!(cards(&manual).len(), 1);
 
     let replied = host.new_agent("Replied");
     let held = pending(&replied, "ask");
     host.send(&replied, "No, wait.", "answer");
     respond(held);
-    logged("user_replied", 1);
+    logged("user_replied", 33);
     assert!(cards(&replied).is_empty());
 
     let disabled = host.new_agent("Disabled");
     let held = pending(&disabled, "ask-before");
     patch_janitor(&host, "decision_catcher", json!({"enabled":false}));
     respond(held);
-    logged("disabled", 1);
+    logged("disabled", 33);
     host.send(&disabled, "Should I deploy now?", "ask-after");
-    logged("disabled", 2);
+    logged("disabled", 0);
     assert!(cards(&disabled).is_empty());
     assert_eq!(host.get("/attention")["count"], 2);
     assert_eq!(
