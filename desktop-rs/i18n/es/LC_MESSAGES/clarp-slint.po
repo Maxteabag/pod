@@ -981,9 +981,9 @@ msgstr "Elige un backend en Nueva sesión"
 msgid "Choose a contact"
 msgstr "Elegir un contacto"
 
-#. composer, error banner when attaching a file that cannot be read or is too big
-msgid "Choose a readable file no larger than 50 MB"
-msgstr "Elige un archivo legible de 50 MB como máximo"
+#. composer, error banner when attaching a file that cannot be read or is empty
+msgid "Choose a readable, nonempty file"
+msgstr "Elige un archivo legible que no esté vacío"
 
 #. Keys help (?), on a card in the chat: what a key does, beside the key "1-9"
 msgid "Choose an answer"
@@ -1513,10 +1513,6 @@ msgstr "No se pudo iniciar el terminal predeterminado"
 #. composer, error banner: the pasted image could not be kept
 msgid "Could not store the pasted image"
 msgstr "No se pudo guardar la imagen pegada"
-
-#. composer, error banner: the pasted image could not be kept; images up to 50 MB
-msgid "Could not store the pasted image (maximum 50 MB)"
-msgstr "No se pudo guardar la imagen pegada (máximo 50 MB)"
 
 #. agent profile, Backend picker: the Host could not check this backend
 msgid "Couldn't check"

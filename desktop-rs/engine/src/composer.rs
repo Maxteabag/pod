@@ -168,25 +168,25 @@ impl Engine {
     /// a shared filesystem, else uploaded to `/upload`.
     pub fn attach_file(&mut self, session: &str, path: &std::path::Path) {
         on_peer!(self.peer_mut(session), |engine, local| engine.attach_file(local, path));
-        let metadata = std::fs::metadata(path).ok();
-        let valid = metadata.as_ref().is_some_and(|m| m.is_file() && m.len() > 0 && m.len() <= clarp_core::attachments::MAX_UPLOAD_BYTES);
-        if !valid || session.is_empty() {
-            // i18n: composer, error banner when attaching a file that cannot be read or is too big
-            self.set_error(&tr!("Choose a readable file no larger than 50 MB"));
-            return;
-        }
+        use std::io::{Read, Seek};
         let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
         let name = canonical.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let bytes = match std::fs::read(&canonical) {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                eprintln!("Engine: could not read {}: {error}", canonical.display());
-                // i18n: composer, error banner: an attached file could not be read; {} is its name
-                self.set_error(&tr!("Could not read {}", name));
-                return;
-            }
+        let mut head = [0; 64];
+        let opened = || -> std::io::Result<_> {
+            let mut file = std::fs::File::open(&canonical)?;
+            let size = file.metadata()?.len();
+            let n = size.min(64) as usize;
+            file.read_exact(&mut head[..n])?;
+            file.rewind()?;
+            Ok((file, size, n))
         };
-        let content_type = clarp_core::attachments::content_type(&name, &bytes[..bytes.len().min(64)]);
+        let valid = !session.is_empty() && canonical.is_file();
+        let Some((file, size, n)) = valid.then(opened).and_then(Result::ok).filter(|(_, size, _)| *size > 0) else {
+            // i18n: composer, error banner when attaching a file that cannot be read or is empty
+            self.set_error(&tr!("Choose a readable, nonempty file"));
+            return;
+        };
+        let content_type = clarp_core::attachments::content_type(&name, &head[..n]);
         let id = uuid::Uuid::new_v4().to_string();
         let mut attachments = self.attachments(session);
         if self.shared_filesystem() {
@@ -201,8 +201,10 @@ impl Engine {
         self.pending_uploads.insert(tag.clone(), pending.as_object().cloned().unwrap_or_default());
         attachments.push(pending);
         self.store_attachments(session, attachments);
-        let encoded_name = clarp_core::endpoint::percent_encode_segment(&name);
-        self.api.post_bytes(&tag, "/upload", bytes, &content_type, &[("X-File-Name", &encoded_name), ("X-Session", session), ("X-Upload-ID", &id)]);
+        self.api.upload_file(&tag, clarp_net::Upload {
+            file, size, name, content_type, session: session.to_owned(), id,
+            chunked: self.server_info_loaded && self.chunked_uploads,
+        });
     }
 
     pub fn remove_attachment(&mut self, session: &str, id: &str) {

@@ -8,10 +8,13 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use clarp_kernel::media;
 
-use crate::apps::{UPLOAD_MAX, validate_upload_session};
+use crate::apps::validate_upload_session;
 use crate::edge::{ApiError, App, Principal};
 use crate::files::{beneath, open};
 use crate::pairing::Scope;
+
+// Transcript previews are buffered separately from attachment ingestion.
+const PREVIEW_MAX: usize = 50 * 1024 * 1024;
 
 pub(crate) async fn get(
     State(app): State<App>,
@@ -74,16 +77,16 @@ fn read_image(root: &Path, session: &str, name: &str) -> Option<(String, Vec<u8>
     let directory = open(&beneath(&uploads, session), true).ok()?;
     let file = open(&beneath(&directory, name), false).ok()?;
     let meta = file.metadata().ok()?;
-    if !meta.is_file() || meta.len() > UPLOAD_MAX as u64 {
+    if !meta.is_file() || meta.len() > PREVIEW_MAX as u64 {
         return None;
     }
     let mut bytes = Vec::new();
-    file.take(UPLOAD_MAX as u64 + 1)
+    file.take(PREVIEW_MAX as u64 + 1)
         .read_to_end(&mut bytes)
         .ok()?;
     // Neither the file extension nor the sender's declared type is proof.
     let mime = media::detect_mime(&bytes, "", "");
-    (bytes.len() <= UPLOAD_MAX
+    (bytes.len() <= PREVIEW_MAX
         && matches!(
             mime.as_str(),
             "image/png" | "image/jpeg" | "image/gif" | "image/webp"

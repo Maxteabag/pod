@@ -141,6 +141,7 @@ pub fn run(app: &App) {
                 let now = SystemTime::now();
                 let heard = prune_heard(&data_dir.join("heard"), now);
                 let sub_agents = prune_sub_agents(&data_dir.join("sub-agents"), &active, now);
+                crate::apps::sweep_upload_chunks(&data_dir.join("uploads/.upload-chunks"));
                 let uploads = prune_upload_staging(&data_dir.join("uploads"), now);
                 let dormant_logs =
                     codecs

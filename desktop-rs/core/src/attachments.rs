@@ -3,8 +3,6 @@
 
 use serde_json::Value;
 
-pub const MAX_UPLOAD_BYTES: u64 = 50 * 1024 * 1024;
-
 /// MIME type from content first (like QMimeDatabase::MatchContent), then
 /// the extension, else application/octet-stream.
 pub fn content_type(file_name: &str, head: &[u8]) -> String {

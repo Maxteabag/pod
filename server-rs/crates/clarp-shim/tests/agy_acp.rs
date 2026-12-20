@@ -320,6 +320,22 @@ fn a_tool_call_and_its_permission_are_answered_and_recorded() {
 }
 
 #[test]
+fn oversized_media_travels_as_a_file_link() {
+    let place = Place::new("attach-large", "turn");
+    let path = place.dir.join("large.png");
+    std::fs::File::create(&path).unwrap().set_len(65 * 1024 * 1024).unwrap();
+    let mut order = place.order("");
+    order.attachments = vec![path.display().to_string()];
+    let (printed, status) = place.run(&order);
+    assert!(status.success());
+    assert!(driver(&printed, "not_attached").is_empty());
+    let block = &place.sent_of("session/prompt")[0]["params"]["prompt"][1];
+    assert_eq!(block["type"], "resource_link");
+    assert_eq!(block["uri"], format!("file://{}", path.display()));
+    assert!(block.get("data").is_none());
+}
+
+#[test]
 fn attached_files_go_as_pictures_and_links_and_sounds_only_where_taken() {
     let place = Place::new("attach", "turn");
     let uploads = place.dir.join("uploads/s");

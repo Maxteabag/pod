@@ -22,6 +22,7 @@ listed below.
 
 | Host contract | Min iOS contract | Host release | What changed |
 |---|---|---|---|
+| `276` (Rust only) | 1 | Chat attachments | `chunked_uploads` adds POST /upload/chunked/start, PUT /upload/chunked/{id} with X-Chunk-Offset, POST /upload/chunked/{id}/finish and DELETE /upload/chunked/{id}. POST /upload streams to disk without a per-file cap. Both paths share upload IDs and results. |
 | `275` (Rust only) | 1 | Client command discovery | `client_control_v2` adds POST /client-control/state, per-device commands and UI, live schema and dynamic dispatch. Contract 274 state and commands still work. |
 | `274` (Rust only) | 1 | Client control | `client_control` adds device state and schema, queued commands and receipts, presets, settings snapshots and the `client_control.command` event. |
 | `273` (Rust only) | 1 | Q&A activity | `intentions_question_activity` means questions no longer inherit owner-wide worker sessions, jobs or activity summaries. Committed conversation fork replies can answer questions while the main turn runs. |

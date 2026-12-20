@@ -748,3 +748,62 @@ async fn switching_host_drops_an_unsent_selection_and_does_not_delay_the_new_hos
 
 #[path = "clients/focus.rs"]
 mod focus;
+
+#[tokio::test]
+async fn upload_streams_legacy_requests_and_chunks_only_over_sixteen_mib() {
+    use sha2::{Digest, Sha256};
+    const MIB: u64 = 1024 * 1024;
+    let path = std::env::temp_dir().join(format!("clarp-net-upload-{}", std::process::id()));
+    let source = std::fs::File::create_new(&path).unwrap();
+    source.set_len(17 * MIB).unwrap();
+    for (chunked, size) in [(false, 17 * MIB), (true, 16 * MIB), (true, 17 * MIB)] {
+        let (listener, url) = listen().await;
+        let (client, mut replies) = api_client();
+        client.set_endpoint(url.join("relay/").unwrap(), "device");
+        client.upload_file("upload", clarp_net::Upload {
+            file: std::fs::File::open(&path).unwrap(), size, chunked, id: "share".into(),
+            content_type: "application/octet-stream".into(), name: "a b.bin".into(), session: "alpha".into(),
+        });
+        let mut received = 0;
+        let mut hash = Sha256::new();
+        let split = chunked && size > 16 * MIB;
+        for step in 0..if split { 5 } else { 1 } {
+            let (mut socket, _) = timeout(Duration::from_secs(10), listener.accept()).await.unwrap().unwrap();
+            let request = read_request(&mut socket).await;
+            assert_eq!(header(&request, "authorization"), Some("Bearer device"));
+            let length: u64 = header(&request, "content-length").unwrap().parse().unwrap();
+            let (_, first) = request.split_once("\r\n\r\n").unwrap();
+            let mut body = first.as_bytes().to_vec();
+            (&mut socket).take(length - body.len() as u64).read_to_end(&mut body).await.unwrap();
+            let answer = if split && step == 0 {
+                assert!(request.starts_with("POST /relay/upload/chunked/start "));
+                let start: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                assert_eq!(start["total_size"], size);
+                assert_eq!(start["filename"], "a b.bin");
+                r#"{"chunk_upload_id":"test","chunk_size_bytes":8388608}"#.to_owned()
+            } else if split && step == 4 {
+                assert!(request.starts_with("POST /relay/upload/chunked/test/finish "));
+                let finish: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                assert_eq!(finish["sha256"], format!("{:x}", hash.clone().finalize()));
+                r#"{"ok":true}"#.to_owned()
+            } else {
+                assert!(body.iter().all(|b| *b == 0));
+                hash.update(&body);
+                if split {
+                    assert!(request.starts_with("PUT /relay/upload/chunked/test "));
+                    assert_eq!(header(&request, "x-chunk-offset").unwrap(), received.to_string());
+                    assert_eq!(length, (size - received).min(8 * MIB));
+                } else {
+                    assert!(request.starts_with("POST /relay/upload "));
+                    assert_eq!(header(&request, "x-file-name"), Some("a%20b.bin"));
+                }
+                received += body.len() as u64;
+                format!(r#"{{"ok":true,"received_bytes":{received}}}"#)
+            };
+            socket.write_all(json_response(&answer).as_bytes()).await.unwrap();
+        }
+        assert_eq!(received, size);
+        assert!(matches!(next(&mut replies).await, ApiReply::Json { .. }));
+    }
+    std::fs::remove_file(path).unwrap();
+}

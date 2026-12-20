@@ -1,0 +1,433 @@
+//! Both transports publish through the same upload record and atomic rename.
+use super::*;
+use axum::extract::Path as Token;
+use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
+use std::fs::{self, File};
+use std::io::{self, Read, SeekFrom};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
+
+const MAX_CHUNK: u64 = 32 * 1024 * 1024;
+
+#[derive(Deserialize)]
+pub(super) struct Start {
+    filename: String,
+    session: Option<String>,
+    upload_id: Option<String>,
+    total_size: Option<u64>,
+    content_type: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub(super) struct Upload {
+    pub(super) session: String,
+    pub(super) name: String,
+    pub(super) content_type: String,
+    pub(super) id: Option<String>,
+    total_size: Option<u64>,
+    received: u64,
+}
+
+impl Start {
+    fn validate(self, app: &App) -> Result<Upload, ApiError> {
+        if self.total_size == Some(0) {
+            return Err(bad("bad size"));
+        }
+        let session = match self.session {
+            Some(raw) => validate_upload_session(&raw).map_err(bad)?,
+            None => {
+                let directory = app.fleet.directory();
+                directory
+                    .focus
+                    .as_deref()
+                    .and_then(|focus| {
+                        directory
+                            .members
+                            .iter()
+                            .map(|member| &member.record)
+                            .find(|record| record.agent_id == focus)
+                    })
+                    .map_or_else(String::new, |record| record.session.clone())
+            }
+        };
+        let content_type = self.content_type.unwrap_or_default().trim().to_owned();
+        let name = media::upload_name(&self.filename, &content_type);
+        let id = self
+            .upload_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| {
+                media::upload_id(s)
+                    .map(str::to_owned)
+                    .ok_or_else(|| bad("invalid upload id"))
+            })
+            .transpose()?;
+        Ok(Upload {
+            session,
+            name,
+            content_type,
+            id,
+            total_size: self.total_size,
+            received: 0,
+        })
+    }
+}
+
+fn disk(error: impl std::fmt::Display) -> ApiError {
+    ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
+}
+
+fn conflict(message: &str) -> ApiError {
+    ApiError::new(StatusCode::CONFLICT, message)
+}
+
+fn incomplete() -> ApiError {
+    ApiError::new(StatusCode::REQUEST_TIMEOUT, "incomplete upload")
+}
+
+impl From<NotKept> for ApiError {
+    fn from(error: NotKept) -> Self {
+        match error {
+            NotKept::Invalid(why) => bad(why),
+            NotKept::Another(why) => conflict(why),
+            NotKept::Disk(error) => disk(error),
+        }
+    }
+}
+
+pub(super) fn digest(path: &Path) -> io::Result<(u64, String)> {
+    let mut hash = Sha256::new();
+    let mut file = File::open(path)?;
+    let mut buffer = [0; 65536];
+    let mut size = 0;
+    loop {
+        let n = file.read(&mut buffer)?;
+        if n == 0 {
+            return Ok((size, hex(&hash.finalize())));
+        }
+        hash.update(&buffer[..n]);
+        size += n as u64;
+    }
+}
+
+fn publish(
+    root: &Path,
+    info: &Upload,
+    staged: &Path,
+    size: u64,
+    hash: &str,
+) -> Result<Json<Value>, ApiError> {
+    let path = kept(root, info, staged, size, hash)?;
+    Ok(Json(json!({
+        "ok": true, "path": path.to_string_lossy(), "name": info.name,
+        "size": size, "session": info.session,
+    })))
+}
+
+struct Temporary(PathBuf);
+impl Drop for Temporary {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+pub(super) async fn upload(
+    State(app): State<App>,
+    request: Request,
+) -> Result<Json<Value>, ApiError> {
+    let headers = request.headers();
+    let length = header_text(headers, "content-length")
+        .parse::<u64>()
+        .map_err(|_| bad("bad size"))?;
+    let info = Start {
+        session: headers
+            .get("x-session")
+            .map(|raw| {
+                raw.to_str()
+                    .map(str::to_owned)
+                    .map_err(|_| bad("invalid session"))
+            })
+            .transpose()?,
+        filename: media::unquoted(&header_text(headers, "x-file-name")),
+        content_type: Some(header_text(headers, "content-type")),
+        upload_id: Some(header_text(headers, "x-upload-id")),
+        total_size: Some(length),
+    }
+    .validate(&app)?;
+    let root = app.config.data_dir.join("uploads");
+    let target = root.join(media::upload_directory(&info.session));
+    let base = root.clone();
+    let (tmp, mut file) = tokio::task::spawn_blocking(move || {
+        let directory = upload_directory(&base, &target)?;
+        let path = directory.join(format!(".upload.{}", ids::hex(6)));
+        let file = File::create_new(&path)?;
+        Ok::<_, NotKept>((Temporary(path), tokio::fs::File::from_std(file)))
+    })
+    .await
+    .map_err(disk)??;
+    let mut hash = Sha256::new();
+    let mut remaining = length;
+    let mut stream = request.into_body().into_data_stream();
+    while let Some(frame) = stream.next().await {
+        let bytes = frame.map_err(|_| incomplete())?;
+        remaining = remaining
+            .checked_sub(bytes.len() as u64)
+            .ok_or_else(incomplete)?;
+        file.write_all(&bytes).await.map_err(disk)?;
+        hash.update(&bytes);
+    }
+    if remaining != 0 {
+        return Err(incomplete());
+    }
+    file.flush().await.map_err(disk)?;
+    file.sync_all().await.map_err(disk)?;
+    drop(file);
+    tokio::task::spawn_blocking(move || {
+        publish(&root, &info, &tmp.0, length, &hex(&hash.finalize()))
+    })
+    .await
+    .map_err(disk)?
+}
+
+fn valid_token(token: &str) -> bool {
+    token.len() == 32 && token.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+pub(crate) fn sweep(root: &Path) {
+    if !fs::symlink_metadata(root).is_ok_and(|m| m.is_dir()) {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if !valid_token(&entry.file_name().to_string_lossy())
+            || !entry.file_type().is_ok_and(|t| t.is_dir())
+        {
+            continue;
+        }
+        let path = entry.path();
+        let stale = || {
+            fs::metadata(&path)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age.as_secs() > 86400)
+        };
+        if stale() {
+            let file = File::open(path.join("data"));
+            if file.as_ref().is_ok_and(|f| f.try_lock().is_err()) {
+                continue;
+            }
+            if stale() {
+                let _ = fs::remove_dir_all(path);
+            }
+        }
+    }
+}
+
+pub(super) async fn start(
+    State(app): State<App>,
+    Json(start): Json<Start>,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let info = start.validate(&app)?;
+    let root = app.config.data_dir.join("uploads/.upload-chunks");
+    tokio::task::spawn_blocking(move || {
+        fs::create_dir_all(&root).map_err(disk)?;
+        if !fs::symlink_metadata(&root).map_err(disk)?.is_dir() {
+            return Err(bad("invalid staging directory"));
+        }
+        let token = ids::hex(16);
+        let dir = root.join(&token);
+        fs::create_dir(&dir).map_err(disk)?;
+        if let Err(error) = File::create_new(dir.join("data")).and_then(|_| save(&dir, &info)) {
+            let _ = fs::remove_dir_all(dir);
+            return Err(disk(error));
+        }
+        Ok((
+            StatusCode::CREATED,
+            Json(json!({"chunk_upload_id":token,"chunk_size_bytes":8388608})),
+        ))
+    })
+    .await
+    .map_err(disk)?
+}
+
+fn save(dir: &Path, info: &Upload) -> io::Result<()> {
+    written_whole(&dir.join("info"), &serde_json::to_vec(info)?)
+}
+
+// The open data file owns the lock through streaming and publication. Only the
+// atomically persisted offset counts, even after cancellation or a Host restart.
+fn locked(root: &Path, token: &str) -> Result<(PathBuf, File, Upload), ApiError> {
+    let missing = || ApiError::new(StatusCode::NOT_FOUND, "unknown upload");
+    if !valid_token(token) {
+        return Err(missing());
+    }
+    let dir = root.join(".upload-chunks").join(token);
+    let file = File::options()
+        .read(true)
+        .write(true)
+        .open(dir.join("data"))
+        .map_err(|_| missing())?;
+    file.try_lock().map_err(|_| conflict("upload busy"))?;
+    let info: Upload = serde_json::from_slice(&fs::read(dir.join("info")).map_err(|_| missing())?)
+        .map_err(disk)?;
+    let length = file.metadata().map_err(disk)?.len();
+    if length < info.received {
+        return Err(conflict("incomplete upload"));
+    }
+    if length > info.received {
+        file.set_len(info.received).map_err(disk)?;
+    }
+    Ok((dir, file, info))
+}
+
+pub(super) async fn append(
+    State(app): State<App>,
+    Token(id): Token<String>,
+    request: Request,
+) -> Result<Json<Value>, ApiError> {
+    let offset = header_text(request.headers(), "x-chunk-offset")
+        .parse::<u64>()
+        .map_err(|_| bad("invalid offset"))?;
+    let root = app.config.data_dir.join("uploads");
+    let token = id.clone();
+    let (dir, file, mut info) = tokio::task::spawn_blocking(move || locked(&root, &token))
+        .await
+        .map_err(disk)??;
+    if offset > info.received {
+        return Err(conflict("unexpected offset"));
+    }
+    let retry = offset < info.received;
+    let mut file = tokio::fs::File::from_std(file);
+    file.seek(SeekFrom::Start(offset)).await.map_err(disk)?;
+    let mut stream = request.into_body().into_data_stream();
+    let mut end = offset;
+    let mut compare = vec![0; 65536];
+    while let Some(frame) = stream.next().await {
+        let bytes = frame.map_err(|_| incomplete())?;
+        end = end
+            .checked_add(bytes.len() as u64)
+            .ok_or_else(|| bad("bad size"))?;
+        if end - offset > MAX_CHUNK {
+            return Err(ApiError::new(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "chunk too large",
+            ));
+        }
+        if info.total_size.is_some_and(|size| end > size) {
+            return Err(bad("bad size"));
+        }
+        if retry {
+            if end > info.received {
+                return Err(conflict("overlapping chunk"));
+            }
+            for part in bytes.chunks(compare.len()) {
+                file.read_exact(&mut compare[..part.len()])
+                    .await
+                    .map_err(disk)?;
+                if &compare[..part.len()] != part {
+                    return Err(conflict("different chunk"));
+                }
+            }
+        } else {
+            file.write_all(&bytes).await.map_err(disk)?;
+        }
+    }
+    if end == offset {
+        return Err(bad("bad size"));
+    }
+    if !retry {
+        file.flush().await.map_err(disk)?;
+        file.sync_data().await.map_err(disk)?;
+        info.received = end;
+    }
+    let received = info.received;
+    tokio::task::spawn_blocking(move || {
+        let _lock = file;
+        save(&dir, &info)
+    })
+    .await
+    .map_err(disk)?
+    .map_err(disk)?;
+    Ok(Json(
+        json!({"chunk_upload_id":id,"received_bytes":received}),
+    ))
+}
+
+#[derive(Deserialize)]
+pub(super) struct Finish {
+    sha256: Option<String>,
+}
+
+pub(super) async fn finish(
+    State(app): State<App>,
+    Token(id): Token<String>,
+    Json(finish): Json<Finish>,
+) -> Result<Json<Value>, ApiError> {
+    let root = app.config.data_dir.join("uploads");
+    tokio::task::spawn_blocking(move || {
+        let (dir, _lock, info) = locked(&root, &id)?;
+        if info.received == 0 || info.total_size.is_some_and(|n| n != info.received) {
+            return Err(conflict("incomplete upload"));
+        }
+        let path = dir.join("data");
+        let (size, hash) = digest(&path).map_err(disk)?;
+        if size != info.received
+            || finish
+                .sha256
+                .is_some_and(|s| !s.eq_ignore_ascii_case(&hash))
+        {
+            return Err(conflict("upload checksum mismatch"));
+        }
+        let response = publish(&root, &info, &path, size, &hash)?;
+        let _ = fs::remove_dir_all(dir);
+        Ok(response)
+    })
+    .await
+    .map_err(disk)?
+}
+
+pub(super) async fn abort(
+    State(app): State<App>,
+    Token(id): Token<String>,
+) -> Result<Json<Value>, ApiError> {
+    let root = app.config.data_dir.join("uploads");
+    tokio::task::spawn_blocking(move || {
+        let (dir, _lock, _) = locked(&root, &id)?;
+        fs::remove_dir_all(dir).map_err(disk)?;
+        Ok(Json(json!({"ok":true})))
+    })
+    .await
+    .map_err(disk)?
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn upload_sweep_skips_fresh_and_active_files() {
+        let root = std::env::temp_dir().join(ids::hex(16));
+        let old = root.join(ids::hex(16));
+        let new = root.join(ids::hex(16));
+        fs::create_dir_all(&old).unwrap();
+        fs::create_dir(&new).unwrap();
+        let active = File::create_new(old.join("data")).unwrap();
+        active.try_lock().unwrap();
+        File::open(&old)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(86401))
+            .unwrap();
+        sweep(&root);
+        assert!(old.exists());
+        drop(active);
+        sweep(&root);
+        assert!(!old.exists());
+        assert!(new.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+}

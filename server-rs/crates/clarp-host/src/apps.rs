@@ -193,12 +193,13 @@ async fn app_diagnostics(
     Ok(Json(json!({ "ok": true })))
 }
 
-/// The most a file a user attaches may weigh.
-pub(crate) const UPLOAD_MAX: usize = 50 * 1024 * 1024;
+#[path = "uploads.rs"]
+mod uploads;
+pub(crate) use uploads::sweep as sweep_upload_chunks;
 
-/// One upload at a time is looked up and kept under its id: the same file sent twice at
-/// once is kept once.
-static UPLOADS: Mutex<()> = Mutex::new(());
+/// Serialize publication by ID. Rechecking a large replay on disk should not
+/// hold a single global lock across all sessions.
+static UPLOADS: [Mutex<()>; 256] = [const { Mutex::new(()) }; 256];
 
 /// Why a file a user attached was not kept.
 #[derive(Debug)]
@@ -252,17 +253,7 @@ fn written_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     done
 }
 
-/// Keeps a file a user attached in `directory`, which is under `root`. Under an id it is
-/// kept once: sent again as it was, it is the file that came before. The rules, the names
-/// on the disk and the words are the Python Host's (`server/lib/upload_results.py`).
-fn kept(
-    root: &Path,
-    directory: &Path,
-    id: Option<&str>,
-    name: &str,
-    content_type: &str,
-    blob: &[u8],
-) -> Result<PathBuf, NotKept> {
+fn upload_directory(root: &Path, directory: &Path) -> Result<PathBuf, NotKept> {
     if directory.parent() != Some(root) {
         return Err(NotKept::Invalid("invalid session"));
     }
@@ -279,15 +270,30 @@ fn kept(
     if directory.parent() != Some(canonical_root.as_path()) {
         return Err(NotKept::Invalid("invalid session"));
     }
-    let Some(id) = id else {
+    Ok(directory)
+}
+
+fn kept(
+    root: &Path,
+    upload: &uploads::Upload,
+    staged: &Path,
+    size: u64,
+    sha256: &str,
+) -> Result<PathBuf, NotKept> {
+    let directory = upload_directory(root, &root.join(media::upload_directory(&upload.session)))?;
+    let name = upload.name.as_str();
+    let content_type = upload.content_type.as_str();
+    let same_file =
+        |path: &Path| uploads::digest(path).is_ok_and(|(len, hash)| len == size && hash == sha256);
+    let Some(id) = upload.id.as_deref() else {
         // No id: every request keeps a new file.
         let path = directory.join(format!("{}-{name}", ids::hex(4)));
-        std::fs::write(&path, blob)?;
+        std::fs::rename(staged, &path)?;
         return Ok(path);
     };
-    let _one_at_a_time = UPLOADS.lock();
-    let key = hex(&Sha256::digest(id.as_bytes()));
-    let sha256 = hex(&Sha256::digest(blob));
+    let digest = Sha256::digest(id.as_bytes());
+    let _one_at_a_time = UPLOADS[usize::from(digest[0])].lock();
+    let key = hex(&digest);
     let records = root.join(".upload-records");
     std::fs::create_dir_all(&records)?;
     let record_path = records.join(format!("{key}.json"));
@@ -305,12 +311,12 @@ fn kept(
             && said(&record, "name") == name
             && said(&record, "content_type") == content_type
             && said(&record, "sha256") == sha256
-            && record["size"].as_u64() == u64::try_from(blob.len()).ok();
+            && record["size"].as_u64() == Some(size);
         if !same {
             return Err(NotKept::Another("upload id reused for different content"));
         }
         let existing = PathBuf::from(said(&record, "path"));
-        if std::fs::read(&existing).ok().as_deref() != Some(blob) {
+        if !same_file(&existing) {
             return Err(NotKept::Another(
                 "upload id record does not match the stored file",
             ));
@@ -330,14 +336,14 @@ fn kept(
         }
     }
     match there.as_slice() {
-        [] => written_whole(&expected, blob)?,
-        [one] if *one == expected && std::fs::read(one).ok().as_deref() == Some(blob) => {}
+        [] => std::fs::rename(staged, &expected)?,
+        [one] if *one == expected && same_file(one) => {}
         _ => return Err(NotKept::Another("upload id reused for different content")),
     }
     // Its fields in the order of their names, as the Python Host writes a record.
     let record = json!({
         "content_type": content_type, "name": name, "path": expected.to_string_lossy(),
-        "session_dir": directory.to_string_lossy(), "sha256": sha256, "size": blob.len(),
+        "session_dir": directory.to_string_lossy(), "sha256": sha256, "size": size,
         "upload_id": id,
     });
     written_whole(
@@ -345,91 +351,6 @@ fn kept(
         clarp_kernel::python::canonical(&record).as_bytes(),
     )?;
     Ok(expected)
-}
-
-/// `POST /upload`: a user attaches a file to what they say. Its bytes are the body; the
-/// agent it is for, its name and the id the app gave it are in headers. It is kept on this
-/// machine and answered with where: the app puts that into the message, and the agent's
-/// tool reads the file from there.
-async fn upload(State(app): State<App>, request: Request) -> Result<Json<Value>, ApiError> {
-    let (parts, body) = request.into_parts();
-    let headers = &parts.headers;
-    let length = header_text(headers, "content-length")
-        .parse::<usize>()
-        .ok()
-        .filter(|length| (1..=UPLOAD_MAX).contains(length))
-        .ok_or_else(|| bad("bad size"))?;
-    let blob = axum::body::to_bytes(body, length)
-        .await
-        .ok()
-        .filter(|blob| blob.len() == length)
-        .ok_or_else(|| ApiError::new(StatusCode::REQUEST_TIMEOUT, "incomplete upload"))?;
-    // Which agent it is for: the one that is named (strictly validated when sent), else the
-    // one the user is looking at.
-    let session = match headers.get("x-session") {
-        Some(raw) => {
-            let text = raw.to_str().map_err(|_| bad("invalid session"))?;
-            validate_upload_session(text).map_err(bad)?
-        }
-        None => {
-            let directory = app.fleet.directory();
-            let looked_at = directory.focus.as_deref().and_then(|focus| {
-                let members = directory.members.iter();
-                members
-                    .map(|member| &member.record)
-                    .find(|record| record.agent_id == focus)
-            });
-            looked_at.map_or_else(String::new, |record| record.session.clone())
-        }
-    };
-    let content_type = header_text(headers, "content-type");
-    let name = media::upload_name(
-        &media::unquoted(&header_text(headers, "x-file-name")),
-        &content_type,
-    );
-    let given = header_text(headers, "x-upload-id");
-    let id = match (given.is_empty(), media::upload_id(&given)) {
-        (true, _) => None,
-        (false, Some(id)) => Some(id.to_string()),
-        (false, None) => return Err(bad("invalid upload id")),
-    };
-    let root = app.config.data_dir.join("uploads");
-    let directory = root.join(media::upload_directory(&session));
-    let (name_kept, size) = (name.clone(), blob.len());
-    let done = tokio::task::spawn_blocking(move || {
-        kept(
-            &root,
-            &directory,
-            id.as_deref(),
-            &name_kept,
-            &content_type,
-            &blob,
-        )
-    })
-    .await;
-    let path = match done {
-        Ok(Ok(path)) => path,
-        Ok(Err(NotKept::Invalid(why))) => return Err(bad(why)),
-        Ok(Err(NotKept::Another(why))) => return Err(ApiError::new(StatusCode::CONFLICT, why)),
-        Ok(Err(NotKept::Disk(error))) => {
-            eprintln!("clarp-host: a file a user attached could not be kept: {error}");
-            return Err(ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                error.to_string(),
-            ));
-        }
-        Err(error) => {
-            eprintln!("clarp-host: keeping a file a user attached was cut off: {error}");
-            return Err(ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "the file could not be kept",
-            ));
-        }
-    };
-    Ok(Json(json!({
-        "ok": true, "path": path.to_string_lossy(), "name": name, "size": size,
-        "session": session,
-    })))
 }
 
 /// `GET /status?session=`: whether the Host is up, and whether an agent is in a turn. What
@@ -509,7 +430,7 @@ mod tests {
     }
 
     #[test]
-    fn kept_refuses_escape_and_internal_upload_records_directory() {
+    fn upload_directory_refuses_escape_and_internal_upload_records_directory() {
         let base = std::env::temp_dir().join(format!("clarp-upload-p1-4-{}", ids::hex(6)));
         let root = base.join("uploads");
         std::fs::create_dir_all(&root).unwrap();
@@ -520,7 +441,7 @@ mod tests {
             root.join(".upload-records"),
             base.join("escape"),
         ] {
-            let err = kept(&root, &bad_dir, None, "a.txt", "text/plain", b"hi");
+            let err = upload_directory(&root, &bad_dir);
             assert!(
                 matches!(err, Err(NotKept::Invalid(_))),
                 "expected Invalid for {bad_dir:?}"
@@ -529,9 +450,9 @@ mod tests {
 
         // Valid session dir succeeds and stays strictly under canonical root.
         let good_dir = root.join(media::upload_directory("alpha-1"));
-        let saved = kept(&root, &good_dir, None, "a.txt", "text/plain", b"hi").unwrap();
+        let saved = upload_directory(&root, &good_dir).unwrap();
         let canonical_root = std::fs::canonicalize(&root).unwrap();
-        assert_eq!(saved.parent().unwrap().parent(), Some(canonical_root.as_path()));
+        assert_eq!(saved.parent(), Some(canonical_root.as_path()));
         let _ = std::fs::remove_dir_all(&base);
     }
 }

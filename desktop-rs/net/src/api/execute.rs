@@ -192,6 +192,7 @@ impl ApiClient {
         let client = if form { &self.media } else { &self.api };
         let mut request = client.request(method, url).headers(auth_headers_with_value(auth.as_ref(), JSON_ACCEPT));
         request = match body {
+            Body::Upload(upload) => upload.stream(request),
             Body::None => request,
             Body::Json(value) => request
                 .header(CONTENT_TYPE, JSON_ACCEPT)

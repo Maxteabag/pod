@@ -8,11 +8,12 @@ description = "Qt-free HTTP and SSE clients for the Clarp Rust desktop client"
 base64 = "0.22"
 clarp-core = { path = "../core" }
 httpdate = "1"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "gzip"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "gzip", "stream"] }
 serde = { version = "1", features = ["derive"] }
 httparse = "1"
 serde_json = "1"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "fs", "io-util"] }
 url = "2"
 # An agent's terminal on its Host (`terminal`): WebSocket frames over the
 # same rustls (ring) and web roots as the HTTP client. The upgrade request is
@@ -29,7 +30,7 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util", "test-util"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "fs", "io-util", "test-util"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

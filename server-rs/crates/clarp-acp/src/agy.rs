@@ -26,8 +26,8 @@ pub const READ_ONLY: &str = "--read-only";
 pub const IMAGE_MOST: u64 = 10 * 1024 * 1024;
 /// The largest sound sent as a sound.
 pub const AUDIO_MOST: u64 = 20 * 1024 * 1024;
-/// The most one message carries of files, in all.
-pub const ATTACHED_MOST: u64 = 50 * 1024 * 1024;
+/// Budget for raw bytes encoded inline. Larger attachments travel as file links.
+pub const INLINE_MOST: u64 = 50 * 1024 * 1024;
 /// How many files one message may carry.
 pub const ATTACHED_COUNT_MOST: usize = 20;
 /// How long a prompt may stay open without a word from Antigravity before the turn is ended,

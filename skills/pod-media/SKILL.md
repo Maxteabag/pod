@@ -19,3 +19,20 @@ swipeable gallery. Do not create an `image` or `image_gallery` artifact: images
 are media, not artifacts. Do not copy files into Pod storage or write media
 database rows directly; the server owns storage. Preserve profile-gallery,
 preview, swipe, zoom, and native sharing behavior.
+
+## Receiving chat attachments
+
+On Host contract 276 with `chunked_uploads`, Desktop sends attachments over
+16 MiB in 8 MiB pieces. The Host streams ordinary `POST /upload` requests
+with Content-Length to disk too. Both return the saved path, name, session
+and size. Large files can arrive as paths even when a model cannot take
+the bytes inline. Use the saved path directly.
+
+For an authenticated client, POST JSON to `/upload/chunked/start` with
+`filename` and optional `session`, `upload_id`, `content_type`, `total_size`.
+PUT raw bytes to `/upload/chunked/{chunk_upload_id}` with `X-Chunk-Offset`
+starting at zero. Check `received_bytes` after each piece (32 MiB maximum).
+Retry the same bytes at the same offset. POST JSON with optional `sha256`
+to the same URL plus `/finish`, or DELETE the staging URL to abort.
+Incomplete uploads expire after 24 hours of inactivity. Keep using the
+media publisher for files you send to users.

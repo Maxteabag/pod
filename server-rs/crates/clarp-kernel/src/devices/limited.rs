@@ -114,6 +114,14 @@ fn is_stream_follow_change(path: &str) -> bool {
 
 /// Whether a device with limited access is refused before routing.
 pub fn limited_refused(method: &str, path: &str) -> bool {
+    if let Some(rest) = path.strip_prefix("/upload/chunked/") {
+        let token = |s: &str| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit());
+        return !match method {
+            "POST" => rest == "start" || rest.strip_suffix("/finish").is_some_and(token),
+            "PUT" | "DELETE" => token(rest),
+            _ => false,
+        };
+    }
     if method == "POST" && path == "/paired-devices/revoke" {
         return false;
     }
