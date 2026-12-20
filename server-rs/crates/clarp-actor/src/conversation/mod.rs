@@ -34,6 +34,7 @@ mod split;
 mod tests;
 
 pub(crate) use anchors::AnchorCache;
+pub use casual::announcement as casual_announcement;
 pub(crate) use paging::older_with_queue;
 pub(crate) use send_order::cursor;
 pub(crate) use imported_anchors::ImportedAnchors;

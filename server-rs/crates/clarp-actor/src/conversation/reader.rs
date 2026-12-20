@@ -318,7 +318,10 @@ impl<'a> Reader<'a> {
         }
         // A row that brought an earlier reply into the conversation view brings it to a reader
         // of that view, even when the row itself is not in it.
+        // Casual refreshes replace the window. A hidden announcement
+        // cannot consume a page slot just because it settled another reply.
         if which.conversation_only().is_some()
+            && !which.in_send_order()
             && let Some(entry) = &entry
             && let Some(id) = self.decided_by(item, entry)?
             && self.stored(&id, which)?.is_some()

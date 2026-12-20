@@ -108,6 +108,7 @@ fn earlier_reply<'a>(page: &'a Page, turn: u64, trace: &str) -> Option<&'a str> 
             && reply.origin.is_user()
             && reply.trace_id.as_deref() == Some(trace)
             && row.session_rows.is_some()
+            && !clarp_actor::conversation::casual_announcement(&reply.text)
             && !reply.text.trim().is_empty())
         .then_some(reply.text.as_str())
     })
@@ -542,6 +543,12 @@ mod tests {
         );
         assert!(earlier_reply(&history, 4, "different").is_none());
         assert!(earlier_reply(&history, 5, "request").is_none());
+        let mut preamble = history.entries[0].clone();
+        if let Entry::Reply(reply) = &mut preamble.entry {
+            reply.text = "I’ll run the replay first.".into();
+        }
+        history.entries.push(preamble);
+        assert_eq!(earlier_reply(&history, 4, "request"), Some("Check with the supplier."));
         history.entries[0].commentary = true;
         assert!(earlier_reply(&history, 4, "request").is_none());
         history.entries[0].commentary = false;

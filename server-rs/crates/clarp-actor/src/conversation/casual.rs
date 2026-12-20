@@ -63,7 +63,7 @@ fn target(text: &str) -> Option<String> {
     Some(name.to_owned())
 }
 
-pub(crate) fn announcement(text: &str) -> bool {
+pub fn announcement(text: &str) -> bool {
     target(text).is_some()
 }
 
