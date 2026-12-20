@@ -163,3 +163,35 @@ impl Engine {
         self.apply_badges();
     }
 }
+
+impl Engine {
+    /// Serialize a paired device's write with the address's pending lookups,
+    /// stores and removals. The UI awaits the result before saving the row.
+    pub fn save_control_token(&self, base: &str, token: &str) -> tokio::sync::oneshot::Receiver<bool> {
+        let (done, result) = tokio::sync::oneshot::channel();
+        if !self.keyring {
+            let _ = done.send(true);
+        } else {
+            let backend = Backend::from_settings(&self.settings);
+            let (url, token) = (base.to_owned(), token.to_owned());
+            self.queue_credential_for(base, async move {
+                let _ = done.send(backend.store(&url, &token).await.is_ok());
+                Message::ControlStored
+            });
+        }
+        result
+    }
+
+    pub fn install_control_token(&mut self, base: &str, token: &str) {
+        let backend = self.keyring.then(|| Backend::from_settings(&self.settings));
+        self.apply_peer_credential(base, token, backend);
+    }
+
+    pub fn switch_saved(&mut self, base: &str) {
+        if !self.keyring && !self.token.is_empty() && base != self.base_url {
+            self.set_peer_credential(&self.base_url.clone(), &self.token.clone());
+        }
+        let token = self.peers.credentials.get(base).and_then(Credential::token).unwrap_or_default().to_owned();
+        self.connect_to_server(base, &token);
+    }
+}

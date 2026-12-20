@@ -135,6 +135,7 @@ impl Engine {
         let mode = peer.engine.host_mode().as_str();
         let org_name = peer.engine.managed_org_name().unwrap_or("").to_owned();
         let before = clarp_core::hosts::list(&self.settings);
+        let name = self.settings.string(&format!("control/label/{url}"), &name);
         clarp_core::hosts::set_identity(&mut self.settings, &url, &name, &id);
         clarp_core::hosts::set_mode(&mut self.settings, &url, mode, &org_name);
         if clarp_core::hosts::list(&self.settings) != before {

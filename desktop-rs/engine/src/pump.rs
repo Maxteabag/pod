@@ -61,6 +61,7 @@ impl Engine {
                 Message::DraftsDue(token) => self.drafts_due(token),
                 Message::PanesWritten(result) => self.panes_written(result),
                 Message::Narrator(timer) => self.narrator_due(timer),
+                Message::ControlStored => {},
                 Message::CredentialStored { base, generation, result } => self.credential_stored(&base, generation, result),
                 Message::CredentialRemoved { base, generation, result } => self.credential_removed(&base, generation, result),
                 Message::CreatedAgentDue(session) => self.created_agent_due(&session),

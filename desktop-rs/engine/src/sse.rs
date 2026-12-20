@@ -31,6 +31,11 @@ impl Engine {
         }
         if let SseSignal::Event(event) = &signal {
             let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
+            // The durable queue is authoritative, including events racing reconnect.
+            if kind == "client_control.command" {
+                self.control_revision = self.control_revision.wrapping_add(1);
+                return;
+            }
             if kind == clarp_core::artifact_libraries::CHANGED {
                 self.artifact_libraries_changed();
                 return;
@@ -50,6 +55,7 @@ impl Engine {
         self.panels_sse(&signal);
         match signal {
             SseSignal::Connected(connected) => {
+                self.control_revision = self.control_revision.wrapping_add(1);
                 if self.connected != connected {
                     self.connected = connected;
                     self.changes.push(Change::Connection);
@@ -106,6 +112,7 @@ impl Engine {
             }
             SseSignal::Event(event) => self.handle_event(&event),
             SseSignal::Resubscribed => {
+                self.control_revision = self.control_revision.wrapping_add(1);
                 self.refresh_live_server_info();
                 self.live_resubscribed();
             }
@@ -274,6 +281,29 @@ mod sse_feature_filter_tests {
             || {},
         )
         .expect("engine")
+    }
+
+    #[test]
+    fn control_needs_the_current_primary_offer_and_replays_after_events() {
+        let mut engine = make_engine("minimal");
+        engine.server_info_loaded = true;
+        engine.connected = true;
+        let event = json!({"type":"client_control.command","command_id":"ccmd-1"});
+        engine.handle_sse(SseSignal::Event(event.as_object().unwrap().clone()));
+        assert_eq!(engine.control_revision(), None);
+        let info = json!({"capabilities":{"features":["client_control"]}});
+        engine.live_host_server_info(info.as_object().unwrap());
+        let (generation, before) = engine.control_revision().unwrap();
+        engine.handle_sse(SseSignal::Event(event.as_object().unwrap().clone()));
+        assert_eq!(engine.control_revision(), Some((generation, before + 1)));
+        engine.peer = true;
+        assert_eq!(engine.control_revision(), None);
+        engine.peer = false;
+        engine.live_host_server_info(&Default::default());
+        assert_eq!(engine.control_revision(), None);
+        engine.live_host_server_info(info.as_object().unwrap());
+        engine.set_base_url("https://other.invalid");
+        assert_eq!(engine.control_revision(), None);
     }
 
     #[test]

@@ -5,6 +5,7 @@
 //! ported from the retired Qt Rust app, unchanged but for the runtime.
 
 pub mod audio;
+pub mod call_audio;
 pub mod audio_coordinator;
 pub mod audio_input;
 pub mod audio_output;

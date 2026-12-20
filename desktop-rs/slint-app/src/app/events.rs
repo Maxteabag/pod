@@ -130,7 +130,11 @@ impl App {
         let (on, sound) = {
             let engine = self.engine.borrow();
             (
-                clarp_core::prefs::flag(engine.settings(), "notifyreplies"),
+                match engine.settings().string("control/popups", "follow_settings").as_str() {
+                    "always" => true,
+                    "never" => false,
+                    _ => clarp_core::prefs::flag(engine.settings(), "notifyreplies"),
+                },
                 clarp_core::prefs::flag(engine.settings(), "notifysound"),
             )
         };

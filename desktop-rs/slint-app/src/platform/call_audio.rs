@@ -1,0 +1,70 @@
+//! Live calls use 24 kHz mono both ways. Keep the device handles on their
+//! owning thread and release them as soon as the socket drops.
+use std::sync::mpsc;
+use tokio::sync::{mpsc as channel, oneshot};
+
+pub struct Audio {
+    pub input: channel::Receiver<Vec<u8>>,
+    pub output: mpsc::Sender<Vec<u8>>,
+}
+
+pub async fn open() -> Result<Audio, String> {
+    if std::env::var_os("CLARP_AUDIO_INPUT").is_some() {
+        return Err("live microphone unavailable".into());
+    }
+    let (started, ready) = oneshot::channel();
+    let (tx, input) = channel::channel(10);
+    let (output, rx) = mpsc::channel::<Vec<u8>>();
+    std::thread::Builder::new()
+        .name("pod-call".into())
+        .spawn(move || {
+            let Ok(builder) = rodio::microphone::MicrophoneBuilder::new()
+                .default_device()
+                .and_then(|b| b.default_config())
+            else {
+                return;
+            };
+            let Ok(microphone) = builder.open_stream() else {
+                return;
+            };
+            let Ok(mut sink) = rodio::DeviceSinkBuilder::open_default_sink() else {
+                return;
+            };
+            sink.log_on_drop(false);
+            let player = rodio::Player::connect_new(sink.mixer());
+            let mono = std::num::NonZeroU16::MIN;
+            let rate = std::num::NonZeroU32::new(24_000).unwrap();
+            let stream = rodio::source::UniformSourceIterator::new(microphone, mono, rate);
+            if started.send(()).is_err() {
+                return;
+            }
+            let mut chunk = Vec::with_capacity(960);
+            for sample in stream {
+                chunk.extend_from_slice(&((sample.clamp(-1., 1.) * 32767.) as i16).to_le_bytes());
+                if chunk.len() < 960 {
+                    continue;
+                }
+                if tx.is_closed() {
+                    break;
+                }
+                let _ = tx.try_send(std::mem::replace(&mut chunk, Vec::with_capacity(960)));
+                for data in rx.try_iter() {
+                    if data.is_empty() {
+                        player.clear();
+                        continue;
+                    }
+                    let samples = data
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|b| f32::from(i16::from_le_bytes(*b)) / 32768.)
+                        .collect::<Vec<_>>();
+                    player.append(rodio::buffer::SamplesBuffer::new(mono, rate, samples));
+                    player.play();
+                }
+            }
+        })
+        .map_err(|_| "audio worker unavailable")?;
+    ready.await.map_err(|_| "call audio unavailable")?;
+    Ok(Audio { input, output })
+}

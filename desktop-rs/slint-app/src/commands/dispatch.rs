@@ -14,6 +14,9 @@ use super::{
 /// Runs `action`; false for one this app does not do yet, so the key
 /// reaches the focused control instead.
 pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
+    if let Some(route) = action.strip_prefix("nav/") {
+        return crate::control::routes::open(app, window, route).is_ok();
+    }
     // The window handles shortcuts before the menu's focus scope. Escape
     // belongs to the open menu, even when a chat error is also visible.
     if action == "escape" && !window.global::<crate::RowMenu>().get_session().is_empty() {

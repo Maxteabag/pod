@@ -15,7 +15,7 @@ pub fn new_registry() -> DesktopFeatureRegistry {
     DesktopFeatureRegistry::from_catalog()
 }
 
-fn to_rail_item(spec: &NavRailItemSpec, for_sidebar: bool) -> RailItem {
+pub(crate) fn to_rail_item(spec: &NavRailItemSpec, for_sidebar: bool) -> RailItem {
     let tip = if for_sidebar {
         crate::catalogue::local(spec.sidebar_label)
     } else {
@@ -105,6 +105,7 @@ pub fn reconcile(app: &App, window: &AppWindow) {
         registry.fallback_surface(surface.as_str())
     };
 
+    crate::control::menu::sync(app, window);
     if let Some(target) = fallback {
         window.set_surface(target.into());
         crate::updates_view::clear_if_hidden(window);
