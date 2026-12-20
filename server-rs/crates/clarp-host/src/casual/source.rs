@@ -1,5 +1,5 @@
-//! Exact, read-only citations for a named module with a single simple
-//! comparison return. Ambiguous evidence cannot justify a claim about a specific line.
+//! Cite a comparison only when exactly one function in the named module
+//! contradicts an explicit equality assertion in a test.
 use std::path::Path;
 
 fn identifier(s: &str) -> bool {
