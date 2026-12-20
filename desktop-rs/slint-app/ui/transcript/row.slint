@@ -727,7 +727,7 @@ export component TranscriptRow inherits TranscriptLane {
                 max-pill-width: Math.max(Grid.u40, content-width - Grid.u24 * ChatText.scale);
                 body-family: root.body-family;
                 heading-family: root.fixed-pitch ? root.body-family : Palette.display-family;
-                heading-weight: root.fixed-pitch || Design.display-face == "mono" ? 600
+                heading-weight: root.fixed-pitch || Design.display-face == "mono" || Design.display-face == "paper-mono" ? 600
                     : Design.display-face == "serif" ? 400 : 700;
                 body-size: root.message.author == "activity" || root.message.author == "system" ? ChatText.label : ChatText.body;
                 body-color: root.message.author == "activity" || root.message.author == "system" ? Palette.muted : Palette.text;

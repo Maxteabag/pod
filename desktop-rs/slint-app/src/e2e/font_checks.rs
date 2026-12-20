@@ -70,6 +70,32 @@ fn check_reading(window: &crate::AppWindow, expected: &str, draft: bool) {
     }
 }
 
+// A family property alone cannot distinguish a real face from a fallback.
+// Query the window's actual text shaper and compare the selected font bytes.
+fn check_paper_faces(window: &crate::AppWindow) {
+    use i_slint_core::graphics::FontRequest;
+
+    let context = WindowInner::from_pub(window.window()).context();
+    let mut fonts = context.font_context().borrow_mut();
+    let inner = &mut fonts.inner;
+    let faces: [(i32, &[u8]); 4] = [
+        (400, include_bytes!("../../../assets/fonts/PaperMono-Regular.ttf")),
+        (500, include_bytes!("../../../assets/fonts/PaperMono-Medium.ttf")),
+        (600, include_bytes!("../../../assets/fonts/PaperMono-SemiBold.ttf")),
+        (700, include_bytes!("../../../assets/fonts/PaperMono-Bold.ttf")),
+    ];
+    for (weight, bytes) in faces {
+        let request = FontRequest {
+            family: Some(window.global::<crate::Palette>().get_body_family()),
+            weight: Some(weight),
+            ..Default::default()
+        };
+        let face = request.query_fontique(&mut inner.collection, &mut inner.source_cache);
+        check(face.is_some_and(|face| face.blob.as_ref() == bytes),
+            &format!("Slint selects the bundled Paper Mono face at {weight}"));
+    }
+}
+
 fn size(window: &crate::AppWindow) -> f32 {
     window.global::<crate::Palette>().get_body_size()
 }
@@ -179,14 +205,14 @@ pub fn fonts_check(out: String) {
                 "the proportional choice leaves code in IBM Plex Mono");
             check_reading(window, "Figtree", true);
             shot(&tactile, "fonts-tactile-override");
-            crate::look::set_pref(&app_now(), window, "codefont", "DejaVu Sans Mono");
+            crate::look::set_pref(&app_now(), window, "codefont", "Paper Mono");
             true
         })),
         ("independent code font", Box::new(|app, window, elapsed| {
             if elapsed < Duration::from_millis(300) {
                 return false;
             }
-            check(window.global::<crate::Palette>().get_code_family() == "DejaVu Sans Mono"
+            check(window.global::<crate::Palette>().get_code_family() == "Paper Mono"
                 && family(window) == "Figtree", "changing Code font leaves the reading choice alone");
             check_reading(window, "Figtree", true);
             crate::look::reset_pref(&app_now(), window, "codefont");
@@ -219,25 +245,26 @@ pub fn fonts_check(out: String) {
             check(report().at_end, "the chat is at its latest message");
             shot(&out1, "fonts-01-open");
             headless::press_with(&[Key::Control], "m");
-            headless::type_text("dejavu");
+            headless::type_text("paper");
             true
         })),
         ("preview", Box::new(move |_, window, elapsed| {
-            if family(window) != "DejaVu Sans Mono" || elapsed < Duration::from_millis(600) {
+            if family(window) != "Paper Mono" || elapsed < Duration::from_millis(600) {
                 return false;
             }
             let picker = window.global::<crate::FontBridge>();
             let fonts = picker.get_fonts();
             check(picker.get_monospace_only()
-                && fonts.iter().all(|f| f.monospace && f.name.to_lowercase().contains("dejavu"))
-                && fonts.row_data(picker.get_current() as usize).is_some_and(|f| f.name == "DejaVu Sans Mono"),
-                "the monospace filter and search select DejaVu Sans Mono");
-            check_reading(window, "DejaVu Sans Mono", false);
+                && fonts.iter().all(|f| f.monospace && f.name.to_lowercase().contains("paper"))
+                && fonts.row_data(picker.get_current() as usize).is_some_and(|f| f.name == "Paper Mono"),
+                "the monospace filter and search select Paper Mono");
+            check_reading(window, "Paper Mono", false);
+            check_paper_faces(window);
             check(report().at_end, "the chat stays at its latest message as it changes");
             check(saved("hacker").is_none(), "nothing is saved while previewing");
             shot(&out2, "fonts-02-preview");
-            // This can already be Hacker's installed fallback. A size
-            // preview makes cancellation observable on those systems too.
+            check(window.global::<crate::Palette>().get_code_family() == "Paper Mono",
+                "the bundled monospace preview also selects Paper Mono for code");
             headless::press_with(&[Key::Control], Key::UpArrow);
             true
         })),
