@@ -219,5 +219,5 @@ pub(crate) fn apply_theme(window: &AppWindow, id: &str, chosen: Option<&FontOver
     }
     // Apply personal overrides before resolving the rail's count colours.
     crate::slint_theme::apply(&palette, &design, id, || crate::look::over_theme(window, id));
-    crate::liquid_shader::apply(window, id == "liquid-prism");
+    crate::liquid_shader::apply(window, id);
 }

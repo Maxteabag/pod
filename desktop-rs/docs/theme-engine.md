@@ -1,10 +1,20 @@
 # Desktop theme engine
 
-The Rust desktop offers 31 bundled presets. Open **Settings → Appearance → Theme** or
+The Rust desktop offers 46 bundled presets. Open **Settings → Appearance → Theme** or
 search for **reading theme** in **Ctrl+K**. The picker shows the active choice,
 a sample of each palette, its typeface and a description. Search also matches
 material, density, stream and type categories. Enter applies the selection to
 the running window. Left and right step through presets from Settings.
+
+## Animated presets
+
+Fifteen presets draw a moving horizon in empty chats and a quieter version
+behind the composer in an active chat. Choose Liquid Prism, Aurora Prism,
+Solar Prism, Crimson Prism, Arctic Prism, Silk Aurora, Liquid Mesh, Orbital
+Rings, Starfield Horizon, Ember Halftone, Night Halftone or Cobalt Pool for
+dark glass. Riso Halftone, Compass Field and Sunlit Muscat use light surfaces.
+Reduce Motion holds a single frame. The animation pauses while the window
+is hidden. A local copy of a preset inherits its colors and geometry only.
 
 ## Install local presets
 
