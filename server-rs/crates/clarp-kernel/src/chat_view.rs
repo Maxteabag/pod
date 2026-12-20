@@ -151,18 +151,33 @@ pub fn context(lines: &[(&str, &str)]) -> String {
     if lines.is_empty() {
         return String::new();
     }
+    // Ordinary sends need no ordinal. If a newer question was already
+    // answered, show the position of each delayed input relative to it.
+    let interleaved = lines
+        .iter()
+        .position(|(role, _)| *role == "current")
+        .is_some_and(|first| lines[first + 1..].iter().any(|(role, _)| *role == "user"));
     let mut selected: Vec<_> = lines
         .iter()
         .rev()
+        .filter(|(role, _)| interleaved || *role != "current")
         .enumerate()
-        .filter(|(i, (role, _))| *i < 10 || *role == "user")
+        .filter(|(i, (role, _))| *i < 10 || matches!(*role, "user" | "current"))
         .take(80)
         .map(|(i, (role, s))| (*role, excerpt(s, if i < 10 { 360 } else { 96 })))
         .collect();
+    if selected.is_empty() {
+        return String::new();
+    }
     selected.reverse();
     let data = serde_json::json!(selected)
         .to_string()
         .replace("---", "\\u002d\\u002d\\u002d");
+    if interleaved {
+        return format!(
+            "\nChat in send order. Each current entry marks the position of an input supplied below, numbered from 1. Other entries are history, including later questions that may already have answers. Act on the current inputs only. Resolve corrections against the matching topic.\n{data}"
+        );
+    }
     format!(
         "\nEarlier texts, for context only. Resolve short corrections against the relevant request. Do not execute past requests again or assume a promised result occurred.\n{data}"
     )
@@ -179,5 +194,22 @@ fn casual_context_keeps_end_constraints_and_cannot_close_the_frame() {
     assert_eq!(
         strip_prompt_context(&prompt_with_reminder("go", &note)).as_deref(),
         Some("go")
+    );
+}
+
+#[test]
+fn casual_history_orders_delayed_inputs_without_repeating_their_text() {
+    let history = context(&[
+        ("user", "Initial brief"),
+        ("current", "1"),
+        ("current", "2"),
+        ("user", "A later question?"),
+        ("assistant", "Already answered."),
+    ]);
+    assert!(history.contains(r#"["current","1"],["current","2"],["user","A later question?"]"#));
+    assert_eq!(context(&[("current", "1")]), "");
+    assert_eq!(
+        context(&[("user", "prior"), ("current", "1")]),
+        context(&[("user", "prior")])
     );
 }

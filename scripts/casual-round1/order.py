@@ -156,6 +156,10 @@ def trial(root, policy, ask_quote, mutations=False):
         assert all(r["turn"]["status"]=="completed" for r in replies)
         assert len({p["reply"] for p in prompts})==len(prompts)==2
         batch=prompts[-1]["prompt"]
+        history, payload = batch.split("--- End Clarp team context ---", 1)
+        assert history.index('["current","1"]') < history.index('["current","2"]') < history.index(question)
+        assert payload.index("Urgent separate issue: investigate auth.rs") < payload.index("meaning max 2 days")
+        assert question not in payload
         for phrase in ("Urgent separate issue: investigate auth.rs","meaning max 2 days",question):
             assert batch.count(phrase)==1, (phrase,batch.count(phrase))
         if mutations:

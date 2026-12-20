@@ -76,13 +76,13 @@ impl Actor {
                 .by_send(),
         )?;
         let mut lines = Vec::new();
-        // The grouped input is already in the provider prompt. Suppress
-        // each of its own messages and receipts by ID, never by text.
+        // Preserve where delayed inputs were sent without repeating their
+        // text. The ordinal matches told::together's execution payload.
+        let positions: Vec<_> = (1..=current.len()).map(|n| n.to_string()).collect();
         for row in &page.entries {
             let id = row.entry.id();
             if row.coordination.is_some()
                 || row.live
-                || current.contains(&id)
                 || id
                     .strip_prefix("casual-")
                     .is_some_and(|key| current.contains(&key))
@@ -90,7 +90,13 @@ impl Actor {
                 continue;
             }
             match &row.entry {
-                Entry::Message(m) if m.origin.is_user() => lines.push(("user", m.text.as_str())),
+                Entry::Message(m) if m.origin.is_user() => {
+                    if let Some(index) = current.iter().position(|key| *key == id) {
+                        lines.push(("current", positions[index].as_str()));
+                    } else {
+                        lines.push(("user", m.text.as_str()));
+                    }
+                }
                 Entry::Note(n) if n.id.starts_with("casual-u-") => {
                     lines.push(("assistant", n.text.as_str()))
                 }
