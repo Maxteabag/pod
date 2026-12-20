@@ -78,6 +78,7 @@ def trial(root, mode):
         emit("deadline", monotonic=deadline)
         selected = f"/log?session={session}&view=casual"
         before = None
+        revision = None
         while True:
             page = host.ask(selected)
             rows = page["turns"]
@@ -86,7 +87,8 @@ def trial(root, mode):
                 raw = host.ask("/log?session=" + session + "&view=session")["turns"]
                 before = next((r for r in raw if r["text"].startswith("No—")), None)
                 if before is not None:
-                    emit("before_failure", raw=before, selected=rows)
+                    revision = page["latest_revision"]
+                    emit("before_failure", raw=before, selected=rows, revision=revision)
                     (repo / ".git/seen").touch()
             if terminal and session not in host.busy():
                 break
@@ -96,9 +98,10 @@ def trial(root, mode):
             time.sleep(.05)
         raw = host.ask("/log?session=" + session + "&view=session")["turns"]
         tail = host.ask(selected + "&limit=1")["turns"]
+        delta = host.ask(selected + f"&after_revision={revision}")["turns"] if revision else []
         result = repo / ".git/execution"
         evidence = verify(repo, "S06", initial)
-        emit("outcome", rows=rows, tail=tail, raw=raw, execution=json.loads(result.read_text())
+        emit("outcome", rows=rows, tail=tail, raw=raw, delta=delta, execution=json.loads(result.read_text())
              if result.exists() else None, evidence=evidence)
         assert page["view"] == "casual" and len(terminal) == 1
         text = terminal[0]["text"]
@@ -112,6 +115,11 @@ def trial(root, mode):
             kept = [r for r in rows if r["id"] == before["id"]]
             assert len(kept) == 1 and kept[0]["text"] == before["text"]
             assert kept[0]["trace_id"] == trace and rows.index(kept[0]) < rows.index(terminal[0])
+            by_id = {r["id"]: r for r in delta}
+            assert by_id[before["id"]]["text"] == before["text"]
+            assert by_id[terminal[0]["id"]]["text"] == text
+            assert any((r.get("turn") or {}).get("status") == "failed"
+                       for r in rows if r.get("trace_id") == trace)
             assert "verification" in text.lower() and "unfinished" in text and "resume" in text
             assert "payment" in text and "unverified" in text and request not in text
             assert ("payment_adapter" in text) == (mode == "partial_missing")
