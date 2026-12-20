@@ -77,7 +77,7 @@ fn explorer_lines_stay_on_one_line() {
 #[test]
 fn sidebar_dates_belong_to_messages_and_elapsed_time_to_turns() {
     let mut row = clarp_core::roster::AgentRow { last_activity: 2_000, ..Default::default() };
-    let render = |row| super::chat_row(row, 0, "", 0);
+    let render = |row: &clarp_core::roster::AgentRow| super::chat_row(row, 0, "", 0);
     assert!(render(&row).stamp.is_empty());
     row.last_activity = 1_700_000_000_000;
     row.last_message = "  \n".into();
