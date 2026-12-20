@@ -10,6 +10,13 @@ setting. Check the installed desktop version's `desktop-rs/docs/theme-engine.md`
 for folder support. Older builds with **Theme Studio** can still import one
 document. Other clients do not load these files.
 
+For an animated chat backdrop, select a bundled preset in Settings →
+Appearance → Theme on a desktop build that lists it. The Prism family,
+Silk Aurora, Liquid Mesh, Orbital Rings, Starfield Horizon, Ember Halftone,
+Night Halftone and Cobalt Pool use dark glass. Riso Halftone, Compass Field
+and Sunlit Muscat are light. Reduce Motion keeps the backdrop still. The
+shader belongs to the bundled id and cannot be added to a local document.
+
 To add presets without replacing the Studio slot, put a UTF-8 `.json` file
 in the desktop app config directory's `themes/` folder. On Linux the default
 is `~/.config/MaxTeaBag/ClarpSlint/themes/` under the usual XDG config root.

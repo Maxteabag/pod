@@ -39,6 +39,7 @@ mod layout_proofs;
 mod link_hint_checks;
 mod theme_checks;
 mod liquid_prism;
+mod animated_themes;
 mod transcript_rails;
 mod workspace_checks;
 mod zen_checks;
@@ -650,6 +651,7 @@ pub fn start_check(name: &str, out: String) {
         }
         "startup" => startup_checks::startup_check(out),
         "liquid-prism" => liquid_prism::check_theme(out),
+        "animated-themes" => animated_themes::run(out),
         "composer" => composer_check(out),
         "panes" => panes_check(out),
         "zen-reading" => zen_checks::zen_reading(out),

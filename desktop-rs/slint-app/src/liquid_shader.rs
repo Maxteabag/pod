@@ -2,6 +2,8 @@
 //! The field and the optics are separable by scanline. Wave phases are
 //! calculated once per column and wavelength samples share one field row.
 
+mod fields;
+
 use std::cell::Cell;
 use std::time::Instant;
 
@@ -185,6 +187,13 @@ fn render(t: f32, energy: f32) -> SharedPixelBuffer<Rgba8Pixel> {
 // when each source pixel spans several window pixels. Quarter-pixel taps
 // preserve the centers of the original texels and clamp at the edge.
 fn presentation(frame: &SharedPixelBuffer<Rgba8Pixel>) -> SharedPixelBuffer<Rgba8Pixel> {
+    bilinear(frame, DARK_ROWS)
+}
+
+fn bilinear(
+    frame: &SharedPixelBuffer<Rgba8Pixel>,
+    dark_rows: usize,
+) -> SharedPixelBuffer<Rgba8Pixel> {
     let mut image = SharedPixelBuffer::new(2 * WIDTH as u32, 2 * HEIGHT as u32);
     let src = frame.as_slice();
     // Space the channels so the integer weights cannot carry into a
@@ -199,7 +208,7 @@ fn presentation(frame: &SharedPixelBuffer<Rgba8Pixel>) -> SharedPixelBuffer<Rgba
         } else {
             (center_y + 1).min(HEIGHT - 1)
         };
-        if center_y.max(other_y) < DARK_ROWS {
+        if center_y.max(other_y) < dark_rows {
             row.fill(DARK_PIXEL);
             continue;
         }
@@ -226,23 +235,39 @@ fn presentation(frame: &SharedPixelBuffer<Rgba8Pixel>) -> SharedPixelBuffer<Rgba
 }
 
 pub(crate) fn show_frame(window: &AppWindow, phase: f32, energy: f32) {
-    window
-        .global::<LiquidPrism>()
-        .set_frame(Image::from_rgba8(presentation(&render(phase, energy))));
+    let prism = window.global::<LiquidPrism>();
+    let id = prism.get_theme();
+    let image = if id == "liquid-prism" {
+        presentation(&render(phase, energy))
+    } else if let Some((_, field)) = fields::THEMES.iter().find(|(name, _)| *name == id.as_str()) {
+        let color = window.global::<crate::Palette>().get_window();
+        field.render(
+            [color.red(), color.green(), color.blue()].map(f32::from),
+            phase,
+            energy,
+        )
+    } else {
+        return;
+    };
+    prism.set_frame(Image::from_rgba8(image));
 }
 
-pub(crate) fn apply(window: &AppWindow, active: bool) {
+pub(crate) fn apply(window: &AppWindow, id: &str) {
     let prism = window.global::<LiquidPrism>();
-    if active == prism.get_enabled() {
+    let original = id == "liquid-prism";
+    let active = original || fields::THEMES.iter().any(|(name, _)| *name == id);
+    let theme = if active { id } else { "" };
+    if prism.get_theme() == theme {
         return;
     }
+    prism.set_theme(theme.into());
     prism.set_enabled(active);
     if !active {
         prism.set_frame(Image::default());
         return;
     }
 
-    let phase = Cell::new(STILL_PHASE);
+    let phase = Cell::new(f64::from(STILL_PHASE));
     let level = Cell::new(IDLE);
     let last = Cell::new(Instant::now());
     let weak = window.as_weak();
@@ -259,10 +284,16 @@ pub(crate) fn apply(window: &AppWindow, active: bool) {
             .as_secs_f32()
             .min(0.067);
         let energy = level.get() + (target - level.get()) * (dt * 3.6).min(1.);
-        let t = (phase.get() + dt * (0.55 + 0.76 * energy)) % PERIOD;
+        let step = dt * (0.55 + 0.76 * energy);
+        // Only the original reeds have a common short period.
+        let t = if original {
+            f64::from((phase.get() as f32 + step) % PERIOD)
+        } else {
+            phase.get() + f64::from(step)
+        };
         level.set(energy);
         phase.set(t);
-        show_frame(&window, t, energy);
+        show_frame(&window, t as f32, energy);
     });
     let weak = window.as_weak();
     prism.on_settle(move || {
@@ -271,6 +302,11 @@ pub(crate) fn apply(window: &AppWindow, active: bool) {
         }
     });
     show_frame(window, STILL_PHASE, IDLE);
+}
+
+#[cfg(feature = "e2e")]
+pub(crate) fn theme_ids() -> impl Iterator<Item = &'static str> {
+    fields::THEMES.into_iter().map(|(id, _)| id)
 }
 
 #[cfg(test)]

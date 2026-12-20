@@ -16,6 +16,7 @@ embedded-webview = ["dep:wry", "dep:raw-window-handle", "dep:gtk"]
 e2e = ["dep:i-slint-backend-testing", "clarp-engine/e2e", "clarp-ui/e2e"]
 
 [dependencies]
+rayon = "1.12"
 clarp-ui = { path = "../ui" }
 beauty-compiler = { path = "../beauty-compiler" }
 clarp-core = { path = "../core" }
