@@ -22,6 +22,7 @@ listed below.
 
 | Host contract | Min iOS contract | Host release | What changed |
 |---|---|---|---|
+| `278` (Rust only) | 1 | Intentions and Q&A | `intentions_hygiene` provides contextual capture, multiple actions, periodic review and owner POST /modules/intentions/janitors/hygiene/run. |
 | `277` (Rust only) | 1 | Recordings | `recordings` adds the optional full-preset recording library. POST /recordings streams audio or references a completed upload. GET /recordings returns recordings and total with q, tag, limit and offset. Per-id routes support edits, deletion, Range audio, transcripts and transcription retries. Events use the recording. prefix. |
 | `276` (Rust only) | 1 | Chat attachments | `chunked_uploads` adds POST /upload/chunked/start, PUT /upload/chunked/{id} with X-Chunk-Offset, POST /upload/chunked/{id}/finish and DELETE /upload/chunked/{id}. POST /upload streams to disk without a per-file cap. Both paths share upload IDs and results. |
 | `275` (Rust only) | 1 | Client command discovery | `client_control_v2` adds POST /client-control/state, per-device commands and UI, live schema and dynamic dispatch. Contract 274 state and commands still work. |

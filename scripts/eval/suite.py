@@ -306,6 +306,7 @@ class Host:
                     ("intentions", "capture"),
                     ("intentions", "decision_catcher"),
                     ("intentions", "idle"),
+                    ("intentions", "hygiene"),
                     ("stories", "storyteller"),
                 ]:
                     self.patch(name, enabled=False, module=module)
@@ -441,7 +442,7 @@ class Host:
 
 
 def main():
-    from scenarios import dialogue
+    from scenarios import dialogue, sense
     from workers import worker
 
     provider = sys.argv[1]
@@ -485,7 +486,9 @@ def main():
         model=MODEL[provider],
     )
     for iteration in range(1, int(sys.argv[2]) + 1):
-        for case in range(1, 24):
+        for case in range(1, 29):
+            if sys.argv[3] == "intentions" and 6 < case < 24:
+                continue
             if (provider == "offline" and case not in {13, 14, 16, 19, 21, 22, 23}) or (
                 provider == "opencode" and case in {15, 17, 20}
             ):
@@ -500,7 +503,7 @@ def main():
                 h = Host(provider, iteration, case, Path(tmp))
                 try:
                     with h.start():
-                        (dialogue if case <= 12 else worker)(h)
+                        (sense if case >= 24 else dialogue if case <= 12 else worker)(h)
                     # Only score after server_close has joined all handlers.
                     check(not h.errors, "late inference error")
                     check(
