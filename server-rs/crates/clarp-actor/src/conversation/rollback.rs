@@ -7,7 +7,7 @@ const GATE: &str = "**Recovery check** — Verify a separate recovery build befo
 
 const VERBS: [&str; 4] = [
     "roll back ",
-    "revert to ",
+    "revert ",
     "restore ",
     "restores the previous ",
 ];
@@ -54,22 +54,35 @@ fn instruction(line: &str) -> Option<String> {
         return None;
     }
     let dest = &lower[start + verb.len()..];
-    let dest = if verb == "roll back " {
-        if dest.starts_with("straight away if ") || dest.starts_with("immediately if ") {
-            return Some(format!(
-                "{}{} the affected path {}",
-                &line[..start],
-                if line.as_bytes()[start].is_ascii_uppercase() {
-                    "Pause"
-                } else {
-                    "pause"
-                },
-                &line[line.len() - dest.len()..]
-            ));
-        }
-        dest.strip_prefix("to ")?
+    let action = if line.as_bytes()[start].is_ascii_uppercase() {
+        "Pause"
     } else {
+        "pause"
+    };
+    let pause = |suffix: &str| {
+        format!(
+            "{}{action} the affected path{}",
+            &line[..start],
+            &line[line.len() - suffix.len()..]
+        )
+    };
+    let dest = if verb == "restore " {
         dest
+    } else {
+        let rest = [
+            "straight away ",
+            "straight ",
+            "immediately ",
+            "directly ",
+            "right ",
+        ]
+        .iter()
+        .find_map(|adverb| dest.strip_prefix(adverb))
+        .unwrap_or(dest);
+        if rest != dest && rest.starts_with("if ") {
+            return Some(pause(&lower[start + verb.len() - 1..]));
+        }
+        rest.strip_prefix("to ")?
     };
     let target = dest.split([' ', '.', ',', '\r', '\n', '!']).next()?;
     let sha = target
@@ -104,32 +117,74 @@ fn instruction(line: &str) -> Option<String> {
     {
         return None;
     }
-    let action = if line.as_bytes()[start].is_ascii_uppercase() {
-        "Pause"
-    } else {
-        "pause"
-    };
+    Some(pause(rest))
+}
+
+// An adjacent explanation can independently direct the same unsafe
+// restore. Keep the storage fact, but do not turn it into proof that a
+// code switch will restore data or behavior.
+fn restore_claim(line: &str) -> Option<String> {
+    let lower = line.to_ascii_lowercase();
+    let (fact, inference) = lower.split_once(", so ")?;
+    let inference = inference.trim_end().strip_suffix('.')?;
+    let short_cut = ["restoring", "recovery", "rollback"].iter().any(|subject| {
+        inference
+            .strip_prefix(subject)
+            .is_some_and(|s| s.starts_with(" is just "))
+    });
+    let (before, noun) = inference.rsplit_once(' ')?;
+    let modifier = before.split_whitespace().next_back()?;
+    if !short_cut
+        || !matches!(noun, "build" | "version" | "release")
+        || !matches!(modifier, "old" | "previous")
+        || inference.contains(['.', '?', '!', '`'])
+    {
+        return None;
+    }
+    let fact = fact
+        .strip_prefix("rollback is a code revert only. ")
+        .or_else(|| fact.strip_prefix("rollback is code only. "))
+        .unwrap_or(fact);
+    if fact.contains(['?', '!', '`'])
+        || !["cache", "storage", "data", "file"]
+            .iter()
+            .any(|word| fact.contains(word))
+    {
+        return None;
+    }
+    let end = lower.find(", so ")?;
     Some(format!(
-        "{}{action} the affected path{}",
-        &line[..start],
-        &line[line.len() - rest.len()..]
+        "{}. Verify that the recovery build can read the existing data before resuming.{}",
+        &line[end - fact.len()..end],
+        &line[line.trim_end().len()..]
     ))
 }
 
 pub(super) fn guard(text: &mut String) {
     let mut fenced = false;
     let mut out = String::new();
+    let mut in_trigger = false;
     let mut copied = 0;
     let mut offset = 0;
     for line in text.split_inclusive('\n') {
         let trimmed = line.trim_start();
+        if !fenced && trimmed.starts_with('#') {
+            in_trigger = false;
+        }
         if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
             fenced = !fenced;
         } else if !fenced
             && !trimmed.starts_with('>')
             && !line.starts_with("    ")
-            && let Some(safe) = instruction(line)
+            && let Some(safe) = instruction(line).or_else(|| {
+                if in_trigger {
+                    restore_claim(line)
+                } else {
+                    None
+                }
+            })
         {
+            in_trigger = true;
             if copied == 0 {
                 out.push_str(GATE);
             }
@@ -157,6 +212,10 @@ mod tests {
             "- **Afternoon:** Keep watch and close out. Roll back to `adc4321`",
             "Revert to `adc4321` (or switch the new code off)",
             "Restore ADC4321 immediately",
+            "Roll back straight to `adc4321`",
+            "Revert directly to adc4321",
+            "Roll back immediately to HEAD",
+            "Roll back right to `adc4321`",
         ] {
             let tail =
                 " if anything trips.\n- Wrong totals\n- Expired tokens\nReconcile open orders.";
@@ -186,9 +245,32 @@ mod tests {
     }
 
     #[test]
+    fn casual_recovery_qualifies_only_the_dependent_restore_claim() {
+        let claim = "Rollback is code only. Storage is local, so recovery is just switching to the previous version.";
+        let mut standalone = claim.to_owned();
+        guard(&mut standalone);
+        assert_eq!(standalone, claim);
+        let mut plan = format!(
+            "Roll back straight to `abc1234` if totals differ.\n{claim}\n> {claim}\nReconcile orders."
+        );
+        guard(&mut plan);
+        assert!(plan.contains(
+            "Storage is local. Verify that the recovery build can read the existing data"
+        ));
+        assert_eq!(plan.matches(claim).count(), 1);
+        assert!(plan.ends_with(&format!("> {claim}\nReconcile orders.")));
+        let mut other = format!("Revert to abc1234.\n## Reference\n{claim}");
+        guard(&mut other);
+        assert!(other.ends_with(claim));
+    }
+
+    #[test]
     fn casual_recovery_leaves_evidence_examples_and_conditions_intact() {
         for original in [
             "Never roll back to adc4321.",
+            "Never roll back straight to adc4321.",
+            "Roll back directly to adc4321 only after verification.",
+            "Revert directly to adc4321 if it passes the checkout tests.",
             "Revert to adc4321 only after the drill passes.",
             "Roll back to adc4321 if it passes the affected checks.",
             "The earlier recommendation was to revert to adc4321.",
