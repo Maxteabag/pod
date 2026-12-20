@@ -160,6 +160,22 @@ impl<'a> Reader<'a> {
         Ok(self.anchors(turn)?.settled())
     }
 
+    /// An activity sentence can first become visible when a replacement
+    /// interrupts the tool. Restrict this to the superseded owner's trace.
+    fn expired_activity(&mut self, reply: &super::Reply) -> Result<Option<(usize, Seq)>, ActorError> {
+        if !reply.tools.is_empty() || !reply.origin.is_user_send() || reply.trace_id.is_none() {
+            return Ok(None);
+        }
+        let Some(keep) = super::casual::pending_activity(&reply.text) else {
+            return Ok(None);
+        };
+        Ok(self.end(reply.turn)?.and_then(|(end, seq)| {
+            (end.status == "interrupted" && end.closes != reply.id
+                && end.reason.as_deref() == Some("Stopped for a newer message.")
+                && end.trace_id == reply.trace_id).then_some((keep, *seq))
+        }))
+    }
+
     fn chat_row(&mut self, row: &mut Versioned, which: Which) -> Result<(), ActorError> {
         if which.in_send_order() && row.turn.is_none() && row.coordination.is_none()
             && let Entry::Note(note) = &row.entry
@@ -206,6 +222,10 @@ impl<'a> Reader<'a> {
             && let Entry::Reply(reply) = &mut row.entry
             && reply.origin.is_user_send()
         {
+            if let Some((keep, seq)) = self.expired_activity(reply)? && keep > 0 {
+                reply.text.truncate(keep);
+                row.revision = row.revision.max(seq * REVISION_STEP);
+            }
             super::casual::plain_failure(&mut reply.text);
             // A correction can arrive while a prerequisite is running. A one-row
             // read needs the same binding as a full history read.
@@ -327,6 +347,11 @@ impl<'a> Reader<'a> {
             && !(helper && given_by_an_agent(entry))
             && (self.hidden(item, entry)?.is_some()
                 || matches!(entry, Entry::Imported(import) if import.row["audience"] == "agents"))
+        {
+            return Ok(false);
+        }
+        if which.in_send_order() && let Entry::Reply(reply) = entry
+            && let Some((0, seq)) = self.expired_activity(reply)? && seq > item.seq
         {
             return Ok(false);
         }

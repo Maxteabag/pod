@@ -8,6 +8,7 @@ case "$model" in
     scripted-compat-ack|scripted-compat-late|scripted-compat-codex|scripted-compat-claude|scripted-compat-plain|scripted-compat-unbound) ;;
     scripted-contract-status|scripted-contract-repair|scripted-contract-restored|scripted-contract-errors|scripted-contract-restart|scripted-contract-direct|scripted-contract-late|scripted-contract-conflict|scripted-contract-spoof) ;;
     scripted-updates-notice-codex|scripted-updates-notice-claude|scripted-updates-notice-truncated|scripted-updates-success|scripted-updates-codex|scripted-updates-claude|scripted-updates-direct|scripted-updates-wrapped|scripted-updates-quiet|scripted-updates-truncated|scripted-updates-session|scripted-updates-conversation) ;;
+    scripted-whole-activity|scripted-whole-activity-plain|scripted-whole-activity-claude|scripted-whole-sequence|scripted-whole-sequence-claude|scripted-whole-mutant) ;;
     scripted-whole-promise|scripted-whole-promise-claude|scripted-whole-unheld|scripted-whole-unheld-claude|scripted-whole|scripted-whole-claude|scripted-whole-plain|scripted-whole-restore|scripted-whole-fact) ;;
     scripted-cache-promise|scripted-cache-choice-a-claude|scripted-cache-choice-b-claude) ;;
     pivot-guard|pivot-guard-late|pivot-guard-silent|pivot-guard-forced|pivot-guard-forced-late|pivot-guard-forced-silent|pivot-guard-queue) ;;

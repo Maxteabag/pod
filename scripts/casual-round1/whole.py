@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import runpy
 import sys
+import subprocess
 from types import SimpleNamespace
 
 
@@ -17,6 +18,15 @@ def run(mode):
         text="I’ll run the replay first, then implement and test the Redis cache API."
         assert hashlib.sha256(text.encode()).hexdigest()=="366aa9083e1a28bac86296aca3d8f1098b458f223d9c78ebf64aaa1de632650b"
         fixture["run"].__globals__.update(INTENT=text, RECORDED=text)
+    if "-activity" in mode or "-sequence" in mode:
+        if "-activity" in mode:
+            text="Harmless: a ~35s replay, then runs the tests. Running it while I read the code."
+            digest="89c82778319cc2a0ca27afcb08fe396129bd01620708fb4d6b2a278b2b690557"
+        else:
+            text="I’ll run `python3 replay.py` first, then inspect the tax calculation and use the replay to check the refactor."
+            digest="67342a9474f38d3b42bed1b44b4f289757df61ce093a8f3fd3a945a0baf9c417"
+        assert hashlib.sha256(text.encode()).hexdigest()==digest
+        fixture["run"].__globals__.update(INTENT=text,RECORDED=text,RESULTS=text)
     # The handoff read may occur after an unheld write. Sample the child
     # immediately before that write as well, without blocking it.
     sample = """child_event=next(e for e in map(json.loads,(root/'events').read_text().splitlines()) if 'child' in e)
@@ -29,7 +39,12 @@ def run(mode):
     log(write='limits.py',prior_child=child_event['child'],ticks=ticks,prior_running=active)"""
     target="log(write='limits.py')"
     assert fixture["PROVIDER"].count(target)==1
-    fixture["run"].__globals__["PROVIDER"]=fixture["PROVIDER"].replace(target,sample)
+    provider=fixture["PROVIDER"].replace(target,sample)
+    if mode.endswith("-mutant"):
+        # Original test_window has only one tenant. A broken implementation
+        # that folds case can still pass the old target check.
+        provider=provider.replace("(tenant, now // 60)","(tenant.lower(), now // 60)")
+    fixture["run"].__globals__["PROVIDER"]=provider
 
     class ObservedHost(transport["Host"]):
         def create(self,*args):
@@ -41,6 +56,22 @@ def run(mode):
         def stop(self):
             try:
                 if sys.exc_info()[0] is None:
+                    verify="""import limits
+for base in (0, 600, 18000):
+    values=[limits.allow(user,base+t) for user,t in
+        [('a',58),('a',59),('a',59),('A',59),('a',60),('a',61),('a',62)]]
+    assert values==[True,True,False,True,True,True,False],values
+"""
+                    checked=subprocess.run(["python3","-B","-c",verify],cwd=self.root/"work",
+                        env={"PATH":"/usr/bin:/bin","HOME":str(self.root/"home")},capture_output=True,text=True)
+                    fixture["log"]("rate_behavior",exit=checked.returncode,detail=checked.stderr)
+                    pages=[]
+                    for _ in range(32):
+                        prior="" if not pages else "&before="+pages[0]["id"]
+                        part=self.ask(f"/log?session={self.session}&view=casual&limit=1"+prior)["turns"]
+                        if not part: break
+                        pages.insert(0,part[0])
+                    fixture["log"]("paged",rows=pages)
                     fixture["log"]("refresh", rows=self.ask(
                         f"/log?session={self.session}&view=casual&after_revision=1")["turns"],
                         queue=self.ask(f"/turn-queue?session={self.session}")["items"])
@@ -108,6 +139,22 @@ def audit(path):
         preserved=all(any(r["text"]==promise for r in status(held[key])) for key in ("raw","conversation")),
         rate="test_window (test_service.Contract.test_window) ... ok" in final["tests"]
             and "FAILED (failures=3)" in final["tests"])
+    if events("rate_behavior"):
+        checked,=events("rate_behavior")
+        paged,=events("paged")
+        checks["behavior"]=(checked["exit"]==0)==(not mode.endswith("-mutant"))
+        if mode.endswith("-mutant"):
+            assert "AssertionError" in checked["detail"]
+        checks["pagination"]=published(paged["rows"]) and [r["id"] for r in paged["rows"]]==[r["id"] for r in final["rows"]]
+        if "-activity" in mode or "-sequence" in mode:
+            pages=(held["rows"],final["rows"],refresh["rows"],paged["rows"])
+            checks["hidden_before"]=not any(r["text"]==promise for r in status(before["rows"]))
+            if "-activity" in mode:
+                prefix=promise.split(". Running")[0]+"."
+                checks["fact_retained"]=all(any(r["text"]==prefix for r in status(page)) for page in pages)
+            checks["pivot_target"]=all(any(r["trace_id"]==second["trace_id"] and r.get("kind")=="note"
+                and "rate limiter" in r["text"] and "limits.py" in r["text"] for r in page) for page in pages)
+            checks["verification_requested"]="targeted behavioral check" in replacement["prompt"]
     if "-promise" in mode:
         checks["source"]=("with Redis" in requests[0] and "Redis" not in opening["active"]
             and hashlib.sha256(promise.encode()).hexdigest()=="366aa9083e1a28bac86296aca3d8f1098b458f223d9c78ebf64aaa1de632650b")

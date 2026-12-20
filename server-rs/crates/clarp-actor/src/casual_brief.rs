@@ -81,6 +81,40 @@ pub fn prefers_short(text: &str) -> bool {
         })
 }
 
+fn asks_for_depth(lower: &str) -> bool {
+    let request = lower
+        .trim_start_matches("now ")
+        .trim_start_matches("please ");
+    if prefers_short(request)
+        || request.contains(" words")
+        || [
+            "one sentence",
+            "one line",
+            "keep it short",
+            "briefly",
+            "no bullets",
+        ]
+        .iter()
+        .any(|s| request.contains(s))
+    {
+        return false;
+    }
+    [
+        "go into technical detail",
+        "go into more detail",
+        "give me the technical details",
+        "give me a detailed ",
+        "walk me through ",
+        "explain in detail ",
+        "expand on ",
+        "give me a step-by-step ",
+        "show the trade-offs",
+    ]
+    .iter()
+    .any(|prefix| request.starts_with(prefix))
+        || (request.starts_with("explain how ") && request.contains(" and "))
+}
+
 /// Apply delivery guidance to this message only. Do not treat earlier
 /// limits as a permanent preference or remove a qualification from output.
 pub fn guidance(text: &str) -> String {
@@ -93,6 +127,8 @@ pub fn guidance(text: &str) -> String {
     let Some(limit) = limit(text) else {
         return if lower.contains("final plan") || lower.contains("final proposal") {
             "\nIf the user requests the plan or proposal with recalled details, give it here with the constraints applied to concrete steps. A promise to include them later is insufficient. If they only add a constraint for later, retain it and respect that timing. Earlier per-answer length limits do not apply to this deliverable. Respect standing preferences and any current format request.".into()
+        } else if asks_for_depth(&lower) {
+            "\nThe user wants depth on this turn. Earlier one-reply word limits have expired. Start with the answer, then use short headings and concrete steps or bullets for the requested details. Explain relevant trade-offs, failure handling and verification. Distinguish proposed tests from checks actually run. Honor the user's format and scope.".into()
         } else if prefers_short(text) {
             "\nKeep this answer short and direct. Give the most useful action first and skip routine acknowledgments.".into()
         } else {
@@ -108,6 +144,29 @@ pub fn guidance(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn casual_depth_changes_with_the_current_request() {
+        for request in [
+            "Now go into technical detail. Explain what happens on restart.",
+            "Please walk me through the rollback.",
+            "Explain how to retry and verify a payment.",
+        ] {
+            let prompt = guidance(request);
+            assert!(prompt.contains("headings") && prompt.contains("proposed tests"));
+            assert!(!prompt.contains("maximum"));
+        }
+        let capped = guidance("Walk me through the change, under 20 words.");
+        assert!(capped.contains("maximum 19") && !capped.contains("headings"));
+        for brief in [
+            "Don't go into technical detail.",
+            "Explain in detail but keep it short.",
+            "What does technical detail mean?",
+            "Expand on the risk in one sentence.",
+        ] {
+            assert!(!guidance(brief).contains("headings"));
+        }
+    }
 
     #[test]
     fn casual_explicit_brevity_is_local_and_strict() {
