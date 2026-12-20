@@ -159,6 +159,7 @@ struct LiveTurn {
     checking: bool,
     /// Owner deadline captured when the planning prompt was assembled.
     plan_limit: Option<(u32, String)>,
+    release: Option<conversation::release::Check>,
     steering: steering::State,
     opening: bool,
     /// The model chosen for this attempt, including a pinned managed primary.

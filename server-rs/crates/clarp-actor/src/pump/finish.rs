@@ -165,6 +165,9 @@ pub(super) fn apply_tool_signal(
             live.came_done = live.came_done.saturating_add(1);
         }
     }
+    if live.steering.separate.is_none() && let Some(check) = &mut live.release {
+        check.observe(&call);
+    }
     follow_tool(&mut live.tools, &mut live.calls, &call);
     Ok(Entry::Tool(call))
 }

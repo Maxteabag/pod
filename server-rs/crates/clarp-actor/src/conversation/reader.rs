@@ -205,7 +205,15 @@ impl<'a> Reader<'a> {
             // read needs the same binding as a full history read.
             if row.session_rows.is_some() && reply.trace_id.is_some() {
                 let log = self.log;
-                super::deadline::bind_plan(log, self.anchors(reply.turn)?, reply)?;
+                let anchors = self.anchors(reply.turn)?;
+                super::deadline::bind_plan(log, anchors, reply)?;
+                if reply.trace_id == anchors.turn_id && reply.tools.is_empty()
+                    && row.turn.as_ref().is_some_and(|end| end.status == "completed"
+                        && end.trace_id == reply.trace_id && end.turn == reply.turn)
+                    && let Some(check) = &anchors.release
+                {
+                    check.present(&mut reply.text);
+                }
             }
         }
         // A goal's check-in that was sent again for the apps (`resend`) is, in a chat, as new

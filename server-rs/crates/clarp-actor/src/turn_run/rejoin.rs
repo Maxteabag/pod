@@ -113,6 +113,7 @@ impl Actor {
         let until = self.recorder.spool_offset(turn);
         let message = self.message_at(message_seq)?;
         let plan_limit = self.planning_limit(turn, &message)?;
+        let mut release = conversation::release::Check::new(&message);
         let mut last_row = message.id.clone();
         let mut per_turn_cost = None;
         let mut provider_usage = Vec::new();
@@ -255,6 +256,9 @@ impl Actor {
                             {
                                 let _ = said.work();
                             }
+                            if steering.separate.is_none() && let Some(check) = &mut release {
+                                check.observe(&call);
+                            }
                             follow_tool(&mut tools, &mut calls, &call);
                             // A use that is a part of a reply is no row: that reply is. A row
                             // was first written at the time of the record that first told it.
@@ -289,6 +293,9 @@ impl Actor {
                                     read().chat_view == clarp_kernel::chat_view::View::Casual)
                             {
                                 conversation::casual::plain_failure(text);
+                                if steering.separate.is_none() && let Some(check) = &release {
+                                    check.present(text);
+                                }
                                 self.shown.casual_preamble(id, conversation::casual::announcement(text));
                                 if steering.separate.is_none() && let Some((n, unit)) = &plan_limit {
                                     conversation::deadline::retain(text, *n, unit);
@@ -382,6 +389,7 @@ impl Actor {
         self.live = Some(LiveTurn {
             checking: self.checking(message_seq, &message.text)?,
             plan_limit,
+            release,
             steering,
             opening: opening_message(&message),
             launch_model: message

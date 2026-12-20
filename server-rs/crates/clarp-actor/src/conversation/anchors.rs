@@ -48,6 +48,7 @@ pub(super) struct TurnAnchors {
     pub(super) turn_id: Option<String>,
     /// The original message, even when it is outside the page being read.
     pub(super) request_seq: Option<Seq>,
+    pub(super) release: Option<super::release::Check>,
 }
 
 impl TurnAnchors {
@@ -183,8 +184,18 @@ impl Walk {
             && self.decided.turn_id.is_none()
         {
             self.decided.request_seq = Some(item.seq);
+            self.decided.release = super::release::Check::new(message);
             self.decided.turn_id =
                 Some(crate::shown_name(message.trace_id.as_deref(), &message.id));
+        }
+        // Process completion events before deduplicating the opening
+        // and closing records of the same tool call.
+        if let Some(check) = &mut self.decided.release
+            && let Entry::Tool(call) = &entry
+            && call.origin.is_user() && call.turn == turn
+            && call.trace_id.is_some() && call.trace_id == self.decided.turn_id
+        {
+            check.observe(call);
         }
         let id = entry.id();
         if clarp_kernel::artifacts::forms::is_answer_row(id) || !self.seen.insert(id.to_owned()) {
