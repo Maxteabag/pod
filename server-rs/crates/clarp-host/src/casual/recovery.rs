@@ -131,6 +131,29 @@ fn unfinished(question: &str, answer: &str, module: Option<&str>) -> String {
     text
 }
 
+// Keep short requests intact. For longer ones, stop before the next
+// word rather than splicing together unrelated parts of the request.
+fn subject(text: &str) -> String {
+    let text = text.trim();
+    if text.chars().take(161).count() <= 160 {
+        return text.to_owned();
+    }
+    let mut words = Vec::new();
+    let mut size = 0;
+    for word in text.split_whitespace() {
+        size += word.chars().count() + 1;
+        if size > 90 {
+            break;
+        }
+        words.push(word);
+    }
+    if words.is_empty() {
+        String::new()
+    } else {
+        format!("{}…", words.join(" "))
+    }
+}
+
 fn message(question: &str, module: Option<&str>, kind: Option<&str>, detail: &str) -> String {
     let lower = question.to_lowercase();
     let release = [
@@ -143,7 +166,17 @@ fn message(question: &str, module: Option<&str>, kind: Option<&str>, detail: &st
     ]
     .iter()
     .any(|s| lower.contains(s));
-    let subject = clarp_kernel::chat_view::excerpt(question.trim(), 220);
+    if kind == Some(clarp_kernel::failures::USAGE_LIMIT)
+        && !release
+        && module.is_none()
+        && !lower.contains("payment")
+        && let Some(plan) = super::topics::plan_subject(question)
+    {
+        return format!(
+            "I've reached the usage limit. I can resume the {plan} plan when it resets."
+        );
+    }
+    let subject = subject(question);
     let mut text = if release {
         format!("Hold the release. Readiness is unverified.\n\nYou asked “{subject}”")
     } else if subject.is_empty() {
@@ -169,7 +202,9 @@ fn message(question: &str, module: Option<&str>, kind: Option<&str>, detail: &st
 
 fn with_recovery(mut text: String, kind: Option<&str>, detail: &str) -> String {
     if kind == Some(clarp_kernel::failures::USAGE_LIMIT) {
-        text.push_str("\n\nI've reached the usage limit. I can resume the check when it resets.");
+        return format!(
+            "I've reached the usage limit. {text}\n\nI can resume the check when it resets."
+        );
     } else {
         // A request deadline says nothing about whether a payment ran.
         text.push_str("\n\n");
@@ -265,6 +300,23 @@ mod tests {
     use super::*;
     use clarp_actor::conversation::Versioned;
     use serde_json::json;
+
+    #[test]
+    fn casual_quota_names_the_plan_without_repeating_the_brief() {
+        let brief = format!(
+            "Inspect the evidence. Use it to plan the Birch data migration. {}",
+            "Keep a rollback trigger. ".repeat(14)
+        );
+        let response = message(&brief, None, Some("usage_limit"), "");
+        assert_eq!(
+            response,
+            "I've reached the usage limit. I can resume the Birch data migration plan when it resets."
+        );
+        let example = format!("Check the dependency {}", "long-word ".repeat(30));
+        let shortened = subject(&example);
+        assert!(shortened.ends_with("long-word…"));
+        assert_eq!(subject("Can we ship?"), "Can we ship?");
+    }
 
     #[test]
     fn casual_release_failure_needs_matching_tool_output() {

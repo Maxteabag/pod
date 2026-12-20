@@ -151,16 +151,20 @@ pub(super) fn answer(text: &str, mirror: &Value) -> Option<(Action, String)> {
     {
         return None;
     }
-    let subject = brief
+    let subject = plan_subject(brief)?;
+    let ack = format!("For the {subject}, {limit}.");
+    clean(&ack).then_some((Action::Work, ack))
+}
+
+pub(super) fn plan_subject(brief: &str) -> Option<&str> {
+    brief
         .split_terminator(['.', '!', '?'])
         .find_map(|s| {
             ["plan the ", "plan a ", "prepare the ", "design the "]
                 .iter()
                 .find_map(|prefix| s.split_once(prefix).map(|(_, s)| s.trim()))
         })
-        .filter(|s| s.len() < 100)?;
-    let ack = format!("For the {subject}, {limit}.");
-    clean(&ack).then_some((Action::Work, ack))
+        .filter(|s| !s.is_empty() && s.len() < 100 && clean(s))
 }
 
 #[test]
