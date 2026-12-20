@@ -4,6 +4,7 @@
 //! tables, cards, dividers), live refresh, auto-refresh timer, and loopback
 //! interactive HTML dashboard serving with the `window.clarpDashboard` bridge.
 
+use crate::control::bindings::*;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
@@ -117,28 +118,28 @@ fn sync_auto_refresh(window: &AppWindow, selected_id: &str, interval_sec: u64) {
 /// Wires `DashboardsBridge` callbacks once at startup.
 pub fn wire(window: &AppWindow) {
     let bridge = window.global::<DashboardsBridge>();
-    bridge.on_select(|id| {
+    bridge.bind_select(|id| {
         CONFIRM_DELETE.with(|c| c.set(false));
         if let Some(app) = crate::app() {
             app.engine.borrow_mut().select_dashboard(&id);
             pump_now(&app);
         }
     });
-    bridge.on_refresh_list(|| {
+    bridge.bind_refresh_list(|| {
         CONFIRM_DELETE.with(|c| c.set(false));
         if let Some(app) = crate::app() {
             app.engine.borrow_mut().load_dashboards();
             pump_now(&app);
         }
     });
-    bridge.on_refresh_active(|| {
+    bridge.bind_refresh_active(|| {
         CONFIRM_DELETE.with(|c| c.set(false));
         if let Some(app) = crate::app() {
             app.engine.borrow_mut().refresh_active_dashboard();
             pump_now(&app);
         }
     });
-    bridge.on_run_action(|index| {
+    bridge.bind_run_action(|index| {
         let action = ACTIONS.with(|a| {
             usize::try_from(index)
                 .ok()
@@ -148,7 +149,7 @@ pub fn wire(window: &AppWindow) {
             dispatch_native_action(&app, &window, &action);
         }
     });
-    bridge.on_open_html_browser(|| {
+    bridge.bind_open_html_browser(|| {
         if let Some(app) = crate::app() {
             let served = {
                 let engine = app.engine.borrow();
@@ -171,19 +172,19 @@ pub fn wire(window: &AppWindow) {
             }
         }
     });
-    bridge.on_request_delete(|| {
+    bridge.bind_request_delete(|| {
         CONFIRM_DELETE.with(|c| c.set(true));
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             show(&app, &window);
         }
     });
-    bridge.on_cancel_delete(|| {
+    bridge.bind_cancel_delete(|| {
         CONFIRM_DELETE.with(|c| c.set(false));
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             show(&app, &window);
         }
     });
-    bridge.on_confirm_delete_active(|| {
+    bridge.bind_confirm_delete_active(|| {
         CONFIRM_DELETE.with(|c| c.set(false));
         if let Some(app) = crate::app() {
             let id = app.engine.borrow().selected_dashboard_id().to_owned();
@@ -193,7 +194,7 @@ pub fn wire(window: &AppWindow) {
             }
         }
     });
-    bridge.on_clear_toast(|| {
+    bridge.bind_clear_toast(|| {
         if let Some(app) = crate::app() {
             app.engine.borrow_mut().clear_dashboards_toast();
             pump_now(&app);

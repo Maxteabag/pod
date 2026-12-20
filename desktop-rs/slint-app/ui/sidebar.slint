@@ -43,6 +43,7 @@ export component Sidebar inherits Surface {
     in-out property <bool> showing-archive;
     in-out property <string> scope: "all";
     out property <string> query: search.text;
+    public function set-search-query(value: string) { search.text = value; root.filter-changed(); }
     out property <bool> search-has-focus: search.has-focus;
     in property <string> cursor;
     out property <bool> list-has-focus: list.has-focus;

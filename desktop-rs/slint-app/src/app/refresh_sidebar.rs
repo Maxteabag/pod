@@ -183,6 +183,10 @@ impl App {
         // and helper folding.
         let ancestor_chains = compute_ancestor_chains(&rows, &by_agent_id);
         let mut visible = visible;
+        visible.sort_by_key(|row| {
+            let top = ancestor_chains.get(row.session.as_str()).and_then(|c| c.last().copied()).unwrap_or(&row.session);
+            !engine.settings().boolean(&crate::control::actions::pin_key(engine, top), false)
+        });
         if scope != "snoozed" && !snoozes.is_empty() {
             let put_off = |row: &&clarp_core::roster::AgentRow| {
                 let top = ancestor_chains

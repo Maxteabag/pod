@@ -2,6 +2,7 @@
 //! unlinked live activity toggle, and a detail drawer with immutable source prompts,
 //! evidence targets, status transitions, and quick actions (open chat, dismiss, delete).
 
+use crate::control::bindings::*;
 use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
@@ -52,19 +53,19 @@ fn to_slint_row(r: IntentionRowVm) -> IntentionRow {
 /// Wires `IntentionsBridge` callbacks once when the main window is created.
 pub fn wire(window: &AppWindow) {
     let bridge = window.global::<IntentionsBridge>();
-    bridge.on_refresh(|| {
+    bridge.bind_refresh(|| {
         if let Some(app) = crate::app() {
             app.engine.borrow_mut().load_intentions();
             pump_now(&app);
         }
     });
-    bridge.on_choose_kind(|kind| {
+    bridge.bind_choose_kind(|kind| {
         if let Some(app) = crate::app() {
             app.engine.borrow_mut().set_intentions_kind(&kind);
             pump_now(&app);
         }
     });
-    bridge.on_set_filter(|filter| {
+    bridge.bind_set_filter(|filter| {
         if let Some(app) = crate::app() {
             app.engine
                 .borrow_mut()
@@ -72,13 +73,13 @@ pub fn wire(window: &AppWindow) {
             pump_now(&app);
         }
     });
-    bridge.on_set_query(|query| {
+    bridge.bind_set_query(|query| {
         if let Some(app) = crate::app() {
             app.engine.borrow_mut().set_intentions_query(&query);
             pump_now(&app);
         }
     });
-    bridge.on_toggle_uncaptured(|| {
+    bridge.bind_toggle_uncaptured(|| {
         let next = SHOW_UNCAPTURED.with(|s| {
             let next = !s.get();
             s.set(next);
@@ -90,7 +91,7 @@ pub fn wire(window: &AppWindow) {
             show(&app, &window);
         }
     });
-    bridge.on_select(|id| {
+    bridge.bind_select(|id| {
         if let Some(app) = crate::app() {
             let current = app.engine.borrow().selected_intention_id().to_owned();
             if current == id.as_str() {
@@ -101,18 +102,18 @@ pub fn wire(window: &AppWindow) {
             pump_now(&app);
         }
     });
-    bridge.on_close_detail(|| {
+    bridge.bind_close_detail(|| {
         if let Some(app) = crate::app() {
             app.engine.borrow_mut().select_intention("");
             pump_now(&app);
         }
     });
-    bridge.on_open_owner_chat(|session| {
+    bridge.bind_open_owner_chat(|session| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             crate::updates_view::open_chat(&app, &window, &session);
         }
     });
-    bridge.on_set_status(|id, status| {
+    bridge.bind_set_status(|id, status| {
         if let Some(app) = crate::app() {
             app.engine
                 .borrow_mut()
@@ -120,37 +121,37 @@ pub fn wire(window: &AppWindow) {
             pump_now(&app);
         }
     });
-    bridge.on_force_complete(|id| {
+    bridge.bind_force_complete(|id| {
         if let Some(app) = crate::app() {
             app.engine.borrow_mut().complete_intention(&id, true);
             pump_now(&app);
         }
     });
-    bridge.on_dismiss_evidence_gate(|| {
+    bridge.bind_dismiss_evidence_gate(|| {
         if let Some(app) = crate::app() {
             app.engine.borrow_mut().clear_intentions_evidence_gate();
             pump_now(&app);
         }
     });
-    bridge.on_triage(|id, action, target| {
+    bridge.bind_triage(|id, action, target| {
         if let Some(app) = crate::app() {
             app.engine.borrow_mut().intention_action(&id, &action, &target);
             pump_now(&app);
         }
     });
-    bridge.on_dismiss_item(|id| {
+    bridge.bind_dismiss_item(|id| {
         if let Some(app) = crate::app() {
             app.engine.borrow_mut().dismiss_intention(&id);
             pump_now(&app);
         }
     });
-    bridge.on_delete_item(|id| {
+    bridge.bind_delete_item(|id| {
         if let Some(app) = crate::app() {
             app.engine.borrow_mut().delete_intention(&id);
             pump_now(&app);
         }
     });
-    bridge.on_promote_item(|projected_id, plan_id| {
+    bridge.bind_promote_item(|projected_id, plan_id| {
         if let Some(app) = crate::app() {
             app.engine
                 .borrow_mut()
@@ -158,13 +159,13 @@ pub fn wire(window: &AppWindow) {
             pump_now(&app);
         }
     });
-    bridge.on_open_evidence(|target| {
+    bridge.bind_open_evidence(|target| {
         let trimmed = target.trim();
         if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
             crate::view::open_link(trimmed);
         }
     });
-    bridge.on_clear_notice(|| {
+    bridge.bind_clear_notice(|| {
         if let Some(app) = crate::app() {
             app.engine.borrow_mut().clear_intentions_notice();
             pump_now(&app);

@@ -6,6 +6,7 @@
 //! authenticated media decoding (images, animated GIFs, video posters), opening
 //! video clips in the desktop's player, quick replies, and automatic mark-seen.
 
+use crate::control::bindings::*;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -87,16 +88,16 @@ pub(crate) fn trim_caches(app: &App) {
 /// Wires `StoryViewerBridge` callbacks once when the main window is created.
 pub fn wire(window: &AppWindow) {
     let bridge = window.global::<StoryViewerBridge>();
-    bridge.on_prev(|| with_app(step_prev));
-    bridge.on_next(|| with_app(step_next));
-    bridge.on_prev_group(|| with_app(step_prev_group));
-    bridge.on_next_group(|| with_app(step_next_group));
-    bridge.on_toggle_pause(|| with_app(toggle_pause));
-    bridge.on_play_video(|| with_app(play_active_video));
-    bridge.on_open_link(|| with_app(open_active_link));
-    bridge.on_open_chat(|| with_app(open_active_chat));
-    bridge.on_send_reply(|text| with_app(|app, window| send_reply(app, window, &text)));
-    bridge.on_close(|| with_app(close));
+    bridge.bind_prev(|| with_app(step_prev));
+    bridge.bind_next(|| with_app(step_next));
+    bridge.bind_prev_group(|| with_app(step_prev_group));
+    bridge.bind_next_group(|| with_app(step_next_group));
+    bridge.bind_toggle_pause(|| with_app(toggle_pause));
+    bridge.bind_play_video(|| with_app(play_active_video));
+    bridge.bind_open_link(|| with_app(open_active_link));
+    bridge.bind_open_chat(|| with_app(open_active_chat));
+    bridge.bind_send_reply(|text| with_app(|app, window| send_reply(app, window, &text)));
+    bridge.bind_close(|| with_app(close));
 }
 
 fn with_app(act: impl FnOnce(&Rc<App>, &AppWindow)) {
@@ -110,6 +111,22 @@ pub fn open_for_session(app: &Rc<App>, window: &AppWindow, session: &str) {
     let Some(navigator) = presenter::open_navigator(&*app.engine.borrow(), session) else {
         return;
     };
+    present(app, window, navigator);
+}
+
+pub(crate) fn open_by_id(app: &Rc<App>, window: &AppWindow, id: &str) -> Result<(), String> {
+    let groups = app.engine.borrow().story_groups();
+    let (session, index) = groups.iter().find_map(|g| {
+        g.slides.iter().position(|s| s.id == id || s.artifact_id == id).map(|i| (g.session.clone(), i))
+    }).ok_or("unknown story")?;
+    let mut navigator = StoryViewerNavigator::new(groups, &session);
+    for _ in index..navigator.slide_index() { navigator.tap_left(); }
+    for _ in navigator.slide_index()..index { navigator.tap_right(); }
+    present(app, window, navigator);
+    Ok(())
+}
+
+fn present(app: &Rc<App>, window: &AppWindow, navigator: StoryViewerNavigator) {
     STATE.with(|s| {
         let mut st = s.borrow_mut();
         st.navigator = Some(navigator);
@@ -334,7 +351,7 @@ fn toggle_pause(_app: &Rc<App>, window: &AppWindow) {
     window.global::<StoryViewerBridge>().set_paused(paused);
 }
 
-fn active_slide() -> Option<StorySlide> {
+pub(crate) fn active_slide() -> Option<StorySlide> {
     STATE.with(|s| s.borrow().navigator.as_ref().and_then(StoryViewerNavigator::active_slide).cloned())
 }
 

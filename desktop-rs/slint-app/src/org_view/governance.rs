@@ -1,5 +1,6 @@
 //! Organization groups, signed policy bundles, skills, MCP registry, approvals, and audit log.
 
+use crate::control::bindings::*;
 use std::collections::BTreeMap;
 
 use clarp_core::org_client::{
@@ -192,13 +193,13 @@ pub(super) fn run_refresh_audit(window: &AppWindow) {
 
 pub(super) fn wire(bridge: &OrgBridge<'_>) {
     // ---- Policies, Groups & Skills callbacks
-    bridge.on_refresh_policies(|| {
+    bridge.bind_refresh_policies(|| {
         if let Some(window) = crate::window() {
             run_refresh_policies(&window);
         }
     });
 
-    bridge.on_create_group(|| {
+    bridge.bind_create_group(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else {
             return;
@@ -233,7 +234,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 
-    bridge.on_add_group_member(|| {
+    bridge.bind_add_group_member(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else {
             return;
@@ -262,7 +263,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 
-    bridge.on_save_policy(|| {
+    bridge.bind_save_policy(|| {
         let Some(window) = crate::window() else { return };
         if window.global::<OrgBridge>().get_busy()
             || window.global::<crate::OrgCompliance>().get_editor_saving()
@@ -345,7 +346,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 
-    bridge.on_publish_skill(|| {
+    bridge.bind_publish_skill(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else {
             return;
@@ -381,7 +382,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 
-    bridge.on_fetch_bundle(|| {
+    bridge.bind_fetch_bundle(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else {
             return;
@@ -411,13 +412,13 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
     });
 
     // ---- MCP & Approvals callbacks
-    bridge.on_refresh_mcp(|| {
+    bridge.bind_refresh_mcp(|| {
         if let Some(window) = crate::window() {
             run_refresh_mcp(&window);
         }
     });
 
-    bridge.on_register_mcp_server(|| {
+    bridge.bind_register_mcp_server(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else {
             return;
@@ -476,7 +477,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 
-    bridge.on_test_mcp_gateway(|| {
+    bridge.bind_test_mcp_gateway(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else {
             return;
@@ -513,7 +514,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 
-    bridge.on_resolve_approval(|approval_id, approved| {
+    bridge.bind_resolve_approval(|approval_id, approved| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else {
             return;
@@ -546,13 +547,13 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
     });
 
     // ---- Audit Log callbacks
-    bridge.on_refresh_audit(|| {
+    bridge.bind_refresh_audit(|| {
         if let Some(window) = crate::window() {
             run_refresh_audit(&window);
         }
     });
 
-    bridge.on_verify_audit_chain(|| {
+    bridge.bind_verify_audit_chain(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else {
             return;

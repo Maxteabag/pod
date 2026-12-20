@@ -19,6 +19,7 @@
 mod press;
 pub(crate) use press::{pressed, released, selection_changed};
 
+use crate::control::bindings::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -525,7 +526,7 @@ pub fn hints() -> Vec<crate::Hint> {
 /// Connects the bar's controls.
 pub fn wire(window: &AppWindow) {
     let bridge = window.global::<FindBridge>();
-    bridge.on_edited(|text| edited(&text));
+    bridge.bind_edited(|text| edited(&text));
     let with = |run: fn(&Rc<App>, &AppWindow)| {
         move || {
             if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
@@ -533,15 +534,15 @@ pub fn wire(window: &AppWindow) {
             }
         }
     };
-    bridge.on_older(with(older));
-    bridge.on_newer(with(newer));
-    bridge.on_close(with(close));
-    bridge.on_expire_mark(|pane, request| {
+    bridge.bind_older(with(older));
+    bridge.bind_newer(with(newer));
+    bridge.bind_close(with(close));
+    bridge.bind_expire_mark(|pane, request| {
         if let Some(app) = crate::app() {
             app.clear_marked(&pane, Some(request));
         }
     });
-    bridge.on_focus_changed(|focused| {
+    bridge.bind_focus_changed(|focused| {
         FOCUSED.with(|f| f.set(focused));
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             crate::commands::show_hints(&app, &window);

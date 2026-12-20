@@ -28,7 +28,40 @@ async fn receive(ws: &mut Terminal) -> Result<Value, String> {
     }
 }
 
-pub struct Voice(Terminal);
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+#[derive(Default, Clone)]
+pub struct AudioControl {
+    held: Arc<AtomicBool>,
+    muted: Arc<AtomicBool>,
+    silent: Arc<AtomicBool>,
+}
+
+impl AudioControl {
+    pub fn hold(&self, value: bool) {
+        self.held.store(value, Ordering::Relaxed);
+    }
+    pub fn held(&self) -> bool {
+        self.held.load(Ordering::Relaxed)
+    }
+    pub fn mute(&self, value: bool) {
+        self.muted.store(value, Ordering::Relaxed)
+    }
+    pub fn toggle_speaker(&self) {
+        self.silent.fetch_xor(true, Ordering::Relaxed);
+    }
+    pub fn muted(&self) -> bool {
+        self.muted.load(Ordering::Relaxed)
+    }
+    pub fn speaker(&self) -> bool {
+        !self.silent.load(Ordering::Relaxed)
+    }
+}
+
+pub struct Voice(Terminal, AudioControl);
 impl Voice {
     pub async fn connect(
         net: &Channel,
@@ -88,7 +121,12 @@ impl Voice {
                 return Err("call unavailable".into());
             }
         }
-        Ok(Self(ws))
+        Ok(Self(ws, AudioControl::default()))
+    }
+
+    pub fn with_controls(mut self, controls: AudioControl) -> Self {
+        self.1 = controls;
+        self
     }
 
     pub async fn run(
@@ -102,6 +140,7 @@ impl Voice {
                 _=&mut stop=>break,
                 chunk=input.recv()=>{
                     let Some(chunk)=chunk else{break};
+                    if self.1.held() || self.1.muted(){continue}
                     send(&mut self.0,json!({"type":"session.input_audio.append","audio":STANDARD.encode(chunk)})).await?;
                 }
                 event=receive(&mut self.0)=>{
@@ -112,6 +151,7 @@ impl Voice {
                         "agent_live.closed"|"session.closed"|"agent_live.error"=>return Ok(()),
                         _=>continue
                     };
+                    if !bytes.is_empty() && (self.1.held() || !self.1.speaker()){continue}
                     if output.send(bytes).is_err(){break}
                 }
             }

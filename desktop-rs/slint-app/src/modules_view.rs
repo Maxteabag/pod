@@ -1,5 +1,6 @@
 //! Connected Host module catalogue bindings.
 
+use crate::control::bindings::*;
 use clarp_core::tr;
 use clarp_engine::modules::{ExecutionMode, Hook, Janitor, ModuleManifest};
 use clarp_presenter::modules as present;
@@ -329,7 +330,7 @@ pub fn poll(app: &App, window: &AppWindow) {
 
 pub fn wire(window: &AppWindow) {
     let bridge = window.global::<ModulesBridge>();
-    bridge.on_refresh(|| {
+    bridge.bind_refresh(|| {
         with_page(|app, window| {
             let mut engine = app.engine.borrow_mut();
             if let Some(id) = engine.modules().selected.clone() {
@@ -341,20 +342,20 @@ pub fn wire(window: &AppWindow) {
             show(app, window);
         })
     });
-    bridge.on_overview(|| with_page(enter));
-    bridge.on_open_module(|id| {
+    bridge.bind_overview(|| with_page(enter));
+    bridge.bind_open_module(|id| {
         with_page(|app, window| {
             app.engine.borrow_mut().read_module_detail(&id);
             show(app, window);
         })
     });
-    bridge.on_toggle_installation(|id| {
+    bridge.bind_toggle_installation(|id| {
         with_page(|app, window| {
             app.engine.borrow_mut().toggle_module_installation(&id);
             show(app, window);
         })
     });
-    bridge.on_open_editor(|id| {
+    bridge.bind_open_editor(|id| {
         with_page(|app, window| {
             let engine = app.engine.borrow();
             let state = engine.modules();
@@ -372,8 +373,8 @@ pub fn wire(window: &AppWindow) {
             }
         })
     });
-    bridge.on_close_editor(|| with_page(|_, window| clear_editor(window)));
-    bridge.on_reset_janitor(|id| {
+    bridge.bind_close_editor(|| with_page(|_, window| clear_editor(window)));
+    bridge.bind_reset_janitor(|id| {
         with_page(|app, window| {
             let mut engine = app.engine.borrow_mut();
             if let Some(module) = engine.modules().selected.clone() {
@@ -383,7 +384,7 @@ pub fn wire(window: &AppWindow) {
             show(app, window);
         })
     });
-    bridge.on_save(|id, draft| with_page(|app, window| save(app, window, &id, &draft)));
+    bridge.bind_save(|id, draft| with_page(|app, window| save(app, window, &id, &draft)));
 }
 
 fn with_page(f: impl FnOnce(&App, &AppWindow)) {

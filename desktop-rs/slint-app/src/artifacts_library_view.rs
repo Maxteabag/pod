@@ -1,6 +1,7 @@
 //! Global cross-agent Artifacts Library surface (`artifacts_library.slint`):
 //! thin Slint bridge bindings over [`clarp_presenter::artifacts_library`].
 
+use crate::control::bindings::*;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
@@ -106,7 +107,7 @@ thread_local! {
 /// Wires `ArtifactsLibraryBridge` callbacks once when the main window is created.
 pub fn wire(window: &AppWindow) {
     let bridge = window.global::<ArtifactsLibraryBridge>();
-    bridge.on_select_library(|key| {
+    bridge.bind_select_library(|key| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             app.engine.borrow_mut().select_artifact_library(key.as_str().split_once('/'));
             window.global::<ArtifactsLibraryBridge>().set_selected_library(key);
@@ -115,7 +116,7 @@ pub fn wire(window: &AppWindow) {
             pump_now(&app);
         }
     });
-    bridge.on_create_library(|name| {
+    bridge.bind_create_library(|name| {
         let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return; };
         if !app.engine.borrow_mut().create_artifact_library(&name) {
             return;
@@ -124,12 +125,12 @@ pub fn wire(window: &AppWindow) {
         show(&app, &window);
         pump_now(&app);
     });
-    bridge.on_choose_move(|id, session| {
+    bridge.bind_choose_move(|id, session| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             choose_move(&app, &window, &id, &session, false);
         }
     });
-    bridge.on_move_to_library(|library| {
+    bridge.bind_move_to_library(|library| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             let sent = MOVE_TARGET.with_borrow_mut(|target| {
                 let Some(target) = target else { return false; };
@@ -144,46 +145,46 @@ pub fn wire(window: &AppWindow) {
             }
         }
     });
-    bridge.on_close_library_editor(|| {
+    bridge.bind_close_library_editor(|| {
         if let Some(window) = crate::window() {
             close_editor(&window.global::<ArtifactsLibraryBridge>());
         }
     });
-    bridge.on_refresh(|| {
+    bridge.bind_refresh(|| {
         if let Some(app) = crate::app() {
             refresh_now(&app);
         }
     });
-    bridge.on_set_filter(|raw| {
+    bridge.bind_set_filter(|raw| {
         FILTER.with(|f| f.set(ArtifactFilter::parse(&raw)));
         ARMED_DELETE.with_borrow_mut(|armed| *armed = None);
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             show(&app, &window);
         }
     });
-    bridge.on_set_query(|q| {
+    bridge.bind_set_query(|q| {
         QUERY.with(|s| *s.borrow_mut() = q.to_string());
         ARMED_DELETE.with_borrow_mut(|armed| *armed = None);
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             show(&app, &window);
         }
     });
-    bridge.on_open_artifact(|id, session, key| {
+    bridge.bind_open_artifact(|id, session, key| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             open_artifact(&app, &window, &id, &session, &key);
         }
     });
-    bridge.on_open_chat(|session| {
+    bridge.bind_open_chat(|session| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             crate::updates_view::open_chat(&app, &window, &session);
         }
     });
-    bridge.on_delete_artifact(|id, session| {
+    bridge.bind_delete_artifact(|id, session| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             delete_artifact(&app, &window, &id, &session);
         }
     });
-    bridge.on_cancel_delete_artifact(|| {
+    bridge.bind_cancel_delete_artifact(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             ARMED_DELETE.with_borrow_mut(|armed| *armed = None);
             show(&app, &window);

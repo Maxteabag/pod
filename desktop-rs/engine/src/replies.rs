@@ -29,7 +29,9 @@ impl Engine {
     }
 
     fn note_host_metadata(&mut self, object: &Object) {
-        self.control_offered = object.get("capabilities").and_then(|v| v.get("features"))
+        self.control_v2 = object.get("capabilities").and_then(|v| v.get("features"))
+            .and_then(Value::as_array).is_some_and(|features| features.iter().any(|v| v == "client_control_v2"));
+        self.control_offered = self.control_v2 || object.get("capabilities").and_then(|v| v.get("features"))
             .and_then(Value::as_array).is_some_and(|features| features.iter().any(|v| v == "client_control"));
         self.server_name = object.get("name").and_then(Value::as_str).unwrap_or("Pod").to_owned();
         self.server_version = json::string(object, "clarp_version");

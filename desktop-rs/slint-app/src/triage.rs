@@ -1,5 +1,6 @@
 //! Triage of many chats: thin Slint/Engine adapter over [`clarp_presenter::triage`].
 
+use crate::control::bindings::*;
 use std::collections::{HashMap, HashSet};
 
 use clarp_core::roster::AgentRow;
@@ -166,17 +167,17 @@ fn dismiss_row_menu(window: &crate::AppWindow) {
 pub fn wire(window: &crate::AppWindow) {
     use slint::ComponentHandle;
     let menu = window.global::<crate::RowMenu>();
-    menu.on_opened(|session| {
+    menu.bind_opened(|session| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             open_row_menu(&app, &window, &session);
         }
     });
-    menu.on_dismiss(|| {
+    menu.bind_dismiss(|| {
         if let Some(window) = crate::window() {
             dismiss_row_menu(&window);
         }
     });
-    menu.on_pick(|session, how| {
+    menu.bind_pick(|session, how| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             let menu = window.global::<crate::RowMenu>();
             let target = menu.get_snooze_target();

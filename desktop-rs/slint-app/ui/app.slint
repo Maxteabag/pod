@@ -150,6 +150,7 @@ export component AppWindow inherits Window {
     in property <string> server-initial;
     in-out property <string> surface: "chats";
     out property <string> query: sidebar.query;
+    public function set-search-query(value: string) { sidebar.set-search-query(value); }
     out property <string> scope: sidebar.scope;
     in property <string> selected-name;
     in property <string> connection;
@@ -315,7 +316,6 @@ export component AppWindow inherits Window {
     callback settings-category-chosen(string);
     callback setting-reset(string, bool);
     callback surface-chosen(string);
-    callback sidebar-hide();
     callback run-command(string);
 
     // ---- overlays & feature surfaces (feature state lives in ui/features/*_bridge.slint)

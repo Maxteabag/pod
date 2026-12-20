@@ -2,6 +2,7 @@
 //! Host speaks (only asked for here; playback is the audio step's) and the
 //! choice of a free one.
 
+use crate::control::bindings::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -74,11 +75,11 @@ fn with_agent(act: impl FnOnce(&Rc<App>, &str, &str)) {
 
 pub fn wire(window: &AppWindow) {
     let bridge = window.global::<VoiceBridge>();
-    bridge.on_close(|| {
+    bridge.bind_close(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             crate::profile_view::close(&app, &window);
         }
     });
-    bridge.on_preview(|id| with_agent(|app, session, name| app.engine.borrow_mut().preview_voice(session, name, &id)));
-    bridge.on_choose(|id| with_agent(|app, session, _| app.engine.borrow_mut().choose_voice(session, &id)));
+    bridge.bind_preview(|id| with_agent(|app, session, name| app.engine.borrow_mut().preview_voice(session, name, &id)));
+    bridge.bind_choose(|id| with_agent(|app, session, _| app.engine.borrow_mut().choose_voice(session, &id)));
 }

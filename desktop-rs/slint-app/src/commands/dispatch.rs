@@ -107,7 +107,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         "saved-chats" => {
             if !app.engine.borrow().history_offered(&app.active_session()) { return false; }
             if crate::launch_view::is_instant_open() || !window.get_overlay().is_empty() { return false; }
-            if window.get_surface() != "chats" { run(app, window, "chats"); }
+            if window.get_surface() != "chats" { super::run(app, window, "chats"); }
             window.global::<crate::ChatMenu>().invoke_open_history(app.active_id());
         }
         "copy-brief" => window.invoke_brief_copy(),
@@ -125,7 +125,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
                 return true;
             }
             if window.get_surface() != "chats" || !crate::find_view::open(app, window) {
-                return run(app, window, "search-messages");
+                return super::run(app, window, "search-messages");
             }
         }
         // Ctrl+Shift+F (Ctrl+F with no chat open): message search, in the

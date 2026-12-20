@@ -13,6 +13,7 @@
 //! evaluation live in [`clarp_presenter::mentions`]; this module holds only the
 //! thin Slint bridge bindings and OS file/screenshot pickers.
 
+use crate::control::bindings::*;
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
@@ -604,23 +605,23 @@ pub fn sync_policy_badge(app: &App, window: &AppWindow) {
 pub fn wire(window: &AppWindow) {
     use crate::with_window;
     let bridge = window.global::<MentionBridge>();
-    bridge.on_scan(|pane, text, cursor| with_window(|app, _| scan(app, &pane, &text, cursor)));
-    bridge.on_select(|pane, index| with_window(|app, _| moved(app, &pane, index)));
-    bridge.on_accept(|pane, index| with_window(|app, _| accept(app, &pane, index)));
-    bridge.on_dismiss(|pane| with_window(|app, _| dismiss(app, &pane)));
-    bridge.on_open_model_popover(|pane| {
+    bridge.bind_scan(|pane, text, cursor| with_window(|app, _| scan(app, &pane, &text, cursor)));
+    bridge.bind_select(|pane, index| with_window(|app, _| moved(app, &pane, index)));
+    bridge.bind_accept(|pane, index| with_window(|app, _| accept(app, &pane, index)));
+    bridge.bind_dismiss(|pane| with_window(|app, _| dismiss(app, &pane)));
+    bridge.bind_open_model_popover(|pane| {
         with_window(|app, window| open_model_popover(app, window, &pane))
     });
-    bridge.on_pick_backend(|pane, index| {
+    bridge.bind_pick_backend(|pane, index| {
         with_window(|app, window| pick_backend(app, window, &pane, index))
     });
-    bridge.on_pick_model(|pane, index| {
+    bridge.bind_pick_model(|pane, index| {
         with_window(|app, window| pick_model(app, window, &pane, index))
     });
-    bridge.on_pick_effort(|pane, index| {
+    bridge.bind_pick_effort(|pane, index| {
         with_window(|app, window| pick_effort(app, window, &pane, index))
     });
-    bridge.on_open_agent_profile(|pane| {
+    bridge.bind_open_agent_profile(|pane| {
         with_window(|app, window| {
             let session = app.session_of(&pane);
             if !session.is_empty() {
@@ -628,7 +629,7 @@ pub fn wire(window: &AppWindow) {
             }
         })
     });
-    bridge.on_attach_folder(|pane| with_window(|app, window| attach_folder(app, window, &pane)));
-    bridge.on_capture_or_paste(|pane| with_window(|app, _| capture_or_paste(app, &pane)));
-    bridge.on_trigger_skills(|pane| with_window(|app, _| trigger_skills(app, &pane)));
+    bridge.bind_attach_folder(|pane| with_window(|app, window| attach_folder(app, window, &pane)));
+    bridge.bind_capture_or_paste(|pane| with_window(|app, _| capture_or_paste(app, &pane)));
+    bridge.bind_trigger_skills(|pane| with_window(|app, _| trigger_skills(app, &pane)));
 }

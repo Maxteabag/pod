@@ -3,6 +3,7 @@
 //! projection and shortcut hints live in [`clarp_presenter::publications`]; this
 //! module holds the Slint bridge bindings, thumbnail decode LRU, and media player hooks.
 
+use crate::control::bindings::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -708,21 +709,21 @@ pub fn wire(window: &AppWindow) {
         }
     }
     let bridge = window.global::<PublicationsBridge>();
-    bridge.on_close(|| with(|app, window| close(app, window)));
-    bridge.on_open(|session| with(|app, window| open(app, window, &session)));
-    bridge.on_choose_filter(|index| with(|app, window| choose_kind(app, window, index)));
-    bridge.on_activate(|index| with(|app, window| activate(app, window, index)));
-    bridge.on_delete(|index| with(|app, window| delete_row(app, window, index)));
-    bridge.on_cancel_delete(|| with(|app, window| cancel_delete(app, window)));
-    bridge.on_load_older(|| with(|app, _| load_older(app)));
-    bridge.on_reload(|| {
+    bridge.bind_close(|| with(|app, window| close(app, window)));
+    bridge.bind_open(|session| with(|app, window| open(app, window, &session)));
+    bridge.bind_choose_filter(|index| with(|app, window| choose_kind(app, window, index)));
+    bridge.bind_activate(|index| with(|app, window| activate(app, window, index)));
+    bridge.bind_delete(|index| with(|app, window| delete_row(app, window, index)));
+    bridge.bind_cancel_delete(|| with(|app, window| cancel_delete(app, window)));
+    bridge.bind_load_older(|| with(|app, _| load_older(app)));
+    bridge.bind_reload(|| {
         with(|app, window| {
             close_player(window);
             let session = session();
             app.engine.borrow_mut().load_publications(&session);
         })
     });
-    bridge.on_move_image(|delta| with(|app, window| move_image(app, window, delta)));
-    bridge.on_close_image(|| with(|_, window| close_image(window)));
-    bridge.on_close_player(|| with(|_, window| close_player(window)));
+    bridge.bind_move_image(|delta| with(|app, window| move_image(app, window, delta)));
+    bridge.bind_close_image(|| with(|_, window| close_image(window)));
+    bridge.bind_close_player(|| with(|_, window| close_player(window)));
 }

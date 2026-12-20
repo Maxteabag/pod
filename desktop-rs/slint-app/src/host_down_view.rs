@@ -3,6 +3,7 @@
 //! one-second tick that counts the status line down while one is out of
 //! reach. The chat panel itself is the pane's (`panes.rs`).
 
+use crate::control::bindings::*;
 use std::cell::RefCell;
 use std::time::Duration;
 
@@ -257,14 +258,14 @@ fn open_connection(app: &std::rc::Rc<App>, window: &AppWindow) {
 pub fn wire(window: &AppWindow) {
     let bridge = window.global::<HostDownBridge>();
     bridge.set_install_cmd(INSTALL_HOST_CMD.into());
-    bridge.on_copy_install(|| {
+    bridge.bind_copy_install(|| {
         let Some(window) = crate::window() else { return };
         match crate::platform::clipboard::copy(INSTALL_HOST_CMD) {
             Ok(()) => show_install_copied(&window),
             Err(error) => eprintln!("clarp-slint: could not copy the install command: {error}"),
         }
     });
-    bridge.on_open_invite(|| {
+    bridge.bind_open_invite(|| {
         let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
         if !app.features.borrow().is_command_allowed("organization") {
             return;
@@ -275,26 +276,26 @@ pub fn wire(window: &AppWindow) {
         window.global::<crate::OrgBridge>().set_active_tab("connect".into());
         crate::commands::run(&app, &window, "organization");
     });
-    bridge.on_pair_remote(|| {
+    bridge.bind_pair_remote(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             open_connection(&app, &window);
             window.invoke_open_host_action("".into(), "pair".into());
             app.refresh(&[Change::Connection]);
         }
     });
-    bridge.on_retry_conversation(|session| {
+    bridge.bind_retry_conversation(|session| {
         if let Some(app) = crate::app() {
             app.engine.borrow_mut().refresh_session(&session);
             crate::pump_now(&app);
         }
     });
-    bridge.on_try_again(|url| {
+    bridge.bind_try_again(|url| {
         if let Some(app) = crate::app() {
             app.engine.borrow_mut().host_try_again(&url);
             crate::pump_now(&app);
         }
     });
-    bridge.on_act(|url, action| {
+    bridge.bind_act(|url, action| {
         let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
         match action.as_str() {
             // Pairing and the address are the connection page's.
@@ -307,13 +308,13 @@ pub fn wire(window: &AppWindow) {
             other => eprintln!("clarp-slint: no Host-down action {other}"),
         }
     });
-    bridge.on_switch_host(|url| {
+    bridge.bind_switch_host(|url| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             open_connection(&app, &window);
             window.invoke_open_host_action(url, "switch".into());
         }
     });
-    bridge.on_copy_diagnostics(|url| {
+    bridge.bind_copy_diagnostics(|url| {
         let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
         let text = app.engine.borrow().host_diagnostics(&url, platform(), env!("CARGO_PKG_VERSION"), option_env!("CLARP_BUILD").unwrap_or("dev"));
         match crate::platform::clipboard::copy(&text) {
@@ -321,7 +322,7 @@ pub fn wire(window: &AppWindow) {
             Err(error) => eprintln!("clarp-slint: could not copy the diagnostics: {error}"),
         }
     });
-    bridge.on_open(|url| {
+    bridge.bind_open(|url| {
         let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
         PAGE.with(|p| *p.borrow_mut() = url.to_string());
         if let Some(view) = app.engine.borrow().host_down(&url) {
@@ -329,7 +330,7 @@ pub fn wire(window: &AppWindow) {
         }
         crate::commands::open_overlay(&app, &window, "host-down");
     });
-    bridge.on_close(|| {
+    bridge.bind_close(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             PAGE.with(|p| p.borrow_mut().clear());
             crate::commands::close_overlay(&app, &window);

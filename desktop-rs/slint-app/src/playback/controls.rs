@@ -2,6 +2,7 @@
 //! while the decoder gets at most one preview per frame. Release and cancel
 //! hand the playback choice to the final exact seek.
 
+use crate::control::bindings::*;
 use std::time::{Duration, Instant};
 
 use super::{Kind, NOW, PlaybackBridge, card, client, mpv, seek};
@@ -101,9 +102,9 @@ fn preview_held(generation: u64) {
 }
 
 pub(super) fn install(bridge: &PlaybackBridge<'_>) {
-    bridge.on_preview_seek(|seconds, start| preview(f64::from(seconds), start));
-    bridge.on_finish_seek(|seconds, cancel| seek::finish(f64::from(seconds), cancel));
-    bridge.on_cycle_rate(|| {
+    bridge.bind_preview_seek(|seconds, start| preview(f64::from(seconds), start));
+    bridge.bind_finish_seek(|seconds, cancel| seek::finish(f64::from(seconds), cancel));
+    bridge.bind_cycle_rate(|| {
         cycle_rate();
     });
 }

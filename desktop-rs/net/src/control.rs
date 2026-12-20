@@ -11,6 +11,7 @@ use url::Url;
 pub struct Channel {
     base: Url,
     client: Client,
+    v2: bool,
 }
 
 impl Channel {
@@ -25,7 +26,13 @@ impl Channel {
         Ok(Self {
             base: normalize_base(base),
             client,
+            v2: false,
         })
+    }
+
+    pub fn with_v2(mut self, offered: bool) -> Self {
+        self.v2 = offered;
+        self
     }
 
     async fn send(
@@ -68,6 +75,9 @@ impl Channel {
     }
 
     pub async fn state(&self, device: &str, state: &Value) -> Result<(), String> {
+        if self.v2 {
+            return self.send(Method::POST, "client-control/state", Some(state)).await.map(drop);
+        }
         self.send(
             Method::PUT,
             &format!("client-control/devices/{device}/state"),

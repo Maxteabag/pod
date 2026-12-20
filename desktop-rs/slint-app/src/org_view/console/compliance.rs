@@ -2,6 +2,7 @@
 //! session generation, request serialization and single-use confirmation.
 mod labels;
 
+use crate::control::bindings::*;
 use super::*;
 use crate::{ControlRow, FrameworkRow, OrgCompliance};
 use chrono::{NaiveDate, Utc};
@@ -364,7 +365,7 @@ pub(super) fn sync_editor(w: &AppWindow, posture: &Posture, servers: Option<Vec<
 
 pub(super) fn wire(w: &AppWindow) {
     let ui = w.global::<OrgCompliance>();
-    ui.on_filter(|pack, status| {
+    ui.bind_filter(|pack, status| {
         let Some(w) = crate::window() else { return };
         let ui = w.global::<OrgCompliance>();
         if !ui.get_editable() {
@@ -378,7 +379,7 @@ pub(super) fn wire(w: &AppWindow) {
             }
         });
     });
-    ui.on_toggle(|index, selected| {
+    ui.bind_toggle(|index, selected| {
         let Some(w) = crate::window() else { return };
         let ui = w.global::<OrgCompliance>();
         if !ui.get_editable() {
@@ -391,7 +392,7 @@ pub(super) fn wire(w: &AppWindow) {
             ui.set_dirty(true);
         }
     });
-    ui.on_save_frameworks(|| {
+    ui.bind_save_frameworks(|| {
         let Some(w) = crate::window() else { return };
         let ui = w.global::<OrgCompliance>();
         if !ui.get_dirty() || !ui.get_editable() {
@@ -424,7 +425,7 @@ pub(super) fn wire(w: &AppWindow) {
             run(&w, op);
         }
     });
-    ui.on_fix(|key| {
+    ui.bind_fix(|key| {
         let Some(w) = crate::window() else { return };
         let ui = w.global::<OrgCompliance>();
         if !ui.get_editable() || ui.get_dirty() {
@@ -434,7 +435,7 @@ pub(super) fn wire(w: &AppWindow) {
             actions::ask(&w, op, question);
         }
     });
-    ui.on_edit(|key| {
+    ui.bind_edit(|key| {
         let Some(w) = crate::window() else { return };
         let ui = w.global::<OrgCompliance>();
         if !w.global::<OrgConsole>().get_editable() || ui.get_dirty() {
@@ -446,7 +447,7 @@ pub(super) fn wire(w: &AppWindow) {
             ui.set_reviewed(Utc::now().format("%Y-%m-%d").to_string().into());
         }
     });
-    ui.on_attest(|| {
+    ui.bind_attest(|| {
         let Some(w) = crate::window() else { return };
         let ui = w.global::<OrgCompliance>();
         let now = Utc::now().timestamp_millis();

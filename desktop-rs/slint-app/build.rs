@@ -1,3 +1,4 @@
+mod bindings;
 use std::process::Command;
 
 fn git(args: &[&str]) -> Option<String> {
@@ -9,6 +10,7 @@ fn git(args: &[&str]) -> Option<String> {
 }
 
 fn main() {
+    bindings::generate();
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=POD_DESKTOP_SHA");
     let sha = std::env::var_os("POD_DESKTOP_SHA")

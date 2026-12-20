@@ -1,5 +1,6 @@
 //! Bridge callback wiring for the New Session Hub and Launch dialogs.
 
+use crate::control::bindings::*;
 use clarp_presenter::launch as presenter;
 use slint::ComponentHandle;
 
@@ -9,17 +10,17 @@ use crate::{AppWindow, LaunchHub, StartAgent};
 pub fn wire(window: &AppWindow) {
     use crate::with_window;
     let globals = window.global::<LaunchHub>();
-    globals.on_step_provider(|delta| {
+    globals.bind_step_provider(|delta| {
         with_window(|app, window| {
             let index = hub(|s| presenter::provider_index(&*app.engine.borrow(), &s.backend))
                 .map_or(if delta < 0 { 0 } else { -1 }, |index| index as i64);
             step_provider(app, window, index + i64::from(delta));
         })
     });
-    globals.on_choose_provider(|index| {
+    globals.bind_choose_provider(|index| {
         with_window(|app, window| step_provider(app, window, i64::from(index)))
     });
-    globals.on_search_edited(|text| {
+    globals.bind_search_edited(|text| {
         with_window(|app, window| {
             hub(|s| {
                 s.query = text.to_string();
@@ -28,14 +29,14 @@ pub fn wire(window: &AppWindow) {
             show(app, window);
         })
     });
-    globals.on_name_edited(|text| {
+    globals.bind_name_edited(|text| {
         with_window(|app, window| {
             hub(|s| s.name = text.to_string());
             show(app, window);
         })
     });
-    globals.on_move(|delta| with_window(|app, window| move_selection(app, window, delta)));
-    globals.on_choose_row(|index| {
+    globals.bind_move(|delta| with_window(|app, window| move_selection(app, window, delta)));
+    globals.bind_choose_row(|index| {
         with_window(|app, window| {
             hub(|s| {
                 if let Some(row) =
@@ -47,7 +48,7 @@ pub fn wire(window: &AppWindow) {
             show(app, window);
         })
     });
-    globals.on_activate_row(|index| {
+    globals.bind_activate_row(|index| {
         with_window(|app, window| {
             hub(|s| {
                 if let Some(row) =
@@ -59,13 +60,13 @@ pub fn wire(window: &AppWindow) {
             confirm(app, window);
         })
     });
-    globals.on_toggle_show_all(|| {
+    globals.bind_toggle_show_all(|| {
         with_window(|app, window| {
             hub(|s| s.show_all = !s.show_all);
             show(app, window);
         })
     });
-    globals.on_toggle_new_contact(|| {
+    globals.bind_toggle_new_contact(|| {
         with_window(|app, window| {
             let now = hub(|s| {
                 s.new_contact = !s.new_contact;
@@ -75,13 +76,13 @@ pub fn wire(window: &AppWindow) {
             show(app, window);
         })
     });
-    globals.on_toggle_edit_model(|| {
+    globals.bind_toggle_edit_model(|| {
         with_window(|app, window| {
             hub(|s| s.editing_model = !s.editing_model);
             show(app, window);
         })
     });
-    globals.on_model_chosen(|index| {
+    globals.bind_model_chosen(|index| {
         with_window(|app, window| {
             hub(|s| {
                 let models = presenter::choices(&app.engine.borrow().models_for_backend(&s.backend));
@@ -100,7 +101,7 @@ pub fn wire(window: &AppWindow) {
             show(app, window);
         })
     });
-    globals.on_effort_chosen(|index| {
+    globals.bind_effort_chosen(|index| {
         with_window(|app, window| {
             hub(|s| {
                 let efforts =
@@ -116,13 +117,13 @@ pub fn wire(window: &AppWindow) {
             show(app, window);
         })
     });
-    globals.on_change_directory(|| with_window(open_directory_picker));
-    globals.on_directory_edited(|text| {
+    globals.bind_change_directory(|| with_window(open_directory_picker));
+    globals.bind_directory_edited(|text| {
         with_window(|app, window| directory_edited(app, window, &text))
     });
-    globals.on_directory_move(|delta| with_window(|app, window| directory_move(app, window, delta)));
-    globals.on_directory_complete(|| with_window(directory_complete));
-    globals.on_directory_chosen(|index| {
+    globals.bind_directory_move(|delta| with_window(|app, window| directory_move(app, window, delta)));
+    globals.bind_directory_complete(|| with_window(directory_complete));
+    globals.bind_directory_chosen(|index| {
         with_window(|app, window| {
             if index < 0 {
                 directory_confirm(app, window);
@@ -142,7 +143,7 @@ pub fn wire(window: &AppWindow) {
             }
         })
     });
-    globals.on_cancel_directory(|| {
+    globals.bind_cancel_directory(|| {
         with_window(|app, window| {
             DIRECTORY_TIMER.with(slint::Timer::stop);
             hub(|s| s.choosing_directory = false);
@@ -150,9 +151,9 @@ pub fn wire(window: &AppWindow) {
             show(app, window);
         })
     });
-    globals.on_confirm(|| with_window(confirm));
-    globals.on_cancel(|| with_window(close_hub));
-    globals.on_open_connection(|| {
+    globals.bind_confirm(|| with_window(confirm));
+    globals.bind_cancel(|| with_window(close_hub));
+    globals.bind_open_connection(|| {
         with_window(|app, window| {
             close_hub(app, window);
             if !crate::commands::run(app, window, "connection") {
@@ -160,16 +161,16 @@ pub fn wire(window: &AppWindow) {
             }
         })
     });
-    globals.on_open_instant(|| with_window(open_instant));
-    globals.on_close_instant(|| with_window(close_instant));
-    globals.on_open_advanced_launch(|| {
+    globals.bind_open_instant(|| with_window(open_instant));
+    globals.bind_close_instant(|| with_window(close_instant));
+    globals.bind_open_advanced_launch(|| {
         with_window(open_advanced_from_instant)
     });
-    globals.on_instant_cycle_backend(|| {
+    globals.bind_instant_cycle_backend(|| {
         with_window(instant_cycle_backend)
     });
-    globals.on_instant_pick_directory(pick_instant_folder);
-    globals.on_instant_choose_persona(|index| {
+    globals.bind_instant_pick_directory(pick_instant_folder);
+    globals.bind_instant_choose_persona(|index| {
         with_window(|app, window| {
             let personas = presenter::instant_persona_list(&*app.engine.borrow());
             instant(|s| {
@@ -182,7 +183,7 @@ pub fn wire(window: &AppWindow) {
             show_instant(app, window);
         })
     });
-    globals.on_instant_starter(|prompt| {
+    globals.bind_instant_starter(|prompt| {
         with_window(|app, _| {
             // A suggestion is an editable draft, even when connected. Recheck
             // the draft here in case a keystroke beat the next UI refresh.
@@ -196,12 +197,12 @@ pub fn wire(window: &AppWindow) {
             }
         })
     });
-    globals.on_instant_submit(|text| {
+    globals.bind_instant_submit(|text| {
         with_window(|app, window| instant_submit(app, window, &text))
     });
 
     let start = window.global::<StartAgent>();
-    start.on_workspace_edited(|_| {
+    start.bind_workspace_edited(|_| {
         with_window(|app, window| {
             // Debounce the request only. Old choices stop being clickable
             // immediately, including when the user empties the field.
@@ -224,10 +225,10 @@ pub fn wire(window: &AppWindow) {
     });
     // Choose the path of the painted button. A fresh directory listing
     // may already have replaced the entry at its previous index.
-    start.on_workspace_chosen(|path| {
+    start.bind_workspace_chosen(|path| {
         with_window(|app, window| choose_workspace(app, window, &path));
     });
-    start.on_backend_chosen(|index| {
+    start.bind_backend_chosen(|index| {
         with_window(|app, window| {
             let backend = presenter::providers(&*app.engine.borrow())
                 .get(index as usize)
@@ -244,7 +245,7 @@ pub fn wire(window: &AppWindow) {
             }
         })
     });
-    start.on_model_chosen(|index| {
+    start.bind_model_chosen(|index| {
         with_window(|app, window| {
             start_state(|s| {
                 let model = presenter::raw_choices(&app.engine.borrow().models_for_backend(&s.backend))
@@ -259,7 +260,7 @@ pub fn wire(window: &AppWindow) {
             show_start(app, window);
         })
     });
-    start.on_effort_chosen(|index| {
+    start.bind_effort_chosen(|index| {
         with_window(|app, window| {
             start_state(|s| {
                 s.effort = presenter::raw_choices(
@@ -272,7 +273,7 @@ pub fn wire(window: &AppWindow) {
             show_start(app, window);
         })
     });
-    start.on_mcp_toggled(|index| {
+    start.bind_mcp_toggled(|index| {
         with_window(|app, window| {
             let name = app
                 .engine
@@ -292,8 +293,8 @@ pub fn wire(window: &AppWindow) {
             show_start(app, window);
         })
     });
-    start.on_mode_chosen(|mode| with_window(|app, window| set_mode(app, window, &mode)));
-    start.on_past_chosen(|index| {
+    start.bind_mode_chosen(|mode| with_window(|app, window| set_mode(app, window, &mode)));
+    start.bind_past_chosen(|index| {
         with_window(|app, window| {
             let id = app
                 .engine
@@ -306,8 +307,8 @@ pub fn wire(window: &AppWindow) {
             show_start(app, window);
         })
     });
-    start.on_start(|| with_window(start_agent));
-    start.on_cancel(|| {
+    start.bind_start(|| with_window(start_agent));
+    start.bind_cancel(|| {
         with_window(|app, window| {
             if overlay_is(app, START) {
                 close_overlay(app, window);

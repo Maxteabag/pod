@@ -1,5 +1,6 @@
 //! Organization shared agents, graduation/DLP turns, and shared artifacts callbacks.
 
+use crate::control::bindings::*;
 use clarp_core::org_client::{self, OrgPublishArtifact, OrgTranscriptEntry, OrgTransferAgent};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
@@ -181,13 +182,13 @@ pub(super) fn run_refresh_artifacts(window: &AppWindow) {
 
 pub(super) fn wire(bridge: &OrgBridge<'_>) {
     // ---- Shared Agents callbacks
-    bridge.on_refresh_agents(|| {
+    bridge.bind_refresh_agents(|| {
         if let Some(window) = crate::window() {
             run_refresh_agents(&window);
         }
     });
 
-    bridge.on_select_agent(|agent_id| {
+    bridge.bind_select_agent(|agent_id| {
         let Some(window) = crate::window() else { return };
         STATE.with(|s| {
             let mut st = s.borrow_mut();
@@ -198,7 +199,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         sync_agent_turns_model(&window);
     });
 
-    bridge.on_send_agent_turn(|| {
+    bridge.bind_send_agent_turn(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else {
             return;
@@ -227,7 +228,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 
-    bridge.on_graduate_agent(|| {
+    bridge.bind_graduate_agent(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else {
             return;
@@ -301,13 +302,13 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
     });
 
     // ---- Artifacts callbacks
-    bridge.on_refresh_artifacts(|| {
+    bridge.bind_refresh_artifacts(|| {
         if let Some(window) = crate::window() {
             run_refresh_artifacts(&window);
         }
     });
 
-    bridge.on_select_artifact(|id| {
+    bridge.bind_select_artifact(|id| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else {
             return;
@@ -344,7 +345,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 
-    bridge.on_publish_artifact(|| {
+    bridge.bind_publish_artifact(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else {
             return;
@@ -387,7 +388,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 
-    bridge.on_open_artifact_in_panel(|| {
+    bridge.bind_open_artifact_in_panel(|| {
         let (Some(app), Some(window)) = (crate::app(), crate::window()) else {
             return;
         };

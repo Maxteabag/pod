@@ -4,6 +4,7 @@
 //! the clipboard. Also bridges inline citation chips and interactive pre-flight
 //! plan card actions from `transcript.slint`.
 
+use crate::control::bindings::*;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::{App, AppWindow, BlockBridge, MessageBlock, TableRow};
@@ -29,7 +30,7 @@ pub fn format_plan_action_prompt(approve: bool, edited_steps: &str) -> String {
 
 pub fn bind(window: &AppWindow) {
     let bridge = window.global::<BlockBridge>();
-    bridge.on_copy(|text| {
+    bridge.bind_copy(|text| {
         if let Err(error) = crate::platform::clipboard::copy(&text)
             && let Some(app) = crate::app()
         {
@@ -37,17 +38,17 @@ pub fn bind(window: &AppWindow) {
             app.engine.borrow_mut().report_error(&clarp_core::tr!("Could not copy: {}", error));
         }
     });
-    bridge.on_open(|block| {
+    bridge.bind_open(|block| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             open(&app, &window, block);
         }
     });
-    bridge.on_open_message(|pane, id| {
+    bridge.bind_open_message(|pane, id| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             crate::artifact_panel::open_message(&app, &window, &pane, &id);
         }
     });
-    bridge.on_save_message_artifact(|pane, id| {
+    bridge.bind_save_message_artifact(|pane, id| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             crate::artifact_panel::save_message_as_artifact(&app, &window, &pane, &id);
         }
@@ -58,12 +59,12 @@ pub fn bind(window: &AppWindow) {
     bridge.on_message_sources_chips(|pane, id, _rev| {
         ModelRc::new(VecModel::from(crate::artifact_panel::message_sources_chips(&pane, &id)))
     });
-    bridge.on_open_message_sources(|pane, id| {
+    bridge.bind_open_message_sources(|pane, id| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             crate::artifact_panel::open_message_sources(&app, &window, &pane, &id);
         }
     });
-    bridge.on_open_citation(|kind, target| {
+    bridge.bind_open_citation(|kind, target| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             crate::artifact_panel::open_source_target(&app, &window, &kind, &target);
         }
@@ -74,7 +75,7 @@ pub fn bind(window: &AppWindow) {
         }
         Default::default()
     });
-    bridge.on_plan_approve(|pane_id, _plan_id, edited_steps| {
+    bridge.bind_plan_approve(|pane_id, _plan_id, edited_steps| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             let session = app.session_of(&pane_id);
             let session = if session.is_empty() { app.active_session() } else { session };
@@ -87,7 +88,7 @@ pub fn bind(window: &AppWindow) {
             }
         }
     });
-    bridge.on_plan_request_changes(|pane_id, _plan_id, edited_steps| {
+    bridge.bind_plan_request_changes(|pane_id, _plan_id, edited_steps| {
         if let Some(app) = crate::app() {
             let target_pane = if pane_id.is_empty() {
                 app.active_id().to_string()

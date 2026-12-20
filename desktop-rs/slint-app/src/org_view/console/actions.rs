@@ -1,3 +1,4 @@
+use crate::control::bindings::*;
 use super::*;
 use clarp_presenter::org::split_csv;
 use slint::Model;
@@ -177,25 +178,25 @@ fn save(w: &AppWindow) {
 
 pub(super) fn wire(w: &AppWindow) {
     let c = w.global::<OrgConsole>();
-    c.on_address_edited(|| {
+    c.bind_address_edited(|| {
         if let Some(w) = crate::window() {
             reset(&w);
             w.global::<OrgBridge>().set_busy(false);
         }
     });
-    c.on_search(|| {
+    c.bind_search(|| {
         if let Some(w) = crate::window()
             && w.global::<OrgConsole>().get_allowed()
         {
             rows::people(&w);
         }
     });
-    w.global::<OrgBridge>().on_submit_create_invite(|| {
+    w.global::<OrgBridge>().bind_submit_create_invite(|| {
         if let Some(w) = crate::window() {
             create(&w);
         }
     });
-    c.on_copy_link(|link| {
+    c.bind_copy_link(|link| {
         let Some(w) = crate::window() else { return };
         let c = w.global::<OrgConsole>();
         let b = w.global::<OrgBridge>();
@@ -215,16 +216,16 @@ pub(super) fn wire(w: &AppWindow) {
             c.set_error(tr!("Could not copy the invitation").into());
         }
     });
-    c.on_hide_code(|| {
+    c.bind_hide_code(|| {
         if let Some(w) = crate::window() {
             hide_receipt(&w.global::<OrgBridge>());
             w.global::<OrgConsole>().set_notice("".into());
         }
     });
-    c.on_change_role(|id, index| change(&id, MemberAction::Role(index)));
-    c.on_toggle_active(|id| change(&id, MemberAction::Toggle));
-    c.on_offboard(|id| change(&id, MemberAction::Offboard));
-    c.on_revoke(|id| {
+    c.bind_change_role(|id, index| change(&id, MemberAction::Role(index)));
+    c.bind_toggle_active(|id| change(&id, MemberAction::Toggle));
+    c.bind_offboard(|id| change(&id, MemberAction::Offboard));
+    c.bind_revoke(|id| {
         let Some(w) = crate::window() else { return };
         let email = DATA.with_borrow(|d| {
             d.invites
@@ -245,7 +246,7 @@ pub(super) fn wire(w: &AppWindow) {
             );
         }
     });
-    c.on_confirm(|confirmed| {
+    c.bind_confirm(|confirmed| {
         let Some(w) = crate::window() else { return };
         let op = DATA.with_borrow_mut(|d| d.pending.take());
         w.global::<OrgConsole>().set_question("".into());
@@ -254,14 +255,14 @@ pub(super) fn wire(w: &AppWindow) {
             run(&w, op);
         }
     });
-    c.on_choose_target(|index| {
+    c.bind_choose_target(|index| {
         if let Some(w) = crate::window()
             && w.global::<OrgConsole>().get_editable()
         {
             rows::choose(&w, index);
         }
     });
-    c.on_save_cap(|| {
+    c.bind_save_cap(|| {
         if let Some(w) = crate::window() {
             save(&w);
         }
