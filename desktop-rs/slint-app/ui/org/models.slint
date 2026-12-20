@@ -386,14 +386,14 @@ export component TabButton inherits GlassSegment {
     height: Grid.u16;
     min-width: tab-lbl.preferred-width + Grid.u11;
     border-radius: Look.r-control;
-    background: root.active && !Glass.enabled ? Palette.accent : touch.has-hover ? Palette.hover : transparent;
+    background: root.active ? (Glass.shared-pill ? transparent : Palette.accent) : touch.has-hover ? Palette.hover : transparent;
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { root.picked(root.tab-id); }
     tab-lbl := Text {
         font-family: Palette.chrome-family;
         text: root.label;
-        color: root.active && !Glass.enabled ? Palette.accent-text : Palette.chrome-text;
+        color: root.active && !Glass.shared-pill ? Palette.accent-text : Palette.chrome-text;
         font-size: ChromeText.hint;
         font-weight: root.active ? 600 : 500;
         horizontal-alignment: center;

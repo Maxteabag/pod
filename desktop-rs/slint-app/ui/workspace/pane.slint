@@ -262,7 +262,7 @@ export component Pane inherits Rectangle {
     pure function spring(elapsed: duration, length: duration, bounce: float) -> float {
         if (length <= 0ms || elapsed >= length) { return 1; }
         if (elapsed <= 0ms) { return 0; }
-        if (LiquidPrism.gpu) { return LiquidPrism.response(elapsed / length); }
+        if (ChatLook.spring-motion) { return LiquidPrism.response(elapsed / length); }
         let w = 2 * 3.14159265 / (length / 1s);
         let z = Math.clamp(1 - bounce, 0, 1);
         let t = elapsed / 1s;

@@ -141,7 +141,7 @@ export component Workspace inherits Rectangle {
     property <length> from-width;
     property <duration> glide-start;
     property <bool> gliding;
-    property <float> glide: !self.gliding || ChatLook.reduced-motion || !LiquidPrism.gpu ? 1
+    property <float> glide: !self.gliding || !ChatLook.spring-motion ? 1
         : LiquidPrism.response((animation-tick() - self.glide-start) / 280ms);
     changed glide => { if (self.glide == 1) { self.gliding = false; } }
     property <length> current-left: self.from-left + (self.tab-left - self.from-left) * self.glide;
@@ -153,16 +153,16 @@ export component Workspace inherits Rectangle {
         root.glide-start = animation-tick();
         root.tab-left = left;
         root.tab-width = span;
-        root.gliding = LiquidPrism.gpu && !ChatLook.reduced-motion && root.from-width > 0px;
+        root.gliding = ChatLook.spring-motion && root.from-width > 0px;
     }
-    if root.tabs-shown && LiquidPrism.gpu: Rectangle {
+    if root.tabs-shown && ChatLook.interactive: Rectangle {
         x: root.current-left;
         y: Design.gap / 2;
         width: root.current-width;
         height: Design.target;
         border-radius: Design.inner;
-        backdrop-blur: Grid.u2;
-        background: Palette.accent.with-alpha(0.20);
+        backdrop-blur: LiquidPrism.gpu ? Grid.u2 : 0px;
+        background: LiquidPrism.gpu ? Palette.accent.with-alpha(0.20) : Palette.control;
     }
     if root.tabs-shown: HorizontalLayout {
         y: 0;
@@ -182,7 +182,8 @@ export component Workspace inherits Rectangle {
             changed width => { self.place(); }
             changed chosen => { self.place(); }
             chosen: tab.active;
-            background: LiquidPrism.gpu && tab.active ? transparent
+            quiet: ChatLook.interactive || ChatLook.reduced-motion;
+            background: ChatLook.interactive && tab.active ? transparent
                 : self.down ? Palette.control.darker(0.08)
                 : self.chosen ? (Design.glass ? Palette.accent.with-alpha(0.17) : Palette.control)
                 : self.hovered ? Palette.hover : transparent;

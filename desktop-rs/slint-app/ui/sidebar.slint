@@ -339,22 +339,23 @@ export component Sidebar inherits Surface {
                     self.start-index = self.position-index;
                     self.target-index = self.selected-index;
                     self.glide-start = animation-tick();
-                    self.gliding = LiquidPrism.gpu && !ChatLook.reduced-motion && self.start-index >= 0 && self.selected-index >= 0;
+                    self.gliding = ChatLook.spring-motion && self.start-index >= 0 && self.selected-index >= 0;
                 }
-                property <float> progress: !self.gliding || ChatLook.reduced-motion || !LiquidPrism.gpu ? 1
+                property <float> progress: !self.gliding || !ChatLook.spring-motion ? 1
                     : LiquidPrism.response((animation-tick() - self.glide-start) / 300ms);
                 changed progress => { if (self.progress == 1) { self.gliding = false; } }
                 property <float> position-index: self.start-index + self.progress * (self.target-index - self.start-index);
-                if LiquidPrism.gpu && scopes.selected-index >= 0 && !Design.ruled && !Design.borderless: Rectangle {
+                if ChatLook.interactive && scopes.selected-index >= 0: Rectangle {
                     x: all-filter.x + scopes.position-index * (work-filter.x - all-filter.x) - Grid.pixel;
-                    y: all-filter.y - Grid.pixel;
+                    property <bool> underline: Design.ruled || Design.borderless;
+                    y: self.underline ? all-filter.y + all-filter.height - self.height : all-filter.y - Grid.pixel;
                     width: all-filter.width + Grid.u1;
-                    height: all-filter.height + Grid.u1;
+                    height: self.underline ? Grid.u1 : all-filter.height + Grid.u1;
                     border-radius: Design.inner;
-                    backdrop-blur: Grid.u2;
-                    border-width: Grid.pixel;
-                    border-color: Palette.accent.with-alpha(0.70);
-                    background: Palette.accent.with-alpha(0.14);
+                    backdrop-blur: LiquidPrism.gpu && !self.underline ? Grid.u2 : 0px;
+                    border-width: self.underline ? 0px : Grid.pixel;
+                    border-color: Palette.accent;
+                    background: self.underline ? Palette.accent : LiquidPrism.gpu ? Palette.accent.with-alpha(0.14) : Palette.control;
                 }
                 HorizontalLayout {
                     min-width: 0px;
