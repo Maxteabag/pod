@@ -15,7 +15,12 @@ use crate::{AppWindow, LiquidPrism};
 
 const WIDTH: usize = 320;
 const HEIGHT: usize = 160;
-const REEDS: f32 = 15.0;
+
+// Use points for both the window shader and the smaller software texture.
+fn rib_count(width: f32) -> f32 {
+    (width / 26.).round().clamp(22., 96.)
+}
+
 const OBSIDIAN: [u8; 3] = [6, 6, 10];
 const FADE_START: f32 = 0.15;
 const DARK_ROWS: usize = (FADE_START * (HEIGHT - 1) as f32) as usize + 1;
@@ -132,13 +137,14 @@ struct Reed {
 }
 
 impl Reed {
-    fn at(column: usize) -> Self {
+    fn at(column: usize, ribs: f32) -> Self {
         let x = column as f32 + 0.5;
-        let normal_x = 2. * (x * REEDS / WIDTH as f32).fract() - 1.;
+        let normal_x = 2. * (x * ribs / WIDTH as f32).fract() - 1.;
         let normal_z = (1. - normal_x * normal_x).sqrt();
         // The cylindrical normal grows steep near grazing incidence. Bend
         // the transmitted ray towards the axis, with blue bending most.
-        let bend = -normal_x * (2.8 + 6.4 * (1. - normal_z));
+        let pitch = WIDTH as f32 / ribs;
+        let bend = -normal_x * pitch * (0.13125 + 0.30 * (1. - normal_z));
         let grazing = 1. - normal_z;
         let fresnel = 0.04 + 0.96 * grazing.powi(5);
         let key_light = smooth((normal_x + 0.72) / 1.7);
@@ -151,11 +157,11 @@ impl Reed {
     }
 }
 
-fn render(t: f32, energy: f32) -> SharedPixelBuffer<Rgba8Pixel> {
+fn render(t: f32, energy: f32, ribs: f32) -> SharedPixelBuffer<Rgba8Pixel> {
     let energy = energy.clamp(0., 1.);
     let waves: [Wave; WIDTH] =
         std::array::from_fn(|x| Wave::at((x as f32 + 0.5) / WIDTH as f32, t, energy));
-    let reeds: [Reed; WIDTH] = std::array::from_fn(Reed::at);
+    let reeds: [Reed; WIDTH] = std::array::from_fn(|x| Reed::at(x, ribs));
     let mut image = SharedPixelBuffer::new(WIDTH as u32, HEIGHT as u32);
     let mut field = [[0.; 3]; WIDTH];
     let (rows, _) = image.make_mut_slice().as_chunks_mut::<WIDTH>();
@@ -239,14 +245,17 @@ fn bilinear(
 pub(crate) fn show_frame(window: &AppWindow, phase: f32, energy: f32) {
     let prism = window.global::<LiquidPrism>();
     let id = prism.get_theme();
+    let width = window.window().size().width as f32 / window.window().scale_factor();
+    let ribs = rib_count(width);
     let image = if id == "liquid-prism" {
-        presentation(&render(phase, energy))
+        presentation(&render(phase, energy, ribs))
     } else if let Some((_, field)) = fields::THEMES.iter().find(|(name, _)| *name == id.as_str()) {
         let color = window.global::<crate::Palette>().get_window();
         field.render(
             [color.red(), color.green(), color.blue()].map(f32::from),
             phase,
             energy,
+            ribs,
         )
     } else {
         return;
@@ -291,12 +300,11 @@ pub(crate) fn apply(window: &AppWindow, id: &str) {
             .as_secs_f32()
             .min(0.067);
         let energy = level.get() + (target - level.get()) * (dt * 3.6).min(1.);
-        let step = dt * (0.55 + 0.76 * energy);
         // Only the original reeds have a common short period.
         let t = if original {
-            f64::from((phase.get() as f32 + step) % PERIOD)
+            f64::from((phase.get() as f32 + dt) % PERIOD)
         } else {
-            phase.get() + f64::from(step)
+            phase.get() + f64::from(dt)
         };
         level.set(energy);
         phase.set(t);
@@ -309,7 +317,8 @@ pub(crate) fn apply(window: &AppWindow, id: &str) {
                 window.window().request_redraw();
                 return;
             }
-            show_frame(&window, STILL_PHASE, IDLE);
+            let still = window.global::<crate::ChatLook>().get_reduced_motion();
+            show_frame(&window, STILL_PHASE, if still { 0. } else { IDLE });
         }
     });
     prism.invoke_settle();
@@ -325,15 +334,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn desktop_reed_pitch_stays_near_26_points() {
+        for (width, expected) in [(1280., 49.), (1440., 55.), (1920., 74.), (2560., 96.)] {
+            assert_eq!(rib_count(width), expected);
+        }
+    }
+
+    #[test]
     fn phase_is_deterministic_and_the_wave_moves() {
-        let a = render(0.5, IDLE);
-        assert_eq!(a.as_bytes(), render(0.5, IDLE).as_bytes());
-        assert_ne!(a.as_bytes(), render(2.4, IDLE).as_bytes());
+        let a = render(0.5, IDLE, rib_count(1280.));
+        assert_eq!(a.as_bytes(), render(0.5, IDLE, rib_count(1280.)).as_bytes());
+        assert_ne!(a.as_bytes(), render(2.4, IDLE, rib_count(1280.)).as_bytes());
     }
 
     #[test]
     fn the_surface_fades_to_exact_obsidian_above_the_light() {
-        let frame = render(STILL_PHASE, IDLE);
+        let frame = render(STILL_PHASE, IDLE, rib_count(1280.));
         assert!(
             frame.as_slice()[..WIDTH * 24]
                 .iter()
@@ -352,9 +368,9 @@ mod tests {
 
     #[test]
     fn reeds_bend_light_with_periodic_normals_and_dispersive_edges() {
-        let left = Reed::at(1);
-        let center = Reed::at(10);
-        let right = Reed::at(19);
+        let left = Reed::at(1, 15.);
+        let center = Reed::at(10, 15.);
+        let right = Reed::at(19, 15.);
         let offset = |ray: &Ray, x: usize| ray.left as f32 + ray.fraction - x as f32;
         assert!(offset(&left.rays[1], 1) > 3.);
         assert!(offset(&center.rays[1], 10).abs() < 0.1);
@@ -366,7 +382,7 @@ mod tests {
     #[test]
     fn a_working_agent_lights_the_field() {
         let light = |energy| {
-            render(STILL_PHASE, energy)
+            render(STILL_PHASE, energy, rib_count(1280.))
                 .as_slice()
                 .iter()
                 .map(|p| u64::from(p.r) + u64::from(p.g) + u64::from(p.b))
@@ -400,7 +416,11 @@ mod tests {
     fn optimized_frame_budget() {
         let mut durations = std::array::from_fn::<_, 31, _>(|i| {
             let now = Instant::now();
-            std::hint::black_box(presentation(&render(i as f32 * 0.033, WORKING)));
+            std::hint::black_box(presentation(&render(
+                i as f32 * 0.033,
+                WORKING,
+                rib_count(1280.),
+            )));
             now.elapsed()
         });
         durations.sort_unstable();

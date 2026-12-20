@@ -1,125 +1,407 @@
-// Physical fragment coordinates. Theme indices follow fields::THEMES + 1.
+// The canvas supplies physical fragment coordinates. All field geometry
+// uses logical points, including the print lattice and the optical rims.
 uniform float2 size;
+uniform float displayScale;
 uniform float3 base;
 uniform float time;
 uniform float energy;
 uniform float theme;
 uniform float previous;
 uniform float blend;
+uniform float ribCount;
+uniform float chatLight;
+const float ambient = 1.0;
 
-float bell(float d) { return exp2(-d*d); }
-float hash(float2 p) { return fract(sin(dot(p,float2(41.7,97.3))) * 4381.2); }
+float3 rgb(float r, float g, float b) { return float3(r, g, b) / 255.0; }
 
-float3 lensRing(float2 p, float radius, float angle, float3 hue) {
-    float d = length(p) - radius;
-    float2 axis = float2(cos(angle), sin(angle));
-    float alignment = dot(axis,p)/max(0.001,length(p));
-    float spec = pow(max(0.0,alignment), 26.0);
-    float edge = bell(d * min(560.0, size.y*0.72));
-    float halo = bell(d*21.0) * (1.0 - smoothstep(0.0,0.015,d));
-    return hue * ((0.29*halo + 0.78*edge)*(0.5+0.35*alignment) + spec*(0.6*edge + 0.35*halo));
+struct PrismSpectrum {
+    float3 low, middle, high, peak, ambient, edge;
+};
+
+PrismSpectrum prismPalette(float id) {
+    if (id < 0.5) return PrismSpectrum(
+        float3(0.122, 0.106, 0.659), float3(0.545, 0.239, 1.0),
+        float3(0.220, 0.741, 0.973), float3(0.973, 0.827, 0.608),
+        float3(0.09, 0.07, 0.19), float3(0.72, 0.81, 1.0));
+    if (id < 1.5) return PrismSpectrum(
+        rgb(11, 79, 74), rgb(16, 185, 129), rgb(94, 234, 212), rgb(230, 244, 184),
+        float3(0.05, 0.14, 0.12), float3(0.68, 0.96, 0.88));
+    if (id < 2.5) return PrismSpectrum(
+        rgb(124, 45, 18), rgb(245, 158, 11), rgb(251, 113, 133), rgb(253, 230, 138),
+        float3(0.17, 0.09, 0.05), float3(1.0, 0.89, 0.72));
+    if (id < 3.5) return PrismSpectrum(
+        rgb(88, 28, 62), rgb(225, 29, 72), rgb(244, 114, 182), rgb(251, 207, 232),
+        float3(0.16, 0.06, 0.12), float3(1.0, 0.78, 0.88));
+    return PrismSpectrum(
+        rgb(15, 42, 107), rgb(37, 99, 235), rgb(56, 189, 248), rgb(224, 242, 254),
+        float3(0.05, 0.10, 0.20), float3(0.74, 0.90, 1.0));
 }
 
-float palm(float2 p, float t) {
-    float y = p.y - 0.21*p.x*p.x - 0.035*sin(t + p.x*3.0);
-    float a = abs(y);
-    float reach = p.x - (0.31 + 0.52*p.x)*a - 0.86*a*a;
-    float len = 0.52 - 0.32*reach + 0.085*sin(reach*23.0+t);
-    float blade = smoothstep(-0.68,0.83,cos(reach*52.0+1.65*sin(reach*11.0)+0.8*sin(8.0*y+t))-a*1.2);
-    return max(blade*(1.0-smoothstep(len-0.17,len,a)),1.0-smoothstep(0.0,0.036,a))*(1.0-smoothstep(0.72,1.04,reach));
+float3 prismSpectrum(PrismSpectrum palette, float wavelength) {
+    float3 color = mix(palette.low, palette.middle, smoothstep(0.02, 0.38, wavelength));
+    color = mix(color, palette.high, smoothstep(0.38, 0.74, wavelength));
+    return mix(color, palette.peak, smoothstep(0.83, 1.0, wavelength));
 }
 
-float3 scene(float2 uv, float id) {
-    float t = time * 0.32;
-    float aspect = size.x / size.y;
-    float2 p = uv * float2(aspect,1);
-    float x = uv.x;
-    float y = uv.y;
-    float wave = sin(x*6.5+t+0.6*cos(4.0*y-t));
-    float fold = cos(y*8.0-x*3.0+t+wave);
-    float gain = 0.65 + 0.25*energy;
-    float3 gold = float3(1,0.78,0.36);
-    float3 blue = float3(0.18,0.45,1);
-    if (id < 4.5) {
-        float nx = 2.0 * fract(x*15.0) - 1.0;
-        float z = sqrt(max(0.0,1.0-nx*nx));
-        float u = x - nx*(0.009+0.02*(1.0-z));
-        float crest = 0.61 + 0.18*sin(6.0*u+t) + (0.04+0.05*energy)*cos(13.0*u-t);
-        float3 a = float3(0.31,0.23,0.95);
-        float3 b = float3(0.12,0.86,1);
-        if (id > 3.5) { a = float3(0.06,0.27,0.86); b = float3(0.57,0.91,1); }
-        else if (id > 2.5) { a = float3(0.88,0.06,0.28); b = float3(1,0.61,0.78); }
-        else if (id > 1.5) { a = float3(0.99,0.28,0.12); b = gold; }
-        else if (id > 0.5) { a = float3(0.01,0.57,0.36); b = float3(0.5,1,0.8); }
-        else { a = mix(a,float3(1,0.2,0.6),smoothstep(0.6,1.0,u)); }
-        float3 hue = mix(a,b,0.5+0.48*sin(u*8.0-t));
-        float d = y-crest;
-        float3 band = hue*(0.53*bell(5.2*d)+0.24*bell(11.0*(d-0.15))) + (0.27*b+0.13)*bell(22.0*d);
-        return base + gain*(band*(0.63+0.37*z)+b*(0.1*bell((nx-0.89)*9.0)+0.12*pow(1.0-z,3.0))*bell(d*4.0));
+float3 liquidFlutedGlass(float2 position, float paletteIndex) {
+    PrismSpectrum palette = prismPalette(paletteIndex);
+    float2 uv = position / size;
+    float ribs = max(1.0, ribCount);
+    float section = fract(uv.x * ribs);
+
+    // A cylindrical cross section bends one continuous ribbon into individual
+    // reeds. The steep shoulders concentrate the dispersion and catch lights.
+    float normalX = (section * 2.0 - 1.0) * 0.98;
+    float normalZ = sqrt(1.0 - normalX * normalX);
+    float shoulder = 1.0 - normalZ;
+    float x = uv.x - normalX * (0.92 + 0.97 * shoulder) / ribs;
+    float phase = time * 0.52 + energy * sin(time * 0.76) * 0.34;
+    float fold = sin(x * 16.0 + phase * 0.77) * 0.026;
+    float crest = 0.79 + sin(x * 6.9 - phase) * 0.10 + fold;
+    float y = uv.y + shoulder * 0.054;
+    float delta = (y - crest) / mix(0.19, 0.28, energy);
+    float halo = exp(-delta * delta);
+    float filament = exp(-abs(delta + 0.16) * 7.0);
+    float spectralPhase = x * 8.4 - y * 4.8 - phase * 0.73 + fold * 20.0;
+    float wavelength = 0.5 + 0.47 * sin(spectralPhase);
+    float dispersion = normalX * shoulder * 0.21;
+    float3 spectrum = float3(prismSpectrum(palette, wavelength + dispersion).r,
+                             prismSpectrum(palette, wavelength).g,
+                             prismSpectrum(palette, wavelength - dispersion).b);
+
+    // An upper reflection balances the horizon. The reading zone between them
+    // keeps the reed silhouettes with a low luminance ceiling.
+    float upperDistance = (y - (0.095 + 0.06 * sin(x * 7.5 + phase))) / 0.16;
+    float upper = exp(-upperDistance * upperDistance);
+    float3 veil = prismSpectrum(palette, 0.43 + 0.26 * sin(spectralPhase + 1.55));
+    float fresnel = shoulder * shoulder;
+    float rim = exp(-abs(section - 0.91) * 94.0)
+              + 0.42 * exp(-abs(section - 0.08) * 72.0);
+    float edgeLight = (rim * 0.24 + fresnel * 0.28) * (halo + upper * ambient * 0.46);
+    float3 glass = spectrum * (halo * 0.76 + filament * 0.30) * (0.61 + 0.39 * normalZ);
+    glass += palette.edge * edgeLight;
+    glass += ambient * (veil * upper * (0.30 + 0.14 * normalZ)
+                        + palette.ambient * (0.27 + 0.23 * normalZ + 0.24 * rim));
+    // Keep coloured light behind the transcript when the software keyboard
+    // pushes it into the middle of the wallpaper.
+    float reflectedDistance = (y - (0.44 + fold * 1.3)) / 0.20;
+    float reflectedLight = exp(-reflectedDistance * reflectedDistance);
+    glass += chatLight * spectrum * reflectedLight * (0.20 + 0.09 * normalZ + 0.08 * rim);
+    float horizonFade = smoothstep(0.12, 0.56, uv.y);
+    float3 result = base
+                  + glass * mix(horizonFade, 1.0, ambient) * mix(0.88, 1.15, energy);
+    return result;
+}
+
+// Anchors use normalized coordinates. Distances use the short side as one unit,
+// so lenses stay round in both portrait and the wide Appearance samples.
+float2 backdropScale(float2 size) {
+    float aspect = size.x / max(size.y, 1.0);
+    return float2(aspect, 1.0) / max(min(aspect, 1.0), 0.001);
+}
+
+float3 litBackdrop(float3 light, float2 uv, float2 scale) {
+    float edge = smoothstep(0.08, 0.49, length((uv - 0.5) * float2(0.65, 1.0)));
+    float panorama = smoothstep(2.0, 3.5, scale.x);
+    float exposure = mix(0.32, 0.91, edge) - ambient * 0.08 - chatLight * 0.06;
+    exposure = mix(exposure, 0.92, panorama) * (1.0 + energy * 0.20);
+    float3 color = base + saturate(light) * exposure;
+    return saturate(color);
+}
+
+float bell(float x) { return exp2(-x * x); }
+
+float3 silkAuroraBackdrop(float2 position) {
+    float2 uv = position / size;
+    float2 scale = backdropScale(size);
+    float t = time * 0.24;
+    float x = uv.x * (5.2 + scale.x * 0.7);
+    float warp = sin(x + t + 1.6 * uv.y) + 0.32 * sin(2.1 * x - t + 3.0 * uv.y);
+    float3 light = rgb(7, 47, 56) * (0.6 + 0.4 * warp);
+    for (int i = 0; i < 3; ++i) {
+        float layer = float(i);
+        float phase = x + 0.74 * warp + layer * 1.4 - t;
+        float center = (i == 0 ? 0.18 : 0.69 + layer * 0.056)
+                     + (uv.x - 0.5) * (i == 0 ? 0.31 : -0.38)
+                     + 0.095 * sin(phase) + 0.042 * warp;
+        float d = (uv.y - center) * (i == 0 ? -1.0 : 1.0);
+        float3 hue = mix(rgb(16, 185, 129), rgb(56, 189, 248), smoothstep(-0.8, 0.5, cos(phase * 0.51)));
+        hue = mix(hue, rgb(124, 58, 237), smoothstep(0.12, 0.94, sin(x * 0.63 + layer + t)));
+        float fold = bell(d / (d < 0.0 ? 0.022 : 0.105));
+        float crest = bell(d / (0.002 + 0.45 / max(size.y, 1.0)));
+        light += hue * (0.54 * fold + 0.17 * bell(d * 6.0))
+               + (hue + 0.24) * crest * (0.42 + 0.19 * cos(phase));
     }
-    if (id < 5.5) {
-        float d = y-0.56-0.22*wave-0.08*cos(x*10.0-t+fold);
-        return base + gain*(float3(0.05,0.78,0.62)*bell(6.0*d)
-              + float3(0.52,0.24,0.94)*bell(5.0*(d-0.22)) + float3(0.23,0.52,0.4)*bell(30.0*d));
+    return litBackdrop(light, uv, scale);
+}
+
+float2 meshAnchor(int i) {
+    if (i == 0) return float2(0.06, 0.13);
+    if (i == 1) return float2(0.75, 0.21);
+    if (i == 2) return float2(0.97, 0.72);
+    if (i == 3) return float2(0.45, 0.92);
+    return float2(0.16, 0.61);
+}
+
+float3 meshColor(int i) {
+    if (i == 0) return rgb(244, 63, 94);
+    if (i == 1) return rgb(59, 130, 246);
+    if (i == 3) return rgb(245, 158, 11);
+    return rgb(139, 92, 246);
+}
+
+float3 liquidMeshBackdrop(float2 position) {
+    float2 uv = position / size;
+    float2 scale = backdropScale(size);
+    float field = 0.0, overlap = 0.0;
+    float3 light = float3(0.0);
+    for (int i = 0; i < 5; ++i) {
+        float phase = time * (0.14 + float(i) * 0.019) + float(i) * 2.4;
+        float2 p = (uv - meshAnchor(i)) * scale - 0.14 * float2(cos(phase), sin(phase));
+        float radius = (0.35 + 0.06 * sin(phase) + energy * 0.025) * (1.0 + 0.17 * (scale.x - 1.0));
+        float weight = exp2(-dot(p, p) / (radius * radius));
+        overlap += field * weight;
+        field += weight;
+        light += meshColor(i) * weight;
     }
-    if (id < 6.5) {
-        float2 q = float2(x+0.19*fold, y+0.18*wave);
-        return base + gain*(blue*bell(3.2*length(q-float2(0.21,0.71)))
-               + float3(0.91,0.21,0.49)*bell(3.7*length(q-float2(0.7,0.42)))
-               + float3(0.12,0.71,0.54)*bell(4.2*length(q-float2(0.83,0.81))));
-    }
-    if (id < 7.5) {
-        float2 a = p-float2(0.76*aspect,0.24);
-        float2 b = p-float2(0.22*aspect,0.82);
-        return base + gain*(gold*0.26*bell(2.5*length(a)) + blue*0.31*bell(2.1*length(b))
-            + lensRing(a,0.19,t,gold) + lensRing(a,0.35,2.8-t,gold)
-            + lensRing(a,0.39,2.1+t,gold) + lensRing(a,0.63,3.3+t*0.6,blue)
-            + lensRing(a,0.82,1.4+t,gold) + lensRing(b,0.30,-t,blue)
-            + lensRing(b,0.49,-1.2+t,gold) + lensRing(b,0.55,-t,blue));
-    }
-    if (id < 8.5) {
-        float2 cell = p*56.0 + float2(t,0);
-        float seed = hash(floor(cell));
-        float star = bell(14.0*length(fract(cell)-float2(seed,fract(seed*21.0)))) * pow(seed,4.0);
-        float h = y-0.83+0.27*(x-0.5)*(x-0.5)+0.014*wave;
-        return base + gain*(float3(star*(0.76+0.24*sin(3.0*t+seed*23.0))) + blue*bell(h*9.0)+gold*bell(h*42.0));
-    }
-    if (id < 11.5) {
-        float2 cell = float2(p.x+p.y,p.y-p.x)*size.y/12.0;
-        float f = 0.5+0.26*sin(9.0*x+12.0*y+2.2*wave-t)+0.21*fold;
-        float dots = 1.0-smoothstep(0.39*f,0.39*f+0.11,length(fract(cell)-0.5));
-        if (id > 10.5) {
-            float magenta = 1.0-smoothstep(0.28*f,0.28*f+0.12,length(fract(cell+float2(0.37,0.19))-0.5));
-            float3 paper = mix(base,float3(1,0.69,0.1),0.23*(1.0-fold));
-            return mix(mix(paper,float3(0.23,0.36,1),dots*gain*0.59),float3(1,0.31,0.48),magenta*gain*0.62);
+    float caustic = bell((field - 0.65) * 24.0) + 0.34 * bell((field - 0.59) * 48.0);
+    light *= (0.55 + 0.44 * smoothstep(0.41, 0.85, field)) / max(field, 1.0);
+    light += float3(0.95, 0.72, 1.0) * caustic * (0.06 + 1.6 * overlap);
+    return litBackdrop(light, uv, scale);
+}
+
+float3 orbitalLens(float2 p, float radius, float angle, float width, float3 tint) {
+    float r = length(p);
+    float d = r - radius;
+    float2 direction = p / max(r, 0.001);
+    float2 comet = float2(cos(angle), sin(angle));
+    float along = dot(direction, comet);
+    float side = dot(direction, float2(-comet.y, comet.x));
+    float tail = exp2(-abs(side) * (side > 0.0 ? 48.0 : 3.6)) * smoothstep(0.3, 0.95, along);
+    float rim = 1.0 - smoothstep(width * 0.35, width, abs(d));
+    float bevel = saturate(1.0 + d / 0.065);
+    float glass = bevel * bevel * (1.0 - smoothstep(-width, width, d));
+    float reflection = 0.48 + 0.43 * cos(3.0 * atan(p.y, p.x) + angle);
+    return tint * ((0.35 * glass + 0.86 * rim + 0.14 * bell(d * 12.0)) * reflection
+                   + tail * (1.4 * rim + 0.8 * bell(d * 25.0)))
+         + float3(0.95, 0.94, 0.82) * bell(length(p - radius * comet) * 72.0);
+}
+
+float3 orbitalRingsBackdrop(float2 position) {
+    float2 uv = position / size;
+    float2 scale = backdropScale(size);
+    float zoom = 1.0 + (scale.x - 1.0) * 0.24;
+    float2 p = (uv - float2(0.76, 0.24)) * scale / zoom;
+    float2 q = (uv - float2(0.22, 0.82)) * scale / zoom;
+    float width = 0.0013 + 0.82 / max(min(size.x, size.y) * zoom, 1.0);
+    float t = time * 0.24;
+    float3 gold = rgb(253, 230, 138), amber = rgb(245, 158, 11), blue = rgb(59, 130, 246);
+    float3 light = amber * 0.27 * bell(length(p) * 2.5) + blue * 0.34 * bell(length(q) * 2.1);
+    light += orbitalLens(p, 0.19, t, width, gold);
+    light += orbitalLens(p, 0.35, 2.8 - t, width, amber);
+    light += orbitalLens(p, 0.39, 2.1 + t, width, gold);
+    light += orbitalLens(p, 0.63, 3.3 + t * 0.6, width, blue);
+    light += orbitalLens(p, 0.82, 1.4 + t, width, gold);
+    light += orbitalLens(q, 0.30, -t, width, blue);
+    light += orbitalLens(q, 0.49, -1.2 + t, width, gold) * 0.73;
+    light += orbitalLens(q, 0.55, -t, width, amber) * 0.52;
+    return litBackdrop(light, uv, scale);
+}
+
+float3 skyHash(float2 cell) {
+    float3 h = fract(cell.xyx * float3(0.1031, 0.1030, 0.0973));
+    h += dot(h, h.yzx + 33.33);
+    return fract((h.xxy + h.yzz) * h.zyx);
+}
+
+float stars(float2 p, float spacing, float radius, float time) {
+    float2 grid = p / spacing;
+    float3 seed = skyHash(floor(grid));
+    float d = length(fract(grid) - (0.12 + 0.76 * seed.xy)) * spacing;
+    float pulse = 0.80 + 0.20 * sin(time * (0.4 + seed.y) + seed.x * 6.28);
+    float core = 1.0 - smoothstep(radius * 0.34, radius + 0.35, d);
+    return (core + 0.22 * bell(d / (radius * 2.2))) * pulse * (0.25 + seed.z);
+}
+
+float3 starfieldHorizonBackdrop(float2 position) {
+    float2 uv = position / size;
+    float2 scale = backdropScale(size);
+    float2 p = (uv - 0.5) * scale;
+    float t = time * 0.045;
+    float haze = sin(p.x * 4.1 + sin(p.y * 6.0 + t)) + 0.36 * cos(p.y * 13.0 + p.x * 9.0 - t);
+    float d = uv.y + 0.49 * uv.x - 0.57 + 0.063 * haze;
+    float3 cloud = mix(rgb(30, 58, 138), rgb(76, 29, 149), smoothstep(-0.16, 0.20, d));
+    float3 light = cloud * (0.94 * bell(d * 4.8) + 0.26 * bell(d * 14.0));
+    light += rgb(157, 23, 77) * 0.69 * bell((uv.y - 1.05 + 0.04 * haze) * 6.0);
+    float2 drift = time * float2(0.46, -0.19);
+    float density = clamp(min(size.x, size.y) / 410.0, 0.62, 1.2);
+    float2 points = p * min(size.x, size.y) / density;
+    float sparkle = 0.65 * stars(points + drift, 22.0, 0.65, time)
+                  + stars(points + drift * 1.9, 41.0, 1.04, time)
+                  + stars(points + drift * 3.1, 86.0, 1.52, time);
+    light += mix(rgb(219, 234, 254), rgb(253, 230, 255), 0.5 + 0.45 * sin(p.x * 7.0)) * sparkle;
+    return litBackdrop(light, uv, scale);
+}
+
+// Keep the lattice in points. Only the slowly moving field follows the bounds.
+float printStrength(float2 uv, float2 size, float ambient, float chatLight, float floorValue) {
+    float band = smoothstep(0.14, 0.49, abs(uv.y - 0.5));
+    float reading = max(ambient, chatLight) * smoothstep(80.0, 200.0, size.y);
+    return mix(1.0, mix(floorValue, 0.88, band), reading);
+}
+
+float printFold(float2 uv, float t) {
+    float warp = sin(uv.x * 6.0 + t) + 0.6 * cos(uv.y * 10.0 - t);
+    float phase = uv.x * 9.0 + uv.y * 12.0 + warp * 2.2 - t;
+    return saturate(0.48 + 0.33 * sin(phase) + 0.2 * cos(phase * 1.6 + t + uv.y * 6.0));
+}
+
+float3 halftoneScreenBackdrop(float2 position, float paletteIndex) {
+    float2 uv = position / size;
+    float2 grid = float2(position.x + position.y, position.y - position.x) * (0.70710678 / 5.6);
+    float t = time * 0.21;
+    float aa = 0.65 / displayScale;
+    bool paper = paletteIndex > 1.5;
+    bool night = paletteIndex > 0.5;
+    float strength = printStrength(uv, size, ambient, chatLight, paper ? 0.12 : 0.19);
+    // Leave the title and tab labels on a quiet wash, even at a wave crest.
+    float inset = min(position.y, size.y - position.y);
+    float chrome = max(ambient, chatLight) * smoothstep(100.0, 320.0, size.y)
+                 * (1.0 - smoothstep(82.0, 152.0, inset));
+    strength *= mix(1.0, paper ? 0.28 : 0.38, chrome);
+    float3 shade = paper ? rgb(241, 233, 218) : (night ? rgb(15, 18, 24) : rgb(26, 11, 7));
+    float3 color = mix(base, shade, uv.y);
+    for (int i = 0; i < 3; ++i) {
+        if (i > 0 && !paper) break;
+        float2 offset = float2(0.32, 0.21) * float(i);
+        float2 local = (fract(grid - offset + 0.5) - 0.5) * 5.6;
+        float2 center = position - float2(local.x - local.y, local.x + local.y) * 0.70710678;
+        float fold = printFold(center / size, t + float(i) * 1.4 + (night && !paper ? 1.8 : 0.0));
+        float radius = 0.18 + (paper ? 1.94 : 2.32) * fold + 0.18 * energy;
+        float coverage = 1.0 - smoothstep(radius - aa, radius + aa, length(local));
+        float3 ink;
+        if (paper) {
+            ink = i == 0 ? rgb(58, 91, 255) : (i == 1 ? rgb(255, 79, 123) : rgb(255, 184, 0));
+        } else {
+            float3 low = night ? rgb(31, 63, 255) : rgb(255, 90, 31);
+            float3 mid = night ? rgb(71, 198, 255) : rgb(255, 155, 61);
+            float3 peak = night ? rgb(217, 251, 255) : rgb(255, 225, 184);
+            ink = mix(mix(low, mid, smoothstep(0.38, 0.78, fold)), peak, smoothstep(0.78, 1.0, fold));
         }
-        float3 ink = id < 9.5 ? float3(1,0.31,0.08) : float3(0.19,0.64,1);
-        return base + gain*mix(ink,float3(1,0.92,0.82),f*f*0.58)*(0.19*f + dots*f);
+        color = mix(color, ink, coverage * strength * (0.24 + 0.76 * fold));
     }
-    if (id < 12.5) {
-        float2 q = p*28.0;
-        float2 v = floor(q)/28.0 - float2(aspect*(0.5+0.22*sin(t)),0.57+0.21*cos(t));
-        float2 dir = v/max(0.0001,length(v));
-        float2 u = fract(q)-0.5;
-        float stroke = bell(21.0*dot(u,float2(dir.y,-dir.x))) * (1.0-smoothstep(0.22,0.39,length(u)));
-        return base + mix(blue,gold,0.5+0.5*wave)*stroke*gain;
+    return color;
+}
+
+float3 compassFieldBackdrop(float2 position) {
+    float2 center = (floor(position / 16.0) + 0.5) * 16.0;
+    float t = time * 0.18;
+    float2 pole = size * float2(0.48 + 0.31 * cos(t), 0.48 + 0.29 * sin(t * 1.3));
+    float scale = max(110.0, min(size.x, size.y));
+    float2 d = (center - pole) / scale;
+    float2 other = (center - (size - pole)) / scale;
+    float pull = exp(-3.6 * dot(d, d));
+    float2 field = float2(-d.y, d.x) + 0.32 * d + 0.22 * other / (0.16 + dot(other, other));
+    float2 axis = field * inversesqrt(max(0.000001, dot(field, field)));
+    float2 p = position - center;
+    float span = 2.6 + 2.7 * pull + 0.55 * energy;
+    float dist = length(p - axis * clamp(dot(p, axis), -span, span));
+    float aa = 0.65 / displayScale;
+    float mask = 1.0 - smoothstep(0.68 - aa, 0.68 + aa, dist);
+    float3 ink = mix(mix(rgb(216, 207, 196), rgb(193, 162, 148), saturate(2.0 * pull)),
+                     rgb(201, 113, 90), smoothstep(0.45, 0.94, pull));
+    float2 uv = position / size;
+    float3 stone = mix(base, rgb(245, 241, 236), uv.y);
+    return mix(stone, ink, mask * printStrength(uv, size, ambient, chatLight, 0.46));
+}
+
+// The gap between the nearest two moving wave centres vanishes at a fold.
+// Warp the sampling domain before measuring it so the folds curve together.
+float poolFold(float2 p, float t) {
+    p += 0.21 * sin(2.7 * p.yx + t) + 0.065 * cos(5.3 * p + p.yx - t);
+    float2 cell = floor(p);
+    float first = 4.0, second = 4.0;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            float2 offset = float2(float(x), float(y));
+            float2 id = cell + offset;
+            float seed = dot(id, float2(9.13, 3.71)) + id.x * id.y * 1.43;
+            float2 focus = 0.5 + 0.31 * sin(float2(seed, seed * 2.31) + t);
+            float d = length(offset + focus - fract(p));
+            second = min(second, max(first, d));
+            first = min(first, d);
+        }
     }
-    if (id < 13.5) {
-        float u = sin(14.0*p.x+3.0*fold+t)+cos(17.0*y+wave-t);
-        float v = sin(18.0*p.x-2.0*fold-t)+cos(21.0*y-wave+t);
-        float crest = bell(u*6.0)+0.56*bell(v*7.0);
-        float3 water = mix(float3(0,0.075,0.28),float3(0.06,0.28,0.82),0.53+0.25*wave+0.22*fold);
-        return water + gain*(float3(0.11,0.35,0.52)*crest + float3(0.63,0.72,0.5)*smoothstep(0.97,1.6,crest));
-    }
-    float shade = palm(p+float2(0.12,-0.075),t)+0.72*palm(float2(aspect-0.08,0.92)-p,t+2.4);
-    float arch = smoothstep(0.26,0.58,x+y*0.54+0.045*sin(t));
-    float3 wall = mix(float3(0.87,0.93,0.58),float3(0.96,0.98,0.87),0.55*arch+0.16*(1.0+wave));
-    return mix(wall,float3(0.65,0.74,0.29),min(1.0,shade*gain));
+    float gap = second - first;
+    return 0.66 * exp(-34.0 * gap) + 0.34 * exp(-7.0 * gap);
+}
+
+float3 cobaltPool(float2 position) {
+    float2 uv = position / size;
+    float2 p = position / max(1.0, min(size.x, size.y));
+    float t = time * 0.24;
+    float depth = 0.5 + 0.25 * sin(5.1 * p.x + 3.7 * p.y + t)
+                       + 0.25 * cos(6.3 * p.y - t + sin(p.x * 4.1));
+    float a = poolFold(p * 3.65, t);
+    float b = poolFold(p.yx * 5.1 + 1.7, -0.72 * t);
+    float crest = a + 0.56 * b;
+    float strength = printStrength(uv, size, ambient, chatLight, 0.43);
+    // Preserve the bright margins but keep glints out of the navigation title.
+    float title = (1.0 - smoothstep(0.10, 0.21, uv.y)) *
+                  (1.0 - smoothstep(0.22, 0.48, abs(uv.x - 0.5)));
+    strength *= 1.0 - 0.55 * title * smoothstep(100.0, 250.0, size.y);
+    float3 water = mix(rgb(0, 20, 71), rgb(0, 43, 145), 0.36 + depth * 0.64);
+    water = mix(water, rgb(12, 68, 196), depth * depth * 0.72);
+    water = mix(water, rgb(34, 107, 245), saturate(crest * 0.85));
+    water = mix(water, rgb(184, 243, 255), smoothstep(0.38, 1.25, crest) * 0.69);
+    water = mix(water, rgb(223, 236, 148), smoothstep(0.91, 1.36, crest + depth * 0.17));
+    return mix(rgb(0, 20, 71), water, saturate(strength + 0.08 * energy));
+}
+
+// A curved rachis casts tapered leaflets on either side. The penumbra
+// broadens with distance from the stem, keeping the silhouette soft.
+float palmShade(float2 p, float t) {
+    p.y -= 0.21 * p.x * p.x + 0.035 * sin(t + p.x * 3.0);
+    float across = abs(p.y);
+    float reach = p.x - (0.31 + 0.52 * p.x) * across - 0.86 * across * across;
+    float lengthMask = 0.52 - 0.32 * reach + 0.085 * sin(reach * 23.0 + t);
+    float phase = reach * 52.0 + 1.65 * sin(reach * 11.0) + 0.8 * sin(8.0 * p.y + t);
+    float leaflet = smoothstep(-0.68, 0.83, cos(phase) - across * 1.2);
+    float blade = leaflet * (1.0 - smoothstep(lengthMask - 0.17, lengthMask, across));
+    return max(blade, 1.0 - smoothstep(0.0, 0.036, across)) *
+           (1.0 - smoothstep(0.72, 1.04, reach));
+}
+
+float3 sunlitMuscat(float2 position) {
+    float2 uv = position / size;
+    float2 p = position / max(1.0, min(size.x, size.y));
+    float t = time * 0.29;
+    float shade = palmShade(p - float2(-0.12, 0.075), t);
+    shade += 0.72 * palmShade((size - position) / max(1.0, min(size.x, size.y)) - 0.08, t + 2.4);
+    float arch = smoothstep(0.26, 0.58, uv.x + uv.y * 0.54 + 0.045 * sin(t));
+    float sun = 0.5 + 0.5 * sin(p.x * 3.3 + p.y * 5.1 + 0.58 * sin(t));
+    float3 plaster = mix(rgb(223, 236, 148), rgb(245, 249, 222), 0.55 * arch + 0.32 * sun);
+    plaster = mix(plaster, rgb(180, 200, 95), saturate(shade * (0.46 + energy * 0.06)));
+    float strength = printStrength(uv, size, ambient, chatLight, 0.36);
+    return mix(rgb(243, 247, 220), plaster, strength);
+}
+
+// Indices follow liquid-prism, then fields::THEMES.
+float3 scene(float2 position, float id) {
+    if (id < 4.5) return liquidFlutedGlass(position, id);
+    if (id < 5.5) return silkAuroraBackdrop(position);
+    if (id < 6.5) return liquidMeshBackdrop(position);
+    if (id < 7.5) return orbitalRingsBackdrop(position);
+    if (id < 8.5) return starfieldHorizonBackdrop(position);
+    if (id < 11.5) return halftoneScreenBackdrop(position, id - 9.0);
+    if (id < 12.5) return compassFieldBackdrop(position);
+    if (id < 13.5) return cobaltPool(position);
+    return sunlitMuscat(position);
 }
 
 half4 main(float2 frag) {
-    float2 uv = frag/size;
-    float3 rgb = scene(uv,theme);
-    if (blend < 1.0) { rgb = mix(scene(uv,previous),rgb,blend); }
-    return half4(clamp(rgb,0.0,1.0),1);
+    float2 position = frag / displayScale;
+    float3 color = scene(position, theme);
+    if (blend < 1.0) color = mix(scene(position, previous), color, blend);
+    return half4(saturate(color), 1.0);
 }

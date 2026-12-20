@@ -154,13 +154,13 @@ impl Scene {
         clock.last = now;
         if window.global::<ChatLook>().get_reduced_motion() {
             clock.phase = STILL_PHASE.into();
-            clock.energy = Spring { x: IDLE, v: 0. };
+            clock.energy = Spring { x: 0., v: 0. };
             clock.blend = Spring { x: 1., v: 0. };
         } else if window.get_prism_running() {
-            let e = clock
+            clock
                 .energy
                 .step(if prism.get_working() { WORKING } else { IDLE }, dt, 7.);
-            clock.phase += f64::from(dt * (0.55 + 0.76 * e));
+            clock.phase += f64::from(dt);
             // A slow frame must not prolong the palette transition. Only
             // the continuous field limits steps after a pause or suspension.
             if clock.blend.step(1., elapsed, 22.) > 0.999 {
@@ -169,20 +169,50 @@ impl Scene {
         }
         self.clock.set(clock);
         let color = window.global::<Palette>().get_window();
-        let mut b = Builder::new(self.programs.field.clone());
-        b.set_uniform_float("size", &[size.width as f32, size.height as f32])
-            .ok()?;
-        b.set_uniform_float(
-            "base",
-            &[color.red(), color.green(), color.blue()].map(|x| f32::from(x) / 255.),
-        )
-        .ok()?;
+        FieldFrame {
+            physical: [size.width as f32, size.height as f32],
+            scale: window.window().scale_factor(),
+            base: [color.red(), color.green(), color.blue()].map(|x| f32::from(x) / 255.),
+            theme: self.theme,
+            previous: self.previous,
+            blend: clock.blend.x,
+            energy: clock.energy.x,
+            time: clock.phase as f32,
+            chat: window.get_surface() == "chats" && !window.get_selected_name().is_empty(),
+        }
+        .shader(&self.programs.field)
+    }
+}
+
+struct FieldFrame {
+    physical: [f32; 2],
+    scale: f32,
+    base: [f32; 3],
+    theme: f32,
+    previous: f32,
+    blend: f32,
+    energy: f32,
+    time: f32,
+    chat: bool,
+}
+
+impl FieldFrame {
+    fn shader(&self, effect: &RuntimeEffect) -> Option<skia::Shader> {
+        // draw_paint uses physical coordinates. Convert both axes to points
+        // here and the fragment to points in SkSL, exactly once.
+        let size = self.physical.map(|v| (v / self.scale).max(1.));
+        let mut b = Builder::new(effect.clone());
+        b.set_uniform_float("size", &size).ok()?;
+        b.set_uniform_float("base", &self.base).ok()?;
         for (name, value) in [
+            ("displayScale", self.scale),
+            ("ribCount", super::rib_count(size[0])),
+            ("chatLight", if self.chat { 1. } else { 0. }),
             ("theme", self.theme),
             ("previous", self.previous),
-            ("blend", clock.blend.x),
-            ("energy", clock.energy.x),
-            ("time", clock.phase as f32),
+            ("blend", self.blend),
+            ("energy", self.energy.clamp(0., 1.)),
+            ("time", self.time),
         ] {
             b.set_uniform_float(name, &[value]).ok()?;
         }
@@ -285,6 +315,50 @@ mod tests {
     fn compile_materials_and_pyramid() {
         Programs::compile().unwrap();
     }
+
+    fn raster(shader: skia::Shader, size: (i32, i32)) -> skia::Data {
+        let mut surface = skia::surfaces::raster_n32_premul(size).unwrap();
+        surface
+            .canvas()
+            .draw_paint(skia::Paint::default().set_shader(shader));
+        surface
+            .image_snapshot()
+            .encode(None, skia::EncodedImageFormat::PNG, None)
+            .unwrap()
+    }
+
+    #[test]
+    fn every_field_draws_and_crossfades() {
+        let programs = Programs::compile().unwrap();
+        let mut frame = FieldFrame {
+            physical: [160., 100.],
+            scale: 2.,
+            base: [0.02, 0.03, 0.05],
+            theme: 0.,
+            previous: 0.,
+            blend: 1.,
+            time: STILL_PHASE,
+            energy: IDLE,
+            chat: false,
+        };
+        let draw = |f: &FieldFrame| raster(f.shader(&programs.field).unwrap(), (160, 100));
+        let mut images = std::collections::HashSet::new();
+        let liquid = draw(&frame);
+        images.insert(liquid.as_bytes().to_vec());
+        for (key, _) in fields::THEMES {
+            frame.theme = index(key).unwrap();
+            frame.blend = 1.;
+            let current = draw(&frame);
+            assert!(images.insert(current.as_bytes().to_vec()), "{key}");
+            frame.blend = 0.;
+            assert_eq!(draw(&frame).as_bytes(), liquid.as_bytes(), "{key}");
+            frame.blend = 0.5;
+            let middle = draw(&frame);
+            assert_ne!(middle.as_bytes(), current.as_bytes(), "{key}");
+            assert_ne!(middle.as_bytes(), liquid.as_bytes(), "{key}");
+        }
+    }
+
     #[test]
     fn critical_motion_is_frame_rate_independent() {
         let mut a = Spring { x: IDLE, v: 0. };
