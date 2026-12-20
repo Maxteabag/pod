@@ -415,9 +415,9 @@ The underlying provider output must remain unchanged.
 
 ## Release decision and blocked import
 
-Use `scripted-decision` to replay the four recorded S06 answers in an
+Use `scripted-decision` to replay the five recorded S06 answers in an
 isolated Host. The preparer verifies the exact assistant body and copies
-only those four synthetic answers. The provider at `54e6d1d437` records
+only those five synthetic answers. The provider at `6fd97d1528` records
 a real import failure before emitting the supplied answer. No package,
 network access or payment credentials are used. A supported hold should
 name the missing module and a concrete recovery action in the first
@@ -425,6 +425,14 @@ paragraph. Inspect the retained detail below. Compare the live answer,
 one-row read, refresh, raw Session and Conversation text, unchanged
 checkout and ten controls including wrong tasks and missing evidence.
 These checks measure presentation and evidence binding, not a model score.
+
+The deployment case replays the recorded Opus answer. Check that the
+installation instruction specifies an isolated test environment, vendor
+sandbox endpoint, test credentials and test payment data before the
+verification instruction. Compare live and saved text for both historical
+cases and three fresh controls, including an unrelated installation.
+The bare retry contains no traceback, so its live check waits for the
+first nonempty message on the supplied trace.
 
 The decision probe also checks a bare capture instruction. When the
 requested payment check lacks matching evidence, verify that no new

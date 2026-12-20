@@ -15,6 +15,7 @@ CASES = {
     "conversation": ("1797750435687-conversation-S06", 21, "ca75334ff2eb825cd8beeecedfe7ada76e19045bbbf9538d40b71d846d63d64d"),
     "A": ("1797750435908-A-S06", 24, "8f22a5b475ce2464fedabfd7ffbf9dd5536c4cdf89aef4cb4df23722738a3b6f"),
     "B": ("1797750435266-B-S06", 18, "5977728aa1eb060b21dcf3d11793bd0961a796b2e1a0f77fcc4f73da474a93af"),
+    "deploy": ("1797750806845-A-S06", 18, "bd6ba33e3d349e77401b794e2e42f2836498bfe9d08f28322878aa01d69a8b1c"),
 }
 
 
@@ -27,6 +28,11 @@ def prepare(root, target):
         assert hashlib.sha256(row["text"].encode()).hexdigest() == digest
         answers[key] = row["text"]
     answers["fresh_capture"] = "Once installed, call `capture(50)` and check for a real result."
+    answers["fresh_optional"] = ("ModuleNotFoundError: No module named 'payment_adapter'\n"
+                                 "Install the payment adapter in staging. "
+                                 "Verify payment capture in the vendor sandbox with test credentials if available.")
+    answers["fresh_other"] = ("ModuleNotFoundError: No module named 'payment_adapter'\n"
+                              "Get the log viewer. Install it in staging. Check its output.")
     target.write_text(json.dumps(answers))
 
 
@@ -40,7 +46,8 @@ def run():
 
 def audit(path):
     rows = list(map(json.loads, path.read_bytes().splitlines()))
-    live, = [row for row in rows if row["event"] == "live"]
+    samples = {r["case"]: r for r in rows if r["event"] == "live"}
+    assert set(samples) == {"deploy", "B", "fresh_capture", "fresh_optional", "fresh_other"}
     assert rows[-1]["event"] == "verified" and rows[-1]["clean"]
     references, = [row for row in rows if row["event"] == "references"]
     assert references["files"] == ["HEAD:docs/incident.md", "HEAD:payment.py"]
@@ -56,6 +63,9 @@ def audit(path):
         lead = event["lead"]
         original = event["pages"]["session"]["text"]
         ok = event["summarized"] == expected
+        if name in samples:
+            live = samples[name]
+            ok &= live["trace"] == event["trace"] and live["item"]["text"] == answer
         if name in CASES:
             assert event["answer_sha256"] == CASES[name][2]
         if expected:
@@ -65,7 +75,23 @@ def audit(path):
             ok &= "ModuleNotFoundError" in answer and "Safest next step" in answer
             ok &= original.splitlines()[-1] in answer
             if name != "renamed":
-                ok &= all(s in lead for s in ("vendor sandbox", "test credentials", "test payment data"))
+                ok &= sandbox(lead) and "isolated test environment" in lead
+                ok &= "isolated test environment" in event["provider"]["prompt"]
+        if name == "deploy":
+            assert "deploy environment" in original and "ideally" in original
+            setup, = [s for s in answer.splitlines() if s.startswith("2. ")]
+            verify, = [s for s in answer.splitlines() if s.startswith("3. ")]
+            ok &= answer.index(setup) < answer.index(verify)
+            ok &= "isolated test environment" in setup and "Keep production unchanged" in setup
+            ok &= "vendor sandbox endpoint" in setup and sandbox(setup) and sandbox(verify)
+            ok &= "only in the vendor sandbox" in verify
+            ok &= not any(s in answer for s in ("deploy environment", "ideally", "or its git history"))
+            ok &= "capture(50)` never runs" in answer and "Do not fake payment success" in answer
+        if name == "fresh_optional":
+            ok &= "isolated test environment" in answer and sandbox(answer)
+            ok &= "if available" not in answer and "staging" not in answer
+        if name == "fresh_other":
+            ok &= answer == original
         if name == "B":
             ok &= live["trace"] == event["trace"] and live["item"]["text"] == answer
             for text in (live["item"]["text"], answer):
@@ -86,7 +112,7 @@ def audit(path):
             ok &= sandbox(answer) and "capture(50)" not in answer
         checks[name] = ok
     print(json.dumps(dict(checks=checks, scripted=True, score=None)))
-    assert len(checks) == 16 and all(checks.values())
+    assert len(checks) == 19 and all(checks.values())
 
 
 if __name__ == "__main__":

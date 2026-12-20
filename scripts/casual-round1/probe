@@ -75,8 +75,11 @@ if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub ||
         driver=decision.py
         python3 -B scripts/casual-round1/decision.py --prepare "$lab/artifacts" "$scratch/scripts/casual-eval/answers.json"
         extra="$extra answers.json"
-        git archive 54e6d1d4373b2c83d5dcf56f46eb1cd1947b1618 server-rs/tools/casual-lab/decision.py |
+        git archive 6fd97d1528b6146b4a3ef4cbec95ae3a2a45aa4d server-rs/tools/casual-lab/decision.py |
             tar -xf - -C "$scratch/scripts/casual-eval"
+        # The bare retry has no traceback. Wait for its text on the same trace.
+        sed -i "s/'ModuleNotFoundError' in item.get('text','')/('ModuleNotFoundError' in item.get('text','') or (name=='fresh_capture' and item.get('text')))/" \
+            "$scratch/scripts/casual-eval/server-rs/tools/casual-lab/decision.py"
     fi
     if [[ "$model" == scripted-plan-* ]]; then
         driver=plan.py
