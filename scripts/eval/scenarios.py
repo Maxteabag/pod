@@ -424,3 +424,96 @@ def dialogue(h):
         decisions(h)
     else:
         stories(h)
+
+
+REPORT = (
+    "1. Demand forecasting: Tromsø Parkering can predict occupancy from local event calendars and ferry arrivals.\n"
+    "2. Routing: Direct drivers to spare capacity using live sensor feeds.\n"
+    "3. Support: Classify multilingual permit appeals and route exceptions to staff.\n"
+    "4. Pilot: Compare search time and vacancy rates at two garages for six weeks."
+)
+
+
+def sense(h):
+    s = "researcher"
+    h.agent(s)
+    if h.case == 28:
+        return hygiene(h, s)
+    if h.case == 24:
+        h.send(
+            s,
+            "Does it make sense that I want a recording module for Pod?",
+            "Yes, a Recordings module makes sense.",
+        )
+        user = "Yes. And make it so that it's easy for agents to access it and it's automatically uploaded to the host server"
+        reply = "I'll work on that."
+    elif h.case == 25:
+        h.send(s, "The company is Econor AS.", "We discussed Econor AS yesterday.")
+        user, reply = "Recall the Echo horror research", "I'll look it up."
+    elif h.case == 26:
+        user, reply = "Research AI opportunities for Tromsø Parkering", REPORT
+    else:
+        user, reply = "i think each word gets their own embedding? idk...", "Hmm."
+    h.patch("capture", enabled=True, debounce_seconds=1)
+    before = h.runs("capture")
+    h.send(s, user, reply)
+    h.receipt("capture", before)
+    if h.case == 27:
+        time.sleep(1.5)
+        check(not items(h, s), "speculation captured")
+        return
+    wait(lambda: items(h, s, False), "capture")
+    if h.case == 26:
+        wait(lambda: items(h, s, False)[0]["status"] == "verified_done", "report verification")
+    saved = items(h, s)
+    check(len(saved) == 1, "expected exactly one request")
+    title = saved[0]["title"].lower()
+    if h.case == 24:
+        check("recording" in title and "referenced item" not in title, title)
+    elif h.case == 25:
+        check("econor" in title and "echo horror" not in title, title)
+    else:
+        check(saved[0]["kind"] == "task", "report misclassified")
+        check(any(e["label"] in REPORT and e["label"] for e in saved[0]["evidence"]), "missing report quote")
+
+
+def hygiene(h, s):
+    h.send(s, "Research AI opportunities for Tromsø Parkering", REPORT)
+    h.send(s, "What is the name of the contractor?", "The contractor is Econor AS.")
+    h.send(s, "Recall the Echo horror research", "I'll look up the Econor AS research.")
+    h.send(s, "Add a recording module. Make it accessible to agents.", "I'll investigate.")
+    h.send(s, "Prepare the budget forecast for May", "I'll do that later.")
+    for key, title in {
+        "report": "Research AI opportunities for Tromsø Parkering",
+        "question": "What is the name of the contractor?",
+        "voice": "Recall the Echo horror research",
+        "vague": "Make the referenced item accessible to agents",
+        "budget": "Prepare the budget forecast for May",
+        "duplicate": "Prepare the budget forecast for May",
+        "noise": "well, either its there, or not",
+        "unfinished": "Translate the contract into Norwegian",
+    }.items():
+        h.api(
+            "/intentions/" + key,
+            dict(title=title, owner_session=s, kind="question" if key == "question" else "task"),
+            "PUT",
+        )
+    h.patch("hygiene", enabled=True, interval_seconds=1800)
+
+    def sweep():
+        before = h.runs("hygiene")
+        h.api("/modules/intentions/janitors/hygiene/run", {})
+        return h.receipt("hygiene", before)
+
+    sweep()
+    rows = {x["id"]: x for x in items(h, s)}
+    for key in ("report", "question"):
+        check(rows[key]["status"] == "verified_done", key + " still open")
+    check("econor" in rows["voice"]["title"].lower(), "transcription not repaired")
+    check("recording" in rows["vague"]["title"].lower(), "reference not repaired")
+    pair = [rows[k] for k in ("budget", "duplicate")]
+    check(sorted(x["status"] for x in pair) == ["captured", "closed"], "invalid merge")
+    check(any(x.get("superseded_by") in ("budget", "duplicate") for x in pair), "missing merge link")
+    check(rows["noise"]["status"] == "closed", "chatter retained")
+    check(rows["unfinished"]["status"] == "captured", "unfinished task dropped")
+    check(sweep().get("reason") == "unchanged", "repeated inference")
