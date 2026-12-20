@@ -116,9 +116,11 @@ fn installed(family: &str) -> bool {
     FONTS.with(|fonts| fonts.borrow().as_ref().is_none_or(|f| f.names.contains(family)))
 }
 
-/// Whether `family` is a monospace family (unknown until the list loads).
+/// Bundled monospace families are known even before system discovery.
 fn monospace(family: &str) -> bool {
-    matches!(family, "monospace" | "IBM Plex Mono") || FONTS.with(|fonts| fonts.borrow().as_ref().is_some_and(|f| f.list.iter().any(|l| l.monospace && l.name == family)))
+    family == "monospace"
+        || beauty_compiler::generate::BUNDLED_FAMILIES.contains(&(family, true))
+        || FONTS.with(|fonts| fonts.borrow().as_ref().is_some_and(|f| f.list.iter().any(|l| l.monospace && l.name == family)))
 }
 
 pub(crate) fn mono_family() -> &'static str {

@@ -203,6 +203,11 @@ fn description(id: &str) -> String {
         "app.reload" => "Refresh the current surface".into(),
         "panel.inspector_toggle" => "Toggle the active agent profile".into(),
         "chat.scroll_to" => "Reveal a message ID, top or bottom".into(),
+        "setting.set" => {
+            let families = beauty_compiler::generate::BUNDLED_FAMILIES.iter()
+                .map(|&(family, _)| family).collect::<Vec<_>>().join(", ");
+            format!("Set a preference. For appearance.font (current theme) or desktop.preferences.codefont (global), use an installed family or a bundled font such as {families}.")
+        }
         "theme_studio.delete" => "Delete the custom theme slot".into(),
         "theme_studio.set_token" => "Edit an existing dotted path in the Studio draft".into(),
         "call.add_agent" => "Join another agent on an independent voice stream".into(),

@@ -21,7 +21,7 @@ vocabulary!(Chrome: Sans => "sans", Serif => "serif", Mono => "mono");
 vocabulary!(PanelChrome: Borderless => "borderless", Hairline => "hairline", Framed => "framed");
 vocabulary!(ComposerStyle: Floating => "floating", Docked => "docked", Sheet => "sheet");
 vocabulary!(SidebarStyle: Floating => "floating", Ruled => "ruled", Slot => "slot");
-vocabulary!(DisplayFace: Sans => "sans", Serif => "serif", Grotesque => "grotesque", Mono => "mono");
+vocabulary!(DisplayFace: Sans => "sans", Serif => "serif", Grotesque => "grotesque", Mono => "mono", PaperMono => "paper-mono");
 vocabulary!(Texture: None => "none", PaperGrain => "paper-grain", DotGrid => "dot-grid",
     Linen => "linen", FineNoise => "fine-noise", AmbientGlow => "ambient-glow");
 vocabulary!(GradientKind: Linear => "linear", Radial => "radial");
@@ -82,6 +82,7 @@ impl DisplayFace {
             Self::Sans => "Figtree",
             Self::Grotesque => "Space Grotesk",
             Self::Mono => "IBM Plex Mono",
+            Self::PaperMono => "Paper Mono",
             Self::Serif => "Lora",
         }
     }

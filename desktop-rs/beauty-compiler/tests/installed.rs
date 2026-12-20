@@ -140,3 +140,40 @@ fn reading_and_chrome_fallbacks_exclude_poster_faces() {
         assert!(validate(draft.clone()).is_err_and(|e| e.contains("display face")));
     }
 }
+
+#[test]
+fn paper_mono_resolves_every_bundled_weight_without_system_fonts() {
+    assert!(generate::BUNDLED_FAMILIES.contains(&("Paper Mono", true)));
+    let mut db = fontdb::Database::new();
+    let weights = [
+        (400, "Regular"),
+        (500, "Medium"),
+        (600, "SemiBold"),
+        (700, "Bold"),
+    ];
+    for (_, style) in weights {
+        let path = format!("../assets/fonts/PaperMono-{style}.ttf");
+        db.load_font_data(std::fs::read(path).unwrap());
+    }
+    for (weight, style) in weights {
+        let id = db
+            .query(&fontdb::Query {
+                families: &[fontdb::Family::Name("Paper Mono")],
+                weight: fontdb::Weight(weight),
+                ..Default::default()
+            })
+            .unwrap();
+        let face = db.face(id).unwrap();
+        assert_eq!(face.weight.0, weight);
+        assert_eq!(face.post_script_name, format!("PaperMono-{style}"));
+    }
+    let mut draft = generate::catalog(Path::new("../core/src"))
+        .into_iter()
+        .find(|theme| theme.spec["id"] == "terminal")
+        .unwrap()
+        .spec;
+    draft.insert("fontFamilies".into(), json!(["Paper Mono"]));
+    draft["grammar"]["displayFace"] = json!("paper-mono");
+    let theme = validate(draft).unwrap();
+    assert_eq!(theme.grammar.display_face.family(), "Paper Mono");
+}
