@@ -17,7 +17,7 @@ impl Worker {
             while_busy,
             ..
         } = ask
-            && (matches!(*while_busy, Busy::Asked(_) | Busy::CasualWork)
+            && (matches!(*while_busy, Busy::Asked(_) | Busy::CasualWork | Busy::CasualReplace(_))
                 || (*while_busy == Busy::Unasked
                     && *admission == Admission::Queue
                     && marks.coordination.is_none()
@@ -36,6 +36,18 @@ impl Worker {
                 if !more {
                     break;
                 }
+            }
+            // Never transfer permission to interrupt to a newer task.
+            if let Busy::CasualReplace(expected) = *while_busy {
+                let same = self.actor.as_ref().is_some_and(|a| {
+                    a.live_turn().is_some_and(|id| id.0 == expected)
+                        && a.live_origin().is_some_and(|origin| origin.is_user())
+                });
+                *while_busy = Busy::Asked(if same {
+                    WhileBusy::TakeOver
+                } else {
+                    WhileBusy::AfterTurn
+                });
             }
             // A Casual check runs to its exit. Hold edit corrections in send
             // order for the writer, even when the provider accepts live input.
