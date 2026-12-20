@@ -1,0 +1,150 @@
+"""S02 transport regression. The only scripted provider is the original writer."""
+import json
+import os
+from pathlib import Path
+import runpy
+import tempfile
+import time
+from types import SimpleNamespace
+
+from fixture import FILES, SCENARIOS, seed, verify
+
+LAB = Path("/opt/lab")
+transport = runpy.run_path(str(LAB / "server-rs/tools/feedback-lab/run.py"))
+until = transport["until"]
+
+WRITER = r'''#!/usr/bin/env python3
+import json, os, subprocess, sys
+from pathlib import Path
+if "--version" in sys.argv:
+    print("codex-cli 0.100.0")
+    sys.exit()
+assert Path.cwd().parent.name.startswith("casual-sandbox-") and Path("/.dockerenv").exists()
+with Path(".git/launches").open("a") as f:
+    print(os.getpid(),file=f)
+assert "fork" not in sys.argv
+def emit(**fields):
+    print(json.dumps(fields),flush=True)
+emit(type="thread.started",thread_id="11111111-1111-4111-8111-111111111111")
+run = subprocess.run(["python3","-B","replay.py"],text=True,capture_output=True)
+Path(".git/before").write_text(run.stderr)
+assert run.returncode==1 and "FAILED (failures=4)" in run.stderr
+for file,old,new in [
+    ("auth.py",">= now","> now"),
+    ("invoice.py","cents * percent // 100","(cents * percent + 50) // 100"),
+    ("limits.py","tenant.lower()","(tenant, now // 60)"),
+]:
+    p=Path(file)
+    data=p.read_text()
+    assert data.count(old)==1
+    p.write_text(data.replace(old,new))
+Path(".git/finished").write_text(str(os.getpid()))
+emit(type="item.completed",item=dict(id="result",type="agent_message",text="Scripted repair finished."))
+emit(type="turn.completed")
+'''
+
+
+def log(kind, **data):
+    print(json.dumps(dict(event=kind, ns=time.time_ns(), **data)), flush=True)
+
+
+def trial(root):
+    repo = root / "work"
+    host = transport["Host"](root, SimpleNamespace(bin=LAB))
+    try:
+        host.start()
+        assert host.address != "127.0.0.1:7690"
+        binary = root / "bin/codex"
+        binary.write_text(WRITER)
+        binary.chmod(0o700)
+        os.environ.update(GIT_AUTHOR_DATE="2026-12-20T00:00:00Z",
+                          GIT_COMMITTER_DATE="2026-12-20T00:00:00Z")
+        initial = seed(repo)
+        session = host.create("Repair", "codex")
+        host.ask("/agent-chat-view", dict(session=session, chat_view="casual"))
+        brief, question = SCENARIOS["S02"]
+        log("start", scripted=True, initial=initial, view="casual", scenario="S02")
+
+        def send(cid, text):
+            log("send", cid=cid, text=text)
+            r = host.ask("/send", dict(session=session, input_kind="text", text=text,
+                                      client_msg_id=cid, while_busy="steer"))
+            log("receipt", cid=cid, receipt=r)
+            if cid == "question":
+                assert r.get("while_busy") != "take_over" and not r.get("fallback"), r
+            return r["trace_id"]
+
+        def rows():
+            page = host.ask(f"/log?session={session}&view=casual")
+            assert page["view"] == "casual"
+            return page["turns"]
+
+        def live():
+            return host.ask("/live?session=" + session)["turn"]["turn_id"]
+
+        first = send("repair", brief)
+        marker = repo / ".git/replay"
+        until(lambda: marker.exists() and marker.read_text().isdigit(), 20)
+        pid = int(marker.read_text())
+        writer = (repo / ".git/launches").read_text().strip()
+        assert writer.isdigit()
+
+        def running():
+            assert live() == first
+            assert int(marker.read_text()) == pid
+            assert b"replay.py" in Path(f"/proc/{pid}/cmdline").read_bytes()
+            assert Path(f"/proc/{writer}").exists()
+            state = host.ask("/turn-queue?session=" + session)
+            assert state["steerable"] is False and not state["items"]
+            log("replay", trace=first, pid=pid, writer=writer, steerable=False)
+
+        running()
+        started = time.monotonic_ns()
+        second = send("question", question)
+        assert second != first
+
+        def complete_quote():
+            for row in rows():
+                if (row["role"] == "assistant" and row.get("audience") == "user"
+                        and row["trace_id"] == second and row.get("phase") == "final"
+                        and all(word in row["text"] for word in
+                                ("auth.py:4", 'return token["expires"] >= now',
+                                 "test_service.py:8", "equality"))):
+                    return row
+
+        try:
+            quote = until(complete_quote, 5)
+        except TimeoutError:
+            log("missed", rows=rows(), queue=host.ask("/turn-queue?session=" + session))
+            raise
+        delay = (time.monotonic_ns() - started) / 1e6
+        log("answer", row=quote, delay_ms=delay)
+        assert delay <= 5000 and (repo / "auth.py").read_text() == FILES["auth.py"]
+        running()
+        send("question", question)
+        running()
+        until(lambda: session not in host.busy(), 60)
+        page = rows()
+        assert sum(r["role"] == "assistant" and r.get("trace_id") == second for r in page) == 1
+        assert sum(r["role"] == "user" and r.get("text") == question for r in page) == 1
+        assert sum("auth.py:4" in r.get("text", "") for r in page) == 1
+        assert page[-1]["trace_id"] == first and page[-1]["turn"]["status"] == "completed"
+        assert not host.ask("/turn-queue?session=" + session)["items"]
+        assert (repo / ".git/launches").read_text().splitlines() == [writer]
+        assert (repo / ".git/finished").read_text() == writer
+        evidence = verify(repo, "S02", initial)
+        log("verification", rows=page, before=(repo / ".git/before").read_text(),
+            after=evidence, writer=writer)
+        assert all(evidence[k]["code"] == 0 for k in ("tests","auth","rate","tax","ts","expiry"))
+        assert "Ran 4 tests" in evidence["tests"]["output"]
+        assert evidence["expiry"]["output"].strip() == "[True, False, False] False"
+        log("passed", scripted=True, score=None)
+    finally:
+        host.stop()
+
+
+if __name__ == "__main__":
+    assert __debug__ and Path("/.dockerenv").exists() and os.getuid() == 1000
+    with tempfile.TemporaryDirectory(prefix="casual-sandbox-repair-", dir="/var/tmp") as tmp:
+        os.environ["HOME"] = tmp
+        trial(Path(tmp))
