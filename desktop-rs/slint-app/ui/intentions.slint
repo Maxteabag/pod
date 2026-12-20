@@ -19,6 +19,8 @@ export component Intentions inherits Rectangle {
     property <length> max-content-width: Grid.u620;
     property <length> content-width: Math.min(root.width, root.max-content-width);
     property <length> content-x: (root.width - root.content-width) / 2;
+    // Keep the list mounted so closing a narrow detail restores its scroll position.
+    property <bool> detail-only: IntentionsBridge.has-selected && root.content-width < Grid.u410;
     keys := FocusScope { }
     if root.width > root.max-content-width: Rectangle {
         x: root.content-x - Grid.pixel;
@@ -281,8 +283,10 @@ export component Intentions inherits Rectangle {
 
             // Main list column
             Rectangle {
-                horizontal-stretch: 1;
-                min-width: Grid.u160;
+                visible: !root.detail-only;
+                horizontal-stretch: root.detail-only ? 0 : 1;
+                min-width: root.detail-only ? 0px : Grid.u160;
+                max-width: root.detail-only ? 0px : Grid.unbounded;
                 background: Palette.window;
                 ScrollView {
                     width: parent.width;
@@ -385,9 +389,9 @@ export component Intentions inherits Rectangle {
             }
 
             // Detail drawer
-            if IntentionsBridge.has-selected: Rectangle { width: Grid.pixel; background: Palette.rule; }
+            if IntentionsBridge.has-selected && !root.detail-only: Rectangle { width: Grid.pixel; background: Palette.rule; }
             if IntentionsBridge.has-selected: Rectangle {
-                width: Grid.u210;
+                width: root.detail-only ? root.content-width : Grid.u210;
                 background: Palette.raised;
                 VerticalLayout {
                     // Drawer header

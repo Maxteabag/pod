@@ -144,33 +144,12 @@ export component Dashboards inherits Rectangle {
         HorizontalLayout {
             vertical-stretch: 1;
 
-            // Sidebar picker for all Host dashboards
-            Rectangle {
+            // An empty library needs only the instructions on the canvas.
+            if DashboardsBridge.dashboards.length > 0: Rectangle {
                 width: Grid.u130;
                 background: Palette.sunken;
                 VerticalLayout {
-                    if DashboardsBridge.dashboards.length == 0 && !DashboardsBridge.loading: VerticalLayout {
-                        padding: Space.inset;
-                        spacing: Space.small;
-                        alignment: center;
-                        Text {
-                            // i18n: Dashboard library, empty state heading for an empty dashboard list
-                            text: @tr("No dashboards");
-                            color: Palette.muted;
-                            font-size: ChromeText.label;
-                            font-weight: 600;
-                            horizontal-alignment: center;
-                        }
-                        Text {
-                            // i18n: Dashboard library, empty state explaining how to request a dashboard from an agent
-                            text: @tr("Ask any agent to create a native or HTML dashboard on this Host.");
-                            color: Palette.faint;
-                            font-size: ChromeText.small;
-                            wrap: word-wrap;
-                            horizontal-alignment: center;
-                        }
-                    }
-                    if DashboardsBridge.dashboards.length > 0: ListView {
+                    ListView {
                         vertical-stretch: 1;
                         for dash in DashboardsBridge.dashboards: Rectangle {
                             height: entry.height + 2 * Space.tight;
@@ -231,7 +210,7 @@ export component Dashboards inherits Rectangle {
                     }
                 }
             }
-            Rectangle { width: Grid.pixel; background: Palette.rule; }
+            if DashboardsBridge.dashboards.length > 0: Rectangle { width: Grid.pixel; background: Palette.rule; }
 
             // Right canvas
             Rectangle {
@@ -345,6 +324,7 @@ export component Dashboards inherits Rectangle {
 
                             // Empty hub state
                             if DashboardsBridge.selected-id == "" && !DashboardsBridge.loading: Rectangle {
+                                width: Math.max(0px, dashboard-view.visible-width - 2 * Space.inset);
                                 min-height: Grid.u90;
                                 background: Palette.raised;
                                 border-width: Grid.pixel;
@@ -359,6 +339,7 @@ export component Dashboards inherits Rectangle {
                                         text: @tr("No custom dashboards on this Host yet");
                                         color: Palette.text;
                                         font-size: ChromeText.heading;
+                                        wrap: word-wrap;
                                         font-weight: 600;
                                         horizontal-alignment: center;
                                     }
@@ -372,6 +353,7 @@ export component Dashboards inherits Rectangle {
                                     }
                                     if DashboardsBridge.dir-hint != "": Text {
                                         text: DashboardsBridge.dir-hint;
+                                        wrap: char-wrap;
                                         color: Palette.faint;
                                         font-family: Palette.code-family;
                                         font-size: ChromeText.small;
