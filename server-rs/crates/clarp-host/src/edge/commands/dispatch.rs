@@ -512,6 +512,63 @@ pub(in crate::edge) async fn send_as_with(
             });
         }
     }
+    use clarp_kernel::chat_view::{Action, View};
+    use clarp_kernel::while_busy::WhileBusy;
+    let casual = plain
+        && message.text_chat
+        && !message.speak
+        && admission == Admission::Queue
+        && matches!(
+            while_busy,
+            crate::agent::Busy::Unasked | crate::agent::Busy::Asked(WhileBusy::Steer)
+        )
+        && crate::chat_view::preference(&app.fleet.directory(), &member.record.agent_id)
+            == View::Casual;
+    let mut acknowledgement = None;
+    let mut while_busy = while_busy;
+    // Start inference concurrently for rapid sends. Commit decisions in
+    // arrival order, so a slow first answer cannot undo a later correction.
+    let _casual_order;
+    if casual {
+        let generation = member.agent.view().status.stop_generation;
+        let (order, decision) = tokio::join!(
+            member.agent.casual_order.lock(),
+            crate::casual::decide(app, &member, &message.text)
+        );
+        _casual_order = order;
+        let (action, reply) = decision?;
+        if action != Action::Cancel && member.agent.view().status.stop_generation != generation {
+            return Err(ApiError::new(StatusCode::CONFLICT, "Stopped before this message was sent"));
+        }
+        if matches!(action, Action::Answer | Action::Cancel) {
+            if !member.agent.casual(message, reply, action).await? {
+                return Err(ApiError::new(
+                    StatusCode::CONFLICT,
+                    clarp_actor::TRACE_TAKEN,
+                ));
+            }
+            if chosen
+                && !member.record.is_oracle_internal
+                && let Err(why) = app.fleet.open(member.record.session.clone()).await
+            {
+                app.fleet.unkept("focus", &why.0);
+            }
+            return Ok(SendResponse {
+                ok: true,
+                session: member.record.session.clone(),
+                dispatch: member.record.backend.clone(),
+                trace_id,
+                queued: Some(false),
+                queue_depth: Some(0),
+                queue_revision: Some(0),
+                ..SendResponse::default()
+            });
+        }
+        if action == Action::Steer {
+            while_busy = crate::agent::Busy::Asked(WhileBusy::Steer);
+        }
+        acknowledgement = Some((message.clone(), reply, action));
+    }
     let marks = clarp_actor::Marks {
         coordination,
         trace_named: made.trace_named,
@@ -539,6 +596,13 @@ pub(in crate::edge) async fn send_as_with(
             return Err(why.into());
         }
     };
+    if !sent.duplicate
+        && let Some((message, reply, action)) = acknowledgement
+        && let Err(why) = member.agent.casual(message, reply, action).await
+    {
+        // The worker has already accepted it. A retry would be misleading.
+        app.fleet.unkept("casual acknowledgement", &why.0);
+    }
     if let (Some((ring, id, epoch)), Some(turn)) = (binding, sent.turn) {
         app.calls
             .bind_clip(

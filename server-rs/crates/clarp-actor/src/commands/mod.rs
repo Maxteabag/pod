@@ -2,6 +2,8 @@
 
 use super::*;
 
+mod casual;
+
 impl Actor {
     /// Takes a message for the agent. When this returns, the message is in the log.
     pub fn send(

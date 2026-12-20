@@ -22,6 +22,7 @@ listed below.
 
 | Host contract | Min iOS contract | Host release | What changed |
 |---|---|---|---|
+| `273` (Rust only) | 1 | Casual chat experiment | `casual_chat` accepts `casual` on the per-agent chat preference and log view. Owner text can be answered independently of tool work. |
 | `272` (Rust only) | 1 | Decision catcher | `decision_catcher_janitor` adds the configurable `decision_catcher` janitor to Intentions. It turns unanswered agent questions into native approvals or choice cards with a source message reference. |
 | `271` (Rust only) | 1 | Intentions transparency | `intentions_transparency` adds optional `source_kind`, `active_workers`, `active_jobs` and `live_summary` to intention views. With Intentions enabled, undelivered Quick-Chat messages wait for triage. POST /intentions/{id}/action supports resume, reask, done and dismiss with optional target_session and note. |
 | `270` (Rust only) | 1 | Questions and answers in Intentions | `intentions_qa` adds `kind` (default `task`), `answer`, `answered_at` (epoch ms) and `answer_message_id`. GET /intentions accepts kind=task, question or all and returns a filtered summary plus unfiltered tracked counts in `by_kind`. Uncaptured activity is task-only. A question can finish with an answer or evidence. |

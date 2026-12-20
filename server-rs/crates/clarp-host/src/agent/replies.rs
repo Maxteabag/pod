@@ -186,6 +186,7 @@ pub(super) fn refuse_for(
             Ok(Ask::TakeOver { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::Steer { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::Reword { answer, .. }) => drop(answer.send(Err(refusal()))),
+            Ok(Ask::Casual { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::Note { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::Tail { answer, .. } | Ask::After { answer, .. }) => {
                 drop(answer.send(Err(refusal())));

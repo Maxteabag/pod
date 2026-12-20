@@ -154,6 +154,7 @@ fn agent_mailbox() -> (AgentHandle, mpsc::Receiver<Ask>) {
     }));
     (
         AgentHandle {
+            casual_order: Arc::default(),
             slot: Arc::new(Mutex::new(ChannelState::Running(tx))),
             view,
             close: Arc::default(),

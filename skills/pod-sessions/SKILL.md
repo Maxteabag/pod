@@ -14,6 +14,16 @@ pod-admin sessions
 Use the `session` slug for Pod API requests. Do not guess a session from a
 persona when more than one row could match.
 
+## Casual chat experiment
+
+Only on a sandbox Host advertising `casual_chat` (contract 273), an owner can
+select `casual` with `POST /agent-chat-view` and read `GET /log?view=casual`.
+Send typed owner messages with `input_kind=text` and a stable client message ID.
+The Host can answer from recent evidence while the chosen worker continues.
+The worker should report verified outcomes and use tell-user sparingly for
+important developments. A chatter acknowledgement does not prove execution.
+No released app support is claimed. Keep the existing chat setting elsewhere.
+
 ## Fork from a message
 
 In a supporting desktop or iOS client on a Host with `conversation_branches`

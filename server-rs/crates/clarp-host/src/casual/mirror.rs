@@ -1,0 +1,164 @@
+//! The journal is the live mirror's source of truth. Project only this agent's
+//! owner-visible history, independently of the worker's provider context.
+use crate::{agent::Unavailable, fleet::Member};
+use clarp_actor::conversation::{Page, Which};
+use clarp_kernel::conversation::{Entry, ToolCall, ToolStatus};
+use serde_json::{Value, json};
+
+fn clip(text: &str, n: usize) -> String {
+    text.chars().take(n).collect()
+}
+
+fn milestone(tool: &ToolCall) -> Value {
+    let what = clarp_kernel::tools::summarize(&tool.name, &tool.input);
+    // Never relay raw shell commands, credentials or complete output.
+    let result = tool
+        .output
+        .as_deref()
+        .unwrap_or_default()
+        .lines()
+        .rev()
+        .find(|line| {
+            line.starts_with("test result:")
+                || line.starts_with("error[E")
+                || line.starts_with("FAILED ")
+                || line.starts_with("Error: ")
+        });
+    json!({"at":tool.ended_at_ms.unwrap_or(tool.started_at_ms),
+        "tool":clip(&tool.name,48),"action":clip(&what.action,48),
+        "file":clip(&what.file_path,160),"status":tool.status,
+        "result":result.map(|s|clip(s,180))})
+}
+
+fn history(page: &Page) -> Value {
+    let mut messages = Vec::new();
+    let mut milestones = Vec::new();
+    let mut error = None;
+    for row in &page.entries {
+        if row.coordination.is_some() || row.live {
+            continue;
+        }
+        let line = match &row.entry {
+            Entry::Message(m) if m.origin.is_user_send() => Some(("user", &m.text)),
+            Entry::Note(n) => Some(("assistant", &n.text)),
+            Entry::Reply(r) if r.origin.is_user_send() && row.session_rows.is_some() => {
+                Some(("assistant", &r.text))
+            }
+            _ => None,
+        };
+        if let Some((role, text)) = line {
+            messages.push((role, text));
+        }
+        let standalone = match &row.entry {
+            Entry::Tool(t) => Some(t),
+            _ => None,
+        };
+        for tool in row
+            .tools
+            .iter()
+            .chain(standalone)
+            .filter(|t| t.origin.is_user_send())
+        {
+            let delta = milestone(tool);
+            if tool.status == ToolStatus::Error {
+                error = Some(delta.clone());
+            }
+            milestones.push(delta);
+        }
+    }
+    let split = messages.len().saturating_sub(14);
+    let recent: Vec<_> = messages[split..]
+        .iter()
+        .map(|(role, s)| json!([role, clip(s, 480)]))
+        .collect();
+    // Retain short older user facts even after the worker summarizes its history.
+    let episodes: Vec<_> = messages[..split]
+        .iter()
+        .rev()
+        .filter(|(role, _)| *role == "user")
+        .take(80)
+        .map(|(_, s)| clip(s, 120))
+        .collect();
+    let latest = milestones.len().saturating_sub(10);
+    json!({"recent":recent,"older_user_words_newest_first":episodes,
+        "milestones":&milestones[latest..],"last_error":error})
+}
+
+pub(super) async fn snapshot(member: &Member) -> Result<Value, Unavailable> {
+    let page = member
+        .agent
+        .tail(256, Which::chat(false).hide_coordination())
+        .await?;
+    let mut mirror = history(&page);
+    let (queue, _) = member.agent.queue().await?;
+    mirror["pending_user_words"] = Value::Array(
+        queue
+            .iter()
+            .filter(|w| w.origin.is_user_send() && w.sender_agent_id.is_none())
+            .rev()
+            .take(10)
+            .map(|w| Value::String(clip(&w.text, 240)))
+            .collect(),
+    );
+    let view = member.agent.view();
+    let live = view
+        .status
+        .live
+        .as_ref()
+        .filter(|l| l.origin.is_user_send());
+    let tools: Vec<_> = live
+        .into_iter()
+        .flat_map(|l| l.tools.iter())
+        .rev()
+        .take(4)
+        .map(|t| json!({"action":t.action,"file":clip(&t.file_path,160)}))
+        .collect();
+    let jobs: Vec<_> = view
+        .jobs
+        .iter()
+        .filter(|j| j.status.is_active())
+        .take(8)
+        .map(|j| json!([clip(&j.title, 96), j.status.as_str()]))
+        .collect();
+    let mut artifacts: Vec<_> = view
+        .books
+        .artifacts
+        .artifacts()
+        .filter(|a| a.deleted_at.is_none() && a.archived_at.is_none())
+        .collect();
+    artifacts.sort_unstable_by_key(|a| std::cmp::Reverse(a.updated_at));
+    let artifacts: Vec<_> = artifacts
+        .iter()
+        .take(6)
+        .map(|a| json!([a.kind, clip(&a.title, 96), a.status]))
+        .collect();
+    mirror["work"] = json!({"active":live.is_some(),"tools":tools,"jobs":jobs,
+        "waiting":view.status.listed_queue_depth,"artifacts":artifacts});
+    Ok(mirror)
+}
+
+#[test]
+fn casual_long_history_keeps_early_facts_and_excludes_hidden_rows() {
+    use clarp_actor::conversation::Versioned;
+    use clarp_kernel::conversation::Message;
+    let mut page = Page::default();
+    for n in 0..61 {
+        let mut row = Versioned::of(
+            Entry::Message(Message {
+                text: format!("fact-{n}"),
+                ..Message::default()
+            }),
+            n,
+            0,
+        );
+        if n == 60 {
+            row.coordination = Some("private".into())
+        }
+        page.entries.push(row);
+    }
+    let mirror = history(&page);
+    assert_eq!(mirror["recent"][13][1], "fact-59");
+    assert_eq!(mirror["older_user_words_newest_first"][45], "fact-0");
+    assert!(!mirror.to_string().contains("fact-60"));
+    assert!(!history(&Page::default()).to_string().contains("fact-0"));
+}

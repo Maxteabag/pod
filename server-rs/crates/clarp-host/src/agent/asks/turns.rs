@@ -555,6 +555,12 @@ impl Worker {
                 }
                 answered(reworded, answer)?
             }
+            Ask::Casual {
+                message,
+                reply,
+                action,
+                answer,
+            } => answered(actor.casual(*message, reply, action, now), answer)?,
             Ask::Note { id, text, answer } => answered(actor.note(&id, &text, now), answer)?,
             Ask::TransitCheckpointHeld { offer, held } => {
                 let whole = held.left_ms > 0
