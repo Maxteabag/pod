@@ -238,7 +238,7 @@ pub fn host_media_path(url: &str) -> Option<(String, String)> {
 
 /// Inline playback needs a versioned recording on this Host.
 pub fn playable_card(row: &Value) -> bool {
-    matches!(row["type"].as_str(), Some("audio" | "video"))
+    matches!(row["type"].as_str(), Some("audio" | "podcast" | "video"))
         && matches!(row["status"].as_str(), Some("ready" | "completed"))
         && row["deleted_at"].is_null()
         && row["updated_at"].is_i64()

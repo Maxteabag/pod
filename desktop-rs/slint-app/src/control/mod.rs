@@ -75,7 +75,7 @@ fn snapshot(app: &App, w: &AppWindow, device: &str) -> Value {
             _ => crate::artifacts_view::selected(app).unwrap_or_default(),
         }
     };
-    let ui = json!({"route":routes::current(&engine,w),"active_chat":engine.selected_session(),"active_item":item,
+    let ui = json!({"audio_playback":crate::playback::audio::snapshot(app,w),"route":routes::current(&engine,w),"active_chat":engine.selected_session(),"active_item":item,
         "active_sheet":sheet,"dialog":overlay.as_str(),"popover":popover,"composer_text":app.active_draft(),"search_query":search.as_str(),
         "theme_studio_open":sheet=="theme-studio","sidebar_open":w.get_sidebar_visible(),"artifacts_panel_open":panel,
         "visible_tabs":actions,"window_focus":crate::platform::desktop::window_focused(),"call":voice::state()});
@@ -153,6 +153,14 @@ impl Sync {
             .sent
             .is_none_or(|at| at.elapsed() >= Duration::from_secs(30));
         let mut value = snapshot(app, w, &self.device);
+        // The state includes the entire command catalog. Coalesce the running
+        // playhead to whole seconds here. Command receipts keep subsecond precision.
+        let playback = &mut value["ui"]["audio_playback"];
+        if playback["state"] == "playing"
+            && let Some(pos) = playback["position_sec"].as_f64()
+        {
+            playback["position_sec"] = json!(pos.floor());
+        }
         let pull = self.scope != Some(scope) || reconnect || heartbeat;
         let dirty = pull || value != self.last;
         if !dirty {
@@ -263,7 +271,12 @@ impl Batch {
             crate::pump_now(app);
             let mut updated = snapshot(app, w, &self.device);
             attach_catalog(&mut updated);
-            let receipt = json!({"device_id":self.device,"status":if error.is_null(){"applied"}else{"failed"},"result":{},"error":error,"state":updated});
+            let result = if command["action"] == "audio.status" && error.is_null() {
+                updated["ui"]["audio_playback"].clone()
+            } else {
+                json!({})
+            };
+            let receipt = json!({"device_id":self.device,"status":if error.is_null(){"applied"}else{"failed"},"result":result,"error":error,"state":updated});
             let tx = self.net.clone();
             let id = id.to_string();
             let refresh = command["action"] == "state.refresh";

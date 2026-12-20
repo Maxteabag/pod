@@ -6,6 +6,7 @@ use crate::{App, PlaybackBridge, artifacts_view};
 use slint::ComponentHandle;
 
 pub(super) struct Card {
+    pub(super) id: String,
     watch: std::sync::Arc<clarp_engine::MediaCard>,
     pub surface: Surface,
 }
@@ -17,7 +18,7 @@ pub(super) enum Surface {
     Gallery,
 }
 
-fn valid(app: &App, playing: &Playing) -> bool {
+pub(super) fn valid(app: &App, playing: &Playing) -> bool {
     client::current(app) && playing.card.as_ref().is_none_or(|card| {
         app.engine.borrow().media_card_current(&card.watch)
     })
@@ -32,13 +33,13 @@ pub(super) fn may_retry(app: &App, playing: &Playing) -> bool {
     playing.card.as_ref().is_none_or(|card| app.engine.borrow().media_card_may_retry(&card.watch))
 }
 
-fn mount(app: &App, id: &str, request: Request, surface: Surface) -> bool {
+pub(super) fn mount(app: &App, id: &str, request: Request, surface: Surface) -> bool {
     let watch = app.engine.borrow_mut().watch_media_card(&request.session, id, &request.key);
     let Some(watch) = watch else {
         artifacts_view::unavailable(app);
         return false;
     };
-    open_item(app, request, Some(Card { watch, surface }));
+    open_item(app, request, Some(Card { id: id.to_owned(), watch, surface }));
     true
 }
 

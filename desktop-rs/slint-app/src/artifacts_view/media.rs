@@ -171,7 +171,7 @@ pub(super) fn request_for_row(engine: &Engine, row: &serde_json::Value) -> Optio
     Some(playback::Request {
         key,
         session: row["session"].as_str()?.to_owned(),
-        kind: if row["type"] == "audio" {
+        kind: if matches!(row["type"].as_str(), Some("audio" | "podcast")) {
             playback::Kind::Audio
         } else {
             playback::Kind::Video

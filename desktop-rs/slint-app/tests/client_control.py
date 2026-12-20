@@ -1,5 +1,7 @@
 """Run the headless Slint binary against two isolated authenticated Hosts."""
+import io
 import json
+import wave
 import os
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -21,6 +23,7 @@ class Host(ThreadingHTTPServer):
         self.events = Queue()
         self.pairs = self.reads = self.streams = 0
         self.errors = []
+        self.media = []
         Thread(target=self.serve_forever, daemon=True).start()
 
     def enqueue(self, ident, action, notify=True, **params):
@@ -61,6 +64,34 @@ class Handler(BaseHTTPRequestHandler):
         host = self.server
         path = self.path.split("?")[0]
         data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        if path in ("/artifacts", "/artifacts/episode"):
+            episode = dict(
+                artifact_id="episode", session="nova", agent_id="agent-nova", type="audio",
+                status="ready", title="Episode", url="/media/episode", updated_at=1234,
+                duration_ms=120000, chapters=[
+                    dict(start_ms=0, title="Intro"),
+                    dict(start_ms=30000, title="Interview"),
+                    dict(start_ms=0, title="Closing", url="/media/closing", duration_ms=15000),
+                ])
+            if path == "/artifacts/episode":
+                host.episode_requested = True
+                return self.send({"artifact": episode})
+            return self.send({"artifacts": [episode] if getattr(host, "episode_requested", False) else []})
+        if path in ("/media/episode", "/media/closing"):
+            if self.headers.get("Authorization") != "Bearer " + host.token:
+                host.errors.append(("missing media bearer", path))
+                return self.send_error(401)
+            host.media.append(path)
+            buf = io.BytesIO()
+            with wave.open(buf, "wb") as wav:
+                wav.setparams((1, 1, 8000, 0, "NONE", ""))
+                wav.writeframes(bytes([128]) * 8000 * (120 if path.endswith("episode") else 15))
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/wav")
+            self.send_header("Content-Length", str(buf.tell()))
+            self.end_headers()
+            self.wfile.write(buf.getvalue())
+            return
         if path == "/pairing/exchange":
             assert data["code"] == "test-code"
             host.pairs += 1
@@ -105,9 +136,46 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 host.errors.append(path)
             return self.send({"ok": True})
-        return self.send({"agents": [{"session": "nova", "persona": "Nova"}], "messages": []})
+        return self.send({"agents": [{"session": "nova", "persona": "Nova", "agent_id": "agent-nova"}], "messages": []})
 
     do_PUT = do_POST = do_GET
+
+
+def playback(a, catalog):
+    for name in ("play_artifact", "pause", "resume", "stop", "seek", "chapter", "status"):
+        assert "audio." + name in catalog
+    assert len(catalog["audio.seek"]["params_schema"]["oneOf"]) == 2
+    a.enqueue("play", "audio.play_artifact", id="episode", position_sec=12.5, chapter_index=0, speed=1.25)
+    mounted = a.result("play")["ui"]["audio_playback"]
+    assert mounted["artifact_id"] == "episode" and mounted["speed"] == 1.25, mounted
+    a.wait(lambda: a.states[-1]["ui"]["audio_playback"]["state"] == "playing")
+    assert "/media/episode" in a.media
+    a.enqueue("pause", "audio.pause")
+    paused = a.result("pause")["ui"]["audio_playback"]
+    assert paused["state"] == "paused" and paused["position_sec"] >= 12.5, paused
+    a.enqueue("pause-again", "audio.pause")
+    assert a.result("pause-again")["ui"]["audio_playback"] == paused
+    a.enqueue("seek", "audio.seek", position_sec=40)
+    assert a.result("seek")["ui"]["audio_playback"]["chapter_index"] == 1
+    a.enqueue("relative", "audio.seek", delta_sec=-20)
+    assert a.result("relative")["ui"]["audio_playback"]["position_sec"] == 20
+    a.enqueue("ambiguous", "audio.seek", position_sec=4, delta_sec=5)
+    assert a.result("ambiguous", "failed")["ui"]["audio_playback"]["position_sec"] == 20
+    a.enqueue("chapter", "audio.chapter", delta=1)
+    assert a.result("chapter")["ui"]["audio_playback"]["position_sec"] == 30
+    a.enqueue("other-file", "audio.chapter", index=2)
+    a.result("other-file")
+    a.wait(lambda: "/media/closing" in a.media and a.states[-1]["ui"]["audio_playback"]["state"] == "paused")
+    a.enqueue("status", "audio.status")
+    status = a.result("status")["ui"]["audio_playback"]
+    assert a.receipts["status"][-1]["result"] == status
+    assert status["chapter_index"] == 2 and status["title"] == "Episode" and status["duration_sec"] == 15, status
+    a.enqueue("resume", "audio.resume")
+    assert a.result("resume")["ui"]["audio_playback"]["state"] == "playing"
+    a.enqueue("stop", "audio.stop")
+    assert a.result("stop")["ui"]["audio_playback"] == {"state": "stopped"}
+    a.enqueue("no-player", "audio.seek", position_sec=1)
+    a.result("no-player", "failed")
 
 
 def exercise(a, b):
@@ -151,6 +219,7 @@ def exercise(a, b):
         assert catalog[key]["params_schema"]["type"] == "object"
         if owner != "PreviewWindow":
             assert catalog[key]["available"], key
+    playback(a, catalog)
     a.enqueue("draft", "composer.set", text="Wave")
     assert a.result("draft")["ui"]["composer_text"] == "Wave"
     a.enqueue("append", "composer.append", text=" 2")
@@ -214,7 +283,7 @@ if __name__ == "__main__":
         binary = sys.argv[1] if len(sys.argv) > 1 else "target/debug/clarp-slint"
         env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=home, XDG_DATA_HOME=home, XDG_CACHE_HOME=home,
                    CLARP_BASE_URL=primary.url, CLARP_TOKEN=primary.token, CLARP_KEYRING="off",
-                   CLARP_SETTINGS=str(Path(home) / "settings.json"), CLARP_AUDIO_OUTPUT="null", CLARP_AUDIO_INPUT="none")
+                   CLARP_SETTINGS=str(Path(home) / "settings.json"), CLARP_AUDIO_OUTPUT="null", CLARP_TEST_SILENT_CLIP_MS="120000", CLARP_AUDIO_INPUT="none")
         child = subprocess.Popen([binary, "--headless"], env=env)
         try:
             exercise(primary, secondary)

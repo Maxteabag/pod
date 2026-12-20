@@ -2,7 +2,7 @@ use super::{
     registry::DesktopCommand::{self, *},
     *,
 };
-use crate::{app_update, artifact_panel, commands, stories_view};
+use crate::{app_update, artifact_panel, commands, playback::audio, stories_view};
 use clarp_core::reading_theme;
 use clarp_engine::Change;
 
@@ -23,6 +23,16 @@ pub(super) fn apply(
     let session = p["session"].as_str().unwrap_or(&active);
     let id = || field(p, "id");
     match cmd {
+        PlayArtifact => audio::play(app, id()?, p)?,
+        AudioPause | AudioResume => audio::pause(app, w, cmd == AudioPause)?,
+        AudioSeek => audio::seek(app, w, p)?,
+        AudioChapter => audio::chapter(app, w, p)?,
+        AudioStatus => {} // The receipt reads the playhead after pumping pending events.
+        AudioStop => {
+            if audio::active() {
+                crate::playback::close()
+            }
+        }
         Back => run("escape")?,
         Section => routes::open(app, w, &format!("settings/{}", field(p, "section")?))?,
         Search | Filter => {

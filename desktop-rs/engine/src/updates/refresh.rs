@@ -91,6 +91,25 @@ impl Engine {
             read.again = true;
             return;
         }
+        self.read_artifact_item(artifact_id);
+    }
+
+    /// Explicit playback by ID can target an item outside the library page.
+    /// Reuse the normal Host-scoped read, including its revision checks. The
+    /// caller must still mount a verified media card after the read completes.
+    pub fn request_playback_artifact(&mut self, artifact_id: &str) {
+        if self.artifact_identity_ready() && !artifact_id.is_empty()
+            && !self.playback_artifact_pending(artifact_id)
+        {
+            self.read_artifact_item(artifact_id);
+        }
+    }
+
+    pub fn playback_artifact_pending(&self, artifact_id: &str) -> bool {
+        self.updates.items_pending.contains_key(artifact_id)
+    }
+
+    fn read_artifact_item(&mut self, artifact_id: &str) {
         let tag = self.updates.next_artifact_tag("artifact-item", artifact_id);
         let path = update_feeds::artifact_item_path(artifact_id, !self.updates.plain_artifacts);
         self.api.get_with_timeout(&tag, &path, UPDATES_TIMEOUT);

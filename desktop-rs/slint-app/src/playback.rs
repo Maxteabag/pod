@@ -17,7 +17,7 @@ use slint::{ComponentHandle, SharedString};
 
 use crate::platform::{self, mpv};
 use crate::{AppWindow, PlaybackBridge, control::bindings::*};
-
+pub(crate) mod audio;
 mod card;
 pub(crate) use card::{audio_state, controls_card, open_publication, quick_ended, refresh_audio, show_card};
 mod checkpoints;
@@ -644,7 +644,7 @@ pub(crate) fn follow_audio() {
     let (playing, preparing, message, at) = match media.map(|(state, position, _)| (state, position)) {
         Some((MediaState::Playing, at)) => (true, false, String::new(), at),
         Some((MediaState::Paused, at)) => (false, false, String::new(), at),
-        Some((MediaState::Preparing, _)) => (false, true, String::new(), 0.0),
+        Some((MediaState::Preparing, at)) => (false, true, String::new(), at),
         Some((MediaState::Failed(why), _)) => (false, false, why, 0.0),
         None => (false, false, String::new(), 0.0),
     };

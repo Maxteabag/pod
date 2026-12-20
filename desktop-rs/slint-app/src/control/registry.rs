@@ -43,6 +43,13 @@ commands! {
     PresetApply "preset.apply" "settings?:object,route?,host_id?";
     Refresh "state.refresh" "";
     Back "nav.back" "";
+    PlayArtifact "audio.play_artifact" "id,position_sec?:number,chapter_index?:integer,speed?:number";
+    AudioPause "audio.pause" "";
+    AudioResume "audio.resume" "";
+    AudioStop "audio.stop" "";
+    AudioSeek "audio.seek" "position_sec?:number,delta_sec?:number";
+    AudioChapter "audio.chapter" "index?:integer,delta?:integer";
+    AudioStatus "audio.status" "";
     Section "nav.settings_section" "section";
     Search "nav.search_open" "query?";
     SearchClose "nav.search_close" "";
@@ -156,8 +163,35 @@ fn callback_schema(args: &str) -> Value {
     )
 }
 
+fn command_schema(cmd: DesktopCommand, fields: &str) -> Value {
+    let mut result = schema(fields);
+    let props = &mut result["properties"];
+    match cmd {
+        DesktopCommand::PlayArtifact => {
+            props["position_sec"]["minimum"] = json!(0);
+            props["chapter_index"]["minimum"] = json!(0);
+            props["speed"]["exclusiveMinimum"] = json!(0);
+        }
+        DesktopCommand::AudioSeek => {
+            props["position_sec"]["minimum"] = json!(0);
+            result["oneOf"] = json!([{"required":["position_sec"]},{"required":["delta_sec"]}]);
+        }
+        DesktopCommand::AudioChapter => {
+            props["index"]["minimum"] = json!(0);
+            props["delta"]["enum"] = json!([-1, 1]);
+            result["oneOf"] = json!([{"required":["index"]},{"required":["delta"]}]);
+        }
+        _ => {}
+    }
+    result
+}
+
 fn description(id: &str) -> String {
     match id {
+        "audio.play_artifact" => "Play a published audio artifact or podcast. Position is absolute within the selected chapter file.".into(),
+        "audio.chapter" => "Go to a zero-based chapter index or step one chapter forward or back.".into(),
+        "audio.seek" => "Seek to an absolute position or move by a signed number of seconds.".into(),
+        "audio.status" => "Read current artifact playback, position, speed and chapter.".into(),
         "window.pointer" => {
             "Dispatch a click, press, move or release at logical x,y. Button defaults to left."
                 .into()
@@ -186,7 +220,7 @@ fn inventory() -> Vec<(DesktopCommand, Value)> {
         ));
     };
     for &(cmd, id, params) in DEFINITIONS {
-        push(cmd, id, description(id), schema(params));
+        push(cmd, id, description(id), command_schema(cmd, params));
     }
     for (index, &(id, label, args)) in CALLBACKS.iter().enumerate() {
         push(
@@ -233,6 +267,11 @@ thread_local! {
 fn disabled(cmd: DesktopCommand, chat: bool, overlay: &str) -> Option<&'static str> {
     use DesktopCommand::*;
     match cmd {
+        AudioPause | AudioResume | AudioSeek | AudioChapter
+            if !crate::playback::audio::active() =>
+        {
+            Some("no active audio")
+        }
         Callback(i) if !bindings::bound(i) => Some("window unavailable"),
         Set | Append | Clear | Send | Stop | Record | Work | Scroll if !chat => Some("open a chat"),
         StudioClose | Token | Preview | Save | Reset if overlay != "theme-studio" => {
@@ -296,6 +335,22 @@ impl DesktopCommandRegistry {
             return Err(reason.into());
         }
         let params = &c["params"];
+        if cmd == DesktopCommand::PlayArtifact {
+            let artifact = field(params, "id")?;
+            if app.engine.borrow().artifact_row(artifact).is_none() {
+                app.engine.borrow_mut().request_playback_artifact(artifact);
+                while app.engine.borrow().playback_artifact_pending(artifact) {
+                    let (tx, rx) = tokio::sync::oneshot::channel();
+                    slint::Timer::single_shot(Duration::from_millis(50), move || {
+                        let _ = tx.send(());
+                    });
+                    rx.await.map_err(|_| "artifact lookup interrupted")?;
+                    if !current(app, generation) {
+                        return Err("Host changed".into());
+                    }
+                }
+            }
+        }
         let input = if let Some(action) = id.strip_prefix("shortcut.") {
             Input::Shortcut(app, w, action)
         } else {
