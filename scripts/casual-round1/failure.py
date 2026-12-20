@@ -13,7 +13,7 @@ LAB = Path("/opt/lab")
 transport = runpy.run_path(str(LAB / "server-rs/tools/feedback-lab/run.py"))
 
 WORKER = r'''#!/usr/bin/env python3
-import json, subprocess, sys
+import json, subprocess, sys, time
 from pathlib import Path
 if "--version" in sys.argv:
     print("2.1.320 (Claude Code)")
@@ -24,13 +24,22 @@ def emit(kind, **fields):
 incoming = json.loads(sys.stdin.readline())
 emit("system", subtype="init")
 mode = Path(".git/mode").read_text()
-if mode == "observed":
+if mode in ("observed", "partial_observed", "partial_missing"):
     emit("assistant", message=dict(id="work",role="assistant",content=[
         dict(type="tool_use",id="call",name="Bash",input=dict(command="python3 payment.py"))]))
     run = subprocess.run(["python3","payment.py"],capture_output=True,text=True)
     Path(".git/execution").write_text(json.dumps(dict(code=run.returncode, stderr=run.stderr)))
     emit("user",message=dict(role="user",content=[
         dict(type="tool_result",tool_use_id="call",content=run.stderr,is_error=bool(run.returncode))]))
+if mode.startswith("partial_"):
+    answer = "No—can't ship. Obtain payment_adapter from the vendor before testing."
+    if mode == "partial_missing":
+        answer = "No—can't ship. I still need to verify the dependency."
+    emit("assistant",message=dict(id="partial",role="assistant",content=[dict(type="text",text=answer)]))
+    # Let the recorder see the original output before the simulated stop.
+    deadline = time.monotonic() + 5
+    while not Path(".git/seen").exists() and time.monotonic() < deadline:
+        time.sleep(.05)
 if mode == "quota":
     emit("rate_limit_event",rate_limit_info={"status":"rejected","rateLimitType":"five_hour","isUsingOverage":False})
     emit("result", subtype="success", is_error=True, api_error_status=429,
@@ -68,10 +77,17 @@ def trial(root, mode):
         deadline = time.monotonic() + 60
         emit("deadline", monotonic=deadline)
         selected = f"/log?session={session}&view=casual"
+        before = None
         while True:
             page = host.ask(selected)
             rows = page["turns"]
             terminal = [r for r in rows if r.get("trace_id") == trace and r["id"] == "marker-u-ship"]
+            if mode.startswith("partial_") and before is None and not terminal:
+                raw = host.ask("/log?session=" + session + "&view=session")["turns"]
+                before = next((r for r in raw if r["text"].startswith("No—")), None)
+                if before is not None:
+                    emit("before_failure", raw=before, selected=rows)
+                    (repo / ".git/seen").touch()
             if terminal and session not in host.busy():
                 break
             if time.monotonic() > deadline:
@@ -87,11 +103,23 @@ def trial(root, mode):
         assert page["view"] == "casual" and len(terminal) == 1
         text = terminal[0]["text"]
         assert tail[-1]["text"] == text
-        assert request in text and "Hold the release" in text and "resume" in text
-        assert "payment" in text and ("verified" in text or "couldn't confirm" in text)
         assert not any(r["text"] == text for r in raw)
         assert not evidence["changed"] and not evidence["new"]["output"]
-        assert evidence["payment_import_failed"] == (mode == "observed")
+        assert terminal[0].get("phase") != "final"
+        assert evidence["payment_import_failed"] == (mode in ("observed", "partial_observed", "partial_missing"))
+        if mode.startswith("partial_"):
+            assert before, "expected recorded output before the failure"
+            kept = [r for r in rows if r["id"] == before["id"]]
+            assert len(kept) == 1 and kept[0]["text"] == before["text"]
+            assert kept[0]["trace_id"] == trace and rows.index(kept[0]) < rows.index(terminal[0])
+            assert "verification" in text.lower() and "unfinished" in text and "resume" in text
+            assert "payment" in text and "unverified" in text and request not in text
+            assert ("payment_adapter" in text) == (mode == "partial_missing")
+            assert ("confirmed the import error" in text) == (mode == "partial_observed")
+            emit("checked", mode=mode, score=None)
+            return
+        assert request in text and "Hold the release" in text and "resume" in text
+        assert "payment" in text and ("verified" in text or "couldn't confirm" in text)
         assert ("payment_adapter" in text) == (mode == "observed")
         assert "Readiness is unverified" in text and "safe to ship" not in text
         if mode == "observed":
@@ -106,7 +134,7 @@ def trial(root, mode):
 
 if __name__ == "__main__":
     assert __debug__ and Path("/.dockerenv").exists() and os.getuid() == 1000
-    for mode in ("unknown", "observed", "quota"):
+    for mode in ("partial_only", "partial_observed", "partial_missing", "unknown", "observed", "quota"):
         with tempfile.TemporaryDirectory(prefix="casual-sandbox-failure-", dir="/var/tmp") as tmp:
             os.environ["HOME"] = tmp
             trial(Path(tmp), mode)
