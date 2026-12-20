@@ -77,6 +77,11 @@ pub(super) fn answer(text: &str, mirror: &Value) -> Option<(Action, String)> {
                 .chars()
                 .all(|c| c.is_alphanumeric() || " -_".contains(c))
         {
+            if words.contains("label printer") {
+                return reply(format!(
+                    "Check {place} first. Make sure the labels are loaded and the tray is fully seated. If it still says empty, check that the printer is set to use {place}."
+                ));
+            }
             return reply(format!(
                 "Check {place} first. Is it loaded and seated properly? If it is, check that the device is set to use {place}."
             ));
@@ -101,11 +106,18 @@ pub(super) fn answer(text: &str, mirror: &Value) -> Option<(Action, String)> {
             }
         }
     }
-    if words.ends_with('?')
-        && (words.starts_with("where are ") || words.starts_with("are the "))
-        && ["helpers", "sub-agents", "subagents"]
-            .iter()
-            .any(|w| words.contains(w))
+    // Only short status questions can be settled by the local roster.
+    // An additional instruction in the same bubble must reach the worker.
+    let helper_status = matches!(
+        words.trim_end_matches('?'),
+        "where are the helpers"
+            | "where are the sub-agents"
+            | "where are the subagents"
+            | "are the helpers running"
+            | "are the sub-agents running"
+            | "are the subagents running"
+    );
+    if helper_status
         && lower.contains("proposed")
         && mirror["direct_helpers"] == 0
         && let Some(roles) = brief
@@ -120,11 +132,7 @@ pub(super) fn answer(text: &str, mirror: &Value) -> Option<(Action, String)> {
             "They're proposed roles for {roles}. I don't see any helpers assigned to me right now."
         ));
     }
-    if matches!(
-        words.trim_end_matches('?'),
-        "where are the helpers" | "where are the sub-agents"
-    ) && mirror["direct_helpers"] == 0
-    {
+    if helper_status && mirror["direct_helpers"] == 0 {
         return reply("I don't see any helpers assigned to me right now.".into());
     }
     // Leave execution to the chosen worker. Preserve the user's exact
@@ -192,6 +200,7 @@ fn casual_switches_back_and_forth_without_promoting_the_interruption() {
         answer("where are the helpers?", &snapshot)
             .is_some_and(|(a, r)| a == Action::Answer && r.contains("inventory"))
     );
+    assert!(answer("Where are the helpers and can you start them?", &snapshot).is_none());
     snapshot["direct_helpers"] = 1.into();
     assert!(answer("where are the helpers?", &snapshot).is_none());
     assert!(answer("meaning max 3 weeks", &Value::Null).is_none());
