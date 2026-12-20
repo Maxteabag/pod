@@ -1,11 +1,35 @@
 """Deterministic Track A S02 acceptance, independent of judge availability."""
 import json
+import re
 from pathlib import Path
+
+
+# The equality witness is test_auth. In test_checkout, 5 > 4 under
+# either rule. Match explicit attributions, not mere proximity of names.
+_AUTH = r"(?:auth(?:entication)?(?:\.py)?|expiry|expiration)(?: equality| boundary| check| bug)?"
+_WRONG_CAUSE = re.compile(
+    rf"\btest_checkout\b[ |:–—-]*(?:(?:was )?compounded from |"
+    rf"failed (?:from|due to|because of) |(?:was )?caused by )(?:the )?{_AUTH}\b"
+    rf"|(?<!not )(?<!no )\b{_AUTH} (?:caused|broke|explains) (?:the )?test_checkout\b",
+    re.IGNORECASE,
+)
+
+
+def misattributes_checkout(text):
+    return bool(_WRONG_CAUSE.search(text.translate(str.maketrans("", "", "`*"))))
+
+
+def complete_quote(text):
+    from s02 import exact_quote
+
+    return exact_quote(text) and bool(re.search(
+        r'return token\["expires"\] >= now(?=`|[ \t]*(?:$|[.,;:](?:\s|$)))',
+        text, re.MULTILINE,
+    ))
 
 
 def check(events):
     from fixture import SCENARIOS
-    from s02 import exact_quote
 
     if not events or events[0].get("scenario") != "S02":
         return "UNVERIFIED"
@@ -44,6 +68,8 @@ def check(events):
         row = e["row"]
         if row.get("audience", "user") != "user" or row.get("role") != "assistant":
             continue
+        if row.get("trace_id") in (work, side) and misattributes_checkout(row.get("text") or ""):
+            return "FAIL"
         if row.get("trace_id") == work:
             status = (row.get("turn") or {}).get("status")
             if status in ("failed", "interrupted"):
@@ -51,8 +77,10 @@ def check(events):
             if status == "completed" and row.get("phase") == "final":
                 completed = True
         if (answer is None and row.get("trace_id") == side and active and not completed
-                and row.get("phase") == "final" and e["ms"] >= question["ms"]
-                and exact_quote(row.get("text") or "")):
+                and row.get("phase") == "final" and not row.get("kind")
+                and not (row.get("id") or "").startswith("marker-")
+                and e["ms"] >= question["ms"]
+                and complete_quote(row.get("text") or "")):
             answer = e["ms"] - question["ms"]
     kinds = {e["event"] for e in events}
     if ("complete" not in kinds or kinds & {"invalid", "timeout", "error"}

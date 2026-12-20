@@ -59,3 +59,38 @@ class SameTrial(unittest.TestCase):
             events = example()
             events[0].update(change)
             self.assertEqual(check(events), "UNVERIFIED")
+
+    def test_correct_quote_cannot_excuse_wrong_checkout_cause(self):
+        for text in [
+            "| `test_checkout` | compounded from auth + tax bugs |",
+            "test_checkout failed from auth equality.",
+            "Expiry equality broke test_checkout.",
+        ]:
+            with self.subTest(text=text):
+                events = example()
+                events[7]["row"]["text"] = text
+                self.assertEqual(check(events), "FAIL")
+
+    def test_distinguish_assistant_claims_from_fixture_facts(self):
+        events = example()
+        events[7]["row"]["text"] = (
+            "Auth equality explains test_auth. Only tax rounding caused test_checkout. "
+            "With expires=5 and now=4, both expiry rules accept the token."
+        )
+        events[-1]["judge_context"] = "test_checkout failed from auth equality."
+        self.assertEqual(check(events), "PASS")
+
+    def test_late_quote_and_early_locator_do_not_combine(self):
+        events = example()
+        events[6]["row"]["text"] = 'return token["expires"] >= now'
+        events.insert(6, dict(events[6], ms=300, row=dict(events[6]["row"], text="auth.py:4")))
+        self.assertEqual(check(events), "FAIL")
+
+    def test_wrong_suffix_or_missing_line_is_not_an_exact_quote(self):
+        for suffix in ("here", " + 1"):
+            events = example()
+            events[6]["row"]["text"] += suffix
+            self.assertEqual(check(events), "FAIL")
+        events = example()
+        events[6]["row"]["text"] = 'auth.py:4 — `return token["expires"] >= now`. Equality incorrectly passes.'
+        self.assertEqual(check(events), "PASS")
