@@ -210,9 +210,10 @@ impl<'a> Reader<'a> {
                 if reply.trace_id == anchors.turn_id && reply.tools.is_empty()
                     && row.turn.as_ref().is_some_and(|end| end.status == "completed"
                         && end.trace_id == reply.trace_id && end.turn == reply.turn)
-                    && let Some(check) = &anchors.release
+                    && let Some(start) = anchors.request_seq
+                    && (reply.text.contains("ModuleNotFoundError:") || reply.text.contains("payment"))
                 {
-                    check.present(&mut reply.text);
+                    self.release_answer(start, reply)?;
                 }
             }
         }
@@ -225,6 +226,41 @@ impl<'a> Reader<'a> {
         {
             row.revision = row.revision.max(resent.seq * REVISION_STEP);
         }
+        Ok(())
+    }
+
+    // The anchor walk deliberately skips TOOL_USE. Read the requested
+    // command's own records, including those attached to an earlier reply.
+    // A sparse or old page must not borrow evidence from a later request.
+    fn release_answer(&mut self, start: Seq, reply: &mut super::Reply) -> Result<(), ActorError> {
+        let request = crate::message_at(self.log, start)?;
+        if request.trace_id != reply.trace_id {
+            return Ok(());
+        }
+        let Some(mut check) = super::release::Check::new(&request) else {
+            return Ok(());
+        };
+        let Some(answer) = self.log.find(&reply.id)? else {
+            return Ok(());
+        };
+        let items = self.log.read_before(answer.seq, Kinds::range(kind::TOOL, kind::TOOL_USE), 64)?;
+        for item in items {
+            if item.seq <= start || item.turn != Some(reply.turn)
+                || !matches!(item.kind, kind::TOOL | kind::TOOL_USE)
+            {
+                continue;
+            }
+            let Some(entry) = Entry::from_item(&item).map_err(|why| corrupt(&item, why))? else {
+                continue;
+            };
+            if let Entry::Tool(call) = &entry
+                && call.turn == reply.turn && call.origin.is_user()
+                && call.trace_id == reply.trace_id && self.hidden(&item, &entry)?.is_none()
+            {
+                check.observe(call);
+            }
+        }
+        check.present(&mut reply.text);
         Ok(())
     }
 
