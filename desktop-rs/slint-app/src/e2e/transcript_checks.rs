@@ -4,7 +4,7 @@ fn check_spoken_body(window: &crate::AppWindow, expected: &str) {
     use super::chrome_layout_checks::descendant;
     use super::row_overlap_checks::{assert_tiled, rect, visit};
     use i_slint_core::{
-        accessibility::AccessibleStringProperty, item_rendering::RenderText, item_tree::ItemRc,
+        accessibility::AccessibleStringProperty, item_rendering::{HasFont, RenderText}, item_tree::ItemRc,
         items::{StyledTextItem, TextInput}, lengths::LogicalLength, styled_text::get_raw_text, window::WindowInner,
     };
 
@@ -29,10 +29,21 @@ fn check_spoken_body(window: &crate::AppWindow, expected: &str) {
     let (left, _, width, height) = rect(&item);
     let (row_left, _, row_width, _) = rect(&row);
     let adapter = item.window_adapter().unwrap();
+    // The measured width includes the trailing space at a
+    // soft break. This fixture separates words with a single space. Also
+    // sample the painted gutter so no visible glyph gets that allowance.
+    let space = adapter.renderer().char_size(text.font_request(&item), None, ' ').width;
+    let scale = window.window().scale_factor();
+    let fits = |node: &ItemRc, advance: f32| {
+        let (x, y, w, h) = rect(node);
+        let edge = ((x + w) * scale).round() / scale;
+        let gutter = headless::frame_ink((edge, y, 4.0 / scale, h), scale);
+        advance <= w + space + 0.5 / scale && !gutter.is_empty() && gutter.iter().all(|&delta| delta <= 30)
+    };
     let needed = adapter.renderer().text_size(text, &item, Some(LogicalLength::new(width)), RenderText::wrap(text));
-    check(needed.height > body * 1.5 && needed.height <= height + 1.0 && needed.width <= width + 1.0
+    check(needed.height > body * 1.5 && needed.height <= height + 1.0 && fits(&item, needed.width)
         && left >= row_left - 1.0 && left + width <= row_left + row_width + 1.0,
-        &format!("wrapped summary fits its row: shaped {needed:?}, field {:?}, row {:?}", rect(&item), rect(&row)));
+        &format!("wrapped summary fits its row: shaped {needed:?}, space {space}, field {:?}, row {:?}", rect(&item), rect(&row)));
     let mut prose = false;
     let mut quote = false;
     visit(&row, &mut |child| {
@@ -52,7 +63,7 @@ fn check_spoken_body(window: &crate::AppWindow, expected: &str) {
         } else {
             return false;
         };
-        check((x + w - left - width).abs() <= 1.0 && size.width <= w + 1.0 && size.height <= h + 1.0,
+        check((x + w - left - width).abs() <= 1.0 && fits(child, size.width) && size.height <= h + 1.0,
             &format!("written prose and quote fit the same right edge: {size:?} in {:?}", rect(child)));
         false
     });

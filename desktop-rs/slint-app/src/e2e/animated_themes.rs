@@ -51,8 +51,8 @@ pub(super) fn run(out: String) {
             "capture settled theme",
             Box::new(move |_, window, elapsed| {
                 let prism = window.global::<LiquidPrism>();
-                let still = frame.get_or_insert_with(|| prism.get_frame());
-                if elapsed < Duration::from_millis(160) {
+                let (sampled, still) = frame.get_or_insert_with(|| (elapsed, prism.get_frame()));
+                if elapsed.saturating_sub(*sampled) < Duration::from_millis(160) {
                     return false;
                 }
                 check(
@@ -77,8 +77,8 @@ pub(super) fn run(out: String) {
         "hidden window holds its frame",
         Box::new(move |_, window, elapsed| {
             let prism = window.global::<LiquidPrism>();
-            let held = hidden.get_or_insert_with(|| prism.get_frame());
-            if elapsed < Duration::from_millis(300) {
+            let (sampled, held) = hidden.get_or_insert_with(|| (elapsed, prism.get_frame()));
+            if elapsed.saturating_sub(*sampled) < Duration::from_millis(300) {
                 return false;
             }
             check(
@@ -94,8 +94,8 @@ pub(super) fn run(out: String) {
         "visible window resumes",
         Box::new(move |_, window, elapsed| {
             let prism = window.global::<LiquidPrism>();
-            let start = visible.get_or_insert_with(|| prism.get_frame());
-            if elapsed < Duration::from_millis(300) {
+            let (sampled, start) = visible.get_or_insert_with(|| (elapsed, prism.get_frame()));
+            if elapsed.saturating_sub(*sampled) < Duration::from_millis(300) {
                 return false;
             }
             check(*start != prism.get_frame(), "visible backdrop advances");

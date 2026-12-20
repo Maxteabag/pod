@@ -688,7 +688,12 @@ pub(super) fn sidebar_check(out: String) {
                 return false;
             }
             let before = app.engine.borrow().selected_session().to_owned();
-            headless::press(if window.get_sidebar_cursor() == "mike" { "k" } else { "j" });
+            // A recent message can move either chat to the top. Start on
+            // the active chat and step toward its actual neighbour.
+            let order = sessions(window);
+            let Some(index) = order.iter().position(|id| id == &before) else { return false };
+            window.set_sidebar_cursor(before.clone().into());
+            headless::press(if index == 0 { "j" } else { "k" });
             PREVIEW_FROM.with(|p| *p.borrow_mut() = before);
             true
         })),
