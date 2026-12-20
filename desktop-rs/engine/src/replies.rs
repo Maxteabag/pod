@@ -29,6 +29,8 @@ impl Engine {
     }
 
     fn note_host_metadata(&mut self, object: &Object) {
+        self.control_offered = object.get("capabilities").and_then(|v| v.get("features"))
+            .and_then(Value::as_array).is_some_and(|features| features.iter().any(|v| v == "client_control"));
         self.server_name = object.get("name").and_then(Value::as_str).unwrap_or("Pod").to_owned();
         self.server_version = json::string(object, "clarp_version");
         self.server_contract = object.get("contract").and_then(|c| c.get("host").unwrap_or(c).as_u64()).and_then(|n| u32::try_from(n).ok());
@@ -253,7 +255,8 @@ impl Engine {
             if !previous_id.is_empty() && previous_id != id.trim() {
                 self.cancel_pending_focus();
             }
-            clarp_core::hosts::remember(&mut self.settings, &self.base_url, &self.server_name);
+            let label = self.settings.string(&format!("control/label/{}", self.base_url), &self.server_name);
+            clarp_core::hosts::remember(&mut self.settings, &self.base_url, &label);
             clarp_core::hosts::set_identity(&mut self.settings, &self.base_url, "", &id);
             if clarp_core::hosts::list(&self.settings) != before {
                 self.changes.push(Change::Hosts);

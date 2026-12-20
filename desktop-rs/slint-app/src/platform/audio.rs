@@ -33,6 +33,8 @@ pub enum Notice {
 }
 
 pub struct Audio {
+    speech_rate: f64,
+    auto_play: bool,
     player: Player,
     /// Elects one player across windows.
     coordinator: Option<Coordinator>,
@@ -142,6 +144,8 @@ pub fn start(muted: bool) {
     });
     let coordinator = Coordinator::new(std::sync::Arc::new(move |event| later(move |audio| audio.coordinator_event(event))));
     let mut audio = Audio {
+        speech_rate: PLAYBACK_RATE,
+        auto_play: true,
         player: Player::default(),
         coordinator: Some(coordinator),
         remote: clarp_core::audio_journal::State::default(),
@@ -415,7 +419,14 @@ impl Audio {
         }
     }
 
+    pub fn speech_preferences(&mut self, rate: f64, auto: bool) {
+        if self.speech_rate != rate && self.media.is_none() { self.output.set_rate(rate); }
+        self.speech_rate = rate;
+        self.auto_play = auto;
+    }
+
     pub fn enqueue_clip(&mut self, event: Object) {
+        if !self.auto_play { return; }
         let clip = clarp_core::protocol::AudioClip::from_json(&event);
         if clip.preferred_source().is_empty() {
             return;
@@ -501,7 +512,7 @@ impl Audio {
                 Effect::Play(playback) => {
                     let generation = self.output_generation;
                     let events = std::sync::Arc::new(move |event: OutputEvent| later(move |audio| audio.output_event(generation, event)));
-                    self.output.play(playback, PLAYBACK_RATE, events);
+                    self.output.play(playback, self.speech_rate, events);
                 }
                 Effect::StopOutput => {
                     self.output_generation += 1;

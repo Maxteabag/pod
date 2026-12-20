@@ -1,0 +1,187 @@
+"""Run the headless Slint binary against two isolated authenticated Hosts."""
+import json
+import os
+from pathlib import Path
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from queue import Queue
+import subprocess
+import sys
+import tempfile
+from threading import Thread
+import time
+
+
+class Host(ThreadingHTTPServer):
+    def __init__(self, name):
+        super().__init__(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server_port}"
+        self.name = name
+        self.token = "secret-" + name
+        self.states, self.pending, self.receipts = [], [], {}
+        self.events = Queue()
+        self.pairs = self.reads = self.streams = 0
+        self.errors = []
+        Thread(target=self.serve_forever, daemon=True).start()
+
+    def enqueue(self, ident, action, notify=True, **params):
+        cmd = dict(command_id=ident, action=action, params=params)
+        self.pending.append(cmd)
+        if notify:
+            self.events.put(cmd)
+
+    def wait(self, condition):
+        until = time.monotonic() + 20
+        while not condition():
+            assert not self.errors, self.errors
+            assert child.poll() is None, child.returncode
+            assert time.monotonic() < until, (self.name, self.streams, self.reads, list(self.receipts))
+            time.sleep(.05)
+
+    def result(self, ident, expected="applied"):
+        self.wait(lambda: ident in self.receipts)
+        receipt = self.receipts[ident][-1]
+        assert receipt["status"] == expected, (ident, receipt.get("error"))
+        assert receipt["device_id"] == self.states[0]["device_id"]
+        return receipt["state"]
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def send(self, obj):
+        raw = json.dumps(obj).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self):
+        host = self.server
+        path = self.path.split("?")[0]
+        data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        if path == "/pairing/exchange":
+            assert data["code"] == "test-code"
+            host.pairs += 1
+            return self.send({"device": {"token": host.token}})
+        if path.startswith("/client-control/") or path == "/server-info":
+            if self.headers.get("Authorization") != "Bearer " + host.token:
+                host.errors.append(("missing bearer", path))
+                return self.send_error(401)
+        if path == "/server-info":
+            return self.send(dict(server_id=host.name, name=host.name, capabilities={"features": ["client_control", "chat_view"]}))
+        if path == "/events":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            events = host.events = Queue()
+            host.streams += 1
+            self.wfile.write(b": connected\n\n")
+            while True:
+                event = events.get()
+                if event is None:
+                    return
+                event = dict(event, device_id=host.states[0]["device_id"])
+                self.wfile.write(b"event: client_control.command\ndata: " + json.dumps(event).encode() + b"\n\n")
+        if path.startswith("/client-control/"):
+            if "secret-" in json.dumps(data) or "test-code" in json.dumps(data):
+                host.errors.append("leaked credential")
+            if path.endswith("/state"):
+                assert self.command == "PUT" and path.split("/")[-2] == data["device_id"]
+                host.states.append(data)
+            elif path.endswith("/pending"):
+                host.reads += 1
+                assert path.split("/")[-2] == host.states[0]["device_id"]
+                return self.send({"commands": [dict(c, device_id=host.states[0]["device_id"]) for c in host.pending]})
+            elif path.endswith("/receipt"):
+                assert self.command == "POST"
+                ident = path.split("/")[-2]
+                host.pending[:] = [c for c in host.pending if c["command_id"] != ident]
+                host.receipts.setdefault(ident, []).append(data)
+            else:
+                host.errors.append(path)
+            return self.send({"ok": True})
+        return self.send({"agents": [{"session": "nova", "persona": "Nova"}], "messages": []})
+
+    do_PUT = do_POST = do_GET
+
+
+def exercise(a, b):
+    first = a.result("first")
+    assert first["platform"] == "desktop" and "call.end" in first["supported_actions"]
+    assert first["settings"]["appearance"]["theme"] == "orbital-rings"
+    a.enqueue("bad", "setting.patch", patch={"appearance": {"theme": "sunlit-muscat"}, "voice": {"speed": "oops"}})
+    assert a.result("bad", "failed")["settings"]["appearance"]["theme"] == "orbital-rings"
+    a.enqueue("preset", "preset.apply", route="settings/appearance", settings={
+        "appearance": {"theme": "cobalt-pool", "text_size": 120, "reduce_motion": True, "font": "serif"},
+        "voice": {"muted": False, "speed": 1.25, "auto_play": False},
+        "desktop": {"sidebar_open": False, "popups": "never"}})
+    state = a.result("preset")
+    assert state["active_route"] == "settings/appearance", state["active_route"]
+    assert state["settings"]["desktop"]["sidebar_open"] is False
+    assert state["settings"]["appearance"] == dict(theme="cobalt-pool", font="serif", text_size=120, reduce_motion=True)
+    assert state["settings"]["voice"] == dict(muted=False, speed=1.25, auto_play=False)
+    a.enqueue("tabs", "menubar.set", tabs=["chats", "settings"])
+    a.enqueue("insert", "menubar.add", tab="updates", index=1)
+    a.enqueue("pin", "menubar.pin_dashboard", dashboard_id="fleet")
+    assert a.result("pin")["settings"]["menubar"] == dict(tabs=["chats", "updates", "settings"], pinned_dashboards=["fleet"])
+    assert a.result("pin")["nav_actions"] == ["chats", "updates", "settings", "nav/dashboards/fleet"]
+    a.enqueue("move", "menubar.reorder", tabs=["updates", "settings", "chats"])
+    a.enqueue("unpin", "menubar.unpin_dashboard", dashboard_id="fleet")
+    a.enqueue("remove", "menubar.remove", tab="updates")
+    assert a.result("remove")["nav_actions"] == ["settings", "chats"]
+    a.enqueue("nav", "nav.open", route="updates")
+    assert a.result("nav")["active_tab"] == "updates"
+    a.enqueue("chat", "chat.open", session="nova")
+    assert a.result("chat")["active_route"] == "chats/nova"
+    a.enqueue("prefs", "setting.patch", patch={"appearance": {"theme": "studio-dark"},
+        "language": "en", "chats": {"view": "conversation", "tool_activity": True},
+        "shortcuts": {"sidebar": "Ctrl+Alt+9"}})
+    prefs = a.result("prefs")["settings"]
+    assert prefs["appearance"]["theme"] == "studio-dark" and prefs["language"] == "en"
+    assert prefs["chats"]["tool_activity"] and prefs["chats"]["view"] == "conversation"
+    assert "Ctrl+Alt+9" in json.dumps(prefs["shortcuts"]["sidebar"])
+    a.enqueue("panel", "setting.set", key="desktop.artifacts_panel_open", value=True)
+    assert a.result("panel")["settings"]["desktop"]["artifacts_panel_open"]
+    a.enqueue("wake", "audio.mute", notify=False)
+    a.events.put(None)
+    assert a.result("wake")["settings"]["voice"]["muted"] and a.streams >= 2
+    a.enqueue("unmute", "audio.unmute")
+    assert not a.result("unmute")["settings"]["voice"]["muted"]
+    a.enqueue("refresh", "state.refresh")
+    receipt = a.result("refresh")
+    a.wait(lambda: receipt in a.states)
+    a.enqueue("pair", "host.add", url=b.url, pairing_code="test-code", activate=False, name="Side")
+    assert len(a.result("pair")["hosts"]) == 2
+    a.enqueue("pair", "host.add", url=b.url, pairing_code="test-code", activate=False)
+    a.wait(lambda: len(a.receipts["pair"]) == 2)
+    assert b.pairs == 1
+    a.enqueue("switch", "host.switch", name="Side")
+    assert a.result("switch")["active_host_id"] == "b"
+    b.wait(lambda: b.states)
+    assert b.states[0]["device_id"] == first["device_id"]
+    b.enqueue("direct", "host.add", url=a.url, token=a.token)
+    assert b.result("direct")["active_host_id"] == "a"
+    a.wait(lambda: a.streams >= 3)
+    a.enqueue("edit", "host.edit", host_id="b", name="Other")
+    assert any(h["name"] == "Other" for h in a.result("edit")["hosts"])
+    a.enqueue("delete", "host.remove", name="Other")
+    assert len(a.result("delete")["hosts"]) == 1
+    assert not a.errors and not b.errors, (a.errors, b.errors)
+    print("ok client control on two simulated Hosts")
+
+
+if __name__ == "__main__":
+    with Host("a") as primary, Host("b") as secondary, tempfile.TemporaryDirectory() as home:
+        primary.enqueue("first", "setting.set", notify=False, key="appearance.theme", value="orbital-rings")
+        binary = sys.argv[1] if len(sys.argv) > 1 else "target/debug/clarp-slint"
+        env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=home, XDG_DATA_HOME=home, XDG_CACHE_HOME=home,
+                   CLARP_BASE_URL=primary.url, CLARP_TOKEN=primary.token, CLARP_KEYRING="off",
+                   CLARP_SETTINGS=str(Path(home) / "settings.json"), CLARP_AUDIO_OUTPUT="null", CLARP_AUDIO_INPUT="none")
+        child = subprocess.Popen([binary, "--headless"], env=env)
+        try:
+            exercise(primary, secondary)
+        finally:
+            child.terminate()
+            child.wait()

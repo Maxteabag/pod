@@ -290,6 +290,7 @@ pub(crate) fn run() {
     state.engine.borrow_mut().start();
     let muted = state.engine.borrow().muted();
     platform::audio::start(muted);
+    let _control = crate::control::start(&state, &window);
     platform::serve_mpris();
     platform::desktop::start();
     avatar_view::prewarm_portraits();

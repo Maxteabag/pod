@@ -23,6 +23,23 @@ pub(super) enum Removal {
 }
 
 impl Engine {
+    /// Only the identified primary connection may execute device commands.
+    pub fn control_revision(&self) -> Option<(u64, u64)> {
+        (!self.peer && self.server_info_loaded && self.control_offered && self.connected && !self.notification_features_stale())
+            .then(|| (self.api.media_generation(), self.control_revision))
+    }
+
+    pub fn host_connected(&self, url: &str) -> bool {
+        if self.base_url == url { self.connected() } else {
+            self.peers.list.iter().any(|p| p.url == url && p.engine.connected())
+        }
+    }
+
+    pub fn saved_hosts_changed(&mut self) {
+        self.restart_peers();
+        self.changes.push(Change::Hosts);
+    }
+
     /// A fresh desktop may probe the default address before the user has
     /// installed anything. Pairing refusals and saved connections still
     /// report their own errors.
@@ -55,6 +72,7 @@ impl Engine {
     /// keyring, and the Host in use stays connected.
     pub fn forget_saved_host(&mut self, url: &str) {
         self.settings.remove(&format!("managedEdge/{}", normalized_base_url(url)));
+        self.settings.remove(&format!("control/label/{}", normalized_base_url(url)));
         clarp_core::hosts::forget(&mut self.settings, url);
         self.changes.push(Change::Hosts);
     }
