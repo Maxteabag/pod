@@ -177,6 +177,10 @@ impl Actor {
         let anew = |kept: &[u8]| {
             let mut message: serde_json::Value =
                 serde_json::from_slice(kept).map_err(unreadable)?;
+            if message.get("_casual_order").is_some() && message["text"] != text {
+                // The previous acknowledgment may repeat a superseded constraint.
+                message["_casual_reworded"] = true.into();
+            }
             message["text"] = text.into();
             if let Some(speak) = speak {
                 message["speak"] = speak.into();
