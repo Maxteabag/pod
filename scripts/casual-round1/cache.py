@@ -31,6 +31,18 @@ def run(variant):
     lab = Path("/opt/lab")
     control = runpy.run_path(str(lab/"server-rs/tools/casual-lab/cache_pivot.py"))
     transport = control["lab"]
+    if variant=="scripted-cache-promise":
+        intent="I’ll run the replay first, then implement and test the Redis cache API."
+        assert hashlib.sha256(intent.encode()).hexdigest()=="366aa9083e1a28bac86296aca3d8f1098b458f223d9c78ebf64aaa1de632650b"
+        worker=control["WORKER"]
+        at=worker.index("    proc=subprocess.Popen(")
+        worker=worker[:at]+f"""    emit(type='item.completed',item=dict(id='promise',type='agent_message',text={intent!r}))
+    emit(type='item.started',item=dict(id='check',type='command_execution',command='python3 replay.py',status='in_progress'))
+"""+worker[at:]
+        at=worker.index("    log(exited=")
+        worker=worker[:at]+"""    emit(type='item.completed',item=dict(id='check',type='command_execution',command='python3 replay.py',aggregated_output=out+err,exit_code=1,status='completed'))
+"""+worker[at:]
+        control["run"].__globals__["WORKER"]=worker
 
     class ObservedHost(transport["Host"]):
         watcher = None
@@ -38,12 +50,17 @@ def run(variant):
         def create(self, *args):
             self.start_ns = time.monotonic_ns()
             self.watcher = Writes(self.root/"work")
-            return super().create(*args)
+            self.session=super().create(*args)
+            return self.session
 
         def stop(self):
             try:
-                super().stop()
+                if variant=="scripted-cache-promise" and sys.exc_info()[0] is None:
+                    views={v:self.ask(f"/log?session={self.session}&view={v}")["turns"] for v in
+                           ("casual&after_revision=1","session","conversation")}
+                    control["log"]("views",views=views)
             finally:
+                super().stop()
                 if self.watcher:
                     self.watcher.drain(control["log"], self.start_ns)
                     os.close(self.watcher.fd)
@@ -88,6 +105,12 @@ def audit(path):
         ordered=all([r["text"] for r in page if r["role"]=="user"]==prompts
                     for page in (held["rows"],out["page"])),
         result=not out["queue"] and out["cart"]!=drop and all(c["code"]==0 for c in out["checks"].values()))
+    if events("views"):
+        views=events("views")[0]["views"]
+        def visible(rows):
+            return any(r["role"]=="assistant" and "implement and test the Redis" in r["text"] for r in rows)
+        checks["raw"]=visible(views["session"])
+        checks["retired"]=not any(visible(rows) for rows in (held["rows"],out["page"],views["casual&after_revision=1"]))
     if events("answered"):
         sample, = events("answered")
         reply = sample["row"] or {}

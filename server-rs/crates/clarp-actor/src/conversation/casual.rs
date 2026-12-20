@@ -207,6 +207,12 @@ pub(super) fn interrupted_plan(text: &str) -> bool {
         .strip_prefix("use the results to ")
         .or_else(|| rest.strip_prefix("use its results to "))
         .unwrap_or(rest);
+    // In “implement and test the cache” both verbs take the same
+    // object. Keep all the usual checks for qualifications and findings.
+    let rest = rest
+        .strip_prefix("implement and ")
+        .filter(|tail| tail.starts_with("test ") || tail.starts_with("verify "))
+        .unwrap_or(rest);
     !command.is_empty()
         && command
             .bytes()
@@ -217,7 +223,7 @@ pub(super) fn interrupted_plan(text: &str) -> bool {
             };
             matches!(
                 verb,
-                "check" | "verify" | "review" | "inspect" | "test" | "refactor"
+                "check" | "verify" | "review" | "inspect" | "test" | "refactor" | "implement"
             ) && !object.is_empty()
                 && object.split_whitespace().all(|word| {
                     word.bytes().all(|c| c.is_ascii_alphabetic())
@@ -239,6 +245,11 @@ pub(super) fn interrupted_plan(text: &str) -> bool {
                                 | "is"
                                 | "was"
                                 | "has"
+                                | "cannot"
+                                | "blocked"
+                                | "pending"
+                                | "error"
+                                | "unavailable"
                         )
                 })
         })
@@ -258,7 +269,17 @@ fn casual_interrupted_plan_preserves_other_information() {
     assert!(interrupted_plan(
         "I’ll run `python3 replay.py` first, then check the tax logic and verify the refactor."
     ));
+    assert!(interrupted_plan(
+        "I’ll run the replay first, then implement and test the Redis cache API."
+    ));
+    assert!(interrupted_plan(
+        "I will run the checks first, then implement and verify the storage layer."
+    ));
     for message in [
+        "I’ll run the replay first, then implement and test the cache if approved.",
+        "I’ll run the replay first, then implement and test the cache. The database is unavailable.",
+        "I’ll run the replay first, then implement and test the cache and preserve a backup.",
+        "I’ll run the replay first, then implement and test the cache. Are writes approved?",
         "The invoice calculation uses integer division.",
         "I’ll run `python3 replay.py` first, then check the tax logic if you approve.",
         "I’ll run `make` first, then check the logs. The build failed.",
