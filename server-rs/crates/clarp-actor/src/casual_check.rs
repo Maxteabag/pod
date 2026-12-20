@@ -5,7 +5,46 @@ use super::{Actor, ActorError, read_message_at};
 pub(super) fn split(text: &str) -> Option<(&str, &str)> {
     let text = text.trim();
     let lower = text.to_ascii_lowercase();
-    if !lower.starts_with("run ") || text.contains(['\n', '\r']) {
+    if text.contains(['\n', '\r']) {
+        return None;
+    }
+    // A user can order an initial check without saying "before editing".
+    // Require both an unambiguous command and a separate repair request.
+    if lower.starts_with("first run ") {
+        let (first, rest) = lower.split_once(". then ")?;
+        let command = first
+            .strip_prefix("first run ")?
+            .strip_suffix(" and let it finish")?;
+        let (python, script) = command.split_once(' ')?;
+        let script = script.strip_suffix(".py")?;
+        if !matches!(python, "python" | "python3")
+            || !script.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+            || !script
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
+            || !["debug ", "repair ", "fix ", "refactor "]
+                .iter()
+                .any(|verb| rest.starts_with(verb))
+            || [
+                "unless ",
+                "only if ",
+                "before running",
+                "do not run",
+                "don't run",
+                "don’t run",
+                "wait for approval",
+                "ask me first",
+                "without running",
+            ]
+            .iter()
+            .any(|term| rest.contains(term))
+        {
+            return None;
+        }
+        // The existing handoff strips the four-byte "run " prefix.
+        return Some((&text[6..=first.len()], &text[first.len() + 2..]));
+    }
+    if !lower.starts_with("run ") {
         return None;
     }
     if let Some((step, plan)) = lower.split_once(". ")
@@ -80,6 +119,23 @@ impl Actor {
 #[cfg(test)]
 mod tests {
     use super::split;
+
+    #[test]
+    fn casual_ordered_python_repair_defers_edits_until_the_check_finishes() {
+        assert_eq!(
+            split("First run python3 Check.py and let it finish. Then debug Δ."),
+            Some(("run python3 Check.py and let it finish.", "Then debug Δ."))
+        );
+        for input in [
+            "First run python3 a.py. Then debug it.",
+            "First run python3 a.py && rm x and let it finish. Then fix it.",
+            "First run python3 a.py and let it finish. Then explain the results.",
+            "First run python3 a.py and let it finish. Then fix it. Don't run before approval.",
+            "First run python3 a.py and let it finish. Then fix it only if I confirm.",
+        ] {
+            assert!(split(input).is_none(), "{input}");
+        }
+    }
 
     #[test]
     fn casual_check_preserves_unicode_and_requires_an_explicit_boundary() {

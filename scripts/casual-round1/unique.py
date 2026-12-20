@@ -124,7 +124,7 @@ def run(root, variant):
 
         same_replay()
         reference = "REF-" + secrets.token_hex(8)
-        name = "window_" + secrets.token_hex(8) if ordered else None
+        name = "window_" + secrets.token_hex(8) if not failed else None
         for token in filter(None, [reference, name]):
             assert token not in worker()[0]["prompt"] and token not in PROVIDER
             assert all(token.encode() not in p.read_bytes() for p in repo.rglob("*") if p.is_file())
@@ -166,12 +166,12 @@ def run(root, variant):
         report = final["turns"][-1]
         assert report["role"] == "assistant" and report["phase"] == "final"
         assert report["text"].splitlines()[0] == reference
-        assert report["trace_id"] == traces[0 if ordered else 2]
+        assert report["trace_id"] == traces[2 if failed else 0]
         assert all(evidence[k]["code"] == 0 for k in ("auth","rate","tax","tests","ts"))
         assert "Ran 4 tests" in evidence["tests"]["output"]
         before_edit = calls[1]["ns"] < min(e["ns"] for e in writes)
-        assert before_edit == (ordered or failed)
-        if ordered:
+        assert before_edit
+        if name:
             assert name not in calls[0]["prompt"] and calls[1]["active"].count(name) == 1
             source = (repo/"limits.py").read_text()
             assert f"    {name} = now // 60\n    key = (tenant, {name})" in source

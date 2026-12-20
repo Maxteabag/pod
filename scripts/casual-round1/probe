@@ -103,7 +103,7 @@ if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub ||
         driver=scope.py
         if [[ "$model" == scripted-quota ]]; then driver=quota.py; fi
         scope_fixture=db3ed9256fd3614f40a1e2deefbd68905eda45fc
-        if [[ "$model" == scripted-scope-grow || "$model" == scripted-scope-sibling ]]; then
+        if [[ "$model" == scripted-scope* ]]; then
             scope_fixture=2882f69666f837432002de695361ecd0ee7e062c
         fi
         git archive "$scope_fixture" "server-rs/tools/casual-lab/$driver" |

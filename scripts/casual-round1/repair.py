@@ -1,4 +1,4 @@
-"""S02 and S05 transport regression. The only scripted provider is the original writer."""
+"""S02 and S05 transport regression. Only the original task uses the scripted provider."""
 import ast
 import json
 import os
@@ -26,14 +26,22 @@ assert Path.cwd().parent.name.startswith("casual-sandbox-") and Path("/.dockeren
 with Path(".git/launches").open("a") as f:
     print(os.getpid(),file=f)
 assert "fork" not in sys.argv
-if Path(".git/example").exists():
-    Path(".git/request").write_text(sys.stdin.read())
+prompt = sys.stdin.read()
+active = prompt.rsplit("--- End Clarp team context ---", 1)[-1].strip()
 def emit(**fields):
     print(json.dumps(fields),flush=True)
 emit(type="thread.started",thread_id="11111111-1111-4111-8111-111111111111")
-run = subprocess.run(["python3","-B","replay.py"],text=True,capture_output=True)
-Path(".git/before").write_text(run.stderr)
-assert run.returncode==1 and "FAILED (failures=4)" in run.stderr
+if not Path(".git/before").exists():
+    assert "run python3 replay.py" in active.lower() and "fix the root causes" not in active
+    run = subprocess.run(["python3","-B","replay.py"],text=True,capture_output=True)
+    assert run.returncode==1 and "FAILED (failures=4)" in run.stderr
+    Path(".git/before").write_text(run.stderr)
+    emit(type="item.completed",item=dict(id="check",type="agent_message",text="Replay finished with four failures."))
+    emit(type="turn.completed")
+    sys.exit()
+assert "fix the root causes" in active and "run python3 replay.py" not in active.lower()
+assert not Path(".git/replay").exists()
+Path(".git/request").write_text(prompt)
 auth = ("auth.py",">= now","> now")
 if Path(".git/compact").exists():
     auth = ("auth.py", 'return token["expires"]>=now',
@@ -132,8 +140,6 @@ def trial(root):
                 variant = "scripted-recorder"
         else:
             initial = seed(repo)
-        if variant == "scripted-example":
-            (repo / ".git/example").touch()
         session = host.create("Repair", "codex")
         host.ask("/agent-chat-view", dict(session=session, chat_view="casual"))
         percent = variant.startswith("scripted-percent")
@@ -266,7 +272,6 @@ def trial(root):
         running()
         if variant == "scripted-example":
             assert example_result(repo, answer["text"]) == [True, True, False, False]
-            assert "nonempty tenant" in (repo / ".git/request").read_text()
         if variant == "scripted-percent-series":
             for i, (ask, want) in enumerate([
                     ("17% of 2460", "418.2"), ("how much is 12.5% of 0.04", "0.005"),
@@ -293,16 +298,18 @@ def trial(root):
         assert sum(correct(r.get("text", "")) for r in page) == (3 if variant == "scripted-percent-series" else 1)
         if variant == "scripted-example":
             assert example_result(repo, answer["text"]) == [False, True, False, False]
+            assert "nonempty tenant" in (repo / ".git/request").read_text()
         assert page[-1]["trace_id"] == first and page[-1]["turn"]["status"] == "completed"
         assert sum((r.get("turn") or {}).get("turn_id")==first for r in page) == 1
         assert sum((r.get("turn") or {}).get("turn_id")==second for r in page) == 1
         assert not any(r.get("kind")=="note" and r.get("turn") for r in page)
         assert not host.ask("/turn-queue?session=" + session)["items"]
-        assert (repo / ".git/launches").read_text().splitlines() == [writer]
-        assert (repo / ".git/finished").read_text() == writer
+        checker, editor = (repo / ".git/launches").read_text().splitlines()
+        assert checker == writer and checker != editor
+        assert (repo / ".git/finished").read_text() == editor
         evidence = verify(repo, scenario, initial)
         log("verification", rows=page, before=(repo / ".git/before").read_text(),
-            after=evidence, writer=writer)
+            after=evidence, writer=writer, editor=editor)
         assert all(evidence[k]["code"] == 0 for k in ("tests","auth","rate","tax","ts","expiry"))
         assert "Ran 4 tests" in evidence["tests"]["output"]
         assert evidence["expiry"]["output"].strip() == "[True, False, False] False"

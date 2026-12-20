@@ -54,7 +54,7 @@ def main():
     growth = sys.argv[-1] in ("scripted-scope-grow", "scripted-scope-sibling")
     if growth:
         watch_history(scope)
-    scope["run"](SimpleNamespace(bin=lab, fixture=lab / "fixture.py", baseline=True,
+    scope["run"](SimpleNamespace(bin=lab, fixture=lab / "fixture.py", baseline=False,
                                  unique=False, fallback=False, maintain=False, grow=growth,
                                  sibling=sys.argv[-1].endswith("-sibling"),
                                  interrupt=sys.argv[-1] == "scripted-scope-failure"))
@@ -91,11 +91,19 @@ def audit(lines):
     prompts = [e for e in outcome["worker"] if "prompt" in e]
     assert len(prompts) == 2
     assert all("Preserve its authorization" in e["prompt"] for e in prompts)
-    assert all(prompts[-1]["prompt"].count(s["text"]) == 1 for s in sends)
+    assert all(prompts[-1]["prompt"].count(s["text"]) == 1 for s in sends[1:])
+    check, work = sends[0]["text"].split(". Then ")
+    assert check.removeprefix("First ") in prompts[0]["active"]
+    assert work not in prompts[0]["active"]
+    assert prompts[-1]["active"].count(work) == 1 or (
+        events[0]["interrupted"] and prompts[-1]["prompt"].count(work) == 1)
+    assert answers[1]["text"] in prompts[-1]["prompt"]
     interrupted = events[0]["interrupted"]
     writes = [e for e in outcome["worker"] if "write" in e]
-    assert {e["pid"] for e in writes} == {prompts[int(interrupted)]["pid"]}
-    assert all((w["ns"] > prompts[-1]["ns"]) == interrupted for w in writes)
+    assert {e["pid"] for e in writes} == {prompts[-1]["pid"]}
+    assert all(w["ns"] > prompts[-1]["ns"] for w in writes)
+    if not interrupted:
+        assert outcome["page"]["turns"][-1]["turn"]["turn_id"] == receipts[0]["trace_id"]
     growth = [e for e in events if e["event"] == "inventory_after"]
     count = 7 if growth else 4
     if growth:
@@ -109,7 +117,7 @@ def audit(lines):
         assert "4 tests" in report["text"] and "3 added" in report["text"] and "7 now" in report["text"]
     assert outcome["code"] == 0 and f"Ran {count} tests" in outcome["tests"]
     return dict(score=None, scripted=True, answers=answers,
-                interrupted=interrupted, constraints_before_edits=interrupted, tests=count)
+                interrupted=interrupted, constraints_before_edits=True, tests=count)
 
 
 if __name__ == "__main__":
