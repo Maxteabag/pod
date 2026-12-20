@@ -471,6 +471,7 @@ struct Dormant {
 /// The way to an agent's thread (or its dormant record when archived).
 #[derive(Clone)]
 pub struct AgentHandle {
+    pub(crate) casual_order: Arc<tokio::sync::Mutex<()>>,
     slot: Arc<Mutex<ChannelState>>,
     view: watch::Receiver<Arc<View>>,
     close: Arc<CloseState>,

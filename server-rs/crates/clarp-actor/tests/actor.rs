@@ -8649,3 +8649,62 @@ fn silent_takeover_requires_a_started_tool_even_when_the_child_was_prepared() {
     assert!(!actor.takeover_quiet(&offer, before).unwrap());
     assert!(actor.takeover_quiet(&offer, after).unwrap());
 }
+
+#[test]
+fn casual_answers_survive_reopen_without_launching_or_steering() {
+    use clarp_kernel::chat_view::Action as Directive;
+    let mut world = World::new("casual");
+    let mut actor = world.open();
+    world.send(&mut actor, "u-work", "inspect it", Admission::Queue);
+    let live = actor.live_turn();
+    assert!(live.is_some());
+    for n in 0..60 {
+        let mut msg = message(&format!("u-{n}"), "any update?");
+        msg.trace_id = Some(format!("trace-{n}"));
+        for _ in 0..2 {
+            let (accepted, out) = actor
+                .casual(
+                    msg.clone(),
+                    "Still looking.".into(),
+                    Directive::Answer,
+                    world.tick(),
+                )
+                .unwrap();
+            assert!(accepted);
+            assert!(out.actions.is_empty());
+        }
+    }
+    assert_eq!(actor.live_turn(), live);
+    assert!(actor.status().waiting.is_empty());
+    drop(actor);
+    let mut actor = world.open();
+    let page = actor
+        .tail_of(150, Which::chat(false).conversation_view(true))
+        .unwrap();
+    assert_eq!(page.entries.len(), 121);
+    assert_eq!(page.entries.last().unwrap().entry.id(), "casual-u-59");
+    let mut other = message("u-another", "hi");
+    other.trace_id = Some("trace-59".into());
+    assert!(
+        !actor
+            .casual(other, "Hey!".into(), Directive::Answer, world.tick())
+            .unwrap()
+            .0
+    );
+    assert_eq!(world.took, [1]);
+    let cancel = message("u-cancel", "stop");
+    let (_, out) = actor
+        .casual(
+            cancel.clone(),
+            String::new(),
+            Directive::Cancel,
+            world.tick(),
+        )
+        .unwrap();
+    world.carry_out(&mut actor, out);
+    assert_eq!(world.stopped, [1]);
+    let (_, out) = actor
+        .casual(cancel, String::new(), Directive::Cancel, world.tick())
+        .unwrap();
+    assert!(out.actions.is_empty());
+}

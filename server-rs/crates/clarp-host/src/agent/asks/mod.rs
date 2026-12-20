@@ -114,6 +114,7 @@ impl Worker {
             | Ask::Steer { .. }
             | Ask::TakeOver { .. }
             | Ask::Reword { .. }
+            | Ask::Casual { .. }
             | Ask::Note { .. }
             | Ask::TransitCheckpointHeld { .. }
             | Ask::TakeoverHeld { .. }

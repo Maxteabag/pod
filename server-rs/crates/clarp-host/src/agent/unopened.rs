@@ -141,6 +141,7 @@ pub fn dormant(setup: Setup) -> AgentHandle {
         experience_quiet_since_ms: None,
     }))));
     AgentHandle {
+        casual_order: Arc::default(),
         slot,
         view,
         close: Arc::default(),
@@ -203,6 +204,7 @@ pub fn prepare(setup: Setup) -> (AgentHandle, Unopened) {
         retire_at,
     );
     let handle = AgentHandle {
+        casual_order: Arc::default(),
         slot,
         view,
         close,

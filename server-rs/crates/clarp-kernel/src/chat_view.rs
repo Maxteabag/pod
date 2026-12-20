@@ -1,4 +1,4 @@
-//! The two client projections of a chat (issue 702).
+//! The client projections of a chat (issue 702).
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -6,6 +6,7 @@ use serde_json::Value;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum View {
+    Casual,
     Conversation,
     #[default]
     Session,
@@ -16,6 +17,8 @@ impl View {
         let trimmed = crate::python::strip(value);
         if trimmed.eq_ignore_ascii_case("conversation") {
             Some(Self::Conversation)
+        } else if trimmed.eq_ignore_ascii_case("casual") {
+            Some(Self::Casual)
         } else if trimmed.eq_ignore_ascii_case("session") {
             Some(Self::Session)
         } else {
@@ -25,12 +28,16 @@ impl View {
 
     pub fn word(self) -> &'static str {
         match self {
+            Self::Casual => "casual",
             Self::Conversation => "conversation",
             Self::Session => "session",
         }
     }
 
     pub fn reminder(self, session: &str) -> String {
+        if self == Self::Casual {
+            return "The user is texting. Their request has already been acknowledged. Do the work. Follow corrections immediately. Send a short pod-admin tell-user update only for a meaningful discovery or a blocker needing their input. Give the verified outcome in your final reply, in their language. Be conversational, with bullets and detail when helpful. Never narrate machinery, tool traces, availability or internal handoffs.".into();
+        }
         if self != Self::Conversation {
             return String::new();
         }
@@ -94,4 +101,26 @@ pub fn strip_prompt_context(text: &str) -> Option<String> {
     }
     visible.push_str(tail);
     Some(crate::python::strip(&visible).into())
+}
+
+/// Only a direct request from the user can select Cancel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Answer,
+    Cancel,
+    Work,
+    Steer,
+}
+
+#[test]
+fn casual_is_explicit_and_does_not_change_existing_reminders() {
+    assert_eq!(View::default(), View::Session);
+    assert_eq!(View::parse(" Casual "), Some(View::Casual));
+    assert_eq!(View::Casual.word(), "casual");
+    assert_eq!(View::Session.reminder("oak"), "");
+    assert!(
+        View::Conversation
+            .reminder("oak")
+            .starts_with("Conversation view:")
+    );
 }

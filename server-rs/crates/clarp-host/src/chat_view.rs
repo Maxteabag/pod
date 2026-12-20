@@ -66,7 +66,7 @@ pub(crate) async fn set(
     let view = raw
         .as_str()
         .and_then(View::parse)
-        .ok_or_else(|| bad("chat_view must be one of: conversation, session"))?;
+        .ok_or_else(|| bad("chat_view must be one of: conversation, session, casual"))?;
     if !app
         .fleet
         .set_chat_view(member.record.agent_id.clone(), session.to_owned(), view)

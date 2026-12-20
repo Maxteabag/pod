@@ -337,7 +337,7 @@ fn manifest(app: &App, db: &Connection, d: &FeatureDescriptor, keeper: Option<&V
     Ok(manifest)
 }
 
-pub(super) fn managed(app: &App) -> bool {
+pub(crate) fn managed(app: &App) -> bool {
     app.config.org_url.is_some()
         || std::env::var("POD_HOST_MODE").as_deref() == Ok("managed")
         || app.org.gateway(&app.config.gateway).host_mode == HostMode::Managed

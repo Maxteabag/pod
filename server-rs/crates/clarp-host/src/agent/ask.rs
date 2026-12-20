@@ -214,6 +214,12 @@ pub(super) enum Ask {
         answer: Answer<Reworded>,
     },
     /// The Host says something quiet in the conversation, once under its id.
+    Casual {
+        message: Box<Message>,
+        reply: String,
+        action: clarp_kernel::chat_view::Action,
+        answer: Answer<bool>,
+    },
     Note {
         id: String,
         text: String,
@@ -505,6 +511,7 @@ impl Ask {
             Self::TakeOver { .. } => "TakeOver",
             Self::Steer { .. } => "Steer",
             Self::Reword { .. } => "Reword",
+            Self::Casual { .. } => "Casual",
             Self::Note { .. } => "Note",
             Self::KeeperEvents { .. } => "KeeperEvents",
             Self::GoalEvents { .. } => "GoalEvents",

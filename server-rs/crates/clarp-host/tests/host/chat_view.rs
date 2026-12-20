@@ -321,3 +321,92 @@ fn only_new_user_text_turns_get_the_enabled_instruction() {
         assert!(host.turns(session).iter().any(|row| row["text"] == text));
     }
 }
+
+#[test]
+fn casual_http_answers_during_tool_work_and_keeps_the_final() {
+    let root = PathBuf::from(format!(
+        "/var/tmp/casual-sandbox-mirror-{}-{}",
+        std::process::id(),
+        HOSTS.fetch_add(1, Ordering::SeqCst)
+    ));
+    std::fs::create_dir(&root).unwrap();
+    let place = Place { root };
+    for dir in [
+        place.root.join("work"),
+        sealed::home(&place.root),
+        place.root.join("tmp"),
+    ] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    assert!(
+        place
+            .command("git")
+            .args(["init", "-q"])
+            .arg(place.root.join("work"))
+            .status()
+            .unwrap()
+            .success()
+    );
+    let claude = place.root.join("claude");
+    program(&claude, CLAUDE);
+    let host = place.start_in(
+        "sandbox-token",
+        &["--launcher", "direct"],
+        &[("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())],
+    );
+    assert_eq!(host.get("/peers"), json!([]));
+    let made = host.post("/agents", json!({"name":"Mirror","backend":"claude"}));
+    let session = made["session"].as_str().unwrap();
+    let set = |view: &str| {
+        assert_eq!(
+            host.post(
+                "/agent-chat-view",
+                json!({"session":session,"chat_view":view})
+            )["chat_view"],
+            view
+        )
+    };
+    let send = |id: &str, text: &str| {
+        host.post(
+            "/send",
+            json!({"session":session,"input_kind":"text","text":text,"client_msg_id":id}),
+        )
+    };
+    let log = || {
+        host.get(&format!("/log?session={session}&view=casual"))["turns"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    set("casual");
+    send("inspect", "Check the directory");
+    wait_for("worker output", || {
+        host.turns(session).iter().any(|r| r["text"] == "One file.")
+    });
+    for _ in 0..2 {
+        assert_eq!(send("check", "status")["queued"], false);
+    }
+    let rows = log();
+    assert_eq!(rows.iter().filter(|r| r["text"] == "status").count(), 1);
+    assert!(
+        rows.iter()
+            .any(|r| r["id"] == "casual-u-check" && r["role"] == "assistant")
+    );
+    assert!(
+        rows.iter()
+            .all(|r| r["view"] == "casual" && r["text"] != "I am reading.")
+    );
+    std::fs::write(place.root.join("finish"), []).unwrap();
+    wait_for("worker completion", || {
+        log().iter().any(|r| r["text"] == "One file.")
+    });
+    assert_eq!(
+        std::fs::read_to_string(place.root.join("prompts.jsonl"))
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+    set("conversation");
+    set("session");
+}

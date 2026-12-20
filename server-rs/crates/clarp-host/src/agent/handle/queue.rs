@@ -1,6 +1,21 @@
 use super::*;
 
 impl AgentHandle {
+    pub(crate) async fn casual(
+        &self,
+        message: Message,
+        reply: String,
+        action: clarp_kernel::chat_view::Action,
+    ) -> Result<bool, Unavailable> {
+        self.ask(|answer| Ask::Casual {
+            message: Box::new(message),
+            reply,
+            action,
+            answer,
+        })
+        .await
+    }
+
     pub async fn queue(&self) -> Result<(Vec<Waiting>, QueueState), Unavailable> {
         let dormant_queue = {
             let view = self.view.borrow().clone();
