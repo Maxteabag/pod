@@ -4,6 +4,7 @@
 //! button confirmation logic live in [`clarp_presenter::forms`]; this module
 //! keeps only the in-place Slint `VecModel<FormRow>` cache and bridge callbacks.
 
+use crate::control::bindings::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -335,18 +336,18 @@ fn with_engine(id: &str, change: impl FnOnce(&mut clarp_engine::Engine)) {
 
 pub fn bind(window: &AppWindow) {
     let bridge = window.global::<ArtifactBridge>();
-    bridge.on_form_text(|id, key, text| {
+    bridge.bind_form_text(|id, key, text| {
         with_engine(&id, |e| e.set_render_spec_value(&id, &key, Answer::Str(text.to_string())))
     });
-    bridge.on_form_toggle(|id, key, on| {
+    bridge.bind_form_toggle(|id, key, on| {
         with_engine(&id, |e| e.set_render_spec_value(&id, &key, Answer::Bool(on)))
     });
-    bridge.on_form_choose(|id, key, value| {
+    bridge.bind_form_choose(|id, key, value| {
         with_engine(&id, |e| e.set_render_spec_value(&id, &key, Answer::Str(value.to_string())))
     });
-    bridge.on_form_send(|id| with_engine(&id, |e| e.send_render_spec(&id)));
+    bridge.bind_form_send(|id| with_engine(&id, |e| e.send_render_spec(&id)));
     bridge.on_form_rows(|id| model_of(&id));
-    bridge.on_form_retry(|id| with_engine(&id, |e| e.retry_render_spec(&id)));
-    bridge.on_form_press(|id, action| press(&id, &action));
-    bridge.on_form_confirm_answer(confirmed);
+    bridge.bind_form_retry(|id| with_engine(&id, |e| e.retry_render_spec(&id)));
+    bridge.bind_form_press(|id, action| press(&id, &action));
+    bridge.bind_form_confirm_answer(confirmed);
 }

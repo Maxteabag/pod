@@ -1,5 +1,6 @@
 //! Organization rooms list, message timeline, SSE streaming, stop/resume, and peer cards.
 
+use crate::control::bindings::*;
 use clarp_core::org_client::{OrgCreateRoom, OrgRoomStreamEvent, OrgSendRoomMessage};
 use clarp_net::org::OrgRoomStreamSignal;
 use slint::{ComponentHandle, SharedString};
@@ -225,19 +226,19 @@ fn run_select_room(window: &AppWindow, room_id: String) {
 
 pub(super) fn wire(bridge: &OrgBridge<'_>) {
     // ---- Rooms callbacks
-    bridge.on_refresh_rooms(|| {
+    bridge.bind_refresh_rooms(|| {
         if let Some(window) = crate::window() {
             run_refresh_rooms(&window);
         }
     });
 
-    bridge.on_select_room(|room_id| {
+    bridge.bind_select_room(|room_id| {
         if let Some(window) = crate::window() {
             run_select_room(&window, room_id.to_string());
         }
     });
 
-    bridge.on_create_room(|| {
+    bridge.bind_create_room(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else {
             return;
@@ -281,7 +282,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 
-    bridge.on_send_room_message(|| {
+    bridge.bind_send_room_message(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else {
             return;
@@ -334,7 +335,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 
-    bridge.on_toggle_room_stopped(|| {
+    bridge.bind_toggle_room_stopped(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else {
             return;
@@ -386,7 +387,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 
-    bridge.on_load_peer_card(|| {
+    bridge.bind_load_peer_card(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else {
             return;

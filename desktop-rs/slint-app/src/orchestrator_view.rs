@@ -1,6 +1,7 @@
 //! The orchestrator dialog (OrchestratorDialog.qml): its fields take the
 //! Host's settings each time they finish loading; Save sends them back.
 
+use crate::control::bindings::*;
 use std::rc::Rc;
 
 use clarp_engine::Change;
@@ -50,12 +51,12 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change], reduced: bool)
 
 pub fn wire(window: &AppWindow) {
     let bridge = window.global::<OrchestratorBridge>();
-    bridge.on_close(|| {
+    bridge.bind_close(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             crate::profile_view::close(&app, &window);
         }
     });
-    bridge.on_save(|| {
+    bridge.bind_save(|| {
         let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
         let bridge = window.global::<OrchestratorBridge>();
         let pick = |list: slint::ModelRc<slint::SharedString>, index: i32| list.row_data(index.max(0) as usize).map(|s| s.to_string()).unwrap_or_default();

@@ -1,0 +1,379 @@
+//! One inventory for keyboard/menu actions, Slint callbacks and Host commands.
+use super::{bindings::CALLBACKS, *};
+use std::any::Any;
+pub(crate) struct DesktopCommandRegistry;
+
+pub(super) enum Input<'a> {
+    Native(Box<dyn Any>),
+    Shortcut(&'a Rc<App>, &'a AppWindow, &'a str),
+    Remote(&'a Rc<App>, &'a AppWindow, &'a Value),
+}
+
+macro_rules! commands {
+    ($($variant:ident $id:literal $schema:literal;)*) => {
+        #[derive(Debug,Clone,Copy,PartialEq,Eq)]
+        pub(crate) enum DesktopCommand { Callback(usize), Shortcut, $($variant,)* }
+        const DEFINITIONS:&[(DesktopCommand,&str,&str)]=&[
+            $((DesktopCommand::$variant,$id,$schema),)*
+        ];
+    }
+}
+commands! {
+    SettingSet "setting.set" "key value:any";
+    SettingPatch "setting.patch" "patch:object";
+    HostAdd "host.add" "url name? pairing_code? token? activate?:boolean";
+    HostSwitch "host.switch" "host_id? name?";
+    HostEdit "host.edit" "host_id name? url?";
+    HostRemove "host.remove" "host_id? name?";
+    MenuSet "menubar.set" "tabs:array pinned_dashboards?:array";
+    MenuAdd "menubar.add" "tab index?:integer";
+    MenuRemove "menubar.remove" "tab";
+    MenuReorder "menubar.reorder" "tabs:array";
+    MenuPin "menubar.pin_dashboard" "dashboard_id";
+    MenuUnpin "menubar.unpin_dashboard" "dashboard_id";
+    NavOpen "nav.open" "route";
+    ChatOpen "chat.open" "session host_id?";
+    AudioMute "audio.mute" "";
+    AudioUnmute "audio.unmute" "";
+    OracleStart "oracle.start" "fresh?:boolean contact?";
+    OracleStop "oracle.stop" "";
+    CallStart "call.start" "session";
+    CallEnd "call.end" "";
+    SheetDismiss "sheet.dismiss" "";
+    PresetApply "preset.apply" "settings?:object route? host_id?";
+    Refresh "state.refresh" "";
+    Back "nav.back" "";
+    Section "nav.settings_section" "section";
+    Search "nav.search_open" "query?";
+    SearchClose "nav.search_close" "";
+    Artifact "open.artifact" "id";
+    Decision "open.decision" "id";
+    Story "open.story" "id";
+    Dashboard "open.dashboard" "id";
+    Media "open.media" "id";
+    Goal "open.goal" "id";
+    New "chat.new" "name? backend? model? cwd? persona?";
+    Pin "chat.pin" "session?";
+    Unpin "chat.unpin" "session?";
+    Snooze "chat.snooze" "session? duration?";
+    Wake "chat.unsnooze" "session?";
+    Mute "chat.mute" "session?";
+    Unmute "chat.unmute" "session?";
+    Archive "chat.archive" "session?";
+    Restore "chat.unarchive" "session?";
+    Scroll "chat.scroll_to" "message_id";
+    Filter "chat.filter" "query";
+    Work "chat.toggle_work_details" "";
+    Set "composer.set" "text";
+    Append "composer.append" "text";
+    Clear "composer.clear" "";
+    Send "composer.send" "text?";
+    Stop "composer.stop_generation" "";
+    Record "composer.dictation_start" "";
+    Finish "composer.dictation_stop" "";
+    MicOff "call.mute" "";
+    MicOn "call.unmute" "";
+    Speaker "call.speaker_toggle" "";
+    Add "call.add_agent" "session";
+    Remove "call.remove_agent" "session";
+    Hold "call.hold_agent" "session";
+    Resume "call.resume_agent" "session";
+    Switch "call.switch_agent" "session";
+    StudioOpen "theme_studio.open" "theme_id?";
+    StudioClose "theme_studio.close" "";
+    Token "theme_studio.set_token" "key value:any";
+    Preview "theme_studio.preview" "source?";
+    Save "theme_studio.save" "name?";
+    Reset "theme_studio.reset" "";
+    Delete "theme_studio.delete" "theme_id";
+    Resolve "decision.resolve" "id option_id? custom_text?";
+    Dismiss "decision.dismiss" "id";
+    Next "story.next" "";
+    Prev "story.prev" "";
+    Close "story.close" "";
+    Artifacts "panel.artifacts_toggle" "";
+    Sidebar "panel.sidebar_toggle" "";
+    Inspector "panel.inspector_toggle" "";
+    Window "window.new" "";
+    Focus "window.focus" "";
+    Pointer "window.pointer" "x:number y:number phase? button?";
+    Key "window.key" "text phase?";
+    Quit "app.quit" "";
+    TrayMute "app.tray_mute" "muted:boolean";
+    Check "app.check_update" "";
+    Apply "app.apply_update" "";
+    Reload "app.reload" "";
+    Copy "app.copy_diagnostics" "";
+    Account "account.switch" "provider profile";
+}
+
+pub(super) fn legacy_ids() -> Vec<&'static str> {
+    DEFINITIONS
+        .iter()
+        .take_while(|r| r.0 != DesktopCommand::Back)
+        .map(|r| r.1)
+        .collect()
+}
+
+fn schema(fields: &str) -> Value {
+    let mut properties = json!({});
+    let mut required = Vec::new();
+    for field in fields.split_whitespace() {
+        let (key, ty) = field.split_once(':').unwrap_or((field, "string"));
+        if !key.ends_with('?') {
+            required.push(key)
+        }
+        properties[key.trim_end_matches('?')] = match ty {
+            "any" => json!({}),
+            "array" => json!({"type":"array","items":{"type":"string"}}),
+            "MessageBlock" => schema("message_id index:integer"),
+            "ModuleJanitorDraft" => schema(
+                "hook:integer tier:integer debounce interval idle model prompt active:boolean",
+            ),
+            _ => json!({"type":ty}),
+        };
+    }
+    json!({"type":"object","properties":properties,"required":required})
+}
+
+fn callback_schema(args: &str) -> Value {
+    schema(
+        &args
+            .split(',')
+            .filter(|s| *s != "-")
+            .enumerate()
+            .map(|(i, ty)| {
+                let kind = match ty {
+                    "int" => "integer",
+                    "bool" => "boolean",
+                    "length" | "float" => "number",
+                    other => other,
+                };
+                format!("arg{i}:{kind}")
+            })
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
+}
+
+fn description(id: &str) -> String {
+    match id {
+        "window.pointer" => {
+            "Dispatch a click, press, move or release at logical x,y. Button defaults to left."
+                .into()
+        }
+        "window.key" => {
+            "Dispatch text to the focused control. Phase is tap, press or release.".into()
+        }
+        "window.new" => "Launch a new Desktop process".into(),
+        "app.reload" => "Refresh the current surface".into(),
+        "panel.inspector_toggle" => "Toggle the active agent profile".into(),
+        "chat.scroll_to" => "Reveal a message ID, top or bottom".into(),
+        "theme_studio.delete" => "Delete the custom theme slot".into(),
+        "theme_studio.set_token" => "Edit an existing dotted path in the Studio draft".into(),
+        "call.add_agent" => "Join another agent on an independent voice stream".into(),
+        "call.switch_agent" => "Resume one agent and hold the other voice streams".into(),
+        _ => id.replace(['.', '_'], " "),
+    }
+}
+fn inventory() -> Vec<(DesktopCommand, Value)> {
+    let mut rows = Vec::new();
+    let mut push = |cmd, id: &str, description: String, params: Value| {
+        let category = id.trim_start_matches("ui.").split('.').next().unwrap();
+        rows.push((
+            cmd,
+            json!({"id":id,"category":category,"description":description,"params_schema":params}),
+        ));
+    };
+    for &(cmd, id, params) in DEFINITIONS {
+        push(cmd, id, description(id), schema(params));
+    }
+    for (index, &(id, label, args)) in CALLBACKS.iter().enumerate() {
+        push(
+            DesktopCommand::Callback(index),
+            id,
+            label.into(),
+            callback_schema(args),
+        );
+    }
+    push(
+        DesktopCommand::Shortcut,
+        "desktop.run",
+        "Run a Desktop menu or shortcut action by name".into(),
+        schema("action"),
+    );
+    for (action, label) in crate::keymap::actions() {
+        push(
+            DesktopCommand::Shortcut,
+            &format!("shortcut.{action}"),
+            label,
+            schema(""),
+        );
+    }
+    for route in include_str!("forwarding.txt").lines() {
+        let (source, target) = route.rsplit_once(' ').unwrap();
+        let (_, descriptor) = rows
+            .iter_mut()
+            .find(|(_, v)| v["id"] == target)
+            .expect("unregistered component route");
+        if descriptor["component_callbacks"].is_null() {
+            descriptor["component_callbacks"] = json!([])
+        }
+        descriptor["component_callbacks"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!(source.split_whitespace().next().unwrap()));
+    }
+    rows
+}
+thread_local! {
+    static COMMANDS:Vec<(DesktopCommand,Value)>=inventory();
+}
+
+fn disabled(cmd: DesktopCommand, chat: bool, overlay: &str) -> Option<&'static str> {
+    use DesktopCommand::*;
+    match cmd {
+        Callback(i) if !bindings::bound(i) => Some("window unavailable"),
+        Set | Append | Clear | Send | Stop | Record | Work | Scroll if !chat => Some("open a chat"),
+        StudioClose | Token | Preview | Save | Reset if overlay != "theme-studio" => {
+            Some("open Theme Studio")
+        }
+        Next | Prev | Close if overlay != "stories" => Some("open a story"),
+        MicOff | MicOn | Speaker | Add | Remove | Hold | Resume | Switch
+            if voice::active() != Some("call") =>
+        {
+            Some("start a call")
+        }
+        Account => Some("provider profiles unavailable on Desktop"),
+        Check | Apply if crate::app_update::row(false).is_none() => {
+            Some("no built-in updater on this platform")
+        }
+        _ => None,
+    }
+}
+
+impl DesktopCommandRegistry {
+    pub(super) fn catalog(chat: bool, overlay: &str) -> Value {
+        COMMANDS.with(|rows| {
+            Value::Array(
+                rows.iter()
+                    .map(|(cmd, entry)| {
+                        let mut row = entry.clone();
+                        let why = disabled(*cmd, chat, overlay);
+                        row["available"] = json!(why.is_none());
+                        if let Some(reason) = why {
+                            row["disabled_reason"] = json!(reason)
+                        }
+                        row
+                    })
+                    .collect(),
+            )
+        })
+    }
+    pub(crate) fn tray(cmd: DesktopCommand, params: Value) -> Result<(), String> {
+        let (Some(app), Some(w)) = (crate::app(), crate::window()) else {
+            return Err("window unavailable".into());
+        };
+        Self::execute(cmd, Input::Remote(&app, &w, &params)).map(drop)
+    }
+
+    pub(crate) fn shortcut(app: &Rc<App>, w: &AppWindow, action: &str) -> bool {
+        Self::execute(DesktopCommand::Shortcut, Input::Shortcut(app, w, action)).is_ok()
+    }
+
+    pub(super) async fn remote(
+        app: &Rc<App>,
+        w: &AppWindow,
+        net: &Channel,
+        c: &Value,
+        generation: u64,
+    ) -> Result<(), String> {
+        let id = field(c, "action")?;
+        let cmd = COMMANDS
+            .with(|rows| rows.iter().find(|(_, v)| v["id"] == id).map(|r| r.0))
+            .ok_or("unknown command")?;
+        if let Some(reason) = disabled(cmd, !app.active_session().is_empty(), &w.get_overlay()) {
+            return Err(reason.into());
+        }
+        let params = &c["params"];
+        let input = if let Some(action) = id.strip_prefix("shortcut.") {
+            Input::Shortcut(app, w, action)
+        } else {
+            Input::Remote(app, w, params)
+        };
+        if Self::execute(cmd, input)?.is_none() {
+            super::legacy(app, w, net, c, generation).await?
+        }
+        Ok(())
+    }
+
+    // Only the Host/settings transactions need the asynchronous continuation.
+    pub(super) fn execute(cmd: DesktopCommand, input: Input<'_>) -> Result<Option<Value>, String> {
+        use DesktopCommand::*;
+        match (cmd, input) {
+            (Callback(i), args) => bindings::invoke(i, args).map(Some),
+            (Shortcut, Input::Shortcut(app, w, action)) => {
+                crate::commands::dispatch::run(app, w, action)
+                    .then_some(Some(Value::Null))
+                    .ok_or_else(|| "action unavailable".into())
+            }
+            (Shortcut, Input::Remote(app, w, p)) => {
+                Self::execute(cmd, Input::Shortcut(app, w, field(p, "action")?))
+            }
+            (
+                SettingSet | SettingPatch | HostAdd | HostSwitch | HostEdit | HostRemove | MenuSet
+                | MenuAdd | MenuRemove | MenuReorder | MenuPin | MenuUnpin | NavOpen | ChatOpen
+                | AudioMute | AudioUnmute | OracleStart | OracleStop | CallStart | CallEnd
+                | SheetDismiss | PresetApply | Refresh | Add | Remove,
+                Input::Remote(..),
+            ) => Ok(None),
+            (_, Input::Remote(app, w, p)) => {
+                super::actions::apply(cmd, app, w, p).map(|()| Some(Value::Null))
+            }
+            _ => unreachable!("typed input mismatch"),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../beauty-compiler/tests/desktop_commands.rs"]
+mod coverage;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn actual_upload_contains_every_command_and_component_target() {
+        let mut state = json!({"active_chat":"nova","ui":{"dialog":""}});
+        attach_catalog(&mut state);
+        let mut ids = HashSet::new();
+        for entry in state["commands"].as_array().unwrap() {
+            let id = entry["id"].as_str().unwrap();
+            assert!(ids.insert(id), "duplicate command {id}");
+            assert_eq!(entry["params_schema"]["type"], "object", "{id}");
+            assert!(entry["available"].is_boolean());
+            for field in ["category", "description"] {
+                assert!(
+                    !entry[field].as_str().unwrap().is_empty(),
+                    "{id} missing {field}"
+                );
+            }
+        }
+        assert_eq!(legacy_ids().len(), 23);
+        for &(cmd, id, _) in DEFINITIONS {
+            assert!(ids.contains(id), "{cmd:?} not exported");
+        }
+        for &(id, _, _) in CALLBACKS {
+            assert!(ids.contains(id), "missing {id}")
+        }
+        for (action, _) in crate::keymap::actions() {
+            assert!(ids.contains(format!("shortcut.{action}").as_str()))
+        }
+        for route in include_str!("forwarding.txt").lines() {
+            let (_, id) = route.rsplit_once(' ').unwrap();
+            assert!(ids.contains(id), "unregistered component route {route}");
+        }
+    }
+}

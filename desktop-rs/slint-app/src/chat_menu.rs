@@ -8,6 +8,7 @@
 //! profile. The menu also opens the agent's artifacts (its profile's
 //! Artifacts).
 
+use crate::control::bindings::*;
 use clarp_engine::Engine;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
@@ -202,7 +203,7 @@ pub fn artifacts(app: &std::rc::Rc<App>, window: &AppWindow) {
 
 pub fn wire(window: &AppWindow) {
     let menu = window.global::<ChatMenu>();
-    menu.on_fork_from(|pane, id, revision| {
+    menu.bind_fork_from(|pane, id, revision| {
         if let Some(app) = crate::app() {
             let session = app.session_of(&pane);
             let mut engine = app.engine.borrow_mut();
@@ -218,14 +219,14 @@ pub fn wire(window: &AppWindow) {
             crate::pump_now(&app);
         }
     });
-    menu.on_next_branch(|pane| {
+    menu.bind_next_branch(|pane| {
         if let Some(app) = crate::app() {
             let session = app.session_of(&pane);
             app.engine.borrow_mut().next_branch(&pane, &session);
             crate::pump_now(&app);
         }
     });
-    menu.on_follow_branch(|pane, target, compare| {
+    menu.bind_follow_branch(|pane, target, compare| {
         if let Some(app) = crate::app() {
             let session = app.session_of(&pane);
             let mut engine = app.engine.borrow_mut();
@@ -241,7 +242,7 @@ pub fn wire(window: &AppWindow) {
             }
         }
     });
-    menu.on_clear_history(|| {
+    menu.bind_clear_history(|| {
         if let Some(window) = crate::window() {
             if window.global::<ChatMenu>().get_submenu() == "history" {
                 close(&window);
@@ -250,7 +251,7 @@ pub fn wire(window: &AppWindow) {
             }
         }
     });
-    menu.on_open_history(|pane| {
+    menu.bind_open_history(|pane| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             if window.get_surface() != "chats" || !window.get_overlay().is_empty()
                 || window.get_switcher_open() || crate::launch_view::is_instant_open() { return; }
@@ -267,7 +268,7 @@ pub fn wire(window: &AppWindow) {
             sync_owner(&app, &window);
         }
     });
-    menu.on_switch_history(|pane, choice| {
+    menu.bind_switch_history(|pane, choice| {
         if let (Some(app),Some(window))=(crate::app(),crate::window()) {
             let menu=window.global::<ChatMenu>();
             let session=app.session_of(&pane);
@@ -283,31 +284,31 @@ pub fn wire(window: &AppWindow) {
             crate::pump_now(&app);
         }
     });
-    menu.on_opened(|pane| {
+    menu.bind_opened(|pane| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             open(&app, &window, &pane);
         }
     });
-    menu.on_artifacts(|| {
+    menu.bind_artifacts(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             artifacts(&app, &window);
         }
     });
-    menu.on_loaded_skills(|| {
+    menu.bind_loaded_skills(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             let session = app.session_of(&window.global::<ChatMenu>().get_open());
             close(&window);
             crate::skills_inspector_view::open(&app, &window, (!session.is_empty()).then_some(session.as_str()));
         }
     });
-    menu.on_search_in_chat(|| {
+    menu.bind_search_in_chat(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             let pane = window.global::<ChatMenu>().get_open().to_string();
             close(&window);
             crate::find_view::open_in(&app, &window, &pane);
         }
     });
-    menu.on_pick(|submenu, value| {
+    menu.bind_pick(|submenu, value| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             pick(&app, &window, &submenu, &value);
             crate::pump_now(&app);

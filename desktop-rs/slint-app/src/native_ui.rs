@@ -1,4 +1,5 @@
 //! Native controls shared by the dashboard surface and the artifact pane.
+use crate::control::bindings::*;
 use crate::{
     App, AppWindow, ArtifactPanelBridge, DashActionButton, DashBand, DashBlockView, DashChartBar,
     DashChoice, DashColumn, DashListRow, DashMetricTile, DashPillItem, DashProgressRow,
@@ -390,27 +391,27 @@ fn suggest_type(bridge: &NativeBridge<'_>, title: &str) {
 
 pub fn wire(window: &AppWindow) {
     let bridge = window.global::<NativeBridge>();
-    bridge.on_filter(|artifact, id, value| {
+    bridge.bind_filter(|artifact, id, value| {
         change(artifact, |state| {
             state.filters.insert(id.to_string(), value.to_string());
         })
     });
-    bridge.on_choose(|artifact, id, value| {
+    bridge.bind_choose(|artifact, id, value| {
         change(artifact, |state| {
             state.tabs.insert(id.to_string(), value.to_string());
         })
     });
-    bridge.on_expand(|artifact, id, value| {
+    bridge.bind_expand(|artifact, id, value| {
         change(artifact, |state| {
             state.expanded.insert(id.to_string(), value);
         })
     });
-    bridge.on_sort(|artifact, id, column| {
+    bridge.bind_sort(|artifact, id, column| {
         change(artifact, |state| {
             state.sort(id.to_string(), column as usize)
         })
     });
-    bridge.on_select_row(|artifact, id, index| {
+    bridge.bind_select_row(|artifact, id, index| {
         let Some(window) = crate::window() else {
             return;
         };
@@ -444,12 +445,12 @@ pub fn wire(window: &AppWindow) {
             }
         }
     });
-    bridge.on_run_action(run_action);
-    bridge.on_answer_send(answer_send);
-    bridge.on_link(|url| link(&url));
-    bridge.on_refresh(|| command(NativeCommand::Refresh));
-    bridge.on_share(|| command(NativeCommand::Share));
-    bridge.on_cancel_naming(|| {
+    bridge.bind_run_action(run_action);
+    bridge.bind_answer_send(answer_send);
+    bridge.bind_link(|url| link(&url));
+    bridge.bind_refresh(|| command(NativeCommand::Refresh));
+    bridge.bind_share(|| command(NativeCommand::Share));
+    bridge.bind_cancel_naming(|| {
         let (Some(app), Some(window)) = (crate::app(), crate::window()) else {
             return;
         };
@@ -463,7 +464,7 @@ pub fn wire(window: &AppWindow) {
         suggest_type(&ui, &artifact.title);
         ui.set_saving(false);
     });
-    bridge.on_save(|| {
+    bridge.bind_save(|| {
         let Some(window) = crate::window() else {
             return;
         };

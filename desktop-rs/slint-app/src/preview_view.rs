@@ -5,6 +5,7 @@
 //! and conversation. `CLARP_TEST_PREVIEW_FIXTURE=1` shows a fixed catalog
 //! and never runs the helper, for checks.
 
+use crate::control::bindings::*;
 use std::cell::RefCell;
 use std::process::{Command, Stdio};
 use std::rc::Rc;
@@ -272,8 +273,8 @@ pub fn run_manager(settings: &clarp_core::settings::Settings) -> ! {
     window.set_window_opacity(crate::opacity::preview(settings));
     MANAGER.with(|m| *m.borrow_mut() = Some(window.as_weak()));
     start(true);
-    window.on_choose(|hash| select(&hash));
-    window.on_done(|| {
+    window.bind_choose(|hash| select(&hash));
+    window.bind_done(|| {
         if let Err(error) = slint::quit_event_loop() {
             eprintln!("clarp-slint: {error}");
         }
@@ -303,8 +304,8 @@ pub fn run_manager(settings: &clarp_core::settings::Settings) -> ! {
 /// Wires the main window's panel and banner.
 pub fn wire(window: &AppWindow) {
     let bridge = window.global::<crate::PreviewBridge>();
-    bridge.on_choose(|hash| select(&hash));
-    bridge.on_update(|| {
+    bridge.bind_choose(|hash| select(&hash));
+    bridge.bind_update(|| {
         let current = STATE.with(|slot| {
             slot.borrow().as_ref().and_then(|s| s.versions.catalog().get("current").and_then(Value::as_str).map(str::to_owned))
         });

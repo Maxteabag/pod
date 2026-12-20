@@ -8,6 +8,7 @@
 //! `close`, or a change of Host ends it. Nothing starts making sound unless
 //! the caller says the user asked to play.
 
+use crate::control::bindings::*;
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -141,29 +142,29 @@ pub fn install(window: &AppWindow) {
 }
 
 fn wire(bridge: &PlaybackBridge<'_>) {
-    bridge.on_toggle(toggle);
-    bridge.on_open_system_player(open_system_player);
-    bridge.on_close_video(close_video);
+    bridge.bind_toggle(toggle);
+    bridge.bind_open_system_player(open_system_player);
+    bridge.bind_close_video(close_video);
     #[cfg(feature = "embedded-webview")]
-    bridge.on_video_visibility_changed(video_web::hide_if_covered);
-    bridge.on_toggle_floating(|| { floating::toggle(); });
+    bridge.bind_video_visibility_changed(video_web::hide_if_covered);
+    bridge.bind_toggle_floating(|| { floating::toggle(); });
     controls::install(bridge);
-    bridge.on_seek_to(|seconds| seek_to(f64::from(seconds)));
-    bridge.on_seek_by(|seconds| seek_by(f64::from(seconds)));
-    bridge.on_toggle_mute(toggle_mute);
-    bridge.on_set_volume(|volume| set_volume(f64::from(volume)));
-    bridge.on_toggle_fullscreen(toggle_fullscreen);
-    bridge.on_silence_audio_queue(|| {
+    bridge.bind_seek_to(|seconds| seek_to(f64::from(seconds)));
+    bridge.bind_seek_by(|seconds| seek_by(f64::from(seconds)));
+    bridge.bind_toggle_mute(toggle_mute);
+    bridge.bind_set_volume(|volume| set_volume(f64::from(volume)));
+    bridge.bind_toggle_fullscreen(toggle_fullscreen);
+    bridge.bind_silence_audio_queue(|| {
         platform::audio::with(platform::audio::Audio::silence);
     });
-    bridge.on_surface_resized(|w, h| {
+    bridge.bind_surface_resized(|w, h| {
         NOW.with(|now| {
             if let Some(video) = now.borrow().as_ref().and_then(|p| p.video.as_ref()) {
                 video.resize(w.max(0) as u32, h.max(0) as u32);
             }
         });
     });
-    bridge.on_key(|key, shift| key_pressed(&key, shift));
+    bridge.bind_key(|key, shift| key_pressed(&key, shift));
 }
 
 /// On these desktop backends the regular card action opens the in-app player.

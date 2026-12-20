@@ -4,6 +4,7 @@
 //! what was there, Ctrl+R returns to the theme's default. The choice is the
 //! theme's alone: every theme remembers its own.
 
+use crate::control::bindings::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -318,9 +319,9 @@ fn finish(app: &Rc<App>, window: &AppWindow, how: Finish) {
 
 pub fn wire(window: &AppWindow) {
     let bridge = window.global::<FontBridge>();
-    bridge.on_edited(|text| with(|app, window| edited(app, window, &text)));
-    bridge.on_moved(|index| with(|app, window| moved(app, window, index)));
-    bridge.on_act(|action| with(|app, window| act(app, window, &action)));
+    bridge.bind_edited(|text| with(|app, window| edited(app, window, &text)));
+    bridge.bind_moved(|index| with(|app, window| moved(app, window, index)));
+    bridge.bind_act(|action| with(|app, window| act(app, window, &action)));
 }
 
 fn with(act: impl FnOnce(&Rc<App>, &AppWindow)) {

@@ -1,5 +1,6 @@
 //! Organization connection health, auth/bootstrap/invite/device/runner, OIDC, and SCIM callbacks.
 
+use crate::control::bindings::*;
 use clarp_core::org_client::{self, OrgOidcConfig};
 use slint::{ComponentHandle, SharedString};
 
@@ -100,13 +101,13 @@ pub(super) fn save_auth_session(window: &AppWindow, session: org_client::OrgAuth
 
 
 pub(super) fn wire(bridge: &OrgBridge<'_>) {
-    bridge.on_check_health(|| {
+    bridge.bind_check_health(|| {
         if let Some(window) = crate::window() {
             run_check_health(&window);
         }
     });
 
-    bridge.on_refresh_token(|| {
+    bridge.bind_refresh_token(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, cfg)) = current_client(&window) else {
             return;
@@ -146,7 +147,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 
-    bridge.on_revoke_device(|| {
+    bridge.bind_revoke_device(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, cfg)) = current_client(&window) else {
             return;
@@ -183,7 +184,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 
-    bridge.on_sign_out(|| {
+    bridge.bind_sign_out(|| {
         let Some(window) = crate::window() else { return };
         stop_room_stream();
         STATE.with(|s| {
@@ -204,7 +205,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         set_status(&window, "Signed out of organization.");
     });
 
-    bridge.on_submit_bootstrap(|| {
+    bridge.bind_submit_bootstrap(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else {
             return;
@@ -251,7 +252,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             Err(message) => message.into(),
         }
     });
-    bridge.on_submit_join(|| {
+    bridge.bind_submit_join(|| {
         let Some(window) = crate::window() else { return };
         let b = window.global::<OrgBridge>();
         if b.get_busy() {
@@ -307,7 +308,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 
-    bridge.on_submit_device_approve(|| {
+    bridge.bind_submit_device_approve(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else {
             return;
@@ -335,7 +336,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 
-    bridge.on_start_device_flow(|| {
+    bridge.bind_start_device_flow(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else {
             return;
@@ -373,7 +374,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 
-    bridge.on_submit_create_runner(|| {
+    bridge.bind_submit_create_runner(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else {
             return;
@@ -407,7 +408,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 
-    bridge.on_load_oidc(|| {
+    bridge.bind_load_oidc(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else {
             return;
@@ -436,7 +437,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 
-    bridge.on_save_oidc(|| {
+    bridge.bind_save_oidc(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else {
             return;
@@ -466,7 +467,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 
-    bridge.on_generate_scim_token(|| {
+    bridge.bind_generate_scim_token(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else {
             return;
@@ -499,7 +500,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 
-    bridge.on_refresh_scim_users(|| {
+    bridge.bind_refresh_scim_users(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else {
             return;
@@ -539,7 +540,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 
-    bridge.on_create_scim_user(|| {
+    bridge.bind_create_scim_user(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else {
             return;
@@ -585,7 +586,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 
-    bridge.on_toggle_scim_user(|user_id, active| {
+    bridge.bind_toggle_scim_user(|user_id, active| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else {
             return;

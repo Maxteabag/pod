@@ -70,7 +70,7 @@ class Handler(BaseHTTPRequestHandler):
                 host.errors.append(("missing bearer", path))
                 return self.send_error(401)
         if path == "/server-info":
-            return self.send(dict(server_id=host.name, name=host.name, capabilities={"features": ["client_control", "chat_view"]}))
+            return self.send(dict(server_id=host.name, name=host.name, capabilities={"features": ["client_control", "chat_view"] + (["client_control_v2"] if host.name == "a" else [])}))
         if path == "/events":
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
@@ -88,7 +88,10 @@ class Handler(BaseHTTPRequestHandler):
             if "secret-" in json.dumps(data) or "test-code" in json.dumps(data):
                 host.errors.append("leaked credential")
             if path.endswith("/state"):
-                assert self.command == "PUT" and path.split("/")[-2] == data["device_id"]
+                if host.name == "a":
+                    assert self.command == "POST" and path == "/client-control/state"
+                else:
+                    assert self.command == "PUT" and path.split("/")[-2] == data["device_id"]
                 host.states.append(data)
             elif path.endswith("/pending"):
                 host.reads += 1
@@ -135,6 +138,36 @@ def exercise(a, b):
     assert a.result("nav")["active_tab"] == "updates"
     a.enqueue("chat", "chat.open", session="nova")
     assert a.result("chat")["active_route"] == "chats/nova"
+    catalog = {item["id"]: item for item in first["commands"]}
+    assert len(catalog) == len(first["commands"])
+    assert set(first["supported_actions"]) <= catalog.keys()
+    abi = Path(__file__).resolve().parents[1] / "src/control/callbacks.txt"
+    for line in abi.read_text().splitlines():
+        owner, name, _, _ = line.split()
+        key = f"ui.{owner.removesuffix('Bridge').lower()}.{name}"
+        assert catalog[key]["params_schema"]["type"] == "object"
+        if owner != "PreviewWindow":
+            assert catalog[key]["available"], key
+    a.enqueue("draft", "composer.set", text="Wave")
+    assert a.result("draft")["ui"]["composer_text"] == "Wave"
+    a.enqueue("append", "composer.append", text=" 2")
+    assert a.result("append")["ui"]["composer_text"] == "Wave 2"
+    a.enqueue("clear", "composer.clear")
+    assert a.result("clear")["ui"]["composer_text"] == ""
+    a.enqueue("filter", "chat.filter", query="nov")
+    assert a.result("filter")["ui"]["search_query"] == "nov"
+    a.enqueue("reset-search", "nav.search_close")
+    assert not a.result("reset-search")["ui"]["search_query"]
+    a.enqueue("studio", "theme_studio.open")
+    opened = a.result("studio")
+    assert opened["ui"]["theme_studio_open"]
+    assert next(x for x in opened["commands"] if x["id"] == "theme_studio.save")["available"]
+    a.enqueue("label", "theme_studio.set_token", key="label", value="Wave Two")
+    assert a.result("label")["ui"]["active_sheet"] == "theme-studio"
+    a.enqueue("close", "ui.studio.cancel")
+    assert not a.result("close")["ui"]["theme_studio_open"]
+    a.enqueue("bad-arg", "ui.appwindow.setting_changed", arg0="theme", arg1="not an int")
+    a.result("bad-arg", "failed")
     a.enqueue("prefs", "setting.patch", patch={"appearance": {"theme": "studio-dark"},
         "language": "en", "chats": {"view": "conversation", "tool_activity": True},
         "shortcuts": {"sidebar": "Ctrl+Alt+9"}})

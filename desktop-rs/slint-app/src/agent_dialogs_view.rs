@@ -3,6 +3,7 @@
 //! (QueueDialog.qml), and the release, retry and terminal actions. The
 //! `AgentDialogs` global shows the state kept here.
 
+use crate::control::bindings::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -332,23 +333,23 @@ pub fn refresh(app: &Rc<App>, window: &AppWindow, changes: &[Change]) {
 pub fn wire(window: &AppWindow) {
     use crate::with_window;
     let globals = window.global::<AgentDialogs>();
-    globals.on_rename_submit(|| with_window(rename_submit));
-    globals.on_assign_mode_chosen(|mode| with_window(|app, window| assign_mode(app, window, &mode)));
-    globals.on_assign_step(|delta| with_window(|app, window| {
+    globals.bind_rename_submit(|| with_window(rename_submit));
+    globals.bind_assign_mode_chosen(|mode| with_window(|app, window| assign_mode(app, window, &mode)));
+    globals.bind_assign_step(|delta| with_window(|app, window| {
         let current = state(|s| MODES.iter().position(|m| *m == s.mode).unwrap_or(0)) as i32;
         let next = MODES[(current + delta).rem_euclid(MODES.len() as i32) as usize];
         assign_mode(app, window, next);
     }));
-    globals.on_assign_submit(|| with_window(assign_submit));
-    globals.on_queue_open(|session| with_window(|app, window| open_queue(app, window, &session)));
-    globals.on_queue_refresh(|| with_window(|app, window| {
+    globals.bind_assign_submit(|| with_window(assign_submit));
+    globals.bind_queue_open(|session| with_window(|app, window| open_queue(app, window, &session)));
+    globals.bind_queue_refresh(|| with_window(|app, window| {
         let session = state(|s| s.queue_session.clone());
         app.engine.borrow_mut().load_turn_queue(&session);
         pump_now(app);
         show(app, window);
     }));
-    globals.on_queue_edited(|id, text| with_window(|_, window| draft(window, &id, text)));
-    globals.on_queue_save(|id, text| with_window(|app, window| {
+    globals.bind_queue_edited(|id, text| with_window(|_, window| draft(window, &id, text)));
+    globals.bind_queue_save(|id, text| with_window(|app, window| {
         let trimmed = text.trim();
         let session = state(|s| s.queue_session.clone());
         if trimmed.is_empty() || app.engine.borrow().queued_turn_saving(&session, &id) {
@@ -358,25 +359,25 @@ pub fn wire(window: &AppWindow) {
         app.engine.borrow_mut().update_queued_turn(&id, trimmed);
         pump_now(app);
     }));
-    globals.on_queue_send(|id| with_window(|app, _| {
+    globals.bind_queue_send(|id| with_window(|app, _| {
         app.engine.borrow_mut().send_queued_turn(&id);
         pump_now(app);
     }));
-    globals.on_queue_steer(|id| with_window(|app, _| {
+    globals.bind_queue_steer(|id| with_window(|app, _| {
         app.engine.borrow_mut().steer_queued_turn(&id);
         pump_now(app);
     }));
-    globals.on_queue_take_over(|id| with_window(|app, _| {
+    globals.bind_queue_take_over(|id| with_window(|app, _| {
         app.engine.borrow_mut().take_over_queued_turn(&id);
         pump_now(app);
     }));
-    globals.on_waiting_act(|session, kind, target| with_window(|app, _| {
+    globals.bind_waiting_act(|session, kind, target| with_window(|app, _| {
         crate::queue_strip::act(app, &session, &kind, &target);
         pump_now(app);
     }));
-    globals.on_queue_delete(|id| with_window(|app, _| {
+    globals.bind_queue_delete(|id| with_window(|app, _| {
         app.engine.borrow_mut().delete_queued_turn(&id);
         pump_now(app);
     }));
-    globals.on_cancel(|| with_window(close));
+    globals.bind_cancel(|| with_window(close));
 }

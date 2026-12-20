@@ -1,6 +1,7 @@
 //! Artifact cards in the chat: thin Slint bridge bindings over
 //! [`clarp_presenter::artifacts`].
 
+use crate::control::bindings::*;
 use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
@@ -519,6 +520,23 @@ pub fn send(app: &App, id: &str) {
     pump();
 }
 
+pub(crate) fn control_decision(app: &App, id: &str, dismiss: bool, params: &Value) -> Result<(), String> {
+    let card = card_item(app, id).ok_or("decision unavailable")?;
+    if !card.pending || !Question::bind(app, id) {
+        return Err("open the pending decision's chat".into());
+    }
+    if dismiss {
+        Question::submit(app, id, "dismiss", serde_json::json!({}));
+    } else if let Some(text) = params["custom_text"].as_str().filter(|s| !s.trim().is_empty()) {
+        Question::submit(app, id, "resolve", serde_json::json!({"answer":{"text":text}}));
+    } else {
+        let index = card.options.iter().position(|o| params["option_id"] == o.id.as_str()).ok_or("unknown option")?;
+        choose(app,id,index as i32);
+        send(app,id);
+    }
+    Ok(())
+}
+
 pub fn discard(app: &App, id: &str) {
     // A replacement question must never turn the second Delete into a dismissal.
     let confirming = ARMED_DELETE.with_borrow(|armed| armed.id() == Some(id));
@@ -716,8 +734,8 @@ pub fn bind(window: &AppWindow) {
         format!("{}:{:02}", seconds / 60, seconds % 60).into()
     });
     bridge.set_now(clock_now());
-    bridge.on_link_clicked(|url| crate::open_link(&url));
-    bridge.on_hint(|id, action| {
+    bridge.bind_link_clicked(|url| crate::open_link(&url));
+    bridge.bind_hint(|id, action| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             if matches!(action.as_str(), "open" | "browser")
                 && open_split_card(&app, &window, &id, action == "browser")
@@ -729,36 +747,36 @@ pub fn bind(window: &AppWindow) {
             }
         }
     });
-    bridge.on_image_visible(pictures::image_visible);
-    bridge.on_image_clicked(|pane, key, ticket, index| {
+    bridge.bind_image_visible(pictures::image_visible);
+    bridge.bind_image_clicked(|pane, key, ticket, index| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             navigation::click_image(&app, &window, &pane, &key, ticket, index);
         }
     });
-    bridge.on_reader_moved(|| {
+    bridge.bind_reader_moved(|| {
         SEEK.with(|s| s.borrow_mut().take());
     });
-    bridge.on_card_shown(|id, x, top, width, height, view_top, view_bottom| {
+    bridge.bind_card_shown(|id, x, top, width, height, view_top, view_bottom| {
         card_shown(&id, x, top, width, height, view_top, view_bottom)
     });
-    bridge.on_choose(|id, index| {
+    bridge.bind_choose(|id, index| {
         if let Some(app) = crate::app() {
             choose(&app, &id, index);
         }
     });
-    bridge.on_send(|id| {
+    bridge.bind_send(|id| {
         if let Some(app) = crate::app() {
             send(&app, &id);
         }
     });
-    bridge.on_draft_edited(|id, text| {
+    bridge.bind_draft_edited(|id, text| {
         if let Some(app) = crate::app() && Question::bind(&app, &id) {
             app.artifact_drafts
                 .borrow_mut()
                 .insert(id.to_string(), text.to_string());
         }
     });
-    bridge.on_editing_changed(|id, editing| {
+    bridge.bind_editing_changed(|id, editing| {
         if let Some(app) = crate::app()
             && !editing
             && *app.artifact_editing.borrow() == id.as_str()
@@ -767,23 +785,23 @@ pub fn bind(window: &AppWindow) {
             app.refresh(&[Change::Updates]);
         }
     });
-    bridge.on_snooze_decision(|id, revision, seconds| {
+    bridge.bind_snooze_decision(|id, revision, seconds| {
         if let Some(app) = crate::app() {
             Question::snooze(&app, &id, i64::from(revision), u32::try_from(seconds).ok().filter(|&secs| secs > 0));
             crate::pump_now(&app);
         }
     });
-    bridge.on_discard(|id| {
+    bridge.bind_discard(|id| {
         if let Some(app) = crate::app() {
             discard(&app, &id);
         }
     });
-    bridge.on_media_action(|pane, id, key, action| {
+    bridge.bind_media_action(|pane, id, key, action| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             media::clicked(&app, &window, &pane, &id, &key, &action);
         }
     });
-    bridge.on_open(|id| {
+    bridge.bind_open(|id| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window())
             && !open_split_card(&app, &window, &id, false)
         {

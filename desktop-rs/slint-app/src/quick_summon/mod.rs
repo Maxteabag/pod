@@ -11,6 +11,7 @@ mod context;
 #[cfg(test)]
 mod tests;
 
+use crate::control::bindings::*;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -683,32 +684,32 @@ pub fn wire(window: &AppWindow) {
     let bridge = window.global::<QuickSummonBridge>();
     bridge.set_targets(ModelRc::new(VecModel::<QuickSummonTarget>::default()));
 
-    bridge.on_submit(|force_open| {
+    bridge.bind_submit(|force_open| {
         with_window(|app, window| submit(app, window, force_open));
     });
-    bridge.on_dismiss(|| {
+    bridge.bind_dismiss(|| {
         with_window(dismiss);
     });
-    bridge.on_step_target(|delta| {
+    bridge.bind_step_target(|delta| {
         with_window(|app, window| step_target(app, window, delta));
     });
-    bridge.on_choose_target(|index| {
+    bridge.bind_choose_target(|index| {
         with_window(|app, window| choose_target(app, window, index));
     });
-    bridge.on_toggle_window_context(|| {
+    bridge.bind_toggle_window_context(|| {
         with_window(|_, window| {
             let bridge = window.global::<QuickSummonBridge>();
             bridge.set_include_window_context(!bridge.get_include_window_context());
             bump_focus(window);
         });
     });
-    bridge.on_capture_screenshot(|| {
+    bridge.bind_capture_screenshot(|| {
         with_window(|app, window| start_screenshot_capture(app, window));
     });
-    bridge.on_remove_screenshot(|| {
+    bridge.bind_remove_screenshot(|| {
         with_window(|app, window| remove_screenshot(app, window));
     });
-    bridge.on_toggle_open_in_main(|| {
+    bridge.bind_toggle_open_in_main(|| {
         with_window(|_, window| {
             let bridge = window.global::<QuickSummonBridge>();
             bridge.set_open_in_main(!bridge.get_open_in_main());

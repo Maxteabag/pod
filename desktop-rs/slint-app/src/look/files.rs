@@ -1,5 +1,6 @@
 //! Confirmations, settings-file export/import/watch/reload, bridge wiring, and catalogue preferences.
 
+use crate::control::bindings::*;
 use std::rc::Rc;
 
 use clarp_core::prefs::{self, Spec};
@@ -265,18 +266,18 @@ pub fn reload(app: &Rc<App>, window: &AppWindow) {
 pub fn wire(app: &Rc<App>, window: &AppWindow) {
     use crate::with_window;
     let editor = window.global::<PrefEditor>();
-    editor.on_edited(|text| with_window(|app, window| preview(app, window, &text)));
-    editor.on_accept(|| with_window(accept_editor));
-    editor.on_cancel(|| with_window(cancel_editor));
-    editor.on_picked(|hex| {
+    editor.bind_edited(|text| with_window(|app, window| preview(app, window, &text)));
+    editor.bind_accept(|| with_window(accept_editor));
+    editor.bind_cancel(|| with_window(cancel_editor));
+    editor.bind_picked(|hex| {
         with_window(|app, window| {
             window.global::<PrefEditor>().set_text(hex.clone());
             preview(app, window, &hex);
         })
     });
-    editor.on_reset(|| with_window(reset_editor));
-    editor.on_confirmed(|| with_window(confirmed));
-    window.global::<Look>().on_zoom_by(|delta| {
+    editor.bind_reset(|| with_window(reset_editor));
+    editor.bind_confirmed(|| with_window(confirmed));
+    window.global::<Look>().bind_zoom_by(|delta| {
         // Ctrl+wheel: the chats resizing with the text are the user's.
         crate::scroll_journal::input_all();
         with_window(|app, window| {

@@ -4,6 +4,7 @@
 //! 3. Calls `POST /v1/me/host` to provision the user's assigned Managed Host
 //! 4. Connects Desktop to the provisioned Host with `host_mode = "managed"`
 
+use crate::control::bindings::*;
 use std::net::TcpListener;
 use std::rc::Rc;
 use std::time::Duration;
@@ -352,13 +353,13 @@ pub fn add_managed_host_from_connection(app: &Rc<App>, window: &AppWindow, domai
 }
 
 pub(super) fn wire(gov: &OrgGovBridge<'_>) {
-    gov.on_discover_and_add_managed_host(|domain| {
+    gov.bind_discover_and_add_managed_host(|domain| {
         if let Some(window) = crate::window() {
             run_discover_and_add(&window, &domain);
         }
     });
 
-    gov.on_provision_managed_host(|| {
+    gov.bind_provision_managed_host(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, cfg)) = super::current_client(&window) else {
             return;
@@ -370,7 +371,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
         spawn_provision(&window, runtime, client);
     });
 
-    gov.on_start_oidc_login(|| {
+    gov.bind_start_oidc_login(|| {
         let Some(window) = crate::window() else { return };
         let gov = window.global::<OrgGovBridge>();
         let raw = gov.get_managed_domain().to_string();

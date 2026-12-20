@@ -1,6 +1,7 @@
 //! Independent read-only warnings for the existing organization editors.
 //! A slow or unsupported posture endpoint must not hold up their normal
 //! requests, change their busy/error state, or replace a dashboard draft.
+use crate::control::bindings::*;
 use super::{
     AppWindow, ComponentHandle, OrgBridge, OrgConsole, OrgHttpClient, Posture, STATE, compliance,
     epoch, model,
@@ -125,7 +126,7 @@ pub(super) fn refresh(w: &AppWindow) {
 }
 
 pub(super) fn wire(w: &AppWindow) {
-    w.global::<OrgCompliance>().on_review_inline(|key| {
+    w.global::<OrgCompliance>().bind_review_inline(|key| {
         let Some(w) = crate::window() else { return };
         let c = w.global::<OrgConsole>();
         let ui = w.global::<OrgCompliance>();

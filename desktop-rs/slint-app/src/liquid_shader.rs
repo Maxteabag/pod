@@ -5,6 +5,7 @@
 mod fields;
 mod gpu;
 
+use crate::control::bindings::*;
 use std::cell::Cell;
 use std::time::Instant;
 
@@ -273,7 +274,7 @@ pub(crate) fn apply(window: &AppWindow, id: &str) {
     let level = Cell::new(IDLE);
     let last = Cell::new(Instant::now());
     let weak = window.as_weak();
-    prism.on_advance(move || {
+    prism.bind_advance(move || {
         let Some(window) = weak.upgrade() else { return };
         if window.global::<LiquidPrism>().get_gpu() {
             window.window().request_redraw();
@@ -302,7 +303,7 @@ pub(crate) fn apply(window: &AppWindow, id: &str) {
         show_frame(&window, t as f32, energy);
     });
     let weak = window.as_weak();
-    prism.on_settle(move || {
+    prism.bind_settle(move || {
         if let Some(window) = weak.upgrade() {
             if window.global::<LiquidPrism>().get_gpu() {
                 window.window().request_redraw();

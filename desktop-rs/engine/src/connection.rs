@@ -24,6 +24,8 @@ pub(super) enum Removal {
 
 impl Engine {
     /// Only the identified primary connection may execute device commands.
+    pub fn control_v2(&self) -> bool { self.control_v2 }
+
     pub fn control_revision(&self) -> Option<(u64, u64)> {
         (!self.peer && self.server_info_loaded && self.control_offered && self.connected && !self.notification_features_stale())
             .then(|| (self.api.media_generation(), self.control_revision))

@@ -1,5 +1,9 @@
 //! Single consumer for the primary Host. SSE invalidates the durable inbox;
 //! burst deliveries and the initial replay consequently share one ordering.
+pub(crate) mod actions;
+pub(crate) mod bindings;
+pub(crate) mod registry;
+use registry::DesktopCommandRegistry;
 mod hosts;
 pub(crate) mod menu;
 pub(crate) mod routes;
@@ -16,31 +20,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-const ACTIONS: &[&str] = &[
-    "setting.set",
-    "setting.patch",
-    "host.add",
-    "host.switch",
-    "host.edit",
-    "host.remove",
-    "menubar.set",
-    "menubar.add",
-    "menubar.remove",
-    "menubar.reorder",
-    "menubar.pin_dashboard",
-    "menubar.unpin_dashboard",
-    "nav.open",
-    "chat.open",
-    "audio.mute",
-    "audio.unmute",
-    "oracle.start",
-    "oracle.stop",
-    "call.start",
-    "call.end",
-    "sheet.dismiss",
-    "preset.apply",
-    "state.refresh",
-];
 fn now() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
@@ -60,13 +39,62 @@ fn snapshot(app: &App, w: &AppWindow, device: &str) -> Value {
         .chain(nav.get_footer_items().iter())
         .map(|item| item.action.to_string())
         .collect::<Vec<_>>();
+    let overlay = w.get_overlay();
+    let sheet = if w.get_switcher_open() {
+        "switcher"
+    } else {
+        overlay.as_str()
+    };
+    let menu = w.global::<crate::ChatMenu>().get_open();
+    let row = w.global::<crate::RowMenu>().get_session();
+    let popover = if !row.is_empty() {
+        "row_menu"
+    } else if !menu.is_empty() {
+        "chat_menu"
+    } else {
+        ""
+    };
+    let search = match w.get_surface().as_str() {
+        _ if w.get_switcher_open() => w.get_switcher_query(),
+        "settings" => w.get_settings_query(),
+        "artifacts" => w.global::<crate::ArtifactsLibraryBridge>().get_query(),
+        "intentions" => w.global::<crate::IntentionsBridge>().get_query(),
+        _ => w.get_query(),
+    };
+    let panel = crate::artifact_panel::is_open(w);
+    let item = if sheet == "stories" {
+        crate::stories_view::active_slide()
+            .map(|s| s.id)
+            .unwrap_or_default()
+    } else if panel {
+        crate::artifact_panel::current_id()
+    } else {
+        match w.get_surface().as_str() {
+            "intentions" => engine.selected_intention_id().to_owned(),
+            "dashboards" => engine.selected_dashboard_id().to_owned(),
+            _ => crate::artifacts_view::selected(app).unwrap_or_default(),
+        }
+    };
+    let ui = json!({"route":routes::current(&engine,w),"active_chat":engine.selected_session(),"active_item":item,
+        "active_sheet":sheet,"dialog":overlay.as_str(),"popover":popover,"composer_text":app.active_draft(),"search_query":search.as_str(),
+        "theme_studio_open":sheet=="theme-studio","sidebar_open":w.get_sidebar_visible(),"artifacts_panel_open":panel,
+        "visible_tabs":actions,"window_focus":crate::platform::desktop::window_focused(),"call":voice::state()});
     let active = hosts.iter().find(|h| h["active"] == true).map(|h| &h["id"]);
     json!({"device_id":device,"name":std::env::var("HOSTNAME").or_else(|_|std::env::var("COMPUTERNAME")).unwrap_or_else(|_|"Pod Desktop".into()),
         "platform":"desktop","app_version":env!("CARGO_PKG_VERSION"),"active_host_id":active,
         "active_route":routes::current(&engine,w),"active_chat":engine.selected_session(),"active_tab":w.get_surface().as_str(),
         "nav_actions":actions,"live_voice":voice::active(),"workspace":engine.panes().active_workspace(),"active_pane":engine.panes().active_pane_id(),
         "panes":engine.panes().pane_layout(),"hosts":hosts,"settings":settings::read(app,w),
-        "supported_actions":ACTIONS})
+        "ui":ui,"supported_actions":registry::legacy_ids()})
+}
+
+// Keep the large, mostly static catalog out of the 180 ms change detector.
+fn attach_catalog(value: &mut Value) {
+    value["commands"] = DesktopCommandRegistry::catalog(
+        !value["active_chat"].as_str().unwrap_or_default().is_empty(),
+        value["ui"]["dialog"].as_str().unwrap_or_default(),
+    );
+    value["updated_at_ms"] = json!(now());
 }
 
 #[derive(Default)]
@@ -132,12 +160,14 @@ impl Sync {
         }
         if changed {
             let (base, token) = app.engine.borrow().endpoint()?;
-            self.channel = Channel::new(base, &token).ok();
+            self.channel = Channel::new(base, &token)
+                .ok()
+                .map(|net| net.with_v2(app.engine.borrow().control_v2()));
         }
         let net = self.channel.clone()?;
         self.last = value.clone();
         self.scope = Some(scope);
-        value["updated_at_ms"] = json!(now());
+        attach_catalog(&mut value);
         Some(Batch {
             generation: scope.0,
             net,
@@ -223,7 +253,7 @@ impl Batch {
                 prev["error"].clone()
             } else {
                 let err = json!(
-                    execute(app, w, &self.net, &command, self.generation)
+                    DesktopCommandRegistry::remote(app, w, &self.net, &command, self.generation)
                         .await
                         .err()
                 );
@@ -232,7 +262,7 @@ impl Batch {
             };
             crate::pump_now(app);
             let mut updated = snapshot(app, w, &self.device);
-            updated["updated_at_ms"] = json!(now());
+            attach_catalog(&mut updated);
             let receipt = json!({"device_id":self.device,"status":if error.is_null(){"applied"}else{"failed"},"result":{},"error":error,"state":updated});
             let tx = self.net.clone();
             let id = id.to_string();
@@ -277,7 +307,7 @@ fn remember(app: &App, key: &str, error: &Value) {
     settings.set("control/completed", Value::Object(done));
 }
 
-async fn execute(
+async fn legacy(
     app: &Rc<App>,
     w: &AppWindow,
     net: &Channel,
@@ -290,9 +320,8 @@ async fn execute(
         "host.add" | "host.switch" | "host.edit" | "host.remove" => {
             hosts::change(app, action, p, generation).await
         }
-        "call.start" | "oracle.start" | "call.end" | "oracle.stop" => {
-            voice::execute(app, net, c, generation).await
-        }
+        "call.start" | "oracle.start" | "call.end" | "oracle.stop" | "call.add_agent"
+        | "call.remove_agent" => voice::execute(app, net, c, generation).await,
         "sheet.dismiss" => {
             routes::dismiss(app, w);
             Ok(())

@@ -1,5 +1,6 @@
 //! A draft only styles the sample. Applying it atomically replaces the
 //! saved document and selection before publishing the new Studio slot.
+use crate::control::bindings::*;
 use std::{cell::RefCell, rc::Rc};
 
 use clarp_core::{
@@ -19,7 +20,11 @@ thread_local! {
 
 pub fn open(app: &Rc<App>, window: &AppWindow) {
     let id = app.engine.borrow().reading_theme();
-    let mut spec = reading_theme::effective(&id).into_owned();
+    open_theme(app, window, &id);
+}
+
+pub(crate) fn open_theme(app: &Rc<App>, window: &AppWindow, id: &str) {
+    let mut spec = reading_theme::effective(id).into_owned();
     spec.insert("id".into(), CUSTOM_ID.into());
     if id != CUSTOM_ID {
         let name = format!("{} · Custom", spec["label"].as_str().unwrap_or_default());
@@ -35,7 +40,7 @@ pub fn open(app: &Rc<App>, window: &AppWindow) {
     commands::open_overlay(app, window, OVERLAY);
 }
 
-fn set_source(window: &AppWindow, source: String) {
+pub(crate) fn set_source(window: &AppWindow, source: String) {
     window.global::<Studio>().set_source(source.clone().into());
     preview(window, &source);
 }
@@ -205,8 +210,8 @@ fn load(window: &AppWindow) {
 
 pub fn wire(window: &AppWindow) {
     let studio = window.global::<Studio>();
-    studio.on_edited(|source| with_window(|app, window| edited(app, window, source)));
-    studio.on_apply(|| with_window(apply));
-    studio.on_load(|| with_window(|_, window| load(window)));
-    studio.on_cancel(|| with_window(|app, window| commands::close_overlay(app, window)));
+    studio.bind_edited(|source| with_window(|app, window| edited(app, window, source)));
+    studio.bind_apply(|| with_window(apply));
+    studio.bind_load(|| with_window(|_, window| load(window)));
+    studio.bind_cancel(|| with_window(|app, window| commands::close_overlay(app, window)));
 }

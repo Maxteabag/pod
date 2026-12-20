@@ -19,6 +19,7 @@ mod rooms;
 
 pub use managed_host::add_managed_host_from_connection;
 
+use crate::control::bindings::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -239,10 +240,10 @@ fn apply_bundle_to_bridge(window: &AppWindow, bundle: &OrgSignedBundle) {
 /// Wires all `OrgBridge` callbacks once at startup.
 pub fn wire(window: &AppWindow) {
     let bridge = window.global::<OrgBridge>();
-    bridge.on_connector_action(|key| crate::connectors::org_action(&key));
-    bridge.on_link_clicked(|url| crate::open_link(&url));
+    bridge.bind_connector_action(|key| crate::connectors::org_action(&key));
+    bridge.bind_link_clicked(|url| crate::open_link(&url));
 
-    bridge.on_select_tab(|tab| {
+    bridge.bind_select_tab(|tab| {
         let Some(window) = crate::window() else { return };
         let tab_str = tab.to_string();
         if !enterprise_gov::allowed(&window, &tab_str) {
@@ -283,7 +284,7 @@ pub fn wire(window: &AppWindow) {
         }
     });
 
-    bridge.on_dismiss_banner(|| {
+    bridge.bind_dismiss_banner(|| {
         if let Some(window) = crate::window() {
             let b = window.global::<OrgBridge>();
             b.set_error_message(SharedString::new());

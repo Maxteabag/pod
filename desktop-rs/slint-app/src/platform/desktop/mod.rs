@@ -539,26 +539,16 @@ fn login_state(state: LoginState) {
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn perform(action: Action) {
-    use slint::ComponentHandle;
-    match action {
-        Action::Show => {
-            if let Some(window) = crate::window()
-                && let Err(error) = window.show()
-            {
-                eprintln!("clarp-slint: cannot show the window: {error}");
-            }
-        }
-        Action::Mute(muted) => {
-            if let Some(app) = crate::app() {
-                app.engine.borrow_mut().set_muted(muted);
-                crate::pump_now(&app);
-            }
-        }
-        Action::Quit => {
-            if let Err(error) = slint::quit_event_loop() {
-                eprintln!("clarp-slint: {error}");
-            }
-        }
+    use crate::control::registry::{DesktopCommand,DesktopCommandRegistry};
+    let (cmd, params) = match action {
+        Action::Show => (DesktopCommand::Focus, serde_json::Value::Null),
+        Action::Mute(muted) => (DesktopCommand::TrayMute, serde_json::json!({"muted":muted})),
+        Action::Quit => (DesktopCommand::Quit, serde_json::Value::Null),
+    };
+    if let Err(error) = DesktopCommandRegistry::tray(cmd, params) {
+        eprintln!("Tray action failed: {error}");
+    } else if let Some(app) = crate::app() {
+        crate::pump_now(&app);
     }
 }
 

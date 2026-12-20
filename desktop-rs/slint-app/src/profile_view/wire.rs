@@ -1,5 +1,6 @@
 //! Bridge callback wiring for the Agent Profile overlay.
 
+use crate::control::bindings::*;
 use std::rc::Rc;
 
 use clarp_presenter::profile::{self as presenter, name_of, text_value};
@@ -31,18 +32,18 @@ fn detail(app: &App, session: &str, key: &str) -> Value {
 /// Connects the profile's commands.
 pub fn wire(window: &AppWindow) {
     let bridge = window.global::<ProfileBridge>();
-    bridge.on_close(|| {
+    bridge.bind_close(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             close(&app, &window);
         }
     });
-    bridge.on_open_for_pane(|pane| {
+    bridge.bind_open_for_pane(|pane| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             let session = app.session_of(&pane);
             open_at(&app, &window, &session, Some(&pane));
         }
     });
-    bridge.on_open_saved_chats(|| {
+    bridge.bind_open_saved_chats(|| {
         with_session(|app, window, session| {
             if window.get_overlay() != "profile" || window.get_switcher_open()
                 || crate::launch_view::is_instant_open() {
@@ -59,7 +60,7 @@ pub fn wire(window: &AppWindow) {
             }
         });
     });
-    bridge.on_open_files(|| {
+    bridge.bind_open_files(|| {
         with_session(|app, _, session| {
             let url = app.engine.borrow_mut().agent_files_url(session);
             if let Some(url) = url {
@@ -67,32 +68,32 @@ pub fn wire(window: &AppWindow) {
             }
         });
     });
-    bridge.on_open_terminal(|| {
+    bridge.bind_open_terminal(|| {
         with_session(|app, _, session| app.engine.borrow_mut().open_agent_terminal(session))
     });
-    bridge.on_voice(|| {
+    bridge.bind_voice(|| {
         with_session(|app, window, session| {
             let name = app.engine.borrow().chat_name(session);
             crate::voice_view::open(app, window, session, &name);
         });
     });
-    bridge.on_queue(|| {
+    bridge.bind_queue(|| {
         with_session(|app, window, _| {
             if !commands::run(app, window, "manage-queue") {
                 eprintln!("clarp-slint: the queue dialog is not available yet");
             }
         });
     });
-    bridge.on_relaunch(|| {
+    bridge.bind_relaunch(|| {
         with_session(|app, window, session| {
             let name = app.engine.borrow().chat_name(session);
             crate::launch_view::open_start_agent(app, window, session, &name);
         });
     });
-    bridge.on_load_older(|| {
+    bridge.bind_load_older(|| {
         with_session(|app, _, session| app.engine.borrow_mut().load_prompt_history(session, true))
     });
-    bridge.on_set_model(|index| {
+    bridge.bind_set_model(|index| {
         with_session(|app, _, session| {
             let Some(chosen) = STATE
                 .with(|s| s.borrow().model_ids.get(index as usize).cloned()) else { return };
@@ -117,7 +118,7 @@ pub fn wire(window: &AppWindow) {
             app.engine.borrow_mut().set_agent_llm(session, &chosen, &effort);
         });
     });
-    bridge.on_set_effort(|index| {
+    bridge.bind_set_effort(|index| {
         with_session(|app, _, session| {
             let model = detail(app, session, "model")
                 .as_str()
@@ -128,13 +129,13 @@ pub fn wire(window: &AppWindow) {
             app.engine.borrow_mut().set_agent_llm(session, &model, &effort);
         });
     });
-    bridge.on_open_transit(|| {
+    bridge.bind_open_transit(|| {
         with_session(|app, window, session| {
             app.engine.borrow_mut().open_transit(session);
             fill(app, window, session);
         });
     });
-    bridge.on_pick_transit(|id| {
+    bridge.bind_pick_transit(|id| {
         with_session(|app, window, session| {
             let step = window.global::<ProfileBridge>().get_transit_step();
             if step == "backends" {
@@ -145,25 +146,25 @@ pub fn wire(window: &AppWindow) {
             fill(app, window, session);
         });
     });
-    bridge.on_transit_back(|| {
+    bridge.bind_transit_back(|| {
         with_session(|app, window, session| {
             app.engine.borrow_mut().transit_back(session);
             fill(app, window, session);
         });
     });
-    bridge.on_confirm_transit(|| {
+    bridge.bind_confirm_transit(|| {
         with_session(|app, window, session| {
             app.engine.borrow_mut().confirm_transit(session);
             fill(app, window, session);
         });
     });
-    bridge.on_set_heartbeat(|on| {
+    bridge.bind_set_heartbeat(|on| {
         with_session(|app, _, session| app.engine.borrow_mut().set_agent_heartbeat(session, on))
     });
-    bridge.on_set_push_alerts(|on| {
+    bridge.bind_set_push_alerts(|on| {
         with_session(|app, _, session| app.engine.borrow_mut().set_agent_push_muted(session, !on))
     });
-    bridge.on_set_notify_preset(|index| {
+    bridge.bind_set_notify_preset(|index| {
         with_session(|app, window, session| {
             let preset = clarp_core::notify_events::Preset::from_index(index.max(0) as usize);
             if preset == clarp_core::notify_events::Preset::Custom {
@@ -174,7 +175,7 @@ pub fn wire(window: &AppWindow) {
                 .set_agent_notification_preset(session, preset);
         })
     });
-    bridge.on_set_notify_event(|id, index| {
+    bridge.bind_set_notify_event(|id, index| {
         with_session(|app, _, session| {
             let choice = presenter::notify_event_override(index);
             app.engine
@@ -182,7 +183,7 @@ pub fn wire(window: &AppWindow) {
                 .set_agent_notification_event(session, &id, choice);
         })
     });
-    bridge.on_set_agent_messages(|index| {
+    bridge.bind_set_agent_messages(|index| {
         with_session(|app, _, session| {
             let choice = crate::chat_menu::COORDINATION
                 .get(index.max(0) as usize)
@@ -194,7 +195,7 @@ pub fn wire(window: &AppWindow) {
             }
         });
     });
-    bridge.on_set_chat_view(|index| {
+    bridge.bind_set_chat_view(|index| {
         with_session(|app, _, session| {
             let value = clarp_core::chat_view::MENU
                 .get(index.max(0) as usize)
@@ -204,7 +205,7 @@ pub fn wire(window: &AppWindow) {
             }
         });
     });
-    bridge.on_set_tool_activity(|index| {
+    bridge.bind_set_tool_activity(|index| {
         with_session(|app, _, session| {
             let value = clarp_core::presentation::CHAT_ACTIVITY_CHOICES
                 .get(index.max(0) as usize)
@@ -212,7 +213,7 @@ pub fn wire(window: &AppWindow) {
             crate::chat_menu::set_activity(&mut app.engine.borrow_mut(), session, value);
         });
     });
-    bridge.on_set_mcp(|name, on| {
+    bridge.bind_set_mcp(|name, on| {
         with_session(|app, _, session| {
             let current: Vec<String> = detail(app, session, "mcp_servers")
                 .as_array()
@@ -224,16 +225,16 @@ pub fn wire(window: &AppWindow) {
             app.engine.borrow_mut().set_agent_mcp(session, &chosen);
         });
     });
-    bridge.on_set_schedule(|id, on| {
+    bridge.bind_set_schedule(|id, on| {
         with_session(|app, _, _| app.engine.borrow_mut().set_schedule_enabled(&id, on))
     });
-    bridge.on_compact(|| {
+    bridge.bind_compact(|| {
         with_session(|app, window, session| {
             window.global::<ProfileBridge>().set_confirm("".into());
             app.engine.borrow_mut().compact_session(session);
         });
     });
-    bridge.on_release(|| {
+    bridge.bind_release(|| {
         with_session(|app, window, session| {
             window.global::<ProfileBridge>().set_confirm("".into());
             app.engine.borrow_mut().release_agent(session);

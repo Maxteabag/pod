@@ -2,6 +2,7 @@
 //! displayed text. Closing, changing versions or switching documents retires
 //! the previous search even if the worker is still finishing a long match.
 
+use crate::control::bindings::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -54,7 +55,7 @@ thread_local! {
 }
 
 pub(super) fn install(bridge: &ArtifactPanelBridge<'_>) {
-    bridge.on_reader_toggle(|| {
+    bridge.bind_reader_toggle(|| {
         let Some(window) = crate::window() else {
             return;
         };
@@ -65,12 +66,12 @@ pub(super) fn install(bridge: &ArtifactPanelBridge<'_>) {
             show(&bridge);
         }
     });
-    bridge.on_reader_search(|text| {
+    bridge.bind_reader_search(|text| {
         if let Some(window) = crate::window() {
             search(&window.global::<ArtifactPanelBridge>(), text);
         }
     });
-    bridge.on_reader_choose(|index| {
+    bridge.bind_reader_choose(|index| {
         let Some(window) = crate::window() else {
             return;
         };

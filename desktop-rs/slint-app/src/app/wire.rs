@@ -2,6 +2,7 @@
 //! `DialogsBridge`, `KeymapBridge`, `ConnectionBridge`, `ReportBridge`,
 //! `ProcessesBridge`, and feature views).
 
+use crate::control::bindings::*;
 use std::rc::Rc;
 
 use clarp_engine::Change;
@@ -42,13 +43,13 @@ pub(crate) fn wire_window(state: &Rc<App>, window: &AppWindow) {
 }
 
 fn wire_sidebar(window: &AppWindow) {
-    window.on_brief_decisions_open(|| with_window(|app, window| updates_view::open(app, window)));
-    window.on_brief_quiet_toggle(|| with_window(|app, window| {
+    window.bind_brief_decisions_open(|| with_window(|app, window| updates_view::open(app, window)));
+    window.bind_brief_quiet_toggle(|| with_window(|app, window| {
         let quiet = !window.get_brief_quiet();
         app.engine.borrow_mut().settings_mut().set(clarp_presenter::fleet_brief::DECISIONS_ONLY, quiet);
         window.set_brief_quiet(quiet);
     }));
-    window.on_brief_copy(|| with_window(|app, window| {
+    window.bind_brief_copy(|| with_window(|app, window| {
         let text = {
             let engine = app.engine.borrow();
             let brief = clarp_presenter::fleet_brief::Brief::read(engine.roster(), engine.attention_items());
@@ -63,8 +64,8 @@ fn wire_sidebar(window: &AppWindow) {
             window.set_brief_copied(true);
         }
     }));
-    window.on_fold_toggled(|session| with_window(|app, _| app.fold(&session, None)));
-    window.on_done_helpers_toggled(|parent| {
+    window.bind_fold_toggled(|session| with_window(|app, _| app.fold(&session, None)));
+    window.bind_done_helpers_toggled(|parent| {
         with_window(|app, _| {
             if app.sidebar.borrow_mut().toggle_done_helpers(&parent) {
                 // A finished-only family has no active-helper chevron.
@@ -76,13 +77,13 @@ fn wire_sidebar(window: &AppWindow) {
             }
         })
     });
-    window.on_archive_toggled(|open| {
+    window.bind_archive_toggled(|open| {
         with_window(|app, _| {
             app.engine.borrow_mut().set_archived_open(open);
             pump_now(app);
         })
     });
-    window.on_restore_agent(|session| {
+    window.bind_restore_agent(|session| {
         with_window(|app, _| {
             app.engine.borrow_mut().set_agent_archived(&session, false);
             pump_now(app);
@@ -97,7 +98,7 @@ fn wire_sidebar(window: &AppWindow) {
     let dwell = Rc::new(slint::Timer::default());
     let hovered = std::cell::RefCell::new(SharedString::new());
     let hover_timer = dwell.clone();
-    window.on_chat_hover(move |session, over| {
+    window.bind_chat_hover(move |session, over| {
         if !over {
             if *hovered.borrow() == session {
                 hover_timer.stop();
@@ -112,13 +113,13 @@ fn wire_sidebar(window: &AppWindow) {
             }
         });
     });
-    window.on_chat_prefetch(move |session| {
+    window.bind_chat_prefetch(move |session| {
         dwell.stop();
         if let Some(app) = crate::app() {
             app.engine.borrow_mut().prefetch_chat(&session);
         }
     });
-    window.on_chat_chosen(|session| {
+    window.bind_chat_chosen(|session| {
         crate::explorer_nav::cancel_preview();
         if let Some(app) = crate::app() {
             if let Some(window) = crate::window() {
@@ -141,10 +142,10 @@ fn wire_sidebar(window: &AppWindow) {
             }
         }
     });
-    window.on_story_opened(|session| {
+    window.bind_story_opened(|session| {
         with_window(|app, window| stories_view::open_for_session(app, window, &session))
     });
-    window.on_filter_changed(|| {
+    window.bind_filter_changed(|| {
         if let Some(app) = crate::app() {
             // A search or scope the reader chose shows its own order, even
             // while the list is held.
@@ -155,7 +156,7 @@ fn wire_sidebar(window: &AppWindow) {
     });
     // Under the pointer or the keyboard the order holds; once both have
     // left, the list catches up in one update.
-    window.on_list_held(|held| {
+    window.bind_list_held(|held| {
         if let Some(app) = crate::app() {
             app.list_frozen.set(held);
             if !held {
@@ -169,7 +170,7 @@ fn wire_sidebar(window: &AppWindow) {
 fn wire_workspace_and_composer(window: &AppWindow) {
     // The pane learns the sent message's row (its send animation flies to
     // it); "" when nothing was sent or it went to another agent's chat.
-    window.on_send(|pane, text, queue| {
+    window.bind_send(|pane, text, queue| {
         scroll_journal::input(&pane);
         let Some(app) = crate::app() else {
             return SharedString::new();
@@ -235,13 +236,13 @@ fn wire_workspace_and_composer(window: &AppWindow) {
     });
     playback::install(window);
     mention_view::wire(window);
-    window.on_draft_edited(|pane, text| {
+    window.bind_draft_edited(|pane, text| {
         scroll_journal::input(&pane);
         if let Some(app) = crate::app() {
             app.draft_edited(&pane, &text);
         }
     });
-    window.on_remove_attachment(|pane, id| {
+    window.bind_remove_attachment(|pane, id| {
         scroll_journal::input(&pane);
         if let Some(app) = crate::app() {
             let session = app.session_of(&pane);
@@ -249,12 +250,12 @@ fn wire_workspace_and_composer(window: &AppWindow) {
             pump_now(&app);
         }
     });
-    window.on_attach(|pane| {
+    window.bind_attach(|pane| {
         if let Some(app) = crate::app() {
             view::choose_attachment(app.session_of(&pane));
         }
     });
-    window.on_stop(|pane| {
+    window.bind_stop(|pane| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             let session = app.session_of(&pane);
             if session == app.engine.borrow().selected_session() {
@@ -265,7 +266,7 @@ fn wire_workspace_and_composer(window: &AppWindow) {
             }
         }
     });
-    window.on_pane_activated(|pane| {
+    window.bind_pane_activated(|pane| {
         if let Some(app) = crate::app() {
             let active = app.engine.borrow().panes().active_pane_id().to_owned();
             if active != pane.as_str() {
@@ -274,7 +275,7 @@ fn wire_workspace_and_composer(window: &AppWindow) {
             }
         }
     });
-    window.on_copy_message(|pane, id| {
+    window.bind_copy_message(|pane, id| {
         with_window(|app, _| {
             let text = select_text::message_text(app, &pane, &id);
             match text.map(|text| platform::clipboard::copy(&text)) {
@@ -289,19 +290,19 @@ fn wire_workspace_and_composer(window: &AppWindow) {
             }
         })
     });
-    window.on_select_message(|pane, id| {
+    window.bind_select_message(|pane, id| {
         with_window(|app, window| select_text::open_message(app, window, &pane, &id))
     });
-    window.on_silence(|| {
+    window.bind_silence(|| {
         platform::audio::with(platform::audio::Audio::silence);
     });
-    window.on_cancel_transcription(|pane| {
+    window.bind_cancel_transcription(|pane| {
         with_window(|app, _| {
             let session = app.session_of(&pane);
             platform::audio::with(|audio| audio.cancel_transcriptions_for_session(&session));
         })
     });
-    window.on_switch_workspace(|id| {
+    window.bind_switch_workspace(|id| {
         if let Some(app) = crate::app() {
             app.engine
                 .borrow_mut()
@@ -309,7 +310,7 @@ fn wire_workspace_and_composer(window: &AppWindow) {
             pump_now(&app);
         }
     });
-    window.on_create_workspace(|| {
+    window.bind_create_workspace(|| {
         if let Some(app) = crate::app() {
             let count = app.engine.borrow().panes().workspaces().len();
             // i18n: name of a new workspace (a set of panes); {} is its number
@@ -320,17 +321,17 @@ fn wire_workspace_and_composer(window: &AppWindow) {
             pump_now(&app);
         }
     });
-    window.on_save_layout_instead(|| {
+    window.bind_save_layout_instead(|| {
         with_window(|app, window| {
             commands::run(app, window, "keep-layout");
         })
     });
-    window.on_dismiss_save_warning(|| {
+    window.bind_dismiss_save_warning(|| {
         with_window(|app, window| {
             commands::run(app, window, "dismiss-layout-warning");
         })
     });
-    window.on_resize_split(|id, ratio| {
+    window.bind_resize_split(|id, ratio| {
         scroll_journal::input_all();
         if let Some(app) = crate::app() {
             app.engine
@@ -339,28 +340,28 @@ fn wire_workspace_and_composer(window: &AppWindow) {
             pump_now(&app);
         }
     });
-    window.on_balance(|| {
+    window.bind_balance(|| {
         if let Some(app) = crate::app() {
             app.engine.borrow_mut().with_panes(|p| p.equalize());
             pump_now(&app);
         }
     });
-    window.on_toggle_muted(|| {
+    window.bind_toggle_muted(|| {
         if let Some(app) = crate::app() {
             let muted = app.engine.borrow().muted();
             app.engine.borrow_mut().set_muted(!muted);
             pump_now(&app);
         }
     });
-    window.on_link_clicked(|url| open_link(&url));
-    window.on_load_older(|pane| {
+    window.bind_link_clicked(|url| open_link(&url));
+    window.bind_load_older(|pane| {
         if let Some(app) = crate::app() {
             let session = app.session_of(&pane);
             app.engine.borrow_mut().load_older(&session);
             pump_now(&app);
         }
     });
-    window.on_toggle_activity(|_pane, id, group| {
+    window.bind_toggle_activity(|_pane, id, group| {
         if let Some(app) = crate::app() {
             if group.is_empty() {
                 let id = id.to_string();
@@ -374,7 +375,7 @@ fn wire_workspace_and_composer(window: &AppWindow) {
             pump_now(&app);
         }
     });
-    window.on_dismiss_error(|| {
+    window.bind_dismiss_error(|| {
         with_window(|app, window| {
             commands::run(app, window, "dismiss-error");
         })
@@ -383,17 +384,17 @@ fn wire_workspace_and_composer(window: &AppWindow) {
 
 fn wire_scroll_and_focus(window: &AppWindow) {
     let book = window.global::<ScrollBook>();
-    book.on_measured(|pane, batch, id, height, width| {
+    book.bind_measured(|pane, batch, id, height, width| {
         if let Some(app) = crate::app() {
             app.row_measured(&pane, batch, &id, height, width);
         }
     });
-    book.on_shown(|pane, id, height, width| {
+    book.bind_shown(|pane, id, height, width| {
         if let Some(app) = crate::app() {
             app.row_shown(&pane, &id, height, width);
         }
     });
-    book.on_relayout(|pane| {
+    book.bind_relayout(|pane| {
         scroll_journal::event(&pane, "resize");
         if let Some(app) = crate::app() {
             app.relayout(&pane);
@@ -403,8 +404,8 @@ fn wire_scroll_and_focus(window: &AppWindow) {
     book.on_has_prompt(|rows, from| {
         (from as usize..rows.row_count()).any(|index| rows.row_data(index).is_some_and(|row| row.author == "user"))
     });
-    window.global::<Motion>().on_held_changed(motion::on_held_changed);
-    book.on_frame(
+    window.global::<Motion>().bind_held_changed(motion::on_held_changed);
+    book.bind_frame(
         |pane,
          top,
          top_index,
@@ -446,7 +447,7 @@ fn wire_scroll_and_focus(window: &AppWindow) {
             scroll_journal::shot(&pane, shot);
         },
     );
-    window.on_scroll_journal(
+    window.bind_scroll_journal(
         |pane, cause, old, new, old_place, new_place, content, viewport, at_end, follow, rows| {
             if cause == "reader" {
                 motion::note_scroll();
@@ -474,7 +475,7 @@ fn wire_scroll_and_focus(window: &AppWindow) {
             });
         },
     );
-    window.on_pane_reported(|pane, follows, at_end, offset, transcript, composer, top| {
+    window.bind_pane_reported(|pane, follows, at_end, offset, transcript, composer, top| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             let report = panes::Report {
                 follows,
@@ -498,18 +499,18 @@ fn wire_scroll_and_focus(window: &AppWindow) {
             }
         }
     });
-    window.on_focus_moved(|| {
+    window.bind_focus_moved(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             commands::show_hints(&app, &window);
         }
     });
-    window.on_shortcut(|text, control, alt, shift, meta, repeat| {
+    window.bind_shortcut(|text, control, alt, shift, meta, repeat| {
         if quick_summon::intercept_shortcut(&text, control, alt, shift, meta, repeat) {
             return true;
         }
         commands::shortcut(&text, control, alt, shift, meta, repeat)
     });
-    window.on_key_released(|text, control, alt, shift, meta| {
+    window.bind_key_released(|text, control, alt, shift, meta| {
         commands::key_released(&text, control, alt, shift, meta)
     });
 }
@@ -517,51 +518,51 @@ fn wire_scroll_and_focus(window: &AppWindow) {
 fn wire_settings_and_switcher(window: &AppWindow) {
     crate::settings_view::wire_navigation(window);
     crate::modules_view::wire(window);
-    window.on_setting_changed(|id, delta| {
+    window.bind_setting_changed(|id, delta| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             settings_view::change(&app, &window, &id, delta);
         }
     });
-    window.on_settings_searched(|text| {
+    window.bind_settings_searched(|text| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             settings_view::searched(&app, &window, &text);
         }
     });
-    window.on_settings_scope_chosen(|scope| {
+    window.bind_settings_scope_chosen(|scope| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             settings_view::scope_chosen(&app, &window, &scope);
         }
     });
-    window.on_settings_category_chosen(|cat| {
+    window.bind_settings_category_chosen(|cat| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             settings_view::category_chosen(&app, &window, &cat);
         }
     });
-    window.on_setting_reset(|id, section| {
+    window.bind_setting_reset(|id, section| {
         with_window(|app, window| settings_view::reset(app, window, &id, section))
     });
-    window.on_desktop_update_open(|| with_window(|app, window| settings_view::open_desktop_update(app, window)));
-    window.on_surface_chosen(|surface| {
+    window.bind_desktop_update_open(|| with_window(|app, window| settings_view::open_desktop_update(app, window)));
+    window.bind_surface_chosen(|surface| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window())
             && !commands::run(&app, &window, &surface)
         {
             eprintln!("clarp-slint: the {surface} surface is not available yet");
         }
     });
-    window.on_run_command(|action| {
+    window.bind_run_command(|action| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window())
             && !commands::run(&app, &window, &action)
         {
             eprintln!("clarp-slint: {action} is not available yet");
         }
     });
-    window.on_overlay_closed(|| with_window(|app, window| commands::close_overlay(app, window)));
-    window.on_open_switcher(|| {
+    window.bind_overlay_closed(|| with_window(|app, window| commands::close_overlay(app, window)));
+    window.bind_open_switcher(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             commands::open_switcher(&app, &window);
         }
     });
-    window.on_switcher_edited(|text| {
+    window.bind_switcher_edited(|text| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             let next = text.to_string();
             {
@@ -574,23 +575,23 @@ fn wire_settings_and_switcher(window: &AppWindow) {
             commands::refresh_switcher(&app, &window);
         }
     });
-    window.on_switcher_moved(|index| {
+    window.bind_switcher_moved(|index| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             commands::switcher_moved(&app, &window, index);
         }
     });
-    window.on_switcher_chosen(|index| {
+    window.bind_switcher_chosen(|index| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             commands::switcher_chosen(&app, &window, index);
         }
     });
-    window.on_switcher_tab_chosen(|tab| {
+    window.bind_switcher_tab_chosen(|tab| {
         with_window(|app, window| commands::switcher_tab(app, window, tab.max(0) as usize))
     });
-    window.on_switcher_adjusted(|index, delta| {
+    window.bind_switcher_adjusted(|index, delta| {
         with_window(|app, window| commands::switcher_adjusted(app, window, index, delta))
     });
-    window.on_switcher_dismissed(|| {
+    window.bind_switcher_dismissed(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             commands::close_switcher(&app, &window, None);
         }
@@ -599,7 +600,7 @@ fn wire_settings_and_switcher(window: &AppWindow) {
 
 fn wire_bridges(window: &AppWindow) {
     let dialogs = window.global::<DialogsBridge>();
-    dialogs.on_select_copy_all(|| {
+    dialogs.bind_select_copy_all(|| {
         with_window(|app, window| {
             let body = window.global::<DialogsBridge>().get_select_body();
             if let Err(error) = platform::clipboard::copy(&body) {
@@ -613,26 +614,26 @@ fn wire_bridges(window: &AppWindow) {
     });
 
     let km = window.global::<KeymapBridge>();
-    km.on_clicked(|action| with_window(|app, window| keymap_view::clicked(app, window, &action)));
-    km.on_rebind(|action| with_window(|app, window| keymap_view::rebind(app, window, &action)));
-    km.on_context_step(|delta| {
+    km.bind_clicked(|action| with_window(|app, window| keymap_view::clicked(app, window, &action)));
+    km.bind_rebind(|action| with_window(|app, window| keymap_view::rebind(app, window, &action)));
+    km.bind_context_step(|delta| {
         with_window(|app, window| keymap_view::step_context(app, window, delta))
     });
-    km.on_filter_edited(|text| {
+    km.bind_filter_edited(|text| {
         with_window(|app, window| keymap_view::set_filter(app, window, &text))
     });
-    km.on_import_profile(|text| {
+    km.bind_import_profile(|text| {
         with_window(|app, window| commands::keymap_import(app, window, &text))
     });
-    km.on_export_profile(|| with_window(|app, window| commands::keymap_export(app, window)));
-    km.on_reset(|| {
+    km.bind_export_profile(|| with_window(|app, window| commands::keymap_export(app, window)));
+    km.bind_reset(|| {
         with_window(|app, window| {
             commands::keymap_import(app, window, &keymap::export(&keymap::Overrides::new()))
         })
     });
 
     let conn = window.global::<ConnectionBridge>();
-    conn.on_repair_peer(|original, url, secret, pairing| {
+    conn.bind_repair_peer(|original, url, secret, pairing| {
         with_window(|app, _| {
             app.engine
                 .borrow_mut()
@@ -640,14 +641,14 @@ fn wire_bridges(window: &AppWindow) {
             pump_now(app);
         })
     });
-    conn.on_switch_content(|url| {
+    conn.bind_switch_content(|url| {
         with_window(|app, window| {
             app.engine.borrow_mut().switch_to_host_content(&url);
             commands::close_overlay(app, window);
             pump_now(app);
         })
     });
-    conn.on_connect_host(|url, token| {
+    conn.bind_connect_host(|url, token| {
         with_window(|app, _| {
             if !app.engine.borrow().connected() && app.engine.borrow().roster().agents().is_empty() {
                 app.auto_connection_page.set(true);
@@ -656,7 +657,7 @@ fn wire_bridges(window: &AppWindow) {
             pump_now(app);
         })
     });
-    conn.on_pair_host(|url, code| {
+    conn.bind_pair_host(|url, code| {
         with_window(|app, _| {
             if !app.engine.borrow().connected() && app.engine.borrow().roster().agents().is_empty() {
                 app.auto_connection_page.set(true);
@@ -665,7 +666,7 @@ fn wire_bridges(window: &AppWindow) {
             pump_now(app);
         })
     });
-    conn.on_forget_host(|| {
+    conn.bind_forget_host(|| {
         with_window(|app, window| {
             if !window.get_repair_target().is_empty() || window.get_choosing_host() {
                 return;
@@ -674,43 +675,43 @@ fn wire_bridges(window: &AppWindow) {
             pump_now(app);
         })
     });
-    conn.on_remove_saved_host(|url| {
+    conn.bind_remove_saved_host(|url| {
         with_window(|app, _| {
             app.engine.borrow_mut().forget_saved_host(&url);
             pump_now(app);
         })
     });
-    conn.on_add_managed_host(|domain| {
+    conn.bind_add_managed_host(|domain| {
         with_window(|app, window| {
             org_view::add_managed_host_from_connection(app, window, &domain);
         })
     });
 
     let report = window.global::<ReportBridge>();
-    report.on_open_link(updates_view::open_report_link);
-    report.on_open_browser(|| {
+    report.bind_open_link(updates_view::open_report_link);
+    report.bind_open_browser(|| {
         with_window(|app, window| {
             artifacts_view::open_in_browser_here(app, window);
         })
     });
-    report.on_image_view_moved(|delta| {
+    report.bind_image_view_moved(|delta| {
         with_window(|app, window| artifacts_view::image_view_moved(app, window, delta))
     });
 
     let procs = window.global::<ProcessesBridge>();
-    procs.on_show(|session, x, y| {
+    procs.bind_show(|session, x, y| {
         with_window(|app, window| processes_view::open_at(app, window, &session, x, y))
     });
-    procs.on_helper_opened(|session| {
+    procs.bind_helper_opened(|session| {
         with_window(|app, window| processes_view::open_helper(app, window, &session))
     });
-    procs.on_job_opened(|id| {
+    procs.bind_job_opened(|id| {
         with_window(|app, window| processes_view::open_output(app, window, &id))
     });
-    procs.on_stop_asked(|kind, id| {
+    procs.bind_stop_asked(|kind, id| {
         with_window(|app, window| processes_view::ask_stop_row(app, window, &kind, &id))
     });
-    procs.on_answered(|stop| {
+    procs.bind_answered(|stop| {
         with_window(|app, window| {
             processes_view::answer(app, window, stop);
             pump_now(app);

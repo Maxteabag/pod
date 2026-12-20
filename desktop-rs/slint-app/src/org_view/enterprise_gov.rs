@@ -4,6 +4,7 @@
 //! - Org & Group Model Routing (`GET/PUT /v1/routing/org`, `/v1/groups/{slug}/routing`)
 //! - Managed Hosts Admin Registry (`GET/POST/DELETE /v1/managed-hosts`)
 
+use crate::control::bindings::*;
 use std::collections::BTreeMap;
 
 use clarp_core::host_mode::RoutingProfile;
@@ -290,17 +291,17 @@ pub(super) fn run_refresh_managed_hosts(window: &AppWindow) {
 
 pub(super) fn wire(gov: &OrgGovBridge<'_>) {
     // ---- Skills Governance
-    gov.on_refresh_gov_skills(|| {
+    gov.bind_refresh_gov_skills(|| {
         if let Some(w) = crate::window() {
             run_refresh_gov_skills(&w);
         }
     });
-    gov.on_filter_gov_skills(|| {
+    gov.bind_filter_gov_skills(|| {
         if let Some(w) = crate::window() {
             sync_skills_model(&w);
         }
     });
-    gov.on_edit_gov_skill(|id| {
+    gov.bind_edit_gov_skill(|id| {
         let Some(window) = crate::window() else { return };
         let target = id.to_string();
         let found = EDITORS.with(|s| {
@@ -322,7 +323,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             g.set_skill_content(sk.content.into());
         }
     });
-    gov.on_clear_skill_form(|| {
+    gov.bind_clear_skill_form(|| {
         if let Some(window) = crate::window() {
             let g = window.global::<OrgGovBridge>();
             g.set_skill_edit_id(SharedString::new());
@@ -335,7 +336,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             g.set_skill_content(SharedString::new());
         }
     });
-    gov.on_save_gov_skill(|| {
+    gov.bind_save_gov_skill(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else { return };
         let g = window.global::<OrgGovBridge>();
@@ -372,7 +373,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             });
         });
     });
-    gov.on_delete_gov_skill(|id| {
+    gov.bind_delete_gov_skill(|id| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else { return };
         let skill_id = id.to_string();
@@ -395,17 +396,17 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
     });
 
     // ---- MCP Servers Governance
-    gov.on_refresh_gov_mcp(|| {
+    gov.bind_refresh_gov_mcp(|| {
         if let Some(w) = crate::window() {
             run_refresh_gov_mcp(&w);
         }
     });
-    gov.on_filter_gov_mcp(|| {
+    gov.bind_filter_gov_mcp(|| {
         if let Some(w) = crate::window() {
             sync_mcp_model(&w);
         }
     });
-    gov.on_edit_gov_mcp(|id| {
+    gov.bind_edit_gov_mcp(|id| {
         let Some(window) = crate::window() else { return };
         let target = id.to_string();
         let found = EDITORS.with(|s| {
@@ -433,7 +434,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             g.set_mcp_auth_header(SharedString::new());
         }
     });
-    gov.on_clear_mcp_form(|| {
+    gov.bind_clear_mcp_form(|| {
         if let Some(window) = crate::window() {
             let g = window.global::<OrgGovBridge>();
             g.set_mcp_edit_id(SharedString::new());
@@ -452,7 +453,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             g.set_mcp_auth_header(SharedString::new());
         }
     });
-    gov.on_save_gov_mcp(|| {
+    gov.bind_save_gov_mcp(|| {
         let Some(window) = crate::window() else { return };
         if !allowed(&window, "mcp") || window.global::<OrgBridge>().get_busy()
             || window.global::<crate::OrgCompliance>().get_editor_saving()
@@ -527,7 +528,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             });
         });
     });
-    gov.on_delete_gov_mcp(|id| {
+    gov.bind_delete_gov_mcp(|id| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else { return };
         let srv_id = id.to_string();
@@ -550,12 +551,12 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
     });
 
     // ---- Model Routing
-    gov.on_load_routing(|| {
+    gov.bind_load_routing(|| {
         if let Some(w) = crate::window() {
             run_load_routing(&w);
         }
     });
-    gov.on_reset_default_profiles(|| {
+    gov.bind_reset_default_profiles(|| {
         if let Some(window) = crate::window() {
             EDITORS.with(|s| {
                 s.borrow_mut().routing_profiles = gov_presenter::default_routing_profiles();
@@ -563,7 +564,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             sync_routing_profiles_model(&window);
         }
     });
-    gov.on_edit_routing_profile(|id| {
+    gov.bind_edit_routing_profile(|id| {
         let Some(window) = crate::window() else { return };
         let target = id.to_string();
         let found = EDITORS.with(|s| {
@@ -583,7 +584,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             g.set_prof_local_only(p.local_only);
         }
     });
-    gov.on_upsert_routing_profile(|| {
+    gov.bind_upsert_routing_profile(|| {
         let Some(window) = crate::window() else { return };
         let g = window.global::<OrgGovBridge>();
         let id = g.get_prof_id().trim().to_owned();
@@ -623,14 +624,14 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
         g.set_prof_local_only(false);
         sync_routing_profiles_model(&window);
     });
-    gov.on_remove_routing_profile(|id| {
+    gov.bind_remove_routing_profile(|id| {
         if let Some(window) = crate::window() {
             let target = id.to_string();
             EDITORS.with(|s| s.borrow_mut().routing_profiles.retain(|p| p.id != target));
             sync_routing_profiles_model(&window);
         }
     });
-    gov.on_save_routing(|| {
+    gov.bind_save_routing(|| {
         let Some(window) = crate::window() else { return };
         if !allowed(&window, "routing") || window.global::<OrgBridge>().get_busy()
             || window.global::<crate::OrgCompliance>().get_editor_saving()
@@ -688,12 +689,12 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
     });
 
     // ---- Managed Hosts Admin Registry
-    gov.on_refresh_managed_hosts(|| {
+    gov.bind_refresh_managed_hosts(|| {
         if let Some(w) = crate::window() {
             run_refresh_managed_hosts(&w);
         }
     });
-    gov.on_create_managed_host(|| {
+    gov.bind_create_managed_host(|| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else { return };
         let g = window.global::<OrgGovBridge>();
@@ -737,7 +738,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             });
         });
     });
-    gov.on_delete_managed_host(|id| {
+    gov.bind_delete_managed_host(|id| {
         let Some(window) = crate::window() else { return };
         let Some((runtime, client, _)) = current_client(&window) else { return };
         let mh_id = id.to_string();

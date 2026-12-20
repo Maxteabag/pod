@@ -1,6 +1,7 @@
 //! The Updates surface and report viewer: thin Slint bridge bindings over
 //! [`clarp_presenter::updates`].
 
+use crate::control::bindings::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -91,13 +92,13 @@ fn text(object: &json::Object, key: &str) -> String {
 /// Wires `UpdatesBridge` callbacks to the engine and surface actions.
 pub fn wire(window: &AppWindow) {
     let bridge = window.global::<UpdatesBridge>();
-    bridge.on_refresh(|| {
+    bridge.bind_refresh(|| {
         if let Some(app) = crate::app() {
             app.engine.borrow_mut().load_updates();
             pump_now(&app);
         }
     });
-    bridge.on_resolve_decision(|id, choice, revision| {
+    bridge.bind_resolve_decision(|id, choice, revision| {
         if let Some(app) = crate::app() {
             app.engine
                 .borrow_mut()
@@ -105,7 +106,7 @@ pub fn wire(window: &AppWindow) {
             pump_now(&app);
         }
     });
-    bridge.on_snooze_decision(|session, artifact, id, revision, seconds| {
+    bridge.bind_snooze_decision(|session, artifact, id, revision, seconds| {
         if let Some(app) = crate::app() {
             app.engine.borrow_mut().set_decision_snooze(
                 &session, &artifact, &id, i64::from(revision), u32::try_from(seconds).ok().filter(|&secs| secs > 0),
@@ -113,32 +114,32 @@ pub fn wire(window: &AppWindow) {
             pump_now(&app);
         }
     });
-    bridge.on_cancel_job(|id| {
+    bridge.bind_cancel_job(|id| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             crate::processes_view::open_job(&app, &window, &id, true);
         }
     });
-    bridge.on_job_output(|id| {
+    bridge.bind_job_output(|id| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             crate::processes_view::open_job(&app, &window, &id, false);
         }
     });
-    bridge.on_open_report(|id, session| {
+    bridge.bind_open_report(|id, session| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             open_update(&app, &window, &id, &session);
         }
     });
-    bridge.on_open_chat(|session| {
+    bridge.bind_open_chat(|session| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             open_chat(&app, &window, &session);
         }
     });
-    bridge.on_delete_artifact(|id, session| {
+    bridge.bind_delete_artifact(|id, session| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             delete_artifact(&app, &window, &id, &session);
         }
     });
-    bridge.on_cancel_delete_artifact(|| {
+    bridge.bind_cancel_delete_artifact(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             cancel_delete_artifact(&app, &window);
         }

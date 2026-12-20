@@ -4,6 +4,7 @@
 //! images, native canvases, code blocks, tables, long messages, and the
 //! publishing chat's artifacts alongside the live workspace.
 
+use crate::control::bindings::*;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -123,6 +124,8 @@ thread_local! {
     static PINNED_SOURCES: RefCell<Option<(String, Vec<Citation>)>> = const { RefCell::new(None) };
 }
 
+pub(crate) fn current_id() -> String { CURRENT_ID.with_borrow(Clone::clone) }
+
 pub fn is_open(window: &AppWindow) -> bool {
     window.global::<ArtifactPanelBridge>().get_open()
 }
@@ -141,54 +144,54 @@ pub fn is_fullscreen(window: &AppWindow) -> bool {
 pub fn bind(window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
     reader::install(&bridge);
-    bridge.on_close(|| {
+    bridge.bind_close(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             close(&app, &window);
         }
     });
-    bridge.on_toggle_panel(|| {
+    bridge.bind_toggle_panel(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             toggle(&app, &window);
         }
     });
-    bridge.on_open_chat_artifacts(|session| {
+    bridge.bind_open_chat_artifacts(|session| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             open_list(&app, &window, &session);
         }
     });
-    bridge.on_select_item(|id| {
+    bridge.bind_select_item(|id| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             open_list_item(&app, &window, &id);
         }
     });
-    bridge.on_step_item(|delta| {
+    bridge.bind_step_item(|delta| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             step_item(&app, &window, delta);
         }
     });
-    bridge.on_show_list(|| {
+    bridge.bind_show_list(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             let session = LIST_SESSION.with_borrow(Clone::clone);
             show_list(&app, &window, &session);
         }
     });
-    bridge.on_open_browser(|| {
+    bridge.bind_open_browser(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             open_panel_browser(&app, &window);
         }
     });
-    bridge.on_open_external(|| {
+    bridge.bind_open_external(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             external::open_external(&app, &window);
         }
     });
-    bridge.on_open_link(|index| {
+    bridge.bind_open_link(|index| {
         crate::updates_view::open_report_link(index);
     });
-    bridge.on_link_clicked(|url| {
+    bridge.bind_link_clicked(|url| {
         crate::open_link(&url);
     });
-    bridge.on_image_moved(|delta| {
+    bridge.bind_image_moved(|delta| {
         if let Some(window) = crate::window() {
             let bridge = window.global::<ArtifactPanelBridge>();
             let count = bridge.get_images().row_count() as i32;
@@ -198,20 +201,20 @@ pub fn bind(window: &AppWindow) {
             }
         }
     });
-    bridge.on_tab_changed(|_| {
+    bridge.bind_tab_changed(|_| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             crate::artifacts_view::cancel_pending_open(&app);
             sync_webview(&app, &window);
         }
     });
-    bridge.on_fullscreen_changed(|_| {
+    bridge.bind_fullscreen_changed(|_| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             window.invoke_focus_artifact_panel();
             sync_webview(&app, &window);
             schedule_bounds_settle();
         }
     });
-    bridge.on_bounds_changed(|x, y, width, height| {
+    bridge.bind_bounds_changed(|x, y, width, height| {
         let bounds = PreviewBounds {
             x: f64::from(x),
             y: f64::from(y),
@@ -227,7 +230,7 @@ pub fn bind(window: &AppWindow) {
             }
         }
     });
-    bridge.on_panel_bounds_changed(|x, y, width, height| {
+    bridge.bind_panel_bounds_changed(|x, y, width, height| {
         PANEL_BOUNDS.with(|b| {
             b.set(PreviewBounds {
                 x: f64::from(x),
@@ -237,32 +240,32 @@ pub fn bind(window: &AppWindow) {
             });
         });
     });
-    bridge.on_sync_webview(|| {
+    bridge.bind_sync_webview(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             sync_webview(&app, &window);
         }
     });
-    bridge.on_save_as_artifact(|| {
+    bridge.bind_save_as_artifact(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             save_current_message_as_artifact(&app, &window);
         }
     });
-    bridge.on_zoom_in(|| {
+    bridge.bind_zoom_in(|| {
         if let Some(window) = crate::window() {
             zoom_in(&window);
         }
     });
-    bridge.on_zoom_out(|| {
+    bridge.bind_zoom_out(|| {
         if let Some(window) = crate::window() {
             zoom_out(&window);
         }
     });
-    bridge.on_zoom_reset(|| {
+    bridge.bind_zoom_reset(|| {
         if let Some(window) = crate::window() {
             zoom_reset(&window);
         }
     });
-    bridge.on_aux_tab_changed(|tab| {
+    bridge.bind_aux_tab_changed(|tab| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             crate::artifacts_view::cancel_pending_open(&app);
             if tab != "canvas" && window.global::<ArtifactPanelBridge>().get_mode() == "native_ui" {
@@ -275,70 +278,70 @@ pub fn bind(window: &AppWindow) {
             sync_webview(&app, &window);
         }
     });
-    bridge.on_toggle_edit(|| {
+    bridge.bind_toggle_edit(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             toggle_canvas_edit(&app, &window);
         }
     });
-    bridge.on_edit_changed(|text| {
+    bridge.bind_edit_changed(|text| {
         if let Some(window) = crate::window() {
             on_canvas_edit_changed(&window, text.as_str());
         }
     });
-    bridge.on_save_edit(|| {
+    bridge.bind_save_edit(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             save_canvas_edit(&app, &window);
         }
     });
-    bridge.on_revert_edit(|| {
+    bridge.bind_revert_edit(|| {
         if let Some(window) = crate::window() {
             revert_canvas_edit(&window);
         }
     });
-    bridge.on_select_version(|idx| {
+    bridge.bind_select_version(|idx| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             select_canvas_version(&app, &window, idx);
         }
     });
-    bridge.on_step_version(|delta| {
+    bridge.bind_step_version(|delta| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             step_canvas_version(&app, &window, delta);
         }
     });
-    bridge.on_steer_canvas(|instruction, send_now| {
+    bridge.bind_steer_canvas(|instruction, send_now| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             steer_canvas(&app, &window, instruction.as_str(), send_now);
         }
     });
-    bridge.on_export_action(|action| {
+    bridge.bind_export_action(|action| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             run_export_action(&app, &window, action.as_str());
         }
     });
-    bridge.on_open_file_diff(|artifact_id| {
+    bridge.bind_open_file_diff(|artifact_id| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             let session = app.active_session();
             viewer::open_item(&app, &window, &artifact_id, &session, Some("code_change"));
         }
     });
-    bridge.on_open_aux_job(|job_id| {
+    bridge.bind_open_aux_job(|job_id| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             crate::processes_view::open_job(&app, &window, job_id.as_str(), false);
         }
     });
-    bridge.on_open_aux_helper(|session| {
+    bridge.bind_open_aux_helper(|session| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             crate::processes_view::open_helper(&app, &window, session.as_str());
         }
     });
-    bridge.on_stop_aux_work(|kind, id| {
+    bridge.bind_stop_aux_work(|kind, id| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             crate::processes_view::stop_direct(&app, kind.as_str(), id.as_str());
             crate::pump_now(&app);
             sync_aux_tabs(&app, &window);
         }
     });
-    bridge.on_open_interactive_terminal(|| {
+    bridge.bind_open_interactive_terminal(|| {
         if let Some(app) = crate::app() {
             let session = app.active_session();
             if !session.is_empty() {
@@ -346,14 +349,14 @@ pub fn bind(window: &AppWindow) {
             }
         }
     });
-    bridge.on_move_library(|| {
+    bridge.bind_move_library(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window())
             && let Some((id, session)) = library_target(&app, &window)
         {
             crate::artifacts_library_view::choose_move(&app, &window, &id, &session, true);
         }
     });
-    bridge.on_open_source(|kind, target| {
+    bridge.bind_open_source(|kind, target| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             open_source_target(&app, &window, kind.as_str(), target.as_str());
         }
@@ -387,7 +390,6 @@ pub(super) fn clear_pdf_bridge(bridge: &ArtifactPanelBridge<'_>) {
     }
 }
 
-#[cfg(feature = "e2e")]
 pub(crate) fn open_artifact(app: &App, window: &AppWindow, id: &str) {
     let session = app.engine.borrow().artifact_row(id)
         .map(|row| row["session"].as_str().unwrap_or_default().to_owned())
