@@ -9,7 +9,7 @@ Run from the Track A checkout with staged sandbox binaries on ai-swarm.
 S02, S06, S13 and S16 copy binaries into a separate disposable directory.
 Other cases use the harness's ordinary staged directory.
 For an independent probe before the harness stages a build, the build owner
-may stage the stripped binaries in `/var/tmp/casual-sandbox-mirror-<full SHA>`
+may stage the stripped binaries in `/fast/casual-sandbox-mirror-<full SHA>`
 and create `ready` after validating both hashes.
 
     scripts/casual-round1/core --self-test
