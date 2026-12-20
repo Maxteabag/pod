@@ -41421,6 +41421,10 @@ fn a_call_of_the_oracle_is_carried_between_a_phone_a_voice_and_the_fleet() {
             "context_memory": true, "context_reset": true, "direct_contact": true,
             "direct_contact_available": true, "internal_primary": true, "available": true,
             "model": clarp_kernel::live_call::LIVE_MODEL_DEFAULT, "voice": words::voice(),
+            "instant_connect": true, "warp_dcid": true, "fork_reconnect": true,
+            "screen_share": true, "speech_eagerness": "medium",
+            "standby_idle_timeout_s": null, "standby_vad_threshold": 0.5,
+            "store_sessions": false, "last_stored_session_id": null,
             "webrtc": true, "video": true, "transport":"webrtc", "mode":"api",
             "podcast": false, "podcast_history": false,
             "voice_provider": "openai", "voice_providers": ["openai"],
@@ -41522,7 +41526,7 @@ fn a_call_of_the_oracle_is_carried_between_a_phone_a_voice_and_the_fleet() {
         (
             &json!(clarp_kernel::live_call::LIVE_MODEL_DEFAULT),
             &json!(words::voice()),
-            &json!({ "type": "client" })
+            &json!({ "type": "client", "acknowledgement_delay_ms": 800 })
         )
     );
     let instructions = begun["instructions"].as_str().unwrap();

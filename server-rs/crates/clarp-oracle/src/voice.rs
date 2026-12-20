@@ -5,8 +5,6 @@ pub mod openai;
 
 use serde_json::{Value, json};
 
-use crate::elevenlabs::eleven_tools_schema;
-
 /// Default ElevenLabs API base URL.
 pub const ELEVEN_API_BASE: &str = "https://api.elevenlabs.io";
 
@@ -87,7 +85,7 @@ pub fn derive_elevenlabs_urls(base: &str) -> Option<ElevenRealtimeUrls> {
 pub fn build_elevenlabs_client_secret_body(
     model: &str,
     voice: &str,
-    direct: bool,
+    _direct: bool,
     transcription_language: Option<&str>,
 ) -> Value {
     let transcription = match transcription_language {
@@ -99,8 +97,8 @@ pub fn build_elevenlabs_client_secret_body(
             "type": "realtime",
             "model": model,
             "output_modalities": ["audio"],
-            "tools": eleven_tools_schema(direct),
-            "tool_choice": if direct { "none" } else { "auto" },
+            "tools": [],
+            "tool_choice": "none",
             "audio": {
                 "input": {
                     "format": {"type": "audio/pcm", "rate": 24000},
@@ -108,6 +106,8 @@ pub fn build_elevenlabs_client_secret_body(
                     "turn_detection": {
                         "type": "semantic_vad",
                         "eagerness": "medium",
+                        // ElevenSession drains automatic turns and owns cancellation
+                        // by response ID. Provider-side interruption would race it.
                         "create_response": true,
                         "interrupt_response": false,
                     },

@@ -94,7 +94,7 @@ impl Session {
     /// answer can precede the first change of transcript revision.
     pub(super) fn ready_for_readouts(&self) -> bool {
         match &self.provider {
-            Provider::ElevenLabs(_) => true,
+            Provider::ElevenLabs(session) => session.ready_for_readouts() && !self.expired(),
             Provider::OpenAI(session) => session.ready_for_readouts() && !self.expired(),
         }
     }
@@ -110,10 +110,7 @@ impl Session {
     /// Bound the driver's next wait or transfer by the oldest obligation.
     /// New traffic cannot renew the budget for an earlier transition.
     pub(super) fn deadline(&self) -> Option<Instant> {
-        let Provider::OpenAI(session) = &self.provider else {
-            return None;
-        };
-        let since = if session.handshaking() {
+        let since = if matches!(&self.provider, Provider::OpenAI(session) if session.handshaking()) {
             Some(self.opened)
         } else {
             self.awaiting_since()
@@ -131,13 +128,14 @@ impl Session {
     /// Keep each original start time until that exact wait settles. A new
     /// request in the same batch as the previous answer gets its full budget.
     fn observe_wait(&mut self, now: Instant, effects: &[ElevenEffect]) {
-        let Provider::OpenAI(session) = &self.provider else {
-            return;
+        let waiting = match &self.provider {
+            Provider::OpenAI(session) => session.streaming(),
+            Provider::ElevenLabs(session) => session.awaiting_provider(),
         };
         // Only a delta the adapter accepted for this response is progress.
         // PCM uploads, duplicate events and unrelated completions do not
         // renew the budget. A cancellation has its own fixed deadline.
-        if !session.streaming() {
+        if !waiting {
             self.last_output_progress = None;
         } else if self.last_output_progress.is_none()
             || effects.iter().any(|effect| {
@@ -152,6 +150,9 @@ impl Session {
         {
             self.last_output_progress = Some(now);
         }
+        let Provider::OpenAI(session) = &self.provider else {
+            return;
+        };
         for wait in session.provider_waits() {
             self.waits
                 .entry(wait)

@@ -161,7 +161,12 @@ fn eleven_realtime_preserves_oracle_audio_routing_and_interruptions() {
             mint["session"]["audio"]["input"]["turn_detection"]["create_response"],
             true
         );
-        assert_eq!(mint["session"]["tools"][0]["name"], "delegate_to_agent");
+        assert_eq!(mint["session"]["tools"], json!([]));
+        assert_eq!(mint["session"]["tool_choice"], "none");
+        assert_eq!(
+            mint["session"]["audio"]["input"]["turn_detection"]["interrupt_response"],
+            false
+        );
         let setup = &provider.told_of("session.update", 1)[0];
         assert!(
             setup["session"]["instructions"]
@@ -193,8 +198,7 @@ fn eleven_realtime_preserves_oracle_audio_routing_and_interruptions() {
         {"type": "output_text", "text": "Den fiktive koden er FURU."},
     ]}]));
     committed(&provider, "user-audio");
-    // Finish the provider tool before ASR. The Host must wait for the user's actual
-    // words and forward the request only after those words enter the Oracle transcript.
+    // An unsolicited tool before ASR cannot replace the original words.
     says_tool(&provider, "automatic", "route-call");
     transcribed(&provider, "user-audio", "Kan du finne den fiktive koden?");
     let heard = device.told_of("session.input_transcript.delta", 1);
@@ -207,9 +211,9 @@ fn eleven_realtime_preserves_oracle_audio_routing_and_interruptions() {
             .contains("Kan du finne den fiktive koden?")
     );
     let tool_result = provider.told_of("conversation.item.create", 1);
-    assert_eq!(tool_result[0]["item"]["call_id"], "route-call");
+    assert_eq!(tool_result[0]["item"]["type"], "message");
     assert!(
-        tool_result[0]["item"]["output"]
+        tool_result[0]["item"]["content"][0]["text"]
             .as_str()
             .unwrap()
             .contains("FURU")
@@ -224,9 +228,17 @@ fn eleven_realtime_preserves_oracle_audio_routing_and_interruptions() {
         pcm
     );
 
+    for delta in ["[con", "cerned]", " FURU", " [x]"] {
+        provider.says(&json!({"type":"response.output_audio_transcript.delta",
+            "response_id":"read-result","delta":delta}));
+    }
+    let words = device.told_of("session.output_transcript.delta", 2);
+    assert_eq!(words[0]["delta"], "FURU");
+    assert_eq!(words[1]["delta"], " [x]");
+
     device.says(&json!({"type": "oracle_v2.interrupt"}));
     assert_eq!(
-        provider.told_of("response.cancel", 1)[0]["response_id"],
+        provider.told_of("response.cancel", 2)[1]["response_id"],
         "read-result"
     );
     device.told_of("oracle_v2.playback_flush", 1);
@@ -245,7 +257,7 @@ fn eleven_realtime_preserves_oracle_audio_routing_and_interruptions() {
     device.told_of("oracle_v2.playback_flush", 2);
     provider.says(&json!({"type":"response.created","response":{"id":"pending-response"}}));
     assert_eq!(
-        provider.told_of("response.cancel", 2)[1]["response_id"],
+        provider.told_of("response.cancel", 3)[2]["response_id"],
         "pending-response"
     );
     provider.says(
@@ -270,12 +282,29 @@ fn eleven_realtime_preserves_oracle_audio_routing_and_interruptions() {
         "max-audio",
         "Hva er den andre fiktive koden?",
     );
-    says_tool(&max_provider, "max-automatic", "max-route-call");
+    // Max never calls a tool. Its automatic speech must be cancelled,
+    // and a Host answer must wait for the cancellation terminal.
+    max_provider.says(&json!({"type":"response.created","response":{"id":"max-automatic"}}));
+    assert_eq!(
+        max_provider.told_of("response.cancel", 1)[0]["response_id"],
+        "max-automatic"
+    );
+    max_provider.says(&json!({"type":"response.output_audio_transcript.delta",
+        "response_id":"max-automatic","delta":"I asked the team."}));
     let tool = max_provider.told_of("conversation.item.create", 1);
-    assert_eq!(tool[0]["item"]["call_id"], "max-route-call");
-    assert!(tool[0]["item"]["output"].as_str().unwrap().contains("GRAN"));
+    assert!(
+        tool[0]["item"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("GRAN")
+    );
+    assert!(max_provider.of_kind("response.create").is_empty());
+    max_provider.says(
+        &json!({"type":"response.done","response":{"id":"max-automatic","status":"cancelled"}}),
+    );
     max_provider.told_of("response.create", 1);
     refuses_response(&max_provider, &second);
+    assert!(second.of_kind("session.output_transcript.delta").is_empty());
     assert_eq!(max_provider.of_kind("response.create").len(), 1);
 
     for (path, transcription) in [
@@ -361,4 +390,62 @@ fn a_shared_host_needs_explicit_opt_in_before_elevenlabs_can_be_selected() {
     assert_eq!(reply["error"], "Eleven Realtime is disabled on this Host");
     assert_eq!(host.get(PICKER), before);
     assert_eq!(host.get("/oracle/status")["v2"]["voice_provider"], "openai");
+}
+
+#[test]
+fn eleven_transcripts_reach_the_internal_primary_once_with_or_without_the_operator() {
+    let place = Place::new("oracle-eleven-primary");
+    let (address, calls) = elevenlabs_stand_in();
+    let router = stand_in_oracle_router();
+    let host = place.start_in(
+        "admin",
+        &["--speech-keys", opted_in(&place).to_str().unwrap()],
+        &[
+            ("CLARP_ELEVEN_REALTIME_ENDPOINT", &address),
+            ("ELEVEN_API_KEY", "fixture-vault-eleven"),
+            ("OPENAI_API_KEY", "a-key-of-the-test"),
+            ("CLARP_ROUTER_ENDPOINT", &router.address),
+        ],
+    );
+    host.post("/oracle/primary", json!({"backend":"scripted"}));
+    let request = "Ask the team to check the build.";
+    router.wants(json!([tool_wanted(
+        "investigate_with_oracle",
+        "handoff",
+        &json!({"request":request})
+    )]));
+    for (count, model, path) in [
+        (1, MINI, "/oracle/v2?new_conversation=1"),
+        (
+            2,
+            MAX,
+            "/oracle/v2?new_conversation=1&delegation_strategy=direct_contact",
+        ),
+    ] {
+        host.post(PICKER, json!({"provider":"elevenlabs","model":model}));
+        let device = End::of_a_phone(socket_at(&host, "admin", path).unwrap());
+        let (_, provider) = calls.recv_timeout(Duration::from_secs(10)).unwrap();
+        device.told_of("session.started", 1);
+        committed(&provider, "speech");
+        transcribed(&provider, "speech", request);
+        transcribed(&provider, "speech", request);
+        provider.says(&json!({"type":"response.created","response":{"id":"auto"}}));
+        provider.told_of("response.cancel", 1);
+        provider
+            .says(&json!({"type":"response.done","response":{"id":"auto","status":"cancelled"}}));
+        let items = provider.told_of("conversation.item.create", 2);
+        let text = |index: usize| items[index]["item"]["content"][0]["text"].as_str().unwrap();
+        assert!(text(0).contains("Work admission only"));
+        assert!(text(1).contains("Oracle's reply") && text(1).contains(request));
+        provider.told_of("response.create", 1);
+        let all = host.get("/oracle/delegations?all=1");
+        let rows = all["delegations"].as_array().unwrap();
+        assert_eq!(rows.len(), count);
+        assert!(rows.iter().all(|row| row["status"] == "completed"));
+        assert_eq!(router.asked.lock().unwrap().len(), 1);
+        assert_eq!(device.of_kind("session.input_transcript.delta").len(), 1);
+        device.says(&json!({"type":"session.close"}));
+        device.ends();
+        assert_eq!(provider.of_kind("response.create").len(), 1);
+    }
 }
