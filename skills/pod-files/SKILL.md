@@ -12,3 +12,9 @@ Make the HTML self-contained: inline CSS and scripts, data-URL images, no extern
 requests. Keep it readable on a phone in light and dark mode (`prefers-color-scheme`).
 
 Upload with `pod-media-publish --session "$CLAUDE_PWA_SESSION" --json FILE`, then create type `file` with the returned `asset.url`, `mime_type`, `file_name`, and optional `size_bytes`.
+
+## Files attached to chats
+
+On Rust Hosts advertising `uploads_library` (contract 281), use the Host API with your signed turn header to browse your own session. `GET /uploads` accepts `session`, `kind`, `q`, `limit` and `offset`. Totals and session summaries cover all matches. Read a record at `GET /uploads/{id}` and stream its `url` with an optional byte range. For older chat paths use `GET /upload-file/{session}/{stored_name}`. Only delete an attachment when authorized. `DELETE /uploads/{id}` removes the disk file too.
+
+`POST /upload` accepts `X-Upload-Source` and `X-Idempotency-Key` or equivalent `source` and `idempotency_key` query or multipart fields. Chunked start accepts those JSON fields and can return a completed receipt immediately. Reuse a key only for retries in the same session. The completed receipt includes `upload` and the original backend `path`. This API does not require a directory screen in the app. Keep using the publishing flow above for files you deliver to the user.

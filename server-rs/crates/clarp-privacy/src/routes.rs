@@ -7,6 +7,8 @@ use crate::redact::Withheld;
 pub enum Class {
     /// No agent's words.
     NoWords,
+    /// Upload handlers enforce signed session ownership before selecting rows or serving bytes.
+    Uploads,
     /// Agents' words: refused when naming a withheld agent; otherwise JSON-redacted.
     Words(Names),
     /// SSE event stream: redacted frame by frame.
@@ -218,6 +220,10 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/transcription/discover", NoWords),
     ("/tts/providers", NoWords),
     ("/turn-queue", Words(Query)),
+    ("/uploads", Class::Uploads),
+    ("/uploads/{id}", Class::Uploads),
+    ("/uploads/{id}/content", Class::Uploads),
+    ("/upload-file/{session}/{stored_name}", Class::Uploads),
     ("/upload-image/{session}/{name}", OwnerOnly(Nobody)),
     ("/viz", NoWords),
     ("/vocab/assignments", OwnerOnly(Nobody)),

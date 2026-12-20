@@ -11,7 +11,7 @@ clarp-child.workspace = true
 clarp-e2e.workspace = true
 base64 = "0.22"
 zeroize = "1"
-axum = { workspace = true, features = ["matched-path", "ws"] }
+axum = { workspace = true, features = ["matched-path", "multipart", "ws"] }
 bytes.workspace = true
 clarp-actor.workspace = true
 clarp-artifacts.workspace = true
@@ -60,6 +60,7 @@ qrcode = { version = "=0.14.1", default-features = false }
 http.workspace = true
 httpdate.workspace = true
 jiff = { workspace = true, features = ["tz-system"] }
+mime_guess = "2"
 nix = { workspace = true, features = ["feature", "fs"] }
 pty-process.workspace = true
 regex.workspace = true
