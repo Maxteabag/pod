@@ -1,3 +1,4 @@
+import { Glass, GlassPage } from "glass.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Palette, ChatText, ChromeText } from "theme.slint";
@@ -30,7 +31,7 @@ component ViewerCell inherits Rectangle {
 // row, which stays in place, and uses the window's width. Copy copies the
 // code, or the table as Markdown; close or Escape (the keyboard map)
 // closes it.
-export component BlockView inherits Rectangle {
+export component BlockView inherits GlassPage {
     in property <MessageBlock> block;
     // A table's header row, and the rows under it.
     in property <TableRow> head;
@@ -40,7 +41,7 @@ export component BlockView inherits Rectangle {
     public function focus-keys() { root.wrap = true; keys.focus(); }
     property <bool> code: root.block.kind == "code";
     property <bool> wrap: true;
-    background: Palette.window;
+    background: Glass.enabled ? Palette.window.with-alpha(0.89) : Palette.window;
     accessible-role: groupbox;
     // i18n: full-screen viewer, accessibility label of the whole view (nouns): "Code" for a code block, "Table" for a table
     accessible-label: root.code ? @tr("Code") : @tr("Table");

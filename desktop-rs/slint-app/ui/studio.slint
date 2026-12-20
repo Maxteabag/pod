@@ -1,3 +1,4 @@
+import { Glass } from "glass.slint";
 // i18n-screen: settings
 import { ChromeText } from "theme.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -56,7 +57,7 @@ export component ThemeStudio inherits Modal {
             border-width: Grid.pixel;
             border-radius: Look.r-control;
             border-color: Studio.valid ? Palette.border : Palette.danger;
-            background: Palette.sunken;
+            background: Glass.inset;
             PlainEditor {
                 x: Grid.u6; y: Grid.u5; width: parent.width - Grid.u12; height: parent.height - Grid.u10;
                 accessible-id: "studio-source";

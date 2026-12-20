@@ -1,7 +1,8 @@
+import { GlassMenu } from "glass.slint";
 import { LiquidPrism } from "liquid_backdrop.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Backdrop, Design } from "design.slint";
-import { Surface, Panel, Button, Row as MenuRow, SectionHeader, ChromeLabel } from "primitives.slint";
+import { Surface, Button, Row as MenuRow, SectionHeader, ChromeLabel } from "primitives.slint";
 import { ListView } from "std-widgets.slint";
 import { TooltipArea } from "tooltip.slint";
 import { Field } from "fields.slint";
@@ -713,12 +714,11 @@ export component Sidebar inherits Surface {
                 reject
             }
         }
-        row-menu := Panel {
+        row-menu := GlassMenu {
             width: Math.min(Grid.u115, parent.width - Grid.u8);
             height: row-menu-list.preferred-height;
             x: Math.max(Grid.u4, Math.min(RowMenu.x, parent.width - self.width - Grid.u4));
             y: Math.max(Grid.u4, Math.min(RowMenu.y, parent.height - self.height - Grid.u4));
-            opaque: true;
             accessible-role: AccessibleRole.list;
             accessible-id: "row-menu";
             accessible-label: RowMenu.title;

@@ -1,3 +1,4 @@
+import { Glass, GlassPage } from "glass.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Look, ChromeText, ChatLook } from "theme.slint";
@@ -27,7 +28,7 @@ component ClipCard inherits Rectangle {
     property <string> clip-id: root.clip-row.key;
     changed clip-id => { root.editing = ""; root.confirming = false; }
     background: LiquidPrism.gpu ? Palette.control.with-alpha(0.48) : Palette.control;
-    border-color: Palette.border;
+    border-color: Glass.rim;
     border-width: Grid.pixel;
     border-radius: Look.r-control;
     height: body.preferred-height;
@@ -128,8 +129,14 @@ component ClipCard inherits Rectangle {
     }
 }
 
-export component Recordings inherits Rectangle {
-    background: Palette.screen;
+export component Recordings inherits GlassPage {
+    if Glass.enabled: Rectangle {
+        width: Math.min(parent.width, Grid.u620);
+        x: (parent.width - self.width) / 2;
+        height: Look.header-height + Space.large;
+        background: Glass.layer;
+        backdrop-blur: Glass.blur;
+    }
     VerticalLayout {
         width: Math.min(parent.width, Grid.u620);
         x: (parent.width - self.width) / 2;

@@ -217,7 +217,7 @@ export component AppWindow inherits Window {
     property <bool> prism-still: LiquidPrism.enabled && ChatLook.reduced-motion;
     changed prism-still => { if (self.prism-still) { LiquidPrism.settle(); } }
     out property <bool> prism-running: LiquidPrism.enabled && !root.prism-still && ChatLook.window-shown
-        && (root.surface == "chats" || root.surface == "updates" || root.surface == "intentions") && !PlaybackBridge.fullscreen;
+        && (LiquidPrism.gpu || root.surface == "chats" || root.surface == "updates" || root.surface == "intentions") && !PlaybackBridge.fullscreen;
     property <duration> prism-tick: LiquidPrism.gpu && root.prism-running ? animation-tick() : 0ms;
     changed prism-tick => { if (LiquidPrism.gpu && root.prism-running) { LiquidPrism.advance(); } }
     Timer {

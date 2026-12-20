@@ -1,0 +1,123 @@
+import { Design } from "design.slint";
+import { Grid, Defaults } from "@beauty/tokens.slint";
+import { Palette, ChatLook, Look } from "theme.slint";
+import { LiquidPrism } from "liquid_backdrop.slint";
+
+// Blur the shared plane once. Rows on that plane only need a tint, so
+// scrolling a long list doesn't add a filter pass per item.
+export global Glass {
+    out property <bool> enabled: LiquidPrism.gpu;
+    out property <bool> motion: self.enabled && !ChatLook.reduced-motion;
+    out property <length> blur: self.enabled ? Grid.u4 : 0px;
+    out property <color> page: self.enabled ? Palette.window.with-alpha(Palette.light ? 0.80 : 0.74) : Palette.window;
+    out property <color> control: self.enabled ? Palette.control.with-alpha(0.49) : Palette.control;
+    out property <color> inset: self.enabled ? Palette.sunken.with-alpha(0.46) : Palette.sunken;
+    out property <color> layer: self.enabled ? Palette.window.with-alpha(0.24) : Palette.window;
+    out property <color> card: self.enabled ? Palette.raised.with-alpha(Palette.light ? 0.50 : 0.44) : Palette.raised;
+    out property <color> rim: self.enabled ? Palette.text.with-alpha(Palette.light ? 0.19 : 0.23) : Palette.border;
+    out property <color> hover: self.enabled ? Palette.hover.with-alpha(0.82) : Palette.hover;
+    out property <color> glow: self.enabled ? Palette.accent.with-alpha(0.62) : Palette.border;
+}
+
+export component GlassArrival inherits Rectangle {
+    in property <bool> showing: true;
+    in property <string> identity;
+    property <duration> started;
+    property <bool> running;
+    function enter() {
+        self.running = Glass.motion && self.showing;
+        if (self.running) { self.started = animation-tick(); }
+    }
+    init => { self.enter(); }
+    changed showing => { self.enter(); }
+    changed identity => { self.enter(); }
+    out property <float> progress: !self.running || !Glass.motion ? 1
+        : LiquidPrism.response((animation-tick() - self.started) / 285ms);
+    changed progress => { if (self.progress == 1) { self.running = false; } }
+    width: 0px;
+    height: 0px;
+}
+
+export component GlassPage inherits Rectangle {
+    background: Glass.enabled ? Glass.page : Palette.screen;
+    backdrop-blur: Glass.blur;
+    arrival := GlassArrival { showing: root.visible; }
+    opacity: 0.76 + 0.24 * arrival.progress;
+    transform-scale: 0.992 + 0.008 * arrival.progress;
+}
+
+export component GlassPopup inherits Rectangle {
+    in property <bool> opened: root.visible;
+    in property <string> identity;
+    in property <color> surface: Palette.raised;
+    backdrop-blur: Glass.enabled ? Grid.u6 : 0px;
+    background: Glass.enabled ? root.surface.with-alpha(Palette.light ? 0.84 : 0.80) : root.surface;
+    border-color: Glass.rim;
+    border-width: Grid.pixel;
+    arrival := GlassArrival { showing: root.opened; identity: root.identity; }
+    opacity: 0.48 + 0.52 * arrival.progress;
+    transform-scale: 0.965 + 0.035 * arrival.progress;
+    @children
+    if Glass.enabled: Rectangle {
+        x: root.border-radius;
+        y: Grid.pixel;
+        width: Math.max(0px, root.width - 2 * self.x);
+        height: Grid.pixel;
+        background: @linear-gradient(90deg, transparent, Defaults.media-white.with-alpha(Palette.light ? 0.86 : 0.38), transparent);
+    }
+}
+
+// Keep menu dimensions and shadow geometry identical to Panel.
+export component GlassMenu inherits GlassPopup {
+    border-radius: Design.radius;
+    border-width: Glass.enabled ? Grid.pixel : Design.stroke;
+    border-color: Glass.enabled ? Glass.rim : Design.glass ? Palette.chrome-text.with-alpha(0.34)
+        : Design.recessed ? Palette.rule : Palette.border;
+    drop-shadow-blur: Design.borderless ? 0px : Design.blur;
+    drop-shadow-offset-y: Design.borderless ? 0px : Design.elevation;
+    drop-shadow-color: Design.borderless || Design.elevation == 0px ? transparent
+        : Palette.light ? Palette.shadow.with-alpha(0.125) : Palette.shadow.with-alpha(0.282);
+}
+
+export struct PillBounds { left: length, top: length, span: length, extent: length }
+
+// The selected control reports its laid-out bounds. Keep a single moving
+// highlight behind the labels, including when translations wrap a row.
+export component GlassSegment inherits Rectangle {
+    in property <bool> highlighted;
+    in-out property <PillBounds> target-bounds;
+    property <PillBounds> bounds: { left: self.x, top: self.y, span: self.width, extent: self.height };
+    function measure() {
+        if (self.highlighted && self.width > 0px) { self.target-bounds = self.bounds; }
+    }
+    init => { self.measure(); }
+    changed highlighted => { self.measure(); }
+    changed bounds => { self.measure(); }
+}
+
+export component GlassPill inherits Rectangle {
+    in-out property <PillBounds> target-bounds;
+    property <PillBounds> destination;
+    property <PillBounds> origin;
+    property <duration> started;
+    property <bool> moving;
+    init => { self.destination = self.target-bounds; }
+    changed target-bounds => {
+        self.origin = { left: self.x, top: self.y, span: self.width, extent: self.height };
+        self.destination = self.target-bounds;
+        self.started = animation-tick();
+        self.moving = Glass.motion && self.origin.span > 0px;
+    }
+    property <float> progress: !self.moving || !Glass.motion ? 1
+        : LiquidPrism.response((animation-tick() - self.started) / 280ms);
+    changed progress => { if (self.progress == 1) { self.moving = false; } }
+    x: self.origin.left + (self.destination.left - self.origin.left) * self.progress;
+    y: self.origin.top + (self.destination.top - self.origin.top) * self.progress;
+    width: self.origin.span + (self.destination.span - self.origin.span) * self.progress;
+    height: self.origin.extent + (self.destination.extent - self.origin.extent) * self.progress;
+    visible: Glass.enabled && self.width > 0px;
+    border-radius: Look.r-control;
+    border-width: Grid.pixel;
+    border-color: Palette.accent.with-alpha(0.62);
+    background: Palette.accent.with-alpha(0.17);
+}

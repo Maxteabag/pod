@@ -1,3 +1,4 @@
+import { Glass, GlassPage, GlassPill, GlassSegment } from "glass.slint";
 import { TooltipArea } from "tooltip.slint";
 import { ConnectionLabels } from "kit/connection_status.slint";
 import { SettingsCategories, SettingsScopeBadge } from "settings_categories.slint";
@@ -47,7 +48,7 @@ export struct SettingRow {
 }
 
 // Search filters the model in Rust. Tab and arrows move between actions.
-export component Settings inherits Rectangle {
+export component Settings inherits GlassPage {
     in property <[SettingRow]> rows;
     in-out property <int> current;
     callback activated(string);
@@ -72,7 +73,6 @@ export component Settings inherits Rectangle {
     public function focus-search() { search.focus(); }
     out property <bool> list-focused: keys.has-focus;
     out property <bool> search-focused: search.has-focus;
-    background: Palette.screen;
 
     property <int> update-action;
     changed current => {
@@ -240,6 +240,8 @@ export component Settings inherits Rectangle {
             spacing: 0px;
             Rectangle {
                 height: Look.header-height;
+                background: Glass.enabled ? Glass.layer : transparent;
+                backdrop-blur: Glass.blur;
                 vertical-stretch: 0;
                 HorizontalLayout {
                     width: Math.min(parent.width, Grid.u520);

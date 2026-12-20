@@ -1,5 +1,6 @@
 import { LiquidPrism } from "liquid_backdrop.slint";
 import { ArtifactOverview } from "artifact_panel/overview.slint";
+import { Glass, GlassArrival } from "glass.slint";
 import { ArtifactsLibraryBridge, MoveLibraryEditor } from "artifacts_library.slint";
 import { MediaPlayer } from "playback.slint";
 import { TextButton } from "kit/buttons.slint";
@@ -128,7 +129,19 @@ export component ArtifactSidePanel inherits Rectangle {
         }
     }
     clip: true;
-    background: LiquidPrism.gpu || Design.glass ? Palette.screen : Palette.sunken;
+    backdrop-blur: Glass.blur;
+    background: Glass.enabled ? Palette.sunken.with-alpha(Palette.light ? 0.80 : 0.76) : Palette.sunken;
+    border-width: Glass.enabled ? Grid.pixel : 0px;
+    border-color: Glass.rim;
+    reveal := GlassArrival {
+        showing: root.visible && ArtifactPanelBridge.open;
+        identity: ArtifactPanelBridge.aux-tab + "/" + ArtifactPanelBridge.mode + "/"
+            + ArtifactPanelBridge.tab + "/" + ArtifactPanelBridge.current-index + "/"
+            + ArtifactPanelBridge.image-index + "/" + ArtifactPanelBridge.active-version-index;
+    }
+    opacity: 0.72 + 0.28 * reveal.progress;
+    // A native child does not participate in Slint transforms.
+    transform-scale: ArtifactPanelBridge.webview-active ? 1 : 0.991 + 0.009 * reveal.progress;
 
     out property <length> report-offset: fitted-table.visible ? fitted-table.content-y : report-body.content-y;
     property <length> report-height: fitted-table.visible ? fitted-table.visible-height : report-body.visible-height;
@@ -538,7 +551,7 @@ export component ArtifactSidePanel inherits Rectangle {
             Rectangle {
                 vertical-stretch: 0;
                 height: Grid.u14;
-                background: Palette.raised;
+                background: Glass.card;
                 HorizontalLayout {
                     padding-left: Space.medium;
                     padding-right: Space.medium;
@@ -708,7 +721,7 @@ export component ArtifactSidePanel inherits Rectangle {
                 if ArtifactPanelBridge.webview-hint != "": Rectangle {
                     vertical-stretch: 0;
                     height: hint-row.preferred-height;
-                    background: Palette.raised;
+                    background: Glass.card;
                     border-width: Grid.pixel;
                     border-color: Palette.border;
                     hint-row := HorizontalLayout {

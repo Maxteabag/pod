@@ -1,3 +1,4 @@
+import { Glass } from "../glass.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { ListView } from "std-widgets.slint";
@@ -132,7 +133,7 @@ export component NativeTable inherits VerticalLayout {
     }
     frame := Rectangle {
         height: root.frame-inset + Math.max(1, Math.min(root.count, 9)) * root.row-height + (root.columns * root.cell > self.width ? Grid.u8 : 0px);
-        background: Palette.raised;
+        background: Glass.card;
         border-radius: Look.r-control;
         border-width: Design.stroke;
         border-color: keys.has-focus ? Palette.accent : Palette.rule;

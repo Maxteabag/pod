@@ -1,3 +1,4 @@
+import { PillBounds, Glass, GlassSegment } from "../glass.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
@@ -63,6 +64,7 @@ component PanelStrip inherits Rectangle {
 // Pack whole groups on a line, scrolling only a group wider than the pane.
 // An absent group passes the previous position through without adding a gap.
 export component ToolGroup inherits Rectangle {
+    out property <PillBounds> pill: { left: self.x, top: self.y, span: self.width, extent: self.height };
     out property <length> natural: strip.natural;
     out property <length> natural-height: strip.natural-height;
     // Neighbouring groups share a pitch so a wrapped line starts below
@@ -91,15 +93,16 @@ export component ToolGroup inherits Rectangle {
 }
 
 // Small segmented tab button (Preview / Source / Diff).
-export component TabPill inherits Rectangle {
+export component TabPill inherits GlassSegment {
+    highlighted: root.active;
     in property <string> label;
     in property <bool> active;
     callback clicked();
     height: Math.max(Grid.u11, pill-text.preferred-height + Space.small);
     width: pill-text.preferred-width + Grid.u7;
     border-radius: Math.max(0px, Design.chip - Space.pin);
-    background: touch.pressed ? Palette.control.darker(0.10) : root.active ? Palette.control : touch.has-hover ? Palette.hover : transparent;
-    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    background: touch.pressed ? Palette.control.darker(0.10) : root.active ? (Glass.enabled ? transparent : Palette.control) : touch.has-hover ? Palette.hover : transparent;
+    animate background { duration: Glass.enabled ? 0ms : Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
@@ -107,7 +110,7 @@ export component TabPill inherits Rectangle {
         font-family: Palette.chrome-family;
         text: root.label;
         color: root.active ? Palette.chrome-text : touch.has-hover ? Palette.text : Palette.muted;
-        animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        animate color { duration: Glass.enabled ? 0ms : Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         font-size: ChromeText.note;
         font-weight: root.active ? 600 : 400;
         horizontal-alignment: center;
@@ -129,7 +132,9 @@ export component AuxTabPill inherits Rectangle {
     height: Math.max(Grid.u13, inner.preferred-height + Space.small);
     width: inner.preferred-width;
     border-radius: Look.r-chip;
-    background: touch.pressed ? Palette.accent.with-alpha(0.26) : root.active ? Palette.accent.with-alpha(0.18) : touch.has-hover ? Palette.hover : transparent;
+    background: touch.pressed ? Palette.accent.with-alpha(0.26) : root.active ? (Glass.enabled ? transparent : Palette.accent.with-alpha(0.18)) : touch.has-hover ? Palette.hover : transparent;
+    border-width: root.active && !Glass.enabled ? Grid.pixel : 0px;
+    border-color: Palette.accent.with-alpha(0.4);
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
     accessible-id: root.key-id;
