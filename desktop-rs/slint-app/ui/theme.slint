@@ -1,3 +1,4 @@
+import { LiquidPrism } from "liquid_backdrop.slint";
 import "../../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf";
 import "../../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf";
 import "../../assets/fonts/Figtree-Bold.ttf";
@@ -119,6 +120,7 @@ export global SendFlight {
     out property <duration> reveal: ChatLook.reduced-motion ? 0ms : 200ms;
     // Ease-out (CSS's cubic-bezier(0, 0, 0.58, 1), near enough).
     public pure function ease-out(x: float) -> float {
+        if (LiquidPrism.gpu) { return LiquidPrism.response(x); }
         return 1 - (1 - Math.clamp(x, 0, 1)) * (1 - Math.clamp(x, 0, 1));
     }
     in-out property <int> dropped;

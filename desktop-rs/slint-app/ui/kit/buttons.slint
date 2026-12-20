@@ -1,3 +1,4 @@
+import { LiquidPrism, LiquidControl } from "../liquid_backdrop.slint";
 import { ControlLabel } from "../theme.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
@@ -7,7 +8,10 @@ import { Keys, TooltipArea } from "../tooltip.slint";
 // Pure-props button primitives. Only theme tokens are read here; no bridge globals.
 
 // A square icon button with a hover tooltip and accessible label.
-export component IconButton inherits Rectangle {
+export component IconButton inherits LiquidControl {
+    motion: !ChatLook.reduced-motion;
+    over: root.enabled && touch.has-hover;
+    held: root.enabled && touch.pressed;
     in property <image> icon;
     in property <string> tip;
     in property <string> shortcut-action;
@@ -26,8 +30,9 @@ export component IconButton inherits Rectangle {
     width: root.size;
     height: root.size;
     border-radius: Look.r-control;
+    backdrop-blur: LiquidPrism.gpu && root.over ? Grid.u2 : 0px;
     background: touch.pressed && root.enabled ? (root.danger ? Palette.danger-surface.darker(0.10) : Palette.control.darker(0.10))
-        : touch.has-hover && root.enabled ? (root.danger ? Palette.danger-surface : Palette.hover)
+        : touch.has-hover && root.enabled ? (root.danger ? Palette.danger-surface : LiquidPrism.gpu ? Palette.hover.with-alpha(0.46) : Palette.hover)
         : transparent;
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
@@ -57,7 +62,10 @@ export component IconButton inherits Rectangle {
 }
 
 // A pill button with an optional icon and a short label.
-export component IconTextButton inherits Rectangle {
+export component IconTextButton inherits LiquidControl {
+    motion: !ChatLook.reduced-motion;
+    over: root.enabled && touch.has-hover;
+    held: root.enabled && touch.pressed;
     in property <image> icon;
     in property <string> text;
     in property <string> tip: root.text;
@@ -74,10 +82,12 @@ export component IconTextButton inherits Rectangle {
         : root.danger ? Palette.danger.with-alpha(0.35)
         : touch.has-hover && root.enabled ? Palette.accent.with-alpha(0.45)
         : Palette.border;
+    backdrop-blur: LiquidPrism.gpu && root.enabled && !root.primary && !root.danger ? Grid.u2 : 0px;
     background: !root.enabled ? Palette.sunken
         : root.primary ? (touch.pressed ? Palette.accent.darker(0.14) : touch.has-hover ? Palette.accent.darker(0.06) : Palette.accent)
         : root.danger ? (touch.pressed ? Palette.danger-surface.darker(0.12) : touch.has-hover ? Palette.danger-surface : Palette.control)
-        : touch.pressed ? Palette.control.darker(0.12) : touch.has-hover ? Palette.hover : Palette.control;
+        : touch.pressed ? Palette.control.darker(0.12) : touch.has-hover ? (LiquidPrism.gpu ? Palette.hover.with-alpha(0.54) : Palette.hover)
+        : LiquidPrism.gpu ? Palette.control.with-alpha(0.58) : Palette.control;
     animate background { duration: root.primary ? 0ms : Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
@@ -121,7 +131,10 @@ export component IconTextButton inherits Rectangle {
 }
 
 // A compact text button for labelled actions.
-export component TextButton inherits Rectangle {
+export component TextButton inherits LiquidControl {
+    motion: !ChatLook.reduced-motion;
+    over: root.enabled && touch.has-hover;
+    held: root.enabled && touch.pressed;
     in property <string> text;
     in property <bool> enabled: true;
     in property <bool> primary;
@@ -141,10 +154,12 @@ export component TextButton inherits Rectangle {
         : root.danger ? Palette.danger.with-alpha(0.35)
         : touch.has-hover && root.enabled ? Palette.accent.with-alpha(0.45)
         : Palette.border;
+    backdrop-blur: LiquidPrism.gpu && root.enabled && !root.primary && !root.danger ? Grid.u2 : 0px;
     background: !root.enabled ? Palette.sunken
         : root.primary ? (touch.pressed ? Palette.accent.darker(0.14) : touch.has-hover ? Palette.accent.darker(0.06) : Palette.accent)
         : root.danger ? (touch.pressed ? Palette.danger-surface.darker(0.12) : touch.has-hover ? Palette.danger-surface : Palette.control)
-        : touch.pressed ? Palette.control.darker(0.12) : touch.has-hover ? Palette.hover : Palette.control;
+        : touch.pressed ? Palette.control.darker(0.12) : touch.has-hover ? (LiquidPrism.gpu ? Palette.hover.with-alpha(0.54) : Palette.hover)
+        : LiquidPrism.gpu ? Palette.control.with-alpha(0.58) : Palette.control;
     animate background { duration: root.primary ? 0ms : Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;

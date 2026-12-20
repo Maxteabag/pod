@@ -111,7 +111,7 @@ export component AppWindow inherits Window {
     // keep their relative contrast inside it. The opaque path needs no layer.
     in property <float> window-opacity: 1;
     background: root.window-opacity < 1 ? transparent : Palette.window;
-    init => { Design.viewport-height = root.height; }
+    init => { Design.viewport-height = root.height; root.sidebar-destination = root.sidebar-target; }
     changed height => { Design.viewport-height = root.height; TooltipState.dismiss(); }
     changed width => { TooltipState.dismiss(); }
     // The theme selects the chrome family and styles the transcript and composer.
@@ -211,10 +211,13 @@ export component AppWindow inherits Window {
     changed surface => { ArtifactPanelBridge.sync-webview(); }
     property <bool> prism-still: LiquidPrism.enabled && ChatLook.reduced-motion;
     changed prism-still => { if (self.prism-still) { LiquidPrism.settle(); } }
+    out property <bool> prism-running: LiquidPrism.enabled && !root.prism-still && ChatLook.window-shown
+        && root.surface == "chats" && !PlaybackBridge.fullscreen;
+    property <duration> prism-tick: LiquidPrism.gpu && root.prism-running ? animation-tick() : 0ms;
+    changed prism-tick => { if (LiquidPrism.gpu && root.prism-running) { LiquidPrism.advance(); } }
     Timer {
         interval: 33ms;
-        running: LiquidPrism.enabled && !root.prism-still && ChatLook.window-shown
-            && root.surface == "chats" && !PlaybackBridge.fullscreen;
+        running: !LiquidPrism.gpu && root.prism-running;
         triggered => { LiquidPrism.advance(); }
     }
 
@@ -277,7 +280,23 @@ export component AppWindow inherits Window {
     property <length> beside-sidebar: root.width - root.sidebar-size - (root.nav-rail-visible ? Grid.u28 : 0px);
     property <bool> narrow-form: (root.surface == "organization" && root.beside-sidebar < Grid.u270)
         || (root.surface == "settings" && root.beside-sidebar < Grid.u210);
-    property <length> target-sidebar-width: root.sidebar-visible && !root.narrow-form && !root.zen-active ? root.sidebar-size : 0px;
+    property <float> sidebar-target: root.sidebar-visible && !root.narrow-form && !root.zen-active ? 1 : 0;
+    property <float> sidebar-destination;
+    property <float> sidebar-from;
+    property <duration> sidebar-start;
+    property <bool> sidebar-moving;
+    changed sidebar-target => {
+        self.sidebar-from = self.sidebar-progress;
+        self.sidebar-destination = self.sidebar-target;
+        self.sidebar-start = animation-tick();
+        self.sidebar-moving = LiquidPrism.gpu && !ChatLook.reduced-motion;
+    }
+    property <float> sidebar-progress: !self.sidebar-moving || ChatLook.reduced-motion ? self.sidebar-destination
+        : self.sidebar-from + (self.sidebar-destination - self.sidebar-from) * LiquidPrism.response((animation-tick() - self.sidebar-start) / 305ms);
+    changed sidebar-progress => {
+        if (self.sidebar-progress == self.sidebar-target) { self.sidebar-moving = false; }
+    }
+    property <length> target-sidebar-width: self.sidebar-progress * root.sidebar-size;
     out property <bool> settings-focused: settings.list-focused;
     public function focus-settings() { settings.focus-list(); }
     callback setting-changed(string, int);

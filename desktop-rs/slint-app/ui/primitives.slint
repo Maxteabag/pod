@@ -1,3 +1,4 @@
+import { LiquidPrism, LiquidControl } from "liquid_backdrop.slint";
 import { ChatText, ChromeText } from "theme.slint";
 import { Grid, Defaults, Space } from "@beauty/tokens.slint";
 import { Design } from "design.slint";
@@ -48,7 +49,10 @@ export component Chip inherits Row {
     border-color: Palette.border;
 }
 
-export component Button inherits Rectangle {
+export component Button inherits LiquidControl {
+    motion: !ChatLook.reduced-motion;
+    over: root.hovered;
+    held: root.down;
     // Segmented filters switch to the selected ink and fill on the same frame.
     in property <bool> instant-selection;
     in property <bool> hovered;
@@ -64,13 +68,15 @@ export component Button inherits Rectangle {
     border-color: root.destructive ? Palette.danger.with-alpha(root.hovered ? 0.75 : 0.45)
         : root.selected ? Palette.accent
         : root.tinted ? Palette.accent.with-alpha(root.hovered ? 0.6 : 0.35) : Palette.border;
+    backdrop-blur: LiquidPrism.gpu && !root.destructive && !root.primary && (!root.subtle || root.hovered) ? Grid.u2 : 0px;
     background: root.destructive ? (root.down ? Palette.danger.darker(0.14)
             : root.hovered ? Palette.danger.with-alpha(0.24) : Palette.danger-surface)
         : root.primary ? (root.down ? Palette.accent.darker(0.14)
             : root.hovered ? Palette.accent.brighter(10%) : Palette.accent)
         : root.tinted ? Palette.accent.with-alpha(root.down ? 0.28 : root.hovered ? 0.22 : 0.13)
         : root.down ? Palette.control.darker(0.10) : root.selected ? Palette.accent.with-alpha(0.16)
-        : root.hovered ? Palette.hover : root.subtle ? transparent : Palette.control;
+        : root.hovered ? (LiquidPrism.gpu ? Palette.hover.with-alpha(0.52) : Palette.hover)
+        : root.subtle ? transparent : LiquidPrism.gpu ? Palette.control.with-alpha(0.59) : Palette.control;
     animate background { duration: root.instant-selection || ChatLook.reduced-motion ? 0ms : Design.feedback; easing: ease-out; }
     animate border-color { duration: root.instant-selection || ChatLook.reduced-motion ? 0ms : Design.feedback; easing: ease-out; }
 }
@@ -91,7 +97,9 @@ export component Composer inherits Panel {
     property <bool> composer-ruled: Design.sheet && !Design.borderless;
     property <bool> composer-raised: (Design.floating || (Design.sheet && Design.borderless));
     property <bool> composer-glass: Design.floating && Design.glass;
+    backdrop-blur: LiquidPrism.gpu && root.composer-raised ? Grid.u6 : 0px;
     background: !root.composer-raised ? transparent
+        : LiquidPrism.gpu ? Palette.raised.with-alpha(0.57)
         : Design.sheet && Palette.light && Design.surface-opacity == 1 ? Palette.sunken
         : Palette.raised.transparentize(1 - Design.surface-opacity);
     border-radius: root.composer-raised ? Design.composer-radius : 0px;
@@ -105,7 +113,7 @@ export component Composer inherits Panel {
         : Palette.shadow.with-alpha(Palette.light ? 0.22 : 0.36);
     animate border-color { duration: Design.duration; easing: ease-out; }
     animate drop-shadow-color { duration: Design.duration; easing: ease-out; }
-    if root.composer-glass: Rectangle {
+    if root.composer-glass && !LiquidPrism.gpu: Rectangle {
         x: root.border-radius;
         y: 0px;
         width: Math.max(0px, root.width - 2 * self.x);
@@ -138,7 +146,9 @@ export component MessageBubble inherits Rectangle {
     property <bool> elevated: root.card && Design.bubbles && Design.elevation > 0px;
     // Only the verified surface gets the material opacity. Text and actions
     // stay opaque. The recessed readout uses a solid sunken backing.
+    backdrop-blur: LiquidPrism.gpu && !root.highlighted && (root.card || root.prompt) && root.arrival > 0 ? Grid.u3 : 0px;
     background: root.highlighted ? (root.edge-mark ? transparent : Palette.accent.with-alpha(0.14))
+        : LiquidPrism.gpu && (root.card || root.prompt) ? (root.outgoing ? Palette.bubble : Palette.raised).with-alpha(0.69 * root.arrival)
         : Design.log && root.outgoing ? Palette.accent.with-alpha(0.075)
         : root.outgoing ? Palette.bubble.transparentize(1 - Design.surface-opacity * root.arrival)
         : !root.card ? transparent
@@ -157,8 +167,7 @@ export component MessageBubble inherits Rectangle {
         : Palette.chrome-text.with-alpha(Palette.light ? 0.18 : 0.25);
     property <length> corner: !root.card ? (root.highlighted || root.prompt ? Design.inner : 0px) : Design.tactile ? Design.inner : Design.radius;
     border-radius: root.corner * root.arrival + Design.radius * (1 - root.arrival);
-    // Diffuse the card silhouette only. The moving transcript needs no
-    // backdrop filter or offscreen pass over its glyphs.
+    // Only the silhouette casts a shadow. Glyphs draw after the backdrop.
     drop-shadow-blur: root.elevated ? Math.min(Design.blur, Grid.u5) : 0px;
     drop-shadow-offset-y: root.elevated ? Design.elevation : 0px;
     drop-shadow-color: root.elevated ? Palette.shadow.with-alpha((Palette.light ? 0.16 : 0.32) * root.arrival) : transparent;
@@ -182,7 +191,7 @@ export component MessageBubble inherits Rectangle {
             background: Palette.accent;
         }
     }
-    if root.glass-rim: Rectangle {
+    if root.glass-rim && !LiquidPrism.gpu: Rectangle {
         x: root.border-radius;
         y: 0px;
         width: Math.max(0px, parent.width - 2 * self.x);

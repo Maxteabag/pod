@@ -1,3 +1,4 @@
+import { LiquidPrism } from "liquid_backdrop.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Backdrop, Design } from "design.slint";
 import { Surface, Panel, Button, Row as MenuRow, SectionHeader, ChromeLabel } from "primitives.slint";
@@ -95,7 +96,8 @@ export component Sidebar inherits Surface {
     changed nav-rail-visible => { if (root.nav-rail-visible) { root.workspace-menu-open = false; } }
     public function focus-search() { search.focus(); }
     public function clear-search() { search.text = ""; root.filter-changed(); }
-    background: Palette.sunken;
+    backdrop-blur: LiquidPrism.gpu ? Grid.u4 : 0px;
+    background: LiquidPrism.gpu ? Palette.sunken.with-alpha(0.66) : Palette.sunken;
     clip: true;
     property <string> shown-kind: root.showing-pairs ? "rooms" : root.showing-archive ? "archived" : "chats";
     property <[ChatRow]> shown: root.showing-pairs ? root.rooms : root.showing-archive ? root.archived : root.rows;

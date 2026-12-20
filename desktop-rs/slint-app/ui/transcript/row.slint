@@ -485,8 +485,10 @@ export component TranscriptRow inherits TranscriptLane {
         : Design.playful ? Grid.u5 * root.remaining * (1 - 1.6 * root.reveal)
         : Design.tactile ? Grid.u1 * root.remaining
         : Design.glass ? Grid.u4 * root.remaining : Grid.u2 * root.remaining;
-    padding-top: root.half-gap;
-    padding-bottom: root.half-gap;
+    in property <length> glass-above;
+    in property <length> glass-below;
+    padding-top: root.half-gap + root.glass-above;
+    padding-bottom: root.half-gap + root.glass-below;
     alignment: root.align-end ? end : stretch;
     bubble := HoverBubble {
         cross-axis-self-alignment: root.clock-below ? end : stretch;

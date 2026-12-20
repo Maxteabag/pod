@@ -1,0 +1,44 @@
+uniform shader source;
+uniform float2 size;
+uniform float4 corners;
+uniform float2 pointer;
+uniform float bevel;
+uniform float light;
+
+half4 main(float2 p) {
+    float2 c = p - size * 0.5;
+    float r = c.y < 0.0 ? (c.x < 0.0 ? corners.x : corners.y)
+                        : (c.x < 0.0 ? corners.w : corners.z);
+    r = min(r, min(size.x, size.y) * 0.5);
+    float2 q = abs(c) - size * 0.5 + r;
+    float2 outer = max(q, float2(0));
+    float depth = r - length(outer) - min(max(q.x, q.y), 0.0);
+    float2 axis = q.x > q.y ? float2(1,0) : float2(0,1);
+    float2 n = sign(c) * (length(outer) > 0.001 ? outer / length(outer) : axis);
+    // Circular cross section. Resolve Snell's law in the normal plane.
+    float s = clamp(1.0 - depth / bevel, 0.0, 0.998);
+    float z = sqrt(1.0 - s*s);
+    float transmitted = s / 1.49;
+    float ct = sqrt(1.0 - transmitted*transmitted);
+    float slope = (s*ct - z*transmitted) / (z*ct + s*transmitted);
+    float2 ray = n * slope * bevel * 0.98;
+    half4 center = source.eval(p - ray);
+    float3 rgb = center.rgb;
+    if (s > 0.001) {
+        rgb.r = source.eval(p - ray * 0.925).r;
+        rgb.b = source.eval(p - ray * 1.075).b;
+    }
+    float luma = dot(rgb, float3(0.2126,0.7152,0.0722));
+    float fresnel = 0.039 + 0.961 * pow(1.0 - z, 5.0);
+    float2 delta = pointer - p;
+    float lamp = exp(-dot(delta,delta) / 32500.0);
+    float key = max(0.0, dot(n,float2(-0.53,-0.848)));
+    float glint = lamp * (0.3 + 0.7 * abs(dot(n,delta / max(1.0,length(delta)))));
+    float rim = pow(s, 5.0) * (0.22 + 0.58 * key + 0.76 * glint);
+    float shade = 0.50 * s * (1.0 - s) * (1.2 - n.y);
+    rgb = mix(float3(luma), rgb, 1.16) * (1.0 - shade);
+    rgb += float3(0.87,0.94,1.0) * (rim + fresnel * s * (0.4 + key + glint))
+           * (0.64 + luma * 0.56) * center.a;
+    rgb -= light * 0.25 * s*s * (1.0-key) * center.a;
+    return half4(clamp(rgb, float3(0), float3(center.a)), center.a);
+}

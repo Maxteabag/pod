@@ -1,0 +1,125 @@
+// Physical fragment coordinates. Theme indices follow fields::THEMES + 1.
+uniform float2 size;
+uniform float3 base;
+uniform float time;
+uniform float energy;
+uniform float theme;
+uniform float previous;
+uniform float blend;
+
+float bell(float d) { return exp2(-d*d); }
+float hash(float2 p) { return fract(sin(dot(p,float2(41.7,97.3))) * 4381.2); }
+
+float3 lensRing(float2 p, float radius, float angle, float3 hue) {
+    float d = length(p) - radius;
+    float2 axis = float2(cos(angle), sin(angle));
+    float alignment = dot(axis,p)/max(0.001,length(p));
+    float spec = pow(max(0.0,alignment), 26.0);
+    float edge = bell(d * min(560.0, size.y*0.72));
+    float halo = bell(d*21.0) * (1.0 - smoothstep(0.0,0.015,d));
+    return hue * ((0.29*halo + 0.78*edge)*(0.5+0.35*alignment) + spec*(0.6*edge + 0.35*halo));
+}
+
+float palm(float2 p, float t) {
+    float y = p.y - 0.21*p.x*p.x - 0.035*sin(t + p.x*3.0);
+    float a = abs(y);
+    float reach = p.x - (0.31 + 0.52*p.x)*a - 0.86*a*a;
+    float len = 0.52 - 0.32*reach + 0.085*sin(reach*23.0+t);
+    float blade = smoothstep(-0.68,0.83,cos(reach*52.0+1.65*sin(reach*11.0)+0.8*sin(8.0*y+t))-a*1.2);
+    return max(blade*(1.0-smoothstep(len-0.17,len,a)),1.0-smoothstep(0.0,0.036,a))*(1.0-smoothstep(0.72,1.04,reach));
+}
+
+float3 scene(float2 uv, float id) {
+    float t = time * 0.32;
+    float aspect = size.x / size.y;
+    float2 p = uv * float2(aspect,1);
+    float x = uv.x;
+    float y = uv.y;
+    float wave = sin(x*6.5+t+0.6*cos(4.0*y-t));
+    float fold = cos(y*8.0-x*3.0+t+wave);
+    float gain = 0.65 + 0.25*energy;
+    float3 gold = float3(1,0.78,0.36);
+    float3 blue = float3(0.18,0.45,1);
+    if (id < 4.5) {
+        float nx = 2.0 * fract(x*15.0) - 1.0;
+        float z = sqrt(max(0.0,1.0-nx*nx));
+        float u = x - nx*(0.009+0.02*(1.0-z));
+        float crest = 0.61 + 0.18*sin(6.0*u+t) + (0.04+0.05*energy)*cos(13.0*u-t);
+        float3 a = float3(0.31,0.23,0.95);
+        float3 b = float3(0.12,0.86,1);
+        if (id > 3.5) { a = float3(0.06,0.27,0.86); b = float3(0.57,0.91,1); }
+        else if (id > 2.5) { a = float3(0.88,0.06,0.28); b = float3(1,0.61,0.78); }
+        else if (id > 1.5) { a = float3(0.99,0.28,0.12); b = gold; }
+        else if (id > 0.5) { a = float3(0.01,0.57,0.36); b = float3(0.5,1,0.8); }
+        else { a = mix(a,float3(1,0.2,0.6),smoothstep(0.6,1.0,u)); }
+        float3 hue = mix(a,b,0.5+0.48*sin(u*8.0-t));
+        float d = y-crest;
+        float3 band = hue*(0.53*bell(5.2*d)+0.24*bell(11.0*(d-0.15))) + (0.27*b+0.13)*bell(22.0*d);
+        return base + gain*(band*(0.63+0.37*z)+b*(0.1*bell((nx-0.89)*9.0)+0.12*pow(1.0-z,3.0))*bell(d*4.0));
+    }
+    if (id < 5.5) {
+        float d = y-0.56-0.22*wave-0.08*cos(x*10.0-t+fold);
+        return base + gain*(float3(0.05,0.78,0.62)*bell(6.0*d)
+              + float3(0.52,0.24,0.94)*bell(5.0*(d-0.22)) + float3(0.23,0.52,0.4)*bell(30.0*d));
+    }
+    if (id < 6.5) {
+        float2 q = float2(x+0.19*fold, y+0.18*wave);
+        return base + gain*(blue*bell(3.2*length(q-float2(0.21,0.71)))
+               + float3(0.91,0.21,0.49)*bell(3.7*length(q-float2(0.7,0.42)))
+               + float3(0.12,0.71,0.54)*bell(4.2*length(q-float2(0.83,0.81))));
+    }
+    if (id < 7.5) {
+        float2 a = p-float2(0.76*aspect,0.24);
+        float2 b = p-float2(0.22*aspect,0.82);
+        return base + gain*(gold*0.26*bell(2.5*length(a)) + blue*0.31*bell(2.1*length(b))
+            + lensRing(a,0.19,t,gold) + lensRing(a,0.35,2.8-t,gold)
+            + lensRing(a,0.39,2.1+t,gold) + lensRing(a,0.63,3.3+t*0.6,blue)
+            + lensRing(a,0.82,1.4+t,gold) + lensRing(b,0.30,-t,blue)
+            + lensRing(b,0.49,-1.2+t,gold) + lensRing(b,0.55,-t,blue));
+    }
+    if (id < 8.5) {
+        float2 cell = p*56.0 + float2(t,0);
+        float seed = hash(floor(cell));
+        float star = bell(14.0*length(fract(cell)-float2(seed,fract(seed*21.0)))) * pow(seed,4.0);
+        float h = y-0.83+0.27*(x-0.5)*(x-0.5)+0.014*wave;
+        return base + gain*(float3(star*(0.76+0.24*sin(3.0*t+seed*23.0))) + blue*bell(h*9.0)+gold*bell(h*42.0));
+    }
+    if (id < 11.5) {
+        float2 cell = float2(p.x+p.y,p.y-p.x)*size.y/12.0;
+        float f = 0.5+0.26*sin(9.0*x+12.0*y+2.2*wave-t)+0.21*fold;
+        float dots = 1.0-smoothstep(0.39*f,0.39*f+0.11,length(fract(cell)-0.5));
+        if (id > 10.5) {
+            float magenta = 1.0-smoothstep(0.28*f,0.28*f+0.12,length(fract(cell+float2(0.37,0.19))-0.5));
+            float3 paper = mix(base,float3(1,0.69,0.1),0.23*(1.0-fold));
+            return mix(mix(paper,float3(0.23,0.36,1),dots*gain*0.59),float3(1,0.31,0.48),magenta*gain*0.62);
+        }
+        float3 ink = id < 9.5 ? float3(1,0.31,0.08) : float3(0.19,0.64,1);
+        return base + gain*mix(ink,float3(1,0.92,0.82),f*f*0.58)*(0.19*f + dots*f);
+    }
+    if (id < 12.5) {
+        float2 q = p*28.0;
+        float2 v = floor(q)/28.0 - float2(aspect*(0.5+0.22*sin(t)),0.57+0.21*cos(t));
+        float2 dir = v/max(0.0001,length(v));
+        float2 u = fract(q)-0.5;
+        float stroke = bell(21.0*dot(u,float2(dir.y,-dir.x))) * (1.0-smoothstep(0.22,0.39,length(u)));
+        return base + mix(blue,gold,0.5+0.5*wave)*stroke*gain;
+    }
+    if (id < 13.5) {
+        float u = sin(14.0*p.x+3.0*fold+t)+cos(17.0*y+wave-t);
+        float v = sin(18.0*p.x-2.0*fold-t)+cos(21.0*y-wave+t);
+        float crest = bell(u*6.0)+0.56*bell(v*7.0);
+        float3 water = mix(float3(0,0.075,0.28),float3(0.06,0.28,0.82),0.53+0.25*wave+0.22*fold);
+        return water + gain*(float3(0.11,0.35,0.52)*crest + float3(0.63,0.72,0.5)*smoothstep(0.97,1.6,crest));
+    }
+    float shade = palm(p+float2(0.12,-0.075),t)+0.72*palm(float2(aspect-0.08,0.92)-p,t+2.4);
+    float arch = smoothstep(0.26,0.58,x+y*0.54+0.045*sin(t));
+    float3 wall = mix(float3(0.87,0.93,0.58),float3(0.96,0.98,0.87),0.55*arch+0.16*(1.0+wave));
+    return mix(wall,float3(0.65,0.74,0.29),min(1.0,shade*gain));
+}
+
+half4 main(float2 frag) {
+    float2 uv = frag/size;
+    float3 rgb = scene(uv,theme);
+    if (blend < 1.0) { rgb = mix(scene(uv,previous),rgb,blend); }
+    return half4(clamp(rgb,0.0,1.0),1);
+}

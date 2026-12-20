@@ -1,5 +1,11 @@
 export global LiquidPrism {
     in property <bool> enabled;
+    in property <bool> gpu;
+    // Unit step of a critically damped spring, settled within 0.2%.
+    public pure function response(t: float) -> float {
+        let x = 8.5 * Math.clamp(t, 0, 1);
+        return t >= 1 ? 1 : 1 - (1 + x) * Math.exp(-x);
+    }
     in property <string> theme;
     in property <bool> working;
     in property <image> frame;
@@ -17,4 +23,27 @@ export component LiquidBackdrop inherits Image {
     opacity: root.dock ? 0.18 : 1;
     min-width: 0px;
     min-height: 0px;
+}
+
+// Retarget from the currently drawn value. Remove the animation clock
+// dependency as soon as the spring settles or motion is disabled.
+export component LiquidControl inherits Rectangle {
+    in property <bool> motion;
+    in property <bool> over;
+    in property <bool> held;
+    property <float> wanted: self.held ? 0.955 : self.over ? 1.025 : 1;
+    property <float> destination: 1;
+    property <float> start-scale: 1;
+    property <duration> started;
+    property <bool> moving;
+    changed wanted => {
+        self.start-scale = self.factor;
+        self.destination = self.wanted;
+        self.started = animation-tick();
+        self.moving = self.motion && LiquidPrism.gpu;
+    }
+    property <float> factor: !self.moving || !self.motion || !LiquidPrism.gpu ? self.destination
+        : self.start-scale + (self.destination - self.start-scale) * LiquidPrism.response((animation-tick() - self.started) / (self.held ? 135ms : 240ms));
+    changed factor => { if (self.factor == self.destination) { self.moving = false; } }
+    transform-scale: self.motion && LiquidPrism.gpu ? self.factor : 1;
 }
