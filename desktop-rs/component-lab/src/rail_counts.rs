@@ -38,7 +38,9 @@ fn totals_are_neutral_and_only_attention_feeds_use_the_alert_pair() {
         let image = render_image(&sw, 140, 440, 2.);
         // Only the chat header shows a per-chat count. Compare the whole
         // Artifacts button with the bare grid, including the former badge area.
-        let button_top = |i: usize| 16 + 4 + i as u32 * 44;
+        // The connection button occupies one theme-dependent header slot.
+        let header = window.global::<Look>().get_header_height().round() as u32;
+        let button_top = |i: usize| 16 + header + 4 + i as u32 * 44;
         let reference = button_top(feeds.len());
         for (index, feed) in feeds.iter().enumerate() {
             let row = button_top(index);

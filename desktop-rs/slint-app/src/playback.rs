@@ -8,7 +8,6 @@
 //! `close`, or a change of Host ends it. Nothing starts making sound unless
 //! the caller says the user asked to play.
 
-use crate::control::bindings::*;
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -17,7 +16,7 @@ use checkpoints::with_checkpoints;
 use slint::{ComponentHandle, SharedString};
 
 use crate::platform::{self, mpv};
-use crate::{AppWindow, PlaybackBridge};
+use crate::{AppWindow, PlaybackBridge, control::bindings::*};
 
 mod card;
 pub(crate) use card::{audio_state, controls_card, open_publication, quick_ended, refresh_audio, show_card};

@@ -234,6 +234,8 @@ pub(super) fn apply(
             w,
             if cmd == Check {
                 app_update::CHECK
+            } else if app_update::row(false).is_some_and(|row| row.software_update.restart_ready) {
+                app_update::RESTART
             } else {
                 app_update::DOWNLOAD
             },

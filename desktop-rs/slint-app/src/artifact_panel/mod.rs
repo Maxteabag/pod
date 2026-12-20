@@ -4,7 +4,6 @@
 //! images, native canvases, code blocks, tables, long messages, and the
 //! publishing chat's artifacts alongside the live workspace.
 
-use crate::control::bindings::*;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -15,7 +14,7 @@ use slint::{ComponentHandle, Model, SharedString};
 use crate::panel_webview::{self, MountOutcome, PreviewBounds};
 use crate::{
     App, AppWindow, ArtifactPanelBridge, LinkHints, MessageBlock, PanelArtifactItem,
-    PlaybackBridge, TableRow,
+    PlaybackBridge, TableRow, control::bindings::*,
 };
 
 const MAX_INLINE_PDF_PAGES: usize = 40;
@@ -123,8 +122,6 @@ thread_local! {
     /// sources in the drawer until the session changes or another source set opens.
     static PINNED_SOURCES: RefCell<Option<(String, Vec<Citation>)>> = const { RefCell::new(None) };
 }
-
-pub(crate) fn current_id() -> String { CURRENT_ID.with_borrow(Clone::clone) }
 
 pub fn is_open(window: &AppWindow) -> bool {
     window.global::<ArtifactPanelBridge>().get_open()
@@ -856,6 +853,7 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
 }
 
 
+pub(crate) use viewer::current_id;
 pub use viewer::{close, on_overlay_closed, open_list, open_message, show_block, show_report, toggle};
 pub(crate) use viewer::{
     can_refresh_report, report_is_current, report_owner_current,
