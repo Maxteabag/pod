@@ -56,9 +56,11 @@ elif whose == "fork" and "QUIET" not in prompt:
     # Streamed, as Claude Code streams: the reply is whole at its message_stop.
     def event(body):
         send("stream_event", event=body)
-    event({"type": "message_start", "message": {"id": "msg_fork"}})
+    source = root / "fork-answer"
+    answer = source.read_text() if source.exists() else "Here, from the fork."
+    event({"type": "message_start", "message": {"id": "msg_fork_" + str(time.time_ns()) if source.exists() else "msg_fork"}})
     event({"type": "content_block_start", "index": 0,
-           "content_block": {"type": "text", "text": "Here, from the fork."}})
+           "content_block": {"type": "text", "text": answer}})
     event({"type": "message_stop"})
 (root / f"{whose}-running").write_text(sid)
 for _ in range(3000):
@@ -134,9 +136,9 @@ fn live_ops(heard: &Arc<Mutex<Vec<Value>>>, session: &str) -> Vec<Value> {
 
 /// A Host with the stand-in, whose owner lets `oak` answer through a fork, and `oak` in
 /// Conversation view; the stand-ins end however the test ends.
-struct Forking {
+pub(super) struct Forking {
     place: Place,
-    host: Host,
+    pub(super) host: Host,
     _finish: Finish,
 }
 
@@ -155,6 +157,10 @@ impl Forking {
     }
 
     fn with_config(name: &str, config_toml: Option<&str>) -> Self {
+        Self::with_env(name, config_toml, &[])
+    }
+
+    pub(super) fn with_env(name: &str, config_toml: Option<&str>, extra: &[(&str, &str)]) -> Self {
         let place = Place::new(name);
         let claude = place.root.join("claude");
         program(&claude, CLAUDE);
@@ -163,10 +169,11 @@ impl Forking {
         if let Some(config_toml) = config_toml {
             std::fs::write(xdg.join("clarp-host/config.toml"), config_toml).unwrap();
         }
-        let world = [
+        let mut world = vec![
             ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
             ("XDG_CONFIG_HOME", xdg.to_str().unwrap()),
         ];
+        world.extend_from_slice(extra);
         let finish = Finish(place.root.join("finish"));
         let host = place.start_in(OWNER, &[], &world);
         host.post(
@@ -184,12 +191,12 @@ impl Forking {
         }
     }
 
-    fn at(&self, name: &str) -> std::path::PathBuf {
+    pub(super) fn at(&self, name: &str) -> std::path::PathBuf {
         self.place.root.join(name)
     }
 
     /// The agent works for another agent, its own session known: what `/live` shows of it.
-    fn busy_for_an_agent(&self) -> Value {
+    pub(super) fn busy_for_an_agent(&self) -> Value {
         self.host.post(
             "/send",
             json!({

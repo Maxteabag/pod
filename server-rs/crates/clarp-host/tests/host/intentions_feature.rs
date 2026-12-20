@@ -159,7 +159,11 @@ fn intentions_qa_filters_summaries_but_keeps_both_badges() {
     let place = Place::new("intentions-qa");
     let host = place.start_with("", &["--modules-preset", "full"]);
     let info = host.get("/server-info");
-    assert_eq!(info["contract"]["host"], 272);
+    assert_eq!(info["contract"]["host"], 273);
+    assert_eq!(
+        info["contract"]["features"]["intentions_question_activity"],
+        273
+    );
     assert_eq!(
         info["contract"]["features"]["decision_catcher_janitor"],
         272
@@ -446,13 +450,28 @@ fn intentions_show_owner_and_helper_jobs() {
         );
         assert_eq!(code, 0, "{said}");
     }
+    let (status, body) = host.ask(
+        "PUT",
+        "/intentions/novel",
+        Some(&json!({
+            "kind":"question","title":"What happens on page 30?","owner_session":owner
+        })),
+    );
+    assert_eq!(status, 200, "{body}");
     let item = host.get("/intentions/build");
+    let question = host.get("/intentions?kind=question")["items"][0].clone();
     worker.kill().unwrap();
     worker.wait().unwrap();
     assert_eq!(item["active_jobs"][0]["id"], "owner-job", "{item}");
     assert_eq!(item["active_jobs"][1]["id"], "helper-job");
     assert_eq!(item["active_workers"][0]["session"], "builder-1");
     assert_eq!(item["live_summary"], "Running: Compile");
+    assert_eq!(question["id"], "novel");
+    assert_eq!(question["worker_sessions"], json!([]));
+    assert_eq!(question["live_state"], "idle");
+    for key in ["active_jobs", "active_workers", "live_summary"] {
+        assert!(question.get(key).is_none(), "{question}");
+    }
 }
 
 fn catcher_host(place: &Place) -> (Host, TcpListener) {
@@ -808,6 +827,150 @@ fn tell_user_from_coordination_answers_the_question_before_idle_check() {
     assert_eq!(saved["answer_message_id"], receipt["message_id"]);
     assert_eq!(saved["evidence"][0]["label"], "42 tests passed.");
     assert_eq!(host.get("/attention?decision_format=2")["count"], 0);
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}
+
+#[test]
+fn meta_reaction_does_not_create_a_question_or_invoke_capture() {
+    let place = Place::new("intentions-reaction");
+    let (host, listener) = catcher_host(&place);
+    patch_janitor(&host, "decision_catcher", json!({"enabled":false}));
+    patch_janitor(
+        &host,
+        "capture",
+        json!({"enabled":true,"debounce_seconds":0}),
+    );
+    let session = host.new_agent("Reader");
+    host.send(&session, "you lost the thread?", "reaction");
+    wait_for("reaction skipped", || {
+        host.get("/modules/intentions")["janitors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|j| {
+                j["id"] == "capture"
+                    && j["run_log"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|r| r["reason"] == "trivial_user_message")
+            })
+    });
+    assert_eq!(host.get("/intentions")["summary"]["total"], 0);
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}
+
+#[test]
+fn two_fork_answers_reach_capture_before_main_finishes_and_survive_idle() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let fixture = conversation_fork::Forking::with_env(
+        "intentions-forks",
+        None,
+        &[
+            ("CLARP_MODULES_ENABLE", "intentions"),
+            ("POD_JANITOR_LOCAL_URL", &url),
+            ("POD_JANITOR_LOCAL_MODEL", "fixture"),
+        ],
+    );
+    let host = &fixture.host;
+    patch_janitor(host, "decision_catcher", json!({"enabled":false}));
+    let main = fixture.busy_for_an_agent()["turn"]["turn_id"].clone();
+    std::fs::write(fixture.at("finish-fork"), "").unwrap();
+    let exchanges = [
+        (
+            "U: What happens on page 30?",
+            "Lucas returns to the empty house.",
+        ),
+        (
+            "U: And the stories?",
+            "He tells Erika about his childhood in fragments.",
+        ),
+    ];
+    let mut ids = Vec::new();
+    for (index, (ask, answer)) in exchanges.iter().enumerate() {
+        std::fs::write(fixture.at("fork-answer"), answer).unwrap();
+        host.send("oak", ask, &format!("ask-{index}"));
+        wait_for("fork replied and main still running", || {
+            let live = host.get("/live?session=oak");
+            live["turn"]["turn_id"] == main
+                && host.get("/log?session=oak&limit=100")["turns"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r["text"] == *answer)
+        });
+        let log = host.get("/log?session=oak&limit=100");
+        let reply = log["turns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["text"] == *answer)
+            .unwrap();
+        ids.push(reply["id"].clone());
+    }
+    assert_ne!(ids[0], ids[1]);
+    // Both exchanges can arrive within the same debounce window. The model
+    // returns one action per request, with no technical receipt in either.
+    for (ask, answer) in exchanges {
+        let (socket, input) = janitor_request(&listener, "capture");
+        assert_eq!(
+            input["messages"],
+            json!([
+                {"role":"user","text":ask}, {"role":"assistant","text":answer}
+            ])
+        );
+        classify(
+            socket,
+            json!({"action":"create","kind":"question","title":ask,
+            "summary":ask,"answer":answer,"evidence":answer}),
+        );
+    }
+    let questions = || host.get("/intentions?kind=question");
+    wait_for("both questions answered", || {
+        questions()["summary"]["done"] == 2
+    });
+    assert_eq!(host.get("/live?session=oak")["turn"]["turn_id"], main);
+    assert!(!fixture.at("main-gone").exists());
+    std::fs::write(fixture.at("finish-main"), "").unwrap();
+    wait_for("main settled", || host.state("oak") == "done");
+    let (status, body) = host.ask(
+        "PUT",
+        "/intentions/control",
+        Some(&json!({
+            "title":"Pending control","owner_session":"oak","status":"active"
+        })),
+    );
+    assert_eq!(status, 200, "{body}");
+    patch_janitor(
+        host,
+        "idle",
+        json!({"enabled":true,"interval_seconds":1,"idle_threshold_seconds":0}),
+    );
+    wait_for("idle sweep", || {
+        host.get("/intentions/control")["status"] == "possibly_dropped"
+    });
+    let saved = questions();
+    assert_eq!(saved["summary"]["total"], 2);
+    for ((ask, answer), id) in exchanges.iter().zip(ids) {
+        let item = saved["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["title"] == *ask)
+            .unwrap();
+        assert_eq!(item["status"], "verified_done");
+        assert_eq!(item["answer"], *answer);
+        assert_eq!(item["answer_message_id"], id);
+        assert_eq!(item["evidence"][0]["label"], *answer);
+    }
     assert_eq!(
         listener.accept().unwrap_err().kind(),
         std::io::ErrorKind::WouldBlock

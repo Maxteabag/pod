@@ -66,6 +66,10 @@ Tasks still require evidence for verification.
 The capture janitor distinguishes requests for information from requests
 for action. Its `answer_question` action requires the open question ID, a
 concise answer and an exact supporting quote from a new assistant reply.
+With `intentions_question_activity` (Host contract 273), committed fork
+replies reach capture while the main turn runs. For a question, `verify_done`
+accepts an exact quote of the substantive answer, including prose. A deferral
+leaves it open. Ignore banter and rhetorical reactions with no request.
 The idle janitor flags stale unanswered questions for Needs check. Custom
 capture prompts can use these actions or reset to the factory default.
 
@@ -274,7 +278,8 @@ check with `source_kind=quick_chat_unrouted`. Sending the same message to an
 agent within 24 hours links it automatically. GET /intentions can include
 `live_summary`, up to six `active_workers` and six `active_jobs` per open
 item. These describe current activity across the owner and helpers. They
-are not proof of completion for a particular task.
+are not proof of completion for a particular task. From contract 273,
+questions omit this owner-wide activity.
 
 Desktop lets the user select a session for unassigned work and Resume or
 Re-ask. These actions send a real follow-up in chat. POST /intentions/{id}/action

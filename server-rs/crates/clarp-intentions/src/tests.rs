@@ -1311,3 +1311,85 @@ fn live_receipts_are_bounded_and_only_for_open_work() {
         );
     }
 }
+
+#[test]
+fn reactions_are_trivial_only_without_a_request() {
+    for text in [
+        "you lost the thread?",
+        "Really?!",
+        "wtf?",
+        "Har du mistet tråden?",
+    ] {
+        assert!(is_trivial_prompt(text), "{text}");
+    }
+    for text in [
+        "and the stories?",
+        "Really? Who handles it?",
+        "You lost the thread? Summarize the chapter.",
+    ] {
+        assert!(!is_trivial_prompt(text), "{text}");
+    }
+}
+
+#[test]
+fn questions_keep_explicit_links_without_inheriting_owner_activity() {
+    let meta = LiveMemberMeta {
+        session: "a".into(),
+        owner_name: "Ada".into(),
+        worker_sessions: vec!["other".into()],
+        live_state: "working".into(),
+        active_workers: vec![IntentionLiveWorker {
+            session: "other".into(),
+            name: "Helper".into(),
+            state: "running".into(),
+            summary: String::new(),
+        }],
+        active_jobs: vec![IntentionLiveJob {
+            id: "j".into(),
+            label: "Compile".into(),
+            state: "running".into(),
+            progress: String::new(),
+        }],
+    };
+    let goal = LiveGoalInfo {
+        plan_id: "plan".into(),
+        title: "Read the manuscript".into(),
+        status: "active".into(),
+        completed_steps: 1,
+        total_steps: 2,
+        checkpoint: String::new(),
+        created_at: 1,
+        updated_at: 2,
+        owner_session: meta.session.clone(),
+        owner_name: meta.owner_name.clone(),
+        worker_sessions: meta.worker_sessions.clone(),
+        live_state: meta.live_state.clone(),
+    };
+    for workers in [vec![], vec![String::from("reader")]] {
+        let question = TrackedIntentionRecord {
+            kind: "question".into(),
+            owner_session: "a".into(),
+            linked_plan_id: goal.plan_id.clone(),
+            worker_sessions: workers.clone(),
+            ..Default::default()
+        };
+        let item = assemble_payload(
+            vec![question],
+            &HashMap::from([("a".into(), meta.clone())]),
+            &HashMap::new(),
+            BTreeMap::from([(goal.plan_id.clone(), goal.clone())]),
+            2,
+        )
+        .items
+        .remove(0);
+        assert_eq!(item.owner_name, "Ada");
+        assert_eq!(item.completed_steps, 1);
+        assert_eq!(item.worker_sessions, workers);
+        assert_eq!(item.live_state, "idle");
+        assert!(
+            item.active_jobs.is_empty()
+                && item.active_workers.is_empty()
+                && item.live_summary.is_empty()
+        );
+    }
+}
