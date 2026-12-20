@@ -400,3 +400,15 @@ ignore rules using Git. The audit checks whether the planner received
 instructions to verify tracking. It cannot establish that a live model
 would consult Git. Distinguish the provider's short plan from the bounded
 Casual presentation. These scripts use no provider credentials or scores.
+
+Use `scripted-plan-claude-claims` to exercise two unsolicited replay
+updates in unrelated answers. The adapter uses the consecutive sentences
+from the recorded printer and helper replies. Check that both useful
+parts survive while the cutoff claims are absent. The scripted plan also
+predicts that a comparison change fixes a reported incident. On the
+pinned synthetic checkout, compare the original and proposed expiry
+functions in memory before, at and after expiry. Check the tracked
+incident references separately. This comparison cannot establish a
+redemption path or a fix for reuse. Require the Casual plan to preserve
+the proposed change and identify the incident as needing verification.
+The underlying provider output must remain unchanged.
