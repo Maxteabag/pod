@@ -159,6 +159,8 @@ def trial(root, policy, ask_quote, mutations=False):
         for phrase in ("Urgent separate issue: investigate auth.rs","meaning max 2 days",question):
             assert batch.count(phrase)==1, (phrase,batch.count(phrase))
         if mutations:
+            for snapshot in (held,refresh["turns"],final):
+                assert not {"casual-u-duration","casual-u-withdraw"}.intersection(ids(snapshot))
             assert "no extensions" in batch and "withdraw this instruction" not in batch
         command=host.proc.args
         host.stop()

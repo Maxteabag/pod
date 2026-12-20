@@ -12,6 +12,8 @@ use serde::Deserialize;
 struct Position {
     #[serde(rename = "_casual_order")]
     seq: Option<Seq>,
+    #[serde(default, rename = "_casual_reworded")]
+    reworded: bool,
 }
 
 fn position(item: &Item) -> Option<Seq> {
@@ -30,12 +32,35 @@ pub(crate) fn cursor(item: &Item, which: Which, floor: Seq) -> Seq {
     item.seq
 }
 
+fn pending(agent: Option<&Agent>, item: &Item) -> bool {
+    agent.is_some_and(|a| {
+        a.waiting().any(|q| {
+            q.message_seq == item.seq && Some(q.id.0) == item.turn && q.origin.is_user_send()
+        })
+    })
+}
+
 fn materialize(
     reader: &Reader<'_>,
     item: Item,
     floor: Seq,
     agent: Option<&Agent>,
 ) -> Result<Option<Item>, ActorError> {
+    // A receipt belongs to its original words. Hiding it here also
+    // handles pages where the user row is outside the requested window.
+    if item.kind == kind::AGENT_NOTE
+        && let Some(key) = item
+            .key
+            .as_deref()
+            .and_then(|id| id.strip_prefix("casual-"))
+        && key.starts_with("u-")
+        && let Some(current) = reader.log.find(key)?
+        && let Ok(position) = serde_json::from_slice::<Position>(&current.body)
+        && position.seq.is_some()
+        && (position.reworded || (current.kind == kind::WAITING && !pending(agent, &current)))
+    {
+        return Ok(None);
+    }
     // A queued request carried across a fresh chat cannot appear
     // before that chat starts. Keep its eventual execution row instead.
     let Some(sent) = position(&item).filter(|seq| *seq > floor) else {
@@ -65,13 +90,7 @@ fn materialize(
     }
     // A withdrawn message must disappear. Consult the same actor snapshot
     // that supplies the page rather than racing another queue request.
-    if current.kind != kind::WAITING
-        || !agent.is_some_and(|agent| {
-            agent.waiting().any(|q| {
-                q.message_seq == current.seq && Some(q.id.0) == item.turn && q.origin.is_user_send()
-            })
-        })
-    {
+    if current.kind != kind::WAITING || !pending(agent, &current) {
         return Ok(None);
     }
     // Edits have a newer revision, but occupy the same send position.

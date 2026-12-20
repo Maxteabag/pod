@@ -119,3 +119,14 @@ requested words reach a writable process. Each initial operation must finish
 on its own trace, with the requested edit observed after release. These
 fixtures test routing and a scripted file effect, not model understanding
 or live steering. All three probes run without network access.
+
+### Chronology during work
+
+`scripts/casual-round1/probe <sha> order-stub` holds the original writer and
+sends two instructions, then either a helper question or a source question.
+The network-disabled probe covers omitted send options, explicit
+`after_turn` for both instructions, typed `steer` for all three messages,
+and queue edits and withdrawal. It checks pending rows, send timestamps,
+two-row pagination, refresh, reopening, distinct reply IDs and traces,
+and one occurrence of each user instruction in the grouped writer input.
+Session and Conversation keep execution order. This checks transport only.
