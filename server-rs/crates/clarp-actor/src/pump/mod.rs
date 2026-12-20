@@ -584,8 +584,8 @@ impl Actor {
                                 if live.steering.separate.is_none() && let Some(check) = &live.release {
                                     check.present(text);
                                 }
-                                if live.steering.separate.is_none() && let Some((n, unit)) = &live.plan_limit {
-                                    conversation::deadline::retain(text, *n, unit);
+                                if live.steering.separate.is_none() && let Some(correction) = &live.amendment {
+                                    correction.present(text);
                                 }
                                 self.shown.casual_preamble(id, conversation::casual::announcement(text));
                             }

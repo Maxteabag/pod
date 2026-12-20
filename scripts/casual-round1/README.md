@@ -558,3 +558,11 @@ temporary edits. The remaining three failures are expected. Reject a
 writer prompt that still directs the withdrawn tax edit. A buffered
 status report must avoid an unobserved batch number. These are protocol
 and filesystem checks with a scripted provider, without model scores.
+
+Use `scripted-cache-choice-a-claude` and `scripted-cache-choice-b-claude`
+for the two S03 decisions. Only the digest-checked assistant bodies at
+1797752061275 L35 and 1797752061405 L29 are supplied to the disposable
+provider. Check the held live message and original task's settled answer,
+one-row and refreshed reads. Keep the differing path, test results and
+independent questions intact. Require Session and Conversation to retain
+the exact original text. An accepted choice does not prove a file exists.

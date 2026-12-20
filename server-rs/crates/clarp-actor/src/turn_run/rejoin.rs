@@ -112,7 +112,7 @@ impl Actor {
         // the actor before this one was: what those lines meant is in the log already.
         let until = self.recorder.spool_offset(turn);
         let message = self.message_at(message_seq)?;
-        let plan_limit = self.planning_limit(turn, &message)?;
+        let amendment = self.accepted_amendment(turn, &message)?;
         let mut release = conversation::release::Check::new(&message);
         let mut last_row = message.id.clone();
         let mut per_turn_cost = None;
@@ -297,8 +297,8 @@ impl Actor {
                                     check.present(text);
                                 }
                                 self.shown.casual_preamble(id, conversation::casual::announcement(text));
-                                if steering.separate.is_none() && let Some((n, unit)) = &plan_limit {
-                                    conversation::deadline::retain(text, *n, unit);
+                                if steering.separate.is_none() && let Some(correction) = &amendment {
+                                    correction.present(text);
                                 }
                             }
                             if let clarp_kernel::live::Glimpse::Plan { steps, .. } = &glimpse {
@@ -388,7 +388,7 @@ impl Actor {
         let input_skipped = steering.input_skipped;
         self.live = Some(LiveTurn {
             checking: self.checking(message_seq, &message.text)?,
-            plan_limit,
+            amendment,
             release,
             steering,
             opening: opening_message(&message),

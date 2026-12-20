@@ -1,103 +1,4 @@
-//! The late amendment belongs to the plan, even on a single-answer page.
-//! Project only a correction actually included in this owner's planning input.
-use super::{Entry, ReadAt, Reply, anchors::TurnAnchors};
-use crate::{Actor, ActorError, Message, TurnId, casual_check};
-use clarp_ports::log::AgentLog;
-
-fn style_only(text: &str) -> bool {
-    matches!(
-        text.trim().to_ascii_lowercase().trim_end_matches('.'),
-        "use plain language"
-            | "use plain language in the report"
-            | "use bullets"
-            | "keep it concise"
-    )
-}
-
-fn owner(message: &Message) -> bool {
-    message.sender.is_none() && !message.in_call() && message.origin.is_user() && message.text_chat
-}
-
-impl Actor {
-    /// Capture the deadline only from the instructions actually supplied to
-    /// the planner. The live view and a rejoined provider use the same limit.
-    pub(crate) fn planning_limit(
-        &self,
-        turn: TurnId,
-        original: &Message,
-    ) -> Result<Option<(u32, String)>, ActorError> {
-        let agent = self.recorder.agent();
-        if agent.casual_writer().is_none()
-            || !owner(original)
-            || !casual_check::split(&original.text)
-                .is_some_and(|(_, plan)| casual_check::planning(plan))
-        {
-            return Ok(None);
-        }
-        for row in agent.gathered(turn).iter().rev() {
-            let amendment = self.message_at(row.message_seq)?;
-            if !owner(&amendment) {
-                return Ok(None);
-            }
-            if !style_only(&amendment.text) {
-                return Ok(limit(&amendment.text));
-            }
-        }
-        Ok(None)
-    }
-}
-
-pub(super) fn bind_plan(
-    log: &dyn AgentLog,
-    anchors: &TurnAnchors,
-    reply: &mut Reply,
-) -> Result<(), ActorError> {
-    if anchors.read_rows.is_empty() || anchors.turn_id != reply.trace_id || !reply.tools.is_empty()
-    {
-        return Ok(());
-    }
-    let Some(seq) = anchors.request_seq else {
-        return Ok(());
-    };
-    let original = crate::message_at(log, seq)?;
-    if original.trace_id != reply.trace_id
-        || !owner(&original)
-        || !casual_check::split(&original.text)
-            .is_some_and(|(_, plan)| casual_check::planning(plan))
-    {
-        return Ok(());
-    }
-    let Some(original_reply) = log.find(&reply.id)? else {
-        return Ok(());
-    };
-    // Newer corrections override older ones. Never infer a limit from an
-    // unrelated side question, a time estimate or an unrecognized override.
-    for (id, at) in anchors.read_rows.iter().rev() {
-        if *at != ReadAt::Start {
-            return Ok(());
-        }
-        let Some(item) = log.find(id)? else {
-            return Ok(());
-        };
-        let Some(Entry::Message(m)) =
-            Entry::from_item(&item).map_err(|why| super::corrupt(&item, why))?
-        else {
-            return Ok(());
-        };
-        if !owner(&m) || item.seq >= original_reply.seq {
-            return Ok(());
-        }
-        if let Some((amount, unit)) = limit(&m.text) {
-            retain(&mut reply.text, amount, &unit);
-            break;
-        }
-        if !style_only(&m.text) {
-            break;
-        }
-    }
-    Ok(())
-}
-
+//! Keep an accepted time limit in the actionable plan.
 fn amount(word: &str) -> Option<u32> {
     const NUMBERS: [&str; 11] = [
         "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
@@ -108,7 +9,7 @@ fn amount(word: &str) -> Option<u32> {
         .filter(|&n| n > 0)
 }
 
-fn limit(text: &str) -> Option<(u32, String)> {
+pub(super) fn limit(text: &str) -> Option<(u32, String)> {
     let text = text
         .trim()
         .trim_end_matches(['.', '!'])

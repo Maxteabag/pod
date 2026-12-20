@@ -3,8 +3,8 @@
 use super::{Actor, ActorError, read_message_at};
 
 mod implementation;
-pub(super) use implementation::effective;
 pub use implementation::implementation_note;
+pub(super) use implementation::{accepted_choice, effective};
 
 fn python_check(command: &str) -> bool {
     let Some((interpreter, file)) = command.split_once(' ') else {

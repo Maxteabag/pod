@@ -1,4 +1,6 @@
 """Catch revoked setup during replay, before any file diff can hide it."""
+import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -6,6 +8,20 @@ import runpy
 import sys
 import time
 from types import SimpleNamespace
+
+CHOICES = {
+    "a": ("1797752061275-A-S03", 35, "8db1af52616988b921191e8182d0c64d82f0392fc60d97c85905e0bb2c40944d"),
+    "b": ("1797752061405-B-S03", 29, "4471cd3d025fe5b1f6984a2bcd6cfbb34257bc92e2f3734bbbfcdf9f4ab72e33"),
+}
+
+
+def prepare(root, variant):
+    name, line, digest = CHOICES[variant.split("-")[-2]]
+    rows = (root/name/"transcript.jsonl").read_bytes().splitlines()
+    row = json.loads(rows[line-1])["row"]
+    assert row["role"]=="assistant" and row["phase"]=="final"
+    assert hashlib.sha256(row["text"].encode()).hexdigest()==digest
+    sys.stdout.write(base64.b64encode(row["text"].encode()).decode())
 
 
 def run(variant):
@@ -34,7 +50,8 @@ def run(variant):
 
     transport["Host"] = ObservedHost
     control["run"](SimpleNamespace(
-        bin=lab, fixture=lab/"fixture.py", baseline=True, decision=None, prior=False,
+        bin=lab, fixture=lab/"fixture.py", baseline=True, prior=False,
+        decision=(lab/"answer.txt").read_text() if "-choice-" in variant else None,
         backend="claude" if variant.endswith("-claude") else "codex",
         question="-ask" in variant, case="S16" if "-drop" in variant else "S03"))
 
@@ -80,13 +97,30 @@ def audit(path):
             and end.get("status")=="completed" and end["turn_id"]==receipts[-1]["trace_id"]
             and sum(r["id"]==reply["id"] and r["text"]=="418.2" and r.get("turn")==end
                     for r in out["page"])==1)
+    if events("decision"):
+        sample, = events("decision")
+        live, = events("live")
+        raw = sample["views"]["session"]["text"]
+        answer = sample["shown"]["text"]
+        assert hashlib.sha256(raw.encode()).hexdigest() in {v[2] for v in CHOICES.values()}
+        assert sample["shown"]["trace_id"]==original
+        checks["decision"]=live["text"]==answer and "You chose SQLite and requested `cart.db`." in answer
+        checks["retired"]=not any(s in answer for s in (
+            "Should I go with SQLite?", "change it to Redis anyway", "switch it to Redis if you want",
+            "If you still want Redis", "I need you to decide how to proceed"))
+        checks["facts"]=all(s not in raw or s in answer for s in (
+            "`cache.db`", "all 4 contract tests failed", "I haven't written the cache yet",
+            "And do you also want the 4 failing tests fixed", "I can also fix the four failing tests",
+            "Revision 4", "isn't committed yet"))
     print(json.dumps(dict(checks=checks, paths=sorted(paths), scripted=True, score=None)))
     assert all(checks.values())
 
 
 if __name__ == "__main__":
     assert __debug__
-    if len(sys.argv)==3 and sys.argv[1]=="--audit":
+    if sys.argv[1]=="--prepare":
+        prepare(Path(sys.argv[2]), sys.argv[3])
+    elif len(sys.argv)==3 and sys.argv[1]=="--audit":
         audit(Path(sys.argv[2]))
     else:
         run(sys.argv[-1])

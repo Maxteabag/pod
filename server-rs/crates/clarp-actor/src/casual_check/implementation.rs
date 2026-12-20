@@ -90,6 +90,28 @@ fn update<'a>(choice: &Choice<'_>, text: &'a str) -> Option<Update<'a>> {
     Some(Update::Replace(&text[start..start + tech.len()], file))
 }
 
+/// A choice displayed as settled must explicitly name both the
+/// superseded technology and the replacement, including the target.
+pub(crate) fn accepted_choice(work: &str, correction: &str) -> Option<(String, String, String)> {
+    let choice = choice(work)?;
+    let lower = correction.trim().to_ascii_lowercase();
+    if !lower
+        .strip_prefix("actually ")
+        .unwrap_or(&lower)
+        .starts_with("ditch ")
+    {
+        return None;
+    }
+    let Update::Replace(new, Some(file)) = update(&choice, correction)? else {
+        return None;
+    };
+    Some((
+        choice.technology.to_owned(),
+        new.to_owned(),
+        file.to_owned(),
+    ))
+}
+
 pub fn implementation_note(brief: &str, text: &str) -> Option<String> {
     let choice = choice(super::split(brief)?.1)?;
     Some(match update(&choice, text)? {
@@ -144,7 +166,7 @@ pub(crate) fn effective<'a>(edits: &str, inputs: impl Iterator<Item = &'a Messag
                     .map(|s| format!(" and persist it in `{s}`"))
                     .unwrap_or_default();
                 current = format!(
-                    "Implement {} with {tech}{location}. The user already selected this implementation.",
+                    "Implement {} with {tech}{location}. The user already selected this implementation. Do not ask them to choose again. If the actual path differs, report that discrepancy and verify the requested path before claiming success.",
                     choice.subject
                 );
             }

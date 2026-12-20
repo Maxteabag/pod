@@ -672,7 +672,7 @@ impl Actor {
                 .transpose()?;
             actor.live = Some(LiveTurn {
                 checking: actor.checking(message_seq, &message.text)?,
-                plan_limit: actor.planning_limit(turn, &message)?,
+                amendment: actor.accepted_amendment(turn, &message)?,
                 release: conversation::release::Check::new(&message),
                 steering: steering::State::default(),
                 opening: opening_message(&message),
