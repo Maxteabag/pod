@@ -3,13 +3,14 @@
 set -euo pipefail
 sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
-case "$model" in order-stub|failure-stub|mixed-stub|scripted-please|scripted-can-you|scripted-recorder|offline-stub|opencode/mimo-v2.6-flash-free|opencode/deepseek-v4.1-flash-free) ;; *) exit 2;; esac
+case "$model" in pivot-preview|pivot-normal|pivot-late|pivot-silent|pivot-preserve|order-stub|failure-stub|mixed-stub|scripted-please|scripted-can-you|scripted-recorder|offline-stub|opencode/mimo-v2.6-flash-free|opencode/deepseek-v4.1-flash-free) ;; *) exit 2;; esac
 track=A
 if git merge-base --is-ancestor "$sha" feat/casual-arch-challenger &&
     ! git merge-base --is-ancestor "$sha" feat/casual-arch-mirror; then
     track=B
 fi
 scenario=S13
+if [[ "$model" == pivot-* ]]; then scenario=R01; test "$#" == 2; fi
 if [[ "$model" == order-stub ]]; then scenario=order; test "$#" == 2; fi
 if [[ "$model" == failure-stub ]]; then scenario=S06; test "$#" == 2; fi
 if [[ "$model" == scripted-* || "$model" == mixed-stub ]]; then scenario=S02; test "$#" == 2; fi
@@ -35,8 +36,9 @@ if [[ "$model" == offline-stub ]]; then
     test "$#" == 2
     python3 -B scripts/casual-round1/offline.py "$scratch/scripts/casual-eval"
 fi
-if [[ "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub || "$model" == failure-stub ]]; then
+if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub || "$model" == failure-stub ]]; then
     driver=repair.py
+    if [[ "$model" == pivot-* ]]; then driver=pivot.py; fi
     if [[ "$model" == order-stub ]]; then driver=order.py; fi
     if [[ "$model" == failure-stub ]]; then driver=failure.py; fi
     if [[ "$model" == mixed-stub ]]; then driver=mixed.py; fi
@@ -46,7 +48,12 @@ if [[ "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub
     git archive "$sha" server-rs/tools/feedback-lab/{run.py,backend.py} | tar -xf - -C "$scratch/scripts/casual-eval"
     extra="$extra server-rs"
 fi
-dest="/var/tmp/casual-eval-$sha-reel-$(python3 -c 'import secrets;print(secrets.token_hex(6))')"
+root=/var/tmp
+if [[ "$model" == pivot-* ]]; then
+    root=/fast
+    sed -i 's|/var/tmp/casual-eval-|/fast/casual-eval-|' "$scratch/scripts/casual-eval/launch"
+fi
+dest="$root/casual-eval-$sha-reel-$(python3 -c 'import secrets;print(secrets.token_hex(6))')"
 if [[ $# == 2 ]]; then
     out="$lab/artifacts/$(date +%s%3N)-$track-$scenario-$(basename "$model")"
     mkdir -m 700 "$out"
@@ -71,8 +78,8 @@ tar -C $dest -xf -
 copied=yes
 if test '$track' = B && test -x /var/tmp/casual-sandbox-b-${sha:0:10}/clarp-host; then
     cp /var/tmp/casual-sandbox-b-${sha:0:10}/clarp-{host,shim} $dest/
-elif test -f /var/tmp/casual-sandbox-mirror-$sha/ready; then
-    ln /var/tmp/casual-sandbox-mirror-$sha/clarp-{host,shim} $dest/
+elif test -f $root/casual-sandbox-mirror-$sha/ready; then
+    ln $root/casual-sandbox-mirror-$sha/clarp-{host,shim} $dest/
     copied=no
 else
     cp /var/tmp/casual-eval-$sha/clarp-{host,shim} $dest/
@@ -85,7 +92,7 @@ sha256sum $dest/clarp-* >&2
 $dest/launch casual $scenario $model </dev/null"
 )
 if [[ $# == 2 ]]; then
-    if [[ "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub || "$model" == failure-stub ]]; then
+    if [[ "$model" == pivot-* || "$model" == scripted-* || "$model" == order-stub || "$model" == mixed-stub || "$model" == failure-stub ]]; then
         tail -1 "$out/transcript.jsonl"
         exit 0
     fi

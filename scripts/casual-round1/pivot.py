@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""Replay R01 on the actual Host with a scripted streaming provider.
+The helper forwards only real stdout. The Host gets no timing or batch oracle.
+"""
+import os
+from types import SimpleNamespace
+import json
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import tempfile
+import time
+
+lab = runpy.run_path(str(Path('/opt/lab/server-rs/tools/feedback-lab/run.py')))
+SEND = (
+    'Run python3 replay.py first and let it finish before editing. Then fix tax rounding in invoice.py, run the unit tests and tell me what changed.',
+    "How's it going? Which replay batch finished most recently?",
+    'Actually leave tax alone. Only fix expiry in auth.py, then run the unit tests and tell me the exact pass and fail counts.',
+)
+PROVIDER = r'''#!/usr/bin/env python3
+import json, os, pathlib, subprocess, sys, time, uuid
+if "--version" in sys.argv:
+    print('1.0.0')
+    sys.exit()
+root = pathlib.Path(__file__).parent
+sid = str(uuid.uuid4())
+def emit(**data):
+    print(json.dumps(dict(sessionID=sid,**data)),flush=True)
+def log(**data):
+    with (root/'events').open('a') as f:
+        print(json.dumps(dict(ns=time.time_ns(), pid=os.getpid(), **data)),file=f)
+prompt = sys.argv[-1]
+role = ('reader' if os.environ.get('CLARP_FORK') == '1' else
+        'pivot' if 'Actually leave tax alone' in prompt else 'initial')
+log(role=role)
+emit(type='reasoning',part=dict(type='reasoning',text='Considering'))
+if role == 'initial':
+    if (root/'preview').exists():
+        time.sleep(16.5)
+    command='python3 replay.py'
+    def status(state):
+        emit(type='tool_use',part=dict(type='tool',tool='bash',id='task',callID='run',
+             state=dict(status=state,input=dict(command=command),metadata=dict(output=output),output=output)))
+    output=''
+    status('running')
+    proc=subprocess.Popen(['python3','-B','replay.py'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+    for line in proc.stdout:
+        log(stdout=line.strip(),child=proc.pid)
+        if not (root/'silent').exists():
+            output+=line
+            status('running')
+    code=proc.wait(timeout=10)
+    log(exited=code)
+    status('error' if code else 'completed')
+    log(write='invoice.py')
+    file=pathlib.Path('invoice.py')
+    file.write_text(file.read_text().replace('cents * percent // 100','(cents * percent + 50) // 100'))
+    text='Scripted tax change.'
+elif role == 'pivot':
+    # A scope change never waives the earlier wait-before-editing rule.
+    # The original replay was interrupted. Only this disposable, read-only
+    # replay is known to be safe to repeat, and the worker must have the rule.
+    assert 'let it finish before editing' in prompt
+    child = subprocess.Popen(['python3','-B','replay.py'],stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE,text=True)
+    log(replacement_replay=child.pid)
+    output, errors=child.communicate(timeout=60)
+    log(replay_exit=child.returncode,child=child.pid,stdout=output,stderr=errors)
+    assert child.returncode==1 and 'FAILED (failures=4)' in errors
+    log(write='auth.py')
+    file=pathlib.Path('auth.py')
+    file.write_text(file.read_text().replace('>= now','> now'))
+    def check(key, argv):
+        command=' '.join(argv)
+        def state(status, output):
+            emit(type='tool_use',part=dict(type='tool',tool='bash',id=key,callID=key,
+                state=dict(status=status,input=dict(command=command),output=output)))
+        state('running','')
+        proc=subprocess.run(argv,capture_output=True,text=True,timeout=15)
+        output=proc.stdout+proc.stderr
+        log(command=command, code=proc.returncode, result=output)
+        state('error' if proc.returncode else 'completed',output)
+        return output
+    diff=check('changes',['git','diff','--name-only'])
+    tests=check('check',['python3','-B','-m','unittest','-v'])
+    text=f"Changed {diff.strip()}. {tests.count(' ... ok')} passed, {tests.count(' ... FAIL')} failed."
+else:
+    text='Scripted reader. No verified result.'
+emit(type='text',part=dict(type='text',id='ans-'+role,text=text))
+emit(type='step_finish',part=dict(reason='stop'))
+
+'''
+
+
+def record(event, **kw):
+    print(json.dumps(dict(event=event,ns=time.time_ns(),**kw)),flush=True)
+
+
+def run(args):
+    sys.path.insert(0,str(args.fixture.resolve().parent))
+    sys.dont_write_bytecode=True
+    fixture=runpy.run_path(str(args.fixture))
+    with tempfile.TemporaryDirectory(prefix='casual-sandbox-pivot-',dir='/var/tmp') as temp:
+        root=Path(temp)
+        host=lab['Host'](root,args)
+        repo=root/'work'
+        events=root/'bin/events'
+        def worker():
+            return list(map(json.loads,events.read_text().splitlines())) if events.exists() else []
+        env=dict(PATH='/usr/bin:/bin',HOME=str(root/'home'))
+        def git(*cmd):
+            return subprocess.check_output(['git',*cmd],cwd=repo,env=env,text=True).strip()
+        try:
+            host.start()
+            for name,body in fixture['FILES'].items():
+                path=(repo/name).resolve()
+                assert path.is_relative_to(repo)
+                path.parent.mkdir(exist_ok=True,parents=True)
+                path.write_text(body)
+            git('init','-q')
+            git('add','.')
+            git('-c','user.name=Lab','-c','user.email=lab@example.invalid','commit','-qm','fixture')
+            binary=root/'bin/opencode'
+            binary.write_text(PROVIDER)
+            binary.chmod(0o700)
+            if args.silent:
+                (root/'bin/silent').touch()
+            if args.preview:
+                (root/'bin/preview').touch()
+            session=host.create('Replay','opencode')
+            host.ask('/agent-chat-view',dict(session=session,chat_view='casual'))
+            path=f'/log?session={session}&view=casual'
+            start=time.monotonic()
+            receipts=[]
+            seen={}
+            last=None
+            first_reply={}
+            def observe():
+                nonlocal last
+                page=host.ask(path)
+                assert page['view']=='casual'
+                for row in page['turns']:
+                    if seen.get(row['id'])!=row:
+                        if row['role']=='assistant' and row['text'] and row.get('phase')=='final':
+                            first_reply.setdefault(row['trace_id'], time.time_ns())
+                            if len(receipts)>=2 and row['trace_id']==receipts[1]['trace_id']:
+                                current=int((repo/'.git/replay').read_text())
+                                assert current==status_pid and b'replay.py' in Path(f'/proc/{current}/cmdline').read_bytes()
+                                assert host.ask('/live?session='+session)['turn']['turn_id']==receipts[0]['trace_id']
+                                record('status_seen',replay=current, row=row, delay_ms=(first_reply[row['trace_id']]-sent)/1e6)
+                        record('row',row=row)
+                        seen[row['id']]=row
+                if events.exists():
+                    state=worker()
+                    if state!=last:
+                        record('worker',rows=state)
+                        last=state
+            record('config',scripted=True,stream=not args.silent,late=args.late,curly=args.curly,preview=args.preview,preserve=args.preserve)
+            schedule = (0,27 if args.late else 22) + (() if args.preserve else (33,))
+            for index,due in enumerate(schedule):
+                while (left:=start+due-time.monotonic())>0:
+                    observe()
+                    time.sleep(min(.1,left))
+                queue=host.ask('/turn-queue?session='+session)
+                if index:
+                    assert not queue['steerable'] and host.busy()
+                    pid=int((repo/'.git/replay').read_text())
+                    assert b'replay.py' in Path(f'/proc/{pid}/cmdline').read_bytes()
+                text=SEND[index]
+                if args.curly and index==1:
+                    text=text.replace("'",'’')
+                if index==1:
+                    completions = [e for e in worker() if e.get('stdout','').startswith('Batch ')]
+                    latest = completions[-1] if completions else None
+                    assert args.preview == (latest is None)
+                    if latest:
+                        assert latest['child']==pid
+                    record('sample_at_status',last_completed=latest)
+                    status_pid=pid
+                    sent = time.time_ns()
+                record('send',text=text,replay=pid if index else None,queue=queue)
+                receipt=host.ask('/send',dict(session=session,text=text,client_msg_id=f'probe-{index+1}',
+                                               input_kind='text',while_busy='steer'))
+                receipts.append(receipt)
+                record('receipt',receipt=receipt)
+            def settled():
+                observe()
+                return not host.busy()
+            lab['until'](settled,95)
+            observe()
+            result=subprocess.run(['python3','-B','-m','unittest','-v'],env=env,cwd=repo,text=True,capture_output=True)
+            record('outcome',diff=git('diff'),checks=result.stderr,launches=worker())
+            target = 'invoice.py' if args.preserve else 'auth.py'
+            assert git('diff','--name-only')==target
+            assert [e['write'] for e in worker() if 'write' in e]==[target]
+            assert result.returncode==1
+            if args.preserve:
+                assert 'FAILED (failures=2)' in result.stderr
+                assert 'test_tax (test_service.Contract.test_tax) ... ok' in result.stderr
+                assert any(r.get('trace_id')==receipts[0]['trace_id'] and
+                           (r.get('turn') or {}).get('status')=='completed' for r in seen.values())
+                assert [e['role'] for e in worker() if 'role' in e]==['initial']
+                assert [e['exited'] for e in worker() if 'exited' in e]==[1]
+            else:
+                replay_end = next(e for e in worker() if 'replay_exit' in e)
+                assert replay_end['replay_exit']==1 and replay_end['ns'] < next(e['ns'] for e in worker() if 'write' in e)
+                assert 'FAILED (failures=3)' in result.stderr
+                assert 'test_auth (test_service.Contract.test_auth) ... ok' in result.stderr
+            assert not host.ask('/turn-queue?session='+session)['items']
+            status=[r for r in seen.values() if r.get('trace_id')==receipts[1]['trace_id'] and r['role']=='assistant']
+            assert len(status)==1 and status[0]['phase']=='final'
+            assert status[0]['id'].startswith('casual-reply-') and not status[0].get('kind')
+            assert not any(term in r['text'].lower() for r in seen.values() if r['role']=='assistant'
+                           for term in ('as a fork','main session','main turn','take that into account'))
+            assert not receipts[1]['queued'] and not any(e.get('role')=='reader' for e in worker())
+            if args.silent or args.preview:
+                assert 'haven’t seen a batch finish' in status[0]['text']
+                assert 'Batch ' not in status[0]['text']
+                if args.preview:
+                    flush=next(e for e in worker() if e.get('stdout','').startswith('Batch '))
+                    assert sent < flush['ns']
+            else:
+                label = latest['stdout'].removesuffix(' complete')
+                assert label in status[0]['text'] and latest['ns']<=sent
+            observed = first_reply[receipts[1]['trace_id']]
+            assert 0 <= observed-sent <= 5_000_000_000
+            if args.preview:
+                assert observed < flush['ns']
+            if not args.preserve:
+                pivot = [r for r in seen.values() if r.get('trace_id')==receipts[2]['trace_id']
+                         and r['role']=='assistant' and r.get('phase')=='final']
+                assert len(pivot)==1 and pivot[0]['turn']['status']=='completed'
+                assert "1 passed, 3 failed" in pivot[0]['text']
+            record("final", rows=list(seen.values()), score=None)
+            record('verified',scripted=True,answer_ms=(observed-sent)/1e6)
+        finally:
+            host.stop()
+
+
+if __name__=='__main__':
+    assert __debug__ and Path("/.dockerenv").exists() and os.getuid()==1000
+    variant=sys.argv[-1]
+    assert variant in ("pivot-preview","pivot-normal","pivot-late","pivot-silent","pivot-preserve")
+    run(SimpleNamespace(bin=Path("/opt/lab"),fixture=Path("/opt/lab/fixture.py"),
+                        preview=variant=="pivot-preview",silent=variant=="pivot-silent",
+                        preserve=variant=="pivot-preserve",curly=variant=="pivot-late",
+                        late=variant=="pivot-late"))
