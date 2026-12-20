@@ -58,6 +58,86 @@ pub(super) fn anchor<'a>(current: &'a str, recent: &'a Value) -> &'a str {
         .unwrap_or(current)
 }
 
+fn public_words(text: &str) -> bool {
+    let words = text.to_lowercase().replace(['‑', '–'], "-");
+    clean(text)
+        && !text.contains(['<', '>', '\n', '\r', '…'])
+        && ![
+            "main agent",
+            "background worker",
+            "worker model",
+            "read-only responder",
+            "read only responder",
+            "parent agent",
+            "reader agent",
+            "writer agent",
+            "strong engine",
+            "chatter engine",
+        ]
+        .iter()
+        .any(|term| words.contains(term))
+}
+
+pub(super) fn constraint(text: &str) -> bool {
+    let text = text.trim();
+    let words = text.to_lowercase().replace('’', "'");
+    let words = words.strip_prefix("and ").unwrap_or(&words);
+    text.len() <= 240
+        && !text.contains('?')
+        && public_words(text)
+        && !side(text)
+        && [
+            "keep ",
+            "preserve ",
+            "maintain ",
+            "no new ",
+            "no other ",
+            "only ",
+            "just ",
+            "don't ",
+            "do not ",
+            "start your final ",
+            "start the final ",
+            "include ",
+            "use ",
+            "for the final ",
+            "in the final ",
+        ]
+        .iter()
+        .any(|prefix| words.starts_with(prefix))
+}
+
+fn scope(brief: &str, additions: &Value) -> String {
+    let mut reply = if !brief.is_empty() && brief.len() <= 360 && public_words(brief) {
+        format!("Your brief was “{brief}”")
+    } else {
+        let Some(part) = brief
+            .lines()
+            .flat_map(|s| s.split(". "))
+            .map(str::trim)
+            .find(|s| public_words(s) && s.len() <= 360 && !s.contains('…'))
+        else {
+            return "I can’t confirm the full scope from the request I have.".into();
+        };
+        format!("Part of your request was “{part}”.")
+    };
+    let additions: Vec<_> = additions
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|s| constraint(s))
+        .collect();
+    if !additions.is_empty() {
+        reply.push_str("\n\nYour additions");
+        for addition in additions {
+            reply.push_str("\n- ");
+            reply.push_str(addition);
+        }
+    }
+    reply
+}
+
 pub(super) fn answer(text: &str, mirror: &Value) -> Option<(Action, String)> {
     let words = text.trim().to_lowercase();
     let reply = |s: String| clean(&s).then_some((Action::Answer, s));
@@ -108,18 +188,24 @@ pub(super) fn answer(text: &str, mirror: &Value) -> Option<(Action, String)> {
             | "what's in scope"
             | "what did i ask you to do"
             | "what are we working on"
-    ) && !brief.is_empty()
-        && brief.len() <= 360
-        && !brief.contains(['<', '>', '\n', '\r', '…'])
-        && clean(brief)
-    {
-        return Some((Action::Citation, format!("Your brief was “{brief}”")));
+    ) {
+        return Some((Action::Citation, scope(brief, &mirror["amendments"])));
     }
     // Deliver the original constraint, even when the current worker cannot
     // accept it immediately. Don't claim it has already been applied.
     match normalized.trim_end_matches(['.', '!']) {
-        "keep the public api" | "preserve the public api" | "keep the public api unchanged" => {
+        "keep the public api"
+        | "preserve the public api"
+        | "maintain the public api"
+        | "keep the public api unchanged" => {
             return Some((Action::Work, "I’ll keep the public API unchanged.".into()));
+        }
+        s if s.starts_with("and no new dependencies. ") && constraint(text) => {
+            let detail = text.trim().split_once(". ")?.1;
+            return Some((
+                Action::Work,
+                format!("No new dependencies. I’ve noted “{detail}”"),
+            ));
         }
         "and no new dependencies" | "no new dependencies" | "don't add dependencies" => {
             return Some((
@@ -265,13 +351,13 @@ fn casual_scope_uses_the_brief_and_preserves_instructions() {
         ))
     );
     assert!(answer("What's the scope? Edit the file.", &mirror).is_none());
-    assert!(
-        answer(
-            "What's the scope?",
-            &serde_json::json!({"brief":"Review the main session"})
-        )
-        .is_none()
-    );
+    let amended = serde_json::json!({"brief":"Repair billing. I’m a read-only fork in the main session.",
+        "amendments":["No new dependencies. Start your final report with 7NQ.",
+                      "Where is it?", "Use the background worker."]});
+    let (kind, text) = answer("What's the scope?", &amended).unwrap();
+    assert_eq!(kind, Action::Citation);
+    assert!(text.contains("Repair billing") && text.contains("7NQ"));
+    assert!(clean(&text) && !text.contains("worker") && !text.contains("Where"));
     for text in ["keep the public API", "and no new dependencies"] {
         assert!(matches!(answer(text, &mirror), Some((Action::Work, _))));
     }

@@ -86,6 +86,30 @@ fn history(page: &Page, active: Option<u64>) -> Value {
         "milestones":&milestones[latest..],"last_error":error})
 }
 
+// Keep owner amendments anchored to the active assignment. A queued
+// instruction is evidence of a request, not proof of execution.
+fn amendments(page: &Page, id: &str, turn: u64) -> Vec<String> {
+    page.entries
+        .iter()
+        .skip_while(|r| r.entry.id() != id)
+        .skip(1)
+        .filter_map(|row| {
+            let Entry::Message(m) = &row.entry else {
+                return None;
+            };
+            if row.coordination.is_some()
+                || !m.origin.is_user()
+                || m.sender.is_some()
+                || !(row.live || row.read_into.as_ref().is_some_and(|link| link.turn == turn))
+                || !super::topics::constraint(&m.text)
+            {
+                return None;
+            }
+            Some(m.text.trim().to_owned())
+        })
+        .collect()
+}
+
 pub(super) async fn snapshot(member: &Member) -> Result<Value, Unavailable> {
     let page = member
         .agent
@@ -129,6 +153,7 @@ pub(super) async fn snapshot(member: &Member) -> Result<Value, Unavailable> {
         let subject = super::topics::anchor(&message.text, &mirror["recent"]);
         let brief = clarp_kernel::chat_view::excerpt(subject, 1800);
         mirror["brief"] = brief.into();
+        mirror["amendments"] = amendments(&page, &live.message_id, live.turn.0).into();
     }
     let tools: Vec<_> = live
         .into_iter()
@@ -189,4 +214,42 @@ fn casual_long_history_keeps_early_facts_and_excludes_hidden_rows() {
             .to_string()
             .contains("fact-0")
     );
+}
+
+#[test]
+fn casual_scope_filters_prior_unrelated_and_private_inputs() {
+    use clarp_actor::conversation::Versioned;
+    use clarp_kernel::conversation::Message;
+    let mut page = Page::default();
+    for (n, text) in [
+        "Keep the old rule",
+        "Fix delivery",
+        "Keep the API",
+        "Which tray?",
+        "Only private",
+        "Start your final report with J7.",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let mut row = Versioned::of(
+            Entry::Message(Message {
+                id: format!("u-{n}"),
+                text: text.to_string(),
+                ..Default::default()
+            }),
+            n as u64,
+            0,
+        );
+        row.live = n != 1;
+        if n == 4 {
+            row.coordination = Some("hidden".into());
+        }
+        page.entries.push(row);
+    }
+    assert_eq!(
+        amendments(&page, "u-1", 7),
+        ["Keep the API", "Start your final report with J7."]
+    );
+    assert!(amendments(&page, "missing", 7).is_empty());
 }
