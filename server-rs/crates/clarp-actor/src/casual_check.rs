@@ -180,6 +180,89 @@ impl Actor {
     }
 }
 
+/// An explicit switch after a named prerequisite retires only a simple
+/// pending edit. Keep conditions, multi-step requests and other prerequisites
+/// verbatim if the user's scope is ambiguous.
+pub fn after_check_switch<'a>(brief: &str, next: &'a str) -> Option<(&'a str, &'a str)> {
+    let (_, work) = split(brief)?;
+    let work = work.trim().trim_end_matches('.').to_ascii_lowercase();
+    let work = work.strip_prefix("then ").unwrap_or(&work);
+    if !["fix ", "refactor ", "repair ", "change ", "implement "]
+        .iter()
+        .any(|s| work.starts_with(s))
+        || work.contains([',', '.', ';', '?', '!', '\n', '\r'])
+        || work.split_whitespace().any(|w| {
+            matches!(
+                w,
+                "and"
+                    | "if"
+                    | "unless"
+                    | "only"
+                    | "without"
+                    | "but"
+                    | "before"
+                    | "after"
+                    | "preserve"
+                    | "keep"
+            )
+        })
+    {
+        return None;
+    }
+    let (_, script) = super::casual_results::requested(brief)?.split_once(' ')?;
+    let name = script.strip_suffix(".py")?;
+    let input = next.trim();
+    let lower = input.to_ascii_lowercase();
+    let words = lower.strip_prefix("please ").unwrap_or(&lower);
+    let (target, task) = words
+        .strip_prefix("let ")?
+        .split_once(" finish, then switch to fixing ")?;
+    if target != "it" && target.strip_prefix("the ") != Some(name) {
+        return None;
+    }
+    let file = super::casual_results::file_scope(input)?;
+    let (object, _) = task.split_once(" instead. only edit ")?;
+    if object.is_empty()
+        || object.len() > 72
+        || !object
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b" -_".contains(&b))
+        || object
+            .split_whitespace()
+            .any(|w| matches!(w, "unless" | "if" | "after" | "and" | "not" | "without"))
+    {
+        return None;
+    }
+    let start = input.len() - task.len();
+    Some((input.get(start..start + object.len())?, file))
+}
+
+#[test]
+fn casual_explicit_switch_preserves_the_named_prerequisite() {
+    let brief = "Run python3 replay.py first then refactor tax calculation.";
+    let next =
+        "Let the replay finish, then switch to fixing the API client instead. Only edit Client.rs.";
+    assert_eq!(
+        after_check_switch(brief, next),
+        Some(("the API client", "Client.rs"))
+    );
+    assert!(after_check_switch("Run python3 sync.py first then refactor tax.", next).is_none());
+    assert!(
+        after_check_switch(
+            "Run python3 replay.py first then refactor tax and keep receipts.",
+            next
+        )
+        .is_none()
+    );
+    for invalid in [
+        "Let the replay finish, then switch to fixing tax if approved instead. Only edit Client.rs.",
+        "Stop the replay, then switch to fixing the API client instead. Only edit Client.rs.",
+        "Let it finish, then switch to fixing the API client instead. Only edit ../Client.rs.",
+    ] {
+        assert!(after_check_switch(brief, invalid).is_none());
+    }
+}
+
 /// Only an unambiguous edit correction. A cancellation or explicit
 /// direction to bypass the check must retain its normal behavior.
 fn replaces_edit(edits: &str, text: &str) -> bool {

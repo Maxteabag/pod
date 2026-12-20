@@ -90,6 +90,12 @@ pub(crate) async fn decide(
         .map(|l| l.turn.0);
     let mut mirror = mirror::snapshot(member).await?;
     if let Some(brief) = mirror["brief"].as_str()
+        && let Some((target, file)) = clarp_actor::after_check_switch(brief, text)
+        && chatter::clean(target) && chatter::clean(file)
+    {
+        return Ok((Action::Work, format!("I’ll let the check finish, then switch to {target}. I’ll only edit `{file}` and verify the fix.")));
+    }
+    if let Some(brief) = mirror["brief"].as_str()
         && let Some(note) = clarp_actor::implementation_note(brief, text)
         && chatter::clean(&note)
     {

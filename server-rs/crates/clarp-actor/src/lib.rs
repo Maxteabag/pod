@@ -44,7 +44,7 @@ pub mod bookkeeping;
 pub mod casual_brief;
 mod casual_check;
 mod casual_contract;
-pub use casual_check::implementation_note;
+pub use casual_check::{after_check_switch, implementation_note};
 pub mod casual_results;
 mod casual_updates;
 use clarp_kernel::launch_refused;
