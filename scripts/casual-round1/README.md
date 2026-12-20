@@ -62,3 +62,11 @@ Use the separate transport regression to verify individual worker PIDs.
 
     scripts/casual-round1/probe <track-a-sha> opencode/mimo-v2.6-flash-free S02
     scripts/casual-round1/probe <track-a-sha> opencode/deepseek-v4.1-flash-free S02
+
+The offline S02 probe also reruns `test_auth` and `test_checkout` in
+fresh fixture copies with neither fix, each fix alone and both together.
+The equal timestamps in `test_auth` exercise the expiry comparison.
+The checkout token expires at 5 and is read at 4, so both comparisons
+accept it. Only the tax change corrects the observed total from 5 to 6.
+The live gate checks explicit misattributions in visible assistant text
+on the two relevant traces. It cannot evaluate every possible paraphrase.

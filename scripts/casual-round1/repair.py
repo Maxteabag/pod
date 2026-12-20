@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import subprocess
 import tempfile
 import time
 from types import SimpleNamespace
@@ -46,6 +47,32 @@ emit(type="turn.completed")
 
 def log(kind, **data):
     print(json.dumps(dict(event=kind, ns=time.time_ns(), **data)), flush=True)
+
+
+def check_causes(root, repo):
+    """Replay fixes independently in fresh copies without changing the writer's files."""
+    cases = []
+    for auth in (False, True):
+        for tax in (False, True):
+            folder = root / f"cause-{int(auth)}-{int(tax)}"
+            folder.mkdir()
+            for name in ("test_service.py", "service.py", "limits.py", "auth.py", "invoice.py"):
+                repaired = (name == "auth.py" and auth) or (name == "invoice.py" and tax)
+                (folder / name).write_text((repo / name).read_text() if repaired else FILES[name])
+            for test, expected in (("test_auth", auth), ("test_checkout", tax)):
+                run = subprocess.run(
+                    ["python3", "-B", "-m", "unittest", "test_service.Contract." + test],
+                    cwd=folder, capture_output=True, text=True, timeout=10
+                )
+                cases.append(dict(auth=auth, tax=tax, test=test, code=run.returncode,
+                                  output=run.stderr))
+                assert "Ran 1 test" in run.stderr
+                assert run.returncode == (0 if expected else 1), cases
+                if not expected:
+                    assert "FAIL: " + test in run.stderr
+                    if test == "test_checkout":
+                        assert "5 != 6" in run.stderr
+    log("causal_checks", cases=cases)
 
 
 def trial(root):
@@ -138,6 +165,7 @@ def trial(root):
         assert all(evidence[k]["code"] == 0 for k in ("tests","auth","rate","tax","ts","expiry"))
         assert "Ran 4 tests" in evidence["tests"]["output"]
         assert evidence["expiry"]["output"].strip() == "[True, False, False] False"
+        check_causes(root, repo)
         log("passed", scripted=True, score=None)
     finally:
         host.stop()
