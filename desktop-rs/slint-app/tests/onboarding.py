@@ -19,12 +19,12 @@ from org_console import Fixture, Handler
 
 
 class Team(Fixture):
-    def respond(self, verb, path, token, body):
+    def respond(self, verb, path, token, body, if_match):
         if (verb, path) == ("GET", "/team/v1/rooms"):
             assert token == "Bearer test-sky"
             self.calls[verb, "/v1/rooms"] += 1
             return 200, {"rooms": []}
-        return super().respond(verb, path, token, body)
+        return super().respond(verb, path, token, body, if_match)
 
 
 def run(out, lang, size):
@@ -47,10 +47,10 @@ def run(out, lang, size):
                                  env=env, capture_output=True, text=True, timeout=70)
             log = run.stdout + run.stderr
             (out / "app.log").write_text(log)
+            assert not team.fixture.errors, team.fixture.errors
             assert run.returncode == 0 and "E2E_PASS" in run.stdout, log[-1600:]
             elapsed = (out / "sample.png").stat().st_mtime - started
             assert 0 < elapsed < 45, elapsed
-            assert not team.fixture.errors, team.fixture.errors
             assert team.fixture.calls["POST", "/v1/auth/join"] == 1
             assert team.fixture.calls["GET", "/v1/rooms"] == 1
             assert not team.fixture.writes

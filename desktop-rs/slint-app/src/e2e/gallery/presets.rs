@@ -14,8 +14,10 @@ fn check_page(w: &AppWindow, first: usize, last: usize) {
             check(false, &format!("missing theme at index {index}"));
             continue;
         };
-        let tagline = errorbar::label_item(&tree, &row.sample.tagline);
-        let line = tagline.as_ref().and_then(|item| {
+        // The Settings row behind the picker repeats the current preset's
+        // tagline. Locate the full name and font first, then stay in its row.
+        let title = errorbar::label_item(&tree, &row.label);
+        let line = title.as_ref().and_then(|item| {
             chrome_layout_checks::ancestors(item.clone())
                 .take_while(|ancestor| ancestor.downcast::<Flickable>().is_none())
                 .filter(ItemRc::is_root)
@@ -25,10 +27,10 @@ fn check_page(w: &AppWindow, first: usize, last: usize) {
             chrome_layout_checks::ancestors(item.clone())
                 .find(|ancestor| ancestor.downcast::<Flickable>().is_some())
         });
-        let name = line
+        let name = title.as_ref().map(bounds);
+        let detail = line
             .as_ref()
-            .and_then(|item| errorbar::label_bounds(item, &row.label));
-        let detail = tagline.as_ref().map(bounds);
+            .and_then(|item| errorbar::label_bounds(item, &row.sample.tagline));
         let view = list.as_ref().map(bounds);
         check(
             row.sample.present
