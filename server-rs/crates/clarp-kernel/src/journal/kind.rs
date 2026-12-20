@@ -84,6 +84,8 @@ recorded_kinds! {
     /// Proof that a particular helper handoff was accepted with its message.
     /// The fleet consumes the proof after a crash between the two stores.
     const HELPER_RECEIPT= 909;
+    /// A local test inventory and its comparison at the end of the same repair.
+    const CASUAL_INVENTORY= 910;
 
     /// A [`JobRecord`](crate::jobs::JobRecord): a background job as a change left it.
     const JOB= 300;

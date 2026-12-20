@@ -382,6 +382,9 @@ impl Actor {
                         reminder.push_str(conversation::release::GUIDANCE);
                     }
                     reminder.push_str(&self.casual_context(&current)?);
+                    if message.sender.is_none() && !message.in_call() && self.mark(turn.0)?.is_none() {
+                        reminder.push_str(&self.inventory_context(turn)?);
+                    }
                     if (attempt > 1 || self.recorder.agent().live_from_queue())
                         && message.sender.is_none() && !message.in_call()
                         && self.mark(turn.0)?.is_none()

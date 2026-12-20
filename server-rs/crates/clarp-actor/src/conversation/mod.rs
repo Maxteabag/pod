@@ -26,6 +26,7 @@ mod anchors;
 pub(crate) mod casual;
 pub(crate) mod deadline;
 pub(crate) mod release;
+mod inventory;
 mod send_order;
 mod imported_anchors;
 mod paging;

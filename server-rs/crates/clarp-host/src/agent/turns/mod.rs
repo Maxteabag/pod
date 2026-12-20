@@ -72,6 +72,23 @@ impl Worker {
 
     /// Does what the actor decided, and tells the clients what changed.
     pub(super) fn after(&mut self, mut out: Outputs) {
+        // Freeze the inventory before a subsequent task can change the
+        // checkout. The actor requests a rescan only for an observed repair.
+        if out.changed.status
+            && let Some(turn) = self.told.as_ref().and_then(|s| s.live.as_ref()).map(|l| l.turn)
+            && !self.setup.record.bound()
+            && self.actor.as_ref().is_some_and(|a| a.live_turn() != Some(turn))
+            && super::chat_view(&self.setup) == clarp_kernel::chat_view::View::Casual
+        {
+            let now = self.now_ms();
+            let cwd = std::path::Path::new(&self.setup.record.cwd);
+            if let Some(actor) = self.actor.as_mut() {
+                match actor.settle_inventory(turn, now, |dir| crate::casual::inventory::recount(cwd, dir)) {
+                    Ok(updated) => out.changed.conversation |= updated,
+                    Err(error) => eprintln!("clarp-host: failed to save test inventory: {error}"),
+                }
+            }
+        }
         let cut_short = out.cut_short.take();
         // What the agent passed through while its tool's output was read is told before the
         // state at the end.

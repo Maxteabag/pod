@@ -605,16 +605,18 @@ impl Worker {
                 let mut trace = message.trace_id.clone();
                 if matches!(action, clarp_kernel::chat_view::Action::Answer
                     | clarp_kernel::chat_view::Action::Citation
+                    | clarp_kernel::chat_view::Action::Inventory { .. }
                     | clarp_kernel::chat_view::Action::Progress { .. }
                     | clarp_kernel::chat_view::Action::Cancel)
                     && let Some(saved) = actor.casual_retry_trace(&message)?
                 {
                     trace = Some(saved);
                 }
+                let cancel = action == clarp_kernel::chat_view::Action::Cancel;
                 let result = actor.casual(*message, reply, action, now).and_then(|(ok, mut out)| {
                     // A duplicate cancellation has no effects. Only a new Stop
                     // disowns the active account and holds goal continuations.
-                    if action == clarp_kernel::chat_view::Action::Cancel && out.changed.status {
+                    if cancel && out.changed.status {
                         if let (Some(pool), Some(_)) = (self.setup.pool(), self.pooled) {
                             pool.disowned(&self.setup.record.agent_id);
                         }

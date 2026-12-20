@@ -114,12 +114,24 @@ pub fn strip_prompt_context(text: &str) -> Option<String> {
     Some(crate::python::strip(&visible).into())
 }
 
+/// A bounded source observation. Keep only hashes of qualified test
+/// names on the Host, never the contents of the checkout.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TestInventory {
+    pub directory: [u8; 32],
+    pub tests: std::collections::BTreeSet<[u8; 32]>,
+}
+
 /// Only a direct request from the user can select Cancel.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     Answer,
     /// Local evidence only. Never feed source lines to a model.
     Citation,
+    Inventory {
+        turn: u64,
+        snapshot: Box<TestInventory>,
+    },
     /// Only read output belonging to the operation observed at send time.
     Progress {
         turn: u64,
