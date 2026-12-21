@@ -1,6 +1,7 @@
 //! Host-wide recordings. The feature owns the HTTP routes, audio library and agent tool.
 mod audio;
 mod cli;
+mod sessions;
 mod store;
 
 use super::{EventKinds, FeatureBuild, PodHostFeature};
@@ -11,9 +12,9 @@ use crate::{
 };
 use axum::{
     Json, Router,
-    extract::{Path, Query, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post, put},
 };
 use futures_util::future::BoxFuture;
 use http::StatusCode;
@@ -22,7 +23,7 @@ use serde_json::{Value, json};
 use std::{path::PathBuf, sync::Arc};
 
 pub const TOOL: &str = "pod-recordings";
-pub const CAPABILITIES: &[&str] = &["recordings", "recordings_audio_only"];
+pub const CAPABILITIES: &[&str] = &["recordings", "recordings_audio_only", "recordings_chunked"];
 pub const EVENT_KINDS: EventKinds = EventKinds {
     exact: &[],
     prefixes: &["recording."],
@@ -55,6 +56,19 @@ impl PodHostFeature for Recordings {
     fn routes(&self) -> Router<App> {
         Router::new()
             .route("/recordings", get(list).post(audio::create))
+            .route(
+                "/recordings/sessions",
+                get(sessions::list).post(sessions::create),
+            )
+            .route("/recordings/sessions/{id}", get(sessions::get))
+            .route(
+                "/recordings/sessions/{id}/chunks/{seq}",
+                put(sessions::upload_chunk).layer(DefaultBodyLimit::disable()),
+            )
+            .route(
+                "/recordings/sessions/{id}/finalize",
+                post(sessions::finalize),
+            )
             .route("/recordings/{id}", get(one).patch(edit).delete(remove))
             .route("/recordings/{id}/audio", get(audio::play))
     }
@@ -64,20 +78,35 @@ impl PodHostFeature for Recordings {
 }
 
 #[derive(Debug)]
-struct Error(StatusCode, String);
+struct Error(StatusCode, Value);
+impl Error {
+    fn message(&self) -> String {
+        self.1
+            .get("error")
+            .and_then(Value::as_str)
+            .map(String::from)
+            .unwrap_or_else(|| self.1.to_string())
+    }
+}
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
-        (self.0, Json(json!({"error":self.1}))).into_response()
+        (self.0, Json(self.1)).into_response()
     }
 }
 fn bad(reason: &str) -> Error {
-    Error(StatusCode::BAD_REQUEST, reason.into())
+    Error(StatusCode::BAD_REQUEST, json!({"error": reason}))
+}
+fn conflict(body: Value) -> Error {
+    Error(StatusCode::CONFLICT, body)
 }
 fn missing() -> Error {
-    Error(StatusCode::NOT_FOUND, "recording not found".into())
+    Error(StatusCode::NOT_FOUND, json!({"error": "recording not found"}))
+}
+fn missing_session() -> Error {
+    Error(StatusCode::NOT_FOUND, json!({"error": "recording session not found"}))
 }
 fn disk(e: impl std::fmt::Display) -> Error {
-    Error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+    Error(StatusCode::INTERNAL_SERVER_ERROR, json!({"error": e.to_string()}))
 }
 impl From<rusqlite::Error> for Error {
     fn from(e: rusqlite::Error) -> Self {

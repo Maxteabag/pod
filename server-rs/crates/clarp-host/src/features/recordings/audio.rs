@@ -115,12 +115,21 @@ async fn source(app: &App, c: &mut Create) -> Answer<fs::File> {
     fs::File::open(path).await.map_err(disk)
 }
 
-fn format_for(name: &str, mime: &str) -> Answer<(&'static str, &'static str)> {
+pub(super) fn format_for(name: &str, mime: &str) -> Answer<(&'static str, &'static str)> {
     let ext = name
         .rsplit_once('.')
         .map_or("", |(_, ext)| ext)
         .to_ascii_lowercase();
-    let mime = mime.split(';').next().unwrap_or("").trim();
+    let mime = mime
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let mime = match mime.as_str() {
+        "audio/m4a" | "audio/x-m4a" => "audio/mp4",
+        other => other,
+    };
     let types = [
         ("m4a", "audio/mp4"),
         ("wav", "audio/wav"),

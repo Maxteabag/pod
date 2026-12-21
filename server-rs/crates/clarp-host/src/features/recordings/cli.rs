@@ -18,7 +18,7 @@ pub(super) async fn run(app: &App, argv: &[String]) -> ToolAnswer {
     }
     match execute(app, argv).await {
         Ok(s) => ToolAnswer::printed(0, s),
-        Err(e) => ToolAnswer::said(1, e.1),
+        Err(e) => ToolAnswer::said(1, e.message()),
     }
 }
 fn summary(r: &Recording) -> String {
