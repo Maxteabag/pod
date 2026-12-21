@@ -129,9 +129,11 @@ fn updates_presenter_filters_ci_runs_and_projects_armed_delete() {
     assert_eq!(vm.attention_count, 1);
     assert!(vm.attention[0].pending);
     assert_eq!(vm.attention[0].meta, "Ada  ·  host-a");
-    assert_eq!(vm.jobs[0].status, "RUNNING");
+    assert_eq!(vm.jobs[0].status, "Running");
     assert!(vm.jobs[0].active);
     assert_eq!(vm.artifacts.len(), 2);
+    assert_eq!(vm.artifacts[0].kind, "Document");
+    assert_eq!(vm.artifacts[0].outcome, "Done");
     assert!(vm.artifacts[0].can_delete && vm.artifacts[0].confirm_delete);
     assert!(vm.artifacts[0].readable);
     assert!(!vm.artifacts[1].can_delete, "decisions cannot be deleted from Updates");
@@ -153,7 +155,7 @@ fn updates_omit_missing_artifact_outcomes_and_keep_real_statuses() {
     };
     let vm = UpdatesPresenter.project((&port, None));
     let outcomes: Vec<_> = vm.artifacts.iter().map(|item| item.outcome.as_str()).collect();
-    assert_eq!(outcomes, ["", "", "active", "Failed"]);
+    assert_eq!(outcomes, ["", "", "Running", "Failed"]);
     assert_eq!(vm.artifacts[2].progress, "In progress");
     assert!(vm.artifacts[3].failed);
 }

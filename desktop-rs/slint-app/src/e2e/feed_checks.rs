@@ -92,11 +92,13 @@ pub(super) fn updates_check(out: String) {
             }
             check(window.get_updates_focused() && crate::e2e::key_scope(window) == "updates", &format!("Ctrl+2 opens the Updates with the keyboard in them ({}, {})", window.get_updates_focused(), crate::e2e::key_scope(window)));
             let jobs: Vec<crate::JobView> = updates.get_jobs().iter().collect();
-            check(jobs.len() == 1 && jobs[0].active && (jobs[0].progress - 0.25).abs() < 0.01 && jobs[0].status == "RUNNING", "the job shows running with its progress");
+            check(jobs.len() == 1 && jobs[0].active && (jobs[0].progress - 0.25).abs() < 0.01 && jobs[0].status == "Running", "the job shows running with its progress");
             let artifacts: Vec<crate::ArtifactView> = updates.get_artifacts().iter().collect();
+            check(artifacts[0].kind == "Artifact" && updates.get_active_jobs() == 1, "a generic publication and one active job");
+            check(updates.get_attention().iter().all(|d| d.meta == "Mike"), "no duplicate session name");
             check(artifacts.iter().all(|a| a.outcome.is_empty()), "no outcome label for artifacts without a status");
             check(
-                artifacts.iter().filter(|a| a.readable).count() == 2 && artifacts[1].title == "Findings" && artifacts[1].kind == "DOCUMENT",
+                artifacts.iter().filter(|a| a.readable).count() == 2 && artifacts[1].title == "Findings" && artifacts[1].kind == "Document",
                 "the artifacts list, the document and the page readable",
             );
             true
@@ -183,7 +185,27 @@ pub(super) fn updates_check(out: String) {
             check(true, "the job spinner resumes when visible");
             true
         })),
-        ("drawn", Box::new(move |_, window, _| {
+        ("filter jobs", Box::new(|_, _, _| {
+            check(native_ui_checks::click("updates-filter-jobs"), "show jobs alone");
+            true
+        })),
+        ("filtered keyboard", Box::new(|_, window, _| {
+            let updates = window.global::<crate::UpdatesBridge>();
+            headless::press(Key::End);
+            check(updates.get_selected_artifact() == -1, "hidden artifacts cannot be selected");
+            check(native_ui_checks::click("updates-filter-artifacts"), "show publications");
+            true
+        })),
+        ("artifact keyboard", Box::new(|_, window, _| {
+            headless::press(Key::Home);
+            check(window.global::<crate::UpdatesBridge>().get_selected_artifact() == 0, "Home selects the first visible artifact");
+            check(native_ui_checks::click("updates-filter-all"), "restore all sections");
+            true
+        })),
+        ("drawn", Box::new(move |_, window, elapsed| {
+            if elapsed < Duration::from_millis(300) {
+                return false;
+            }
             shot(&out2, "updates-02-panel");
             let updates = window.global::<crate::UpdatesBridge>();
             updates.invoke_resolve_decision("d1".into(), "yes".into(), 3);

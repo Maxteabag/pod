@@ -1,7 +1,9 @@
+import { Chip } from "kit/chips.slint";
+import { LiquidPrism, LiquidBackdrop } from "liquid_backdrop.slint";
 import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
-import { ScrollView, Spinner, ProgressIndicator } from "std-widgets.slint";
+import { ScrollView, Spinner } from "std-widgets.slint";
 import { Palette, Look } from "theme.slint";
 import { DecisionSnoozeButtons, IconButton, IconTextButton, TextButton } from "kit/buttons.slint";
 import { SectionTitle } from "kit/cards.slint";
@@ -56,24 +58,83 @@ export struct ArtifactView {
     deleting: bool,
 }
 
-component ArtifactCard inherits Rectangle {
-    in property <ArtifactView> artifact;
-    vertical-stretch: 0;
+// Keep the field visible between cards. Opaque materials and Studio's
+// full-opacity setting bypass the backdrop pass entirely.
+component UpdateSurface inherits Rectangle {
     in property <bool> selected;
+    in property <bool> priority;
+    in property <bool> danger;
+    property <bool> frost: Design.glass && Design.surface-opacity < 1;
+    backdrop-blur: self.frost && LiquidPrism.gpu ? Grid.u4 : 0px;
+    background: self.frost ? Palette.raised.transparentize(1 - Design.surface-opacity) : Palette.raised;
+    border-radius: Math.max(Grid.u6, Design.card);
+    border-width: self.selected ? Grid.u1 : Grid.pixel;
+    border-color: self.selected ? Palette.accent
+        : self.danger ? Palette.danger.with-alpha(0.60)
+        : self.priority ? Palette.accent.with-alpha(0.44)
+        : self.frost ? Palette.chrome-text.with-alpha(0.24) : Palette.border;
+    animate border-color { duration: Design.feedback; easing: ease-out; }
+    if root.frost: Rectangle {
+        x: parent.border-radius;
+        y: 0px;
+        width: Math.max(0px, parent.width - 2 * self.x);
+        height: Grid.pixel;
+        background: @linear-gradient(90deg, transparent, Palette.chrome-text.with-alpha(0.32), transparent);
+    }
+}
+
+// Keep the text on the theme's high contrast ink. Colour reinforces
+// the written state through a dot and a tinted background.
+component StatusPill inherits Rectangle {
+    in property <string> label;
+    in property <color> tint: Palette.accent;
+    in property <bool> dot: true;
+    horizontal-stretch: 0;
+    height: Math.max(Grid.u12, ChromeText.detail * 1.8);
+    border-radius: self.height / 2;
+    background: root.tint.with-alpha(0.12);
+    border-width: Grid.pixel;
+    border-color: root.tint.with-alpha(0.25);
+    HorizontalLayout {
+        padding-left: Space.room;
+        padding-right: Space.room;
+        spacing: Space.small;
+        cross-axis-alignment: center;
+        if root.dot: Rectangle {
+            width: Grid.u3;
+            height: self.width;
+            border-radius: Grid.u2;
+            background: root.tint;
+        }
+        Text {
+            text: root.label;
+            color: Palette.text;
+            font-size: ChromeText.detail;
+            font-weight: 600;
+            overflow: elide;
+        }
+    }
+}
+
+component ArtifactCard inherits UpdateSurface {
+    in property <ArtifactView> artifact;
+    property <length> action-limit: (root.width - 2 * Space.gutter - 2 * Space.normal) / 3;
     callback open(string);
     callback chat(string);
     callback delete(string);
     callback cancel-delete();
-    background: Palette.raised;
-    border-width: root.selected ? Grid.u1 : Grid.pixel;
-    border-color: root.selected ? Palette.accent : root.artifact.failed ? Palette.danger.with-alpha(0.55) : Palette.rule;
-    border-radius: Design.card;
+    danger: root.artifact.failed || root.artifact.confirm-delete;
     VerticalLayout {
         padding: Space.gutter;
         spacing: Space.normal;
         HorizontalLayout {
-            Text { text: root.artifact.kind; color: Palette.muted; font-size: ChromeText.note; font-weight: 600; horizontal-stretch: 1; }
-            if root.artifact.outcome != "": Text { text: root.artifact.outcome; color: root.artifact.failed ? Palette.danger : Palette.muted; font-size: ChromeText.small; }
+            spacing: Space.small;
+            StatusPill { label: root.artifact.kind; dot: false; }
+            Rectangle { horizontal-stretch: 1; }
+            if root.artifact.outcome != "": StatusPill {
+                label: root.artifact.outcome;
+                tint: root.artifact.failed ? Palette.danger : Palette.accent;
+            }
         }
         Text { text: root.artifact.title; color: Palette.text; font-size: ChromeText.copy; font-weight: 600; wrap: word-wrap; }
         if root.artifact.summary != "": Text {
@@ -82,14 +143,27 @@ component ArtifactCard inherits Rectangle {
             font-size: ChromeText.hint;
             wrap: word-wrap;
             overflow: elide;
-            max-height: Grid.u19;
+            max-height: ChromeText.hint * 3.9;
         }
-        if root.artifact.progress != "": Text { text: root.artifact.progress; color: Palette.text; font-size: ChromeText.detail; }
-        if root.artifact.countdown != "": Text { text: root.artifact.countdown; color: Palette.text; font-size: ChromeText.detail; wrap: word-wrap; }
+        if root.artifact.progress != "" || root.artifact.countdown != "": HorizontalLayout {
+            alignment: start;
+            StatusPill {
+                label: root.artifact.progress != "" ? root.artifact.progress : root.artifact.countdown;
+                tint: Palette.warning;
+            }
+        }
+        if root.artifact.form: Text {
+            // i18n: Updates page, artifact card, note on a form artifact: this app cannot show interactive forms
+            text: @tr("Interactive form unavailable");
+            color: Palette.chrome-text;
+            font-size: ChromeText.detail;
+            wrap: word-wrap;
+        }
+        Rectangle { vertical-stretch: 1; }
         HorizontalLayout {
             spacing: Space.normal;
-            alignment: start;
-            if root.artifact.readable: TextButton {
+            if root.artifact.readable && !root.artifact.confirm-delete: TextButton {
+                width-limit: root.action-limit;
                 // i18n: Updates page, artifact card, button (verb, imperative): open the artifact to read it
                 text: @tr("Read");
                 // i18n: Updates page, artifact card, accessibility label of the Read button (verb, imperative: open it to read it, not the past tense); {} is the artifact's title
@@ -97,8 +171,14 @@ component ArtifactCard inherits Rectangle {
                 clicked => { root.open(root.artifact.id); }
             }
             // i18n: Updates page, artifact card, button (verb phrase): open the chat the artifact came from
-            if root.artifact.session != "": TextButton { text: @tr("Open chat"); clicked => { root.chat(root.artifact.session); } }
+            if root.artifact.session != "" && !root.artifact.confirm-delete: TextButton {
+                width-limit: root.action-limit;
+                text: @tr("Open chat");
+                clicked => { root.chat(root.artifact.session); }
+            }
+            Rectangle { horizontal-stretch: 1; }
             if root.artifact.can-delete && !root.artifact.confirm-delete: TextButton {
+                width-limit: root.action-limit;
                 // i18n: Updates page, artifact card, destructive button (verb): removes the artifact from Clarp
                 text: root.artifact.deleting ? @tr("Deleting…") : @tr("verb" => "Delete");
                 danger: true;
@@ -108,6 +188,7 @@ component ArtifactCard inherits Rectangle {
             if root.artifact.can-delete && root.artifact.confirm-delete: HorizontalLayout {
                 spacing: Space.small;
                 TextButton {
+                    width-limit: (root.width - 2 * Space.gutter - Space.small) / 2;
                     // i18n: Updates page, artifact card, confirmation button (verb phrase): permanently deletes the artifact
                     text: root.artifact.deleting ? @tr("Deleting…") : @tr("Confirm delete");
                     danger: true;
@@ -115,25 +196,20 @@ component ArtifactCard inherits Rectangle {
                     clicked => { root.delete(root.artifact.id); }
                 }
                 TextButton {
+                    width-limit: (root.width - 2 * Space.gutter - Space.small) / 2;
                     // i18n: Updates page, artifact card, cancels armed deletion
                     text: @tr("Cancel");
                     enabled: !root.artifact.deleting;
                     clicked => { root.cancel-delete(); }
                 }
             }
-            if root.artifact.form: Text {
-                // i18n: Updates page, artifact card, note on a form artifact: this app cannot show interactive forms
-                text: @tr("Interactive form unavailable");
-                color: Palette.warning;
-                font-size: ChromeText.detail;
-                vertical-alignment: center;
-                wrap: word-wrap;
-            }
         }
     }
 }
 
-// UpdatesPanel.qml: what needs the user, what runs in the background and
+enum UpdateFilter { all, attention, jobs, artifacts }
+
+// What needs the user, what runs in the background and
 // what the agents produced. Ctrl+R refreshes; Escape goes back to the chats.
 export component Updates inherits Rectangle {
     in property <[StoryBubble]> stories;
@@ -156,7 +232,30 @@ export component Updates inherits Rectangle {
     callback delete-artifact(string, string);
     callback cancel-delete-artifact();
     callback close();
-    background: Palette.window;
+    in property <int> active-jobs;
+    property <UpdateFilter> filter: UpdateFilter.all;
+    property <bool> show-attention: self.filter == UpdateFilter.all || self.filter == UpdateFilter.attention;
+    property <bool> show-jobs: self.filter == UpdateFilter.all || self.filter == UpdateFilter.jobs;
+    property <bool> show-artifacts: self.filter == UpdateFilter.all || self.filter == UpdateFilter.artifacts;
+    property <int> columns: updates-scroll.visible-width >= Math.max(Grid.u380, 54 * ChromeText.label) ? 2 : 1;
+    property <length> column-width: (feed.width - Space.medium - (root.columns - 1) * Space.gutter) / root.columns;
+    property <bool> empty: (self.filter != UpdateFilter.all || self.stories.length == 0)
+        && (!self.show-attention || (self.attention.length == 0 && self.snoozed.length == 0))
+        && (!self.show-jobs || self.jobs.length == 0)
+        && (!self.show-artifacts || self.artifacts.length == 0);
+    changed visible => { if (!root.visible) { root.filter = UpdateFilter.all; } }
+    changed filter => {
+        root.selected-artifact = -1;
+        updates-scroll.content-y = 0px;
+        if (root.visible) {
+            root.cancel-delete-artifact();
+            root.take-focus();
+        }
+    }
+    property <bool> translucent: Design.glass && Design.surface-opacity < 1;
+    background: root.translucent && LiquidPrism.gpu ? Palette.window.with-alpha(0.70) : Palette.window;
+    if root.translucent && LiquidPrism.enabled && !LiquidPrism.gpu: LiquidBackdrop { opacity: 0.30; }
+
     // Holds the keyboard while the surface shows (keys go to the keyboard map).
     public function take-focus() { keys.focus(); }
     out property <bool> focused: keys.has-focus;
@@ -164,7 +263,7 @@ export component Updates inherits Rectangle {
     keys := FocusScope {
         key-pressed(event) => {
             if (event.text == Key.DownArrow) {
-                if (root.artifacts.length > 0) {
+                if (root.show-artifacts && root.artifacts.length > 0) {
                     root.selected-artifact = Math.min(root.artifacts.length - 1, root.selected-artifact + 1);
                 }
                 updates-scroll.content-y = Math.max(
@@ -174,7 +273,7 @@ export component Updates inherits Rectangle {
                 return accept;
             }
             if (event.text == Key.UpArrow) {
-                if (root.artifacts.length > 0) {
+                if (root.show-artifacts && root.artifacts.length > 0) {
                     root.selected-artifact = Math.max(0, root.selected-artifact <= 0 ? 0 : root.selected-artifact - 1);
                 }
                 updates-scroll.content-y = Math.min(0px, updates-scroll.content-y + Grid.u30);
@@ -192,22 +291,22 @@ export component Updates inherits Rectangle {
                 return accept;
             }
             if (event.text == Key.Home) {
-                if (root.artifacts.length > 0) { root.selected-artifact = 0; }
+                if (root.show-artifacts && root.artifacts.length > 0) { root.selected-artifact = 0; }
                 updates-scroll.content-y = 0px;
                 return accept;
             }
             if (event.text == Key.End) {
-                if (root.artifacts.length > 0) { root.selected-artifact = root.artifacts.length - 1; }
+                if (root.show-artifacts && root.artifacts.length > 0) { root.selected-artifact = root.artifacts.length - 1; }
                 updates-scroll.content-y = Math.min(0px, updates-scroll.visible-height - updates-scroll.content-height);
                 return accept;
             }
-            if (event.text == Key.Return && root.selected-artifact >= 0 && root.selected-artifact < root.artifacts.length) {
+            if (event.text == Key.Return && root.show-artifacts && root.selected-artifact >= 0 && root.selected-artifact < root.artifacts.length) {
                 if (root.artifacts[root.selected-artifact].readable) {
                     root.open-report(root.artifacts[root.selected-artifact].id, root.artifacts[root.selected-artifact].session);
                     return accept;
                 }
             }
-            if (event.text == Key.Delete && root.selected-artifact >= 0 && root.selected-artifact < root.artifacts.length) {
+            if (event.text == Key.Delete && root.show-artifacts && root.selected-artifact >= 0 && root.selected-artifact < root.artifacts.length) {
                 if (root.artifacts[root.selected-artifact].can-delete && !root.artifacts[root.selected-artifact].deleting) {
                     root.delete-artifact(root.artifacts[root.selected-artifact].id, root.artifacts[root.selected-artifact].session);
                     return accept;
@@ -220,52 +319,72 @@ export component Updates inherits Rectangle {
         width: parent.width;
         height: parent.height;
         spacing: 0px;
-        // Unified top header bar matching Look.header-height (44px Standard / 32px Keyboard).
         Rectangle {
-            height: Look.header-height;
-            vertical-stretch: 0;
-            HorizontalLayout {
-                width: Math.min(parent.width, Grid.u640);
-                height: parent.height;
+            height: header.preferred-height;
+            background: root.translucent && LiquidPrism.gpu ? Palette.window.with-alpha(0.68) : transparent;
+            backdrop-blur: root.translucent && LiquidPrism.gpu ? Grid.u3 : 0px;
+            header := VerticalLayout {
+                width: Math.min(parent.width, Grid.u520);
                 x: (parent.width - self.width) / 2;
-                padding-left: Space.panel;
-                padding-right: Space.panel;
-                spacing: Space.room;
-                Text {
-                    // i18n: Updates page, title at the top (noun, plural)
-                    text: @tr("Updates");
-                    color: Palette.text;
-                    font-size: ChromeText.body;
-                    font-weight: 600;
-                    letter-spacing: 0px;
-                    vertical-alignment: center;
+                padding: Space.gutter;
+                spacing: Space.normal;
+                HorizontalLayout {
+                    cross-axis-alignment: center;
+                    spacing: Space.normal;
+                    Text {
+                        // i18n: Updates page, title at the top (noun, plural)
+                        text: @tr("Updates");
+                        color: Palette.text;
+                        font-size: ChromeText.title;
+                        font-family: Palette.display-family;
+                        font-weight: 700;
+                    }
+                    if root.attention.length > 0: StatusPill {
+                        // i18n: Updates page, line beside the title; {n} is how many items wait for the user to answer or act
+                        label: @tr("{n} needs attention" | "{n} need attention" % root.attention.length);
+                    }
+                    if root.active-jobs > 0: StatusPill {
+                        // i18n: Updates, count of running and queued jobs.
+                        label: @tr("{n} active" | "{n} active" % root.active-jobs);
+                        tint: Palette.success;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    if root.visible && root.loading: Spinner { width: Grid.u8; height: Grid.u8; indeterminate: true; }
+                    IconButton {
+                        size: Grid.u15;
+                        icon: @image-url("icons/refresh.svg");
+                        // i18n: Updates page, refresh button (verb phrase)
+                        label: @tr("Refresh updates");
+                        shortcut-action: "refresh";
+                        clicked => { root.refresh(); }
+                    }
+                    IconButton {
+                        size: Grid.u15;
+                        icon: @image-url("icons/close.svg");
+                        // i18n: Updates page, close button that returns to chats
+                        label: @tr("Back to chats");
+                        shortcut-action: "chats";
+                        clicked => { root.close(); }
+                    }
                 }
-                if root.attention.length > 0: Text {
-                    // i18n: Updates page, line beside the title; {n} is how many items wait for the user to answer or act
-                    text: @tr("{n} needs attention" | "{n} need attention" % root.attention.length);
-                    color: Palette.danger;
-                    font-size: ChromeText.note;
-                    vertical-alignment: center;
-                }
-                Rectangle { horizontal-stretch: 1; }
-                if root.visible && root.loading: Spinner { width: Grid.u8; height: Grid.u8; indeterminate: true; y: (parent.height - self.height) / 2; }
-                IconButton {
-                    y: (parent.height - self.height) / 2;
-                    size: Grid.u15;
-                    icon: @image-url("icons/refresh.svg");
-                    // i18n: Updates page, refresh button (verb phrase)
-                    label: @tr("Refresh updates");
-                    shortcut-action: "refresh";
-                    clicked => { root.refresh(); }
-                }
-                IconButton {
-                    y: (parent.height - self.height) / 2;
-                    size: Grid.u15;
-                    icon: @image-url("icons/close.svg");
-                    // i18n: Updates page, close button that returns to chats
-                    label: @tr("Back to chats");
-                    shortcut-action: "chats";
-                    clicked => { root.close(); }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: Space.small;
+                    for option in [
+                        { value: UpdateFilter.all, key: "all", label: @tr("All") },
+                        { value: UpdateFilter.attention, key: "attention", label: @tr("Attention") },
+                        { value: UpdateFilter.jobs, key: "jobs", label: @tr("Jobs") },
+                        { value: UpdateFilter.artifacts, key: "artifacts", label: @tr("Artifacts") }
+                    ]: Chip {
+                        label: option.label;
+                        accessible-id: "updates-filter-" + option.key;
+                        active: root.filter == option.value;
+                        chip-height: Grid.u15;
+                        chip-radius: Grid.u8;
+                        label-size: ChromeText.label;
+                        pad-x: Space.gutter;
+                        clicked => { root.filter = option.value; }
+                    }
                 }
             }
             Rectangle {
@@ -278,242 +397,290 @@ export component Updates inherits Rectangle {
         Rectangle {
             vertical-stretch: 1;
             VerticalLayout {
-                width: Math.min(parent.width, Grid.u640);
+                width: Math.min(parent.width, Grid.u520);
                 height: parent.height;
                 x: (parent.width - self.width) / 2;
-                padding-left: Space.panel;
-                padding-right: Space.panel;
+                padding-left: Space.gutter;
+                padding-right: Space.gutter;
                 padding-top: Space.gutter;
                 padding-bottom: Space.inset;
                 spacing: Space.gutter;
-        if root.error != "": Rectangle {
-            background: Palette.danger-surface;
-            border-radius: Design.fine;
-            border-width: Grid.pixel;
-            border-color: Palette.danger.with-alpha(0.55);
-            VerticalLayout {
-                padding: Space.normal;
-                Text { text: root.error; color: Palette.danger; font-size: ChromeText.detail; wrap: word-wrap; }
-            }
-        }
-        updates-scroll := ScrollView {
-            vertical-stretch: 1;
-            horizontal-scrollbar-policy: always-off;
-            content-width: self.visible-width;
-            content-height: feed.preferred-height;
-            feed := VerticalLayout {
-                width: updates-scroll.visible-width;
-                height: self.preferred-height;
-                alignment: start;
-                spacing: Space.gutter;
-                padding-right: Space.medium;
-                // i18n: Updates page, section heading over agents with recent Stories (noun, plural)
-                if root.stories.length > 0: SectionTitle { text: @tr("STORIES"); }
-                if root.stories.length > 0: ScrollView {
-                    height: Grid.u41;
-                    vertical-scrollbar-policy: always-off;
-                    content-width: Math.max(self.visible-width, story-strip.preferred-width);
-                    content-height: Grid.u39;
-                    story-strip := HorizontalLayout {
-                        spacing: Space.medium;
+                if root.error != "": Rectangle {
+                    background: Palette.danger-surface;
+                    border-radius: Design.fine;
+                    border-width: Grid.pixel;
+                    border-color: Palette.danger.with-alpha(0.55);
+                    VerticalLayout {
+                        padding: Space.normal;
+                        Text { text: root.error; color: Palette.danger; font-size: ChromeText.detail; wrap: word-wrap; }
+                    }
+                }
+                updates-scroll := ScrollView {
+                    vertical-stretch: 1;
+                    horizontal-scrollbar-policy: always-off;
+                    content-width: self.visible-width;
+                    content-height: feed.preferred-height;
+                    feed := VerticalLayout {
+                        width: updates-scroll.visible-width;
+                        height: self.preferred-height;
                         alignment: start;
-                        padding-top: Space.tight;
-                        padding-bottom: Space.tight;
-                        for bubble in root.stories: Rectangle {
-                            width: Grid.u34;
-                            height: Grid.u35;
-                            border-radius: Design.card;
-                            background: sb-touch.has-hover ? Palette.hover : transparent;
-                            accessible-role: button;
-                            // i18n: Updates page, story bubble accessibility label; {} is the agent's name
-                            accessible-label: @tr("View {}'s stories", bubble.name);
-                            accessible-action-default => { root.open-story(bubble.session); }
-                            VerticalLayout {
-                                alignment: center;
-                                spacing: Space.small;
-                                HorizontalLayout {
-                                    alignment: center;
-                                    AgentAvatar {
-                                        size: Grid.u21;
-                                        portrait: bubble.portrait;
-                                        name: bubble.name;
-                                        initial: bubble.initial;
-                                        initial-color: Palette.chrome-text;
-                                        ringed: true;
-                                        ring-color: bubble.unseen ? Palette.accent : Palette.border;
+                        spacing: Space.gutter;
+                        padding-right: Space.medium;
+                        // i18n: Updates page, section heading over agents with recent Stories (noun, plural)
+                        if root.filter == UpdateFilter.all && root.stories.length > 0: SectionTitle { color: Palette.chrome-text; text: @tr("STORIES"); }
+                        if root.filter == UpdateFilter.all && root.stories.length > 0: UpdateSurface {
+                            height: Grid.u55;
+                            ScrollView {
+                                x: Space.normal;
+                                y: Space.small;
+                                width: parent.width - 2 * self.x;
+                                height: parent.height - 2 * self.y;
+                                vertical-scrollbar-policy: always-off;
+                                content-width: Math.max(self.visible-width, story-strip.preferred-width);
+                                content-height: Grid.u41;
+                                story-strip := HorizontalLayout {
+                                    spacing: Space.medium;
+                                    alignment: start;
+                                    padding-top: Space.tight;
+                                    padding-bottom: Space.tight;
+                                    for bubble in root.stories: Rectangle {
+                                        width: Grid.u34;
+                                        height: Grid.u41;
+                                        border-radius: Design.card;
+                                        background: sb-touch.has-hover ? Palette.hover : transparent;
+                                        animate background { duration: Design.feedback; easing: ease-out; }
+                                        accessible-role: button;
+                                        // i18n: Updates page, story bubble accessibility label; {} is the agent's name
+                                        accessible-label: @tr("View {}'s stories", bubble.name);
+                                        accessible-action-default => { root.open-story(bubble.session); }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            spacing: Space.small;
+                                            HorizontalLayout {
+                                                alignment: center;
+                                                AgentAvatar {
+                                                    size: Grid.u21;
+                                                    portrait: bubble.portrait;
+                                                    name: bubble.name;
+                                                    initial: bubble.initial;
+                                                    initial-color: Palette.chrome-text;
+                                                    ringed: true;
+                                                    ring-color: bubble.unseen ? Palette.accent : Palette.border;
+                                                }
+                                            }
+                                            Text {
+                                                text: bubble.name;
+                                                color: bubble.unseen ? Palette.text : Palette.muted;
+                                                font-size: ChromeText.note;
+                                                font-weight: bubble.unseen ? 600 : 400;
+                                                horizontal-alignment: center;
+                                                overflow: elide;
+                                            }
+                                        }
+                                        sb-touch := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.open-story(bubble.session); }
+                                        }
                                     }
                                 }
-                                Text {
-                                    text: bubble.name;
-                                    color: bubble.unseen ? Palette.text : Palette.muted;
-                                    font-size: ChromeText.note;
-                                    font-weight: bubble.unseen ? 600 : 400;
-                                    horizontal-alignment: center;
-                                    overflow: elide;
+                            }
+                        }
+                        // i18n: Updates page, section heading over the items waiting for the user (written in capitals where the script has them)
+                        if root.show-attention && root.attention.length > 0: SectionTitle { color: Palette.chrome-text; text: @tr("NEEDS ATTENTION"); }
+                        for line in (root.show-attention ? Math.ceil(root.attention.length / root.columns) : 0): HorizontalLayout {
+                            alignment: start;
+                            spacing: Space.gutter;
+                            for column in Math.min(root.columns, root.attention.length - line * root.columns): decision := UpdateSurface {
+                                property <AttentionView> item: root.attention[line * root.columns + column];
+                                width: root.attention.length == 1 ? feed.width - Space.medium : root.column-width;
+                                priority: true;
+                                Rectangle {
+                                    x: Space.normal;
+                                    y: Space.gutter;
+                                    width: Grid.optical3;
+                                    height: ChromeText.title;
+                                    border-radius: Grid.u1;
+                                    background: Palette.accent;
+                                }
+                                VerticalLayout {
+                                    padding: Space.gutter;
+                                    padding-left: Space.panel;
+                                    spacing: Space.normal;
+                                    HorizontalLayout {
+                                        spacing: Space.normal;
+                                        Text { text: decision.item.title; color: Palette.text; font-size: ChromeText.heading; font-weight: 600; horizontal-stretch: 1; wrap: word-wrap; }
+                                        if decision.item.meta != "": Text {
+                                            text: decision.item.meta;
+                                            color: Palette.chrome-text;
+                                            font-size: ChromeText.hint;
+                                            max-width: decision.width * 0.35;
+                                            overflow: elide;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    if decision.item.question != "": Text { text: decision.item.question; color: Palette.chrome-text; font-size: ChromeText.control; wrap: word-wrap; }
+                                    if decision.item.context != "": Rectangle {
+                                        background: Palette.sunken.with-alpha(0.54);
+                                        border-radius: Design.inner;
+                                        VerticalLayout {
+                                            padding: Space.normal;
+                                            Text {
+                                                text: decision.item.context;
+                                                color: Palette.chrome-text;
+                                                font-size: ChromeText.hint;
+                                                wrap: word-wrap;
+                                                overflow: elide;
+                                                max-height: Grid.u30;
+                                            }
+                                        }
+                                    }
+                                    Rectangle { vertical-stretch: 1; }
+                                    if decision.item.can-snooze: DecisionSnoozeButtons {
+                                        enabled: !decision.item.pending;
+                                        pick(seconds) => { root.snooze(decision.item.session, decision.item.artifact-id, decision.item.id, decision.item.revision, seconds); }
+                                    }
+                                    HorizontalLayout {
+                                        alignment: end;
+                                        spacing: Space.normal;
+                                        TextButton {
+                                            width-limit: (decision.width - 2 * Space.panel - Space.normal) / 2;
+                                            text: decision.item.no-label;
+                                            enabled: !decision.item.pending;
+                                            clicked => { root.resolve(decision.item.id, "no", decision.item.revision); }
+                                        }
+                                        TextButton {
+                                            width-limit: (decision.width - 2 * Space.panel - Space.normal) / 2;
+                                            // i18n: Updates page, decision item, the yes button while the answer is being sent (a state: the decision is being resolved)
+                                            text: decision.item.pending ? @tr("Resolving…") : decision.item.yes-label;
+                                            primary: true;
+                                            enabled: !decision.item.pending;
+                                            clicked => { root.resolve(decision.item.id, "yes", decision.item.revision); }
+                                        }
+                                    }
                                 }
                             }
-                            sb-touch := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.open-story(bubble.session); }
+                        }
+                        if root.show-attention && root.snoozed.length > 0: HorizontalLayout {
+                            alignment: start;
+                            IconTextButton {
+                                icon: root.snoozed-open ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
+                                // i18n: Updates, collapsible heading over snoozed decisions. {} is the count.
+                                text: @tr("Snoozed ({})", root.snoozed.length);
+                                clicked => { root.snoozed-open = !root.snoozed-open; }
                             }
                         }
-                    }
-                }
-                // i18n: Updates page, section heading over the items waiting for the user (written in capitals where the script has them)
-                if root.attention.length > 0: SectionTitle { text: @tr("NEEDS ATTENTION"); }
-                for item in root.attention: Rectangle {
-                    background: Palette.raised;
-                    border-radius: Design.card;
-                    border-width: Grid.pixel;
-                    border-color: Palette.rule;
-                    VerticalLayout {
-                        padding: Space.gutter;
-                        spacing: Space.normal;
-                        Text { text: item.title; color: Palette.text; font-size: ChromeText.control; font-weight: 600; overflow: elide; }
-                        if item.question != "": Text { text: item.question; color: Palette.chrome-text; font-size: ChromeText.label; wrap: word-wrap; }
-                        if item.context != "": Text {
-                            text: item.context;
-                            color: Palette.muted;
-                            font-size: ChromeText.small;
-                            wrap: word-wrap;
-                            overflow: elide;
-                            max-height: Grid.u30;
+                        if root.show-attention && root.snoozed.length > 0 && root.snoozed-open: VerticalLayout {
+                            spacing: Space.small;
+                            for item in root.snoozed: HorizontalLayout {
+                                padding-left: Space.gutter;
+                                spacing: Space.normal;
+                                Text {
+                                    text: item.question != "" ? item.question : item.title;
+                                    color: Palette.muted;
+                                    font-size: ChromeText.label;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                    wrap: word-wrap;
+                                }
+                                if item.can-snooze: DecisionSnoozeButtons {
+                                    snoozed: true;
+                                    enabled: !item.pending;
+                                    pick(seconds) => { root.snooze(item.session, item.artifact-id, item.id, item.revision, seconds); }
+                                }
+                            }
                         }
-                        HorizontalLayout {
+                        // i18n: Updates page, section heading over long-running jobs agents started (noun, written in capitals where the script has them)
+                        if root.show-jobs && root.jobs.length > 0: SectionTitle { color: Palette.chrome-text; text: @tr("BACKGROUND JOBS"); }
+                        for job in (root.show-jobs ? root.jobs : []): UpdateSurface {
+                            danger: job.failed;
+                            VerticalLayout {
+                                padding: Space.gutter;
+                                spacing: Space.room;
+                                HorizontalLayout {
+                                    cross-axis-alignment: center;
+                                    spacing: Space.normal;
+                                    if job.active: ProcessSpinner { size: Grid.u8; running: root.visible; }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: Space.pin;
+                                        Text { text: job.title; color: Palette.text; font-size: ChromeText.body; font-weight: 600; overflow: elide; }
+                                        if job.detail != "": Text { text: job.detail; color: Palette.chrome-text; font-size: ChromeText.hint; wrap: word-wrap; }
+                                    }
+                                    StatusPill {
+                                        label: job.status;
+                                        tint: job.failed ? Palette.danger : job.active ? Palette.accent : Palette.success;
+                                    }
+                                    IconTextButton {
+                                        icon: @image-url("icons/terminal.svg");
+                                        text: @tr("Logs");
+                                        // i18n: Updates page, background job row, button that shows the job's output (noun phrase)
+                                        tip: @tr("Job output");
+                                        clicked => { root.job-output(job.id); }
+                                    }
+                                    if job.active && job.can-cancel: IconTextButton {
+                                        icon: @image-url("icons/rail-close.svg");
+                                        text: @tr("Cancel");
+                                        // i18n: Updates page, background job row, button (verb phrase): stop the job
+                                        tip: @tr("Cancel background job");
+                                        danger: true;
+                                        enabled: !job.pending;
+                                        clicked => { root.cancel-job(job.id); }
+                                    }
+                                }
+                                if job.active && job.progress >= 0: Rectangle {
+                                    height: Grid.u3;
+                                    accessible-role: progress-indicator;
+                                    accessible-label: job.title;
+                                    accessible-value: Math.round(100 * Math.clamp(job.progress, 0, 1));
+                                    accessible-value-minimum: 0;
+                                    accessible-value-maximum: 100;
+                                    border-radius: Grid.u2;
+                                    background: Palette.chrome-text.with-alpha(0.16);
+                                    Rectangle {
+                                        width: parent.width * Math.clamp(job.progress, 0, 1);
+                                        border-radius: Grid.u2;
+                                        background: Palette.accent;
+                                        animate width { duration: Design.duration; easing: ease-out; }
+                                    }
+                                }
+                            }
+                        }
+                        // i18n: Updates page, section heading over things agents published lately (reports, files, media; noun, written in capitals where the script has them)
+                        if root.show-artifacts && root.artifacts.length > 0: SectionTitle { color: Palette.chrome-text; text: @tr("RECENT ARTIFACTS"); }
+                        for line in (root.show-artifacts ? Math.ceil(root.artifacts.length / root.columns) : 0): HorizontalLayout {
+                            alignment: start;
+                            spacing: Space.gutter;
+                            for column in Math.min(root.columns, root.artifacts.length - line * root.columns): publication := ArtifactCard {
+                                property <int> index: line * root.columns + column;
+                                width: root.column-width;
+                                artifact: root.artifacts[self.index];
+                                selected: self.index == root.selected-artifact;
+                                open(id) => {
+                                    root.selected-artifact = publication.index;
+                                    root.open-report(id, publication.artifact.session);
+                                }
+                                chat(session) => { root.open-chat(session); }
+                                delete(id) => {
+                                    root.selected-artifact = publication.index;
+                                    root.delete-artifact(id, publication.artifact.session);
+                                }
+                                cancel-delete => { root.cancel-delete-artifact(); }
+                            }
+                        }
+                        if root.empty && !root.loading && root.error == "": VerticalLayout {
+                            padding-top: Grid.u40;
                             spacing: Space.normal;
-                            Text {
-                                text: item.meta;
-                                color: Palette.muted;
-                                font-size: ChromeText.note;
-                                overflow: elide;
-                                vertical-alignment: center;
-                                horizontal-stretch: 1;
+                            HorizontalLayout {
+                                alignment: center;
+                                Image { source: @image-url("icons/check.svg"); width: ChromeText.subhead; height: ChromeText.subhead; colorize: Palette.chrome-text; accessible-role: none; }
                             }
-                            TextButton {
-                                text: item.no-label;
-                                enabled: !item.pending;
-                                clicked => { root.resolve(item.id, "no", item.revision); }
-                            }
-                            TextButton {
-                                // i18n: Updates page, decision item, the yes button while the answer is being sent (a state: the decision is being resolved)
-                                text: item.pending ? @tr("Resolving…") : item.yes-label;
-                                primary: true;
-                                enabled: !item.pending;
-                                clicked => { root.resolve(item.id, "yes", item.revision); }
-                            }
-                        }
-                        if item.can-snooze: DecisionSnoozeButtons {
-                            enabled: !item.pending;
-                            pick(seconds) => { root.snooze(item.session, item.artifact-id, item.id, item.revision, seconds); }
+                            // i18n: Updates page, empty state when nothing needs the user and nothing new was published
+                            Text { text: root.filter == UpdateFilter.attention ? @tr("You’re all caught up")
+                                : root.filter == UpdateFilter.jobs ? @tr("No background jobs")
+                                : root.filter == UpdateFilter.artifacts ? @tr("No recent artifacts") : @tr("No updates"); color: Palette.text; font-size: ChromeText.control; horizontal-alignment: center; }
                         }
                     }
                 }
-                if root.snoozed.length > 0: HorizontalLayout {
-                    alignment: start;
-                    IconTextButton {
-                        icon: root.snoozed-open ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
-                        // i18n: Updates, collapsible heading over snoozed decisions. {} is the count.
-                        text: @tr("Snoozed ({})", root.snoozed.length);
-                        clicked => { root.snoozed-open = !root.snoozed-open; }
-                    }
-                }
-                if root.snoozed.length > 0 && root.snoozed-open: VerticalLayout {
-                    spacing: Space.small;
-                    for item in root.snoozed: HorizontalLayout {
-                        padding-left: Space.gutter;
-                        spacing: Space.normal;
-                        Text {
-                            text: item.question != "" ? item.question : item.title;
-                            color: Palette.muted;
-                            font-size: ChromeText.label;
-                            horizontal-stretch: 1;
-                            vertical-alignment: center;
-                            wrap: word-wrap;
-                        }
-                        if item.can-snooze: DecisionSnoozeButtons {
-                            snoozed: true;
-                            enabled: !item.pending;
-                            pick(seconds) => { root.snooze(item.session, item.artifact-id, item.id, item.revision, seconds); }
-                        }
-                    }
-                }
-                // i18n: Updates page, section heading over long-running jobs agents started (noun, written in capitals where the script has them)
-                if root.jobs.length > 0: SectionTitle { text: @tr("BACKGROUND JOBS"); }
-                for job in root.jobs: HorizontalLayout {
-                    cross-axis-alignment: center;
-                    padding: Space.normal;
-                    spacing: Space.room;
-                    // Center the job indicator beside the title and detail.
-                    Rectangle {
-                        width: Grid.u6;
-                        height: Grid.u6;
-                        if job.active: ProcessSpinner { size: Grid.u6; running: root.visible; }
-                        if !job.active: Rectangle {
-                            x: Grid.optical3;
-                            y: Grid.optical3;
-                            width: Grid.u3;
-                            height: Grid.u3;
-                            border-radius: Design.fine;
-                            background: job.failed ? Palette.danger : Palette.muted;
-                        }
-                    }
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        spacing: Space.pin;
-                        Text { text: job.title; color: Palette.text; font-size: ChromeText.label; font-weight: 600; overflow: elide; }
-                        if job.detail != "": Text { text: job.detail; color: Palette.muted; font-size: ChromeText.note; overflow: elide; }
-                        if job.active && job.progress >= 0: ProgressIndicator { height: Grid.optical3; progress: job.progress; }
-                    }
-                    Text {
-                        text: job.status;
-                        color: job.active ? Palette.chrome-text : Palette.muted;
-                        font-size: ChromeText.note;
-                        vertical-alignment: center;
-                    }
-                    IconButton {
-                        icon: @image-url("icons/terminal.svg");
-                        // i18n: Updates page, background job row, button that shows the job's output (noun phrase)
-                        label: @tr("Job output");
-                        size: Grid.u13;
-                        clicked => { root.job-output(job.id); }
-                    }
-                    if job.active && job.can-cancel: IconButton {
-                        icon: @image-url("icons/rail-close.svg");
-                        // i18n: Updates page, background job row, button (verb phrase): stop the job
-                        label: @tr("Cancel background job");
-                        size: Grid.u13;
-                        enabled: !job.pending;
-                        clicked => { root.cancel-job(job.id); }
-                    }
-                }
-                // i18n: Updates page, section heading over things agents published lately (reports, files, media; noun, written in capitals where the script has them)
-                if root.artifacts.length > 0: SectionTitle { text: @tr("RECENT ARTIFACTS"); }
-                for artifact[index] in root.artifacts: ArtifactCard {
-                    artifact: artifact;
-                    selected: index == root.selected-artifact;
-                    open(id) => {
-                        root.selected-artifact = index;
-                        root.open-report(id, artifact.session);
-                    }
-                    chat(session) => { root.open-chat(session); }
-                    delete(id) => {
-                        root.selected-artifact = index;
-                        root.delete-artifact(id, artifact.session);
-                    }
-                    cancel-delete => { root.cancel-delete-artifact(); }
-                }
-                if !root.loading && root.stories.length == 0 && root.attention.length == 0 && root.snoozed.length == 0 && root.jobs.length == 0 && root.artifacts.length == 0: VerticalLayout {
-                    padding-top: Grid.u40;
-                    spacing: Space.normal;
-                    HorizontalLayout {
-                        alignment: center;
-                        Image { source: @image-url("icons/check.svg"); width: ChromeText.subhead; height: ChromeText.subhead; colorize: Palette.chrome-text; accessible-role: none; }
-                    }
-                    // i18n: Updates page, empty state when nothing needs the user and nothing new was published
-                    Text { text: @tr("No updates"); color: Palette.text; font-size: ChromeText.control; horizontal-alignment: center; }
-                }
-            }
-        }
             }
         }
     }
