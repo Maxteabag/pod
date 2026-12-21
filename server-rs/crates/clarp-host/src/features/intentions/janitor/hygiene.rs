@@ -179,6 +179,7 @@ fn summarize_open(r: &TrackedIntentionRecord, member: Option<&Arc<Member>>, now_
         "owner_session": r.owner_session,
         "owner_name": member.map(|m| m.record.persona.as_str()).unwrap_or(&r.owner_name),
         "owner_cwd": member.map(|m| m.record.cwd.as_str()).unwrap_or(""),
+        "worker_sessions": r.worker_sessions,
         "title": clip(&r.title, 240),
         "summary": clip(&r.summary, 1600),
         "updated_age_minutes": age_minutes,

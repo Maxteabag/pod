@@ -59,15 +59,15 @@ A 202 queues a hygiene trigger turn (single-flight coalesced). Check
 `GET /modules/intentions` for run receipts.
 
 Available `pod-admin intention` commands for agents and the Intentions Janitor:
-- `pod-admin intention list [--status S] [--owner O] [--kind task|question]`
+- `pod-admin intention list [--open-only] [--status S] [--owner O] [--kind task|question]`
 - `pod-admin intention get ID`
-- `pod-admin intention history SESSION [--limit N] [--before MESSAGE_ID]` (paginated full chat history, up to 500 per page)
-- `pod-admin intention create --owner SESSION --title "…" [--kind task|question] [--summary "…"] [--prompt "…"] [--status S] [--answer "…"] [--evidence-label "…"]`
+- `pod-admin intention history SESSION [--all] [--search TERM] [--limit N] [--before MESSAGE_ID]` (uncapped full chat history with `--all` / `--search`, or paginated up to 500/page)
+- `pod-admin intention create --owner SESSION --title "…" [--kind task|question] [--summary "…"] [--prompt "…"] [--status S] [--answer "…"] [--evidence "…"]`
 - `pod-admin intention update ID [--title "…"] [--summary "…"] [--status S] [--kind K] [--owner O] [--answer "…"] [--note "…"]`
-- `pod-admin intention verify ID --evidence-label "…" [--title "…"] [--summary "…"] [--note "…"]`
-- `pod-admin intention answer ID --answer "…" [--evidence-label "…"] [--answer-message-id MSG] [--title "…"] [--summary "…"]`
-- `pod-admin intention merge --target DST_ID --source SRC_ID[,SRC_ID2,...] [--summary "…"] [--note "…"]` (batch merge; preserves and appends merged bullets onto parent summary when `--summary` is omitted)
-- `pod-admin intention close ID [--note "…"]`
+- `pod-admin intention verify ID --evidence "…" [--title "…"] [--summary "…"] [--note "…"]`
+- `pod-admin intention answer ID --answer "…" [--evidence "…"] [--answer-message-id MSG] [--title "…"] [--summary "…"]`
+- `pod-admin intention merge --target DST_ID --sources SRC_ID[,SRC_ID2,...] [--summary "…"] [--note "…"]` (batch merge; preserves and appends merged bullets onto parent summary when `--summary` is omitted)
+- `pod-admin intention close ID [--reason "…"] [--note "…"]`
 - `pod-admin intention triage|checkpoint|complete|promote|delete|dismiss ...`
 
 With `decision_catcher_janitor` (Host contract 272), **Intentions → Decision

@@ -1,8 +1,8 @@
-//! `pod-admin intention history <session> [--limit N] [--before ID]`
+//! `pod-admin intention history <session> [--all] [--search TERM] [--limit N] [--before ID]`
 //!
-//! Reads an agent's committed conversation history with pagination so the
-//! Intentions Janitor (or any authorized caller) can inspect the full chat
-//! history without any artificial 24-message blind spot.
+//! Reads an agent's committed conversation history with pagination or full-chat
+//! uncapped retrieval (`--all`) and search filtering (`--search`) so the Intentions
+//! Janitor can inspect the entire conversation with no 24-message blind spot.
 
 use clarp_actor::conversation::{Versioned, Which};
 use clarp_kernel::conversation::{Entry, Message};
@@ -15,10 +15,17 @@ use crate::tools::ToolAnswer;
 
 const DEFAULT_LIMIT: usize = 50;
 const MAX_LIMIT: usize = 500;
+const PAGE_FETCH: usize = 512;
+const MAX_PAGES: usize = 64;
 const MAX_TEXT_CHARS: usize = 16_000;
 
 pub(super) async fn run(app: &App, args: &[String]) -> ToolAnswer {
-    let parsed = match parse(args, &["--limit", "--before"], &[], &["session"]) {
+    let parsed = match parse(
+        args,
+        &["--limit", "--before", "--search"],
+        &["--all"],
+        &["session"],
+    ) {
         Ok(p) => p,
         Err(why) => return ToolAnswer::said(2, format!("pod-admin intention history: {why}")),
     };
@@ -26,6 +33,12 @@ pub(super) async fn run(app: &App, args: &[String]) -> ToolAnswer {
     if session.is_empty() {
         return ToolAnswer::said(2, "pod-admin intention history: session is required");
     }
+    let read_all = parsed.flags.contains("--all");
+    let search = parsed
+        .option("--search")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase);
     let limit = match parsed.option("--limit") {
         Some(raw) => match raw.trim().parse::<usize>() {
             Ok(n) if n > 0 => n.min(MAX_LIMIT),
@@ -66,46 +79,56 @@ pub(super) async fn run(app: &App, args: &[String]) -> ToolAnswer {
         );
     }
 
-    // Request extra raw entries because the log includes tool/turn-end rows alongside
-    // user messages, assistant replies, and notes.
-    let fetch = (limit.saturating_mul(4)).clamp(64, 2_000);
     let which = Which::WithoutAutomatedOrCoordination;
-    let page = match before {
-        Some(anchor) => {
-            let result = match member.agent.before(anchor.to_string(), fetch, which).await {
-                Ok(Some(page)) => Ok(page),
-                Ok(None) => {
-                    let filed = Message::filed(anchor).0;
-                    member
-                        .agent
-                        .before(filed, fetch, which)
-                        .await
-                        .and_then(|opt| {
-                            opt.ok_or_else(|| {
-                                crate::agent::Unavailable::new(format!(
-                                    "message '{anchor}' not found"
-                                ))
-                            })
-                        })
-                }
-                Err(why) => Err(why),
-            };
-            match result {
+    let (mut rows, has_more) = if read_all || search.is_some() {
+        let mut all_rows: Vec<Value> = Vec::new();
+        let mut cursor = before.map(str::to_string);
+        let mut more = false;
+        for _ in 0..MAX_PAGES {
+            let page = match fetch_page(&member, cursor.as_deref(), PAGE_FETCH, which).await {
                 Ok(page) => page,
                 Err(why) => {
-                    return ToolAnswer::said(1, format!("pod-admin intention history: {}", why.0));
+                    return ToolAnswer::said(1, format!("pod-admin intention history: {why}"));
                 }
+            };
+            let chunk = extract_messages(&page.entries, usize::MAX);
+            more = page.has_more;
+            let next_anchor = page.entries.first().and_then(entry_id).or_else(|| {
+                chunk
+                    .first()
+                    .and_then(|row| row["id"].as_str())
+                    .map(str::to_string)
+            });
+            if !chunk.is_empty() {
+                let mut combined = chunk;
+                combined.extend(all_rows);
+                all_rows = combined;
             }
+            if !page.has_more || next_anchor.is_none() || next_anchor == cursor {
+                break;
+            }
+            cursor = next_anchor;
         }
-        None => match member.agent.tail(fetch, which).await {
+        (all_rows, more)
+    } else {
+        let fetch = (limit.saturating_mul(4)).clamp(64, 2_000);
+        let page = match fetch_page(&member, before, fetch, which).await {
             Ok(page) => page,
             Err(why) => {
-                return ToolAnswer::said(1, format!("pod-admin intention history: {}", why.0));
+                return ToolAnswer::said(1, format!("pod-admin intention history: {why}"));
             }
-        },
+        };
+        (extract_messages(&page.entries, limit), page.has_more)
     };
 
-    let rows = extract_messages(&page.entries, limit);
+    if let Some(needle) = &search {
+        rows.retain(|row| {
+            row["text"]
+                .as_str()
+                .is_some_and(|text| text.to_lowercase().contains(needle))
+        });
+    }
+
     let oldest_id = rows
         .first()
         .and_then(|row| row["id"].as_str())
@@ -116,7 +139,7 @@ pub(super) async fn run(app: &App, args: &[String]) -> ToolAnswer {
         "cwd": member.record.cwd,
         "conversation_id": member.record.conversation_id,
         "count": rows.len(),
-        "has_more": page.has_more,
+        "has_more": has_more,
         "oldest_id": oldest_id,
         "messages": rows,
     });
@@ -124,6 +147,39 @@ pub(super) async fn run(app: &App, args: &[String]) -> ToolAnswer {
         0,
         serde_json::to_string_pretty(&payload).unwrap_or_default(),
     )
+}
+
+async fn fetch_page(
+    member: &crate::fleet::Member,
+    before: Option<&str>,
+    fetch: usize,
+    which: Which,
+) -> Result<clarp_actor::conversation::Page, String> {
+    match before {
+        Some(anchor) => match member.agent.before(anchor.to_string(), fetch, which).await {
+            Ok(Some(page)) => Ok(page),
+            Ok(None) => {
+                let filed = Message::filed(anchor).0;
+                member
+                    .agent
+                    .before(filed, fetch, which)
+                    .await
+                    .map_err(|why| why.0)?
+                    .ok_or_else(|| format!("message '{anchor}' not found"))
+            }
+            Err(why) => Err(why.0),
+        },
+        None => member.agent.tail(fetch, which).await.map_err(|why| why.0),
+    }
+}
+
+fn entry_id(v: &Versioned) -> Option<String> {
+    match &v.entry {
+        Entry::Message(m) => Some(m.id.clone()),
+        Entry::Reply(r) => Some(r.id.clone()),
+        Entry::Note(n) => Some(n.id.clone()),
+        _ => None,
+    }
 }
 
 fn extract_messages(entries: &[Versioned], limit: usize) -> Vec<Value> {
