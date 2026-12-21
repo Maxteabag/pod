@@ -2,6 +2,9 @@
 //! the original operation. A silent provider may be buffering its results.
 use super::super::*;
 
+#[cfg(target_os = "linux")]
+mod relay;
+
 fn completed(line: &str) -> Option<u64> {
     let mut words = line.trim().trim_end_matches('.').split_whitespace();
     if !words.next()?.eq_ignore_ascii_case("batch") {
@@ -31,9 +34,32 @@ fn completed(line: &str) -> Option<u64> {
 pub(crate) struct BatchMemory {
     active: HashMap<String, (String, Option<u64>)>,
     commands: HashMap<String, String>,
+    #[cfg(target_os = "linux")]
+    relay: Option<relay::Relay>,
 }
 
 impl BatchMemory {
+    pub(crate) fn prepare(&mut self, _request: &str, _reminder: &mut String) {
+        #[cfg(target_os = "linux")]
+        {
+            self.relay = relay::Relay::prepare(_request, _reminder);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn observed_batch(&mut self, replay: bool) -> Option<u64> {
+        let relay = self.relay.as_mut()?;
+        if replay && relay.command() != "python3 replay.py" {
+            return None;
+        }
+        let mut active = self.active.keys();
+        let id = active.next()?;
+        if active.next().is_some() || self.commands.get(id)?.as_str() != relay.command() {
+            return None;
+        }
+        relay.latest(id)
+    }
+
     // Streaming providers can report an open tool before the durable
     // message containing the tool call is complete.
     pub(crate) fn observe_command(&mut self, event: &clarp_kernel::live::Glimpse, cwd: &Path) {
@@ -49,6 +75,13 @@ impl BatchMemory {
             self.commands.remove(id);
             if *whole && let Some(cmd) = casual_updates::replacement::invocation(name, input, cwd) {
                 self.commands.insert(id.clone(), cmd.to_owned());
+            }
+            #[cfg(target_os = "linux")]
+            if *whole
+                && let Some(relay) = &mut self.relay
+                && relay.bind(id, input)
+            {
+                self.commands.insert(id.clone(), relay.command().to_owned());
             }
         }
         self.observe(event);
@@ -157,7 +190,7 @@ fn replay_report(call: &ToolCall) -> Option<String> {
 
 impl Actor {
     pub(super) fn casual_progress(
-        &self,
+        &mut self,
         expected: TurnId,
         question: &str,
         replay_status: bool,
@@ -171,12 +204,21 @@ impl Actor {
         {
             return Ok(None);
         }
-        let Some(running) = self.live.as_ref().filter(|l| l.turn == expected) else {
+        let Some(running) = self.live.as_mut().filter(|l| l.turn == expected) else {
             return Ok(None);
         };
         let Some(trace) = running.trace_id.as_deref().filter(|s| !s.is_empty()) else {
             return Ok(None);
         };
+        #[cfg(target_os = "linux")]
+        if running.steering.separate.is_none()
+            && self.shown.current_turn_id() == Some(trace)
+            && let Some(n) = running
+                .batches
+                .observed_batch(replay_status || question.to_ascii_lowercase().contains("replay"))
+        {
+            return Ok(Some(format!("Batch {n} is the latest I’ve seen finish.")));
+        }
         if replay_status {
             // Read after admission, alongside the note commit. Never let an
             // older completion stand in for a second, as yet unresolved run.
