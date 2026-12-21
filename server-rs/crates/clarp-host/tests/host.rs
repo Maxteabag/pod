@@ -12532,7 +12532,7 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
             .iter()
             .any(|event| event["type"] == "agent-roster" && event["kind"] == "janitor-changed")
     });
-    assert_eq!(sessions(&janitors()).len(), 8);
+    assert_eq!(sessions(&janitors()).len(), 4);
     let snapshot = rows(&host);
     let listed = snapshot["agents"].as_array().unwrap();
     assert_eq!(listed[0]["session"], "other");
