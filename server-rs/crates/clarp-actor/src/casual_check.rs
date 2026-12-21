@@ -109,6 +109,16 @@ pub(super) fn split(text: &str) -> Option<(&str, &str)> {
     Some((&text[..=first.len()], &text[first.len() + 2..]))
 }
 
+/// Recover only the plan associated with an explicit prerequisite.
+/// The command itself must also match the observed tool.
+pub fn checked_plan(brief: &str) -> Option<(&str, &str)> {
+    let (_, work) = split(brief)?;
+    if !planning(work) {
+        return None;
+    }
+    Some((super::casual_results::requested(brief)?, work))
+}
+
 /// The worker can run a separately requested check, then use its
 /// findings to plan. Leave conditional or restricted checks intact.
 pub(super) fn planning(rest: &str) -> bool {

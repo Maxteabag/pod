@@ -1,6 +1,7 @@
 //! A failed check can still contain evidence. Read it from the failed
 //! turn, never the latest conversation or a different question's output.
 mod checks;
+mod plan;
 
 use crate::fleet::Member;
 use clarp_actor::conversation::{Page, Which};
@@ -403,12 +404,14 @@ pub(super) async fn project(member: &Member, page: &Page, rows: &mut [Value]) {
             continue;
         }
         let question = clarp_speech::markup::strip_hidden_blocks(&asked.text);
+        let planning = clarp_actor::checked_plan(&question).is_some();
+        let view = Which::chat(false).hide_coordination();
         let history = member
             .agent
             .before(
                 notice.id.clone(),
-                64,
-                Which::chat(false).hide_coordination(),
+                if planning { 96 } else { 64 },
+                if planning { view.by_send() } else { view },
             )
             .await
             .ok()
@@ -423,6 +426,12 @@ pub(super) async fn project(member: &Member, page: &Page, rows: &mut [Value]) {
             notice.kind.as_deref()
         };
         let detail = row["error"]["detail"].as_str().unwrap_or_default();
+        if planning && module.is_none()
+            && let Some(report) = history.as_ref().and_then(|p|plan::report(p, turn, trace, &question, kind))
+        {
+            row["text"] = report.into();
+            continue;
+        }
         // The provider can exit after a successful edit or a finished
         // test run. Preserve the observed outcome without changing the
         // failure marker, retry target, or prior assistant row.

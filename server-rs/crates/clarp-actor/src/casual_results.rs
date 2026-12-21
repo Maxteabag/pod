@@ -311,12 +311,25 @@ fn casual_named_stop_requires_the_original_check() {
     ));
 }
 
-fn evidence<'a>(
+/// Evidence from one command instance. Absence of a complete summary
+/// cannot establish that the tool failed, exited or was interrupted.
+pub enum ObservedCheck<'a> {
+    Unknown,
+    Verified {
+        passed: usize,
+        failed: usize,
+        names: Vec<&'a str>,
+    },
+}
+
+/// Both the provider prompt and the user-visible notice use the same
+/// command, turn, trace, ordering and output-completeness checks.
+pub fn observed_check<'a>(
     calls: impl Iterator<Item = &'a ToolCall>,
     turn: u64,
     trace: &str,
     command: &str,
-) -> Option<String> {
+) -> Option<ObservedCheck<'a>> {
     // Include pending calls when selecting the most recent one. Never
     // substitute an older outcome for a later attempt without a result.
     let mut matching = calls
@@ -347,9 +360,7 @@ fn evidence<'a>(
         test_counts(latest)
     };
     let Some((passed, failed)) = result else {
-        return Some(format!(
-            "Earlier check `{command}`: no verified test summary. Inspect existing output and whether the job is still active before deciding if another run is needed. A missing result does not establish interruption."
-        ));
+        return Some(ObservedCheck::Unknown);
     };
     // Never paste arbitrary tool output into the next prompt.
     let names: Vec<_> = latest
@@ -365,6 +376,29 @@ fn evidence<'a>(
         })
         .take(8)
         .collect();
+    Some(ObservedCheck::Verified {
+        passed,
+        failed,
+        names,
+    })
+}
+
+fn evidence<'a>(
+    calls: impl Iterator<Item = &'a ToolCall>,
+    turn: u64,
+    trace: &str,
+    command: &str,
+) -> Option<String> {
+    let ObservedCheck::Verified {
+        passed,
+        failed,
+        names,
+    } = observed_check(calls, turn, trace, command)?
+    else {
+        return Some(format!(
+            "Earlier check `{command}`: no verified test summary. Inspect existing output and whether the job is still active before deciding if another run is needed. A missing result does not establish interruption."
+        ));
+    };
     let names = if names.is_empty() {
         String::new()
     } else {
