@@ -104,18 +104,12 @@ impl BatchMemory {
 
 // A reference in a comment or an argument is not a replay invocation.
 fn replay_command(call: &ToolCall) -> bool {
-    if !matches!(
-        call.name.to_ascii_lowercase().as_str(),
-        "bash" | "shell" | "exec_command" | "command_execution"
-    ) {
+    let Some(command) = casual_updates::replacement::foreground_script(&call.name, &call.input)
+    else {
         return false;
-    }
-    let command = call.input["command"]
-        .as_str()
-        .or_else(|| call.input["cmd"].as_str())
-        .unwrap_or_default();
+    };
     matches!(
-        command.trim(),
+        command,
         "python3 replay.py"
             | "python replay.py"
             | "python3 -B replay.py"
@@ -281,6 +275,11 @@ fn casual_replay_separates_missing_exit_from_interruption() {
         ..ToolCall::default()
     };
     assert!(replay_command(&call));
+    call.input = serde_json::json!({"command":"/usr/bin/bash -lc 'python3 replay.py'"});
+    assert!(replay_command(&call));
+    call.input["background"] = true.into();
+    assert!(!replay_command(&call));
+    call.input["background"] = false.into();
     assert!(replay_report(&call).is_none());
     call.status = ToolStatus::Ok;
     assert!(replay_report(&call).is_none());

@@ -65,11 +65,9 @@ impl Actor {
     }
 }
 
-pub(crate) fn invocation<'a>(
-    name: &str,
-    input: &'a serde_json::Value,
-    cwd: &Path,
-) -> Option<&'a str> {
+/// Only unwrap a single literal script, never a display label, pipeline
+/// or a command that merely mentions the active check as an argument.
+pub(crate) fn foreground_script<'a>(name: &str, input: &'a serde_json::Value) -> Option<&'a str> {
     if !matches!(
         name.to_ascii_lowercase().as_str(),
         "bash" | "shell" | "exec_command" | "command_execution"
@@ -80,9 +78,38 @@ pub(crate) fn invocation<'a>(
     }
     let cmd = input
         .get("command")
-        .or_else(|| input.get("cmd"))?
-        .as_str()?
+        .and_then(|v| v.as_str())
+        .or_else(|| input["cmd"].as_str())?
         .trim();
+    if let Some((shell, args)) = cmd.split_once(' ') {
+        let shell = shell
+            .strip_prefix("/usr/bin/")
+            .or_else(|| shell.strip_prefix("/bin/"))
+            .unwrap_or(shell);
+        if matches!(shell, "bash" | "sh" | "zsh") {
+            let script = args
+                .strip_prefix("-lc ")
+                .or_else(|| args.strip_prefix("-c "))?;
+            let quote = script.chars().next()?;
+            if !matches!(quote, '\'' | '"') {
+                return None;
+            }
+            let body = script.strip_prefix(quote)?.strip_suffix(quote)?;
+            if body.contains(quote) || body.contains(['\n', '\r', '\\', '$', '`']) {
+                return None;
+            }
+            return Some(body.trim());
+        }
+    }
+    Some(cmd)
+}
+
+pub(crate) fn invocation<'a>(
+    name: &str,
+    input: &'a serde_json::Value,
+    cwd: &Path,
+) -> Option<&'a str> {
+    let cmd = foreground_script(name, input)?;
     let cmd = if let Some(prefix) = cmd.strip_prefix("cd ") {
         let (dir, rest) = prefix.split_once(" && ")?;
         if dir != cwd.to_str()?
@@ -348,6 +375,13 @@ mod tests {
         let cwd = Path::new("/tmp/work");
         for (s, expected) in [
             ("python3 verify.py", true),
+            ("/bin/bash -lc 'python3 verify.py'", true),
+            (r#"/usr/bin/zsh -c "python3 verify.py""#, true),
+            ("sh -lc 'python3 verify.py' extra", false),
+            ("bash -lc 'echo python3 verify.py'", false),
+            ("bash -lc 'python3 verify.py && echo done'", false),
+            ("bash -lc 'python3 verify.py' && echo 'done'", false),
+            ("/tmp/bash -lc 'python3 verify.py'", false),
             ("cd /tmp/work && python3 verify.py; echo \"EXIT=$?\"", true),
             (
                 r#"cd /tmp/work && python3 verify.py; echo "EXIT CODE: $?""#,
