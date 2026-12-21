@@ -24,3 +24,42 @@ msgstr "回复 {}…"
 
 msgid "Left/Right Navigate  ·  Space Pause  ·  Esc Close"
 msgstr "左右键切换  ·  空格暂停  ·  Esc 关闭"
+
+msgid "Ask an agent anything…"
+msgstr "向智能体提问…"
+
+msgid "Attach active window screenshot"
+msgstr "附加当前窗口截图"
+
+msgid "Close stories"
+msgstr "关闭动态"
+
+msgid "Include active window context"
+msgstr "包含当前窗口的上下文"
+
+msgid "Loading media…"
+msgstr "正在加载媒体…"
+
+msgid "Open in main window"
+msgstr "在主窗口中打开"
+
+msgid "Pause story"
+msgstr "暂停动态"
+
+msgid "Quick summon"
+msgstr "快捷启动"
+
+msgid "Quick summon prompt"
+msgstr "快捷启动提示词"
+
+msgid "Remove screenshot"
+msgstr "移除截图"
+
+msgid "Resume story"
+msgstr "继续播放动态"
+
+msgid "STORY"
+msgstr "动态"
+
+msgid "Part {0}/{1}"
+msgstr "第 {0}/{1} 部分"

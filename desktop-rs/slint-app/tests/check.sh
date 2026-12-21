@@ -375,6 +375,12 @@ if [ "$name" = voice ] || [ "$name" = banner ]; then
     settings="$scratch/settings.json"
     printf '%s\n' '{"audio/muted":false}' > "$settings"
 fi
+# A saved provider that can no longer start a session exercises the
+# immediate refusal path without sending a Quick Summon draft.
+if [ "$name" = gallery-overlays ]; then
+    settings="$scratch/settings.json"
+    printf '%s\n' '{"launch/backend":"agy"}' > "$settings"
+fi
 # The update check exercises the optional Activity bar.
 if [ "$name" = host-software-update ]; then
     settings="$scratch/settings.json"

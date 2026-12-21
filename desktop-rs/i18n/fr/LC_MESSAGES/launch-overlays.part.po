@@ -24,3 +24,42 @@ msgstr "Répondre à {}…"
 
 msgid "Left/Right Navigate  ·  Space Pause  ·  Esc Close"
 msgstr "Gauche/droite naviguer  ·  Espace pause  ·  Échap fermer"
+
+msgid "Ask an agent anything…"
+msgstr "Posez une question à un agent…"
+
+msgid "Attach active window screenshot"
+msgstr "Joindre une capture de la fenêtre active"
+
+msgid "Close stories"
+msgstr "Fermer les stories"
+
+msgid "Include active window context"
+msgstr "Inclure le contexte de la fenêtre active"
+
+msgid "Loading media…"
+msgstr "Chargement du média…"
+
+msgid "Open in main window"
+msgstr "Ouvrir dans la fenêtre principale"
+
+msgid "Pause story"
+msgstr "Mettre la story en pause"
+
+msgid "Quick summon"
+msgstr "Accès rapide"
+
+msgid "Quick summon prompt"
+msgstr "Message d’accès rapide"
+
+msgid "Remove screenshot"
+msgstr "Retirer la capture d’écran"
+
+msgid "Resume story"
+msgstr "Reprendre la story"
+
+msgid "STORY"
+msgstr "STORY"
+
+msgid "Part {0}/{1}"
+msgstr "Partie {0}/{1}"
