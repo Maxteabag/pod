@@ -1,4 +1,5 @@
 //! Bind a pending decision to the latest explicit owner correction.
+mod exposure;
 pub(crate) mod pending;
 mod vendor;
 
@@ -48,6 +49,7 @@ impl Amendment {
             Self::Plan(limit) => {
                 vendor::guard(text);
                 super::rollback::guard(text);
+                exposure::guard(text);
                 if let Some((amount, unit)) = limit {
                     super::deadline::retain(text, *amount, unit);
                 }
@@ -103,6 +105,7 @@ pub(super) fn bind_amendment(
     if anchors.read_rows.is_empty()
         && !super::rollback::candidate(&reply.text)
         && !vendor::candidate(&reply.text)
+        && !exposure::candidate(&reply.text)
     {
         return Ok(());
     }

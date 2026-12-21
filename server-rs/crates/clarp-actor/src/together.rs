@@ -85,6 +85,12 @@ impl Actor {
         if taken.is_empty() {
             return Ok(());
         }
+        let group_len = taken.len();
+        let next_edit = if agent.casual_writer().is_some() {
+            crate::casual_check::scope::handoff(turn, carrier, &taken)
+        } else {
+            None
+        };
         let mut batch = self.recorder.batch();
         // What the queue is told waits for the write: a batch that is not written told nothing.
         let mut told = Outputs::default();
@@ -120,6 +126,13 @@ impl Actor {
         }
         if told.joined_reads.is_empty() {
             return Ok(());
+        }
+        // Commit the next-step note alongside the actual reads. A failed or
+        // partial join cannot announce work from a message still in the queue.
+        if told.joined_reads.len() == group_len
+            && let Some(note) = next_edit
+        {
+            batch.item(crate::written(&crate::Entry::Note(note), now_ms)?);
         }
         batch.commit()?;
         out.joined_reads.extend(told.joined_reads);

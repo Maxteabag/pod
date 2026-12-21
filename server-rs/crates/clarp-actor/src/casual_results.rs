@@ -6,6 +6,9 @@ use clarp_kernel::conversation::ToolStatus;
 /// A new scope also constrains what can be claimed about the work before
 /// the switch. Don't equate a clean final diff with no prior writes.
 pub(super) fn file_scope(request: &str) -> Option<&str> {
+    if let Some(file) = crate::casual_check::scope::exclusive(request) {
+        return Some(file);
+    }
     let request = request.trim().trim_end_matches('.');
     let lower = request.to_ascii_lowercase();
     let tail = lower
