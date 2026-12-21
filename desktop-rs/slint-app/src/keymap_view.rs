@@ -43,6 +43,19 @@ fn window_ms(app: &App) -> std::time::Duration {
     keymap::double_press_window(app.engine.borrow().settings().get("keymap/doublePressMs").and_then(serde_json::Value::as_i64))
 }
 
+/// Previously shown in English in all languages. Keep the old searches
+/// when the words cannot already be found through the dashed action ID.
+fn former_search_label(action: &str) -> &'static str {
+    match action {
+        "snooze-chat-today" => "snooze chat until later today",
+        "agent-search" => "search chats",
+        "model-picker" => "choose model",
+        "toggle-split" => "flip split",
+        "artifact-expand" => "open in floating player",
+        _ => "",
+    }
+}
+
 /// The actions `filter` finds: by their label in the app's language, by
 /// their English command name, or by their id. Direct label/action matches
 /// sort ahead of secondary catalogue descriptions while preserving default
@@ -59,14 +72,18 @@ fn filtered(filter: &str) -> Vec<(&'static str, String)> {
     let mut matched: Vec<(u8, (&'static str, String))> = keymap::actions()
         .into_iter()
         .filter_map(|(action, short)| {
-            // A user can still search for the wording in the shortcut bar.
+            // Keep exact shortcut-bar names ahead of partial matches so a
+            // longer editor label does not change the first keyboard result.
             let title = keymap::editor_label(action);
-            let alias = title.is_some() && short.to_lowercase().contains(&filter);
+            let compact = title.as_ref().map(|_| short.to_lowercase());
+            let alias = compact.as_deref().unwrap_or_else(|| former_search_label(action));
             let label = title.unwrap_or(short);
             let lower = label.to_lowercase();
-            let rank = if lower == filter || action == dashed {
+            let rank = if lower == filter || alias == filter || action == dashed {
                 0
-            } else if alias || lower.contains(&filter) || action.contains(&dashed) {
+            } else if lower.contains(&filter) || action.contains(&dashed)
+                || alias.contains(&filter)
+            {
                 1
             } else if crate::catalogue::find(action)
                 .is_some_and(|e| e.label.to_lowercase().contains(&filter))
@@ -482,6 +499,20 @@ mod tests {
         }
         assert_eq!(filtered("agent-next")[0].0, "agent-next");
         assert_eq!(filtered("next agent")[0].0, "next-agent");
+    }
+
+    #[test]
+    fn exact_short_names_keep_the_first_keyboard_result() {
+        for (query, first) in [
+            ("next", "agent-next"),
+            ("previous", "agent-previous"),
+            ("open", "artifact-open"),
+            ("CHANGE", "profile-left"),
+            ("next card", "artifact-next"),
+        ] {
+            assert_eq!(filtered(query).first().map(|row| row.0), Some(first), "{query}");
+        }
+        assert_eq!(filtered("next profile option")[0].0, "profile-right");
     }
 
     #[test]

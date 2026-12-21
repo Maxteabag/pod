@@ -58,6 +58,19 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             if b.get_filtering() || b.get_filter() != query {
                 return false;
             }
+            if query == "open" {
+                check(
+                    b.get_rows().iter().any(|r| r.action == "artifact-expand"),
+                    "open still finds the floating player in every language",
+                );
+            }
+            let first = crate::keymap::actions().into_iter().find(|(_, short)| short.to_lowercase() == query);
+            if let Some((action, _)) = first {
+                check(
+                    b.get_rows().row_data(0).is_some_and(|r| r.current && r.action == action),
+                    &format!("{name} keeps the first exact shortcut match"),
+                );
+            }
             let Some(index) = b.get_rows().iter().position(|r| r.action == target) else {
                 return false;
             };
@@ -100,6 +113,47 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             true
         })));
     }
+    stages.push(("search for the localized short name", Box::new(|_, _, _| {
+        let actions = crate::keymap::actions();
+        let Some((_, short)) = actions.iter().find(|(id, _)| *id == "profile-left") else {
+            check(false, "profile choice action is available");
+            return true;
+        };
+        headless::press("/");
+        headless::type_text(short);
+        headless::press(Key::Return);
+        true
+    })));
+    stages.push(("verify shortcut aliases", Box::new(|_, w, _| {
+        let b = w.global::<KeymapBridge>();
+        let rows = b.get_rows();
+        check(
+            rows.row_data(0).is_some_and(|r| r.current && r.action == "profile-left")
+                && rows.row_data(1).is_some_and(|r| r.action == "profile-right"),
+            "localized short name keeps both profile choices first",
+        );
+        // Exercise the search field with the names shown before translation.
+        for (query, target) in [
+            ("workspace menu", "workspace-menu"),
+            ("move pane left", "move-pane-left"),
+            ("move pane right", "move-pane-right"),
+            ("move pane up", "move-pane-up"),
+            ("move pane down", "move-pane-down"),
+            ("chat artifacts", "chat-artifacts"),
+            ("search chats", "agent-search"),
+            ("choose model", "model-picker"),
+            ("flip split", "toggle-split"),
+            ("open in floating player", "artifact-expand"),
+            ("snooze chat until later today", "snooze-chat-today"),
+        ] {
+            b.invoke_filter_edited(query.into());
+            check(
+                b.get_rows().row_data(0).is_some_and(|r| r.current && r.action == target),
+                &format!("former English name finds {target}"),
+            );
+        }
+        true
+    })));
     stages.push(("close shortcuts", Box::new(|_, w, _| {
         if !w.global::<KeymapBridge>().get_status().is_empty() {
             return false;
