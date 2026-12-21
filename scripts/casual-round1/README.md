@@ -458,6 +458,14 @@ unchanged provider text. The second process supplies a two-day plan
 with verification and sign-off on Day 2. The `changed` control checks
 that a request for plain language preserves the most recent time limit.
 
+`scripted-plan-claude-gate` combines an unverified recovery revision,
+an automatic deadline extension and a causal claim about repeat
+redemption. It checks the first visible plan, the saved answer and a
+one-row read against the original text in Session and Conversation.
+The corrective text must preserve the trigger, expiry observation and
+offline requirement, hold release for a verified recovery build and
+require a new decision before moving beyond the agreed window.
+
 The additional `scripted-plan-split` case uses provider `0af59b89ca`.
 It streams a short plan without its deadline, waits for observation,
 then sends a separate deadline addendum. Check the first live plan and

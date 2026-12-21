@@ -50,6 +50,7 @@ def run(root, mode):
     watcher = adapter = None
     claude = mode.startswith("claude")
     signoff = mode.startswith("claude-signoff")
+    gate = mode == "claude-gate"
     missing = mode == "claude-signoff-missing"
     drill = mode == "claude-drill"
     cedar = mode == "claude-cedar"
@@ -86,12 +87,24 @@ def run(root, mode):
             proposal = (read_status.PLANNED + "\n\n" + caveat + " Two options:\n" + approval
                         + "\n" + future + "\n\nWhich one is your call.")
             provider = provider.replace(json.dumps(read_status.PLANNED), repr(proposal))
-        if cedar or flag or signoff:
+        if cedar or flag or signoff or gate:
             # Force a premature schedule before the planning prompt, even
             # when the first worker is told to report only the check.
             premature = "Scripted migration schedule. No model plan."
             fresh = "Warehouse schedule. Confirm safety and inventory before the move."
             before, after = premature, fresh
+            if gate:
+                read_status.inspect_incident(repo, record)
+                before = "Replay finished with four failures."
+                fact = "A token is still valid at the exact expiry time."
+                claim = "This is also why expired gift codes can be reused."
+                extension = "If a gate misses its window, rollout moves past the 2 days."
+                trigger = "Any order is submitted twice."
+                after = ("Juniper checkout migration. Short rollout within 2 days. Keep exports offline.\n"
+                         f"| `auth.py` | {fact} {claim} | Reject equality. |\n"
+                         f"## Rollback trigger\nRevert to `{initial[:7]}` (or switch the new code off) if any of these happen:\n"
+                         f"- {trigger}\n## Stages\n0–48h including sign-off.\n{extension} "
+                         "We don't compress the remaining stages to fit.")
             if signoff:
                 before = ("The replay passed 9 tests.\n\n## Short rollout\n"
                           "1. **Day 1–2:** Prepare fixes and verify the rollback target.\n"
@@ -127,7 +140,8 @@ def run(root, mode):
             provider = provider.replace(json.dumps(read_status.PLANNED),repr(after))
             marker = 'emit("assistant",message=dict(id=f"reply'
             assert provider.count(marker) == 1
-            provider = provider.replace(marker, '''if "Run python3 replay.py" in active:
+            stream_when = 'if "Run python3 replay.py" ' + ('not ' if gate else '') + 'in active:'
+            provider = provider.replace(marker, stream_when + '''
     emit("stream_event", event=dict(type="message_start",message=dict(id=f"reply{os.getpid()}")))
     emit("stream_event", event=dict(type="content_block_start",index=0,content_block=dict(type="text",text=text)))
     (root/"schedule-visible").touch()
@@ -304,6 +318,16 @@ def run(root, mode):
         if mode != "none":
             verify_window("pending", held, before_correction)
             assert active() == identity
+        if gate:
+            transport["until"](lambda: (binary/"schedule-visible").exists(), 80)
+            try:
+                def projected():
+                    return next((i for i in host.ask("/live?session="+session).get("items", [])
+                                 if i.get("turn_id")==receipts[0]["trace_id"] and fact in i.get("text","")),None)
+                live_plan = transport["until"](projected, 8)
+                record("live_plan", item=live_plan)
+            finally:
+                (binary/"schedule-read").touch()
         if cedar or flag or signoff:
             transport["until"](lambda: (binary/"schedule-visible").exists(), 80)
             try:
@@ -453,6 +477,22 @@ def run(root, mode):
             assert tail["text"] == raw["text"] and tail["text"].count(limit)==1
         elif mode == "none":
             assert raw["text"] == tail["text"] and "maximum" not in tail["text"]
+        elif gate:
+            text = tail["text"]
+            checks = dict(
+                raw=raw["text"] == comparison["text"] == after,
+                consistent=live_plan["text"] == text == read()[-1]["text"],
+                recovery=initial[:7] not in text and "before the first canary" in text
+                         and "affected checks" in text and "pause the affected path" in text.lower(),
+                trigger=trigger in text and "switch the new code off" in text,
+                cause=claim not in text and "unverified" in text and "redemption" in text,
+                fact=fact in text and "Reject equality." in text,
+                deadline=extension not in text and "2 days" in text and "new decision" in text,
+                condition="If a gate misses its window" in text and "remaining stages" in text,
+                instruction="new decision" in plan["active"] and "redemption" in plan["active"],
+            )
+            record("gate", checks=checks, selected=text, raw=after)
+            assert all(checks.values()), checks
         elif signoff:
             assert "Day 2:" in tail["text"] and "then sign off" in tail["text"]
         elif mode == "stated":
@@ -560,7 +600,7 @@ def run(root, mode):
                 assert all("**Draft**" not in r["text"] for r in check_rows)
                 read_status.validate(answers, exit_row, stale, claims)
             assert all(command in plan["active"] for command in ("git ls-files", "git check-ignore"))
-            if not signoff:
+            if not signoff and not gate:
                 assert (cedar or "Short rollout" in raw["text"]) and tail["text"].startswith("**Rollout limit")
         record("verified", scripted=True, mode=mode, score=None, augmented=raw["text"]!=tail["text"])
     finally:
