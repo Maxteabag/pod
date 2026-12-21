@@ -162,7 +162,7 @@ pub fn guidance(text: &str) -> String {
     }
     let Some(limit) = limit(text) else {
         return if lower.contains("final plan") || lower.contains("final proposal") {
-            "\nIf the user asks for recall and inclusion in a final plan or proposal, deliver the plan in this reply with the constraints applied to concrete steps. State the recalled facts, then show how they change execution, verification and recovery. Preserve earlier commitments even if the latest questions covered different risks. For any promised durable cache include its API, miss behavior and a write followed by a fresh-process read. A promise to include them later is insufficient. If they only add a constraint for later, retain it and respect that timing. Earlier per-answer length limits do not apply to this deliverable. Respect standing preferences and any current format request.".into()
+            "\nIf the user asks for recall and inclusion in a final plan or proposal, deliver the plan in this reply with the constraints applied to concrete steps. State the recalled facts, then show how they change execution, verification and recovery. Preserve earlier commitments even if the latest questions covered different risks. If exports must stay offline, keep every export local with no vendor exception. Any separately authorized vendor sandbox checks must use independent synthetic inputs, never exported data. For any promised durable cache include its API, miss behavior and a write followed by a fresh-process read. A promise to include them later is insufficient. If they only add a constraint for later, retain it and respect that timing. Earlier per-answer length limits do not apply to this deliverable. Respect standing preferences and any current format request.".into()
         } else if asks_for_depth(&lower) {
             let mut advice = String::from(
                 "\nThe user wants depth on this turn. Earlier one-reply word limits have expired. Start with the answer, then use short headings and concrete steps or bullets for the requested details. Explain relevant trade-offs, failure handling and verification. Distinguish proposed tests from checks actually run. Honor the user's format and scope.",
@@ -237,6 +237,9 @@ mod tests {
         );
         assert!(plan.contains("in this reply") && plan.contains("concrete steps"));
         assert!(!plan.contains("maximum 29"));
+        assert!(
+            plan.contains("no vendor exception") && plan.contains("independent synthetic inputs")
+        );
         assert!(
             !guidance("Remember for the final plan: no online exports.")
                 .contains("deliver the plan")
