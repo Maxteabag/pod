@@ -701,6 +701,78 @@ fn decision_catcher_publishes_once_and_rechecks_before_writing() {
 }
 
 #[test]
+fn screenshot_waits_past_tell_user_for_the_answer_even_without_debounce() {
+    let place = Place::new("intentions-screenshot");
+    let (tokens, release, holds) = coordination::stand_in(&place);
+    let program = place.root.join("claude");
+    let answer = "No custom Home Screen widgets are published.";
+    let script = std::fs::read_to_string(&program)
+        .unwrap()
+        .replace("on it", answer);
+    std::fs::write(&program, script).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let host = place.start_in(
+        "modules-owner-token",
+        &[],
+        &[
+            ("CLARP_MODULES_ENABLE", "intentions"),
+            ("CLARP_CLAUDE_PROGRAM", program.to_str().unwrap()),
+            ("POD_JANITOR_LOCAL_URL", &url),
+            ("POD_JANITOR_LOCAL_MODEL", "fixture"),
+        ],
+    );
+    patch_janitor(&host, "capture", json!({"debounce_seconds":0}));
+    patch_janitor(&host, "decision_catcher", json!({"enabled":false}));
+    host.post(
+        "/agents",
+        json!({"name":"Oak","session":"oak","backend":"claude"}),
+    );
+    std::fs::write(holds.join("oak"), "").unwrap();
+    host.send(
+        "oak",
+        "There's no widgets? /home/p/data/uploads/oak/u-1.jpg",
+        "widgets",
+    );
+    let token = || std::fs::read_to_string(tokens.join("oak")).unwrap_or_default();
+    wait_for("turn running", || !token().is_empty());
+    let note = "I'll check.";
+    let told = host.post(
+        "/tools/run",
+        json!({"tool":"clarp-admin",
+        "argv":["tell-user","--from","oak","--text",note],
+        "env":{"CLARP_PROVIDER_TURN":token()}}),
+    );
+    assert_eq!(told["exit"], 0, "{told}");
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    std::fs::write(release.join("oak"), "").unwrap();
+    let (socket, input) = janitor_request(&listener, "capture");
+    assert_eq!(
+        input["messages"],
+        json!([
+            {"role":"user","text":"There's no widgets? [attached image]"},
+            {"role":"assistant","type":"note","text":note},
+            {"role":"assistant","text":answer}
+        ])
+    );
+    classify(
+        socket,
+        json!({"action":"create","kind":"question","title":"Home Screen widgets",
+        "summary":"Are widgets available?","answer":answer,"evidence":answer}),
+    );
+    wait_for("question answered", || {
+        host.get("/intentions")["summary"]["done"] == 1
+    });
+    let saved = host.get("/intentions");
+    assert_eq!(saved["items"][0]["answer"], answer);
+    assert_eq!(saved["items"][0]["status"], "verified_done");
+}
+
+#[test]
 fn tell_user_from_coordination_answers_the_question_before_idle_check() {
     let place = Place::new("intentions-tell-user");
     let (tokens, release, holds) = coordination::stand_in(&place);
@@ -732,9 +804,14 @@ fn tell_user_from_coordination_answers_the_question_before_idle_check() {
         wait_for("Oak settled", || host.state("oak") == "done");
     };
     let token = || std::fs::read_to_string(tokens.join("oak")).unwrap_or_default();
+    let note = "42 tests passed. Want to explore further?";
     let capture = |role: &str, text: &str, verdict: Value| {
         let (socket, input) = janitor_request(&listener, "capture");
-        assert_eq!(input["messages"], json!([{"role":role,"text":text}]));
+        let mut message = json!({"role":role,"text":text});
+        if text == note {
+            message["type"] = json!("note");
+        }
+        assert_eq!(input["messages"], json!([message]));
         classify(socket, verdict);
         input
     };
@@ -781,7 +858,6 @@ fn tell_user_from_coordination_answers_the_question_before_idle_check() {
     wait_for("coordination turn", || {
         !token().is_empty() && token() != first
     });
-    let note = "42 tests passed. Want to explore further?";
     let told = host.post(
         "/tools/run",
         json!({"tool":"clarp-admin",
@@ -798,6 +874,7 @@ fn tell_user_from_coordination_answers_the_question_before_idle_check() {
         "id":id,"answer":"42","evidence":"42 tests passed."}),
     );
     assert_eq!(input["open_intentions"][0]["id"], id);
+    assert_eq!(input["open_intentions"][0]["source_prompt"], question);
     wait_for("answered by note", || {
         host.get(&path)["status"] == "verified_done"
     });
