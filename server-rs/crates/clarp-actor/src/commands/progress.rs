@@ -119,7 +119,20 @@ fn replay_command(call: &ToolCall) -> bool {
     )
 }
 
+// A wrapper can echo the exit status, making the shell's own status a
+// poor proxy for the script result. Use it only to identify the call.
+fn replay_invocation(call: &ToolCall, cwd: &std::path::Path) -> bool {
+    replay_command(call)
+        || matches!(
+            casual_updates::replacement::invocation(&call.name, &call.input, cwd),
+            Some("python3 replay.py" | "python replay.py" | "python3 ./replay.py")
+        )
+}
+
 fn replay_report(call: &ToolCall) -> Option<String> {
+    if !replay_command(call) {
+        return None;
+    }
     call.ended_at_ms?;
     // A successful asynchronous launch need not be a completed process.
     if call.name.eq_ignore_ascii_case("exec_command")
@@ -171,9 +184,12 @@ impl Actor {
                 call.turn == expected.0
                     && call.origin.is_user()
                     && call.trace_id.as_deref() == Some(trace)
-                    && replay_command(call)
+                    && replay_invocation(call, &self.profile.cwd)
             };
-            let mut open = running.calls.iter().filter(|c| owned(c));
+            let mut open = running
+                .calls
+                .iter()
+                .filter(|c| owned(c) && c.status == ToolStatus::Running && c.ended_at_ms.is_none());
             if let Some(call) = open.next() {
                 if open.next().is_some() {
                     return Ok(None);
@@ -194,6 +210,22 @@ impl Actor {
                         "I saw the replay start. I haven’t seen a batch finish or a final result yet.".into()
                     }
                 }));
+            }
+            // A provider may have published the complete invocation while
+            // still streaming the message that will own the durable call.
+            if running.steering.separate.is_none()
+                && self.shown.current_turn_id() == Some(trace)
+                && [
+                    "python3 replay.py",
+                    "python replay.py",
+                    "python3 ./replay.py",
+                ]
+                .iter()
+                .any(|cmd| running.batches.open_command(cmd))
+            {
+                return Ok(Some(
+                    "I saw the replay start. I don’t have a final result yet.".into(),
+                ));
             }
             let page = self.tail_of(32, Which::chat(false).hide_coordination())?;
             let mut calls = page
@@ -287,6 +319,16 @@ fn casual_replay_separates_missing_exit_from_interruption() {
     assert!(replay_report(&call).unwrap().contains("successfully"));
     call.status = ToolStatus::Error;
     assert!(replay_report(&call).unwrap().contains("error"));
+    call.input =
+        serde_json::json!({"command":r#"cd /tmp/work && python3 replay.py 2>&1; echo "EXIT=$?""#});
+    call.status = ToolStatus::Ok;
+    assert!(replay_invocation(&call, std::path::Path::new("/tmp/work")));
+    assert!(!replay_invocation(
+        &call,
+        std::path::Path::new("/tmp/other")
+    ));
+    assert!(replay_report(&call).is_none());
+    call.input = serde_json::json!({"command":"python3 replay.py"});
     call.status = ToolStatus::Interrupted;
     assert!(replay_report(&call).is_none());
     call.input = serde_json::json!({"command":"echo python3 replay.py"});
