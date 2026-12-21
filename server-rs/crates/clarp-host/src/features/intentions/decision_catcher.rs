@@ -27,7 +27,7 @@ const IDENTITY: JanitorIdentity = JanitorIdentity {
     trigger_prefix: "decision-catcher",
 };
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 enum Failure {
     Skipped(&'static str),
     Error(&'static str, Option<u64>),
@@ -223,8 +223,10 @@ impl Candidate {
             .reply_text
             .as_deref()
             .ok_or(Failure::Error("empty_verdict", receipt.tokens))?;
-        let answer = clarp_kernel::router::extract_json(reply)
-            .map_err(|_| Failure::Error("invalid_decision", receipt.tokens))?;
+        let answer = Value::Object(
+            clarp_kernel::router::extract_json(reply)
+                .map_err(|_| Failure::Error("invalid_decision", receipt.tokens))?,
+        );
         let usage = receipt.tokens;
         let Some(mut fields) = sanitize(&answer)? else {
             return Ok("ignored");
