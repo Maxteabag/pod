@@ -448,6 +448,7 @@ pub(in crate::edge) struct WireSnapshot<'a> {
     pub(super) available_mcp_servers: &'a [String],
     pub(super) model_avatars: bool,
     pub(super) tool_explanations: Value,
+    pub(super) lockdown: crate::lockdown::LockdownSummary,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) archived_count: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]

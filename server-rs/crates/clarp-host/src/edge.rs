@@ -82,7 +82,7 @@ pub(crate) use types::body_text;
 pub use types::{ApiError, Asker, Door};
 
 /// The contract this Host speaks. Apps discover available features in `FEATURES`.
-pub const HOST_CONTRACT: u64 = 285;
+pub const HOST_CONTRACT: u64 = 286;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// Advertise optional capabilities only when this Host can serve them.
@@ -90,6 +90,7 @@ const CHIP: &str = "live_activity_push";
 const SEATS: &str = "hotseat_desk";
 
 pub const FEATURES: &[(&str, u64)] = &[
+    ("lockdown_mode", 286),
     ("janitor_defaults", 285),
     ("intentions_qa", 270),
     ("intentions_hygiene", 279),

@@ -589,6 +589,11 @@ pub(super) async fn agent_diff_comments(
     Path(session): Path<String>,
     Json(request): Json<crate::review_diff::DiffCommentsRequest>,
 ) -> Result<Json<Value>, ApiError> {
+    if !principal.is_agent_request(&headers)
+        && let Some(summary) = app.lockdown.active_status(app.clock.now_ms())
+    {
+        return Err(crate::lockdown::locked_api_error(&summary));
+    }
     let by = crate::controls::MutationCaller::from_request(&app, &principal, &headers).await?;
     let member = app
         .member(session.trim())

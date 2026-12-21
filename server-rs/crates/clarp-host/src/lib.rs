@@ -88,6 +88,7 @@ pub mod line;
 pub mod listening;
 pub mod live_change;
 pub mod loaded_skills;
+pub mod lockdown;
 #[cfg(test)]
 mod loaded_skills_tests;
 pub mod logins;

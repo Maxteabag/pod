@@ -100,6 +100,7 @@ def test_optional_features_keep_their_introduction_contract():
         280: {"recordings_audio_only"},
         282: {"file_explorer_edit"},
         283: {"recordings_chunked"},
+        286: {"lockdown_mode"},
     }
     offered = features()
     for number, names in expected.items():

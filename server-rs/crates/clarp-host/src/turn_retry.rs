@@ -75,6 +75,11 @@ async fn retry(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
+    if !principal.is_agent_request(&headers)
+        && let Some(summary) = app.lockdown.active_status(app.clock.now_ms())
+    {
+        return crate::lockdown::locked_response(&summary);
+    }
     let Ok(Value::Object(asked)) = serde_json::from_slice::<Value>(&body) else {
         return bad("bad json");
     };

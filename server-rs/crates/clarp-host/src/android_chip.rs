@@ -138,6 +138,10 @@ impl Desk {
     }
 
     async fn flush(&self, app: &App, devices: &mut HashMap<String, Device>) -> Option<i64> {
+        if app.lockdown.is_active(app.clock.now_ms()) {
+            let _ = self.latest.lock().ok().and_then(|mut held| held.take());
+            return None;
+        }
         let latest = self.latest.lock().ok()?.take();
         let registrations = app.fleet.kept_all(REGISTER).await.ok()?;
         devices.retain(|id, _| registrations.iter().any(|(owner, _)| id == owner));

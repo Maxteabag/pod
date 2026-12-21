@@ -121,6 +121,7 @@ impl Place {
             client_events: crate::client_events::Desk::new(
                 self.dir.join("client-events.sqlite"),
             ),
+            lockdown: crate::lockdown::Desk::open(self.dir.join("lockdown.sqlite")).unwrap(),
             capture: crate::diagnostics::Capture::start(
                 Box::new(clarp_store_files::diagnostics::HourFiles::new(
                     self.dir.join("diagnostics"),

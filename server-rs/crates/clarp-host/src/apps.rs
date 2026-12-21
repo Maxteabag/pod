@@ -383,16 +383,18 @@ async fn status(
         "" => "development",
         stamped => stamped,
     };
+    let now_ms = app.clock.now_ms();
     Json(json!({
         "session": session,
         "busy": in_a_turn(session),
         "runtime": {
             "available": true, "reason": "", "release_id": "embedded", "fenced": false,
             "sealed": false, "draining": false, "drain": { "phase": "idle" },
-            "active_turns": active, "observed_at": app.clock.now_ms(),
+            "active_turns": active, "observed_at": now_ms,
         },
         "deployed_version": build,
         "release_id": build,
+        "lockdown": app.lockdown.summary(now_ms),
     }))
 }
 

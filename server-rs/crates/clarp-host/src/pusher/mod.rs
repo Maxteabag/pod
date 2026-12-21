@@ -375,6 +375,7 @@ pub struct Works {
     pub fleet: FleetHandle,
     pub desks: Arc<Mutex<Presence>>,
     pub clock: Arc<dyn Clock + Send + Sync>,
+    pub lockdown: Arc<crate::lockdown::Desk>,
     /// Which Host this is, for an app that knows several.
     pub server_id: String,
     /// The pictures this Host ships: the face a push shows of an agent with none of its own.
@@ -457,7 +458,9 @@ impl Waiting {
                         }
                     }
                     if matches!(job, Job::BadgeWake) {
-                        deliver(&works, &job, Targets::Apple(&escalations, None));
+                        if !works.lockdown.is_active(works.clock.now_ms()) {
+                            deliver(&works, &job, Targets::Apple(&escalations, None));
+                        }
                         continue;
                     }
                     match &job {
@@ -474,6 +477,12 @@ impl Waiting {
                         Job::Turn(done, told) => (Job::Turn(done, None), told),
                         other => (other, None),
                     };
+                    if works.lockdown.is_active(works.clock.now_ms()) {
+                        if let Some(told) = told {
+                            let _ = told.send(Rang::default());
+                        }
+                        continue;
+                    }
                     if let Job::Ring(rung, _) = &job {
                         let on = calls_on(&works, &rung.ring.agent_id);
                         if !rings.pushed(rung.kind, &rung.ring.ring_id, on) {

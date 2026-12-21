@@ -3903,3 +3903,50 @@ widget directory with `POD_WIDGET_ID`, `POD_WIDGET_DIR`, and
 256 KB. An `action_command` receives the action JSON on stdin. Valid spec
 output takes effect immediately. Otherwise the Host runs `command` or uses
 the stored spec. The built-in actions are available alongside custom actions.
+
+
+## Lockdown Mode (feature `lockdown_mode`, Rust Host contract 286)
+
+Host-enforced, un-bypassable focus shield persisted in `<data_dir>/lockdown.sqlite`
+and driven strictly by Host server time (`until_ms`).
+
+### Invariants
+
+- An active lock (`until_ms > now_ms`) survives Host restarts.
+- While locked, `until_ms` can **only** be extended (`new_until_ms > current_until_ms`).
+  Any attempt to shorten returns `409 Conflict` (`error: "cannot_shorten_lockdown"`).
+  Any attempt to cancel, stop, or unlock (`DELETE /lockdown`, `POST /lockdown/cancel`,
+  `POST /lockdown/stop`, `POST /lockdown/unlock`) returns `403 Forbidden`
+  (`error: "lockdown_cannot_be_cancelled"`).
+- Background agents continue running quietly without being killed or paused;
+  agent-to-agent and automated sends are unaffected.
+- All APNs, FCM, VoIP ring, badge wake, and Live Activity pushes are suppressed while
+  locked (`0` pushes, `0` badge updates).
+- All user chat/prompt/steer sends (`POST /send`, `POST /orchestrator/route-delegation`,
+  `POST /turn-queue/{id}/send`, `POST /turn-queue/{id}/steer`,
+  `POST /turn-queue/{id}/take-over`, `POST /turn-retry`,
+  `POST /agents/{session}/diff-comments`) are rejected with HTTP `423 Locked`:
+  ```json
+  {
+    "ok": false,
+    "error": "lockdown_active",
+    "message": "Lockdown mode is active",
+    "until_ms": 1766345678000,
+    "remaining_seconds": 1799
+  }
+  ```
+- Recordings (`/recordings*`) and Lockdown Notes (`/lockdown/notes*`) stay 100% open
+  during Lockdown so ideas and voice memos can be captured without prompting agents.
+- `GET /status`, `GET /server-info`, and `GET /agents/snapshot` include a compact
+  `lockdown` summary (`{active, until_ms, remaining_seconds, started_at_ms, active_schedule_id, label}`).
+- State transitions (start, extend, schedule auto-trigger, natural expiry) broadcast
+  an SSE `lockdown-changed` event on `GET /events`.
+
+### Endpoints
+
+- `GET /lockdown`: returns `{active, until_ms, remaining_seconds, started_at_ms, active_schedule_id, label, schedules, notes}`. Readable by owner, full devices, and limited devices.
+- `POST /lockdown/start`: owner or full device. Body: `{"duration_seconds": <positive int>}` or `{"until_ms": <epoch_ms>}`, optional `"label"`. Activates immediately; if already locked, requires strictly larger `until_ms` or returns `409`.
+- `POST /lockdown/extend`: owner or full device. Body: `{"add_seconds": <positive int>}`, `{"duration_seconds": <positive int>}`, or `{"until_ms": <epoch_ms>}`. Requires an active lock (`409 lockdown_not_active` otherwise) and strictly greater `until_ms` (`409 cannot_shorten_lockdown` otherwise).
+- `POST /lockdown/schedules`: owner or full device. Body: `{"name"?, "enabled"?, "days": [1..7], "start_time": "HH:MM", "end_time": "HH:MM", "timezone"?: "<IANA or empty>"}`. `days` uses ISO weekdays (`1`=Mon..`7`=Sun). Overnight windows (`end_time < start_time`) wrap into the following day.
+- `PATCH /lockdown/schedules/{id}` / `DELETE /lockdown/schedules/{id}`: owner or full device. Freely editable at any time; editing, disabling, or deleting a schedule never weakens or cancels an already active lock.
+- `GET /lockdown/notes`, `POST /lockdown/notes` (`{"text"}`), `PATCH /lockdown/notes/{id}` (`{"text"?, "processed"?}`), `DELETE /lockdown/notes/{id}`: always open during Lockdown.

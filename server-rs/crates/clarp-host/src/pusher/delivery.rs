@@ -6,6 +6,9 @@ use super::*;
 /// one after the other, and says what became of it as the one who rang is told
 /// (`apns.send_agent_ring_voip`). Without a key of the Host's own nothing is pushed.
 pub(super) fn called(works: &Works, rung: &Rung) -> Value {
+    if works.lockdown.is_active(works.clock.now_ms()) {
+        return push::calls_counted(false, &[]);
+    }
     let key = works.direct.key();
     let Some(key) = key.filter(|_| rung.calls_asked) else {
         return push::calls_counted(false, &[]);
@@ -184,6 +187,9 @@ pub(super) fn live_rings(rx: mpsc::Receiver<Rung>, works: &Works) {
     let mut rings = clarp_kernel::fcm::LiveRings::default();
     while let Some(rung) = queued.pop_front().or_else(|| rx.recv().ok()) {
         queued.extend(rx.try_iter());
+        if works.lockdown.is_active(works.clock.now_ms()) {
+            continue;
+        }
         if !works.android.configured() {
             continue;
         }
@@ -323,6 +329,9 @@ impl<'a> Targets<'a> {
 }
 
 pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted {
+    if works.lockdown.is_active(works.clock.now_ms()) {
+        return Counted::default();
+    }
     let (mode, key) = works.direct.alert_settings();
     let relay = works.relay.as_deref();
     let routes = || {

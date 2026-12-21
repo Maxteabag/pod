@@ -218,6 +218,9 @@ impl Chip {
 
     /// A state of the chip is to be told: it waits at the gate for every activity there is.
     fn offer(&self, app: &App, held: &mut Held, push: &chip::Push, now_ms: i64) {
+        if app.lockdown.is_active(now_ms) {
+            return;
+        }
         app.android_chip.offer(&push.state, push.high);
         if !self.pushes() {
             return;
