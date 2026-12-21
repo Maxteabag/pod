@@ -169,6 +169,18 @@ fn model_popover_projects_indices_default_row_and_effort_retention() {
 }
 
 #[test]
+fn missing_effort_catalog_does_not_expose_known_wire_names() {
+    let mut port = FakeMentionPort::default();
+    for (effort, expected) in [("high", "High"), ("xhigh", "Extra high"), ("New-ID", "New-ID")] {
+        let label = format!("opus · {expected}");
+        assert_eq!(short_model_label(&port, "claude", "opus", effort), label);
+        assert_eq!(crate::launch::format_model_summary(&[], &[], "opus", effort), label);
+    }
+    port.efforts = vec![json!({"id":"high", "label":"Detailed"})];
+    assert_eq!(short_model_label(&port, "claude", "opus", "high"), "opus · Detailed");
+}
+
+#[test]
 fn personal_picker_distinguishes_default_from_an_uncatalogued_model() {
     let mut port = FakeMentionPort {
         selected: "rachel".into(),

@@ -80,14 +80,28 @@ pub fn visible_services(catalog: &Object, personal_defaults: bool) -> Vec<Value>
         .collect()
 }
 
+fn default_choice() -> Value {
+    // i18n: Launch and profile pickers, use the provider's default model or effort.
+    option("", &crate::tr!("model" => "Default"))
+}
+
 pub fn models_for_backend(catalog: &Object, backend: &str) -> Vec<Value> {
-    let mut result = vec![option("", "Default")];
+    let mut result = vec![default_choice()];
     for model in models(catalog, backend) {
         let id = json::string(&model, "id");
         if !id.is_empty() {
             let label = model.get("label").and_then(Value::as_str).unwrap_or(&id).to_owned();
             result.push(option(&id, &label));
         }
+    }
+    // A translated default can match a real model name. Qualify only
+    // the generated row, keeping the provider's names and IDs verbatim.
+    if result[1..].iter().any(|m| m["label"] == result[0]["label"]) {
+        let service = provider(catalog, backend);
+        let name = service.get("label").and_then(Value::as_str)
+            .filter(|s| !s.is_empty()).unwrap_or(backend);
+        let label = result[0]["label"].as_str().unwrap_or_default();
+        result[0] = option("", &format!("{label} ({name})"));
     }
     result
 }
@@ -100,7 +114,23 @@ pub fn default_effort_for_model(catalog: &Object, backend: &str, model_id: &str)
         .unwrap_or_default()
 }
 
-/// A model's supported efforts, else the provider's, capitalised as labels.
+pub fn effort_label(id: &str) -> Option<String> {
+    Some(match id {
+        // i18n: Reasoning effort picker, lowest available effort.
+        "minimal" => crate::tr!("Minimal"),
+        // i18n: Reasoning effort picker, low effort.
+        "low" => crate::tr!("Low"),
+        // i18n: Reasoning effort picker, medium effort.
+        "medium" => crate::tr!("Medium"),
+        // i18n: Reasoning effort picker, high effort.
+        "high" => crate::tr!("High"),
+        // i18n: Reasoning effort picker, extra-high effort.
+        "xhigh" => crate::tr!("Extra high"),
+        _ => return None,
+    })
+}
+
+/// A model's supported efforts, else the provider's. Keep provider IDs intact.
 pub fn efforts_for_model(catalog: &Object, backend: &str, model_id: &str) -> Vec<Value> {
     let strings = |values: Vec<Value>| -> Vec<String> {
         values.iter().filter_map(Value::as_str).map(str::to_owned).collect()
@@ -113,12 +143,11 @@ pub fn efforts_for_model(catalog: &Object, backend: &str, model_id: &str) -> Vec
     if ids.is_empty() {
         ids = strings(json::array(&provider(catalog, backend), "supported_efforts"));
     }
-    let mut efforts = vec![option("", "Default")];
+    let mut efforts = vec![default_choice()];
     for id in ids {
-        let mut label = id.clone();
-        if let Some(first) = label.get(..1) {
-            label = first.to_uppercase() + &label[1..];
-        }
+        let label = effort_label(&id).unwrap_or_else(|| {
+            id.get(..1).map_or_else(|| id.clone(), |first| first.to_uppercase() + &id[1..])
+        });
         efforts.push(option(&id, &label));
     }
     efforts
