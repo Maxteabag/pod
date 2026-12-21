@@ -8,7 +8,9 @@ fn command(call: &ToolCall) -> Option<&str> {
             call.name.as_str(),
             "shell" | "bash" | "Bash" | "Shell" | "exec_command" | "command_execution"
         )
-        || call.ended_at_ms.is_none()
+        || call.ended_at_ms? < call.started_at_ms
+        || call.input["run_in_background"] == true
+        || call.input["background"] == true
     {
         return None;
     }
@@ -56,34 +58,57 @@ fn changed<'a>(question: &str, call: &'a ToolCall) -> Option<&'a str> {
     Some(path)
 }
 
-/// Only the most recent contiguous checks can describe the last known
-/// tree. An intervening operation might invalidate either observation.
+/// Attach the earlier result only to its own completed command. Never
+/// infer counts from a later test run or from an assistant's summary.
+fn preceding_check(question: &str, call: &ToolCall, next: &ToolCall) -> Option<String> {
+    let cmd = command(call)?;
+    if cmd != clarp_actor::casual_results::requested(question.lines().next()?)?
+        || call.ended_at_ms? > next.started_at_ms
+        || !super::super::chatter::clean(cmd)
+    {
+        return None;
+    }
+    let (passed, failed) = clarp_actor::casual_results::test_counts(call)?;
+    let (_, script) = cmd.split_once(' ')?;
+    Some(format!(
+        "`{script}` reported {passed} passed and {failed} failed. "
+    ))
+}
+
+/// Only adjacent, ordered observations can establish the stage of a
+/// check. A diff proves which path was listed, not who changed it.
 fn report(question: &str, calls: &[&ToolCall]) -> Option<String> {
-    let mut recent = calls.iter().rev().copied();
-    let last = recent.next()?;
-    let (counts, file) = if let Some(counts) = tests(last) {
-        (
-            counts,
-            recent
-                .next()
-                .filter(|prev| prev.ended_at_ms.is_some_and(|t| t <= last.started_at_ms))
-                .and_then(|prev| changed(question, prev)),
-        )
+    let (last, prior) = calls.split_last()?;
+    let previous = prior.last().copied().filter(|call| {
+        call.ended_at_ms
+            .is_some_and(|end| end <= last.started_at_ms)
+    });
+    let (counts, before, after) = if let Some(counts) = tests(last) {
+        let before = previous.and_then(|diff| changed(question, diff).map(|path| (diff, path)));
+        (counts, before, None)
     } else {
         let path = changed(question, last)?;
-        let prev = recent.next()?;
-        if prev.ended_at_ms? > last.started_at_ms {
-            return None;
-        }
-        (tests(prev)?, Some(path))
+        (tests(previous?)?, None, Some(path))
     };
     let (passed, failed) = counts;
-    let target = file
-        .map(|path| format!("The diff listed `{path}`."))
-        .unwrap_or_else(|| "The test run finished.".into());
-    Some(format!(
-        "{target} The tests reported {passed} passed and {failed} failed. My response was interrupted afterward. I can review what remains without repeating the edits."
-    ))
+    let mut report = String::new();
+    if let Some((diff, path)) = before {
+        if let [.., earlier, _] = prior
+            && let Some(summary) = preceding_check(question, earlier, diff)
+        {
+            report.push_str(&summary);
+        }
+        report.push_str(&format!("The diff listed `{path}`. "));
+    }
+    let stage = if before.is_some() { " then" } else { "" };
+    report.push_str(&format!(
+        "`unittest`{stage} reported {passed} passed and {failed} failed."
+    ));
+    if let Some(path) = after {
+        report.push_str(&format!(" The subsequent diff listed `{path}`."));
+    }
+    report.push_str(" My response was interrupted afterward. I can review what remains without repeating the edits.");
+    Some(report)
 }
 
 /// Scope every observation to the owner request. Never attach the repair's
@@ -139,6 +164,67 @@ pub(super) fn confirmed(page: &Page, turn: u64, trace: &str, question: &str) -> 
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn casual_recovery_keeps_results_with_their_commands() {
+        let make = |cmd: &str, output: &str, start, status| ToolCall {
+            name: "shell".into(),
+            input: json!({"cmd":cmd}),
+            status,
+            output: Some(output.to_owned()),
+            started_at_ms: start,
+            ended_at_ms: Some(start + 1),
+            ..Default::default()
+        };
+        let check = make(
+            "python3 verify.py",
+            "test_a ... FAIL\ntest_b ... FAIL\nRan 2 tests in 0.1s\nFAILED (failures=2)",
+            1,
+            ToolStatus::Error,
+        );
+        let diff = make("git diff --name-only", "items.py", 3, ToolStatus::Ok);
+        let unit = make(
+            "python3 -B -m unittest -v",
+            "test_a ... ok\ntest_b ... FAIL\nRan 2 tests in 0.1s\nFAILED (failures=1)",
+            5,
+            ToolStatus::Error,
+        );
+        let request = "Run python3 verify.py first. Then fix items.py and run tests.";
+        let text = report(request, &[&check, &diff, &unit]).unwrap();
+        assert!(text.starts_with("`verify.py` reported 0 passed and 2 failed. The diff listed `items.py`. `unittest` then reported 1 passed and 1 failed."));
+        let later = make("git diff --name-only", "items.py", 7, ToolStatus::Ok);
+        let text = report(request, &[&check, &unit, &later]).unwrap();
+        assert!(text.starts_with(
+            "`unittest` reported 1 passed and 1 failed. The subsequent diff listed `items.py`."
+        ));
+        for invalid in [
+            ToolCall {
+                ended_at_ms: Some(4),
+                ..check.clone()
+            },
+            ToolCall {
+                output: Some("FAILED (failures=2)".into()),
+                ..check.clone()
+            },
+            ToolCall {
+                input: json!({"cmd":"python3 other.py"}),
+                ..check.clone()
+            },
+            ToolCall {
+                input: json!({"cmd":"python3 verify.py","background":true}),
+                ..check.clone()
+            },
+        ] {
+            let text = report(request, &[&invalid, &diff, &unit]).unwrap();
+            assert!(!text.contains("verify.py") && !text.contains("2 failed"));
+            assert!(text.contains("`unittest` then reported 1 passed and 1 failed"));
+        }
+        let truncated = ToolCall {
+            output: None,
+            ..unit.clone()
+        };
+        assert!(report(request, &[&check, &diff, &truncated]).is_none());
+    }
 
     #[test]
     fn casual_evidence_rejects_truncation_stale_results_and_unrelated_paths() {
