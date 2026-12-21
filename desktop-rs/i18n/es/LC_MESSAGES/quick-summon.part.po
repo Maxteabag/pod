@@ -1,0 +1,29 @@
+msgid "Another chat is starting. Try again shortly."
+msgstr "Se está iniciando otro chat. Inténtalo de nuevo en un momento."
+
+msgid "Window screenshot · {}×{}"
+msgstr "Captura de ventana · {}×{}"
+
+msgid "Window screenshot"
+msgstr "Captura de ventana"
+
+msgid "Could not capture window screenshot"
+msgstr "No se pudo capturar la ventana"
+
+msgid "Sent to {}"
+msgstr "Enviado a {}"
+
+msgid "Connect to a Host before sending"
+msgstr "Conéctate a un Host antes de enviar"
+
+msgid "Type a prompt or attach a screenshot"
+msgstr "Escribe un mensaje o adjunta una captura de pantalla"
+
+msgid "No backend available for a new chat"
+msgstr "No hay ningún proveedor disponible para un nuevo chat"
+
+msgid "Starting new chat…"
+msgstr "Iniciando un nuevo chat…"
+
+msgid "Uploading screenshot…"
+msgstr "Subiendo captura de pantalla…"

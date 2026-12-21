@@ -112,7 +112,10 @@ pub fn format_duration(duration_ms: Option<i64>) -> String {
 /// Formats multi-part slide indicator (`Part p/total`) when `total > 1`.
 pub fn part_label(part_index: Option<i64>, part_count: Option<i64>) -> String {
     match (part_index, part_count) {
-        (Some(p), Some(total)) if total > 1 => format!("Part {p}/{total}"),
+        (Some(p), Some(total)) if total > 1 && (1..=total).contains(&p) => {
+            // i18n: Story viewer header, current part {0} out of {1} in a multi-part story.
+            clarp_core::tr!("Part {0}/{1}", p, total)
+        }
         _ => String::new(),
     }
 }
@@ -291,6 +294,10 @@ mod tests {
         assert_eq!(part_label(Some(2), Some(4)), "Part 2/4");
         assert_eq!(part_label(Some(1), Some(1)), "");
         assert_eq!(part_label(None, Some(3)), "");
+        assert_eq!(part_label(Some(0), Some(3)), "");
+        assert_eq!(part_label(Some(-1), Some(3)), "");
+        assert_eq!(part_label(Some(4), Some(3)), "");
+        assert_eq!(part_label(Some(3), Some(3)), "Part 3/3");
     }
 
     #[test]
