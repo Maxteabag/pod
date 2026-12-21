@@ -195,16 +195,22 @@ impl Receipt {
                 || s.contains("rejected before it started"))
     }
 
-    fn correction(&self, clause: &str) -> Option<&'static str> {
+    fn correction(&self, clause: &str) -> Option<String> {
         if !self.disputed(clause) {
             return None;
         }
         Some(if clause.to_ascii_lowercase().contains(" edit ") {
-            "The timing of the earlier edit relative to your stop request is unconfirmed."
+            "Whether the earlier edit happened before your stop request is unconfirmed.".to_owned()
         } else if self.open {
-            "The check was still marked as running when I received your stop request. Its result was unconfirmed."
+            format!(
+                "`{}` was still marked as running when I received your stop request. Its result was unconfirmed.",
+                self.script
+            )
         } else {
-            "The check’s status was unconfirmed when I received your stop request."
+            format!(
+                "When I received your stop request, the status of `{}` was unconfirmed.",
+                self.script
+            )
         })
     }
 
@@ -240,7 +246,7 @@ impl Receipt {
                             }
                         }
                     } else if let Some(facts) = self.correction(sentence) {
-                        edits.push((first..last, facts.to_owned()));
+                        edits.push((first..last, facts));
                     }
                     start = end;
                 }
@@ -307,7 +313,7 @@ mod tests {
         let mut mixed = "The tax refactor never started, and `replay.py` didn't run either because that command was rejected before it started.".to_owned();
         receipt.present(&mut mixed);
         assert!(
-            mixed.starts_with("The tax refactor never started. The check")
+            mixed.starts_with("The tax refactor never started. `replay.py`")
                 && mixed.ends_with("unconfirmed.")
         );
         let mut after = "`replay.py` never ran, and nothing was left running.".to_owned();

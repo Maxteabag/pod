@@ -63,12 +63,17 @@ def run(mode):
     if "-receipt" in mode:
         denial = ("**`replay.py`:** it never ran, because you rejected the command before it started."
                   if mode.endswith("-claude") else
+                  "The tax refactor never started, and `replay.py` didn't run either because that command was rejected before it started."
+                  if mode.endswith("-mixed") else
                   "The earlier tax edit had already completed before your stop message."
                   if mode.endswith("-timing") else
                   "**Replay:** `python3 replay.py` had already run to the end before your message arrived."
                   if mode.endswith("-plain") else
                   "`replay.py` never ran either: that command was rejected before it started.")
         provider = provider.replace("    answer(result)\nif claude:", "    result += " + repr(" " + denial + " Keep the public API unchanged.") + "\n    answer(result)\nif claude:")
+        if mode.endswith("-unseen"):
+            provider = provider.replace("command='python3 replay.py',status='in_progress'",
+                                        "command='echo python3 replay.py',status='in_progress'")
         if mode.endswith("-claude"):
             provider = provider.replace("input={'command':'python3 replay.py'}",
                 """input={'command':'cd '+os.getcwd()+' && python3 replay.py; echo "EXIT=$?"'}""")
@@ -228,11 +233,16 @@ def audit(path):
         sent=int(round(datetime.fromisoformat(pivot["sent_at"]).timestamp()*1000))
         stamp=re.search(r"Stop accepted at (\d+) ms. Replacement prepared at (\d+) ms",replacement["prompt"])
         checks["send_time"]=bool(stamp and int(stamp[1])==sent and int(stamp[2])>=sent)
-        checks["observed"]="reported the check as running" in replacement["prompt"]
+        unseen = mode.endswith("-unseen")
+        checks["observed"]=("reported the check as running" in replacement["prompt"]) != unseen
         shown=final["rows"][-1]
         text=shown["text"]
         checks["kept"]=text.startswith("Changed limits.py.") and text.endswith("Keep the public API unchanged.")
         checks["uncertain"]="unconfirmed" in text and not any(s in text for s in ("already","rejected","never ran"))
+        if not mode.endswith("-timing"):
+            checks["named"]=text.count("`replay.py`")==1 and ("marked as running" in text)!=unseen
+        if mode.endswith("-mixed"):
+            checks["retained_clause"]="The tax refactor never started." in text
         checks["history"]=all(page[-1]["text"]==text for page in (paged["rows"],refresh["rows"]))
         checks["original"]=views["raw"][-1]["text"]==views["conversation"][-1]["text"]!=text
         checks["live"]=any(i.get("turn_id")==second["trace_id"] and i.get("text")==text for i in views["live"])
