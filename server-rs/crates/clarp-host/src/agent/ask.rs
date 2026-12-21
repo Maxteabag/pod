@@ -219,6 +219,19 @@ pub(super) enum Ask {
         text: String,
         answer: Answer<bool>,
     },
+    /// Admits a plain user message into the conversation log for a busy `View::Casual` send.
+    AdmitCasualMessage {
+        message: Message,
+        trace_named: bool,
+        answer: Answer<Result<bool, clarp_actor::TraceTaken>>,
+    },
+    /// Emits an assistant-attributed casual reply carrying the user's canonical `trace_id`.
+    CasualReply {
+        id: String,
+        text: String,
+        trace_id: Option<String>,
+        answer: Answer<bool>,
+    },
     KeeperEvents {
         plan: String,
         after: i64,

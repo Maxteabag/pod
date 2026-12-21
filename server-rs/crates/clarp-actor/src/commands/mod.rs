@@ -437,6 +437,84 @@ impl Actor {
         Ok((true, out))
     }
 
+    /// Admits a plain user message directly into the conversation log for a busy `View::Casual`
+    /// turn without interrupting or queueing against the active worker turn. Enforces the same
+    /// `trace_named` ownership and idempotent message-id checks as [`Actor::send_marked`].
+    pub fn admit_casual_message(
+        &mut self,
+        message: &Message,
+        trace_named: bool,
+        now_ms: i64,
+    ) -> Result<Result<(bool, Outputs), TraceTaken>, ActorError> {
+        self.require_here()?;
+        if trace_named
+            && let Some(owner) = self.trace_owner(message.trace_id.as_deref())?
+            && owner != trace_owner_of(message)
+        {
+            return Ok(Err(TraceTaken));
+        }
+        if self.recorder.log().find(&message.id)?.is_some() {
+            return Ok(Ok((false, Outputs::default())));
+        }
+        let mut batch = self.recorder.batch();
+        batch.item(written(&Entry::Message(message.clone()), now_ms)?);
+        if let Some(trace) = message
+            .trace_id
+            .as_deref()
+            .filter(|trace| !trace.is_empty())
+            && self.trace_owner(Some(trace))?.is_none()
+        {
+            let owner = serde_json::to_vec(&trace_owner_of(message)).map_err(|error| {
+                ActorError::Corrupt(format!("a trace could not be written: {error}"))
+            })?;
+            batch.item(NewItem::new(kind::TRACE, now_ms, owner).keyed(trace_key(trace)));
+        }
+        batch.commit()?;
+        self.unstored_changes = 0;
+        let out = Outputs {
+            changed: Changed {
+                conversation: true,
+                ..Changed::default()
+            },
+            ..Outputs::default()
+        };
+        Ok(Ok((true, out)))
+    }
+
+    /// Writes an assistant-attributed casual reply row carrying the admitted user message's
+    /// canonical `trace_id` (serialized as an assistant `Entry::Note`, never a `SYSTEM` notice).
+    pub fn casual_reply(
+        &mut self,
+        id: &str,
+        text: &str,
+        trace_id: Option<&str>,
+        now_ms: i64,
+    ) -> Result<(bool, Outputs), ActorError> {
+        if id.is_empty() || text.trim().is_empty() || self.row(id)?.is_some() {
+            return Ok((false, Outputs::default()));
+        }
+        let note = Entry::Note(AgentNote {
+            id: id.to_string(),
+            turn: 0,
+            text: text.to_string(),
+            trace_id: trace_id
+                .filter(|trace| !trace.is_empty())
+                .map(str::to_owned),
+        });
+        let mut batch = self.recorder.batch();
+        batch.item(written(&note, now_ms)?);
+        batch.commit()?;
+        self.unstored_changes = 0;
+        let out = Outputs {
+            changed: Changed {
+                conversation: true,
+                ..Changed::default()
+            },
+            ..Outputs::default()
+        };
+        Ok((true, out))
+    }
+
     /// Leaves a note for the user from the turn `turn` of the agent, under the row id `id`
     /// (`note-<agent>-<note id>`): a row of the conversation in the turn's trace, always shown.
     /// Only while that turn runs ([`Actor::running_trace`]). A note the agent has under the id

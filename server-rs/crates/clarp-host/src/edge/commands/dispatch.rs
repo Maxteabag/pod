@@ -514,9 +514,23 @@ pub(in crate::edge) async fn send_as_with(
     }
     if plain
         && guard.is_none()
-        && let Some(handled) = crate::casual_director::on_user_message(app, &member, &message).await
+        && let Some(handled) =
+            crate::casual_director::on_user_message(app, &member, &message, made.trace_named).await
     {
-        return Ok(handled);
+        let response = handled?;
+        if by_a_person
+            && chosen
+            && !member.record.is_oracle_internal
+            && app.fleet.directory().focus.as_deref() != Some(member.record.agent_id.as_str())
+        {
+            let (app, session) = (app.clone(), member.record.session.clone());
+            tokio::spawn(async move {
+                if let Err(why) = app.fleet.open(session).await {
+                    app.fleet.unkept("focus", &why.0);
+                }
+            });
+        }
+        return Ok(response);
     }
     let marks = clarp_actor::Marks {
         coordination,

@@ -376,3 +376,348 @@ fn casual_view_persists_and_projects_without_tell_user_reminder() {
         .clone();
     assert_eq!(persisted, "casual");
 }
+
+const CASUAL_CODEX: &str = r#"#!/usr/bin/env python3
+import json
+import pathlib
+import signal
+import sys
+import time
+
+root = pathlib.Path(__file__).resolve().parent
+if sys.argv[1:2] != ["exec"]:
+    sys.exit(0)
+
+prompt = sys.stdin.read()
+
+def say(value):
+    print(json.dumps(value), flush=True)
+
+# Read-only ConversationDirector call (`once::read_on` passes `--output-schema`).
+if "--output-schema" in sys.argv:
+    payload = json.loads(prompt)
+    incoming = payload.get("incoming", {})
+    msg_id = incoming.get("client_msg_id", "")
+    steerable = payload.get("snapshot", {}).get("worker", {}).get("worker_steerable")
+    with (root / "director_calls.jsonl").open("a") as log:
+        log.write(json.dumps({"msg_id": msg_id, "worker_steerable": steerable}) + "\n")
+    if "err-1" in msg_id:
+        sys.exit(1)
+    if "slow-" in msg_id:
+        with (root / "director_order.jsonl").open("a") as log:
+            log.write(json.dumps({"phase": "start", "msg_id": msg_id}) + "\n")
+        time.sleep(0.7)
+        with (root / "director_order.jsonl").open("a") as log:
+            log.write(json.dumps({"phase": "end", "msg_id": msg_id}) + "\n")
+        action = {
+            "action": "reply_now",
+            "text": f"Async answer for {msg_id}",
+            "reason": None,
+            "mode": None,
+            "updated_brief": None,
+            "user_ack": None,
+            "kind": None,
+        }
+    elif "steer-2" in msg_id:
+        action = {
+            "action": "steer_or_pivot",
+            "text": None,
+            "reason": None,
+            "mode": "steer",
+            "updated_brief": "Follow up after migration finishes.",
+            "user_ack": None,
+            "kind": None,
+        }
+    elif "urgent-2" in msg_id:
+        action = {
+            "action": "surface_urgent",
+            "text": "Printer needs paper before printing.",
+            "reason": None,
+            "mode": None,
+            "updated_brief": None,
+            "user_ack": None,
+            "kind": "blocker",
+        }
+    else:
+        action = {
+            "action": "reply_now",
+            "text": "The printer is on the second floor.",
+            "reason": None,
+            "mode": None,
+            "updated_brief": None,
+            "user_ack": None,
+            "kind": None,
+        }
+    say({"type": "thread.started", "thread_id": "00000000-0000-7000-8000-00000000c0de"})
+    say({"type": "turn.started"})
+    say({"type": "item.completed", "item": {"id": "item_0", "type": "agent_message", "text": json.dumps(action)}})
+    say({"type": "turn.completed", "usage": {"input_tokens": 1, "cached_input_tokens": 0, "output_tokens": 1, "reasoning_output_tokens": 0}})
+    sys.exit(0)
+
+# Main worker turn (non-steerable codex exec).
+def on_term(*_):
+    (root / "worker.killed").write_text("killed")
+    sys.exit(0)
+
+signal.signal(signal.SIGTERM, on_term)
+say({"type": "thread.started", "thread_id": "00000000-0000-7000-8000-000000000513"})
+say({"type": "turn.started"})
+if "HOLD-MIGRATION" in prompt:
+    (root / "worker.started").write_text("started")
+    for _ in range(1000):
+        if (root / "finish").exists():
+            break
+        time.sleep(0.02)
+say({"type": "item.completed", "item": {"id": "item_0", "type": "agent_message", "text": "Migration complete."}})
+say({"type": "turn.completed", "usage": {"input_tokens": 1, "cached_input_tokens": 0, "output_tokens": 1, "reasoning_output_tokens": 0}})
+"#;
+
+#[test]
+fn casual_busy_non_steerable_never_kills_worker_on_director_error_or_steer() {
+    let place = Place::new("casual-s13-no-takeover");
+    let codex = place.root.join("codex");
+    program(&codex, CASUAL_CODEX);
+    let host = place.start_in("", &[], &[("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())]);
+    let made = host.post("/agents", json!({"name": "Shop", "backend": "codex"}));
+    let session = made["session"].as_str().unwrap().to_string();
+    assert_eq!(
+        host.post(
+            "/agent-chat-view",
+            json!({"session": session, "chat_view": "casual"})
+        )["ok"],
+        true
+    );
+    let heard = host.listen();
+    wait_for("event stream ready", || {
+        heard
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|event| event["type"] == "agent-roster")
+    });
+
+    host.send(&session, "HOLD-MIGRATION run replay", "mig-1");
+    wait_for("migration worker started", || {
+        place.root.join("worker.started").exists() && host.state(&session) == "working"
+    });
+    assert_eq!(
+        host.get(&format!("/turn-queue?session={session}"))["steerable"],
+        false
+    );
+
+    // 1) Director fails (`once::read_on` exits 1): must degrade to wait_then_switch, NEVER take_over.
+    let err_receipt = host.post(
+        "/send",
+        json!({
+            "session": session,
+            "text": "is the printer working?",
+            "client_msg_id": "err-1",
+            "while_busy": "steer"
+        }),
+    );
+    assert_eq!(err_receipt["ok"], true);
+    assert!(err_receipt.get("fallback").is_none());
+    assert_ne!(err_receipt["while_busy"], "take_over");
+
+    wait_for("director fallback decision trace", || {
+        heard.lock().unwrap().iter().any(|event| {
+            event["type"] == "casual-director-decision"
+                && event["client_msg_id"] == "err-1"
+                && event["decision"] == "fallback_wait_then_switch"
+                && event["worker_steerable"] == false
+        })
+    });
+    assert!(
+        !place.root.join("worker.killed").exists(),
+        "live non-steerable worker must NEVER be killed when Director errors"
+    );
+
+    // 2) Director requests `steer` while `worker_steerable == false`: must degrade to wait_then_switch.
+    let steer_receipt = host.post(
+        "/send",
+        json!({
+            "session": session,
+            "text": "also check the logs after",
+            "client_msg_id": "steer-2",
+            "while_busy": "steer"
+        }),
+    );
+    assert_eq!(steer_receipt["ok"], true);
+    assert!(steer_receipt.get("fallback").is_none());
+
+    wait_for("director degraded steer decision trace", || {
+        heard.lock().unwrap().iter().any(|event| {
+            event["type"] == "casual-director-decision"
+                && event["client_msg_id"] == "steer-2"
+                && event["decision"] == "steer_or_pivot"
+                && event["mode"] == "wait_then_switch"
+                && event["degraded_from"] == "steer"
+                && event["worker_steerable"] == false
+        })
+    });
+    assert!(
+        !place.root.join("worker.killed").exists(),
+        "live non-steerable worker must NEVER be killed when Director asks to steer"
+    );
+    assert_eq!(host.state(&session), "working");
+
+    // Verify truthful `worker_steerable: false` was passed in the Director's snapshot.
+    let calls: Vec<Value> = std::fs::read_to_string(place.root.join("director_calls.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert!(calls.len() >= 2);
+    assert!(calls.iter().all(|c| c["worker_steerable"] == false));
+
+    std::fs::write(place.root.join("finish"), []).unwrap();
+    wait_for("worker finishes cleanly", || host.state(&session) == "done");
+    assert!(!place.root.join("worker.killed").exists());
+}
+
+#[test]
+fn casual_busy_reply_now_and_surface_urgent_admit_user_and_emit_assistant_trace() {
+    let place = Place::new("casual-assistant-trace");
+    let codex = place.root.join("codex");
+    program(&codex, CASUAL_CODEX);
+    let host = place.start_in("", &[], &[("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())]);
+    let made = host.post("/agents", json!({"name": "Shop", "backend": "codex"}));
+    let session = made["session"].as_str().unwrap().to_string();
+    assert_eq!(
+        host.post(
+            "/agent-chat-view",
+            json!({"session": session, "chat_view": "casual"})
+        )["ok"],
+        true
+    );
+
+    host.send(&session, "HOLD-MIGRATION run replay", "mig-2");
+    wait_for("migration worker started", || {
+        place.root.join("worker.started").exists() && host.state(&session) == "working"
+    });
+
+    let r1 = host.send(&session, "where is the printer?", "reply-1");
+    let trace_1 = r1["trace_id"].as_str().unwrap().to_string();
+    assert!(!trace_1.is_empty());
+
+    let r2 = host.send(&session, "is the printer jammed?", "urgent-2");
+    let trace_2 = r2["trace_id"].as_str().unwrap().to_string();
+    assert!(!trace_2.is_empty());
+
+    wait_for("both casual assistant replies written", || {
+        let rows = host.get(&format!("/log?session={session}&view=casual&limit=20"))["turns"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        rows.iter().any(|r| r["id"] == "director-u-reply-1")
+            && rows.iter().any(|r| r["id"] == "director-u-urgent-2")
+    });
+
+    let rows = host.get(&format!("/log?session={session}&view=casual&limit=20"))["turns"]
+        .as_array()
+        .cloned()
+        .unwrap();
+
+    let user_1 = rows.iter().find(|r| r["id"] == "u-reply-1").unwrap();
+    assert_eq!(user_1["role"], "user");
+    assert_eq!(user_1["text"], "where is the printer?");
+    assert_eq!(user_1["trace_id"], trace_1);
+
+    let reply_1 = rows
+        .iter()
+        .find(|r| r["id"] == "director-u-reply-1")
+        .unwrap();
+    assert_eq!(reply_1["role"], "assistant");
+    assert_ne!(reply_1["origin"], "system");
+    assert_eq!(reply_1["trace_id"], trace_1);
+    assert_eq!(reply_1["text"], "The printer is on the second floor.");
+
+    let user_2 = rows.iter().find(|r| r["id"] == "u-urgent-2").unwrap();
+    assert_eq!(user_2["role"], "user");
+    assert_eq!(user_2["text"], "is the printer jammed?");
+    assert_eq!(user_2["trace_id"], trace_2);
+
+    let reply_2 = rows
+        .iter()
+        .find(|r| r["id"] == "director-u-urgent-2")
+        .unwrap();
+    assert_eq!(reply_2["role"], "assistant");
+    assert_ne!(reply_2["origin"], "system");
+    assert_eq!(reply_2["trace_id"], trace_2);
+    assert_eq!(reply_2["text"], "Printer needs paper before printing.");
+
+    assert!(!place.root.join("worker.killed").exists());
+    std::fs::write(place.root.join("finish"), []).unwrap();
+    wait_for("worker finishes cleanly", || host.state(&session) == "done");
+}
+
+#[test]
+fn casual_busy_send_returns_promptly_and_executes_director_in_order() {
+    let place = Place::new("casual-async-send");
+    let codex = place.root.join("codex");
+    program(&codex, CASUAL_CODEX);
+    let host = place.start_in("", &[], &[("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())]);
+    let made = host.post("/agents", json!({"name": "Shop", "backend": "codex"}));
+    let session = made["session"].as_str().unwrap().to_string();
+    assert_eq!(
+        host.post(
+            "/agent-chat-view",
+            json!({"session": session, "chat_view": "casual"})
+        )["ok"],
+        true
+    );
+
+    host.send(&session, "HOLD-MIGRATION run replay", "mig-3");
+    wait_for("migration worker started", || {
+        place.root.join("worker.started").exists() && host.state(&session) == "working"
+    });
+
+    // Each mocked slow Director call sleeps 700ms; `/send` must return in <500ms.
+    let t1 = std::time::Instant::now();
+    let s1 = host.send(&session, "first slow question", "slow-1");
+    let d1 = t1.elapsed();
+    assert_eq!(s1["ok"], true);
+    assert!(
+        d1 < std::time::Duration::from_millis(500),
+        "busy /send blocked for {}ms (expected <500ms)",
+        d1.as_millis()
+    );
+
+    let t2 = std::time::Instant::now();
+    let s2 = host.send(&session, "second slow question", "slow-2");
+    let d2 = t2.elapsed();
+    assert_eq!(s2["ok"], true);
+    assert!(
+        d2 < std::time::Duration::from_millis(500),
+        "second busy /send blocked for {}ms (expected <500ms)",
+        d2.as_millis()
+    );
+
+    wait_for("both slow director replies complete", || {
+        let rows = host.get(&format!("/log?session={session}&view=casual&limit=20"))["turns"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        rows.iter().any(|r| r["id"] == "director-u-slow-1")
+            && rows.iter().any(|r| r["id"] == "director-u-slow-2")
+    });
+
+    // Verify strict per-session serialization (slow-1 finished before slow-2 started).
+    let order: Vec<Value> = std::fs::read_to_string(place.root.join("director_order.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(
+        order,
+        vec![
+            json!({"phase": "start", "msg_id": "u-slow-1"}),
+            json!({"phase": "end", "msg_id": "u-slow-1"}),
+            json!({"phase": "start", "msg_id": "u-slow-2"}),
+            json!({"phase": "end", "msg_id": "u-slow-2"}),
+        ]
+    );
+
+    std::fs::write(place.root.join("finish"), []).unwrap();
+    wait_for("worker finishes cleanly", || host.state(&session) == "done");
+}
