@@ -3664,13 +3664,16 @@ and catalog janitors) unless an explicit per-janitor override is set.
 
 - `GET /janitors/defaults` → `200 OK`:
   ```json
-  {"backend": "agy-acp", "model": "gemini-helium-medium", "effort": "medium"}
+  {"backend": "agy-acp", "model": "gemini-helium-medium", "effort": ""}
   ```
-  Unset fields are empty strings (`""`), meaning inherit the Host/backend default.
+  Unset fields are empty strings (`""`), meaning inherit the Host/backend default
+  (or omit separate effort when the backend folds thinking level into the model ID,
+  such as `agy-acp` with `gemini-helium-medium`).
 - `PATCH /janitors/defaults` accepts a JSON object with any subset of `backend`,
-  `model`, and `effort` (string or `null` to clear to `""`). Validates non-empty
-  `backend` against known backends (canonicalizing aliases) and returns `200 OK`
-  with the updated defaults object, or `400 Bad Request` on invalid input.
+  `model`, and `effort` (`effort` is optional and may be `""` or `null` to clear).
+  Validates non-empty `backend` against known backends (canonicalizing aliases)
+  and returns `200 OK` with the updated defaults object, or `400 Bad Request` on
+  invalid input.
 
 ### Tool explanation hit rate: `GET /tool-explanations/stats`
 
