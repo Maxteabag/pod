@@ -577,3 +577,18 @@ storage and attestation requirements.
 A Host advertising `first_class_modules` at contract 257 serves `GET /modules` and `GET /modules/{id}` to its owner. These describe the native client surfaces, shipped skill files and their token counts, org policy, janitor settings, and recent usage even while the module is disabled.
 
 The owner can set the desired installation with `POST /modules/{id}/enable` or `POST /modules/{id}/disable`. The Host reports whether a restart is pending. A required or blocked module follows its signed Organization policy. The owner can edit a module janitor through `PATCH /modules/{id}/janitors/{janitor_id}` and restore its effective defaults with `POST /modules/{id}/janitors/{janitor_id}/reset`. Agents can tell the owner where to review these settings. Support for a dedicated Modules settings view depends on the installed client.
+
+## Standalone local Pod Provider
+
+Only on a separately configured Phase 2 provider, GET
+`/.well-known/pod-provider.json` and `/v1/connectors/catalog` show the public
+configuration. Discovery grants no attestation trust. With the enrolled
+member bearer, GET `/v1/billing/balance` or `/v1/pods/{id}/status` for diagnosis.
+The provider's POST `/v1/pods`, POST `/v1/pods/{id}/wake` and POST
+`/v1/pods/{id}/sleep` control the enrolled runtime. DELETE `/v1/pods/{id}`
+destroys compute and preserves the vault. Confirm destructive work first.
+These are separate from Host administration and have no Host contract
+or app UI requirement. No live deployment is implied. See
+`server-rs/crates/pod-provider/README.md` for the operator configuration,
+billing adapters and Pod-only metered gateway. Never print credentials,
+checkpoint contents or gateway request and response bodies.

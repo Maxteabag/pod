@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/clarp-host",
     "crates/clarp-e2e",
+    "crates/pod-provider",
     "crates/clarp-child",
     "crates/clarp-actor",
     "crates/clarp-backend",
