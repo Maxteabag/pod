@@ -50,7 +50,7 @@ async fn pair_device(
     name: &str,
     scope: Scope,
     agent_issued: bool,
-) -> crate::pairing::Device {
+) -> crate::pairing::Paired {
     let issued = if agent_issued {
         app.fleet
             .issue_for(name.to_owned(), scope, 300, true)
@@ -80,7 +80,7 @@ async fn pair_device(
 ///    returns non-secret status with zero key bytes.
 #[tokio::test]
 async fn device_key_requires_e2e_tunnel_and_full_paired_device() {
-    let place = crate::unkept_port_tests::place("managed-device-key");
+    let place = crate::unkept::at_the_port::place("managed-device-key");
     let mut app = place.app().await;
 
     // Configure an admin token so auth middleware runs realistically.
@@ -153,7 +153,8 @@ async fn device_key_requires_e2e_tunnel_and_full_paired_device() {
     let ws_url = format!("ws://{addr}/e2e/tunnel");
     let (mut ws, _) = tokio_tungstenite::connect_async(&ws_url).await.unwrap();
 
-    let (handshake, hello) = ClientHandshake::start(&app.server_id, host_pubkey).unwrap();
+    let handshake = ClientHandshake::start(&app.server_id, host_pubkey).unwrap();
+    let hello = handshake.hello().to_vec();
     ws.send(Message::Binary(hello.into())).await.unwrap();
     let reply_bytes = match ws.next().await.unwrap().unwrap() {
         Message::Binary(b) => b.to_vec(),
@@ -628,7 +629,7 @@ require_approval_for_writes = true
 /// mounted token file (rotating without restart) and never requires master provider keys.
 #[tokio::test]
 async fn managed_mode_uses_short_lived_gateway_bearer_token_rotation() {
-    let place = crate::unkept_port_tests::place("managed-gw-token");
+    let place = crate::unkept::at_the_port::place("managed-gw-token");
     let mut app = place.app().await;
 
     let stage = TempDir::new("gw-token-stage");

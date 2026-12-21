@@ -8,7 +8,7 @@ use std::io::Read as _;
 use std::time::Duration;
 
 use pod_oauth::{
-    Access, Broker, Config as ConnectorConfig, Error as OAuthError, Identity, Result as OAuthResult,
+    Access, Broker, ConnectorConfig, Error as OAuthError, Identity, Result as OAuthResult,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};

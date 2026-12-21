@@ -14,7 +14,7 @@ use tower::ServiceExt as _;
 use super::{BridgeCallResult, BridgeError};
 use crate::pairing::Scope;
 
-async fn pair_full_device(app: &crate::edge::App, name: &str) -> crate::pairing::Device {
+async fn pair_full_device(app: &crate::edge::App, name: &str) -> crate::pairing::Paired {
     let issued = app
         .fleet
         .issue(name.to_owned(), Scope::Full, 300)
@@ -37,7 +37,7 @@ async fn pair_full_device(app: &crate::edge::App, name: &str) -> crate::pairing:
 ///    in-flight calls, and rejects all subsequent calls with 403 `local_bridge_off`.
 #[tokio::test]
 async fn local_bridge_binary_off_rejects_calls_and_disconnect_revokes_immediately() {
-    let place = crate::unkept_port_tests::place("local-bridge-lifecycle");
+    let place = crate::unkept::at_the_port::place("local-bridge-lifecycle");
     let mut app = place.app().await;
 
     let mut cfg = (*app.config).clone();
@@ -108,7 +108,8 @@ async fn local_bridge_binary_off_rejects_calls_and_disconnect_revokes_immediatel
 
     let ws_url = format!("ws://{addr}/e2e/tunnel");
     let (mut ws, _) = tokio_tungstenite::connect_async(&ws_url).await.unwrap();
-    let (handshake, hello) = ClientHandshake::start(&app.server_id, host_pubkey).unwrap();
+    let handshake = ClientHandshake::start(&app.server_id, host_pubkey).unwrap();
+    let hello = handshake.hello().to_vec();
     ws.send(Message::Binary(hello.into())).await.unwrap();
     let reply_bytes = match ws.next().await.unwrap().unwrap() {
         Message::Binary(b) => b.to_vec(),
