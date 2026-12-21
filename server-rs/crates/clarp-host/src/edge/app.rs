@@ -33,6 +33,7 @@ pub struct App {
     pub calendar_receipts: Arc<crate::calendar::Receipts>,
     pub oauth_connectors: Arc<std::sync::OnceLock<pod_oauth::Result<pod_oauth::Broker>>>,
     pub client_control: Arc<crate::client_control::Bus>,
+    pub lockdown: Arc<crate::lockdown::Desk>,
     pub form_event_writer: Arc<tokio::sync::Mutex<()>>,
     /// Held while the owner's notification choices change, through any route that changes them
     /// (`crate::notify_settings`): one change at a time, each with a version of its own.
@@ -238,6 +239,7 @@ pub fn router(app: App) -> Router {
         .merge(crate::session_history::routes())
         .merge(crate::turn_retry::routes())
         .merge(crate::schedules::routes())
+        .merge(crate::lockdown::routes())
         .merge(crate::heartbeat::routes())
         .merge(crate::forks::routes())
         .merge(crate::launch_directories::routes())

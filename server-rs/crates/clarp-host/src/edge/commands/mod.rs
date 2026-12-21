@@ -103,6 +103,9 @@ pub(crate) async fn send(
         Err(why) => return why.into_response(),
     };
     let user_send = is_user_send(&request, &made);
+    if user_send && let Some(summary) = app.lockdown.active_status(app.clock.now_ms()) {
+        return crate::lockdown::locked_response(&summary);
+    }
     made.text_chat = user_send
         && !principal.is_agent_request(&headers)
         && crate::text_turn_ack::is_text(&request);
@@ -172,6 +175,11 @@ pub(super) async fn route_delegation(
         Ok(made) => made,
         Err(why) => return why.into_response(),
     };
+    if is_user_send(&request, &made)
+        && let Some(summary) = app.lockdown.active_status(app.clock.now_ms())
+    {
+        return crate::lockdown::locked_response(&summary);
+    }
     sent_from(&app, &principal, request, &made, None).await
 }
 

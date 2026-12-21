@@ -167,6 +167,8 @@ mod launch_directories;
 mod launch_refused;
 #[path = "host/list_etags.rs"]
 mod list_etags;
+#[path = "host/lockdown.rs"]
+mod lockdown;
 #[path = "host/live_model.rs"]
 mod live_model;
 #[path = "host/managed_skills.rs"]

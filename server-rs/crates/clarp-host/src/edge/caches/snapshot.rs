@@ -39,6 +39,7 @@ pub(in crate::edge) struct SnapshotCacheKey {
     pub(in crate::edge) faces_stamps: (Option<DirStamp>, Option<DirStamp>),
     pub(in crate::edge) voice_names_sig: Option<String>,
     pub(in crate::edge) ears_profile: (String, String, String),
+    pub(in crate::edge) lockdown_tag: (bool, Option<i64>, u64),
 }
 
 pub(in crate::edge) struct SnapshotCacheProbe {
@@ -731,6 +732,7 @@ pub(in crate::edge) async fn snapshot_cache_key(
             faces_stamps,
             voice_names_sig,
             ears_profile,
+            lockdown_tag: app.lockdown.cache_tag(app.clock.now_ms()),
         },
         quota_ready: quota_epoch_opt.is_some(),
         availability_quota,

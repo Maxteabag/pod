@@ -26,6 +26,7 @@ const LIMITED_GETS: &[&str] = &[
     "/events",
     "/live",
     "/status",
+    "/lockdown",
     "/agents/snapshot",
     "/agent-conversations",
     "/log",

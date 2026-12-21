@@ -271,12 +271,14 @@ async fn serve(mut config: Config) -> Result<(), String> {
         Arc::new(clarp_host::fcm::Http::new(config.fcm_endpoint.clone())),
         clock.clone(),
     ));
+    let lockdown = clarp_host::lockdown::Desk::open(config.data_dir.join("lockdown.sqlite"))?;
     to_push.run(pusher::Works {
         android: android.clone(),
         relay: relay.clone(),
         fleet: fleet.clone(),
         desks: desks.clone(),
         clock: clock.clone(),
+        lockdown: lockdown.clone(),
         server_id: server_id.clone(),
         faces: faces.clone(),
         secret: config.auth_token.clone(),
@@ -309,6 +311,7 @@ async fn serve(mut config: Config) -> Result<(), String> {
         turns,
         form_event_writer: Arc::default(),
         client_control: Arc::default(),
+        lockdown,
         notification_writer: Arc::default(),
         skill_links: Arc::default(),
         controller_actions: Arc::default(),
@@ -422,6 +425,7 @@ async fn serve(mut config: Config) -> Result<(), String> {
     // come back since it was last told to stop is kept, for what it says when it is told again.
     clarp_host::availability::run(&app);
     clarp_host::snooze::run(&app);
+    clarp_host::lockdown::run(&app);
     let restart_ms = Arc::new(std::sync::atomic::AtomicI64::new(
         clarp_host::availability::RESTART_DEFAULT_MS,
     ));

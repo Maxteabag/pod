@@ -358,6 +358,7 @@ pub(in crate::edge) async fn snapshot(
             directory.setting(clarp_kernel::portraits::MODEL_SETTING),
         );
         let tool_explanations = apps::explanations_told(&app);
+        let lockdown = app.lockdown.summary(app.clock.now_ms());
         let (archived_count, archived_parents) = if without_archived {
             let all = directory.members.iter().chain(&directory.janitors);
             let count = all.filter(|member| put_away(member)).count();
@@ -386,6 +387,7 @@ pub(in crate::edge) async fn snapshot(
                     "available_mcp_servers": available_mcp_servers.as_slice(),
                     "model_avatars": model_avatars,
                     "tool_explanations": tool_explanations,
+                    "lockdown": lockdown,
                 })
             }
             crate::delta::DeltaOutcome::Full { revision } => {
@@ -402,6 +404,7 @@ pub(in crate::edge) async fn snapshot(
                     "available_mcp_servers": available_mcp_servers.as_slice(),
                     "model_avatars": model_avatars,
                     "tool_explanations": tool_explanations,
+                    "lockdown": lockdown,
                 })
             }
         };
@@ -480,7 +483,10 @@ pub(in crate::edge) async fn snapshot(
             prefetched,
         )
         .await;
-        let ttl_ms = snapshot_ttl_ms(&agents, &directory, now_ms);
+        let mut ttl_ms = snapshot_ttl_ms(&agents, &directory, now_ms);
+        if let Some(cap) = app.lockdown.ttl_cap_ms(now_ms) {
+            ttl_ms = ttl_ms.min(cap);
+        }
         let mut roster: Vec<String> = Vec::new();
         let mut offered: HashSet<String> = HashSet::new();
         let of_personas = personas
@@ -515,6 +521,7 @@ pub(in crate::edge) async fn snapshot(
             directory.setting(clarp_kernel::portraits::MODEL_SETTING),
         );
         let tool_explanations = apps::explanations_told(&app);
+        let lockdown = app.lockdown.summary(now_ms);
         let delta_key = format!("snap:{limited}:{without_archived}");
         let digests: Vec<(String, [u8; 32])> = agents
             .iter()
@@ -543,6 +550,7 @@ pub(in crate::edge) async fn snapshot(
                 available_mcp_servers: available_mcp_servers.as_slice(),
                 model_avatars,
                 tool_explanations,
+                lockdown,
                 archived_count,
                 archived_parents,
                 revision,
@@ -646,7 +654,10 @@ pub(in crate::edge) async fn snapshot(
         quota_epoch,
         limits_after,
     } = agent_rows(&app, &directory, &principal, &families, &wanted, None).await;
-    let ttl_ms = snapshot_value_ttl_ms(&agents, &directory, now_ms);
+    let mut ttl_ms = snapshot_value_ttl_ms(&agents, &directory, now_ms);
+    if let Some(cap) = app.lockdown.ttl_cap_ms(now_ms) {
+        ttl_ms = ttl_ms.min(cap);
+    }
     // The names an app offers: every persona's, then every agent's that is none of them,
     // whichever agents were asked for. A name is one name whatever the case of its letters.
     let mut roster: Vec<&str> = Vec::new();
@@ -678,6 +689,7 @@ pub(in crate::edge) async fn snapshot(
         // Nothing explains a tool's use here, and an app is told so wherever it asks: it
         // then shows the tool's own command on the row.
         "tool_explanations": apps::explanations_told(&app),
+        "lockdown": app.lockdown.summary(now_ms),
     });
     if without_archived {
         let all = directory.members.iter().chain(&directory.janitors);
