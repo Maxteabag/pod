@@ -58,6 +58,10 @@ pub(super) async fn serve(
                 hub.close_streams();
             }
             app.terminals.shutdown();
+            let _ = app.local_bridge.disconnect();
+            if let Err(err) = app.managed.sleep_and_erase() {
+                eprintln!("clarp-host: managed PODVAULT persist on shutdown failed: {err}");
+            }
             let _ = stop.send(());
             // Give a healthy disk a short chance to record the stop, concurrently with the
             // drain. A stalled write cannot hold open the event stream or delay exit beyond

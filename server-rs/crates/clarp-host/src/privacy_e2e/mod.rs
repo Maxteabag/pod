@@ -6,19 +6,27 @@ pub use checkpoint::{command, identity_from_environment};
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::Router;
-use axum::body::{Body, to_bytes};
-use axum::extract::State;
+use axum::body::{Body, Bytes, to_bytes};
+use axum::extract::{Extension, State};
 use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use axum::{Json, Router};
 use clarp_e2e::tunnel::{E2eSession, HostIdentity, MAX_PLAINTEXT, http};
+use serde_json::json;
 use tokio::sync::Semaphore;
 use tokio::time::timeout;
 use tower::ServiceExt as _;
+use zeroize::Zeroizing;
 
-use crate::edge::App;
+use crate::edge::{App, Principal};
 use crate::line::{Heard, Line, Socket, Told};
+use crate::pairing::Scope;
+
+/// Unforgeable request extension attached exclusively by `/e2e/tunnel` after verifying the
+/// E2E session handshake. Plaintext HTTP requests never carry this marker.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ViaE2eTunnel;
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(120);
@@ -161,7 +169,8 @@ async fn dispatch(
     }
     // No ConnectInfo or caller-provided routing headers. A tunnel principal is a remote device
     // even when the cloud proxy or tunnel client connects from loopback.
-    let request = request.body(Body::from(body.to_vec())).map_err(|_| ())?;
+    let mut request = request.body(Body::from(body.to_vec())).map_err(|_| ())?;
+    request.extensions_mut().insert(ViaE2eTunnel);
     timeout(HTTP_TIMEOUT, async {
         let response = tunnel
             .inner
@@ -179,4 +188,110 @@ async fn dispatch(
     })
     .await
     .map_err(|_| ())?
+}
+
+/// Inner routes for `/e2e/device-key`. Mounted on the inner router so plaintext HTTP requests
+/// hit these handlers and are explicitly rejected with `403 Forbidden` (missing `ViaE2eTunnel`).
+pub(crate) fn device_key_routes() -> Router<App> {
+    Router::new().route(
+        "/e2e/device-key",
+        get(device_key_status).post(receive_device_key),
+    )
+}
+
+fn require_tunnel_full_device(
+    app: &App,
+    principal: &Principal,
+    via_tunnel: Option<&ViaE2eTunnel>,
+) -> Result<String, Response> {
+    if via_tunnel.is_none() {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "error": "e2e_tunnel_required",
+                "message": "/e2e/device-key requires an attested /e2e/tunnel session"
+            })),
+        )
+            .into_response());
+    }
+    let Principal::Device {
+        device_id,
+        scope: Scope::Full,
+    } = principal
+    else {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "error": "paired_device_required",
+                "message": "/e2e/device-key requires a full-scope paired device"
+            })),
+        )
+            .into_response());
+    };
+    let is_human_device = app
+        .fleet
+        .directory()
+        .devices
+        .values()
+        .any(|d| d.device_id == *device_id && !d.agent_issued && d.scope == Scope::Full);
+    if !is_human_device {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "error": "paired_device_required",
+                "message": "agent-issued or revoked devices cannot release vault keys"
+            })),
+        )
+            .into_response());
+    }
+    Ok(device_id.clone())
+}
+
+async fn device_key_status(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    via_tunnel: Option<Extension<ViaE2eTunnel>>,
+) -> Response {
+    if let Err(resp) =
+        require_tunnel_full_device(&app, &principal, via_tunnel.as_ref().map(|e| &e.0))
+    {
+        return resp;
+    }
+    Json(app.managed.status()).into_response()
+}
+
+async fn receive_device_key(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    via_tunnel: Option<Extension<ViaE2eTunnel>>,
+    body: Bytes,
+) -> Response {
+    let device_id =
+        match require_tunnel_full_device(&app, &principal, via_tunnel.as_ref().map(|e| &e.0)) {
+            Ok(id) => id,
+            Err(resp) => return resp,
+        };
+    if body.len() != 32 {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "error": "invalid_key_length",
+                "message": "device key release payload must be exactly 32 raw bytes"
+            })),
+        )
+            .into_response();
+    }
+    let mut raw = Zeroizing::new([0u8; 32]);
+    raw.copy_from_slice(&body);
+    match app.managed.install_device_key(&device_id, raw) {
+        Ok(status) => (StatusCode::OK, Json(status)).into_response(),
+        Err(err) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({
+                "error": "vault_unlock_failed",
+                "message": err
+            })),
+        )
+            .into_response(),
+    }
 }

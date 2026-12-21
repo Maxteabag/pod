@@ -27,6 +27,8 @@ use super::*;
 #[derive(Clone)]
 pub struct App {
     pub e2e_identity: Option<Arc<clarp_e2e::tunnel::HostIdentity>>,
+    pub managed: Arc<crate::managed::ManagedRuntime>,
+    pub local_bridge: Arc<crate::local_bridge::LocalBridge>,
     pub capture: Arc<crate::diagnostics::Capture>,
     pub client_events: Arc<crate::client_events::Desk>,
     pub controller_actions: Arc<crate::controller_actions::Desk>,
@@ -247,6 +249,8 @@ pub fn router(app: App) -> Router {
         .merge(crate::past::routes())
         .merge(crate::connector::routes())
         .merge(crate::oauth_connectors::routes())
+        .merge(crate::privacy_e2e::device_key_routes())
+        .merge(crate::local_bridge::routes())
         .merge(crate::personas::routes())
         .merge(crate::portrait_generation::routes())
         .merge(crate::managed_skills::routes())

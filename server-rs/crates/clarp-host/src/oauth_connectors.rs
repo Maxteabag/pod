@@ -140,9 +140,10 @@ pub(crate) fn broker(app: &App) -> &Result<Broker> {
 
 fn enrolled(app: &App) -> bool {
     app.config.org_url.is_some()
-        || crate::config::EffectiveGateway::for_app(app).host_mode
-            == crate::config::HostMode::Managed
-        || std::env::var("POD_HOST_MODE").as_deref() == Ok("managed")
+        || (app.managed.connector_catalog_url().is_none()
+            && (crate::config::EffectiveGateway::for_app(app).host_mode
+                == crate::config::HostMode::Managed
+                || std::env::var("POD_HOST_MODE").as_deref() == Ok("managed")))
 }
 
 pub(crate) fn offered(app: &App) -> bool {

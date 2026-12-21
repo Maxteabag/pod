@@ -317,6 +317,7 @@ pub fn collect_loaded_skills(
     let canonical = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     let home_canon = canonical(home);
     let personal_dirs = [
+        home.join(".pod").join("skills"),
         home.join(".agents").join("skills"),
         home.join(".claude").join("skills"),
     ];

@@ -1,7 +1,9 @@
 //! Construct commands with the Host's child environment before the caller
 //! supplies its own arguments, I/O and environment overrides.
 use std::ffi::{OsStr, OsString};
+use std::path::PathBuf;
 use std::process::Command;
+use std::sync::{LazyLock, RwLock};
 
 pub const SESSION_ENV: &str = "CLAUDE_PWA_SESSION";
 pub const TURN_ENV: &str = "CLARP_PROVIDER_TURN";
@@ -26,7 +28,42 @@ pub const OWN_SECRETS: &[&str] = &[
     "POD_ORG_TOKEN",
     "POD_ORG_HOST_TOKEN",
     "CLARP_ORG_TOKEN",
+    "POD_GATEWAY_TOKEN",
+    "POD_GATEWAY_TOKEN_FILE",
 ];
+
+static PREPEND_PATHS: LazyLock<RwLock<Vec<PathBuf>>> = LazyLock::new(|| RwLock::new(Vec::new()));
+
+/// Registers a directory (such as `~/.pod/bin` in Managed Mode) to be prepended to `PATH`
+/// for all child processes launched through this crate, without mutating process-global env.
+pub fn register_prepend_path(dir: PathBuf) {
+    if let Ok(mut guard) = PREPEND_PATHS.write()
+        && !guard.contains(&dir)
+    {
+        guard.insert(0, dir);
+    }
+}
+
+/// Computes `PATH` with `extra` directories prepended ahead of `existing`, deduplicating entries.
+pub fn merge_prepend_paths(extra: &[PathBuf], existing: Option<&OsStr>) -> Option<OsString> {
+    if extra.is_empty() {
+        return existing.map(OsStr::to_os_string);
+    }
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for dir in extra {
+        if !dir.as_os_str().is_empty() && !dirs.contains(dir) {
+            dirs.push(dir.clone());
+        }
+    }
+    if let Some(existing) = existing {
+        for dir in std::env::split_paths(existing) {
+            if !dir.as_os_str().is_empty() && !dirs.contains(&dir) {
+                dirs.push(dir);
+            }
+        }
+    }
+    std::env::join_paths(dirs).ok()
+}
 
 /// The common part of the launch order, captured when the Host starts. A
 /// missing value explicitly removes the name. A turn then adds its own identity.
@@ -102,6 +139,16 @@ pub fn prepared(program: impl AsRef<OsStr>, keeps: Option<&[&str]>) -> Command {
             None => command.env_remove(name),
         };
     }
+    let allow_path = keeps.is_none_or(|permitted| permitted.contains(&"PATH"));
+    if allow_path
+        && let Ok(extra) = PREPEND_PATHS.read()
+        && !extra.is_empty()
+    {
+        let current = std::env::var_os("PATH");
+        if let Some(merged) = merge_prepend_paths(&extra, current.as_deref()) {
+            command.env("PATH", merged);
+        }
+    }
     command
 }
 
@@ -123,6 +170,8 @@ mod tests {
             "CLARP_TOOL_TOKEN",
             "POD_TOOL_TOKEN",
             "CLARP_AUTH_TOKEN",
+            "POD_GATEWAY_TOKEN",
+            "POD_GATEWAY_TOKEN_FILE",
         ] {
             assert!(
                 child
@@ -135,5 +184,27 @@ mod tests {
         assert!(child.get_envs().any(|(key, value)| {
             key == "CLARP_TOOL_TOKEN" && value == Some(OsStr::new("fixture-only"))
         }));
+    }
+
+    #[test]
+    fn merge_prepend_paths_puts_pod_bin_first_without_duplicates() {
+        let pod_bin = PathBuf::from("/home/user/.pod/bin");
+        let existing = std::env::join_paths([
+            PathBuf::from("/usr/local/bin"),
+            pod_bin.clone(),
+            PathBuf::from("/usr/bin"),
+        ])
+        .unwrap_or_default();
+        let merged = merge_prepend_paths(std::slice::from_ref(&pod_bin), Some(&existing))
+            .unwrap_or_default();
+        let parts: Vec<PathBuf> = std::env::split_paths(&merged).collect();
+        assert_eq!(
+            parts,
+            vec![
+                pod_bin,
+                PathBuf::from("/usr/local/bin"),
+                PathBuf::from("/usr/bin"),
+            ]
+        );
     }
 }
