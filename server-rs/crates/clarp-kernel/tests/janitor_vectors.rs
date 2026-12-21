@@ -179,7 +179,7 @@ fn a_scope_is_taken_or_refused_in_the_same_words() {
     for janitor in vectors["first_day"].as_array().unwrap() {
         let id = janitor["agent_id"].as_str().unwrap();
         known.insert(id.to_string(), json!(true));
-        if janitor["builtin_role"] == "tool-explainer" {
+        if janitor["builtin_role"] == "message-delegator" {
             explainer = id.to_string();
         }
     }

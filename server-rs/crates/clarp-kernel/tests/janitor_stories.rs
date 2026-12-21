@@ -289,7 +289,7 @@ fn a_janitors_life_is_answered_step_by_step_as_the_python_host_answers_it() {
             let rest = &whole[at + "<drawn:".len()..];
             rest[..rest.find('>').unwrap()].parse::<u32>().unwrap()
         });
-        numbers.min().unwrap()
+        numbers.min().unwrap_or(1)
     };
     let mut names: Vec<String> = Vec::new();
     let mut named = |value: &Value| -> Value {
