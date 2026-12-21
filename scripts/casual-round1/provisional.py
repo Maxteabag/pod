@@ -31,6 +31,8 @@ def run(args):
             host.ask('/agent-chat-view',dict(session=session,chat_view='casual'))
             def page(view='casual',extra=''):
                 return host.ask(f'/log?session={session}&view={view}'+extra)
+            question = "The replay couldn’t start because a program is missing?"
+            example = "Example output\n```\nThe replay could not start.\n```"
             cases=[
                 ('b',[B,BLOCKED],False,False,[PLAIN]),
                 ('a',[A,SECOND],False,False,[SECOND]),
@@ -44,6 +46,8 @@ def run(args):
                  [USEFUL,'If the replay failed to start, check setup.']),
                 ('mixed-unrelated',[USEFUL,'The build could not start.'],False,False,
                  [USEFUL,'The build could not start.']),
+                ('mixed-question',[USEFUL,question],False,False,[USEFUL,question]),
+                ('mixed-example',[USEFUL,example],False,False,[USEFUL,example]),
                 ('conditional-action',['I’ll run the replay only if approved. '+HOLD,SECOND],False,False,
                  ['I’ll run the replay only if approved. '+HOLD,SECOND]),
                 ('facts',[PARTIAL,SECOND],False,False,[PARTIAL,SECOND]),
