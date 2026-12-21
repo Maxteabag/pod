@@ -204,14 +204,10 @@ impl Actor {
         {
             return Ok(None);
         }
-        let Some(running) = self.live.as_mut().filter(|l| l.turn == expected) else {
-            return Ok(None);
-        };
-        let Some(trace) = running.trace_id.as_deref().filter(|s| !s.is_empty()) else {
-            return Ok(None);
-        };
         #[cfg(target_os = "linux")]
-        if running.steering.separate.is_none()
+        if let Some(running) = self.live.as_mut().filter(|l| l.turn == expected)
+            && running.steering.separate.is_none()
+            && let Some(trace) = running.trace_id.as_deref().filter(|s| !s.is_empty())
             && self.shown.current_turn_id() == Some(trace)
             && let Some(n) = running
                 .batches
@@ -219,6 +215,12 @@ impl Actor {
         {
             return Ok(Some(format!("Batch {n} is the latest I’ve seen finish.")));
         }
+        let Some(running) = self.live.as_ref().filter(|l| l.turn == expected) else {
+            return Ok(None);
+        };
+        let Some(trace) = running.trace_id.as_deref().filter(|s| !s.is_empty()) else {
+            return Ok(None);
+        };
         if replay_status {
             // Read after admission, alongside the note commit. Never let an
             // older completion stand in for a second, as yet unresolved run.
