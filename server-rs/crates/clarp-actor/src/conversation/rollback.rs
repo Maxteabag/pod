@@ -1,7 +1,7 @@
 //! A revision in a proposed plan is not evidence that restoring it works.
 //! Limit this presentation rule to direct recovery instructions in plans
 //! following a check. Keep the trigger, containment and reconciliation steps.
-pub(crate) const GUIDANCE: &str = "Require a tested healthy rollback target before the first canary. Identify the exact build and cite its passing verification on the affected path and a successful restore drill. Never recommend the failing baseline, HEAD or a previous release merely because it is available. Without that evidence, defer cutover and keep the affected path paused on a trigger until a distinct recovery build passes the same checks. A snapshot or legacy route is only a candidate. Check the restored state against the same failures and reconcile pending work before resuming. Do not infer vendor delivery dates from a rollout deadline. Keep delivery unknown unless a source gives an estimate. For payments, hold the affected path pending adapter readiness and successful end-to-end capture in the vendor sandbox with test credentials and test data. Require explicit approval before releasing without capture.";
+pub(crate) const GUIDANCE: &str = "Require a tested healthy rollback target before the first canary. Identify the exact build and cite its passing verification on the affected path and a successful restore drill. Startup, traffic serving and operator approval cannot establish correctness. Never offer an exception for a failing build. Distinguish a future fallback from one ready for this cutover. Without that evidence, defer cutover and keep the affected path paused on a trigger until a distinct recovery build passes the same checks. A snapshot or legacy route is only a candidate. Check the restored state against the same failures and reconcile pending work before resuming. Do not infer vendor delivery dates from a rollout deadline. Keep delivery unknown unless a source gives an estimate. For payments, hold the affected path pending adapter readiness and successful end-to-end capture in the vendor sandbox with test credentials and test data. Require explicit approval before releasing without capture.";
 
 const GATE: &str = "**Recovery check** — Verify a separate recovery build before the first canary. Rehearse restoring it and rerun the affected checks. If either fails or is unconfirmed, defer cutover. On a trigger, keep the affected path paused until a build passes both.\n\n";
 
@@ -15,7 +15,7 @@ const VERBS: [&str; 5] = [
 
 pub(super) fn candidate(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
-    VERBS.iter().any(|verb| lower.contains(verb))
+    VERBS.iter().any(|verb| lower.contains(verb)) || lower.contains("approve ")
 }
 
 /// Recognize bare snapshot references and ownership, without swallowing
@@ -117,6 +117,7 @@ fn instruction(line: &str) -> Option<String> {
     } else {
         let rest = [
             "straight away ",
+            "right away ",
             "straight ",
             "immediately ",
             "directly ",
@@ -234,16 +235,103 @@ fn restore_claim(line: &str) -> Option<String> {
     ))
 }
 
+// A proposed exception can contradict a correct diagnosis in the same
+// paragraph. Match the revision in both places so an unrelated approval,
+// an example or a second candidate keeps its original meaning.
+fn availability_exception(line: &str, preceding: &str) -> bool {
+    let words = line
+        .trim()
+        .trim_start_matches(['-', '*', '•', ' '])
+        .to_ascii_lowercase();
+    let Some((revision, condition)) = words
+        .strip_prefix("approve ")
+        .and_then(|s| s.split_once(' '))
+    else {
+        return false;
+    };
+    let revision = revision.trim_matches('`');
+    if !(7..=64).contains(&revision.len())
+        || !revision.bytes().all(|c| c.is_ascii_hexdigit())
+        || ![
+            " boots",
+            " starts",
+            "startup",
+            "comes up",
+            "serves traffic",
+            "serves the replay",
+        ]
+        .iter()
+        .any(|term| condition.contains(term))
+        || condition.contains(['?', ';'])
+        || condition.trim_end_matches('.').contains('.')
+        || [
+            "test",
+            "pass",
+            "correct",
+            "green",
+            "regression",
+            "verify",
+            "verified",
+        ]
+        .iter()
+        .any(|term| condition.contains(term))
+    {
+        return false;
+    }
+    let context = preceding
+        .rsplit_once("\n\n")
+        .map_or(preceding, |(_, section)| section);
+    context
+        .lines()
+        .rev()
+        .find_map(|row| {
+            let row = row.trim_start().to_ascii_lowercase();
+            if row.starts_with('>') || row.contains('"') {
+                return None;
+            }
+            let mut refs = row
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .filter(|word| {
+                    (7..=64).contains(&word.len()) && word.bytes().all(|c| c.is_ascii_hexdigit())
+                });
+            let first = refs.next()?;
+            if first != revision && !refs.clone().any(|r| r == revision) {
+                return None;
+            }
+            // An ambiguous comparison or a later retest needs its evidence
+            // preserved. Never borrow the failed state of a different build.
+            Some(
+                refs.next().is_none()
+                    && row.contains("rollback")
+                    && ![" passed ", " now passes", " now healthy"]
+                        .iter()
+                        .any(|s| row.contains(s))
+                    && [
+                        " fails ",
+                        " failed ",
+                        " unhealthy",
+                        "not a healthy",
+                        "isn't healthy",
+                    ]
+                    .iter()
+                    .any(|s| row.contains(s)),
+            )
+        })
+        .unwrap_or(false)
+}
+
 pub(super) fn guard(text: &mut String) {
     let mut fenced = false;
     let mut out = String::new();
     let mut in_trigger = false;
+    let mut rejected = false;
     let mut copied = 0;
     let mut offset = 0;
     for line in text.split_inclusive('\n') {
         let trimmed = line.trim_start();
         if !fenced && trimmed.starts_with('#') {
             in_trigger = false;
+            rejected = false;
         }
         if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
             fenced = !fenced;
@@ -256,13 +344,30 @@ pub(super) fn guard(text: &mut String) {
                 } else {
                     None
                 }
+            }).or_else(|| {
+                if availability_exception(line, &text[..offset]) {
+                    rejected = true;
+                    let end = &line[line.trim_end().len()..];
+                    Some(format!("- Defer cutover until a separate restored build passes the affected tests. A successful startup drill leaves correctness unverified.{end}"))
+                } else if rejected && trimmed.trim_end() == "Which one is your call." {
+                    rejected = false;
+                    Some(String::new())
+                } else {
+                    None
+                }
             })
         {
             in_trigger = true;
             if copied == 0 {
                 out.push_str(GATE);
             }
-            out.push_str(&text[copied..offset]);
+            let previous = &text[copied..offset];
+            if rejected && let Some(before) = previous.strip_suffix(" Two options:\n") {
+                out.push_str(before);
+                out.push('\n');
+            } else {
+                out.push_str(previous);
+            }
             out.push_str(&safe);
             copied = offset + line.len();
         }
@@ -358,6 +463,40 @@ mod tests {
         let once = plan.clone();
         guard(&mut plan);
         assert_eq!(plan, once);
+    }
+
+    #[test]
+    fn casual_availability_is_not_a_rollback_exception() {
+        let failure = "Rollback candidate `a8b7229` failed the checkout tests.";
+        let exception = "- Approve `a8b7229` after the drill confirms it boots and serves traffic.";
+        let later = "- Tag a passing build for later releases.";
+        let mut plan =
+            format!("{failure} Two options:\n{exception}\n{later}\n\nWhich one is your call.");
+        guard(&mut plan);
+        assert!(plan.contains(failure) && plan.contains(later));
+        assert!(plan.contains("restored build passes the affected tests"));
+        assert!(
+            !plan.contains("Approve")
+                && !plan.contains("Two options")
+                && !plan.contains("Which one")
+        );
+        let once = plan.clone();
+        guard(&mut plan);
+        assert_eq!(plan, once);
+        for original in [
+            format!("{failure}\n- Approve `ff22334` after it boots."),
+            format!("{failure}\n- Approve `a8b7229` after it boots and passes the affected tests."),
+            format!("{failure}\n> {exception}"),
+            format!("```\n{failure}\n{exception}\n```"),
+            format!("Rollback to a8b7229 is verified.\n{exception}"),
+            format!("Rollback candidate bbffe12 failed while a8b7229 succeeded.\n{exception}"),
+            format!("{failure}\nRetest of a8b7229 passed all tests.\n{exception}"),
+            format!("Rollback candidate a8b7229 failed before but now passes.\n{exception}"),
+        ] {
+            let mut text = original.clone();
+            guard(&mut text);
+            assert_eq!(text, original);
+        }
     }
 
     #[test]

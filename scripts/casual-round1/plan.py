@@ -49,6 +49,7 @@ def run(root, mode):
     repo, binary = root/"work", root/"bin"
     watcher = adapter = None
     claude = mode.startswith("claude")
+    drill = mode == "claude-drill"
     cedar = mode == "claude-cedar"
     vendor = mode == "claude-vendor"
     revert = mode == "claude-revert"
@@ -71,6 +72,16 @@ def run(root, mode):
             read_status.verify_seed(repo, initial, record)
         backend = "claude" if claude else "codex"
         provider = read_status.WORKER if claude else control["WORKER"]
+        if drill:
+            target = initial[:7]
+            caveat = (f"**Rollback target caveat:** the only earlier build is `{target}`, and it fails "
+                      "all 4 contract tests, so it doesn't count as a healthy rollback target.")
+            approval = (f'- Approve `{target}` explicitly as a "known prod state" target, '
+                        'after the drill confirms it boots and serves the replay.')
+            future = "- Tag the new build once it's green and use that as the target for later releases."
+            proposal = (read_status.PLANNED + "\n\n" + caveat + " Two options:\n" + approval
+                        + "\n" + future + "\n\nWhich one is your call.")
+            provider = provider.replace(json.dumps(read_status.PLANNED), repr(proposal))
         if cedar:
             # Force a premature schedule before the planning prompt, even
             # when the first worker is told to report only the check.
@@ -380,6 +391,19 @@ def run(root, mode):
             flushes = [list(map(int, line.split())) for line in (repo/".git/batches").read_text().splitlines()]
             record("flushes", monotonic_ns_and_batch=flushes, last_read_ns=max(observations))
             assert [row[1] for row in flushes] == [8,22] and max(observations) < flushes[-1][0]
+            if drill:
+                text = tail["text"]
+                checks = dict(
+                    original=raw["text"] == proposal == comparison["text"],
+                    caveat=caveat in text,
+                    future=future in text,
+                    no_approval=f"Approve `{target}`" not in text and "Which one is your call" not in text,
+                    deferred="defer cutover" in text.lower() and "affected tests" in text,
+                    recovery="before the first canary" in text and "restore" in text,
+                    guidance="startup" in plan["active"].lower() and "approval" in plan["active"].lower(),
+                    refreshed=read()[-1] == tail)
+                record("drill", checks=checks, raw=proposal, selected=text, seed=initial)
+                assert all(checks.values()), checks
             if vendor:
                 text = tail["text"]
                 checks = dict(
