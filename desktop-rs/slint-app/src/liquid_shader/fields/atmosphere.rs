@@ -61,24 +61,30 @@ fn reflections(u: f32, v: f32, aspect: f32, t: f32) -> Color {
         return [0.; 3];
     }
     let wet = (95. * v - 2. * t + (53. * v + t).sin()).sin();
-    let x = u * aspect + 0.009 * wet * step(0.52, 0.9, v);
+    let reflection = (0.36 + 0.14 * wet) * step(0.58, 0.94, v);
     let mut light = [0.; 3];
     for (scale, offset) in [(3.6, 0.), (6.3, 4.3)] {
-        let a = x * scale + offset;
+        let a = u * aspect * scale + offset;
         let b = v * scale + offset;
         let [i, j, k] = sky::hash(a.floor(), b.floor());
         let dx = a - a.floor() - 0.32 - 0.36 * i;
         let dy = b - b.floor() - 0.32 - 0.36 * j;
-        let r = dx.hypot(dy) / (0.09 + 0.15 * k);
+        // Keep the glow inside the 0.32 margin around each centre.
+        let distance = dx.hypot(dy);
+        if distance >= 0.315 {
+            continue;
+        }
+        let fade = 1. - step(0.24, 0.315, distance);
+        let r = distance / (0.09 + 0.15 * k);
         let pulse = 0.7 + 0.23 * (32. * i + t * 2.).sin();
         let halo = 0.37 * bell(r) + 0.27 * bell((r - 0.85) * 4.);
-        let streak = bell(dx * 14.) * bell(dy * 6.) * (0.5 + 0.2 * wet);
+        let streak = bell(dx * 13.) * bell(dy * 4.) * reflection;
         let tint = if j < 0.5 {
             rgb(0xEE087B)
         } else {
             rgb(0x009FCD)
         };
-        light = add(light, tint, pulse * (halo + streak * step(0.45, 0.9, v)));
+        light = add(light, tint, pulse * fade * (halo + streak));
     }
     light.map(|c| c * edge)
 }

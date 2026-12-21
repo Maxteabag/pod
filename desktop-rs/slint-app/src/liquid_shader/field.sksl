@@ -531,18 +531,24 @@ float3 atmosphericBackdrop(float3 canvas, float2 position, float id) {
     } else if (id < 18.5) {
         float2 p = uv * backdropScale(size);
         float wet = sin(95.0 * v - 2.0 * t + sin(53.0 * v + t));
-        p.x += 0.009 * wet * smoothstep(0.52, 0.9, v);
+        // Ripple the reflected intensity only. Displacing the grid bends
+        // the round lenses into chevrons near the bottom of the window.
+        float reflection = (0.36 + 0.14 * wet) * smoothstep(0.58, 0.94, v);
         light = float3(0);
         for (int i = 0; i < 2; ++i) {
             float2 grid = p * (3.6 + float(i) * 2.7) + float(i) * 4.3;
             float3 seed = skyHash(floor(grid));
             float2 q = fract(grid) - 0.32 - 0.36 * seed.xy;
-            float r = length(q) / (0.09 + 0.15 * seed.z);
+            // Every centre is at least 0.32 from all four cell boundaries.
+            // Fade both contributions to zero before the seed can change.
+            float distanceToLight = length(q);
+            float fade = 1.0 - smoothstep(0.24, 0.315, distanceToLight);
+            float r = distanceToLight / (0.09 + 0.15 * seed.z);
             float pulse = 0.7 + 0.23 * sin(32.0 * seed.x + t * 2.0);
             float halo = 0.37 * bell(r) + 0.27 * bell((r - 0.85) * 4.0);
-            float streak = bell(q.x * 14.0) * bell(q.y * 6.0) * (0.5 + 0.2 * wet);
+            float streak = bell(q.x * 13.0) * bell(q.y * 4.0) * reflection;
             light += (seed.y < 0.5 ? rgb(238, 8, 123) : rgb(0, 159, 205))
-                   * pulse * (halo + streak * smoothstep(0.45, 0.9, v));
+                   * pulse * fade * (halo + streak);
         }
         light *= smoothstep(0.14, 0.50, abs(u - 0.5));
     } else if (id < 19.5) {
