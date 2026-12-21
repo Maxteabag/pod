@@ -332,6 +332,7 @@ export component HostDownPage inherits Rectangle {
                     }
                     if !root.panel.first-run || root.panel.back: DownIcon { kind: root.panel.back ? "" : root.panel.icon; warning: root.panel.warning && !root.panel.back; width: Grid.u20; height: Grid.u20; }
                     Text {
+                        font-family: Palette.chrome-family;
                         // i18n: First-run onboarding page title when no local Pod Host is running yet
                         text: root.panel.first-run && !root.panel.back ? @tr("Welcome to Pod") : HostDownBridge.title(root.panel);
                         color: Palette.chrome-text;

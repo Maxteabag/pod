@@ -264,9 +264,9 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                     padding-left: Space.normal;
                     padding-right: Space.normal;
                     spacing: Space.tight;
-                    Text { text: "‹"; color: Palette.chrome-text; font-size: ChromeText.detail; font-weight: 600; vertical-alignment: center; }
+                    Text { font-family: Palette.chrome-family; text: "‹"; color: Palette.chrome-text; font-size: ChromeText.detail; font-weight: 600; vertical-alignment: center; }
                     // i18n: artifact side panel, short back-to-list label
-                    Text { text: @tr("All"); color: Palette.chrome-text; font-size: ChromeText.note; font-weight: 500; vertical-alignment: center; }
+                    Text { font-family: Palette.chrome-family; text: @tr("All"); color: Palette.chrome-text; font-size: ChromeText.note; font-weight: 500; vertical-alignment: center; }
                 }
                 back-touch := TooltipArea {
                     tip: @tr("All artifacts");
@@ -277,6 +277,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 }
             }
             Text {
+                font-family: Palette.chrome-family;
                 horizontal-stretch: 1;
                 min-width: 0px;
                 // i18n: artifact side panel, default title
@@ -301,6 +302,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 accessible-label: @tr("Reset zoom");
                 accessible-action-default => { ArtifactPanelBridge.zoom-reset(); }
                 zoom-ind := Text {
+                    font-family: Palette.chrome-family;
                     text: ArtifactPanelBridge.zoom-label;
                     color: Palette.accent;
                     font-size: ChromeText.caption;
@@ -393,7 +395,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                                     // i18n: artifact side panel, zoom out
                                     accessible-label: @tr("Zoom out");
                                     accessible-action-default => { ArtifactPanelBridge.zoom-out(); }
-                                    Text { text: "−"; color: Palette.chrome-text; font-size: ChromeText.label; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                    Text { font-family: Palette.chrome-family; text: "−"; color: Palette.chrome-text; font-size: ChromeText.label; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                                     zoom-out-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.zoom-out(); } }
                                 }
                                 Rectangle {
@@ -409,6 +411,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                                     accessible-label: @tr("Reset zoom");
                                     accessible-action-default => { ArtifactPanelBridge.zoom-reset(); }
                                     zoom-pct := Text {
+                                        font-family: Palette.chrome-family;
                                         text: ArtifactPanelBridge.zoom-label;
                                         color: ArtifactPanelBridge.zoom != 1.0 ? Palette.accent : Palette.muted;
                                         font-size: ChromeText.caption;
@@ -430,7 +433,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                                     // i18n: artifact side panel, zoom in
                                     accessible-label: @tr("Zoom in");
                                     accessible-action-default => { ArtifactPanelBridge.zoom-in(); }
-                                    Text { text: "+"; color: Palette.chrome-text; font-size: ChromeText.label; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                    Text { font-family: Palette.chrome-family; text: "+"; color: Palette.chrome-text; font-size: ChromeText.label; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                                     zoom-in-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.zoom-in(); } }
                                 }
                             }
@@ -547,6 +550,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                     spacing: Space.small;
                     padding-top: Space.pin;
                     Text {
+                        font-family: Palette.chrome-family;
                         // i18n: artifact overflow menu label for declared network origins on an HTML report
                         text: @tr("Network access") + ":";
                         color: Palette.muted;
@@ -558,7 +562,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                         horizontal-stretch: 1;
                         text: ArtifactPanelBridge.network-access-info;
                         color: Palette.faint;
-                        font-family: Palette.code-family;
+                        font-family: Palette.chrome-family;
                         font-size: ChromeText.caption;
                         overflow: elide;
                         vertical-alignment: center;
@@ -692,7 +696,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                             y: Space.pin;
                             border-radius: Look.inner-radius(Design.chip, parent.height, Space.pin);
                             background: vprev-touch.has-hover ? Palette.hover : transparent;
-                            Text { text: "‹"; color: Palette.chrome-text; font-size: ChromeText.label; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                            Text { font-family: Palette.chrome-family; text: "‹"; color: Palette.chrome-text; font-size: ChromeText.label; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                             vprev-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.step-version(-1); } }
                         }
                         Rectangle {
@@ -713,6 +717,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                                 cross-axis-alignment: center;
                                 spacing: Space.small;
                                 Text {
+                                    font-family: Palette.chrome-family;
                                     text: ArtifactPanelBridge.version-label;
                                     color: Palette.chrome-text;
                                     font-size: ChromeText.caption;
@@ -741,7 +746,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                             y: Space.pin;
                             border-radius: Look.inner-radius(Design.chip, parent.height, Space.pin);
                             background: vnext-touch.has-hover ? Palette.hover : transparent;
-                            Text { text: "›"; color: Palette.chrome-text; font-size: ChromeText.label; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                            Text { font-family: Palette.chrome-family; text: "›"; color: Palette.chrome-text; font-size: ChromeText.label; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                             vnext-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.step-version(1); } }
                         }
                     }
@@ -773,7 +778,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                             accessible-id: "artifact-panel-prev";
                             // i18n: artifact side panel, previous artifact
                             accessible-label: @tr("Previous artifact");
-                            Text { text: "‹"; color: Palette.chrome-text; font-size: ChromeText.control; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                            Text { font-family: Palette.chrome-family; text: "‹"; color: Palette.chrome-text; font-size: ChromeText.control; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                             prev-touch := TooltipArea {
                                 tip: @tr("Previous artifact");
                                 shortcut-context: "artifact-viewer";
@@ -783,6 +788,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                             }
                         }
                         page-count := Text {
+                            font-family: Palette.chrome-family;
                             // i18n: artifact side panel, pager label showing active artifact index and total count
                             text: @tr("{} / {}", ArtifactPanelBridge.current-index + 1, ArtifactPanelBridge.total-count);
                             color: Palette.muted;
@@ -799,7 +805,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                             accessible-id: "artifact-panel-next";
                             // i18n: artifact side panel, next artifact
                             accessible-label: @tr("Next artifact");
-                            Text { text: "›"; color: Palette.chrome-text; font-size: ChromeText.control; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                            Text { font-family: Palette.chrome-family; text: "›"; color: Palette.chrome-text; font-size: ChromeText.control; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                             next-touch := TooltipArea {
                                 tip: @tr("Next artifact");
                                 shortcut-context: "artifact-viewer";
@@ -832,13 +838,15 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                         padding-right: Space.normal;
                         spacing: Space.normal;
                         Text {
+                            font-family: Palette.chrome-family;
                             text: ver.label;
                             color: ver.active ? Palette.accent : Palette.chrome-text;
                             font-size: ChromeText.note;
-                            font-weight: 700;
+                            font-weight: 600;
                             vertical-alignment: center;
                         }
                         Text {
+                            font-family: Palette.chrome-family;
                             text: ver.summary;
                             color: Palette.muted;
                             font-size: ChromeText.note;
@@ -847,6 +855,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                             vertical-alignment: center;
                         }
                         if ver.stamp != "": Text {
+                            font-family: Palette.chrome-family;
                             text: ver.stamp;
                             color: Palette.faint;
                             font-size: ChromeText.micro;

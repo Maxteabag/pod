@@ -23,6 +23,7 @@ export component TonePill inherits Rectangle {
     border-width: Grid.pixel;
     border-color: root.tint.with-alpha(0.32);
     pill-text := Text {
+        font-family: Palette.chrome-family;
         text: root.label;
         color: root.tint;
         font-size: ChromeText.note;

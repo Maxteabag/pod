@@ -1,14 +1,9 @@
-//! Check the painted rim independently of the pane. A title can be
-//! inside its pane yet cross the left stroke of a floating header.
+//! Check the full-width header and the ink and actions inside its stroke.
 use super::*;
 use crate::{AppWindow, Design, Look, Palette};
 use beauty_compiler::geometry::Box2;
 use chrome_layout_checks::placeholders::border_width;
 use i_slint_core::{item_tree::ItemRc, window::WindowInner};
-
-fn midpoint(b: Rect) -> f32 {
-    b.1 + b.3 / 2.
-}
 
 pub(in crate::e2e) fn header(window: &AppWindow) {
     let look = window.global::<Look>();
@@ -27,29 +22,18 @@ pub(in crate::e2e) fn header(window: &AppWindow) {
     else {
         return check(false, "glass header actions are visible");
     };
-    let mut rim = None;
-    row_overlap_checks::visit(&tree, &mut |it| {
-        if !it.is_visible() || rim.is_some() {
-            return true;
-        }
-        let b = row_overlap_checks::rect(it);
-        if (midpoint(b) - midpoint(title)).abs() <= 1.
-            && (b.3 - look.get_header_height() + 4.).abs() <= 1.
-            && b.0 < title.0 + title.2
-            && b.0 + b.2 > menu.0
-            && border_width(it) > 0.
-        {
-            rim = Some((b, border_width(it)));
-            return true;
-        }
-        false
-    });
-    let Some((frame, stroke)) = rim else {
-        return check(
-            false,
-            &format!("visible glass border next to {title:?} and {menu:?}"),
-        );
+    let Some(header) = chrome_layout_checks::descendant(&tree, &format!("pane-header:{id}")) else {
+        return check(false, "full-width header is present");
     };
+    let frame = row_overlap_checks::rect(&header);
+    let stroke = border_width(&header);
+    check(
+        area("chat").is_some_and(|chat| {
+            (frame.0 - chat.0).abs() <= 0.5 && (frame.2 - chat.2).abs() <= 0.5
+                && (frame.3 - look.get_header_height()).abs() <= 0.5
+        }),
+        "glass header covers exactly the transcript width and header height",
+    );
     let image = headless::frame_rgb();
     let scale = window.window().scale_factor();
     let px = |v: f32| (v * scale).round() as u32;

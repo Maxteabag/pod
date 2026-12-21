@@ -8,6 +8,8 @@ use crate::{
 
 mod backdrop;
 mod verify;
+#[cfg(feature = "slint-audit")]
+pub(crate) use verify::SurfaceAudit;
 pub use backdrop::{raster, raster_into};
 pub use verify::{Proof, proof, summary, validate};
 

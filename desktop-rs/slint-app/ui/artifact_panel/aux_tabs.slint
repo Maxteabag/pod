@@ -166,7 +166,8 @@ export component ArtifactPanelJobsTab inherits VerticalLayout {
                 text: @tr("BACKGROUND JOBS");
                 color: Palette.faint;
                 font-size: ChromeText.micro;
-                font-weight: 700;
+                font-family: Palette.chrome-family;
+                font-weight: 600;
                 letter-spacing: Grid.optical0_6;
             }
             for job in root.active-body && ArtifactPanelBridge.aux-tab == "jobs" ? ArtifactPanelBridge.aux-jobs : root.empty-jobs: Rectangle {
@@ -247,7 +248,8 @@ export component ArtifactPanelJobsTab inherits VerticalLayout {
                 text: @tr("SUBAGENTS");
                 color: Palette.faint;
                 font-size: ChromeText.micro;
-                font-weight: 700;
+                font-family: Palette.chrome-family;
+                font-weight: 600;
                 letter-spacing: Grid.optical0_6;
             }
             for helper in root.active-body && ArtifactPanelBridge.aux-tab == "jobs" ? ArtifactPanelBridge.aux-helpers : root.empty-helpers: Rectangle {
@@ -497,7 +499,8 @@ export component ArtifactPanelSourcesTab inherits VerticalLayout {
                                 text: src.index;
                                 color: Palette.accent;
                                 font-size: ChromeText.micro;
-                                font-weight: 700;
+                                font-family: Palette.chrome-family;
+                                font-weight: 600;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                             }
@@ -512,7 +515,8 @@ export component ArtifactPanelSourcesTab inherits VerticalLayout {
                                 text: src.kind == "file" ? "FILE" : "WEB";
                                 color: src.kind == "file" ? Palette.success : Palette.muted;
                                 font-size: 9.5 * Look.unit;
-                                font-weight: 700;
+                                font-family: Palette.chrome-family;
+                                font-weight: 600;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                             }

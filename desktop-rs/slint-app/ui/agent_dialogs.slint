@@ -208,7 +208,7 @@ export component AssignAgentDialog inherits Modal {
                     height: self.preferred-height;
                     spacing: Space.room;
                     // i18n: Assign contact dialog, title at the top: the dialog picks which agent contact runs this chat (verb phrase)
-                    Text { text: @tr("Assign contact"); color: Palette.text; font-size: ChromeText.headline; }
+                    Text { font-family: Palette.chrome-family; text: @tr("Assign contact"); color: Palette.text; font-size: ChromeText.headline; }
                     Radio {
                         // i18n: Assign contact dialog, radio option: Clarp picks a contact by itself
                         text: @tr("Automatic");
@@ -396,6 +396,7 @@ export component QueueDialog inherits Modal {
                 spacing: Space.pin;
                 horizontal-stretch: 1;
                 Text {
+                    font-family: Palette.chrome-family;
                     // i18n: Queued messages dialog, title at the top (noun: the messages waiting to be sent to the agent)
                     text: @tr("Queued messages");
                     color: Palette.text;

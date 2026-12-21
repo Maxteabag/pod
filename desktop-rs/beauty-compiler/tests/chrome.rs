@@ -121,7 +121,7 @@ fn hover_layer_is_unique_and_last_in_each_window() {
         assert!(purity::inspect(&source).unwrap_err().contains("F:"));
     }
     purity::inspect(
-        "component Detached inherits Window { MediaPlayer {} if TooltipState.visible: TooltipOverlay {} }",
+        "component Detached inherits Window { background: Palette.screen; MediaPlayer {} if TooltipState.visible: TooltipOverlay {} }",
     )
     .unwrap();
 }
@@ -449,7 +449,7 @@ fn density_cannot_consume_the_story_outset() {
 #[test]
 fn shared_lane_and_busy_indicator_keep_their_own_roles() {
     let name = "component Row inherits Rectangle {
-        Text { text: root.chat.name; color: root.chat.busy && !root.cursor ? Palette.accent : Palette.chrome-text; }
+        Text { text: root.chat.name; font-family: Palette.chrome-family; color: root.chat.busy && !root.cursor ? Palette.accent : Palette.chrome-text; }
     }";
     rejects_change("busy hue", name, "Palette.accent", "Palette.success");
     let row = include_str!("../../slint-app/ui/sidebar/row.slint");

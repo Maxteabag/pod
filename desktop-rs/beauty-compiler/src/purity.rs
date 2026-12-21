@@ -6,17 +6,41 @@ use i_slint_compiler::{
 };
 use std::{fs, path::Path};
 
-mod layout;
+pub(crate) mod layout;
+use crate::surfaces::SurfaceAudit;
 
 pub fn inspect(source: &str) -> Result<(), String> {
+    let mut surfaces = SurfaceAudit::default();
+    let mut problems = vec![];
+    inspect_file(
+        Path::new("snippet.slint"),
+        source,
+        &mut surfaces,
+        &mut problems,
+    );
+    surfaces.finish(&mut problems, false);
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems.join("\n"))
+    }
+}
+
+fn inspect_file(
+    path: &Path,
+    source: &str,
+    surfaces: &mut SurfaceAudit,
+    problems: &mut Vec<String>,
+) {
     let mut diag = BuildDiagnostics::default();
     let root = parser::parse(source.to_owned(), None, &mut diag);
     if diag.has_errors() {
-        return Err(diag.to_string_vec().join("\n"));
+        problems.extend(diag.to_string_vec());
+        return;
     }
-    let mut problems = vec![];
-    crate::dense::inspect(&root, &mut problems);
-    layout::inspect(&root, source, &mut problems);
+    surfaces.record(path, &root, source);
+    crate::dense::inspect(&root, problems);
+    layout::inspect(&root, source, problems);
     for node in root.descendants() {
         for item in node.children_with_tokens() {
             let Some(token) = item.as_token() else {
@@ -149,11 +173,6 @@ pub fn inspect(source: &str) -> Result<(), String> {
             _ => {}
         }
     }
-    if problems.is_empty() {
-        Ok(())
-    } else {
-        Err(problems.join("\n"))
-    }
 }
 
 // Ordered control points make both cubic coordinates nondecreasing for
@@ -191,7 +210,9 @@ fn raw_length(value: &str) -> bool {
 pub fn audit(dir: &Path) {
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut problems = vec![];
-    scan(dir, &mut problems);
+    let mut surfaces = SurfaceAudit::default();
+    scan(dir, &mut surfaces, &mut problems);
+    surfaces.finish(&mut problems, true);
     problems.sort();
     assert!(
         problems.is_empty(),
@@ -200,7 +221,7 @@ pub fn audit(dir: &Path) {
     );
 }
 
-fn scan(dir: &Path, problems: &mut Vec<String>) {
+fn scan(dir: &Path, surfaces: &mut SurfaceAudit, problems: &mut Vec<String>) {
     for file in fs::read_dir(dir).unwrap() {
         let entry = file.unwrap();
         let path = entry.path();
@@ -211,16 +232,16 @@ fn scan(dir: &Path, problems: &mut Vec<String>) {
             path.display()
         );
         if kind.is_dir() {
-            scan(&path, problems);
+            scan(&path, surfaces, problems);
         } else if path.extension().is_some_and(|ext| ext == "slint") {
             let source = fs::read_to_string(&path).unwrap();
-            if let Err(errors) = inspect(&source) {
-                problems.extend(
-                    errors
-                        .lines()
-                        .map(|error| format!("{}:{error}", path.display())),
-                );
-            }
+            let mut errors = vec![];
+            inspect_file(&path, &source, surfaces, &mut errors);
+            problems.extend(
+                errors
+                    .iter()
+                    .map(|error| format!("{}:{error}", path.display())),
+            );
         }
     }
 }

@@ -9,10 +9,11 @@ mod desktop;
 mod meter;
 mod placeholders;
 mod shapes;
+mod typography;
 
 use i_slint_compiler::parser::{SyntaxKind as K, SyntaxNode as Node};
 
-fn expression(node: &Node) -> String {
+pub(crate) fn expression(node: &Node) -> String {
     node.node
         .descendants_with_tokens()
         .filter_map(|t| t.into_token())
@@ -21,7 +22,7 @@ fn expression(node: &Node) -> String {
         .collect()
 }
 
-fn kind(node: &Node) -> String {
+pub(crate) fn kind(node: &Node) -> String {
     node.child_node(K::QualifiedName)
         .map_or_else(String::new, |n| expression(&n))
 }
@@ -30,11 +31,11 @@ fn ancestors(node: &Node) -> impl Iterator<Item = Node> {
     std::iter::successors(node.parent(), Node::parent)
 }
 
-fn elements(node: &Node) -> impl Iterator<Item = Node> {
+pub(crate) fn elements(node: &Node) -> impl Iterator<Item = Node> {
     ancestors(node).filter(|n| n.kind() == K::Element)
 }
 
-fn visible_when(element: &Node) -> Option<String> {
+pub(crate) fn visible_when(element: &Node) -> Option<String> {
     ancestors(element)
         .take_while(|n| n.kind() != K::Element)
         .find(|n| n.kind() == K::ConditionalElement)
@@ -54,7 +55,7 @@ fn matches(node: &Node, expected: &[(&str, &str)]) -> bool {
         .all(|(key, value)| binding(node, key).as_deref() == Some(*value))
 }
 
-fn binding(node: &Node, name: &str) -> Option<String> {
+pub(crate) fn binding(node: &Node, name: &str) -> Option<String> {
     node.children().find_map(|n| {
         let key = match n.kind() {
             K::Binding => n.child_text(K::Identifier)?.to_string(),
@@ -70,7 +71,7 @@ fn binding(node: &Node, name: &str) -> Option<String> {
 
 // The high end of the height range is enough to expose a top-pinned
 // item, even if it happens to fit exactly in the smallest theme.
-fn length(value: &str) -> Option<f32> {
+pub(crate) fn length(value: &str) -> Option<f32> {
     match value {
         "Grid.pixel" => Some(1.),
         "Space.pin" | "Design.stroke" => Some(2.),
@@ -378,6 +379,7 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
     scroll::check(element, component, &ty, report);
     desktop::check(element, component, &ty, report);
     shapes::check(element, component, &ty, report);
+    typography::check(element, component, &ty, report);
     placeholders::check(element, component, &ty, report);
     if ty == "PopupWindow"
         && !matches!(

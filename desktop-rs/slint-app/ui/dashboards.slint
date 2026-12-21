@@ -11,7 +11,7 @@ export { NativeBridge, DashBand, DashColumn, DashChoice, DashboardListItem, Dash
 
 export component Dashboards inherits Rectangle {
     callback close();
-    background: Palette.window;
+    background: Palette.screen;
     public function take-focus() { keys.focus(); }
     out property <bool> focused: keys.has-focus;
     property <length> max-content-width: Grid.u680;
@@ -47,6 +47,7 @@ export component Dashboards inherits Rectangle {
                 padding-right: Space.large;
                 spacing: Space.room;
                 Text {
+                    font-family: Palette.chrome-family;
                     // i18n: Dashboard library, page heading in uppercase and regular display styles
                     text: @tr("Dashboards");
                     color: Palette.text;
@@ -56,6 +57,7 @@ export component Dashboards inherits Rectangle {
                     vertical-alignment: center;
                 }
                 Text {
+                    font-family: Palette.chrome-family;
                     // i18n: Dashboard library, count of dashboards on the selected Host
                     text: @tr("{n} dashboard" | "{n} dashboards" % DashboardsBridge.dashboards.length);
                     color: Palette.muted;
@@ -335,6 +337,7 @@ export component Dashboards inherits Rectangle {
                                     spacing: Space.room;
                                     alignment: center;
                                     Text {
+                                        font-family: Palette.chrome-family;
                                         // i18n: Dashboard library, empty detail heading when a Host has no custom dashboards
                                         text: @tr("No custom dashboards on this Host yet");
                                         color: Palette.text;
