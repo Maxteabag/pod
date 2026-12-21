@@ -146,6 +146,13 @@ impl std::fmt::Display for Refusal {
                 let label = definition(other).map_or_else(|| other.to_owned(), |d| d.label);
                 let mut places: Vec<String> = Vec::new();
                 for clash in clashes.iter().filter(|c| c.actions[0] == other) {
+                    // An inherited binding can collide in every descendant.
+                    // Name the outer conflict once, retaining unrelated contexts.
+                    if super::chain(clash.state).into_iter().skip(1).any(|parent| {
+                        clashes.iter().any(|c| c.state == parent && c.key == clash.key && c.actions == clash.actions)
+                    }) {
+                        continue;
+                    }
                     let place = context_name(clash.state);
                     if !places.contains(&place) {
                         places.push(place);

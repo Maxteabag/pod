@@ -68,6 +68,15 @@ export component KeymapEditor inherits Modal {
     in-out property <string> profile;
     out property <bool> json-focused: json.has-focus || search-box.has-focus;
     property <bool> show-json: false;
+    property <bool> short-card: root.visible-card-height < Grid.u240;
+    // Slash search is driven by the window. Keep pointer edits and their
+    // cursor position intact when the bridge echoes the same text.
+    changed filter => {
+        if (search-box.text != root.filter) {
+            search-box.text = root.filter;
+            search-box.cursor-to-end();
+        }
+    }
     callback clicked(string);
     callback rebind(string);
     callback context-step(int);
@@ -94,8 +103,8 @@ export component KeymapEditor inherits Modal {
     // Holds the keyboard while no field has it (the window reads the keys).
     list := FocusScope { width: 0; height: 0; }
     VerticalLayout {
-        padding: Space.wide;
-        spacing: Space.room;
+        padding: root.short-card ? Space.room : Space.wide;
+        spacing: root.short-card ? Space.small : Space.room;
         HorizontalLayout {
             spacing: Space.medium;
             // i18n: Key bindings editor, title (noun, plural: which keys do what)
@@ -167,7 +176,7 @@ export component KeymapEditor inherits Modal {
                 edited(text) => { root.filter-edited(text); }
                 accepted => { list.focus(); }
             }
-            if root.count != "": Text {
+            if root.rows.length > 0 && root.count != "": Text {
                 text: root.count;
                 color: Palette.muted;
                 font-size: ChromeText.small;
@@ -176,12 +185,24 @@ export component KeymapEditor inherits Modal {
         }
         Rectangle {
             vertical-stretch: 1;
-            min-height: Grid.u120;
+            // Leave room for the capture prompt, conflict or profile.
+            min-height: Grid.u18 + 2 * Space.small;
             background: Glass.layer;
             border-width: Grid.pixel;
             border-color: Palette.rule;
             border-radius: Look.r-menu;
             clip: true;
+            if root.rows.length == 0: Text {
+                width: parent.width;
+                height: parent.height;
+                // i18n: Key bindings editor, no actions match the current filter
+                text: @tr("search.no_results" => "No results");
+                accessible-id: "keymap-no-results";
+                color: Palette.muted;
+                font-size: ChromeText.label;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
             bindings := ListView {
                 x: Space.small;
                 y: Space.small;
@@ -250,6 +271,7 @@ export component KeymapEditor inherits Modal {
             }
         }
         if root.status != "": Rectangle {
+            accessible-id: "keymap-status";
             height: Grid.u16;
             border-radius: Look.r-chip;
             background: Palette.accent.with-alpha(0.12);
@@ -261,7 +283,13 @@ export component KeymapEditor inherits Modal {
                 Text { font-size: ChromeText.detail; text: root.status; color: Palette.text; vertical-alignment: center; overflow: elide; }
             }
         }
-        if root.error != "": Text { font-size: ChromeText.detail; text: root.error; color: Palette.danger; wrap: word-wrap; }
+        if root.error != "": Text {
+            accessible-id: "keymap-error";
+            font-size: ChromeText.detail;
+            text: root.error;
+            color: Palette.danger;
+            wrap: word-wrap;
+        }
         // Collapsible Profile JSON disclosure (keeps bindings list spacious by default).
         HorizontalLayout {
             spacing: Space.normal;
@@ -299,7 +327,7 @@ export component KeymapEditor inherits Modal {
         }
         json := Editor {
             visible: root.show-json;
-            height: root.show-json ? Grid.u55 : 0px;
+            height: !root.show-json ? 0px : root.short-card ? Grid.u40 : Grid.u55;
             text <=> root.profile;
             font-family: Palette.code-family;
             // i18n: Key bindings editor, accessibility label of the text box holding the key profile as JSON (JSON left as is)
@@ -315,7 +343,7 @@ export component KeymapEditor inherits Modal {
             TextButton { accessible-id: "keymap-reset"; text: @tr("Reset defaults"); danger: true; clicked => { root.reset(); } }
             Rectangle { horizontal-stretch: 1; }
             // i18n: Key bindings editor, main button (finish and close; OS-standard "Done")
-            TextButton { text: @tr("Done"); primary: true; clicked => { root.done(); } }
+            TextButton { accessible-id: "keymap-done"; text: @tr("Done"); primary: true; clicked => { root.done(); } }
         }
     }
 }

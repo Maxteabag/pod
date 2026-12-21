@@ -1,0 +1,27 @@
+#. Key bindings editor
+msgid "Previous context"
+msgstr "पिछला संदर्भ"
+
+#. Key bindings editor
+msgid "Next context"
+msgstr "अगला संदर्भ"
+
+#. Key bindings editor
+msgid "Filter actions…"
+msgstr "कार्रवाइयाँ फ़िल्टर करें…"
+
+#. Key bindings editor
+msgid "Filter key bindings"
+msgstr "कीबोर्ड शॉर्टकट फ़िल्टर करें"
+
+#. Key bindings editor
+msgid "Click to rebind"
+msgstr "शॉर्टकट बदलने के लिए क्लिक करें"
+
+#. Key bindings editor
+msgid "Profile JSON (import / export)"
+msgstr "प्रोफ़ाइल JSON (इंपोर्ट या एक्सपोर्ट)"
+
+#. Key bindings editor
+msgid "Intentions search"
+msgstr "इरादों की खोज"

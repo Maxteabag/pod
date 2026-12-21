@@ -1,0 +1,27 @@
+#. Key bindings editor
+msgid "Previous context"
+msgstr "上一个上下文"
+
+#. Key bindings editor
+msgid "Next context"
+msgstr "下一个上下文"
+
+#. Key bindings editor
+msgid "Filter actions…"
+msgstr "筛选操作…"
+
+#. Key bindings editor
+msgid "Filter key bindings"
+msgstr "筛选按键绑定"
+
+#. Key bindings editor
+msgid "Click to rebind"
+msgstr "点击更改快捷键"
+
+#. Key bindings editor
+msgid "Profile JSON (import / export)"
+msgstr "按键方案 JSON（导入或导出）"
+
+#. Key bindings editor
+msgid "Intentions search"
+msgstr "意图搜索"
