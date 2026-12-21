@@ -327,7 +327,7 @@ fn podvault_customization_survives_sleep_wipe_cold_wake_and_is_unreadable_withou
     let skill_body = "---\nname: Custom Helper\ndescription: Persisted across cold wakes\n---\n# Custom Helper\n";
     fs::write(skill_dir.join("SKILL.md"), skill_body).unwrap();
 
-    let secret_body = br#"{"session_cookie":"super-secret-nettlonn-cookie-xyz987"}"#;
+    let secret_body = br#"{"session_cookie":"super-secret-example-cookie-xyz987"}"#;
     let state_path = state_dir.join("cookies.json");
     fs::write(&state_path, secret_body).unwrap();
     #[cfg(unix)]
@@ -365,8 +365,8 @@ fn podvault_customization_survives_sleep_wipe_cold_wake_and_is_unreadable_withou
     assert!(
         !stored
             .bytes
-            .windows(b"super-secret-nettlonn".len())
-            .any(|w| w == b"super-secret-nettlonn"),
+            .windows(b"super-secret-example".len())
+            .any(|w| w == b"super-secret-example"),
         "plaintext secret leaked into PODVAULT ciphertext!"
     );
     assert!(
@@ -657,6 +657,9 @@ async fn managed_mode_uses_short_lived_gateway_bearer_token_rotation() {
     assert_eq!(eff2.api_key, "pod_gw_short_lived_token_v2");
 
     // Verify /server-info advertises managed_pod_v1 and local_computer_bridge.
+    let mut cfg = (*app.config).clone();
+    cfg.auth_token.clear();
+    app.config = Arc::new(cfg);
     let router = crate::edge::router(app.clone());
     let resp = router
         .oneshot(
