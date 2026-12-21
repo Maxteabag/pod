@@ -98,6 +98,7 @@ def test_optional_features_keep_their_introduction_contract():
         279: {"intentions_hygiene"},
         281: {"uploads_library"},
         280: {"recordings_audio_only"},
+        282: {"recordings_chunked"},
     }
     offered = features()
     for number, names in expected.items():

@@ -17,7 +17,7 @@ impl Library {
             .then(|| open(dir))
             .and_then(|result| {
                 result
-                    .map_err(|e| eprintln!("clarp-host: opening recordings: {}", e.1))
+                    .map_err(|e| eprintln!("clarp-host: opening recordings: {}", e.message()))
                     .ok()
             });
         Self { db: Mutex::new(db) }
@@ -49,7 +49,28 @@ fn open(dir: &std::path::Path) -> Answer<Connection> {
             recorded INTEGER NOT NULL, body TEXT NOT NULL,
             searchable TEXT NOT NULL, tags TEXT NOT NULL);
          CREATE INDEX IF NOT EXISTS newest ON recordings(recorded DESC);
-         CREATE TABLE IF NOT EXISTS unlink_audio(path TEXT PRIMARY KEY);",
+         CREATE TABLE IF NOT EXISTS unlink_audio(path TEXT PRIMARY KEY);
+         CREATE TABLE IF NOT EXISTS recording_sessions(
+            id TEXT PRIMARY KEY,
+            client_id TEXT UNIQUE NOT NULL,
+            title TEXT NOT NULL,
+            mime TEXT NOT NULL,
+            status TEXT NOT NULL,
+            recording_id TEXT,
+            created_at_ms INTEGER NOT NULL,
+            updated_at_ms INTEGER NOT NULL);
+         CREATE INDEX IF NOT EXISTS recording_sessions_status
+            ON recording_sessions(status, updated_at_ms DESC);
+         CREATE TABLE IF NOT EXISTS recording_chunks(
+            session_id TEXT NOT NULL,
+            seq INTEGER NOT NULL,
+            sha256 TEXT NOT NULL,
+            bytes INTEGER NOT NULL,
+            duration_ms INTEGER NOT NULL,
+            filename TEXT NOT NULL,
+            created_at_ms INTEGER NOT NULL,
+            PRIMARY KEY (session_id, seq),
+            FOREIGN KEY (session_id) REFERENCES recording_sessions(id) ON DELETE CASCADE);",
     )?;
     // Contract 277 cached extra words in searchable. Decode through Recording to
     // discard obsolete keys and rebuild the index without changing edit times.
@@ -80,13 +101,29 @@ fn open(dir: &std::path::Path) -> Answer<Connection> {
     drop(stmt);
     for path in paths {
         if let Err(e) = unlink(&db, &path) {
-            eprintln!("clarp-host: recording cleanup: {}", e.1);
+            eprintln!("clarp-host: recording cleanup: {}", e.message());
+        }
+    }
+    // Clean up any chunk staging directories left behind by a crash after finalize commit.
+    let mut finalized_stmt =
+        db.prepare("SELECT id FROM recording_sessions WHERE status='finalized'")?;
+    let finalized_ids = finalized_stmt
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    drop(finalized_stmt);
+    let chunks_root = dir.join("recordings").join("chunks");
+    for id in finalized_ids {
+        let staging = chunks_root.join(&id);
+        if staging.exists()
+            && let Err(e) = fs::remove_dir_all(&staging)
+        {
+            eprintln!("clarp-host: chunk staging cleanup ({id}): {e}");
         }
     }
     Ok(db)
 }
 
-fn unlink(db: &Connection, path: &str) -> Answer<()> {
+pub(super) fn unlink(db: &Connection, path: &str) -> Answer<()> {
     if let Err(e) = fs::remove_file(path)
         && e.kind() != std::io::ErrorKind::NotFound
     {
@@ -96,7 +133,7 @@ fn unlink(db: &Connection, path: &str) -> Answer<()> {
     Ok(())
 }
 
-fn event(app: &App, r: &Recording, kind: &str) {
+pub(super) fn event(app: &App, r: &Recording, kind: &str) {
     let event = json!({
         "type":kind, "id":r.id, "recording_id":r.id,
         "updated_at_ms":r.updated_at_ms
@@ -104,7 +141,7 @@ fn event(app: &App, r: &Recording, kind: &str) {
     app.hub.publish(event, app.clock.now_ms());
 }
 
-fn index(r: &Recording) -> (String, String) {
+pub(super) fn index(r: &Recording) -> (String, String) {
     let tags: Vec<_> = r.tags.iter().map(|t| t.to_lowercase()).collect();
     let words = [&r.title, &r.notes, &r.filename, &r.original_filename].map(|s| s.to_lowercase());
     (
@@ -115,7 +152,7 @@ fn index(r: &Recording) -> (String, String) {
 fn decode(s: String) -> Answer<Recording> {
     serde_json::from_str(&s).map_err(disk)
 }
-fn find(db: &Connection, id: &str) -> Answer<Recording> {
+pub(super) fn find(db: &Connection, id: &str) -> Answer<Recording> {
     let body = db
         .query_row("SELECT body FROM recordings WHERE id=?", [id], |row| {
             row.get(0)
