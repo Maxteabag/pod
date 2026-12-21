@@ -54,6 +54,12 @@ if role == 'initial':
     log(spawned=proc.pid,ticks=ticks)
     for line in proc.stdout:
         log(stdout=line.strip(),child=proc.pid)
+        if (root/'delayed').exists() and line.strip()=='Batch 8 complete':
+            deadline=time.monotonic()+25
+            while not (root/'forward').exists():
+                assert time.monotonic()<deadline
+                time.sleep(.01)
+            log(forwarded=line.strip(),child=proc.pid)
         if not (root/'silent').exists():
             output+=line
             status('running')
@@ -152,6 +158,8 @@ def run(args):
                 (root/'bin/stages').touch()
             if args.fail:
                 (root/'bin/fail').touch()
+            if args.delayed:
+                (root/'bin/delayed').touch()
             if args.silent:
                 (root/'bin/silent').touch()
             if args.preview:
@@ -172,6 +180,23 @@ def run(args):
                         return child,(proc/'stat').read_text().rsplit(') ',1)[1].split()[19]
                 except (OSError,ValueError,IndexError):
                     return None
+
+            def command_sample():
+                # This read is external evidence. An unsampled provider
+                # stream is not proof of what the actor itself could see.
+                assert child_sample()==status_child
+                live=host.ask('/live?session='+session)
+                assert live['turn']['turn_id']==receipts[0]['trace_id']
+                matches=[x for x in live.get('items',[]) if x.get('status')=='running'
+                         and x.get('turn_id')==receipts[0]['trace_id']
+                         and (x.get('tool') or {}).get('command')=='python3 replay.py']
+                assert len(matches)<=1 and child_sample()==status_child
+                if not matches:
+                    return None
+                tool=matches[0]['tool']
+                tail=(tool.get('output') or {}).get('tail',[])
+                return dict(call=tool['call_id'],owner=receipts[0]['trace_id'],child=status_child,
+                            batches=[s for s in tail if s.startswith('Batch ') and s.endswith(' complete')])
 
             def observe():
                 nonlocal last
@@ -204,6 +229,8 @@ def run(args):
                         last=state
             record('config',scripted=True,stream=not args.silent,late=args.late,curly=args.curly,preview=args.preview,preserve=args.preserve)
             schedule = (0,22,27) if args.compound else (0,27 if args.late else 22) + (() if args.preserve else (33,))
+            if args.delayed:
+                schedule=(0,15,30)
             for index,due in enumerate(schedule):
                 while (left:=start+due-time.monotonic())>0:
                     observe()
@@ -229,12 +256,39 @@ def run(args):
                     status_pid=pid
                     status_child=child_sample()
                     assert status_child and status_child[0]==pid
+                    if args.delayed:
+                        hidden=command_sample()
+                        assert hidden and not hidden['batches'] and latest['stdout']=='Batch 8 complete'
+                        record('output_before_question',**hidden)
                     sent = time.time_ns()
                 record('send',text=text,replay=pid if index else None,queue=queue)
                 receipt=host.ask('/send',dict(session=session,text=text,client_msg_id=f'probe-{index+1}',
                                                input_kind='text',while_busy='steer'))
                 receipts.append(receipt)
                 record('receipt',receipt=receipt)
+                if args.delayed and index==1:
+                    lab["until"](lambda: observe() or receipts[1]["trace_id"] in first_reply,5)
+                    first,=[r for r in seen.values() if r['role']=='assistant' and r['trace_id']==receipt['trace_id']]
+                    assert 'haven’t seen a batch finish' in first['text'] and 'Batch 8' not in first['text']
+                    assert command_sample()==hidden
+                    record('output_after_answer',**hidden)
+                    (root/'bin/forward').touch()
+                    def delivered():
+                        sample=command_sample()
+                        return sample if sample and sample['batches'] else None
+                    visible=lab['until'](delivered,5)
+                    assert visible==dict(hidden,batches=['Batch 8 complete'])
+                    record('output_before_repeat',**visible)
+                    asked=time.monotonic_ns()
+                    repeat=host.ask('/send',dict(session=session,text=text,client_msg_id='status-repeat',
+                                                input_kind='text',while_busy='steer'))
+                    assert not repeat['queued'] and repeat['trace_id'] not in first_reply
+                    lab['until'](lambda: observe() or repeat['trace_id'] in first_reply,5)
+                    elapsed=(time.monotonic_ns()-asked)/1e6
+                    again,=[r for r in seen.values() if r['role']=='assistant' and r['trace_id']==repeat['trace_id']]
+                    assert command_sample()==visible and elapsed<=5000
+                    assert 'Batch 8' in again['text'] and again['turn']['status']=='completed'
+                    record('output_after_repeat',receipt=repeat,row=again,delay_ms=elapsed,**visible)
             if args.fresh:
                 def check_status(key, question, needle):
                     assert not Path(f'/proc/{status_pid}').exists()
@@ -314,7 +368,7 @@ def run(args):
             assert not any(term in r['text'].lower() for r in seen.values() if r['role']=='assistant'
                            for term in ('as a fork','main session','main turn','take that into account'))
             assert not receipts[1]['queued'] and not any(e.get('role')=='reader' for e in worker())
-            if args.silent or args.preview:
+            if args.silent or args.preview or args.delayed:
                 assert 'haven’t seen a batch finish' in status[0]['text']
                 assert 'Batch ' not in status[0]['text']
                 if args.preview:
@@ -430,12 +484,14 @@ if __name__=='__main__':
     assert __debug__ and Path("/.dockerenv").exists() and os.getuid()==1000
     fail=sys.argv[-1].startswith("pivot-fail-")
     variant=sys.argv[-1].replace("pivot-fail-", "pivot-")
+    delayed=variant=="pivot-delayed"
+    if delayed: variant="pivot-normal"
     stages=variant=="pivot-stages"
     if stages: variant="pivot-normal"
     history=variant=="pivot-history"
     if history: variant="pivot-preview"
     assert variant in ("pivot-fresh","pivot-preview","pivot-normal","pivot-late","pivot-silent","pivot-preserve","pivot-compound")
-    run(SimpleNamespace(fail=fail,history=history,stages=stages,bin=Path("/opt/lab"),fixture=Path("/opt/lab/fixture.py"),
+    run(SimpleNamespace(fail=fail,history=history,stages=stages,delayed=delayed,bin=Path("/opt/lab"),fixture=Path("/opt/lab/fixture.py"),
                         preview=variant=="pivot-preview",silent=variant=="pivot-silent",
                         preserve=variant in ("pivot-preserve","pivot-compound","pivot-fresh"),fresh=variant=="pivot-fresh",curly=variant in ("pivot-late","pivot-compound"),
                         compound=variant=="pivot-compound",

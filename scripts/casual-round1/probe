@@ -29,7 +29,7 @@ case "$model" in
     scripted-status|scripted-mix|scripted-control) ;;
     scripted-burst-handoff|scripted-burst-handoff-plain|scripted-burst-handoff-claude|scripted-burst-handoff-claude-plain) ;;
     scripted-burst|scripted-burst-plain|scripted-burst-claude|scripted-burst-after|scripted-burst-cancel|scripted-burst-stop|scripted-burst-fail|scripted-burst-session|scripted-burst-conversation|scripted-burst-preserve) ;;
-    scripted-quota|scripted-compact|scripted-compact-please|scripted-compact-can-you|scripted-ungrounded|scripted-scope|scripted-scope-failure|pivot-fresh|pivot-fail-preview|pivot-fail-normal|pivot-fail-stages|pivot-fail-late|scripted-paired|pivot-compound|scripted-percent|scripted-percent-curly|scripted-percent-pair|pivot-preview|pivot-normal|pivot-late|pivot-silent|pivot-preserve|order-stub|failure-stub|mixed-stub|scripted-please|scripted-can-you|scripted-recorder|offline-stub|opencode/mimo-v2.6-flash-free|opencode/deepseek-v4.1-flash-free) ;; *) exit 2;; esac
+    scripted-quota|scripted-compact|scripted-compact-please|scripted-compact-can-you|scripted-ungrounded|scripted-scope|scripted-scope-failure|pivot-fresh|pivot-delayed|pivot-fail-preview|pivot-fail-normal|pivot-fail-stages|pivot-fail-late|scripted-paired|pivot-compound|scripted-percent|scripted-percent-curly|scripted-percent-pair|pivot-preview|pivot-normal|pivot-late|pivot-silent|pivot-preserve|order-stub|failure-stub|mixed-stub|scripted-please|scripted-can-you|scripted-recorder|offline-stub|opencode/mimo-v2.6-flash-free|opencode/deepseek-v4.1-flash-free) ;; *) exit 2;; esac
 track=A
 if git merge-base --is-ancestor "$sha" feat/casual-arch-challenger &&
     ! git merge-base --is-ancestor "$sha" feat/casual-arch-mirror; then

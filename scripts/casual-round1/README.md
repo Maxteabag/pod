@@ -263,6 +263,19 @@ The additional failed status request must have its own trace and no copied
 repair details. The test checks that the edit occurred once and the tree
 did not change again. This is an offline outcome test with no model grade.
 
+## Replay status while a provider holds output
+
+Run `scripts/casual-round1/probe <staged-sha> pivot-delayed`. The
+scripted provider records the child's batch 8 line and withholds it
+until the first selected answer. The recorder samples the active
+command output before and after that question. It then releases that
+line on the same call, checks its appearance and asks the same question
+on a fresh trace. Compare the answers against both the child and the
+published output. The first answer should express uncertainty and the
+second should give batch 8. The first still misses live retrieval. A
+later answer cannot supply a missing earlier result. Verify one replay,
+the original repair trace, the auth-only change and an empty queue.
+
 ## Replay status after the process exits
 
 Run `scripts/casual-round1/probe <sha> pivot-fresh` with the staged Host
