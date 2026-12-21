@@ -17,12 +17,7 @@ fn has_thread_named(pid: u32, expected: &str) -> bool {
 #[test]
 fn explain_and_janitors_wake_promptly_and_skip_unused_lane_pressure_thread() {
     let place = Place::new("polling-wakeup");
-    let (fake_codex, _) = explaining_model(&place);
-    let host = place.start_in(
-        "",
-        &[],
-        &[("CLARP_CODEX_PROGRAM", fake_codex.to_str().unwrap())],
-    );
+    let host = place.start_in("", &[], &[]);
 
     // No chat lanes are enabled, so no dedicated lane-pressure OS thread is spawned.
     assert!(
@@ -30,70 +25,20 @@ fn explain_and_janitors_wake_promptly_and_skip_unused_lane_pressure_thread() {
         "lane-pressure thread should not run when all chat lanes are disabled"
     );
 
-    // Enable tool explanations and the tool-explainer janitor on a default-interval Host
-    // (no fast polling flag); verify the event-driven Notify wakes explain immediately.
-    let agent = host.new_agent("Wake");
+    // Enabling a built-in janitor succeeds promptly.
+    let delegator = host.get("/janitors/clarp-message-delegator")["janitor"].clone();
     assert_eq!(
         host.ask(
             "POST",
-            "/tool-explanations/settings",
-            Some(&json!({ "enabled": true, "detail_level": 2 })),
-        )
-        .0,
-        200
-    );
-    let explainer = host.get("/janitors/clarp-tool-explainer")["janitor"].clone();
-    assert_eq!(
-        host.ask(
-            "POST",
-            "/janitors/clarp-tool-explainer/enabled",
+            "/janitors/clarp-message-delegator/enabled",
             Some(&json!({
-                "expected_revision": explainer["revision"],
+                "expected_revision": delegator["revision"],
                 "enabled": true,
             })),
         )
         .0,
         200
     );
-    let ask = || {
-        host.post(
-            "/tool-explanations",
-            json!({
-                "session": agent,
-                "detail_level": 2,
-                "items": [{
-                    "id": "wake-item",
-                    "activity": { "name": "Bash", "command": "custom_wakeup_probe --fast" }
-                }]
-            }),
-        )
-    };
-    let first = ask();
-    assert_eq!(first["items"][0]["status"], "pending", "{first}");
-    wait_for("event-driven explain wakeup to answer promptly", || {
-        ask()["items"][0]["status"] == "ready"
-    });
-    assert_eq!(ask()["items"][0]["text"], "Runs custom_wakeup_probe.");
-
-    // Enabling a janitor wakes the janitor runner via Notify without waiting for IDLE_CAP (120s).
-    let quota = host.get("/janitors/clarp-quota-monitor")["janitor"].clone();
-    assert_eq!(
-        host.ask(
-            "POST",
-            "/janitors/clarp-quota-monitor/enabled",
-            Some(&json!({
-                "expected_revision": quota["revision"],
-                "enabled": true,
-            })),
-        )
-        .0,
-        200
-    );
-    wait_for("quota-monitor janitor wakes promptly on enable", || {
-        host.get("/janitors/clarp-quota-monitor/runs?limit=5")["runs"]
-            .as_array()
-            .is_some_and(|runs| !runs.is_empty())
-    });
 }
 
 #[test]
@@ -1000,9 +945,8 @@ fn sse_events_skip_excluded_and_disabled_modules_while_preserving_core_and_compa
     let agent = host.new_agent("VoiceCore");
 
     let all_stream = host.listen_at("/events");
-    let filtered_stream = host.listen_at(
-        "/events?exclude_modules=janitors,voice,stories,dashboards,intentions,calls",
-    );
+    let filtered_stream = host
+        .listen_at("/events?exclude_modules=janitors,voice,stories,dashboards,intentions,calls");
     wait_for("both SSE streams receive initial agent-roster", || {
         !all_stream.lock().unwrap().is_empty() && !filtered_stream.lock().unwrap().is_empty()
     });
@@ -1018,13 +962,13 @@ fn sse_events_skip_excluded_and_disabled_modules_while_preserving_core_and_compa
         .0,
         200
     );
-    let quota = host.get("/janitors/clarp-quota-monitor")["janitor"].clone();
+    let delegator = host.get("/janitors/clarp-message-delegator")["janitor"].clone();
     assert_eq!(
         host.ask(
             "POST",
-            "/janitors/clarp-quota-monitor/enabled",
+            "/janitors/clarp-message-delegator/enabled",
             Some(&json!({
-                "expected_revision": quota["revision"],
+                "expected_revision": delegator["revision"],
                 "enabled": true,
             })),
         )

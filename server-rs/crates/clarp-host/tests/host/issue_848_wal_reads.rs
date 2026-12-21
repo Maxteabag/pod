@@ -86,9 +86,8 @@ fn timed_get(address: &str, token: &str, path: &str) -> (Duration, u16, Value) {
     } else {
         format!("Authorization: Bearer {token}\r\n")
     };
-    let request = format!(
-        "GET {path} HTTP/1.1\r\nHost: test\r\nConnection: close\r\n{authorization}\r\n"
-    );
+    let request =
+        format!("GET {path} HTTP/1.1\r\nHost: test\r\nConnection: close\r\n{authorization}\r\n");
     stream.write_all(request.as_bytes()).unwrap();
     let mut answer = String::new();
     stream.read_to_string(&mut answer).unwrap();
@@ -99,7 +98,11 @@ fn timed_get(address: &str, token: &str, path: &str) -> (Duration, u16, Value) {
         .nth(1)
         .and_then(|code| code.parse().ok())
         .unwrap_or_else(|| panic!("no status in: {head}"));
-    (elapsed, status, serde_json::from_str(body).unwrap_or(Value::Null))
+    (
+        elapsed,
+        status,
+        serde_json::from_str(body).unwrap_or(Value::Null),
+    )
 }
 
 fn timed_post(address: &str, token: &str, path: &str, body: &Value) -> (Duration, u16, Value) {
@@ -128,7 +131,11 @@ fn timed_post(address: &str, token: &str, path: &str, body: &Value) -> (Duration
         .nth(1)
         .and_then(|code| code.parse().ok())
         .unwrap_or_else(|| panic!("no status in: {head}"));
-    (elapsed, status, serde_json::from_str(body).unwrap_or(Value::Null))
+    (
+        elapsed,
+        status,
+        serde_json::from_str(body).unwrap_or(Value::Null),
+    )
 }
 
 #[test]
@@ -380,7 +387,10 @@ fn issue_848_awake_log_and_fleet_reads_do_not_block_behind_slow_commits() {
         "/log (kept_listed usage rollup) blocked behind 1.5s Keep commit: {} ms",
         log_dt.as_millis()
     );
-    assert!(usage_body["backends"].is_object() || usage_body["backends"].is_array(), "{usage_body}");
+    assert!(
+        usage_body["backends"].is_object() || usage_body["backends"].is_array(),
+        "{usage_body}"
+    );
     assert!(
         log_body["turns"]
             .as_array()
@@ -391,7 +401,10 @@ fn issue_848_awake_log_and_fleet_reads_do_not_block_behind_slow_commits() {
     );
 
     let (keep_dt, keep_st, keep_body) = keep_thread.join().unwrap();
-    assert!(keep_st == 200 || keep_st == 201, "create s2 ({keep_st}): {keep_body}");
+    assert!(
+        keep_st == 200 || keep_st == 201,
+        "create s2 ({keep_st}): {keep_body}"
+    );
     assert!(
         keep_dt >= Duration::from_millis(DELAY_MS - 300),
         "expected slow fleet Keep commit >= 1200 ms, got {} ms",

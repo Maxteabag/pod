@@ -35,14 +35,7 @@ fn primary_config_resolution_and_update_validation() {
     let mut bad = Map::new();
     bad.insert("backend".into(), json!("unknown-tool"));
     assert!(
-        validate_primary_update(
-            &resolved,
-            &bad,
-            |b| b,
-            |b| b == "claude",
-            |_, _| None
-        )
-        .is_err()
+        validate_primary_update(&resolved, &bad, |b| b, |b| b == "claude", |_, _| None).is_err()
     );
 
     let mut clear_model = Map::new();
@@ -90,7 +83,10 @@ fn voice_picker_projection_keeps_legacy_clients_consistent() {
     });
     let modern = project_voice_picker(Some("1"), full.clone());
     assert!(modern.get("elevenlabs").is_some());
-    assert_eq!(modern["available"], json!(["openai", "gemini", "elevenlabs"]));
+    assert_eq!(
+        modern["available"],
+        json!(["openai", "gemini", "elevenlabs"])
+    );
 
     let legacy = project_voice_picker(None, full);
     assert!(legacy.get("elevenlabs").is_none());
@@ -108,9 +104,18 @@ fn voice_picker_projection_keeps_legacy_clients_consistent() {
 
 #[test]
 fn transcription_language_and_elevenlabs_urls_normalize_cleanly() {
-    assert_eq!(normalize_transcription_language("nb-NO").as_deref(), Some("no"));
-    assert_eq!(normalize_transcription_language("nn_NO").as_deref(), Some("no"));
-    assert_eq!(normalize_transcription_language("en-US").as_deref(), Some("en"));
+    assert_eq!(
+        normalize_transcription_language("nb-NO").as_deref(),
+        Some("no")
+    );
+    assert_eq!(
+        normalize_transcription_language("nn_NO").as_deref(),
+        Some("no")
+    );
+    assert_eq!(
+        normalize_transcription_language("en-US").as_deref(),
+        Some("en")
+    );
     assert_eq!(normalize_transcription_language("123"), None);
     assert_eq!(normalize_transcription_language("x"), None);
 
@@ -125,15 +130,14 @@ fn transcription_language_and_elevenlabs_urls_normalize_cleanly() {
     );
 
     let local_urls = derive_elevenlabs_urls("http://127.0.0.1:9999").unwrap();
-    assert_eq!(local_urls.socket_url, "ws://127.0.0.1:9999/v1/convai/realtime");
+    assert_eq!(
+        local_urls.socket_url,
+        "ws://127.0.0.1:9999/v1/convai/realtime"
+    );
     assert!(derive_elevenlabs_urls("ftp://bad").is_none());
 
-    let body = build_elevenlabs_client_secret_body(
-        "eleven_realtime_v1_mini",
-        "brian",
-        false,
-        Some("no"),
-    );
+    let body =
+        build_elevenlabs_client_secret_body("eleven_realtime_v1_mini", "brian", false, Some("no"));
     assert_eq!(body["session"]["tool_choice"], "none");
     assert_eq!(body["session"]["tools"], json!([]));
     assert_eq!(
@@ -175,22 +179,47 @@ fn context_policies_enforce_top_level_ranking_privacy_and_contact_masking() {
         extract_delegation_failure_reason("Turn failed.\n\nexit status 1: boom"),
         "exit status 1: boom"
     );
-    assert_eq!(shown_contact_session("oracle-internal", "oracle-internal"), "");
-    assert_eq!(shown_handed_session("oracle-internal", "oracle-internal"), "Oracle");
+    assert_eq!(
+        shown_contact_session("oracle-internal", "oracle-internal"),
+        ""
+    );
+    assert_eq!(
+        shown_handed_session("oracle-internal", "oracle-internal"),
+        "Oracle"
+    );
 
     let talk = [
-        TalkMessage { role: "system", text: "ignored" },
-        TalkMessage { role: "user", text: "  first  " },
-        TalkMessage { role: "assistant", text: "second" },
-        TalkMessage { role: "user", text: "third" },
+        TalkMessage {
+            role: "system",
+            text: "ignored",
+        },
+        TalkMessage {
+            role: "user",
+            text: "  first  ",
+        },
+        TalkMessage {
+            role: "assistant",
+            text: "second",
+        },
+        TalkMessage {
+            role: "user",
+            text: "third",
+        },
     ];
     let snippets = format_router_recent_messages(&talk, str::trim, |s, _| s);
-    assert_eq!(snippets.len(), 2);
-    assert_eq!(snippets[0]["text"], "second");
-    assert_eq!(snippets[1]["text"], "third");
+    assert_eq!(snippets.len(), 3);
+    assert_eq!(snippets[0]["text"], "first");
+    assert_eq!(snippets[1]["text"], "second");
+    assert_eq!(snippets[2]["text"], "third");
 
-    assert_eq!(parse_delegation_list_query(Some("15"), Some("true"), 50), (15, true));
-    assert_eq!(parse_delegation_list_query(Some("bad"), None, 50), (50, false));
+    assert_eq!(
+        parse_delegation_list_query(Some("15"), Some("true"), 50),
+        (15, true)
+    );
+    assert_eq!(
+        parse_delegation_list_query(Some("bad"), None, 50),
+        (50, false)
+    );
 }
 
 #[test]
@@ -214,18 +243,13 @@ fn call_query_contract_validates_duplicates_podcast_handoff_and_language() {
     assert_eq!(ok.handoff_id, "hof_1234");
     assert_eq!(ok.transcription_language.as_deref(), Some("no"));
 
+    assert!(parse_call_query(&[("podcast_artifact".into(), "p1".into())], |_| true).is_err());
+    assert!(parse_call_query(&[("new_conversation".into(), "yes".into())], |_| true).is_err());
+    assert!(parse_call_query(&[("handoff".into(), "manual".into())], |_| true).is_err());
     assert!(
-        parse_call_query(&[("podcast_artifact".into(), "p1".into())], |_| true).is_err()
-    );
-    assert!(
-        parse_call_query(&[("new_conversation".into(), "yes".into())], |_| true).is_err()
-    );
-    assert!(
-        parse_call_query(&[("handoff".into(), "manual".into())], |_| true).is_err()
-    );
-    assert!(
-        parse_call_query(&[("handoff_id".into(), "bad".into())], |id| id.starts_with("hof_"))
-            .is_err()
+        parse_call_query(&[("handoff_id".into(), "bad".into())], |id| id
+            .starts_with("hof_"))
+        .is_err()
     );
 
     let q = vec![("principal".into(), "phone-42".into())];
@@ -235,11 +259,7 @@ fn call_query_contract_validates_duplicates_podcast_handoff_and_language() {
 
 #[test]
 fn elevenlabs_session_handles_handshake_and_model_mismatch() {
-    let mut session = ElevenSession::new(
-        "eleven_realtime_v1_mini".into(),
-        "brian".into(),
-        false,
-    );
+    let mut session = ElevenSession::new("eleven_realtime_v1_mini".into(), "brian".into(), false);
     let started = session.send(&json!({
         "type": "session.start",
         "session": { "instructions": "Be brief." }

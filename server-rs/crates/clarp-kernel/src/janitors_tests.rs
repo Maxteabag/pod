@@ -11,7 +11,7 @@ fn a_janitor_that_cannot_run_is_told_which_jobs_do_not_run_here() {
     }
     assert_eq!(
         cannot_run(false),
-        "This Host does not run a janitor whose job is Heartbeat keeper, Hotseat switcher or \
+        "This Host does not run a janitor whose job is Hotseat switcher or \
          Task labels: this janitor is made, set and paused here, and nothing \
          starts it. Nothing was turned on. The Hotseat switcher runs on a \
          Host that keeps the logins itself (--accounts select) and was told the owner's tool \
@@ -19,7 +19,7 @@ fn a_janitor_that_cannot_run_is_told_which_jobs_do_not_run_here() {
     );
     assert_eq!(
         cannot_run(true),
-        "This Host does not run a janitor whose job is Heartbeat keeper or \
+        "This Host does not run a janitor whose job is \
          Task labels: this janitor is made, set and paused here, and nothing starts it. \
          Nothing was turned on."
     );

@@ -2250,7 +2250,9 @@ fn a_steer_stored_only_after_the_go_on_message_runs_once() {
     wait_for("the accepted steer", || {
         let seen = steers(&world);
         seen.len() == 1
-            && seen[0].get(1).is_some_and(|id| world.lines("tardy-accepted") == [id.as_str()])
+            && seen[0]
+                .get(1)
+                .is_some_and(|id| world.lines("tardy-accepted") == [id.as_str()])
     });
     let steered = steers(&world)[0][1].clone();
     std::fs::write(world.place.root.join("summarized-g"), "").unwrap();

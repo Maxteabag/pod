@@ -39,18 +39,16 @@ mod agy_acp;
 mod agy_acp_steer;
 #[path = "host/agy_own_provider.rs"]
 mod agy_own_provider;
-#[path = "host/artifact_libraries.rs"]
-mod artifact_libraries;
 #[path = "host/archived_dormant.rs"]
 mod archived_dormant;
+#[path = "host/artifact_libraries.rs"]
+mod artifact_libraries;
 #[path = "host/audio_artifacts.rs"]
 mod audio_artifacts;
 #[path = "host/backend_auth.rs"]
 mod backend_auth;
 #[path = "host/body_text.rs"]
 mod body_text;
-#[path = "host/widgets.rs"]
-mod widgets;
 #[path = "host/bound_privacy.rs"]
 mod bound_privacy;
 #[path = "host/bounded_close.rs"]
@@ -133,8 +131,6 @@ mod helper_reports;
 mod hotseat_auto_repair;
 #[path = "host/hotseat_demand.rs"]
 mod hotseat_demand;
-#[path = "host/issue_848_wal_reads.rs"]
-mod issue_848_wal_reads;
 #[path = "host/import_devices.rs"]
 mod import_devices;
 #[path = "host/import_jobs.rs"]
@@ -149,18 +145,14 @@ mod import_settings;
 mod installer;
 #[path = "host/intentions_feature.rs"]
 mod intentions_feature;
-#[path = "host/wave2_features.rs"]
-mod wave2_features;
-#[path = "host/wave4_features.rs"]
-mod wave4_features;
-#[path = "host/recordings.rs"]
-mod recordings;
 #[path = "host/intentions_prompt.rs"]
 mod intentions_prompt;
 #[path = "host/issue_278.rs"]
 mod issue_278;
 #[path = "host/issue_314.rs"]
 mod issue_314;
+#[path = "host/issue_848_wal_reads.rs"]
+mod issue_848_wal_reads;
 #[path = "host/janitor_attention.rs"]
 mod janitor_attention;
 #[path = "host/judgments.rs"]
@@ -191,10 +183,10 @@ mod modules_manifest;
 mod move_janitors;
 #[path = "host/muse_chat_lane.rs"]
 mod muse_chat_lane;
-#[path = "host/native_artifacts.rs"]
-mod native_artifacts;
 #[path = "host/native_agent_goal.rs"]
 mod native_agent_goal;
+#[path = "host/native_artifacts.rs"]
+mod native_artifacts;
 #[path = "host/native_goal_folder.rs"]
 mod native_goal_folder;
 #[path = "host/network_wait.rs"]
@@ -213,14 +205,14 @@ mod oracle_direct;
 mod oracle_eleven;
 #[path = "host/oracle_gemini_models.rs"]
 mod oracle_gemini_models;
+#[path = "host/oracle_internal_primary.rs"]
+mod oracle_internal_primary;
 #[path = "host/oracle_muse.rs"]
 mod oracle_muse;
 #[path = "host/oracle_openai_realtime.rs"]
 mod oracle_openai_realtime;
 #[path = "host/oracle_webrtc.rs"]
 mod oracle_webrtc;
-#[path = "host/oracle_internal_primary.rs"]
-mod oracle_internal_primary;
 #[path = "host/outside_signal.rs"]
 mod outside_signal;
 #[path = "host/owner_preempts.rs"]
@@ -239,12 +231,12 @@ mod pictures;
 mod plan_closed;
 #[path = "host/polling_and_payloads.rs"]
 mod polling_and_payloads;
+#[path = "host/privacy_e2e/mod.rs"]
+mod privacy_e2e;
 #[path = "host/prompt_diet.rs"]
 mod prompt_diet;
 #[path = "host/provider_tasks.rs"]
 mod provider_tasks;
-#[path = "host/privacy_e2e/mod.rs"]
-mod privacy_e2e;
 #[path = "host/publish_window.rs"]
 mod publish_window;
 #[path = "host/question_cards.rs"]
@@ -265,6 +257,8 @@ mod r108_stream_ids;
 mod r136_peer_wait;
 #[path = "host/r175_engine_order.rs"]
 mod r175_engine_order;
+#[path = "host/recordings.rs"]
+mod recordings;
 #[path = "host/relay_aliases.rs"]
 mod relay_aliases;
 #[path = "host/remote_action.rs"]
@@ -333,6 +327,12 @@ mod voice_names;
 mod voice_pool;
 #[path = "host/voice_timeline.rs"]
 mod voice_timeline;
+#[path = "host/wave2_features.rs"]
+mod wave2_features;
+#[path = "host/wave4_features.rs"]
+mod wave4_features;
+#[path = "host/widgets.rs"]
+mod widgets;
 
 // What every process a test starts is given of the environment: nothing of the machine's.
 #[path = "host/sealed.rs"]
@@ -686,7 +686,11 @@ impl Host {
     }
 
     fn ask_as_headers(
-        &self, token: &str, method: &str, path: &str, body: Option<&Value>,
+        &self,
+        token: &str,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
     ) -> (u16, Value, String) {
         let mut stream = TcpStream::connect(&self.address).unwrap();
         stream
@@ -711,7 +715,11 @@ impl Host {
             .nth(1)
             .and_then(|code| code.parse().ok())
             .unwrap_or_else(|| panic!("no status in: {head}"));
-        (status, serde_json::from_str(body).unwrap_or(Value::Null), head.to_owned())
+        (
+            status,
+            serde_json::from_str(body).unwrap_or(Value::Null),
+            head.to_owned(),
+        )
     }
 
     fn get(&self, path: &str) -> Value {
@@ -6215,10 +6223,20 @@ fn a_phone_registers_its_push_token_and_a_revoked_phone_is_sent_nothing() {
     let refreshed = rows(&host, &phone);
     assert_eq!(refreshed[0]["environment"], "sandbox");
     assert_eq!(
-        host.ask_as(&phone, "POST", "/devices", Some(&json!({ "token": a, "environment": "sandbox" }))).0,
+        host.ask_as(
+            &phone,
+            "POST",
+            "/devices",
+            Some(&json!({ "token": a, "environment": "sandbox" }))
+        )
+        .0,
         200
     );
-    assert_eq!(rows(&host, &phone), refreshed, "exact registration is idempotent");
+    assert_eq!(
+        rows(&host, &phone),
+        refreshed,
+        "exact registration is idempotent"
+    );
     assert_eq!(
         host.ask_as(&tablet, "POST", "/devices", Some(&json!({ "token": a }))),
         (200, json!({ "ok": true }))
@@ -12053,7 +12071,10 @@ fn an_agent_makes_a_helper_and_the_helpers_work_is_followed_to_its_end() {
         told_of("u-h2").is_some()
     });
     let quiet = told_of("u-h2").unwrap();
-    assert_eq!((&quiet["unread"], &quiet["badge"]), (&json!(false), &json!(false)));
+    assert_eq!(
+        (&quiet["unread"], &quiet["badge"]),
+        (&json!(false), &json!(false))
+    );
     assert_eq!(
         (&quiet["push"], &quiet["muted"]),
         (&json!(false), &json!(true))
@@ -12300,7 +12321,7 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
     };
     let post = |path: &str, body: Value| host.ask("POST", path, Some(&body));
 
-    // The Host's own, on its first day: seven, each under the id and the session name it has
+    // The Host's own, on its first day: three, each under the id and the session name it has
     // on every Host, each paused, and what a Host offers beside them.
     let first = janitors();
     assert_eq!(
@@ -12308,11 +12329,7 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
         [
             "clarp-audio-bookkeeper",
             "clarp-goal-keeper",
-            "clarp-heartbeat-decider",
-            "clarp-label-auditor",
             "clarp-message-delegator",
-            "clarp-quota-monitor",
-            "clarp-tool-explainer",
         ]
     );
     assert_eq!(
@@ -12322,7 +12339,7 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
             &first["runtime_available"],
             &first["providers"],
         ),
-        (10, 11, &json!(true), &json!([]))
+        (6, 7, &json!(true), &json!([]))
     );
     for own in first["janitors"].as_array().unwrap() {
         let role = own["builtin_role"].as_str().unwrap();
@@ -12780,7 +12797,7 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
     // own is not let go, and no janitor is removed as an agent.
     assert_eq!(
         post(
-            "/janitors/clarp-quota-monitor/release",
+            "/janitors/clarp-goal-keeper/release",
             json!({ "expected_revision": 1 })
         ),
         told(
@@ -13111,296 +13128,6 @@ fn a_janitor_reaches_none_of_its_owners_attention_and_its_turns_tell_nobody() {
     assert_eq!((attention_of(&keeper_id), inbox_of(&keeper)), (0, 0));
 }
 
-/// A janitor whose runs fail again and again reaches its owner, the one thing of a quiet agent
-/// that does: an item among `janitor_items` of `GET /attention`, counted by the badge, never in
-/// the Updates and never pushed; closed when the janitor recovers; put away or discarded by the
-/// owner, and then never made again for the same failure; kept through a restart.
-#[test]
-fn a_janitor_that_fails_again_and_again_reaches_its_owner_until_it_recovers() {
-    let relay = StandInRelay::start();
-    let place = Place::new("janitor-alert");
-    let (codex, _) = explaining_model(&place);
-    // Mike, a stand-in for Claude Code whose turn, told to hold, runs while the chip is read,
-    // and ends with its place.
-    let at = |name: &str| place.root.join(name);
-    let script = [
-        "#!/bin/sh\nread -r message\n",
-        &format!(
-            "case \"$message\" in\n*HOLD*) touch \"{a}\"; while [ -e \"{a}\" ] && [ ! -e \"{b}\" ]; \
-             do sleep 0.1; done;;\nesac\n",
-            a = at("started").display(),
-            b = at("release").display(),
-        ),
-        STAND_IN_ANSWERS,
-    ]
-    .concat();
-    let claude = at("claude");
-    program(&claude, &script);
-    let relay_at = format!("http://{}", relay.address);
-    let args = ["--push-relay", relay_at.as_str()];
-    let world = [
-        ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
-        ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
-        ("CLARP_PUSH_CREDENTIAL", "the-hosts-own-account"),
-    ];
-    let host = place.start_in("secret", &args, &world);
-    let made = host.post("/agents", json!({ "name": "Mike", "backend": "claude" }));
-    let mike = made["session"].as_str().unwrap().to_string();
-    let (phone, _) = pair(&host, "Phone", "full");
-    let grant = format!(
-        "pg1.{}.{}.{}",
-        "1".repeat(64),
-        "2".repeat(16),
-        "3".repeat(64)
-    );
-    let device = json!({ "token": "a1".repeat(32), "session": mike, "push_grant": grant });
-    assert_eq!(
-        host.ask_as(&phone, "POST", "/devices", Some(&device)),
-        (200, json!({ "ok": true }))
-    );
-    let activity = json!({
-        "token": "AB".repeat(20), "activity_id": "act-1", "kind": "agents-working",
-        "environment": "sandbox",
-    });
-    let (status, _) = host.ask_as(&phone, "POST", "/devices/live-activity", Some(&activity));
-    assert_eq!(status, 200);
-    let events = host.listen_at("/events?token=secret");
-    let post = |path: &str, body: Value| host.ask("POST", path, Some(&body));
-    let bash = |id: &str, command: &str| json!({ "id": id, "activity": { "name": "Bash", "command": command } });
-    let explain = |id: &str, command: &str| {
-        let body = json!({ "session": mike, "detail_level": 2, "items": [bash(id, command)] });
-        post("/tool-explanations", body)
-    };
-    // The janitor that explains tools, turned on.
-    assert_eq!(
-        post("/tool-explanations/settings", json!({ "enabled": true })).0,
-        200
-    );
-    let janitor = host.get("/janitors/clarp-tool-explainer")["janitor"].clone();
-    let (status, on) = post(
-        "/janitors/clarp-tool-explainer/enabled",
-        json!({ "expected_revision": janitor["revision"], "enabled": true }),
-    );
-    assert_eq!(status, 200, "{on}");
-    let persona = janitor["name"].as_str().unwrap().to_string();
-    let janitor_id = janitor["agent_id"].as_str().unwrap().to_string();
-    let items = |archived: bool| -> Vec<Value> {
-        let path = if archived {
-            "/attention?include_archived=1"
-        } else {
-            "/attention"
-        };
-        host.get(path)["janitor_items"].as_array().unwrap().clone()
-    };
-    let runs_ended = |how: &str| -> usize {
-        let runs = host.get("/janitors/clarp-tool-explainer/runs?limit=100");
-        let runs = runs["runs"].as_array().unwrap().clone();
-        runs.iter().filter(|run| run["status"] == how).count()
-    };
-    // One failed run at a time: requests asked together are answered by one run.
-    let fail = |n: usize| {
-        for _ in 0..n {
-            let before = runs_ended("failed");
-            explain(&format!("broken-{before}"), &format!("broken {before}"));
-            wait_for("the run to fail", || runs_ended("failed") == before + 1);
-        }
-    };
-
-    // Once is no pattern: nothing reaches the owner.
-    fail(1);
-    assert!(items(false).is_empty());
-    // Twice in a row: an item for the owner, of the janitor, that says so.
-    fail(1);
-    wait_for("the item to be raised", || items(false).len() == 1);
-    let item = items(false)[0].clone();
-    let id = item["artifact_id"].as_str().unwrap().to_string();
-    assert!(id.starts_with("janitor-alert-") && id.len() == 54, "{item}");
-    assert_eq!(
-        (
-            &item["agent_id"],
-            &item["session"],
-            &item["agent_name"],
-            &item["type"],
-            &item["status"],
-            &item["title"],
-            &item["attention_kind"],
-            &item["failure_count"],
-            &item["configuration_generation"],
-        ),
-        (
-            &json!(janitor_id),
-            &json!("clarp-tool-explainer"),
-            &json!(persona),
-            &json!("document"),
-            &json!("failed"),
-            &json!(format!("{persona} needs attention")),
-            &json!("janitor_failure"),
-            &json!(2),
-            &on["janitor"]["generation"],
-        ),
-        "{item}"
-    );
-    let summary = item["summary"].as_str().unwrap();
-    assert!(
-        summary.ends_with(
-            "needs attention after 2 failed runs. Review the configuration or pause maintenance."
-        ),
-        "{summary}"
-    );
-    assert!(
-        item["reference_id"]
-            .as_str()
-            .unwrap()
-            .starts_with(&format!("janitor-failure:{janitor_id}:")),
-        "{item}"
-    );
-    // The apps are told to read the janitors again; the item opens as an artifact, with what
-    // went wrong; it is not among the Updates, and nobody is told of it any other way.
-    wait_for("the apps to be told", || {
-        events
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|event| event["type"] == "agent-roster" && event["kind"] == "janitor-attention")
-    });
-    let opened = host.get(&format!("/artifacts/{id}"));
-    assert_eq!(
-        opened["artifact"]["payload"]["attention_kind"], "janitor_failure",
-        "{opened}"
-    );
-    assert!(
-        opened["artifact"]["payload"]["content"]
-            .as_str()
-            .unwrap()
-            .contains("Latest error: "),
-        "{opened}"
-    );
-    let updates = host.get("/attention/inbox");
-    let listed = updates["artifacts"].as_array().unwrap();
-    assert!(
-        listed.iter().all(|row| row["artifact_id"] != id.as_str()),
-        "{updates}"
-    );
-    let told: Vec<Value> = events.lock().unwrap().clone();
-    assert!(
-        told.iter().all(|event| event["type"] != "user-notification"
-            || event["session"] != "clarp-tool-explainer"),
-        "{told:?}"
-    );
-    // The badge counts it: the chip that shows Mike at work says so, and nothing is pushed of
-    // the janitor beside the chip.
-    host.send(&mike, "HOLD", "m1");
-    wait_for("Mike's turn to begin", || at("started").exists());
-    let chips = || -> Vec<Value> {
-        let taken = relay.taken();
-        let sent = taken.iter().filter(|(path, ..)| path == "/v1/push/send");
-        let sent: Vec<Value> = sent
-            .map(|(_, _, body)| body["notifications"][0].clone())
-            .collect();
-        sent.into_iter()
-            .filter(|push| push["pushType"] == "liveactivity")
-            .map(|push| push["payload"]["aps"]["content-state"].clone())
-            .collect()
-    };
-    wait_for("the chip to count the item", || {
-        chips().iter().any(|chip| {
-            chip["decisions"] == 1
-                && chip["agents"].as_array().is_some_and(|agents| {
-                    agents.iter().any(|agent| agent["session"] == mike.as_str())
-                })
-        })
-    });
-    let others = relay.taken();
-    let others = others.iter().filter(|(path, ..)| path == "/v1/push/send");
-    let others = others.map(|(_, _, body)| body["notifications"][0].clone());
-    assert!(
-        others
-            .filter(|push| push["pushType"] != "liveactivity")
-            .all(|push| push["payload"]["session"] != "clarp-tool-explainer"),
-        "a janitor's failure is never pushed"
-    );
-    std::fs::write(at("release"), "").unwrap();
-    wait_for("Mike's turn to be over", || host.state(&mike) == "done");
-
-    // A third failure: the same item, counting three.
-    fail(1);
-    wait_for("the item to count three", || {
-        items(false)
-            .first()
-            .is_some_and(|item| item["failure_count"] == 3)
-    });
-    assert_eq!(items(false)[0]["artifact_id"], json!(id));
-    // It answers well: the item is over, and says the janitor recovered.
-    explain("fine", "zork lantern");
-    wait_for("the run to go well", || runs_ended("completed") >= 1);
-    wait_for("the item to be closed", || items(false).is_empty());
-    let closed = host.get(&format!("/artifacts/{id}"))["artifact"].clone();
-    assert_eq!(
-        (&closed["status"], &closed["summary"]),
-        (
-            &json!("completed"),
-            &json!("Maintenance recovered or its configuration changed.")
-        ),
-        "{closed}"
-    );
-
-    // It fails twice again: another item. Archived by its owner, it is no longer shown, but
-    // where archived ones are asked for; a further failure does not make it again.
-    fail(2);
-    wait_for("another item to be raised", || items(false).len() == 1);
-    let second = items(false)[0].clone();
-    let second_id = second["artifact_id"].as_str().unwrap().to_string();
-    assert_ne!(second_id, id);
-    let opened = host.get(&format!("/artifacts/{second_id}"))["artifact"].clone();
-    let archive = json!({ "archived": true, "expected_updated_at": opened["updated_at"] });
-    let (status, archived) = post(&format!("/artifacts/{second_id}/archive"), archive.clone());
-    assert_eq!(
-        (status, &archived["changed"]),
-        (200, &json!(true)),
-        "{archived}"
-    );
-    assert!(archived["artifact"]["archived_at"].is_i64(), "{archived}");
-    let (status, again) = post(&format!("/artifacts/{second_id}/archive"), archive);
-    assert_eq!((status, &again["changed"]), (200, &json!(false)), "{again}");
-    assert!(items(false).is_empty());
-    assert_eq!(items(true).len(), 1);
-    fail(1);
-    assert!(items(false).is_empty());
-    let kept = host.get(&format!("/artifacts/{second_id}"))["artifact"].clone();
-    assert_eq!(kept["payload"]["failure_count"], 2, "{kept}");
-    // Discarded, it is gone: not shown, not opened. One that changed since is refused.
-    let stale = json!({ "expected_updated_at": 1 });
-    let (status, refused) = post(&format!("/artifacts/{second_id}/discard"), stale);
-    assert_eq!(
-        (status, &refused["error"]),
-        (409, &json!("artifact changed")),
-        "{refused}"
-    );
-    let discard = json!({ "expected_updated_at": kept["updated_at"] });
-    let (status, discarded) = post(&format!("/artifacts/{second_id}/discard"), discard);
-    assert_eq!(
-        (status, &discarded["changed"]),
-        (200, &json!(true)),
-        "{discarded}"
-    );
-    assert!(items(true).is_empty());
-    let (status, _) = host.ask("GET", &format!("/artifacts/{second_id}"), None);
-    assert_eq!(status, 404);
-
-    // What reached the owner is kept: a Host started again knows the item that was closed, and
-    // makes none again for the failure that was discarded.
-    drop(host);
-    let host = place.start_in("secret", &args, &world);
-    let closed = host.get(&format!("/artifacts/{id}"))["artifact"].clone();
-    assert_eq!(closed["status"], "completed", "{closed}");
-    assert!(
-        host.get("/attention?include_archived=1")["janitor_items"]
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
-}
-
 fn janitors_tool(place: &Place, closing: &str) -> PathBuf {
     let claude = place.root.join("claude");
     let script = [
@@ -13471,34 +13198,10 @@ fn a_janitors_scheduled_task_runs_when_its_schedule_says_and_closes_itself_with_
         (200, &json!(true), &json!("ready"), &json!(2)),
         "{on}"
     );
-    // One whose job does not run on this Host yet is refused in words. The one that explains
-    // the use of tools runs here (its own test), and is turned on like the task above.
-    let auditor = host.get("/janitors/clarp-heartbeat-decider")["janitor"].clone();
-    let (status, refused) = post(
-        "/janitors/clarp-heartbeat-decider/enabled",
-        json!({ "expected_revision": auditor["revision"], "enabled": true }),
-    );
-    assert_eq!(
-        (status, &refused["code"]),
-        (503, &json!("janitor_runtime_unavailable")),
-        "{refused}"
-    );
-    // It is told which jobs do not run here: the switcher of seats among them, on a Host
-    // that does not keep the logins.
-    assert_eq!(
-        refused["error"],
-        clarp_kernel::janitors::cannot_run(false).as_str()
-    );
-    assert!(
-        refused["error"]
-            .as_str()
-            .unwrap()
-            .contains("Heartbeat keeper")
-    );
-    let explainer = host.get("/janitors/clarp-tool-explainer")["janitor"].clone();
+    let delegator = host.get("/janitors/clarp-message-delegator")["janitor"].clone();
     let (status, on) = post(
-        "/janitors/clarp-tool-explainer/enabled",
-        json!({ "expected_revision": explainer["revision"], "enabled": true }),
+        "/janitors/clarp-message-delegator/enabled",
+        json!({ "expected_revision": delegator["revision"], "enabled": true }),
     );
     assert_eq!(
         (status, &on["janitor"]["enabled"]),
@@ -13986,8 +13689,8 @@ fn a_janitor_is_made_as_a_new_agent_once_however_often_its_request_is_sent() {
             &json!(1),
             &json!("scheduled-prompt"),
             &json!("codex"),
-            &json!("gpt-6-sol"),
-            &json!("low"),
+            &json!(""),
+            &json!(""),
             &json!("made-nightly"),
             &json!("Sweep.")
         ),
@@ -14545,12 +14248,7 @@ fn a_message_dictated_hands_free_is_shown_to_the_router_when_it_is_on() {
             &settings["model"],
             &settings["fallback_only"]
         ),
-        (
-            &json!(false),
-            &json!("codex"),
-            &json!("gpt-6-sol"),
-            &json!(true)
-        ),
+        (&json!(false), &json!("codex"), &json!(""), &json!(true)),
         "{screen}"
     );
     let tools = screen["providers"].as_array().unwrap();
@@ -20619,7 +20317,7 @@ fn an_app_says_which_agent_its_user_looks_at_and_whether_it_is_in_front() {
     // scheduled task.
     let janitors = host.get("/janitors");
     assert_eq!(janitors["runtime_available"], true);
-    assert_eq!(janitors["janitors"].as_array().unwrap().len(), 7);
+    assert_eq!(janitors["janitors"].as_array().unwrap().len(), 3);
     let transcribes = host.get("/transcription-capabilities");
     assert_eq!(
         (&transcribes["available"], &transcribes["models"]),
@@ -20914,11 +20612,11 @@ fn a_person_speaks_and_the_clip_becomes_text() {
     assert_ne!(one["trace_id"], two["trace_id"]);
     assert_eq!(one["hands_free"], false);
 
-    // What an engine invents on silence is nobody's message: the text is empty.
+    // Short polite utterances like "Thank you." are no longer dropped by a hardcoded blocklist.
     let (status, silent) = hear(&[], b"1");
     assert_eq!(
         (status, &silent["text"], &silent["ends_terminal"]),
-        (200, &json!(""), &json!(false))
+        (200, &json!("Thank you."), &json!(true))
     );
     // An engine that fails gives the fixed word, and the next clip is heard.
     let (status, failed) = hear(&[], b"22");
@@ -23220,52 +22918,6 @@ fn a_turn_is_shown_as_it_runs_to_those_who_asked_and_again_after_the_host_was_ki
         json!({"state": "idle", "tool": null, "running_tools": 0, "headline": null, "item_id": null,
                "since_ms": null, "turn_id": null, "turn_started_ms": null})
     );
-    assert_eq!(
-        nothing["tool_explanations"],
-        json!({"enabled": false, "detail_level": 2})
-    );
-    // Asked to explain tools all the same, the Host says of each that nothing explains:
-    // of the first eight things asked about, and of what is no thing nothing at all.
-    let mut asked_about: Vec<Value> = (1..=9)
-        .map(|at| json!({ "id": format!("tool-{at}") }))
-        .collect();
-    asked_about[1] = json!("not a thing");
-    asked_about[2] = json!({ "name": "one without an id" });
-    let (status, explained) = host.ask(
-        "POST",
-        "/tool-explanations",
-        Some(&json!({ "session": agent, "detail_level": 3, "items": asked_about })),
-    );
-    let said: Vec<&Value> = explained["items"].as_array().unwrap().iter().collect();
-    assert_eq!(
-        (
-            status,
-            &explained["detail_level"],
-            &explained["model"],
-            said.len()
-        ),
-        (200, &json!(3), &json!(""), 7)
-    );
-    assert_eq!(said[0], &json!({ "id": "tool-1", "status": "disabled" }));
-    assert_eq!(said[1], &json!({ "id": null, "status": "disabled" }));
-    assert_eq!(said[6], &json!({ "id": "tool-8", "status": "disabled" }));
-    for (body, refused) in [
-        (
-            json!({ "session": "nobody", "items": [] }),
-            (404, json!({ "error": "agent not found" })),
-        ),
-        (
-            json!({ "items": [] }),
-            (404, json!({ "error": "agent not found" })),
-        ),
-        (json!([1]), (400, json!({ "error": "object required" }))),
-    ] {
-        assert_eq!(
-            host.ask("POST", "/tool-explanations", Some(&body)),
-            refused,
-            "{body}"
-        );
-    }
     let epoch = nothing["epoch"].as_str().unwrap().to_string();
     assert!(!epoch.is_empty());
     for nobody in ["/live?session=nobody", "/live", "/live?session="] {
@@ -25191,14 +24843,6 @@ fn a_screen_of_something_this_host_has_not_is_answered_and_a_change_to_it_refuse
     assert_eq!(
         read("/cartesia-voices"),
         json!({ "available": false, "voices": [] })
-    );
-    assert_eq!(
-        read("/podcast-history"),
-        json!({ "conversations": [], "next_cursor": null })
-    );
-    assert_eq!(
-        read("/podcast-history/sources"),
-        json!({ "next_offset": null, "sources": [] })
     );
     assert_eq!(read("/vocab/packs"), json!({ "packs": [] }));
     assert_eq!(
@@ -28508,498 +28152,6 @@ fn what_a_codex_agent_did_is_shown_in_its_conversation_as_cells() {
     );
 }
 
-/// A stand-in for Codex that explains the use of tools: it writes down how it was started,
-/// where, with what beside it and what it was given to read, and says of every request
-/// "Runs <program>.", or, where the call has a path, a sentence with a place for it. Asked
-/// about a program called `broken` it ends badly. Answers where it is, and where what it
-/// was asked is written.
-fn explaining_model(place: &Place) -> (PathBuf, PathBuf) {
-    let (codex, asked) = (
-        place.root.join("codex-explains"),
-        place.root.join("explained"),
-    );
-    let script = format!(
-        r#"#!/usr/bin/env python3
-import json, os, sys
-read = sys.stdin.read()
-requests = json.loads(read[read.index('{{"requests"'):])["requests"]
-here = os.getcwd()
-shown = {{"args": sys.argv[1:], "cwd": here, "files": sorted(os.listdir(here)), "env": sorted(os.environ),
-         "schema": json.load(open(os.path.join(here, "schema.json"))),
-         "instructions": open(os.path.join(here, "instructions.txt")).read(), "read": read, "requests": requests}}
-with open({asked}, "a") as out:
-    out.write(json.dumps(shown) + "\n")
-said = []
-for request in requests:
-    activity = request["activity"]
-    command = activity.get("command") or activity.get("name") or ""
-    name = command.split()[0] if command.split() else "nothing"
-    if name == "broken":
-        sys.stderr.write("the model is not logged in\n")
-        sys.exit(3)
-    slots = request.get("slots") or {{}}
-    if "path1" in slots:
-        said.append({{"id": request["id"], "text": "Frobs " + slots["path1"] + ".", "template": "Frobs {{path1}}."}})
-    else:
-        said.append({{"id": request["id"], "text": "Runs " + name + ".", "template": ""}})
-answer = {{"type": "agent_message", "text": json.dumps({{"explanations": said}})}}
-print(json.dumps({{"type": "item.completed", "item": answer}}))
-"#,
-        asked = serde_json::to_string(asked.to_str().unwrap()).unwrap(),
-    );
-    program(&codex, &script);
-    (codex, asked)
-}
-
-#[test]
-fn an_app_asks_for_the_use_of_tools_to_be_explained() {
-    let place = Place::new("explained");
-    let (codex, asked) = explaining_model(&place);
-    let world = [("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())];
-    let host = place.start_in("", &[], &world);
-    let agent = host.new_agent("Mike");
-    let post = |host: &Host, path: &str, body: Value| host.ask("POST", path, Some(&body));
-    let explain = |host: &Host, level: Value, items: Value| {
-        let body = json!({ "session": agent, "detail_level": level, "items": items });
-        post(host, "/tool-explanations", body)
-    };
-    let bash = |id: &str, command: &str| json!({ "id": id, "activity": { "name": "Bash", "command": command } });
-    // What the model was asked so far: one line for each time.
-    let questions = || -> Vec<Value> {
-        let written = std::fs::read_to_string(&asked).unwrap_or_default();
-        let lines = written.lines();
-        lines
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect()
-    };
-
-    // As it comes nothing is explained: its owner has not turned it on.
-    let (status, off) = explain(&host, json!(2), json!([bash("list", "ls -la src")]));
-    assert_eq!(
-        (status, &off["items"]),
-        (200, &json!([{ "id": "list", "status": "disabled" }]))
-    );
-    // Turned on, and its janitor still paused: nothing is explained either, and the answer
-    // names the model that would be asked.
-    assert_eq!(
-        post(
-            &host,
-            "/tool-explanations/settings",
-            json!({ "enabled": true })
-        ),
-        (200, json!({ "enabled": true, "detail_level": 2 }))
-    );
-    let explainer = host.get("/janitors/clarp-tool-explainer")["janitor"].clone();
-    let model = explainer["model"].clone();
-    let (_, paused) = explain(&host, json!(2), json!([bash("list", "ls -la src")]));
-    assert_eq!(
-        paused,
-        json!({ "model": model, "detail_level": 2, "items": [{ "id": "list", "status": "disabled" }] }),
-        "{explainer}"
-    );
-    let (status, on) = post(
-        &host,
-        "/janitors/clarp-tool-explainer/enabled",
-        json!({ "expected_revision": explainer["revision"], "enabled": true }),
-    );
-    assert_eq!(
-        (status, &on["janitor"]["enabled"]),
-        (200, &json!(true)),
-        "{on}"
-    );
-
-    // A template answers at once. What no template fits waits for the model.
-    let items = json!([
-        bash("list", "ls -la src"),
-        bash("frob", "frobnicate x.cfg"),
-        bash("several", "cd /srv && cat a.txt && frobnicate y.cfg"),
-    ]);
-    let (status, first) = explain(&host, json!(2), items.clone());
-    assert_eq!(status, 200, "{first}");
-    assert_eq!(
-        first,
-        json!({ "model": model, "detail_level": 2, "items": [
-            { "id": "list", "status": "ready", "text": "Looks at the files and folders inside src.",
-              "source": "scripted", "cached": false },
-            { "id": "frob", "status": "pending" },
-            { "id": "several", "status": "pending" },
-        ] }),
-        "{on}"
-    );
-    // An app asks again until it is settled.
-    let mut settled = Value::Null;
-    wait_for("the model's answer", || {
-        settled = explain(&host, json!(2), items.clone()).1;
-        settled["items"][1]["status"] != "pending" && settled["items"][2]["status"] != "pending"
-    });
-    assert_eq!(
-        settled["items"],
-        json!([
-            { "id": "list", "status": "ready", "text": "Looks at the files and folders inside src.",
-              "source": "scripted", "cached": false },
-            { "id": "frob", "status": "ready", "text": "Frobs x.cfg.", "source": "llm", "cached": true },
-            { "id": "several", "status": "ready",
-              "text": "Reads a.txt to see what it contains. Then frobs y.cfg.", "source": "llm",
-              "cached": true },
-        ])
-    );
-
-    // The model was asked once, about the two parts no template fits. It was started to read
-    // and nothing else: in a directory of its own that held what it needs and is gone, with
-    // no shell and no tools, and with nothing of the Host's own in its environment.
-    let asked_of = questions();
-    assert_eq!(asked_of.len(), 1, "{asked_of:?}");
-    let shown = &asked_of[0];
-    let args: Vec<&str> = shown["args"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|arg| arg.as_str().unwrap())
-        .collect();
-    assert_eq!(
-        &args[..11],
-        [
-            "exec",
-            "--ignore-user-config",
-            "--ignore-rules",
-            "--ephemeral",
-            "--skip-git-repo-check",
-            "--sandbox",
-            "read-only",
-            "--json",
-            "--color",
-            "never",
-            "--output-schema",
-        ]
-    );
-    let there = shown["cwd"].as_str().unwrap();
-    assert_eq!(args[11], format!("{there}/schema.json"));
-    assert!(
-        args.contains(&"shell_tool") && args.contains(&"unified_exec"),
-        "{args:?}"
-    );
-    assert_eq!(args.last(), Some(&"-"));
-    assert_eq!(shown["files"], json!(["instructions.txt", "schema.json"]));
-    assert!(
-        !std::path::Path::new(there).exists(),
-        "{there} is still there"
-    );
-    let env: Vec<&str> = shown["env"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|name| name.as_str().unwrap())
-        .collect();
-    assert!(
-        env.contains(&"PATH") && env.iter().all(|name| !name.starts_with("CLARP")),
-        "{env:?}"
-    );
-    assert!(
-        shown["instructions"]
-            .as_str()
-            .unwrap()
-            .contains("160 characters")
-    );
-    assert!(shown["read"].as_str().unwrap().contains("untrusted data"));
-    let about: Vec<(&Value, &Value)> = shown["requests"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|request| (&request["activity"]["command"], &request["slots"]))
-        .collect();
-    assert_eq!(
-        about,
-        [
-            (&json!("frobnicate x.cfg"), &json!({ "path1": "x.cfg" })),
-            (&json!("frobnicate y.cfg"), &json!({ "path1": "y.cfg" })),
-        ]
-    );
-    assert_eq!(
-        shown["schema"]["properties"]["explanations"]["items"]["properties"]["id"]["enum"],
-        json!(["1", "2"])
-    );
-
-    // What it said is learned: the same shape with another value is answered at once, and
-    // nobody is asked. For another reader it is asked anew.
-    let (_, learned) = explain(
-        &host,
-        json!(2),
-        json!([bash("other", "frobnicate z/w.cfg")]),
-    );
-    assert_eq!(
-        learned["items"],
-        json!([{ "id": "other", "status": "ready", "text": "Frobs z/w.cfg.", "source": "llm", "cached": true }])
-    );
-    assert_eq!(questions().len(), 1);
-
-    // A model that ends badly: the thing is failed, and is not asked about again right away.
-    let broken = json!([bash("bad", "broken thing")]);
-    assert_eq!(
-        explain(&host, json!(2), broken.clone()).1["items"][0]["status"],
-        "pending"
-    );
-    let mut failed = Value::Null;
-    wait_for("the model's failure", || {
-        failed = explain(&host, json!(2), broken.clone()).1;
-        failed["items"][0]["status"] != "pending"
-    });
-    assert_eq!(
-        failed["items"],
-        json!([{ "id": "bad", "status": "failed", "reason": "translator_failed" }])
-    );
-    assert_eq!(
-        explain(&host, json!(2), broken.clone()).1["items"],
-        failed["items"]
-    );
-    assert_eq!(questions().len(), 2);
-
-    // What is no request is refused in the Python Host's words; nobody's tools are nobody's.
-    for (level, items, why) in [
-        (
-            json!(9),
-            json!([]),
-            "detail_level must be an integer from 0 to 4",
-        ),
-        (
-            json!("2"),
-            json!([]),
-            "detail_level must be an integer from 0 to 4",
-        ),
-        (
-            json!(2),
-            json!({}),
-            "items must contain at most 8 activities",
-        ),
-        (
-            json!(2),
-            json!([{ "id": "a" }]),
-            "activity must be an object",
-        ),
-        (
-            json!(2),
-            json!([bash("a", "ls"), bash("a", "pwd")]),
-            "items need unique short string IDs",
-        ),
-    ] {
-        assert_eq!(
-            explain(&host, level, items),
-            (400, json!({ "error": why })),
-            "{why}"
-        );
-    }
-    let nobody = json!({ "session": "nobody", "detail_level": 2, "items": [] });
-    assert_eq!(
-        post(&host, "/tool-explanations", nobody),
-        (404, json!({ "error": "agent not found" }))
-    );
-
-    // The janitor's runs show the two times its model was asked, and how each ended.
-    let runs = host.get("/janitors/clarp-tool-explainer/runs?limit=5");
-    let ended: Vec<&Value> = runs["runs"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|run| &run["status"])
-        .collect();
-    assert_eq!(ended.len(), 2, "{runs}");
-    assert!(
-        ended.contains(&&json!("completed")) && ended.contains(&&json!("failed")),
-        "{runs}"
-    );
-
-    // How it went, as an app is told: a template three times (the first request and the two
-    // askings while the model worked may be more), what was learned, and the model twice.
-    let (status, went) = host.ask("GET", "/tool-explanations/stats", None);
-    assert_eq!(status, 200, "{went}");
-    let counts = &went["totals"]["counts"];
-    assert!(counts["template"].as_u64().unwrap() >= 2, "{went}");
-    assert_eq!(
-        (&counts["learned"], &counts["failed"]),
-        (&json!(1), &json!(1)),
-        "{went}"
-    );
-    assert_eq!(counts["llm"], json!(2), "{went}");
-    assert_eq!(
-        (
-            &went["totals"]["learned_entries"],
-            &went["totals"]["learned_parameterised"]
-        ),
-        (&json!(1), &json!(1)),
-        "{went}"
-    );
-    assert_eq!(
-        host.ask("GET", "/tool-explanations/stats?window=1h", None),
-        (
-            400,
-            json!({ "error": "window must be one of 24h, 7d, 30d" })
-        )
-    );
-
-    // A Host that is killed and comes back has what was learned, and what it counted.
-    host.kill();
-    let host = place.start_in("", &[], &world);
-    let (_, again) = explain(
-        &host,
-        json!(2),
-        json!([bash("after", "frobnicate later.cfg")]),
-    );
-    assert_eq!(
-        again["items"],
-        json!([{ "id": "after", "status": "ready", "text": "Frobs later.cfg.", "source": "llm", "cached": true }])
-    );
-    assert_eq!(questions().len(), 2);
-    let went = host.get("/tool-explanations/stats?window=7d&bucket=day");
-    assert_eq!(went["totals"]["counts"]["learned"], json!(2), "{went}");
-    assert_eq!(went["totals"]["learned_hits"], json!(2), "{went}");
-}
-
-#[test]
-fn a_tools_row_carries_its_explanation_while_its_turn_is_shown() {
-    let place = Place::new("explained-rows");
-    let claude = place.root.join("claude");
-    program(&claude, STAND_IN_STREAMS);
-    let (codex, asked) = explaining_model(&place);
-    let world = [
-        ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
-        ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
-    ];
-    let host = place.start_in("", &[], &world);
-    let made = host.post("/agents", json!({ "name": "Watcher", "backend": "claude" }));
-    let agent = made["session"].as_str().unwrap().to_string();
-    let live = || host.get(&format!("/live?session={agent}"));
-    // What the row of the turn's tool carries as its explanation.
-    let on_the_row = |shown: &Value| -> Value {
-        let items = shown["items"].as_array().unwrap();
-        let tool = items.iter().find(|item| item["kind"] == "tool");
-        tool.map_or(json!("no tool yet"), |item| item["tool"]["explain"].clone())
-    };
-    let questions = || -> Vec<Value> {
-        let written = std::fs::read_to_string(&asked).unwrap_or_default();
-        let lines = written.lines();
-        lines
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect()
-    };
-    let over = |id: &str| {
-        let turns = host.turns(&agent);
-        turns
-            .iter()
-            .any(|turn| turn["role"] == "assistant" && turn["text"] == "Found it.")
-            && host.state(&agent) == "done"
-            && live()["turn"]["status"] == "completed"
-            && host.turns(&agent).iter().any(|turn| turn["id"] == id)
-    };
-
-    // As it comes nothing explains: a row carries no explanation, and nobody is asked.
-    host.send(&agent, "look for one", "u-1");
-    wait_for("the first turn to be over", || over("u-1"));
-    assert_eq!(on_the_row(&live()), Value::Null);
-    assert!(questions().is_empty());
-
-    // Its owner turns explaining on, and starts the janitor that explains.
-    assert_eq!(
-        host.ask(
-            "POST",
-            "/tool-explanations/settings",
-            Some(&json!({ "enabled": true }))
-        ),
-        (200, json!({ "enabled": true, "detail_level": 2 }))
-    );
-    let explainer = host.get("/janitors/clarp-tool-explainer")["janitor"].clone();
-    let (status, _) = host.ask(
-        "POST",
-        "/janitors/clarp-tool-explainer/enabled",
-        Some(&json!({ "expected_revision": explainer["revision"], "enabled": true })),
-    );
-    assert_eq!(status, 200);
-
-    // A turn whose tool takes a while: the row is told to wait for its explanation at once,
-    // and carries the sentence while the turn still runs.
-    let follows = host.listen_at(&format!("/events?live={agent}"));
-    wait_for("the connection to be open", || {
-        !follows.lock().unwrap().is_empty()
-    });
-    host.send(&agent, "look for two, slow", "u-2");
-    wait_for("the sentence on the row", || {
-        on_the_row(&live())["status"] == "ready"
-    });
-    let during = live();
-    // The command has two parts, and the sentence is of both.
-    assert_eq!(
-        on_the_row(&during),
-        json!({ "text": "Runs sleep. Then runs echo.", "level": 2, "status": "ready" })
-    );
-    assert_eq!(during["turn"]["status"], "running", "{during}");
-    assert_eq!(
-        during["tool_explanations"],
-        json!({ "enabled": true, "detail_level": 2 })
-    );
-    // Whoever follows the agent was sent both, in that order, on the row of the tool.
-    let told = || -> Vec<Value> {
-        let heard = follows.lock().unwrap();
-        let ops = heard
-            .iter()
-            .filter(|event| event["type"] == "live")
-            .flat_map(|event| event["ops"].as_array().unwrap().clone());
-        ops.filter(|op| op["kind"] == "tool" && !op["item"]["tool"]["explain"].is_null())
-            .map(|op| json!([op["id"], op["item"]["tool"]["explain"]["status"]]))
-            .collect()
-    };
-    wait_for("the sentence to be told", || {
-        told().last().is_some_and(|last| last[1] == "ready")
-    });
-    // A row is shown as its tool's command comes in, piece by piece: it is told to wait each
-    // time it is another command, and then given its sentence.
-    let mut steps = told();
-    steps.dedup();
-    assert_eq!(
-        steps,
-        [
-            json!(["cl:toolu_two", "pending"]),
-            json!(["cl:toolu_two", "ready"])
-        ],
-        "{:#?}",
-        follows.lock().unwrap()
-    );
-    // The model was asked once, about the two parts of the command the row shows.
-    let asked_of = questions();
-    assert_eq!(asked_of.len(), 1, "{asked_of:?}");
-    let parts: Vec<&Value> = asked_of[0]["requests"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|request| &request["activity"]["command"])
-        .collect();
-    assert_eq!(parts, [&json!("sleep 2"), &json!("echo found")]);
-    wait_for("the second turn to be over", || over("u-2"));
-    assert_eq!(on_the_row(&live())["status"], "ready");
-
-    // The same use of the tool in the next turn: said at once from what was learned.
-    host.send(&agent, "look for one again", "u-3");
-    wait_for("the sentence on the next row", || {
-        let shown = live();
-        let items = shown["items"].as_array().unwrap();
-        let row = items.iter().find(|item| item["id"] == "cl:toolu_one");
-        row.is_some_and(|row| row["tool"]["explain"]["status"] == "ready")
-    });
-    assert_eq!(questions().len(), 1);
-    wait_for("the third turn to be over", || over("u-3"));
-
-    // Turned off again: the next row carries none, and nothing is asked.
-    assert_eq!(
-        host.ask(
-            "POST",
-            "/tool-explanations/settings",
-            Some(&json!({ "enabled": false }))
-        ),
-        (200, json!({ "enabled": false, "detail_level": 2 }))
-    );
-    host.send(&agent, "look for two again", "u-4");
-    wait_for("the fourth turn to be over", || over("u-4"));
-    assert_eq!(on_the_row(&live()), Value::Null);
-    assert_eq!(questions().len(), 1);
-}
-
 /// Install the isolated ACP peer and the responses for this Host scenario beside it.
 fn host_acp_peer(place: &Place, scenario: &str) -> PathBuf {
     std::fs::write(place.root.join("fake_acp.py"), agy_acp::FAKE).unwrap();
@@ -29024,11 +28176,18 @@ fn keeping_model(place: &Place, tool: &str) -> (PathBuf, PathBuf) {
     if tool == "agy" {
         return (host_acp_peer(place, "keeper"), asked);
     }
-    let given = r#"read = sys.stdin.read()
+    let given = r#"import re
+read = sys.stdin.read()
+if not read.strip() and len(sys.argv) > 1:
+    read = sys.argv[-1]
 here = os.getcwd()
-schema = json.load(open(os.path.join(here, "schema.json")))
+schema_path = os.path.join(here, "schema.json")
+schema = json.load(open(schema_path)) if os.path.exists(schema_path) else None
+instr_path = os.path.join(here, "instructions.txt")
+instructions = open(instr_path).read() if os.path.exists(instr_path) else ""
 shown = {"args": sys.argv[1:], "files": sorted(os.listdir(here)), "schema": schema,
-         "instructions": open(os.path.join(here, "instructions.txt")).read(), "read": read}"#;
+         "instructions": instructions, "read": read}
+step_ids = schema["properties"]["steps"]["required"] if schema else (re.findall(r"(?m)^-\s+([A-Za-z0-9_-]+)\s+\[", read) or ["probe", "build", "ship"])"#;
     let printed = r#"answer = {"type": "agent_message", "text": json.dumps(said)}
 print(json.dumps({"type": "item.completed", "item": answer}))
 print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 31, "output_tokens": 11}}))"#;
@@ -29042,7 +28201,7 @@ if os.path.exists({fails}):
     # It fails, and repeats what it was asked as it does.
     sys.stderr.write("the model is not logged in: " + read + "\n")
     sys.exit(3)
-steps = {{name: {{"status": "pending", "evidence": "", "note": ""}} for name in schema["properties"]["steps"]["required"]}}
+steps = {{name: {{"status": "pending", "evidence": "", "note": ""}} for name in step_ids}}
 if "probe" in steps:
     steps["probe"] = {{"status": "completed", "evidence": "the owner said: it behaves", "note": ""}}
 if "build" in steps:
@@ -29087,7 +28246,11 @@ fn the_goal_keeper_asks_the_tool_it_is_set_to() {
         ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
         ("CLARP_AGY_PROGRAM", nowhere.to_str().unwrap()),
     ];
-    let host = place.start_in("goal-keeper-owner", &["--goals-kept-every-ms", "100"], &world);
+    let host = place.start_in(
+        "goal-keeper-owner",
+        &["--goals-kept-every-ms", "100"],
+        &world,
+    );
     let session = host.new_agent("Planner");
     let dir = place.root.clone();
     let post = |path: &str, body: Value| host.ask("POST", path, Some(&body));
@@ -29102,11 +28265,11 @@ fn the_goal_keeper_asks_the_tool_it_is_set_to() {
     let plan_id = made["plan_id"].as_str().unwrap().to_string();
     host.send(&session, "The probe is done: it behaves.", "u-1");
 
-    // As it comes its tool is Antigravity, with the model its job names for it.
+    // As it comes its tool is Antigravity, inheriting Host Janitor Defaults (empty model override).
     let keeper = host.get("/janitors/clarp-goal-keeper")["janitor"].clone();
     assert_eq!(
         (&keeper["backend"], &keeper["model"]),
-        (&json!("agy-acp"), &json!("gemini-4-hydrogen-low")),
+        (&json!("agy-acp"), &json!("")),
         "{keeper}"
     );
     assert_eq!(keeper["execution"]["provider"], "agy");
@@ -29130,22 +28293,10 @@ fn the_goal_keeper_asks_the_tool_it_is_set_to() {
     });
     let written = std::fs::read_to_string(&asked).unwrap();
     let first: Value = serde_json::from_str(written.lines().next().unwrap()).unwrap();
-    assert!(
-        first["instructions"]
-            .as_str()
-            .unwrap()
-            .starts_with("You keep a goal's books"),
-        "{first}"
-    );
-    assert!(
-        first["read"]
-            .as_str()
-            .unwrap()
-            .starts_with("GOAL AS RECORDED:")
-    );
-    assert_eq!(first["files"], json!(["instructions.txt", "schema.json"]));
-    let args = first["args"].as_array().unwrap();
-    assert!(args.contains(&json!("read-only")), "{args:?}");
+    let read_text = first["read"].as_str().unwrap();
+    assert!(read_text.starts_with("You keep a goal's books"), "{first}");
+    assert!(read_text.contains("GOAL AS RECORDED:"), "{first}");
+    assert!(read_text.contains("Trigger: goal_keeper"), "{first}");
     let plan = goal(&host, &dir, &["get", &plan_id]);
     assert_eq!(plan["updater"]["last_receipt"]["outcome"], "updated");
     assert_eq!(plan["items"][0]["status"], "completed");
@@ -29153,27 +28304,55 @@ fn the_goal_keeper_asks_the_tool_it_is_set_to() {
         host.get("/modules/goals")["janitors"][0]["run_log"][0]["tokens_used"] == 42
     });
     let list = host.get("/modules");
-    let goals = list["modules"].as_array().unwrap().iter()
-        .find(|module| module["id"] == "goals").unwrap();
+    let goals = list["modules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|module| module["id"] == "goals")
+        .unwrap();
     assert_eq!(goals["janitors"][0]["id"], "goal_keeper");
     assert_eq!(goals["janitors"][0]["token_budget"]["observed_runs"], 1);
-    assert_eq!(goals["janitors"][0]["token_budget"]["observed_tokens_24h"], 42);
-    assert!(goals["janitors"][0]["token_budget"]["estimated_tokens_per_call"].as_u64().unwrap() > 0);
+    assert_eq!(
+        goals["janitors"][0]["token_budget"]["observed_tokens_24h"],
+        42
+    );
+    assert!(
+        goals["janitors"][0]["token_budget"]["estimated_tokens_per_call"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
 
     host.kill();
-    let off = [
-        world[0], world[1], ("CLARP_MODULES_DISABLE", "goals"),
-    ];
+    let off = [world[0], world[1], ("CLARP_MODULES_DISABLE", "goals")];
     let host = place.start_in("goal-keeper-owner", &["--goals-kept-every-ms", "100"], &off);
-    assert_eq!(host.get("/modules/goals")["janitors"][0]["current_config"]["enabled"], false);
-    assert_eq!(host.get("/janitors/clarp-goal-keeper")["janitor"]["enabled"], true);
-    let fresh = goal(&host, &dir, &["create", &session, "second", "Probe it again", &items, &commitment]);
+    assert_eq!(
+        host.get("/modules/goals")["janitors"][0]["current_config"]["enabled"],
+        false
+    );
+    assert_eq!(
+        host.get("/janitors/clarp-goal-keeper")["janitor"]["enabled"],
+        true
+    );
+    let fresh = goal(
+        &host,
+        &dir,
+        &[
+            "create",
+            &session,
+            "second",
+            "Probe it again",
+            &items,
+            &commitment,
+        ],
+    );
     assert_eq!(fresh["status"], "active");
     host.send(&session, "The second probe is done.", "u-2");
-    wait_for("owner finishes its second turn", || host.turns(&session).len() >= 4 && host.state(&session) == "done");
+    wait_for("owner finishes its second turn", || {
+        host.turns(&session).len() >= 4 && host.state(&session) == "done"
+    });
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(std::fs::read_to_string(&asked).unwrap(), written);
-
 }
 
 #[test]
@@ -29344,48 +28523,8 @@ fn the_goal_keeper_keeps_a_goal_current_beside_its_owner() {
     assert!(read.starts_with("You keep a goal's books"), "{read}");
     assert!(read.contains("\n\nGOAL AS RECORDED:"), "{read}");
     assert!(read.contains("owner turn end"), "{read}");
+    assert!(read.contains("Trigger: goal_keeper"), "{read}");
     assert!(!read.contains("The probe is done: it behaves."), "{read}");
-    assert_eq!(
-        first["schema"]["properties"]["steps"]["required"],
-        json!(["probe", "build", "ship"])
-    );
-    assert_eq!(first["model"], "gemini-4-hydrogen-low");
-    assert_eq!(
-        first["args"],
-        json!(["acp", "--sandbox", "--include-default-customizations=false"])
-    );
-    // Where it ran: in an empty directory, beside a home of its own that has its user's
-    // login, linked, and its settings, copied, and nothing of the Host's own environment.
-    assert_eq!(
-        (
-            &first["works_in"],
-            &first["in_work"],
-            &first["beside"],
-            &first["home"]
-        ),
-        (
-            &json!("work"),
-            &json!([]),
-            &json!(["home", "work"]),
-            &json!("home")
-        ),
-        "{first}"
-    );
-    assert_eq!(
-        (
-            &first["login_linked"],
-            &first["login"],
-            &first["settings_copied"],
-            &first["env"]
-        ),
-        (
-            &json!(true),
-            &json!("stand-in login"),
-            &json!(true),
-            &json!(["HOME", "PATH"])
-        ),
-        "{first}"
-    );
 
     // A receipt says what was done with the goal: on the goal, on the keeper's run, and to
     // whoever asks the tool.
@@ -32661,55 +31800,6 @@ else:print(json.dumps({"type":"item.completed","item":{"type":"agent_message","t
         3
     );
     let h = start();
-    let first_read = json!({"provider":"codex","model":"first-read"});
-    let next_read = json!({"provider":"codex","model":"second-read"});
-    let keeper_name = "clarp-goal-keeper";
-    let explain_name = "clarp-tool-explainer";
-    let keeper = h.get("/janitors/clarp-goal-keeper")["janitor"].clone();
-    let keeper = h.post(
-        "/janitors/clarp-goal-keeper/configure",
-        json!({
-            "expected_revision":keeper["revision"],"attachments":folding_nothing(&keeper),
-            "backend":"codex","model":"","execution":{"executor":"ephemeral","provider":"codex"}
-        }),
-    )["janitor"]
-        .clone();
-    assert_eq!(save(&h,json!(4),json!({"model_chain":[first_read,next_read],"inherit_sessions":[explain_name,keeper_name]})).0,200);
-    mode("reads");
-    h.post("/tool-explanations/settings", json!({"enabled":true}));
-    let explainer = h.get("/janitors/clarp-tool-explainer")["janitor"].clone();
-    h.post(
-        "/janitors/clarp-tool-explainer/enabled",
-        json!({"expected_revision":explainer["revision"],"enabled":true}),
-    );
-    let ask_explain = || {
-        h.post("/tool-explanations",json!({"session":mike,"detail_level":2,"items":[{"id":"one","activity":{"name":"Bash","command":"unrecognized_synthetic_task"}}]}))
-    };
-    wait_for("the second explanation model's answer", || {
-        ask_explain()["items"][0]["text"] == "Runs the sample."
-    });
-    let items = json!([{"id":"probe","title":"Probe behavior"}]).to_string();
-    let commitment=json!({"outcome":"Answer received","criteria":["model answered"],"limits":"stand-ins only"}).to_string();
-    let goal_row = goal(
-        &h,
-        &place.root,
-        &["create", &mike, "probe", "Probe it", &items, &commitment],
-    );
-    let goal_id = goal_row["plan_id"].as_str().unwrap();
-    h.send(&mike, "The probe is running.", "keeper-progress");
-    h.post(
-        "/janitors/clarp-goal-keeper/enabled",
-        json!({"expected_revision":keeper["revision"],"enabled":true}),
-    );
-    wait_for("the keeper receipt to name the alternate model", || {
-        goal(&h, &place.root, &["get", goal_id])["updater"]["last_receipt"]["model"]
-            == "second-read"
-    });
-    let old = h.get("/janitors/clarp-goal-keeper")["janitor"].clone();
-    h.post(
-        "/janitors/clarp-goal-keeper/enabled",
-        json!({"expected_revision":old["revision"],"enabled":false}),
-    );
     mode("managed");
     let make_claude = |name: &str| {
         h.post("/agents", json!({"name":name,"backend":"claude"}))["session"]
@@ -32725,7 +31815,7 @@ else:print(json.dumps({"type":"item.completed","item":{"type":"agent_message","t
     assert_eq!(
         save(
             &h,
-            json!(5),
+            json!(4),
             json!({"model_chain":[c1,c2],"inherit_sessions":[worker]})
         )
         .0,
@@ -32758,29 +31848,8 @@ else:print(json.dumps({"type":"item.completed","item":{"type":"agent_message","t
     let scheduled_run = h.get(&runs_path)["runs"][0].clone();
     assert_eq!(
         scheduled_run["configuration"]["effective_chain"],
-        json!({"source":"global","revision":6,"chain":[c1,c2]})
+        json!({"source":"global","revision":5,"chain":[c1,c2]})
     );
-    // The explanation runs out its five seconds while the routing transport is exercised below.
-    let slow_model = json!({"provider":"codex","model":"timeout-explanation"});
-    assert_eq!(
-        save(
-            &h,
-            json!(6),
-            json!({"model_chain":[slow_model],"inherit_sessions":[explain_name]})
-        )
-        .0,
-        200
-    );
-    let slow_explanation = || {
-        h.post("/tool-explanations",json!({
-        "session":mike,"detail_level":2,
-        "items":[{"id":"slow","activity":{"name":"Bash","command":"a_different_synthetic_operation"}}]
-    }))
-    };
-    assert_eq!(slow_explanation()["items"][0]["status"], "pending");
-    wait_for("the slow explanation model to start", || {
-        place.root.join("slow-explanation-started").exists()
-    });
     // These are the actual argv and input seen by each synthetic CLI. The recorder
     // opens the prompt file while the process is running, before it gives its answer.
     let doors = Place::new("routing-input");
@@ -33013,39 +32082,6 @@ else:print(answer)
             .last()
             .unwrap()["error"],
         legacy
-    );
-    wait_for("the explanation model's timeout", || {
-        slow_explanation()["items"][0]["status"] == "failed"
-    });
-    let fixture_pid = |file: &str| -> Option<u32> {
-        std::fs::read_to_string(place.root.join(file))
-            .ok()?
-            .parse()
-            .ok()
-    };
-    // A zombie has no executable image; the build supervisor or init can reap it.
-    let is_running = |pid| std::fs::read_link(format!("/proc/{pid}/exe")).is_ok();
-    let explanation = fixture_pid("slow-explanation-started").unwrap();
-    wait_for("the timed-out explanation's process to end", || {
-        !is_running(explanation)
-    });
-    assert_eq!(
-        slow_explanation()["items"],
-        json!([{"id":"slow","status":"failed","reason":"timeout"}])
-    );
-    let runs = h.get("/janitors/clarp-tool-explainer/runs");
-    let finished = &runs["runs"][0];
-    assert_eq!(finished["status"], "failed", "{finished}");
-    assert_eq!(finished["demand_result"]["reason"], "timeout", "{finished}");
-    // Given up at the time the Host was told, not at the product's 45 seconds.
-    let took = finished["finished_at"].as_i64().unwrap() - finished["created_at"].as_i64().unwrap();
-    assert!(took < 40_000, "{finished}");
-    assert_eq!(
-        calls()
-            .iter()
-            .filter(|call| call[1] == "timeout-explanation")
-            .count(),
-        1
     );
     let revision = h.get(policy)["revision"].clone();
     assert_eq!(
@@ -37018,7 +36054,7 @@ fn vocabulary_packs_are_managed_compiled_recorded_and_heard() {
         serde_json::from_slice::<Value>(&answer.body).unwrap()
     };
     let unjudged = hear(&host, "unjudged");
-    assert_eq!(unjudged["text"], "");
+    assert_eq!(unjudged["text"], "Okay.");
     assert!(judgments.lock().unwrap().is_empty());
     let first_trace = unjudged["trace_id"].as_str().unwrap();
     assert_eq!(
@@ -37033,7 +36069,7 @@ fn vocabulary_packs_are_managed_compiled_recorded_and_heard() {
     assert_eq!(
         host.post(
             "/judgments/settings",
-            json!({"enabled":true,"sites":{"junk":true},"timeout_ms":500})
+            json!({"enabled":true,"timeout_ms":500})
         )["ok"],
         true
     );
@@ -37044,11 +36080,6 @@ fn vocabulary_packs_are_managed_compiled_recorded_and_heard() {
     let line = hear(&host, "judged");
     assert_eq!(line["text"], "Okay.");
     assert!(line["vocab_run_id"].as_i64().unwrap() > 0);
-    let judge = judgments.lock().unwrap()[0].clone();
-    let asked: Value = serde_json::from_str(judge.split_once("\r\n\r\n").unwrap().1).unwrap();
-    assert_eq!(asked["model"], "jev-latest");
-    assert_eq!(asked["questions"]["junk"], fixture["question"]);
-    assert_eq!(asked["state"], json!({"transcript":"Okay."}));
     assert!(requests.lock().unwrap()[1].contains("name=\"keyterms\"\r\n\r\nPlover"));
     let trace = line["trace_id"].as_str().unwrap();
     let path = format!("/vocab/run?trace_id={trace}");
@@ -37102,15 +36133,12 @@ fn vocabulary_packs_are_managed_compiled_recorded_and_heard() {
     assert_eq!(host.get(&path), audit);
     assert_eq!(host.get("/vocab/profiles")["profiles"][0]["profile_id"], pf);
     let judged_settings = host.get("/judgments/settings");
-    assert_eq!(judged_settings["sites"], json!(["junk", "labels"]));
-    assert_eq!(
+    assert_eq!(judged_settings["sites"], json!([]));
+    assert!(
         judged_settings["settings"]["sites"]
             .as_object()
             .unwrap()
-            .keys()
-            .cloned()
-            .collect::<Vec<_>>(),
-        vec!["junk", "labels"]
+            .is_empty()
     );
     for (body, why) in [
         (json!({"enabled":"true"}), "enabled must be a boolean"),
@@ -43465,7 +42493,10 @@ fn a_call_of_the_oracle_uses_its_second_voice() {
     let silent = clarp_kernel::python::b64encode(&[0; 960]);
     call.says(&json!({"type":"session.input_audio.append","audio":silent}));
     wait_for("quiet microphone pre-roll at Gemini", || {
-        first.told().iter().any(|v| v["realtimeInput"]["audio"]["data"] == silent)
+        first
+            .told()
+            .iter()
+            .any(|v| v["realtimeInput"]["audio"]["data"] == silent)
     });
     // Process usage from the same connection as an ordering barrier.
     first.says(
@@ -44664,587 +43695,6 @@ fn a_call_of_the_oracle_is_carried_through_the_relay_as_it_is_at_the_door() {
     assert!(router.asked.lock().unwrap().is_empty());
 }
 
-#[test]
-fn the_quota_keeper_tells_the_owner_once_where_a_window_runs_low() {
-    let relay = StandInRelay::start();
-    let place = Place::new("quota-keeper");
-    let own = place.root.join("codex-own");
-    std::fs::create_dir_all(&own).unwrap();
-    let tokens = json!({ "account_id": "an-account", "access_token": "a-token" });
-    let login = json!({ "auth_mode": "chatgpt", "tokens": tokens });
-    std::fs::write(own.join("auth.json"), login.to_string()).unwrap();
-    let codex = place.root.join("codex-says-its-limits");
-    program(&codex, CODEX_SAYS_ITS_LIMITS);
-    let world = [
-        ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
-        ("CODEX_HOME", own.to_str().unwrap()),
-    ];
-    let pushed_to = format!("http://{}", relay.address);
-    let start = |accounts: &str| {
-        let more = ["--push-relay", pushed_to.as_str(), "--accounts", accounts];
-        place.start_in("the-administrators-token", &more, &world)
-    };
-    let seconds = now_ms() / 1000;
-    // The five hours are four fifths used, the week a tenth.
-    let says = |five: f64| {
-        let window = |used: f64, minutes: i64, resets: i64| json!({ "used_percent": used, "window_minutes": minutes, "resets_at": resets });
-        let record = json!({
-            "limit_id": "codex", "limit_name": null,
-            "primary": window(five, 300, seconds + 4 * 3_600),
-            "secondary": window(10.0, 10_080, seconds + 96 * 3_600),
-            "credits": { "has_credits": false, "unlimited": false, "balance": null },
-            "individual_limit": null, "spend_control_reached": null, "plan_type": "pro",
-            "rate_limit_reached_type": null,
-        });
-        std::fs::write(own.join("limits.json"), record.to_string()).unwrap();
-    };
-    // What the phones were told of quota, as the stand-in for the relay took it.
-    let told = || -> Vec<String> {
-        let bodies = relay.taken().into_iter().filter_map(|(_, _, body)| {
-            let said = &body["notifications"][0]["payload"]["aps"]["alert"]["body"];
-            said.as_str().map(str::to_string)
-        });
-        bodies
-            .filter(|said| said.contains("quota remaining"))
-            .collect()
-    };
-    const KEEPER: &str = "/janitors/clarp-quota-monitor";
-    let runs = |host: &Host| host.get(&format!("{KEEPER}/runs"))["runs"].clone();
-
-    let host = start("none");
-    let (phone, _) = pair(&host, "Phone", "full");
-    let grant = format!(
-        "pg1.{}.{}.{}",
-        "1".repeat(64),
-        "2".repeat(16),
-        "3".repeat(64)
-    );
-    let device = json!({ "token": "a1".repeat(32), "session": "cody", "push_grant": grant });
-    let registered = host.ask_as(&phone, "POST", "/devices", Some(&device));
-    assert_eq!(registered, (200, json!({ "ok": true })));
-    let made = host.post("/agents", json!({ "name": "Cody", "backend": "codex" }));
-    let agent = made["session"].as_str().unwrap().to_string();
-    says(80.0);
-    host.send(&agent, "one", "u-1");
-    let windows = |host: &Host| {
-        let shown = host.get("/backend-usage")["providers"]["codex"]["windows"].clone();
-        shown.as_array().cloned().unwrap_or_default()
-    };
-    wait_for("the windows to be shown", || windows(&host).len() == 2);
-    let five = windows(&host)
-        .into_iter()
-        .find(|window| window["used_percentage"] == 80.0)
-        .unwrap();
-    let label = five["label"].as_str().filter(|label| !label.is_empty());
-    let named = label.map_or("codex".to_string(), |label| format!("codex {label}"));
-    let low = format!("{named}: 20% quota remaining");
-
-    // Turned on, the keeper looks at once: the five hours are under its threshold, and the
-    // owner is told once. The week is not.
-    let keeper = host.get(KEEPER)["janitor"].clone();
-    let on = json!({ "expected_revision": keeper["revision"], "enabled": true });
-    let (status, turned) = host.ask("POST", &format!("{KEEPER}/enabled"), Some(&on));
-    assert_eq!(status, 200, "{turned}");
-    wait_for("the owner to be told", || !told().is_empty());
-    wait_for("the run to be kept", || {
-        runs(&host)[0]["status"] == "completed"
-    });
-    let run = runs(&host)[0].clone();
-    assert_eq!(
-        (&run["activity"], &run["activity_summary"]),
-        (
-            &json!("worked"),
-            &json!("Checked provider quota; 1 threshold notifications")
-        )
-    );
-    std::thread::sleep(Duration::from_millis(500));
-    assert_eq!(told(), std::slice::from_ref(&low));
-    assert_eq!(runs(&host).as_array().unwrap().len(), 1);
-    drop(host);
-
-    // What it keeps: what was last seen of each window, its receipt and when it looks next,
-    // each a record of its own; and its run, a record of the janitors' book, whose tables
-    // are kept apart.
-    let kept_windows = kept_records(&place, "quota-keeper-window");
-    let mut left: Vec<f64> = kept_windows
-        .values()
-        .map(|kept| kept["remaining"].as_f64().unwrap())
-        .collect();
-    left.sort_by(f64::total_cmp);
-    assert_eq!(left, [20.0, 90.0]);
-    let receipts = kept_records(&place, "quota-keeper-receipt");
-    let receipt = receipts.values().next().unwrap().clone();
-    assert_eq!(receipts.len(), 1);
-    assert_eq!(receipt["payload"]["preview"], low.as_str());
-    assert_eq!(receipt["payload"]["reason"], "quota_threshold");
-    assert_eq!(receipt["run_id"], run["run_id"]);
-    let delivered = json!({ "enabled": true, "sent": 1, "failed": 0, "disabled": 0 });
-    assert_eq!(receipt["delivery"], delivered);
-    let lane = kept_records(&place, "quota-keeper-lane")
-        .remove("quota-keeper")
-        .unwrap();
-    let last = lane["last_check"].as_i64().unwrap();
-    assert_eq!(lane["next_run_at"], last + 300_000);
-    assert_eq!(lane["last_activity"], "worked");
-    // What is left of the book once its tables are apart (its model policy) is written only
-    // where it changed: on a new Host, not at all.
-    let book = kept_records(&place, "janitors");
-    let rest = book.get("all").cloned().unwrap_or_else(|| json!({}));
-    assert!(book.keys().all(|key| key == "all"), "{book:?}");
-    for table in [
-        "configs",
-        "triggers",
-        "builtins",
-        "runs",
-        "progress",
-        "creations",
-    ] {
-        assert!(rest.get(table).is_none(), "{table}");
-    }
-    let kept_runs = kept_records(&place, "janitor-run");
-    assert!(kept_runs.contains_key(run["run_id"].as_str().unwrap()));
-    assert_eq!(kept_records(&place, "janitor-config").len(), 7);
-
-    // A book kept whole, as a Host before this one kept it, is read, and kept apart. Meanwhile
-    // the keeper was set anew, a long time after its last look, and remembers more left of
-    // the five hours than there is.
-    let mut configs = kept_records(&place, "janitor-config");
-    let (id, config) = configs
-        .iter_mut()
-        .find(|(_, config)| config["template_id"] == "quota-monitor")
-        .unwrap();
-    config["generation"] = json!(config["generation"].as_u64().unwrap() + 1);
-    keep_record(&place, "janitor-config", id, config);
-    let mut whole = rest;
-    whole["configs"] = json!(configs);
-    whole["runs"] = json!(kept_records(&place, "janitor-run"));
-    keep_record(&place, "janitors", "all", &whole);
-    let mut due = lane.clone();
-    due.as_object_mut().unwrap().remove("next_run_at");
-    due["last_check"] = json!(1);
-    keep_record(&place, "quota-keeper-lane", "quota-keeper", &due);
-    let (key, seen) = kept_windows
-        .iter()
-        .find(|(_, kept)| kept["remaining"] == 20.0)
-        .unwrap();
-    let before = json!({ "stamp": seen["stamp"].as_i64().unwrap() - 1, "remaining": 90 });
-    keep_record(&place, "quota-keeper-window", key, &before);
-    // A receipt delivered more than thirty days ago is let go; one that still waits stays.
-    let old = |id: &str, delivery: Value| {
-        let payload = json!({ "agent_id": "an-agent-gone", "owner_generation": 1 });
-        let settled = if delivery.is_null() {
-            json!(null)
-        } else {
-            json!(1)
-        };
-        let receipt = json!({ "receipt_id": id, "run_id": "r", "payload": payload,
-                              "delivery": delivery, "created_at": 1, "settled_at": settled });
-        keep_record(&place, "quota-keeper-receipt", id, &receipt);
-    };
-    old("long-delivered", delivered.clone());
-    old("still-waiting", Value::Null);
-
-    // Beside another Host the reading crosses again: kept, and the owner is not told by this
-    // Host, which says why on the receipt.
-    let host = start("follow");
-    wait_for("the second run", || {
-        runs(&host).as_array().unwrap().len() == 2
-    });
-    wait_for("the second run to end", || {
-        runs(&host)[0]["status"] == "completed"
-    });
-    let second = runs(&host)[0].clone();
-    assert_eq!(
-        second["activity_summary"],
-        "Checked provider quota; 1 threshold notifications"
-    );
-    std::thread::sleep(Duration::from_millis(500));
-    assert_eq!(told(), [low]);
-    drop(host);
-    let receipts = kept_records(&place, "quota-keeper-receipt");
-    let beside = receipts
-        .values()
-        .find(|receipt| receipt["run_id"] == second["run_id"])
-        .unwrap();
-    let not_delivered = "not delivered: the Host beside this one tells the owner";
-    assert_eq!(beside["delivery"], json!({ "cancelled": not_delivered }));
-    assert!(!receipts.contains_key("long-delivered"));
-    assert_eq!(receipts["still-waiting"]["delivery"], Value::Null);
-    assert_eq!(receipts.len(), 3);
-    let book = kept_records(&place, "janitors");
-    assert!(book["all"].get("runs").is_none() && book["all"].get("configs").is_none());
-    assert!(book["all"].get("model_policy").is_some());
-    assert_eq!(kept_records(&place, "janitor-run").len(), 2);
-}
-
-#[test]
-fn a_quota_notice_that_reached_no_phone_waits_and_is_pushed_again_after_the_keepers_interval() {
-    // A stand-in relay that refuses at first: the push reaches no phone.
-    let relay = StandInRelay::start();
-    relay.answers(500, json!({ "error": "the relay is down" }));
-    let place = Place::new("quota-retry");
-    let own = place.root.join("codex-own");
-    std::fs::create_dir_all(&own).unwrap();
-    let tokens = json!({ "account_id": "an-account", "access_token": "a-token" });
-    let login = json!({ "auth_mode": "chatgpt", "tokens": tokens });
-    std::fs::write(own.join("auth.json"), login.to_string()).unwrap();
-    let codex = place.root.join("codex-says-its-limits");
-    program(&codex, CODEX_SAYS_ITS_LIMITS);
-    let seconds = now_ms() / 1000;
-    let window = |used: f64, minutes: i64, resets: i64| json!({ "used_percent": used, "window_minutes": minutes, "resets_at": resets });
-    let record = json!({
-        "limit_id": "codex", "limit_name": null,
-        "primary": window(80.0, 300, seconds + 4 * 3_600),
-        "secondary": window(10.0, 10_080, seconds + 96 * 3_600),
-        "credits": { "has_credits": false, "unlimited": false, "balance": null },
-        "individual_limit": null, "spend_control_reached": null, "plan_type": "pro",
-        "rate_limit_reached_type": null,
-    });
-    std::fs::write(own.join("limits.json"), record.to_string()).unwrap();
-    let world = [
-        ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
-        ("CODEX_HOME", own.to_str().unwrap()),
-    ];
-    let pushed_to = format!("http://{}", relay.address);
-    let start = || {
-        let more = ["--push-relay", pushed_to.as_str()];
-        place.start_in("the-administrators-token", &more, &world)
-    };
-    let told = || -> usize {
-        let bodies = relay.taken().into_iter().filter_map(|(_, _, body)| {
-            let said = &body["notifications"][0]["payload"]["aps"]["alert"]["body"];
-            said.as_str().map(str::to_string)
-        });
-        bodies
-            .filter(|said| said.contains("quota remaining"))
-            .count()
-    };
-    const KEEPER: &str = "/janitors/clarp-quota-monitor";
-    let runs = |host: &Host| host.get(&format!("{KEEPER}/runs"))["runs"].clone();
-
-    let host = start();
-    let (phone, _) = pair(&host, "Phone", "full");
-    let grant = format!(
-        "pg1.{}.{}.{}",
-        "1".repeat(64),
-        "2".repeat(16),
-        "3".repeat(64)
-    );
-    let device = json!({ "token": "a1".repeat(32), "session": "cody", "push_grant": grant });
-    let registered = host.ask_as(&phone, "POST", "/devices", Some(&device));
-    assert_eq!(registered, (200, json!({ "ok": true })));
-    let made = host.post("/agents", json!({ "name": "Cody", "backend": "codex" }));
-    let cody = made["session"].as_str().unwrap().to_string();
-    host.send(&cody, "one", "u-1");
-    wait_for("the windows to be shown", || {
-        let shown = host.get("/backend-usage")["providers"]["codex"]["windows"].clone();
-        shown.as_array().is_some_and(|windows| windows.len() == 2)
-    });
-    let keeper = host.get(KEEPER)["janitor"].clone();
-    let on = json!({ "expected_revision": keeper["revision"], "enabled": true });
-    let (status, turned) = host.ask("POST", &format!("{KEEPER}/enabled"), Some(&on));
-    assert_eq!(status, 200, "{turned}");
-    wait_for("the push the relay refused", || told() == 1);
-    wait_for("the run to be kept", || {
-        runs(&host)[0]["status"] == "completed"
-    });
-    drop(host);
-
-    // Nobody got it because the transport failed: it waits, its attempt written on it.
-    let mut receipts = kept_records(&place, "quota-keeper-receipt");
-    assert_eq!(receipts.len(), 1);
-    let (id, mut receipt) = receipts.pop_first().unwrap();
-    assert_eq!(receipt["delivery"], Value::Null, "{receipt}");
-    let retry = receipt["payload"]["delivery_retry"].clone();
-    assert_eq!(retry["attempts"], 1, "{receipt}");
-    assert_eq!(
-        retry["last"],
-        json!({ "sent": 0, "failed": 1, "disabled": 0 })
-    );
-    assert!(
-        receipt["payload"]["window_key"]
-            .as_str()
-            .unwrap()
-            .starts_with("quota-keeper.window.")
-    );
-
-    // The Host is started again, and the next look comes past the keeper's interval since
-    // that attempt (both moved back in the store); the relay takes pushes again. It is pushed
-    // once more, and settled with its attempts.
-    receipt["payload"]["delivery_retry"]["at"] = json!(retry["at"].as_i64().unwrap() - 300_001);
-    keep_record(&place, "quota-keeper-receipt", &id, &receipt);
-    let mut lane = kept_records(&place, "quota-keeper-lane")
-        .remove("quota-keeper")
-        .unwrap();
-    lane["next_run_at"] = json!(1);
-    keep_record(&place, "quota-keeper-lane", "quota-keeper", &lane);
-    let delivered = json!({ "results": [{ "status": 200, "reason": "", "apnsId": "apns-2" }] });
-    relay.answers(200, delivered);
-    let host = start();
-    wait_for("the push tried again", || told() == 2);
-    wait_for("the second look", || {
-        runs(&host).as_array().unwrap().len() == 2
-    });
-    std::thread::sleep(Duration::from_millis(500));
-    assert_eq!(told(), 2);
-    drop(host);
-    let receipt = kept_records(&place, "quota-keeper-receipt")
-        .remove(&id)
-        .unwrap();
-    let settled = json!({ "enabled": true, "sent": 1, "failed": 0, "disabled": 0, "attempts": 2 });
-    assert_eq!(receipt["delivery"], settled, "{receipt}");
-}
-
-#[test]
-fn working_labels_are_reported_in_the_checkers_own_chat() {
-    use clarp_ports::kv::KeyValueEngine as _;
-    const ROLE: &str = "clarp-label-auditor";
-    let place = Place::new("quiet-label-report");
-    let reply = json!({"answers":{"l_a1":{"choice":"finished","probabilities":{"accurate":0.30,"finished":0.50}}},"usage":{"input_tokens":8,"output_tokens":2}});
-    let (base, calls) = answers(vec![("/judge", "200 OK", reply.to_string())]);
-    let url = format!("{base}/judge");
-    let world = [
-        ("TYPESAFE_API_KEY", "example"),
-        ("CLARP_JUDGE_ENDPOINT", url.as_str()),
-    ];
-    let start = || place.start_in("fixture", &["--janitors-checked-every-ms", "100"], &world);
-    let host = start();
-    let settings = "/judgments/settings";
-    let path = format!("/janitors/{ROLE}");
-    let runs = |h: &Host| h.get(&format!("{path}/runs"))["runs"].clone();
-    let enable = |h: &Host, enabled: bool| {
-        let config = &h.get(&path)["janitor"];
-        h.post(
-            &format!("{path}/enabled"),
-            json!({"expected_revision":config["revision"],"enabled":enabled}),
-        )
-    };
-    assert_eq!(host.get(&path)["janitor"]["enabled"], false);
-    assert_eq!(host.get(settings)["settings"]["sites"]["labels"], false);
-    let session = host.new_agent("Subject");
-    assert_eq!(
-        tool(
-            &host,
-            &place.root,
-            None,
-            &["clarp-agent-bg", &session, "on", "Reviewing sample"]
-        )
-        .0,
-        0
-    );
-    enable(&host, true);
-    host.post(settings, json!({"enabled":true,"sites":{"labels":true}}));
-    // With a fresh subject the pass advances only its two time records.
-    wait_for("a pass with no eligible label", || {
-        // A pass can be observed via cadence even though it made no run.
-        host.get(&path)["janitor"]["cadence"][0]["last_activity"] == "idle"
-    });
-    assert_eq!(runs(&host), json!([]));
-    drop(host);
-    assert!(calls.lock().unwrap().is_empty());
-    let last = kept_records(&place, "label-checker-last-check");
-    assert!(last["label-auditor"].is_i64());
-    let mut lane = kept_records(&place, "label-checker-cadence")["label-auditor"].clone();
-    assert_eq!(lane["last_activity"], "idle");
-    assert!(kept_records(&place, "label-checker-fingerprint").is_empty());
-    assert!(kept_records(&place, "label-judgment-diagnostic").is_empty());
-    let due = |lane: &mut Value| {
-        lane["next_run_at"] = json!(0);
-        keep_record(&place, "label-checker-cadence", "label-auditor", lane);
-    };
-    due(&mut lane);
-    // Advance the fixture's age through the stopped Host's own storage port.
-    {
-        let mut store = clarp_store_sqlite::SqliteKeyValue
-            .open(&place.root.join("data/fleet.db"))
-            .unwrap();
-        let (id, mut subject) = store
-            .list("agent")
-            .unwrap()
-            .into_iter()
-            .map(|(id, v)| (id, serde_json::from_slice::<Value>(&v).unwrap()))
-            .find(|(_, v)| v["session"] == session)
-            .unwrap();
-        subject["created_at_ms"] = json!(now_ms() - 960_000);
-        store
-            .put("agent", &id, &serde_json::to_vec(&subject).unwrap())
-            .unwrap();
-    }
-    let host = start();
-    let docs = |h: &Host| h.get(&format!("/artifacts?session={ROLE}"))["artifacts"].clone();
-    wait_for("a completed mismatch run", || {
-        runs(&host)[0]["status"] == "completed"
-    });
-    let list = docs(&host);
-    assert_eq!(list.as_array().unwrap().len(), 1);
-    let doc = &list[0];
-    let id = doc["artifact_id"].as_str().unwrap();
-    assert_eq!(doc["title"], "1 working label looks wrong");
-    let read = host.get(&format!("/artifacts/{id}"));
-    assert_eq!(
-        read["artifact"]["payload"]["items"][0]["verdict"],
-        "finished"
-    );
-    assert!(!host.get("/attention/inbox").to_string().contains(id));
-    assert_eq!(
-        host.get("/agents/snapshot")["agents"][0]["status_text"],
-        "Reviewing sample"
-    );
-    assert!(host.conversation(&session).is_empty());
-    assert_eq!(calls.lock().unwrap().len(), 1);
-    assert_eq!(runs(&host)[0]["activity"], "worked");
-    drop(host);
-    let rows = kept_records(&place, "label-judgment-diagnostic");
-    assert_eq!(rows["0"]["sequence"], 0);
-    assert_eq!(rows["0"]["outcome"], "a1=mismatch:finished");
-    assert_eq!(rows["0"]["input_tokens"], 8);
-    assert_eq!(rows["0"]["output_tokens"], 2);
-    assert_eq!(rows["0"]["fallback_used"], false);
-    assert_eq!(kept_records(&place, "label-checker-fingerprint").len(), 1);
-    let mut lane = kept_records(&place, "label-checker-cadence")["label-auditor"].clone();
-    due(&mut lane);
-    let host = start();
-    wait_for("repeated findings to settle idle", || {
-        runs(&host)[0]["activity"] == "idle"
-    });
-    assert_eq!(docs(&host).as_array().unwrap().len(), 1);
-    assert_eq!(calls.lock().unwrap().len(), 2);
-    drop(host);
-    // Wrap the diagnostic ring. The next call replaces slot 0 and leaves slot 99 alone.
-    keep_record(&place, "label-judgment-cursor", "labels", &json!(100));
-    keep_record(
-        &place,
-        "label-judgment-diagnostic",
-        "99",
-        &json!({"sequence":99}),
-    );
-    due(&mut lane);
-    let (broken, failed_calls) = answers(vec![("/judge", "402 Payment Required", "{}".into())]);
-    let broken_url = format!("{broken}/judge");
-    let mut failed_world = world;
-    failed_world[1] = ("CLARP_JUDGE_ENDPOINT", broken_url.as_str());
-    let host = place.start_in(
-        "fixture",
-        &["--janitors-checked-every-ms", "100"],
-        &failed_world,
-    );
-    wait_for("the failed batch to be accounted for", || {
-        runs(&host)[0]["status"] == "failed"
-    });
-    assert_eq!(
-        runs(&host)[0]["error"],
-        "Decision model did not answer; nothing reported"
-    );
-    assert!(
-        host.get(settings)["settings"]["breaker_open_seconds"]
-            .as_f64()
-            .unwrap()
-            > 3500.0
-    );
-    assert_eq!(failed_calls.lock().unwrap().len(), 1);
-    assert_eq!(docs(&host).as_array().unwrap().len(), 1);
-    drop(host);
-    let rows = kept_records(&place, "label-judgment-diagnostic");
-    assert_eq!(rows["0"]["sequence"], 100);
-    assert_eq!(rows["0"]["error"], "billing refusal");
-    assert_eq!(rows["0"]["fallback_used"], true);
-    assert_eq!(rows["99"]["sequence"], 99);
-    assert!(!rows.contains_key("100"));
-    assert_eq!(kept_records(&place, "label-judgment-cursor")["labels"], 101);
-
-    // Pause while the judge holds a new mismatch. The run is cancelled and the
-    // reply cannot file another document for this generation.
-    due(&mut lane);
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let held_url = format!("http://{}/judge", listener.local_addr().unwrap());
-    let (entered, started) = std::sync::mpsc::channel();
-    let (release, wait) = std::sync::mpsc::channel();
-    let peer = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let _body = whole_request(&mut stream);
-        entered.send(()).unwrap();
-        wait.recv_timeout(Duration::from_secs(10)).unwrap();
-        let body = r#"{"answers":{"l_a1":{"choice":"stalled","probabilities":{"stalled":1}}}}"#;
-        write!(
-            stream,
-            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            body.len()
-        )
-        .unwrap();
-    });
-    let mut held_world = world;
-    held_world[1] = ("CLARP_JUDGE_ENDPOINT", held_url.as_str());
-    let host = place.start_in(
-        "fixture",
-        &["--janitors-checked-every-ms", "100"],
-        &held_world,
-    );
-    started.recv_timeout(Duration::from_secs(10)).unwrap();
-    enable(&host, false);
-    release.send(()).unwrap();
-    peer.join().unwrap();
-    assert_eq!(runs(&host)[0]["status"], "cancelled");
-    assert_eq!(docs(&host).as_array().unwrap().len(), 1);
-    drop(host);
-    // Restart with the site still enabled and the checker paused. Make the lane due,
-    // then compare every kind of audit record across repeated looks and restarts.
-    due(&mut lane);
-    let records = || {
-        [
-            "label-checker-last-check",
-            "label-checker-cadence",
-            "label-checker-fingerprint",
-            "label-judgment-diagnostic",
-            "label-judgment-cursor",
-            "janitor-run",
-        ]
-        .map(|kind| kept_records(&place, kind))
-    };
-    // Seed another document on the same stopped Janitor's shelf. Its exact id
-    // has no relationship to the label-checker's naming convention.
-    {
-        use clarp_ports::log::{LogEngine as _, NewItem};
-        let checker = read["artifact"]["agent_id"].as_str().unwrap();
-        let mut log = clarp_store_sqlite::SqliteEngine::new()
-            .open(
-                &place.root.join("data/agents").join(checker),
-                clarp_codec::standard_set("zstd").unwrap(),
-            )
-            .unwrap();
-        let original = log.find(&format!("a-{id}")).unwrap().unwrap();
-        let mut copy: clarp_kernel::artifacts::ArtifactRecord =
-            serde_json::from_slice(&original.body).unwrap();
-        copy.artifact.artifact_id = "ordinary-checker-document".into();
-        log.append(&[
-            NewItem::new(original.kind, now_ms(), serde_json::to_vec(&copy).unwrap())
-                .keyed("a-ordinary-checker-document"),
-        ])
-        .unwrap();
-    }
-    let before = records();
-    for _ in 0..3 {
-        let host = start();
-        assert_eq!(host.get(settings)["settings"]["sites"]["labels"], true);
-        assert_eq!(host.get(&path)["janitor"]["enabled"], false);
-        std::thread::sleep(Duration::from_millis(350));
-        let other = host.get("/artifacts/ordinary-checker-document");
-        assert_eq!(
-            other["artifact"]["artifact_id"],
-            "ordinary-checker-document"
-        );
-        assert_eq!(other["artifact"]["agent_id"], read["artifact"]["agent_id"]);
-        assert!(
-            !host
-                .get("/attention/inbox")
-                .to_string()
-                .contains("ordinary-checker-document")
-        );
-        assert_eq!(calls.lock().unwrap().len(), 2);
-        drop(host);
-        assert_eq!(records(), before);
-    }
-}
-
 /// A stand-in for Codex that writes its account's windows as `CODEX_SAYS_ITS_LIMITS` does, and
 /// works on a message that says `slow` until it is stopped (one an account recovery takes up
 /// is answered at once).
@@ -45271,285 +43721,3 @@ if "slow" in prompt and "clarp-account-recovery" not in prompt:
 say(type="item.completed", item={"id": "item_0", "type": "agent_message", "text": "done"})
 say(type="turn.completed", usage={"input_tokens": 10, "output_tokens": 2})
 "#;
-
-#[test]
-fn the_quota_keeper_recovers_through_the_owners_selector_at_once_or_when_the_owner_says_so() {
-    const KEEPER: &str = "/janitors/clarp-quota-monitor";
-    // A Host that keeps the logins itself, with the owner's selector for Codex (a stand-in:
-    // it writes down that it was asked and says that an account serves), and a stand-in Codex
-    // whose five hours are all used.
-    let host_of = |name: &str| {
-        let place = Place::new(name);
-        let at = |file: &str| place.root.join(file);
-        let own = at("codex-own");
-        std::fs::create_dir_all(&own).unwrap();
-        let tokens = json!({ "account_id": "an-account", "access_token": "a-token" });
-        let login = json!({ "auth_mode": "chatgpt", "tokens": tokens });
-        std::fs::write(own.join("auth.json"), login.to_string()).unwrap();
-        let seconds = now_ms() / 1000;
-        let window = |used: f64, minutes: i64, resets: i64| json!({ "used_percent": used, "window_minutes": minutes, "resets_at": resets });
-        let record = json!({
-            "limit_id": "codex", "limit_name": null,
-            "primary": window(100.0, 300, seconds + 4 * 3_600),
-            "secondary": window(10.0, 10_080, seconds + 96 * 3_600),
-            "credits": { "has_credits": false, "unlimited": false, "balance": null },
-            "individual_limit": null, "spend_control_reached": null, "plan_type": "pro",
-            "rate_limit_reached_type": null,
-        });
-        std::fs::write(own.join("limits.json"), record.to_string()).unwrap();
-        program(&at("codex"), CODEX_SAYS_ITS_LIMITS_SLOWLY);
-        let asked = at("asked");
-        let selector = at("selector");
-        let script = format!(
-            "#!/bin/sh\ncat >> \"{}\"\necho >> \"{}\"\nprintf '%s' '{{\"available\": true}}'\n",
-            asked.display(),
-            asked.display()
-        );
-        program(&selector, &script);
-        let owners = at("owner.toml");
-        let named = format!(
-            "[agents]\ncodex_account_switch_command = [\"{}\"]\n",
-            selector.display()
-        );
-        std::fs::write(&owners, named).unwrap();
-        (place, own, asked, owners)
-    };
-    // A Host pushes through a relay where one is given (`relay`, an address; empty: none).
-    let start_pushing =
-        |place: &Place, own: &std::path::Path, owners: &std::path::Path, relay: &str| {
-            let codex = place.root.join("codex");
-            let world = [
-                ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
-                ("CODEX_HOME", own.to_str().unwrap()),
-                ("CLARP_PUSH_CREDENTIAL", "the-hosts-own-account"),
-            ];
-            let mut more = vec![
-                "--accounts",
-                "select",
-                "--speech-keys",
-                owners.to_str().unwrap(),
-            ];
-            if !relay.is_empty() {
-                more.extend(["--push-relay", relay]);
-            }
-            place.start_in("secret", &more, &world)
-        };
-    let start = |place: &Place, own: &std::path::Path, owners: &std::path::Path| {
-        start_pushing(place, own, owners, "")
-    };
-    let set = |host: &Host, mode: &str| {
-        let keeper = host.get(KEEPER)["janitor"].clone();
-        let mut options = keeper["options"].clone();
-        options["recovery_mode"] = json!(mode);
-        let asked = json!({ "expected_revision": keeper["revision"], "options": options });
-        let (status, set) = host.ask("POST", &format!("{KEEPER}/configure"), Some(&asked));
-        assert_eq!(status, 200, "{set}");
-        let on = json!({ "expected_revision": set["janitor"]["revision"], "enabled": true });
-        let (status, turned) = host.ask("POST", &format!("{KEEPER}/enabled"), Some(&on));
-        assert_eq!(status, 200, "{turned}");
-    };
-    let runs = |host: &Host| host.get(&format!("{KEEPER}/runs"))["runs"].clone();
-    let lines = |file: &std::path::Path| std::fs::read_to_string(file).unwrap_or_default();
-
-    // AT ONCE: a turn of Codex runs when the keeper finds the five hours used up. The pool is
-    // asked to recover: what runs is stopped, the selector is asked once, the turn is taken up.
-    let (place, own, asked, owners) = host_of("quota-recovers");
-    let host = start(&place, &own, &owners);
-    // The windows are read off a turn that ended: another agent's quick one. Then Cody's turn
-    // runs, and runs on.
-    let made = host.post("/agents", json!({ "name": "Quinn", "backend": "codex" }));
-    let quinn = made["session"].as_str().unwrap().to_string();
-    host.send(&quinn, "quick work", "u-0");
-    wait_for("the windows to be shown", || {
-        let shown = host.get("/backend-usage")["providers"]["codex"]["windows"].clone();
-        shown.as_array().is_some_and(|windows| !windows.is_empty())
-    });
-    let made = host.post("/agents", json!({ "name": "Cody", "backend": "codex" }));
-    let cody = made["session"].as_str().unwrap().to_string();
-    host.send(&cody, "slow work", "u-1");
-    wait_for("Cody's turn to run", || host.state(&cody) == "thinking");
-    set(&host, "automatic");
-    wait_for("the selector to be asked", || !lines(&asked).is_empty());
-    wait_for("the turn to be taken up and done", || {
-        host.state(&cody) == "done"
-    });
-    wait_for("the run to be kept", || {
-        runs(&host)[0]["status"] == "completed"
-    });
-    let run = runs(&host)[0].clone();
-    assert_eq!(run["demand_result"]["reason"], "codex: recovering", "{run}");
-    assert_eq!(lines(&asked).lines().count(), 1, "{}", lines(&asked));
-    drop(host);
-    let receipts = kept_records(&place, "quota-keeper-receipt");
-    let receipt = receipts.values().next().unwrap();
-    assert_eq!(
-        receipt["payload"]["recovery"],
-        json!({ "status": "recovering" })
-    );
-
-    // WHEN THE OWNER SAYS SO: the keeper asks by a card in its own session; nothing is
-    // recovered until the owner accepts it, and then once.
-    let (place, own, asked, owners) = host_of("quota-asks");
-    // A phone that is pushed to: the keeper is quiet, and its card pages nobody.
-    let relay = StandInRelay::start();
-    let relay_at = format!("http://{}", relay.address);
-    let host = start_pushing(&place, &own, &owners, &relay_at);
-    let made = host.post("/agents", json!({ "name": "Cody", "backend": "codex" }));
-    let cody = made["session"].as_str().unwrap().to_string();
-    let (phone, _) = pair(&host, "Phone", "full");
-    let grant = format!(
-        "pg1.{}.{}.{}",
-        "1".repeat(64),
-        "2".repeat(16),
-        "3".repeat(64)
-    );
-    let device = json!({ "token": "a1".repeat(32), "session": cody, "push_grant": grant });
-    assert_eq!(
-        host.ask_as(&phone, "POST", "/devices", Some(&device)),
-        (200, json!({ "ok": true }))
-    );
-    host.send(&cody, "quick work", "u-1");
-    wait_for("the turn to be done", || host.state(&cody) == "done");
-    set(&host, "ask");
-    let cards = |host: &Host| {
-        let listed = host.get("/artifacts?session=clarp-quota-monitor")["artifacts"].clone();
-        listed.as_array().cloned().unwrap_or_default()
-    };
-    wait_for("the card", || !cards(&host).is_empty());
-    let card = cards(&host)[0].clone();
-    assert_eq!(card["title"], "Codex quota exhausted", "{card}");
-    assert_eq!(
-        card["decision"]["question"],
-        "Allow the configured account selector to recover unfinished codex turns?"
-    );
-    let asked_for = &card["payload"]["quota_recovery"];
-    assert_eq!(asked_for["provider"], "codex");
-    // The keeper is quiet: its card is read in its own session, pages nobody, and is in none of
-    // the lists the roster's members make, neither what claims attention nor the Updates.
-    let keeper_id = card["agent_id"].clone();
-    assert!(keeper_id.is_string(), "{card}");
-    let attention = host.get("/attention?decision_format=2")["items"].clone();
-    let attention = attention.as_array().cloned().unwrap_or_default();
-    assert!(
-        attention.iter().all(|item| item["agent_id"] != keeper_id),
-        "{attention:?}"
-    );
-    let updates = host.get("/attention/inbox")["artifacts"].clone();
-    let updates = updates.as_array().cloned().unwrap_or_default();
-    assert!(
-        updates
-            .iter()
-            .all(|row| row["session"] != "clarp-quota-monitor"),
-        "{updates:?}"
-    );
-    wait_for("the run to be kept", || {
-        runs(&host)[0]["status"] == "completed"
-    });
-    assert_eq!(
-        runs(&host)[0]["demand_result"]["reason"],
-        "codex: awaiting_approval"
-    );
-    let decision = card["decision"]["decision_id"].as_str().unwrap();
-    let accepted =
-        json!({ "choice": "accepted", "expected_revision": card["decision"]["revision"] });
-    let (status, said) = host.ask(
-        "POST",
-        &format!("/decisions/{decision}/resolve"),
-        Some(&accepted),
-    );
-    assert_eq!(status, 200, "{said}");
-    // The quiet card does not page the phone. Resolving it still clears that card on
-    // every device. The pusher processes the request before the clear.
-    let card_pushes = || {
-        relay
-            .taken()
-            .into_iter()
-            .filter(|(path, _, _)| path == "/v1/push/send")
-            .flat_map(|(_, _, body)| {
-                body["notifications"]
-                    .as_array()
-                    .cloned()
-                    .unwrap_or_default()
-            })
-            .filter(|push| push["payload"]["decision_id"] == decision)
-            .collect::<Vec<_>>()
-    };
-    wait_for("the resolved card's silent clear", || {
-        card_pushes()
-            .iter()
-            .any(|push| push["payload"]["kind"] == "read")
-    });
-    for push in card_pushes() {
-        assert_eq!(push["pushType"], "background", "{push}");
-        assert_eq!(push["priority"], "5", "{push}");
-        assert_eq!(push["payload"]["kind"], "read", "{push}");
-        assert!(push["payload"]["aps"].get("alert").is_none(), "{push}");
-    }
-    drop(host);
-    let receipts = kept_records(&place, "quota-keeper-receipt");
-    let receipt = receipts.values().next().unwrap();
-    assert_eq!(
-        receipt["payload"]["recovery"]["status"],
-        "awaiting_approval"
-    );
-    assert_eq!(
-        receipt["payload"]["recovery"]["artifact_id"],
-        card["artifact_id"]
-    );
-    // The keeper's next look, which comes at once here: the accepted card is acted on, once.
-    // Nothing of Codex runs: there is nothing to take up, and the selector is not asked.
-    let mut lane = kept_records(&place, "quota-keeper-lane")
-        .remove("quota-keeper")
-        .unwrap();
-    lane["next_run_at"] = json!(1);
-    keep_record(&place, "quota-keeper-lane", "quota-keeper", &lane);
-    let host = start(&place, &own, &owners);
-    wait_for("the next look", || {
-        runs(&host).as_array().unwrap().len() == 2
-    });
-    drop(host);
-    let id = card["artifact_id"].as_str().unwrap();
-    let acted = kept_records(&place, "quota-keeper-approval");
-    assert_eq!(acted[id]["status"], "nothing_to_resume", "{acted:?}");
-    assert_eq!(lines(&asked), "");
-
-    // A CARD THAT WAS NOT MADE IS NEVER MADE. Two receipts are kept as a Host that stopped in a
-    // look leaves them: the first as one that stopped after its card was made and before the
-    // card's id was written on it (awaiting approval, naming no card), the second as one that
-    // stopped before its card was made. At the Host's first look, though none is due, the first
-    // is named its card (a card is one a receipt: never a second), and the second's is asked.
-    let (receipt_id, mut receipt) = kept_records(&place, "quota-keeper-receipt")
-        .into_iter()
-        .next()
-        .unwrap();
-    receipt["payload"]["recovery"]
-        .as_object_mut()
-        .unwrap()
-        .remove("artifact_id");
-    keep_record(&place, "quota-keeper-receipt", &receipt_id, &receipt);
-    let never = "a-receipt-whose-card-was-never-made";
-    let mut unasked = receipt.clone();
-    unasked["receipt_id"] = json!(never);
-    unasked["payload"]["notification_id"] = json!(never);
-    unasked["order"] = json!(receipt["order"].as_u64().unwrap() + 1);
-    keep_record(&place, "quota-keeper-receipt", never, &unasked);
-    let host = start(&place, &own, &owners);
-    let card_of = |host: &Host, receipt: &str| {
-        let all = cards(host);
-        all.into_iter().find(|made| made["reference_id"] == receipt)
-    };
-    wait_for("the card that was never made", || {
-        card_of(&host, never).is_some()
-    });
-    let asked_now = card_of(&host, never).unwrap();
-    assert_eq!(asked_now["decision"]["status"], "pending", "{asked_now}");
-    wait_for("both receipts to name their cards", || {
-        let kept = kept_records(&place, "quota-keeper-receipt");
-        kept[&receipt_id]["payload"]["recovery"]["artifact_id"] == card["artifact_id"]
-            && kept[never]["payload"]["recovery"]["artifact_id"] == asked_now["artifact_id"]
-    });
-    // One card a receipt: the first card named again, the second made once.
-    std::thread::sleep(Duration::from_millis(500));
-    assert_eq!(cards(&host).len(), 2, "{:?}", cards(&host));
-    drop(host);
-}

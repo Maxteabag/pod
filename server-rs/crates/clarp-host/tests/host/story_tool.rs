@@ -333,7 +333,13 @@ fn clarp_story_publishes_image_gif_video_multislide_and_text_then_lists_and_dele
     );
 
     // Deleting the same story again fails cleanly (tested via legacy `clarp-story` alias too).
-    let (exit, _, err) = story_env_as(&host, &place.root, "clarp-story", &[], &["delete", to_delete]);
+    let (exit, _, err) = story_env_as(
+        &host,
+        &place.root,
+        "clarp-story",
+        &[],
+        &["delete", to_delete],
+    );
     assert_eq!(exit, 1);
     assert!(err.contains("story not found"), "unexpected stderr: {err}");
 

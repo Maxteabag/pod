@@ -414,10 +414,7 @@ fn recordings_chunked_sessions_upload_stitch_and_recover() {
         OWNER,
         "PUT",
         &format!("/recordings/sessions/{sid}/chunks/2"),
-        &[
-            ("X-Chunk-Sha256", &sha2),
-            ("X-Chunk-Duration-Ms", "30000"),
-        ],
+        &[("X-Chunk-Sha256", &sha2), ("X-Chunk-Duration-Ms", "30000")],
         &seg2,
     );
     assert_eq!(put2.status, 200, "{}", put2.text());
@@ -455,10 +452,7 @@ fn recordings_chunked_sessions_upload_stitch_and_recover() {
         OWNER,
         "PUT",
         &format!("/recordings/sessions/{sid}/chunks/0"),
-        &[
-            ("X-Chunk-Sha256", &sha0),
-            ("X-Chunk-Duration-Ms", "30000"),
-        ],
+        &[("X-Chunk-Sha256", &sha0), ("X-Chunk-Duration-Ms", "30000")],
         &seg0,
     );
     assert_eq!(put0.status, 200, "{}", put0.text());
@@ -471,10 +465,7 @@ fn recordings_chunked_sessions_upload_stitch_and_recover() {
         OWNER,
         "PUT",
         &format!("/recordings/sessions/{sid}/chunks/0"),
-        &[
-            ("X-Chunk-Sha256", &sha0),
-            ("X-Chunk-Duration-Ms", "30000"),
-        ],
+        &[("X-Chunk-Sha256", &sha0), ("X-Chunk-Duration-Ms", "30000")],
         &seg0,
     );
     assert_eq!(put0_again.status, 200, "{}", put0_again.text());
@@ -495,10 +486,7 @@ fn recordings_chunked_sessions_upload_stitch_and_recover() {
         OWNER,
         "PUT",
         &format!("/recordings/sessions/{sid}/chunks/1"),
-        &[
-            ("X-Chunk-Sha256", &sha1),
-            ("X-Chunk-Duration-Ms", "15000"),
-        ],
+        &[("X-Chunk-Sha256", &sha1), ("X-Chunk-Duration-Ms", "15000")],
         &seg1,
     );
     assert_eq!(put1.status, 200, "{}", put1.text());
@@ -520,15 +508,34 @@ fn recordings_chunked_sessions_upload_stitch_and_recover() {
     assert_eq!(rec["duration_ms"], 75000);
     assert_eq!(rec["mime_type"], "audio/mp4");
     assert_eq!(rec["audio_url"], format!("/recordings/{sid}/audio"));
-    assert!(!staging_dir.exists(), "staging dir should be removed after finalize");
+    assert!(
+        !staging_dir.exists(),
+        "staging dir should be removed after finalize"
+    );
 
     // Verify stitched audio is playable and decodable by ffmpeg
-    let audio_resp = fetch(&host, OWNER, "GET", &format!("/recordings/{sid}/audio"), &[], &[]);
+    let audio_resp = fetch(
+        &host,
+        OWNER,
+        "GET",
+        &format!("/recordings/{sid}/audio"),
+        &[],
+        &[],
+    );
     assert_eq!(audio_resp.status, 200);
     assert!(audio_resp.body.len() > seg0.len());
     let stitched_path = rec["file_path"].as_str().unwrap();
     let decode_status = std::process::Command::new("ffmpeg")
-        .args(["-hide_banner", "-loglevel", "error", "-i", stitched_path, "-f", "null", "-"])
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            stitched_path,
+            "-f",
+            "null",
+            "-",
+        ])
         .status()
         .unwrap();
     assert!(decode_status.success(), "stitched m4a failed ffmpeg decode");

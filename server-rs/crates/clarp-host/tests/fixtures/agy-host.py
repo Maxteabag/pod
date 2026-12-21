@@ -24,8 +24,17 @@ def selected(option):
 
 
 def keeper(mid, sid, words):
-    read, schema_text = words.rsplit("Return only a JSON answer matching this schema: ", 1)
-    schema = json.loads(schema_text)
+    import re
+    if "Return only a JSON answer matching this schema: " in words:
+        read, schema_text = words.rsplit("Return only a JSON answer matching this schema: ", 1)
+        schema = json.loads(schema_text)
+        step_ids = schema["properties"]["steps"]["required"]
+    else:
+        read = words
+        schema = None
+        step_ids = re.findall(r"(?m)^-\s+([A-Za-z0-9_-]+)\s+\[", words)
+        if not step_ids:
+            step_ids = ["probe", "build", "ship"]
     work, home = Path.cwd(), Path.home()
     login = home / ".gemini/oauth_creds.json"
     settings = home / ".gemini/antigravity-cli/settings.json"
@@ -38,7 +47,7 @@ def keeper(mid, sid, words):
     if (root / "keeper-fails").exists():
         return peer.error(mid, -32603, "the model is not logged in: " + read)
     steps = {s: {"status": "pending", "evidence": "", "note": ""}
-             for s in schema["properties"]["steps"]["required"]}
+             for s in step_ids}
     if "probe" in steps:
         steps["probe"].update(status="completed", evidence="the owner said: it behaves")
     if "build" in steps:
@@ -55,7 +64,7 @@ def finish(mid, sid, words):
 
 def prompt(mid, sid, words):
     if scenario == "keeper":
-        if "--sandbox" in sys.argv:
+        if "--sandbox" in sys.argv or os.environ.get("CLARP_SESSION") == "clarp-goal-keeper" or "Trigger: goal_keeper" in words:
             return keeper(mid, sid, words)
         record("tokens", [sid, os.environ["CLARP_PROVIDER_TURN"]])
         return finish(mid, sid, "done")

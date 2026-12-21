@@ -44,7 +44,6 @@ fn a_calendar_response_returns_to_the_agent_that_asked() {
     );
 }
 
-
 #[test]
 fn a_paused_goal_stays_visible_and_its_change_is_announced() {
     let place = Place::new("task-plan-updated");

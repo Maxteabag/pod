@@ -35,11 +35,7 @@ fn fresh_host_advertises_its_default_modules_and_contract_233() {
     let (limited_token, _) = pair(&host, "LimitedPhone", "limited");
     let (status, limited_info) = host.ask_as(&limited_token, "GET", "/server-info", None);
     assert_eq!(status, 200, "{limited_info}");
-    assert_eq!(
-        limited_info["modules"],
-        json!(expected),
-        "{limited_info}"
-    );
+    assert_eq!(limited_info["modules"], json!(expected), "{limited_info}");
     assert_eq!(
         limited_info["contract"]["features"]["module_manifest"], 233,
         "{limited_info}"
@@ -104,7 +100,6 @@ fn standard_preset_exposes_lean_manifest_and_skips_janitors() {
         json!(["chats", "core", "notifications", "settings", "updates"]),
         "{info}"
     );
-
 
     // `janitors` disabled: zero built-in janitor agents are auto-seeded at boot, and the
     // janitors' routes answer 404.
@@ -407,7 +402,12 @@ fn retired_teams_routes_and_store_are_absent_on_a_full_host() {
     let info = host.get("/server-info");
     assert!(info["contract"]["features"].get("teams").is_none());
     assert_eq!(info["contract"]["features"]["teams_retired"], 256);
-    assert!(!info["modules"].as_array().unwrap().contains(&json!("teams")));
+    assert!(
+        !info["modules"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("teams"))
+    );
     assert!(!legacy.exists());
     for (method, path) in [
         ("GET", "/teams"),
@@ -446,21 +446,38 @@ fn goal_keeper_module_edits_and_reset_share_legacy_configuration() {
     assert_eq!(old["enabled"], true);
     assert_eq!(old["options"]["interval_seconds"], 45);
     assert_eq!(old["model"], "keeper-test-model");
-    assert!(old["attachments"].as_array().unwrap().iter().any(|attachment| {
-        attachment["trigger_id"] == "agent-work-completed"
-            && attachment["config"]["coalesce_seconds"] == 8
-    }));
+    assert!(
+        old["attachments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|attachment| {
+                attachment["trigger_id"] == "agent-work-completed"
+                    && attachment["config"]["coalesce_seconds"] == 8
+            })
+    );
     assert_eq!(
-        host.ask("POST", &format!("{legacy}/enabled"), Some(&json!({
-            "expected_revision": old["revision"], "enabled": false,
-        }))).0,
+        host.ask(
+            "POST",
+            &format!("{legacy}/enabled"),
+            Some(&json!({
+                "expected_revision": old["revision"], "enabled": false,
+            }))
+        )
+        .0,
         200,
     );
-    assert_eq!(host.get("/modules/goals")["janitors"][0]["current_config"]["enabled"], false);
+    assert_eq!(
+        host.get("/modules/goals")["janitors"][0]["current_config"]["enabled"],
+        false
+    );
     let (status, reset) = host.ask("POST", &format!("{path}/reset"), None);
     assert_eq!(status, 200, "{reset}");
     assert_eq!(reset["janitors"][0]["current_config"], default);
-    assert_eq!(host.get(legacy)["janitor"]["options"]["interval_seconds"], 15);
+    assert_eq!(
+        host.get(legacy)["janitor"]["options"]["interval_seconds"],
+        15
+    );
 }
 
 #[test]
@@ -468,26 +485,49 @@ fn goals_owns_keeper_seed_even_without_the_janitors_module() {
     let disabled = Place::new("modules-goals-disabled");
     let skills = disabled.root.join("skills");
     std::fs::create_dir_all(skills.join("pod-goal")).unwrap();
-    std::fs::write(skills.join("manifest.json"), json!({
-        "version":1,"skills":[{"id":"pod-goal","pack":"core","description":"Goals"}]
-    }).to_string()).unwrap();
+    std::fs::write(
+        skills.join("manifest.json"),
+        json!({
+            "version":1,"skills":[{"id":"pod-goal","pack":"core","description":"Goals"}]
+        })
+        .to_string(),
+    )
+    .unwrap();
     std::fs::write(skills.join("pod-goal/SKILL.md"), "# Goals").unwrap();
     let args = ["--skills", skills.to_str().unwrap()];
-    let host = disabled.start_in("modules-owner-token", &args, &[("CLARP_MODULES_DISABLE", "goals")]);
+    let host = disabled.start_in(
+        "modules-owner-token",
+        &args,
+        &[("CLARP_MODULES_DISABLE", "goals")],
+    );
     let link = disabled.root.join("home/.codex/skills/pod-goal");
     assert!(!link.exists());
     assert_eq!(host.get("/modules/goals")["enabled"], false);
     assert_eq!(host.ask("GET", "/janitors/clarp-goal-keeper", None).0, 404);
-    assert_eq!(host.get("/janitors")["janitors"].as_array().unwrap().len(),
-        clarp_kernel::janitors::roles().len() - 1);
+    assert_eq!(
+        host.get("/janitors")["janitors"].as_array().unwrap().len(),
+        clarp_kernel::janitors::roles().len() - 1
+    );
 
     host.kill();
-    let host = disabled.start_in("modules-owner-token", &args, &[("CLARP_MODULES_DISABLE", "janitors")]);
-    wait_for("Goals skill was delivered on enabled boot", || link.exists());
+    let host = disabled.start_in(
+        "modules-owner-token",
+        &args,
+        &[("CLARP_MODULES_DISABLE", "janitors")],
+    );
+    wait_for("Goals skill was delivered on enabled boot", || {
+        link.exists()
+    });
 
     assert_eq!(host.ask("GET", "/janitors", None).0, 404);
-    let (status, edited) = host.ask("PATCH", "/modules/goals/janitors/goal_keeper",
-        Some(&json!({"interval_seconds": 42})));
+    let (status, edited) = host.ask(
+        "PATCH",
+        "/modules/goals/janitors/goal_keeper",
+        Some(&json!({"interval_seconds": 42})),
+    );
     assert_eq!(status, 200, "{edited}");
-    assert_eq!(edited["janitors"][0]["current_config"]["interval_seconds"], 42);
+    assert_eq!(
+        edited["janitors"][0]["current_config"]["interval_seconds"],
+        42
+    );
 }

@@ -1622,7 +1622,10 @@ fn pod_rebrand_prunes_obsolete_clarp_release_links_migrates_prefs_and_preserves_
     let codex = home.join(".codex/skills");
     let agy = home.join(".gemini/config/skills");
     for folder in [&claude, &codex, &agy] {
-        link(&folder.join("clarp-sessions"), &older.join("clarp-sessions"));
+        link(
+            &folder.join("clarp-sessions"),
+            &older.join("clarp-sessions"),
+        );
         link(&folder.join("clarp-goal"), &older.join("clarp-goal"));
     }
     // User-owned skills must never be touched.
@@ -1664,7 +1667,10 @@ fn pod_rebrand_prunes_obsolete_clarp_release_links_migrates_prefs_and_preserves_
         std::fs::read_to_string(claude.join("clarp-user-own/SKILL.md")).unwrap(),
         "mine\n"
     );
-    assert_eq!(std::fs::read_link(claude.join("pod-custom")).unwrap(), user_pod);
+    assert_eq!(
+        std::fs::read_link(claude.join("pod-custom")).unwrap(),
+        user_pod
+    );
 
     // Legacy `clarp-goal` toggle in POST /managed-skills resolves to `pod-goal`.
     let toggled = host.post(

@@ -123,7 +123,9 @@ print(json.dumps({"metrics":{"bytes":len(data),"content_type":sys.argv[1],"durat
             .clone()
     };
     // Producers enqueue records independently of their HTTP responses.
-    wait_for("voice transcript recorded", || !timeline("transcript")[0].is_null());
+    wait_for("voice transcript recorded", || {
+        !timeline("transcript")[0].is_null()
+    });
     let transcript = timeline("transcript");
     assert_eq!(transcript.as_array().unwrap().len(), 1);
     assert_eq!(transcript[0]["text"], reply["text"]);
@@ -172,7 +174,10 @@ print(json.dumps({"metrics":{"bytes":len(data),"content_type":sys.argv[1],"durat
     wait_for("failed playback recorded", || {
         !host.get(&playback)["events"][0].is_null()
     });
-    assert_eq!(host.get(&playback)["events"][0]["detail"]["error"], "fixture");
+    assert_eq!(
+        host.get(&playback)["events"][0]["detail"]["error"],
+        "fixture"
+    );
     assert_eq!(
         host.get("/voice-events/utterances")["utterances"][0]["events"],
         6

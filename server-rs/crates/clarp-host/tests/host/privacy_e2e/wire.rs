@@ -404,7 +404,11 @@ fn invalid_file_token_settings_prevent_startup() {
             .env_remove("CLARP_HOST_TOKEN")
             .env(
                 "CLARP_HOST_TOKEN_FILE",
-                if path_supplied { path.to_str().unwrap() } else { "" },
+                if path_supplied {
+                    path.to_str().unwrap()
+                } else {
+                    ""
+                },
             );
         if !env_token.is_empty() {
             command.env("CLARP_HOST_TOKEN", env_token);

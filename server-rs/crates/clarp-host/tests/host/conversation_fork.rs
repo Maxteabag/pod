@@ -656,7 +656,9 @@ fn default_user_sends_fork_beside_a_user_turn_in_conversation_view() {
             forking.at("fork-running").exists()
                 && host.get("/log?session=oak&limit=30")["turns"]
                     .as_array()
-                    .is_some_and(|rows| rows.iter().any(|row| row["text"] == "Here, from the fork."))
+                    .is_some_and(|rows| {
+                        rows.iter().any(|row| row["text"] == "Here, from the fork.")
+                    })
         });
         if mode.is_some() {
             let stopped = host.post("/stop", json!({"session":"oak","target":"main"}));

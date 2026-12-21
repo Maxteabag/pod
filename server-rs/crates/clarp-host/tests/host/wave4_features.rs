@@ -11,7 +11,11 @@ const TOKEN: &str = "wave4-owner-token";
 fn disabled_calls_voice_meetings_and_events_only_modules_leave_manifest_and_skip_generation() {
     let place = Place::new("wave4-features-off");
     let off = ["calls", "voice", "meetings", "car_mode", "watch", "flic"];
-    let host = place.start_in(TOKEN, &[], &[("CLARP_MODULES_DISABLE", &off.join(","))]);
+    let host = place.start_in(
+        TOKEN,
+        &["--modules-preset", "full"],
+        &[("CLARP_MODULES_DISABLE", &off.join(","))],
+    );
 
     let info = host.get("/server-info");
     let expected: Vec<&str> = clarp_host::modules::Module::ALL
@@ -38,7 +42,7 @@ fn disabled_calls_voice_meetings_and_events_only_modules_leave_manifest_and_skip
 #[test]
 fn full_host_publishes_all_19_modules_including_events_only_features() {
     let place = Place::new("wave4-features-on");
-    let host = place.start_with(TOKEN, &[]);
+    let host = place.start_with(TOKEN, &["--modules-preset", "full"]);
 
     let info = host.get("/server-info");
     let modules = info["modules"].as_array().unwrap();
