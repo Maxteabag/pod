@@ -18,3 +18,11 @@ msgstr "智能体已更改。请重新打开其个人资料以重新启动智能
 
 msgid "Use folder"
 msgstr "使用此文件夹"
+
+#. Rename contact dialog, action to save a new name.
+msgid "Rename"
+msgstr "重命名"
+
+#. Title of the queue dialog for the current agent.
+msgid "Queued messages"
+msgstr "排队中的消息"
