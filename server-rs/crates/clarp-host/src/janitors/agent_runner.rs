@@ -58,16 +58,22 @@ pub(crate) async fn ensure_agent(
         let needs_tune =
             member.record.model != resolved.model || member.record.effort != resolved.effort;
         if needs_backend && super::routes::tool_can_change(app, &member.record.agent_id) {
-            let _ = app
+            if let Err(err) = app
                 .fleet
                 .amend_any(
                     member.record.agent_id.clone(),
                     Amend::Tool(resolved.backend.clone()),
                 )
-                .await;
+                .await
+            {
+                eprintln!(
+                    "clarp-host: janitor {} tool amend failed: {err:?}",
+                    identity.session
+                );
+            }
         }
         if needs_tune || needs_backend {
-            let _ = app
+            if let Err(err) = app
                 .fleet
                 .amend_any(
                     member.record.agent_id.clone(),
@@ -76,7 +82,13 @@ pub(crate) async fn ensure_agent(
                         effort: Some(resolved.effort.clone()),
                     },
                 )
-                .await;
+                .await
+            {
+                eprintln!(
+                    "clarp-host: janitor {} tune amend failed: {err:?}",
+                    identity.session
+                );
+            }
             if let Some(updated) = find_agent(app, identity) {
                 return Ok(updated);
             }
@@ -230,10 +242,28 @@ fn check_finished(member: &Member, run_id: &str, start: Instant) -> Option<(u64,
     {
         return None;
     }
-    let end = view
+    let Some(end) = view
         .ended
         .as_ref()
-        .filter(|end| end.trace_id.as_deref() == Some(run_id) && end.replaced_by.is_none())?;
+        .filter(|end| end.trace_id.as_deref() == Some(run_id) && end.replaced_by.is_none())
+    else {
+        let idle = view.status.live.is_none()
+            && view.status.waiting.is_empty()
+            && view.status.queue_depth == 0;
+        if idle && start.elapsed() >= Duration::from_millis(500) {
+            return Some((
+                0,
+                RunReceipt {
+                    outcome: "error",
+                    tokens: Some(0),
+                    latency_ms: elapsed_ms(start),
+                    reason: Some("turn_missing_or_failed".to_string()),
+                    reply_text: None,
+                },
+            ));
+        }
+        return None;
+    };
     let tokens = match (end.tokens_in, end.tokens_out) {
         (Some(i), Some(o)) => Some(i.saturating_add(o)),
         (Some(i), None) => Some(i),
