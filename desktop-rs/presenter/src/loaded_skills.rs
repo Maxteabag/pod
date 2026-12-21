@@ -6,6 +6,7 @@
 //! lock/required indicators, and instant search.
 
 use clarp_core::loaded_skills::{LoadedMcpServer, LoadedSkill};
+use clarp_core::tr;
 
 /// Active filter tab in the Loaded Skills & Tools inspector.
 pub const FILTER_ALL: &str = "all";
@@ -26,13 +27,14 @@ pub struct InspectorRowVm {
     pub version: String,
     /// Normalized source: `"org"`, `"group"`, `"managed"`, `"workspace"`, `"personal"`
     pub source: String,
-    /// Original Host scope label (e.g. `"Pod Managed"`, `"Group: sales"`, `"Personal"`).
+    /// Display scope. Preserve custom labels supplied by the Host.
     pub scope_label: String,
     /// Human-readable provenance badge label (`Organization`, `Group · sales`, `Managed`, `Workspace`, `Personal`).
     pub badge_label: String,
     /// Color tone token: `"accent"` (Org), `"indigo"` (Group), `"emerald"` (Managed), `"amber"` (Workspace), `"muted"` (Personal).
     pub badge_tone: String,
     pub locked: bool,
+    /// Display name of the policy, separate from the lock state.
     pub policy: String,
     /// Extra compact metadata for MCP servers (e.g. `"streamable_http · obo_entra"`).
     pub meta: String,
@@ -88,7 +90,7 @@ fn project_skill(sk: &LoadedSkill) -> InspectorRowVm {
         name: sk.name.clone(),
         description: sk.description.clone(),
         version: sk.version.clone(),
-        source: sk.source.clone(),
+        source: if sk.source == "organization" { FILTER_ORG.to_owned() } else { sk.source.clone() },
         scope_label: if sk.scope_label.trim().is_empty() {
             badge_label.clone()
         } else {
@@ -105,9 +107,14 @@ fn project_skill(sk: &LoadedSkill) -> InspectorRowVm {
 fn project_mcp(srv: &LoadedMcpServer) -> InspectorRowVm {
     let (badge_label, badge_tone) =
         provenance_badge(&srv.source, &srv.scope_label, srv.group_slug.as_deref());
-    let meta = match (srv.transport.is_empty(), srv.auth_mode.is_empty()) {
-        (false, false) => format!("{} · {}", srv.transport, srv.auth_mode),
-        (false, true) => srv.transport.clone(),
+    let transport = match srv.transport.as_str() {
+        "http" => "HTTP",
+        "https" => "HTTPS",
+        other => other,
+    };
+    let meta = match (transport.is_empty(), srv.auth_mode.is_empty()) {
+        (false, false) => format!("{transport} · {}", srv.auth_mode),
+        (false, true) => transport.to_owned(),
         (true, false) => srv.auth_mode.clone(),
         (true, true) => String::new(),
     };
@@ -131,16 +138,54 @@ fn project_mcp(srv: &LoadedMcpServer) -> InspectorRowVm {
     }
 }
 
-fn matches_query(row: &InspectorRowVm, needle: &str) -> bool {
-    if needle.is_empty() {
-        return true;
+/// Only translate standard scope text. Names, identifiers and group slugs
+/// come from the Host and must keep their original spelling.
+fn source_label(source: &str, label: &str) -> String {
+    match (source, label) {
+        ("org" | "organization", "Organization") => tr!("Organization"),
+        ("group", "Group") => tr!("Group"),
+        ("group", text) => match text.strip_prefix("Group · ").or_else(|| text.strip_prefix("Group: ")) {
+            // i18n: Source badge. {} is the group name.
+            Some(group) => tr!("Group · {}", group),
+            None => text.to_owned(),
+        },
+        ("managed", "Managed") => tr!("Managed"),
+        ("managed", "Pod Managed") => tr!("Managed by Pod"),
+        ("workspace", "Workspace") => tr!("Workspace"),
+        ("personal" | "", "Personal") => tr!("Personal"),
+        _ => label.to_owned(),
     }
-    row.name.to_lowercase().contains(needle)
-        || row.description.to_lowercase().contains(needle)
-        || row.badge_label.to_lowercase().contains(needle)
-        || row.version.to_lowercase().contains(needle)
-        || row.meta.to_lowercase().contains(needle)
-        || row.policy.to_lowercase().contains(needle)
+}
+
+fn policy_label(policy: &str, locked: bool) -> String {
+    match policy {
+        // i18n: Mandatory skill or tool, not a required form field.
+        "required" => tr!("skills.policy" => "Required"),
+        "" if locked => tr!("skills.policy" => "Required"),
+        "approved" => tr!("skills.policy" => "Approved"),
+        "denied" => tr!("skills.policy" => "Denied"),
+        _ => policy.to_owned(),
+    }
+}
+
+fn searchable_row(mut row: InspectorRowVm, needle: &str) -> Option<InspectorRowVm> {
+    // Match both the original metadata and the labels visible in the inspector.
+    let badge = source_label(&row.source, &row.badge_label);
+    let scope = source_label(&row.source, &row.scope_label);
+    let policy = policy_label(&row.policy, row.locked);
+    if !needle.is_empty() {
+        let fields = [
+            &row.name, &row.description, &row.version, &row.meta,
+            &row.badge_label, &row.scope_label, &row.policy, &badge, &scope, &policy,
+        ];
+        if !fields.iter().any(|s| s.to_lowercase().contains(needle)) {
+            return None;
+        }
+    }
+    row.badge_label = badge;
+    row.scope_label = scope;
+    row.policy = policy;
+    Some(row)
 }
 
 /// Projects loaded skills and MCP servers with filter chip (`all`, `org`,
@@ -187,36 +232,17 @@ pub fn project_loaded_inspector(
 
     let needle = query.trim().to_lowercase();
     let filter = filter.trim().to_ascii_lowercase();
-    let rows: Vec<InspectorRowVm> = match filter.as_str() {
-        FILTER_ORG => skill_rows
-            .into_iter()
-            .filter(|r| r.source == "org" && matches_query(r, &needle))
-            .collect(),
-        FILTER_GROUP => skill_rows
-            .into_iter()
-            .filter(|r| r.source == "group" && matches_query(r, &needle))
-            .collect(),
-        FILTER_MANAGED => skill_rows
-            .into_iter()
-            .filter(|r| r.source == "managed" && matches_query(r, &needle))
-            .collect(),
-        FILTER_PERSONAL => skill_rows
-            .into_iter()
-            .filter(|r| {
-                matches!(r.source.as_str(), "personal" | "workspace")
-                    && matches_query(r, &needle)
-            })
-            .collect(),
-        FILTER_MCP => mcp_rows
-            .into_iter()
-            .filter(|r| matches_query(r, &needle))
-            .collect(),
-        _ => skill_rows
-            .into_iter()
-            .chain(mcp_rows)
-            .filter(|r| matches_query(r, &needle))
-            .collect(),
-    };
+    let rows = skill_rows
+        .into_iter()
+        .chain(mcp_rows)
+        .filter(|row| match filter.as_str() {
+            FILTER_ORG | FILTER_GROUP | FILTER_MANAGED => row.kind == "skill" && row.source == filter,
+            FILTER_PERSONAL => row.kind == "skill" && matches!(row.source.as_str(), "personal" | "workspace"),
+            FILTER_MCP => row.kind == "mcp",
+            _ => true,
+        })
+        .filter_map(|row| searchable_row(row, &needle))
+        .collect();
 
     LoadedSkillsInspectorVm {
         rows,
@@ -339,6 +365,44 @@ mod tests {
         assert_eq!(vm.rows[4].badge_tone, "muted");
         assert_eq!(vm.rows[5].kind, "mcp");
         assert_eq!(vm.rows[5].meta, "streamable_http · obo_entra");
+    }
+
+    #[test]
+    fn source_search_preserves_group_names_and_custom_host_labels() {
+        let mut skills = sample_skills();
+        let group = skills.iter_mut().find(|s| s.source == "group").unwrap();
+        group.scope_label = "North · Équipe".into();
+        group.group_slug = Some("East-Team".into());
+        for query in [" ÉQUIPE ", "group · east-team", "approved"] {
+            let vm = project_loaded_inspector(&skills, &[], FILTER_GROUP, query);
+            assert_eq!(vm.rows.len(), 1);
+            let row = &vm.rows[0];
+            assert_eq!(row.id, "sk_grp");
+            assert_eq!(row.badge_label, "Group · East-Team");
+            assert_eq!(row.scope_label, "North · Équipe");
+            assert_eq!(row.policy, "Approved");
+            assert!(!row.locked);
+        }
+    }
+
+    #[test]
+    fn organization_alias_and_tools_keep_distinct_filter_counts() {
+        let mut skills = sample_skills();
+        let org = skills.iter_mut().find(|s| s.source == "org").unwrap();
+        org.source = "organization".into();
+        org.policy.clear();
+        let mut tools = sample_mcp();
+        tools[0].transport = "http".into();
+        let vm = project_loaded_inspector(&skills, &tools, FILTER_ORG, "required");
+        assert_eq!((vm.org_count, vm.mcp_count, vm.rows.len()), (1, 1, 1));
+        assert_eq!(vm.rows[0].id, "sk_org");
+        assert_eq!(vm.rows[0].policy, "Required");
+        let tool = project_loaded_inspector(&skills, &tools, FILTER_MCP, "http");
+        assert_eq!(tool.rows.len(), 1);
+        assert_eq!(tool.rows[0].meta, "HTTP · obo_entra");
+        assert_eq!(tool.rows[0].id, "hubspot");
+        assert_eq!(policy_label("denied", false), "Denied");
+        assert_eq!(policy_label("other", false), "other");
     }
 
     #[test]
