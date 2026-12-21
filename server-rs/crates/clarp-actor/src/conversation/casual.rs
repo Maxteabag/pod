@@ -173,6 +173,32 @@ pub fn announcement(text: &str) -> bool {
     target(text).is_some()
 }
 
+fn check_subject(text: &str) -> bool {
+    matches!(text, "the tests" | "the replay" | "the build" | "the check")
+        || text
+            .strip_prefix('`')
+            .and_then(|s| s.strip_suffix('`'))
+            .is_some_and(|c| {
+                !c.trim().is_empty()
+                    && c.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b" ./_-".contains(&b))
+            })
+}
+
+// A check may have started before the first visible sentence. Only a
+// promise to wait and report can expire here. Keep facts and conditions.
+fn waiting_for_check(text: &str) -> bool {
+    let wait = text
+        .strip_suffix(" before reporting the result")
+        .or_else(|| text.strip_suffix(" before reporting the results"))
+        .or_else(|| text.strip_suffix(" and report the result"))
+        .or_else(|| text.strip_suffix(" and report the results"))
+        .unwrap_or(text);
+    [" to exit", " to finish", " to complete"]
+        .iter()
+        .any(|end| wait.strip_suffix(end).is_some_and(check_subject))
+}
+
 /// A short future-only command and follow-up can be promoted to a
 /// final reply when the user cuts a turn. Keep reports and caveats.
 pub(super) fn interrupted_plan(text: &str) -> bool {
@@ -187,10 +213,16 @@ pub(super) fn interrupted_plan(text: &str) -> bool {
         .trim_end_matches('.')
         .to_ascii_lowercase()
         .replace('’', "'");
-    let Some(action) = line
-        .strip_prefix("i'll run ")
-        .or_else(|| line.strip_prefix("i will run "))
+    let Some(promise) = line
+        .strip_prefix("i'll ")
+        .or_else(|| line.strip_prefix("i will "))
     else {
+        return false;
+    };
+    if let Some(wait) = promise.strip_prefix("wait for ") {
+        return waiting_for_check(wait);
+    }
+    let Some(action) = promise.strip_prefix("run ") else {
         return false;
     };
     // A tool-only preamble may be promoted as the first displayed
@@ -209,16 +241,7 @@ pub(super) fn interrupted_plan(text: &str) -> bool {
     .iter()
     .find_map(|suffix| action.strip_suffix(suffix))
     {
-        let cmd = cmd.strip_prefix("only ").unwrap_or(cmd);
-        return matches!(cmd, "the tests" | "the replay" | "the build" | "the check")
-            || cmd
-                .strip_prefix('`')
-                .and_then(|s| s.strip_suffix('`'))
-                .is_some_and(|c| {
-                    !c.trim().is_empty()
-                        && c.bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || b" ./_-".contains(&b))
-                });
+        return check_subject(cmd.strip_prefix("only ").unwrap_or(cmd));
     }
     let Some((command, rest)) = action.split_once(" first, then ") else {
         return false;
@@ -360,6 +383,10 @@ fn casual_switch_retires_activity_without_losing_a_finding() {
 #[test]
 fn casual_interrupted_plan_preserves_other_information() {
     assert!(interrupted_plan(
+        "I’ll wait for `replay.py` to exit before reporting the result."
+    ));
+    assert!(interrupted_plan("I will wait for the build to finish."));
+    assert!(interrupted_plan(
         "I’ll run only `python3 check.py` and wait for its exit."
     ));
     assert!(interrupted_plan(
@@ -402,6 +429,10 @@ fn casual_interrupted_plan_preserves_other_information() {
         "I will run the checks first, then implement and verify the storage layer."
     ));
     for message in [
+        "I’ll wait for the build to finish if approved.",
+        "I’ll wait for the build to finish. The tests failed.",
+        "I’ll wait for the build to finish before editing.",
+        "I’ll wait for the vendor to finish.",
         "I’ll run the replay first, then implement and test the cache if approved.",
         "I’ll run the replay first, then implement and test the cache. The database is unavailable.",
         "I’ll run the replay first, then implement and test the cache and preserve a backup.",
