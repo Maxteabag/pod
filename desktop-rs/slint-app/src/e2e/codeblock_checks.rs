@@ -94,6 +94,8 @@ pub(super) fn codeblocks_check(out: String) {
     let (o1, o2, o3, o4, o5) = (out.clone(), out.clone(), out.clone(), out.clone(), out.clone());
     let (s1, s2, s3, s4, s5, s6) = (since.clone(), since.clone(), since.clone(), since.clone(), since.clone(), since);
     let expected_theme = theme.clone();
+    let copied_paint = Rc::new(Cell::new(false));
+    let painted = copied_paint.clone();
     let selected = out.clone();
     let scrolled = out.clone();
     let origin = Rc::new(Cell::new(None));
@@ -130,17 +132,38 @@ pub(super) fn codeblocks_check(out: String) {
                 check(active == requested, &format!("code locale {requested} active {active}"));
             }
             code_bounds(window, "codeblocks-01-header", "code-input");
+            let Some(copy) = element("code-copy") else { return false };
+            let area = super::rect(&copy);
+            let scale = window.window().scale_factor();
+            let [x, y, w, h] = [area.0, area.1, area.2, area.3].map(|v| (v * scale).round() as i32);
+            println!("copy target {x} {y} {w} {h}");
+            let before = headless::frame_ink(area, scale);
             shot(&o1, "codeblocks-01-header");
             check(press("code-copy"), "the code's copy icon is pressed");
             check(clipboard() == CODE, &format!("its copy puts the code on the clipboard: {:?}", clipboard()));
             check(label("code-copy") == clarp_core::i18n::translate("", "Copied", "", None, &[]), &format!("the icon says Copied: {:?}", label("code-copy")));
-            shot(&o1, "codeblocks-01-copied");
+            // The label changes synchronously. The checkmark first becomes
+            // visible on a later paint, before the confirmation timer expires.
+            let output = o1.clone();
+            let done = painted.clone();
+            headless::after_draw(Some(Box::new(move || {
+                if done.get() || label("code-copy") != clarp_core::i18n::translate("", "Copied", "", None, &[]) {
+                    return;
+                }
+                let ink = headless::frame_ink(area, scale);
+                if ink != before && ink.iter().any(|&v| v > 32) {
+                    shot(&output, "codeblocks-01-copied");
+                    done.set(true);
+                }
+            })));
             true
         })),
         ("copy again", Box::new(move |_, _, _| {
             if !settled(&s2, 1800) {
                 return false;
             }
+            headless::after_draw(None);
+            check(copied_paint.get(), "the copy icon visibly changes while the confirmation is active");
             check(label("code-copy") == clarp_core::i18n::translate("", "Copy code", "", None, &[]), &format!("after a moment it says Copy code again: {:?}", label("code-copy")));
             let Some(input) = element("code-input") else { return false };
             let Some(frame) = element("code-block") else { return false };
