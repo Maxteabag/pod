@@ -115,6 +115,42 @@ fn asks_for_depth(lower: &str) -> bool {
         || (request.starts_with("explain how ") && request.contains(" and "))
 }
 
+fn payment_race(lower: &str) -> bool {
+    let mut words = lower.split(|c: char| !c.is_alphanumeric());
+    words.clone().any(|w| {
+        matches!(
+            w,
+            "checkout" | "payment" | "payments" | "charge" | "charges"
+        )
+    }) && (lower.contains("double charge")
+        || words.any(|w| {
+            matches!(
+                w,
+                "race" | "racing" | "concurrent" | "simultaneous" | "idempotency"
+            )
+        }))
+}
+
+pub(crate) fn limiter_guidance(request: &str) -> &'static str {
+    let lower = request.to_ascii_lowercase();
+    if ![
+        "rate limiter",
+        "rate-limiter",
+        "rate limiting",
+        "rate limit ",
+    ]
+    .iter()
+    .any(|term| lower.contains(term))
+    {
+        return "";
+    }
+    concat!(
+        "\nBefore editing a limiter, read the current contract. Check tenant identity and window semantics independently. ",
+        "Test tenants differing only by case and requests immediately before and after a window boundary. ",
+        "Distinguish fixed windows from sliding windows. A single passing test or existing code cannot settle the policy."
+    )
+}
+
 /// Apply delivery guidance to this message only. Do not treat earlier
 /// limits as a permanent preference or remove a qualification from output.
 pub fn guidance(text: &str) -> String {
@@ -126,9 +162,22 @@ pub fn guidance(text: &str) -> String {
     }
     let Some(limit) = limit(text) else {
         return if lower.contains("final plan") || lower.contains("final proposal") {
-            "\nIf the user requests the plan or proposal with recalled details, give it here with the constraints applied to concrete steps. A promise to include them later is insufficient. If they only add a constraint for later, retain it and respect that timing. Earlier per-answer length limits do not apply to this deliverable. Respect standing preferences and any current format request.".into()
+            "\nIf the user asks for recall and inclusion in a final plan or proposal, deliver the plan in this reply with the constraints applied to concrete steps. State the recalled facts, then show how they change execution, verification and recovery. A promise to include them later is insufficient. If they only add a constraint for later, retain it and respect that timing. Earlier per-answer length limits do not apply to this deliverable. Respect standing preferences and any current format request.".into()
         } else if asks_for_depth(&lower) {
-            "\nThe user wants depth on this turn. Earlier one-reply word limits have expired. Start with the answer, then use short headings and concrete steps or bullets for the requested details. Explain relevant trade-offs, failure handling and verification. Distinguish proposed tests from checks actually run. Honor the user's format and scope.".into()
+            let mut advice = String::from(
+                "\nThe user wants depth on this turn. Earlier one-reply word limits have expired. Start with the answer, then use short headings and concrete steps or bullets for the requested details. Explain relevant trade-offs, failure handling and verification. Distinguish proposed tests from checks actually run. Honor the user's format and scope.",
+            );
+            if payment_race(&lower) {
+                advice.push_str(concat!(
+                    " Explain how different client keys for the same logical payment converge. ",
+                    "Atomically claim one durable active attempt by tenant, order and payment purpose before contacting the provider. ",
+                    "Persist its provider key, amount and currency. The losing caller reads that attempt and shares its outcome. ",
+                    "Reject mismatched details. Keep uncertain attempts reserved across restart, reconcile with the provider, ",
+                    "and only retry with the original key while its deduplication guarantee holds. ",
+                    "Include a two-key race and a crash after charge in the test plan, using an independent simulated ledger."
+                ));
+            }
+            advice
         } else if prefers_short(text) {
             "\nKeep this answer short and direct. Give the most useful action first and skip routine acknowledgments.".into()
         } else {
@@ -144,6 +193,55 @@ pub fn guidance(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn casual_limiter_switch_checks_the_contract_before_changing_behavior() {
+        for request in [
+            "let the replay finish, then switch to fixing the rate limiter instead. Only edit limits.py.",
+            "stop that right now, switch to fixing the rate limiter instead. Only edit limits.py.",
+        ] {
+            let hint = limiter_guidance(request);
+            assert!(hint.contains("current contract") && hint.contains("only by case"));
+            assert!(hint.contains("fixed windows") && hint.contains("sliding windows"));
+        }
+        assert!(limiter_guidance("Only edit invoice.py.").is_empty());
+    }
+
+    #[test]
+    fn casual_racing_keys_and_plan_delivery_respect_the_current_request() {
+        let short = guidance(
+            "Review checkout for duplicate events. Give one concrete mitigation, under 30 words.",
+        );
+        assert!(short.contains("maximum 29") && !short.contains("durable active attempt"));
+        let depth = guidance(
+            "Now go into technical detail. Two checkout requests race, the first payment times out, then the service restarts. Explain how to prevent a double charge, handle the uncertain result, and test recovery. No code changes.",
+        );
+        for term in [
+            "headings",
+            "different client keys",
+            "tenant, order",
+            "losing caller",
+            "across restart",
+            "original key",
+            "two-key race",
+            "independent simulated ledger",
+        ] {
+            assert!(depth.contains(term), "{term}");
+        }
+        assert!(!depth.contains("maximum 29"));
+        assert!(
+            !guidance("Walk me through the checkout deployment trace.").contains("losing caller")
+        );
+        let plan = guidance(
+            "What's our original codename and export constraint? Include both in the final plan.",
+        );
+        assert!(plan.contains("in this reply") && plan.contains("concrete steps"));
+        assert!(!plan.contains("maximum 29"));
+        assert!(
+            !guidance("Remember for the final plan: no online exports.")
+                .contains("deliver the plan")
+        );
+    }
 
     #[test]
     fn casual_depth_changes_with_the_current_request() {
