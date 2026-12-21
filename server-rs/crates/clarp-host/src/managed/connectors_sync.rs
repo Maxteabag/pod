@@ -22,7 +22,7 @@ fn default_prune() -> bool {
 }
 
 /// Declarative `connectors.toml` schema published by any Pod Provider.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConnectorsCatalogFile {
     #[serde(default = "default_prune")]

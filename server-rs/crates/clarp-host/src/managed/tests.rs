@@ -547,7 +547,7 @@ require_approval_for_writes = true
     // Serve initial_toml over a local HTTP listener to test full fetch + parse + reconcile.
     let catalog_router = axum::Router::new().route(
         "/connectors.toml",
-        axum::routing::get(|| async { initial_toml }),
+        axum::routing::get(move || async move { initial_toml }),
     );
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
