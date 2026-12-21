@@ -311,6 +311,13 @@ pub fn message_actions(out: String) {
         ),
         reveal("f-1"),
         pill("f-1", false, false),
+        (
+            "check full reading width below the action strip",
+            Box::new(|app, w, _| {
+                layout_proofs::long_reply_clearance(w, &app.active_id(), "f-1");
+                true
+            }),
+        ),
         tooltip(
             "msg-panel:f-1",
             "Open in side panel",

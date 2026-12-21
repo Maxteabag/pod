@@ -425,8 +425,13 @@ export component TranscriptRow inherits TranscriptLane {
         && !root.delivery && !root.folded && !root.byline && !root.work-actions
         && root.message.spoken == "" && root.message.prompt.key == "";
     property <length> opening-inset: Math.max(0px, root.action-width + root.action-right + Space.small - root.right-pad);
-    property <bool> opening-beside: root.inline-actions && root.message.blocks[0].kind == "prose"
-        && root.content-width >= root.opening-inset + 6 * ChatText.body;
+    // Adjacent plain paragraphs share a selectable input. Give a long
+    // block its full width below the controls, keeping only a short
+    // introduction beside them when other blocks follow.
+    property <length> opening-room: root.content-width - root.opening-inset;
+    property <bool> opening-beside: root.inline-actions && root.message.blocks.length > 1
+        && root.message.blocks[0].kind == "prose" && root.opening-room >= 6 * ChatText.body
+        && root.message.blocks[0].text.character-count * ChatText.body <= 4 * root.opening-room;
     property <bool> user-work: root.message.author == "user" && root.message.work-key != "";
     // Preserve the Work / Copy column when there is no outer gutter.
     property <bool> stack-user-actions: root.user-work && root.has-icons && (root.align-end || root.tight-copy);
