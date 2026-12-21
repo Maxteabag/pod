@@ -144,8 +144,9 @@ pub(super) fn focus(w: &AppWindow, label: &str) {
 // A fixed window height alone cannot establish the conflict across font sizes.
 // Use the start of the list, so a scrolled row cannot inflate the required span.
 fn shallow_search(w: &AppWindow) {
+    let label = clarp_core::tr!("Search contacts");
     let search = region(w, |item| {
-        item.accessible_string_property(Property::Label).as_deref() == Some("Search contacts")
+        item.accessible_string_property(Property::Label).as_deref() == Some(label.as_str())
     });
     let sizes =
         search
@@ -165,7 +166,7 @@ fn shallow_search(w: &AppWindow) {
             }),
         &format!("only Search fits above the selected contact (body, field, gap, row) {sizes:?}"),
     );
-    focus(w, "Search contacts");
+    focus(w, &label);
 }
 
 fn actions(w: &AppWindow) -> Option<Rect> {
@@ -189,7 +190,7 @@ fn actions(w: &AppWindow) -> Option<Rect> {
         }
     };
     let label = w.global::<LaunchHub>().get_confirm_label();
-    let actions = button("Cancel").zip(button(&label));
+    let actions = button(&clarp_core::tr!("Cancel")).zip(button(&label));
     let screen = viewport_of(w);
     check(
         actions.is_some_and(|(cancel, submit)| {
@@ -363,11 +364,11 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
         headless::press_with(&[Key::Shift], Key::Backtab);
     }));
     stages.push(settled("return from Effort without resizing", |w| {
-        focus(w, "Effort");
+        focus(w, &clarp_core::tr!("Effort"));
         headless::press(Key::Tab);
     }));
     stages.push(settled("selected contact follows focus", |w| {
-        focus(w, "Search contacts");
+        focus(w, &clarp_core::tr!("Search contacts"));
         contact(w, 3);
         headless::press_with(&[Key::Shift], Key::Backtab);
     }));
@@ -376,7 +377,7 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
             .set_size(slint::LogicalSize::new(viewport_of(w).2, 350.));
     }));
     stages.push(settled("tab back into search", |w| {
-        focus(w, "Effort");
+        focus(w, &clarp_core::tr!("Effort"));
         headless::press(Key::Tab);
     }));
     stages.push(capture(
@@ -384,7 +385,7 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
         "search-return",
         |_| true,
         |w| {
-            focus(w, "Search contacts");
+            focus(w, &clarp_core::tr!("Search contacts"));
             contact(w, 3);
             w.window()
                 .set_size(slint::LogicalSize::new(viewport_of(w).2, 260.));
@@ -396,7 +397,7 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
         headless::press_with(&[Key::Shift], Key::Backtab);
     }));
     stages.push(settled("focus Effort above the list", |w| {
-        focus(w, "Effort");
+        focus(w, &clarp_core::tr!("Effort"));
         headless::press(Key::Tab);
     }));
     stages.push(capture(

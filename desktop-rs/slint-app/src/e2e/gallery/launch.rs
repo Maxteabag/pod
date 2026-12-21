@@ -200,7 +200,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 && requests("POST", "/agents").is_empty(),
             "Return commits Medium without starting a chat",
         );
-        focus(w, "Effort");
+        focus(w, &clarp_core::tr!("Effort"));
         hub.invoke_model_chosen(hub.get_model_index());
         check(
             hub.get_effort_index() == 2,
@@ -236,7 +236,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         }
     }));
     stages.push(settled("return to Effort", |w| {
-        focus(w, "Effort");
+        focus(w, &clarp_core::tr!("Effort"));
         check(
             !dropdown_open(w) && w.get_overlay() == "new-session",
             "Escape closes only the selector",
@@ -421,9 +421,10 @@ fn check_servers(w: &crate::AppWindow, indices: std::ops::Range<usize>) {
 
 fn open_effort(w: &crate::AppWindow) {
     use i_slint_backend_testing::ElementQuery;
+    let effort = clarp_core::tr!("Effort");
     let selector = ElementQuery::from_root(w)
-        .match_predicate(|e| {
-            e.accessible_label().as_deref() == Some("Effort")
+        .match_predicate(move |e| {
+            e.accessible_label().as_deref() == Some(effort.as_str())
                 && e.accessible_value().is_some_and(|v| !v.is_empty())
                 && e.size().width > 0.
         })

@@ -50,6 +50,7 @@ pub(super) fn verify_theme(name: &str, expected: &str) {
 
 fn shot(out: &str, name: &str) {
     verify_theme(name, &preset());
+    println!("gallery locale {name} {}", clarp_core::i18n::current());
     super::shot(out, name);
 }
 
