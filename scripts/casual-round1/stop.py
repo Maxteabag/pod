@@ -22,7 +22,16 @@ def run(mode):
     assert Path("/.dockerenv").exists() and os.getuid()==1000
     lab=Path("/opt/lab")
     driver=runpy.run_path(str(lab/"server-rs/tools/casual-lab/burst.py"))
-    driver["log"]("variant",mode=mode)
+    # Capture the policy from the actual request, independently of
+    # the test name and any policy the Host later applies.
+    record=driver["log"]
+    def log(event, **fields):
+        if event=="send":
+            payload=fields["payload"]
+            fields["requested_policy"]=payload.get("while_busy","plain")
+        record(event,**fields)
+    driver["run"].__globals__["log"]=log
+    record("variant",mode=mode)
     request=wording(mode)
     driver["run"](SimpleNamespace(bin=lab,fixture=lab/"fixture.py",
         case="scope-only" if "-scope" in mode else "cancel",cancel_text=request,
@@ -34,7 +43,19 @@ def audit(path):
     entries=list(map(json.loads,path.read_bytes().splitlines()))
     events={r["event"]:r for r in entries}
     mode=events["variant"]["mode"]
-    request=events["send"]["payload"]
+    sends=[e for e in entries if e["event"]=="send"]
+    assert len(sends)==2
+    policies=[]
+    for e in sends:
+        payload=e["payload"]
+        assert payload["text"]==e["text"]
+        policy=payload.get("while_busy","plain")
+        assert (policy=="plain")==("while_busy" not in payload)
+        assert policy in ("plain","steer")
+        # Older captures include only the payload.
+        assert e.get("requested_policy",policy)==policy
+        policies.append(policy)
+    request=sends[-1]["payload"]
     receipt=events["receipt"]
     child=events["child_after_cancel"]
     held=events["held"]
@@ -49,6 +70,7 @@ def audit(path):
         assert "while_busy" not in request
     else:
         assert request["while_busy"] == "steer"
+    assert policies[0]==policies[1]
     assert events["send"]["pid"] == child["pid"]
     assert not outcome["queue"]["items"]
     assert events["identified"]["child"]==child["pid"]==scope["child"]
@@ -70,6 +92,8 @@ def audit(path):
         checks["retired"]=not exits and len(commands)==1 and scope["original_terminal"]==["interrupted"]
         checks["receipt"]=len(replies)==1 and "stopping" in replies[0]["text"].lower() and "stopped" not in replies[0]["text"].lower()
     print(json.dumps(dict(mode=mode,checks=checks,request=request["text"],child_exit_seen=child["stopped"],
+        requested_policies=policies,receipt_policy=receipt["receipt"].get("while_busy"),
+        queued=receipt["receipt"]["queued"],original_terminal=scope["original_terminal"],
         pid=child["pid"],start_ticks=child["start_ticks"],pid_absent=child["proc_absent"],
         proc_sample_ms=child["absence_sample_ms"],sample_ms=child["elapsed_ms"],receipt_ms=receipt["sample_ms"],
         alive_at_receipt=receipt["child_alive_at_sample"],scripted=True,score=None)))

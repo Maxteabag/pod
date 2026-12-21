@@ -630,12 +630,16 @@ The three retry and plain-send probes use the same whole-request monitor.
 
 ### Stop a running check or narrow the edit scope
 
-Use `scripts/casual-round1/probe <staged-sha> scripted-stop-please`
-and `scripted-stop-actually` for “please stop the replay now” and
+Use `scripts/casual-round1/probe <staged-sha> scripted-stop-named` for
+“please stop replay.py” and `scripted-stop-question` for “please stop
+the replay?”. Use `scripted-stop-please` and `scripted-stop-actually`
+for “please stop the replay now” and
 “actually stop the replay now”. Use `scripted-stop-scope` for “actually
 leave tax alone”. For each case test the base name, `-plain`, `-claude`
 and `-claude-plain`. Plain requests omit `while_busy`. The others send
-`steer`. All use scripted providers.
+`steer`. Every send records `requested_policy` from its exact payload.
+The audit checks both sends and records the response policy separately.
+All use scripted providers.
 
 Check the original process with a pidfd and its start ticks. Record receipt,
 exit and process disappearance separately. A cancellation must interrupt
