@@ -127,6 +127,15 @@ pub(crate) async fn decide(
     {
         return Ok((Action::CancelCheck {turn},String::new()));
     }
+    if mirror["brief_turn"].as_u64() == observed && observed.is_some()
+        && let Some(brief) = mirror["brief"].as_str()
+        && let Some((active, other)) = clarp_actor::casual_results::other_check(brief, text)
+    {
+        let note = format!("The requested check is `{active}`. I left it alone. I can’t confirm that `{other}` is running.");
+        return Ok((Action::Citation, if chatter::clean(&note) { note } else {
+            "That name doesn’t match the requested check. I left it alone.".into()
+        }));
+    }
     if cancels_replay(&words)
         && mirror["brief"]
             .as_str()

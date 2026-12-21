@@ -269,7 +269,12 @@ impl Actor {
                 message.text = format!("{}. Only run this check now. Wait for its exit and report the actual result briefly. Do not start setup, fetch dependencies or edit files. Further instructions follow after the check.", check.trim_end_matches('.'));
             } else if writer.is_some() {
                 let inputs = together.iter().chain(carried_join_messages.iter());
-                let edits = if inputs.clone().any(|m| m.origin.is_user_send() && m.text_chat
+                let withdrawn = inputs.clone().next_back().is_some_and(|m|
+                    m.origin.is_user_send() && m.text_chat && m.sender.is_none() && !m.in_call()
+                    && casual_check::scope::withdraws_edits(&m.text));
+                let edits = if withdrawn {
+                    "The user withdrew permission for all file edits. Do not edit any files. Earlier edit requests below are superseded. Report the completed check and leave the files unchanged.".to_owned()
+                } else if inputs.clone().any(|m| m.origin.is_user_send() && m.text_chat
                     && m.sender.is_none() && !m.in_call()
                     && casual_check::after_check_switch(&message.text, &m.text).is_some()) {
                     "The earlier edit was withdrawn. Apply only the replacement edit below.".to_owned()

@@ -196,36 +196,92 @@ pub fn requested(text: &str) -> Option<&str> {
     Some(&text[..text.len() - tail.len()])
 }
 
-/// A stop for a named check cannot apply to an unrelated command or a
-/// later editing phase. The filename is data, never executed here.
-pub fn stops_check(brief: &str, request: &str) -> bool {
-    let Some((_, file)) = requested(brief).and_then(|c| c.split_once(' ')) else {
-        return false;
-    };
+/// Parse the entire instruction before deciding whether to interrupt.
+/// Filename case matters even though the command words do not.
+fn stop_target(request: &str) -> Option<&str> {
     let text = request.trim().trim_end_matches(['.', '!', '?']).trim();
     let lower = text.to_ascii_lowercase();
     let words = lower
         .strip_prefix("please ")
         .or_else(|| lower.strip_prefix("actually "))
         .unwrap_or(&lower);
-    let Some(rest) = words
+    let rest = words
         .strip_prefix("stop ")
-        .or_else(|| words.strip_prefix("cancel "))
-    else {
-        return false;
-    };
+        .or_else(|| words.strip_prefix("cancel "))?;
     let target = rest.strip_prefix("the ").unwrap_or(rest);
     let start = lower.len() - target.len();
     let target = target
         .strip_suffix(" right now")
         .or_else(|| target.strip_suffix(" now"))
+        .or_else(|| target.strip_suffix(" please"))
         .unwrap_or(target);
-    let Some(named) = text.get(start..start + target.len()) else {
+    let named = text.get(start..start + target.len())?;
+    Some(
+        named
+            .strip_prefix('`')
+            .and_then(|s| s.strip_suffix('`'))
+            .unwrap_or(named),
+    )
+}
+
+/// A stop for a named check cannot apply to an unrelated command or a
+/// later editing phase. The filename is data, never executed here.
+pub fn stops_check(brief: &str, request: &str) -> bool {
+    let Some((_, file)) = requested(brief).and_then(|c| c.split_once(' ')) else {
         return false;
     };
-    named == file
-        || named.strip_prefix('`').and_then(|s| s.strip_suffix('`')) == Some(file)
-        || (file == "replay.py" && target == "replay")
+    stop_target(request).is_some_and(|named| {
+        named == file || (file == "replay.py" && named.eq_ignore_ascii_case("replay"))
+    })
+}
+
+/// A different named script is not a generic stop, nor an instruction
+/// for the editor to run later. Only report the known request identity.
+pub fn other_check<'a>(brief: &'a str, request: &'a str) -> Option<(&'a str, &'a str)> {
+    let (_, file) = requested(brief)?.split_once(' ')?;
+    let named = stop_target(request)?;
+    let stem = named.strip_suffix(".py")?;
+    if named == file
+        || named.len() > 120
+        || stem.is_empty()
+        || stem.starts_with(['/', '-', '.'])
+        || stem.contains("..")
+        || !stem
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-/".contains(&b))
+    {
+        return None;
+    }
+    Some((file, named))
+}
+
+#[test]
+fn casual_other_script_is_neither_a_stop_nor_a_new_job() {
+    let brief = "Run python3 Check.py first. Plan the move. Planning only.";
+    for s in [
+        "stop export.py",
+        "please stop export.py",
+        "stop export.py right now",
+        "Cancel the `export.py` now?",
+    ] {
+        assert_eq!(other_check(brief, s), Some(("Check.py", "export.py")));
+        assert!(!stops_check(brief, s));
+    }
+    assert_eq!(
+        other_check(brief, "stop check.py"),
+        Some(("Check.py", "check.py"))
+    );
+    assert!(stops_check(brief, "please stop Check.py?"));
+    for s in [
+        "stop Check.py",
+        "stop export.py after lunch",
+        "stop export.py and fix expiry",
+        "stop ../export.py",
+        "do not stop export.py",
+        "actually no edits at all",
+    ] {
+        assert_eq!(other_check(brief, s), None);
+    }
 }
 
 #[test]
