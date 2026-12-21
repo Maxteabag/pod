@@ -156,7 +156,7 @@ export component Updates inherits Rectangle {
     callback delete-artifact(string, string);
     callback cancel-delete-artifact();
     callback close();
-    background: Palette.window;
+    background: Palette.screen;
     // Holds the keyboard while the surface shows (keys go to the keyboard map).
     public function take-focus() { keys.focus(); }
     out property <bool> focused: keys.has-focus;
@@ -232,6 +232,7 @@ export component Updates inherits Rectangle {
                 padding-right: Space.panel;
                 spacing: Space.room;
                 Text {
+                    font-family: Palette.chrome-family;
                     // i18n: Updates page, title at the top (noun, plural)
                     text: @tr("Updates");
                     color: Palette.text;
@@ -241,6 +242,7 @@ export component Updates inherits Rectangle {
                     vertical-alignment: center;
                 }
                 if root.attention.length > 0: Text {
+                    font-family: Palette.chrome-family;
                     // i18n: Updates page, line beside the title; {n} is how many items wait for the user to answer or act
                     text: @tr("{n} needs attention" | "{n} need attention" % root.attention.length);
                     color: Palette.danger;

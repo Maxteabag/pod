@@ -56,10 +56,11 @@ export component MetricCard inherits Rectangle {
             overflow: elide;
         }
         Text {
+            font-family: Palette.chrome-family;
             text: root.tile.value;
             color: Palette.text;
             font-size: ChromeText.title;
-            font-weight: 700;
+            font-weight: 600;
             overflow: elide;
         }
         if root.tile.delta != "": Text {

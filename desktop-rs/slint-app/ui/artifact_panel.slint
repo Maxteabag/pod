@@ -3,6 +3,7 @@ import { MediaPlayer } from "playback.slint";
 import { TextButton } from "kit/buttons.slint";
 import { FormBody } from "artifacts/forms.slint";
 import { ArtifactListRow } from "artifact_panel/list_row.slint";
+import { LiquidPrism } from "liquid_backdrop.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { NativeCanvas } from "dashboards/canvas.slint";
@@ -126,7 +127,7 @@ export component ArtifactSidePanel inherits Rectangle {
         }
     }
     clip: true;
-    background: Palette.sunken;
+    background: LiquidPrism.gpu || Design.glass ? Palette.screen : Palette.sunken;
 
     out property <length> report-offset: fitted-table.visible ? fitted-table.content-y : report-body.content-y;
     property <length> report-height: fitted-table.visible ? fitted-table.visible-height : report-body.visible-height;

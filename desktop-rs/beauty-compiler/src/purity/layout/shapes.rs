@@ -25,17 +25,23 @@ fn cramped_bubble(pad: &str) -> bool {
 
 pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {
     let get = |name| binding(node, name);
-    if component == "PaneHeader"
-        && let Some(start) = get("profile-start")
-        && (!start.contains("self.glass-margin+")
-            || !get("edge-pad").is_some_and(|e| e.starts_with("self.glass-margin+")))
+    let header = get("height").as_deref() == Some("Look.header-height")
+        || ty == "PaneHeader"
+        || (component == "PaneHeader" && elements(node).next().is_none());
+    if header
+        && (get("border-radius").is_some_and(|r| length(&r) != Some(0.))
+            || get("glass-margin").is_some()
+            || get("width")
+                .is_some_and(|w| !matches!(w.as_str(), "parent.width" | "100%" | "root.width"))
+            || get("x").is_some_and(|x| length(&x) != Some(0.)))
     {
-        report("reserve the glass margin before both header insets");
+        report("keep the full-width header square, without a floating glass margin");
     }
+    axis(node, component, ty, report);
     // Three 24px slots in 88px leave 16px for the two edge insets
     // and two gaps. The renderer also verifies the targets and the ink.
     if component == "PaneHeader"
-        && get("glass-margin").is_some()
+        && get("key-width").is_some()
         && (get("key-gap").as_deref() != Some("self.tight-glass?Space.pin:Space.tight")
             || !get("edge-pad").is_some_and(|pad| pad.contains("self.tight-glass?Space.tight:"))
             || !get("profile-start")
@@ -529,5 +535,46 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
         })
     {
         report("reserve a separate play target for a posterless video title");
+    }
+}
+
+// Restrict explicit cross-axis positions to the centering identity. This
+// rejects indirect shifts through a local property as well as literal counts.
+// In a layout cell Slint itself owns an omitted position.
+fn axis(node: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {
+    let vertical = component.ends_with("Rail")
+        || component.ends_with("RailButton")
+        || component.ends_with("RailIcon")
+        || component.starts_with("Rail")
+        || ty.ends_with("RailIcon")
+        || ty == "RailButton";
+    let horizontal = component.ends_with("Bar")
+        || component.contains("BarButton")
+        || component.ends_with("BarIcon")
+        || ty.ends_with("BarIcon")
+        || component == "FooterIconButton";
+    let icon = ty == "Image"
+        || ty.ends_with("Icon")
+        || ty.ends_with("RailButton")
+        || (elements(node).next().is_none() && component.ends_with("Icon"));
+    if !icon || !(vertical || horizontal) {
+        return;
+    }
+    let (axis, dimension, center) = if horizontal {
+        ("y", "height", "(parent.height-self.height)/2")
+    } else {
+        ("x", "width", "(parent.width-self.width)/2")
+    };
+    let position = binding(node, axis);
+    if position.as_deref().is_some_and(|v| v != center)
+        || (position.is_none() && component == "RailButton" && ty == "RailIcon")
+        || binding(node, dimension).is_some_and(|v| {
+            v.split(|c: char| !c.is_alphanumeric())
+                .any(|word| matches!(word, "badge" | "count" | "alert"))
+        })
+    {
+        report(&format!(
+            "badge-independent icon axis requires {axis}: {center}"
+        ));
     }
 }

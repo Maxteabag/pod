@@ -61,7 +61,8 @@ export component OrgMcpGovTab inherits VerticalLayout {
                                 text: apr.server-id + " / " + apr.tool-name;
                                 color: Palette.text;
                                 font-size: ChromeText.label;
-                                font-weight: 700;
+                                font-family: Palette.chrome-family;
+                                font-weight: 600;
                                 horizontal-stretch: 1;
                                 min-width: 0px;
                                 wrap: word-wrap;
@@ -167,7 +168,7 @@ export component OrgMcpGovTab inherits VerticalLayout {
                         spacing: Space.tight;
                         HorizontalLayout {
                             spacing: Space.small;
-                            Text { text: srv.name + " (" + srv.id + ")"; color: Palette.text; font-size: ChromeText.label; font-weight: 700; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+                            Text { text: srv.name + " (" + srv.id + ")"; color: Palette.text; font-size: ChromeText.label; font-family: Palette.chrome-family; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
                             Badge { label: srv.scope; tone: srv.scope-tone == "indigo" ? "accent" : "good"; }
                             Badge { label: srv.policy; tone: srv.policy == "denied" ? "danger" : srv.policy == "required" ? "accent" : "muted"; }
                             Badge { label: srv.auth-mode; tone: "muted"; }

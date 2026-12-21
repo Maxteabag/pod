@@ -1,5 +1,5 @@
 import { LiquidPrism } from "../liquid_backdrop.slint";
-import { Space, Grid, Defaults } from "@beauty/tokens.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Palette, Look, ChromeText, ControlLabel } from "../theme.slint";
 import { MentionBridge, TipButton } from "../composer.slint";
@@ -51,6 +51,7 @@ component HeaderAction inherits Rectangle {
         colorize: root.lit ? Palette.chrome-text : Palette.muted;
     }
     title := Text {
+        font-family: Palette.chrome-family;
         visible: root.label-span > 0px;
         x: mark.x + mark.width + Space.small;
         width: self.preferred-width;
@@ -70,6 +71,7 @@ component HeaderAction inherits Rectangle {
         border-radius: Design.control;
         background: Palette.count-surface;
         digits := Text {
+            font-family: Palette.chrome-family;
             text: root.count;
             color: Palette.count-text;
             font-size: ChromeText.micro;
@@ -99,20 +101,15 @@ export component PaneHeader inherits Rectangle {
     // A minimum split can be about 100px across. Keep a single row
     // with separate profile, Artifacts and menu targets. Reserve 48px
     // for the agent initial, compact warning and the gaps between targets.
-    // Reserve the floating surface first, then place both targets
-    // inside its two strokes. In minimum splits shrink the margin
-    // before reducing any of the three 24px action slots.
     property <bool> narrow: self.width < Grid.u90;
     property <bool> frosted: Design.glass;
-    property <length> glass-margin: !self.frosted ? 0px
-        : self.narrow ? Math.clamp((self.width - Grid.u48) / 2, 0px, Space.tight) : Space.normal;
     // At 88px keep three 24px slots, 8/4px insets and two 2px gaps.
     property <bool> tight-glass: self.frosted && self.width < Grid.u48;
     property <length> key-gap: self.tight-glass ? Space.pin : Space.tight;
-    property <length> edge-pad: self.glass-margin + (!self.narrow ? Space.normal
-        : self.tight-glass ? Space.tight : self.frosted ? Space.small : self.key-gap);
-    property <length> profile-start: self.frosted ? self.glass-margin
-        + (self.tight-glass ? Space.normal : self.narrow ? Space.room : Space.medium)
+    property <length> edge-pad: !self.narrow ? Space.normal
+        : self.tight-glass ? Space.tight : self.frosted ? Space.small : self.key-gap;
+    property <length> profile-start: self.frosted
+        ? (self.tight-glass ? Space.normal : self.narrow ? Space.room : Space.medium)
         : self.edge-pad;
     property <length> key-width: self.narrow ? Math.clamp(
         (self.width - self.profile-start - self.edge-pad - 2 * self.key-gap) / 3, 0px, Grid.u16) : Grid.u16;
@@ -143,30 +140,6 @@ export component PaneHeader inherits Rectangle {
         || header-status.width < status-label.preferred-width
         ? root.full-name + (root.header-info != "" ? " · " + root.header-info : "") : "";
     property <length> info-gap: self.show-info ? Space.large : 0px;
-    // The header samples the transcript before drawing its labels.
-    if root.frosted: Rectangle {
-      x: root.glass-margin;
-      y: Space.pin;
-      width: Math.max(0px, parent.width - 2 * self.x);
-      height: Math.max(0px, parent.height - 2 * self.y);
-      background: LiquidPrism.gpu ? Palette.raised.with-alpha(0.2) : Palette.raised.transparentize(1 - Design.surface-opacity);
-      border-radius: Grid.u6;
-      border-width: root.tight-glass ? Math.min(Grid.pixel, Design.stroke) : Design.stroke;
-      border-color: Palette.chrome-text.with-alpha(0.16);
-      drop-shadow-color: Palette.shadow.with-alpha(0.14);
-      drop-shadow-offset-y: Grid.u1;
-      drop-shadow-blur: Grid.u5;
-      if !LiquidPrism.gpu: Rectangle {
-        x: Math.min(parent.width / 2, Grid.u6);
-        width: Math.max(0px, parent.width - 2 * self.x);
-        y: 0px;
-        height: Grid.device;
-        background: @linear-gradient(90deg,
-            Defaults.media-white.with-alpha(0) 0%,
-            Defaults.media-white.with-alpha(0.54) 35%,
-            Defaults.media-white.with-alpha(0.08) 100%);
-      }
-    }
     if Design.tactile && !LiquidPrism.gpu: Rectangle {
       background: Palette.raised;
       Rectangle {
@@ -199,6 +172,7 @@ export component PaneHeader inherits Rectangle {
       animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
     header-name := Text {
+      font-family: Palette.chrome-family;
       x: root.profile-start;
       y: (parent.height - self.height) / 2;
       height: Math.min(parent.height, Math.max(Look.header-target, Look.header-title-height, self.preferred-height));
@@ -211,7 +185,7 @@ export component PaneHeader inherits Rectangle {
       color: name-touch.has-hover ? Palette.accent : Palette.chrome-text;
       animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
       font-size: Look.header-title-size;
-      font-weight: 700;
+      font-weight: 600;
       vertical-alignment: center;
       overflow: elide;
       accessible-role: button;
@@ -231,6 +205,7 @@ export component PaneHeader inherits Rectangle {
     }
     // A clipped name already ends in an ellipsis. Leave the gap clean.
     if root.show-info && header-name.width >= header-name.preferred-width: Text {
+      font-family: Palette.chrome-family;
       x: header-name.x + header-name.width;
       y: (parent.height - self.height) / 2;
       width: root.info-gap;
@@ -275,6 +250,7 @@ export component PaneHeader inherits Rectangle {
       background: Palette.warning;
     }
     header-meter := Text {
+      font-family: Palette.chrome-family;
       visible: root.pane.meter-warn && root.pane.meter != "";
       x: header-status.x + header-status.width + root.identity-gap;
       y: (parent.height - self.height) / 2;
@@ -282,7 +258,7 @@ export component PaneHeader inherits Rectangle {
       height: header-name.height;
       text: "!";
       color: Palette.window;
-      font-weight: 700;
+      font-weight: 600;
       font-size: ChromeText.note;
       vertical-alignment: center;
       horizontal-alignment: center;
@@ -313,8 +289,8 @@ export component PaneHeader inherits Rectangle {
         padding-left: Space.normal;
         padding-right: Space.normal;
         spacing: Space.tight;
-        Text { text: "🔒"; font-size: ChromeText.micro; vertical-alignment: center; }
-        Text { min-width: 0px; text: MentionBridge.policy-label; color: Palette.muted; font-size: ChromeText.caption; vertical-alignment: center; overflow: elide; }
+        Text { font-family: Palette.chrome-family; text: "🔒"; font-size: ChromeText.micro; vertical-alignment: center; }
+        Text { font-family: Palette.chrome-family; min-width: 0px; text: MentionBridge.policy-label; color: Palette.muted; font-size: ChromeText.caption; vertical-alignment: center; overflow: elide; }
       }
       hdr-pol-touch := TooltipArea {
         tip: MentionBridge.policy-tooltip;

@@ -462,7 +462,7 @@ export component Pane inherits Rectangle {
                             padding-left: Space.normal;
                             padding-right: Space.normal;
                             spacing: Space.small;
-                            Text { text: pi == LaunchHub.instant-persona-index ? "✓" : " "; width: Grid.u6; color: Palette.accent; font-size: ChromeText.detail; font-weight: 700; vertical-alignment: center; }
+                            Text { text: pi == LaunchHub.instant-persona-index ? "✓" : " "; width: Grid.u6; color: Palette.accent; font-size: ChromeText.detail; font-family: Palette.chrome-family; font-weight: 600; vertical-alignment: center; }
                             Text { text: p-label; color: Palette.text; font-size: ChromeText.detail; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                         }
                         pp-touch := TouchArea {
@@ -574,13 +574,17 @@ export component Pane inherits Rectangle {
           }
           // The name opens the profile. Availability and actions share the same row.
           if root.agent-header: PaneHeader {
-            x: transcript.x;
+            accessible-role: groupbox;
+            accessible-id: "pane-header:" + root.pane.id;
+            x: 0px;
             y: 0px;
-            width: transcript.width;
+            width: parent.width;
             height: Look.header-height;
-            border-radius: LiquidPrism.gpu ? Grid.u6 : 0px;
+            border-radius: 0px;
+            border-width: Design.glass ? Math.min(Grid.pixel, Design.stroke) : 0px;
+            border-color: Palette.chrome-text.with-alpha(0.16);
             backdrop-blur: LiquidPrism.gpu ? Grid.u5 : 0px;
-            background: LiquidPrism.gpu ? Palette.window.with-alpha(0.52) : root.background;
+            background: Design.glass || LiquidPrism.gpu ? Palette.screen : root.background;
             pane: root.pane;
             model-label: root.model-pill != "" ? root.model-pill : root.pane.active ? MentionBridge.model-pill-label : "";
             open-picker(right) => { root.open-picker(right); }
