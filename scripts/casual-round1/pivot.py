@@ -68,6 +68,9 @@ if role == 'initial':
     errors=proc.stderr.read()
     assert code==1 and 'FAILED (failures=4)' in errors
     log(exited=code,child=proc.pid,stderr=errors)
+    if (root/'stages').exists():
+        output += errors
+    log(forwarded_replay=output)
     hold('report')
     status('error' if code else 'completed')
     log(reported=code)
@@ -145,6 +148,8 @@ def run(args):
             binary.chmod(0o700)
             if args.fresh:
                 (root/'bin/fresh').touch()
+            if args.stages:
+                (root/'bin/stages').touch()
             if args.fail:
                 (root/'bin/fail').touch()
             if args.silent:
@@ -346,6 +351,24 @@ def run(args):
                     assert tail[0]['text']==error['text']
                     assert 'auth.py' in error['text'] and '1 passed and 3 failed' in error['text']
                     assert 'try again' not in error['text'].lower() and 'without repeating' in error['text']
+                    forwarded,=[r['forwarded_replay'] for r in worker() if 'forwarded_replay' in r]
+                    assert ('FAILED (failures=4)' in forwarded)==args.stages
+                    diff,unit=[r for r in worker() if 'command' in r]
+                    assert diff['command']=='git diff --name-only' and diff['result'].strip()=='auth.py'
+                    assert unit['command']=='python3 -B -m unittest -v' and 'FAILED (failures=3)' in unit['result']
+                    assert replay_end['ns']<next(r['ns'] for r in worker() if 'write' in r)<diff['ns']<unit['ns']
+                    text=error['text']
+                    checks=dict(
+                        unit_command="`unittest`" in text and text.index('`unittest`')<text.index('1 passed and 3 failed'),
+                        stages='auth.py' in text and text.index('auth.py')<text.index('1 passed and 3 failed'),
+                        replay=(('`replay.py`' in text and '0 passed and 4 failed' in text
+                                 and text.index('replay.py')<text.index('0 passed')<text.index('auth.py'))
+                                if args.stages else ('replay.py' not in text and '4 failed' not in text)),
+                        same_trace=error['trace_id']==pivot[0]['trace_id']==receipts[0]['trace_id'],
+                        one_row=tail[0]['text']==text,
+                    )
+                    record('attribution',checks=checks,replay_output=forwarded,marker=text)
+                    assert all(checks.values()),checks
                     assert not any(r['trace_id']==receipts[1]['trace_id'] for r in failures)
                     assert [r['role'] for r in worker() if 'role' in r]==['initial','pivot']
                     # Fail a separate status request after the repair. Its
@@ -363,7 +386,8 @@ def run(args):
                     record('separate_failure',receipt=later,marker=separate,rows=page)
                     assert separate["trace_id"]==separate["error"]["trace_id"]==later["trace_id"]
                     assert "batch" in separate["text"] and "auth.py" not in separate["text"]
-                    assert "1 passed" not in separate["text"] and "3 failed" not in separate["text"]
+                    assert not any(part in separate["text"] for part in
+                                   ("1 passed","3 failed","4 failed","0 passed","unittest"))
                     assert next(r for r in page if r["id"]==error["id"])["text"]==error["text"]
                     assert [r["write"] for r in worker() if "write" in r]==["auth.py"]
                     assert git("diff")==next_diff and not host.ask('/turn-queue?session='+session)['items']
@@ -406,10 +430,12 @@ if __name__=='__main__':
     assert __debug__ and Path("/.dockerenv").exists() and os.getuid()==1000
     fail=sys.argv[-1].startswith("pivot-fail-")
     variant=sys.argv[-1].replace("pivot-fail-", "pivot-")
+    stages=variant=="pivot-stages"
+    if stages: variant="pivot-normal"
     history=variant=="pivot-history"
     if history: variant="pivot-preview"
     assert variant in ("pivot-fresh","pivot-preview","pivot-normal","pivot-late","pivot-silent","pivot-preserve","pivot-compound")
-    run(SimpleNamespace(fail=fail,history=history,bin=Path("/opt/lab"),fixture=Path("/opt/lab/fixture.py"),
+    run(SimpleNamespace(fail=fail,history=history,stages=stages,bin=Path("/opt/lab"),fixture=Path("/opt/lab/fixture.py"),
                         preview=variant=="pivot-preview",silent=variant=="pivot-silent",
                         preserve=variant in ("pivot-preserve","pivot-compound","pivot-fresh"),fresh=variant=="pivot-fresh",curly=variant in ("pivot-late","pivot-compound"),
                         compound=variant=="pivot-compound",

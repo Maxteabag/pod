@@ -161,7 +161,9 @@ pub fn test_counts(call: &ToolCall) -> Option<(usize, usize)> {
     (failed == failures && passed + failed == total).then_some((passed, failed))
 }
 
-pub(super) fn requested(text: &str) -> Option<&str> {
+/// Exact Python command requested at the start of an owner message.
+/// Use only as a lookup key for observations, never to launch a check.
+pub fn requested(text: &str) -> Option<&str> {
     let text = text.trim();
     let prefix = ["first run ", "run ", "please run "]
         .into_iter()

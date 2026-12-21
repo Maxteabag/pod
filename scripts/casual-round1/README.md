@@ -250,9 +250,14 @@ does not count as an answer. This is an attribution probe only.
 
 ### Verified results after a failure
 
-Run `pivot-fail-preview`, `pivot-fail-normal` and `pivot-fail-late` using
+Run `pivot-fail-preview`, `pivot-fail-normal`, `pivot-fail-late` and
+`pivot-fail-stages` using
 the same command as the R01 probes. The provider forwards actual diff and
-test output before exiting with an error. Check for the original reply
+test output before exiting with an error. Only `pivot-fail-stages`
+forwards the original replay’s complete test output. Require four failures
+on that replay and one pass with three failures on the later unit test
+command. When the earlier output is incomplete, only the later counts
+may appear in the recovery notice. Check for the original reply
 and a distinct interruption marker, including on a one-row history read.
 The additional failed status request must have its own trace and no copied
 repair details. The test checks that the edit occurred once and the tree
