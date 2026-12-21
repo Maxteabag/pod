@@ -3,7 +3,7 @@
 use super::*;
 
 mod casual;
-mod progress;
+pub(crate) mod progress;
 
 impl Actor {
     /// Takes a message for the agent. When this returns, the message is in the log.

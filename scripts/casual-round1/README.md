@@ -725,3 +725,13 @@ must preserve the uncertainty of the earlier answer and the final batch
 result without assigning either batch to the time of the question. Raw
 Session and Conversation must retain the provider text. The recorder’s
 timestamps are independent evidence and are never supplied to the writer.
+
+### Progress after the command output scrolls
+
+Compare `scripted-status` with `scripted-scroll-status` on the same
+staged build. Both issue the original five messages. In the latter the
+child prints 100 diagnostic lines after the first answer naming batch 22.
+Verify that the final live output tail contains no batch line. The
+follow-up “any progress?” must still name the last observed completion
+and distinguish it from the pending final result. The replay should
+finish with four expected failures and no source edits.

@@ -24,6 +24,56 @@ fn completed(line: &str) -> Option<u64> {
     number.parse().ok()
 }
 
+/// The display tail is bounded. Keep just the last complete batch number
+/// for each open command, scoped to this attempt. Replaying the spool on
+/// rejoin rebuilds the same evidence without caching arbitrary output.
+#[derive(Default)]
+pub(crate) struct BatchMemory {
+    active: HashMap<String, (String, Option<u64>)>,
+}
+
+impl BatchMemory {
+    pub(crate) fn observe(&mut self, event: &clarp_kernel::live::Glimpse) {
+        use clarp_kernel::live::Glimpse;
+        match event {
+            Glimpse::Tool {
+                id, call_id, name, ..
+            } => {
+                self.active.remove(id);
+                if matches!(
+                    name.to_ascii_lowercase().as_str(),
+                    "bash" | "shell" | "exec_command" | "command_execution"
+                ) && !call_id.is_empty()
+                {
+                    self.active.insert(id.clone(), (call_id.clone(), None));
+                }
+            }
+            Glimpse::Output { id, lines, .. } => {
+                if let Some((_, last)) = self.active.get_mut(id)
+                    && let Some(n) = lines.iter().rev().find_map(|line| completed(line))
+                {
+                    *last = Some(n);
+                }
+            }
+            Glimpse::Settled { id, .. } | Glimpse::Returned { id, .. } | Glimpse::Done { id } => {
+                self.active.remove(id);
+            }
+            _ => {}
+        }
+    }
+
+    // The caller also checks that this exact call is still running in
+    // the live view, on the original turn, with a matching trace.
+    fn latest(&self, call_id: &str) -> Option<u64> {
+        let mut matches = self.active.values().filter(|(id, _)| id == call_id);
+        let (_, value) = matches.next()?;
+        if matches.next().is_some() {
+            return None;
+        }
+        *value
+    }
+}
+
 // A reference in a comment or an argument is not a replay invocation.
 fn replay_command(call: &ToolCall) -> bool {
     if !matches!(
@@ -109,7 +159,11 @@ impl Actor {
                 let last = self
                     .shown
                     .running_output(trace, &call.id)
-                    .and_then(|mut lines| lines.find_map(completed));
+                    .and_then(|mut lines| {
+                        lines
+                            .find_map(completed)
+                            .or_else(|| running.batches.latest(&call.id))
+                    });
                 return Ok(Some(match last {
                     Some(n) => format!(
                         "The last replay update I saw was batch {n} finishing. I don’t have a final result yet."
@@ -163,13 +217,15 @@ impl Actor {
         let Some(mut lines) = self.shown.running_output(trace, &call.id) else {
             return Ok(None);
         };
-        Ok(Some(match lines.find_map(completed) {
-            Some(number) => format!("Batch {number} is the latest I’ve seen finish."),
-            None => {
-                casual_updates::observation::UNSEEN
-                    .into()
-            }
-        }))
+        Ok(Some(
+            match lines
+                .find_map(completed)
+                .or_else(|| running.batches.latest(&call.id))
+            {
+                Some(number) => format!("Batch {number} is the latest I’ve seen finish."),
+                None => casual_updates::observation::UNSEEN.into(),
+            },
+        ))
     }
 }
 
@@ -208,4 +264,44 @@ fn casual_replay_separates_missing_exit_from_interruption() {
     assert!(replay_report(&call).is_none());
     call.input = serde_json::json!({"command":"echo python3 replay.py"});
     assert!(!replay_command(&call));
+}
+
+#[test]
+fn casual_batch_survives_output_scroll_but_not_a_new_call() {
+    use clarp_kernel::live::Glimpse;
+    let mut memory = BatchMemory::default();
+    let tool = |id: &str, call: &str| Glimpse::Tool {
+        id: id.into(),
+        call_id: call.into(),
+        name: "Bash".into(),
+        input: serde_json::json!({"command":"python3 replay.py"}),
+        whole: true,
+    };
+    let output = |id: &str, lines: Vec<String>| Glimpse::Output {
+        id: id.into(),
+        total: lines.len() as i64,
+        lines,
+    };
+    memory.observe(&tool("first", "a"));
+    memory.observe(&output("first", vec!["Batch 31 complete".into()]));
+    memory.observe(&output("first", vec!["ordinary output".into(); 100]));
+    memory.observe(&tool("second", "b"));
+    memory.observe(&output("second", vec!["Batch 76 complete".into()]));
+    assert_eq!(memory.latest("a"), Some(31));
+    assert_eq!(memory.latest("b"), Some(76));
+    memory.observe(&output(
+        "first",
+        vec!["Batch 4 done".into(), "Batch 9 failed".into()],
+    ));
+    assert_eq!(memory.latest("a"), Some(4));
+    memory.observe(&Glimpse::Settled {
+        id: "first".into(),
+        failed: false,
+        exit_code: Some(0),
+    });
+    memory.observe(&output("first", vec!["Batch 12 done".into()]));
+    assert_eq!(memory.latest("a"), None);
+    memory.observe(&tool("second", "new"));
+    assert_eq!(memory.latest("b"), None);
+    assert_eq!(memory.latest("new"), None);
 }

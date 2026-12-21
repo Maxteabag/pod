@@ -539,6 +539,7 @@ impl Actor {
         let in_call = opening.is_some() || message.in_call();
         let said = Unfollowed::from_log(unfollowed(self.recorder.log(), turn)?);
         self.live = Some(LiveTurn {
+            batches: Default::default(),
             checking,
             amendment,
             release: casual_text.then(|| conversation::release::Check::new(&message)).flatten(),
