@@ -102,10 +102,8 @@ pub fn reconcile(app: &App, window: &AppWindow) {
 /// Keep the passive rail count in sync with the Host artifact feed between visits.
 pub fn goal_badge(app: &App, window: &AppWindow) {
     let engine = app.engine.borrow();
-    let count = engine.update_artifacts().iter()
-        .filter_map(clarp_core::artifact_summary::plan_object)
-        .filter(|p| p["goal"].is_object() && matches!(p["status"].as_str(), Some("active" | "blocked")))
-        .count();
+    use clarp_presenter::ports::BadgeSummaryPort;
+    let count = engine.active_goal_count();
     set_goal_badge(window, count);
 }
 

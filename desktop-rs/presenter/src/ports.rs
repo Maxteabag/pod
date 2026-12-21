@@ -128,6 +128,7 @@ pub trait BadgeSummaryPort {
     fn artifact_library_count(&self) -> usize;
     fn attention_count(&self) -> usize;
     fn intentions_attention_count(&self) -> usize;
+    fn active_goal_count(&self) -> usize;
 }
 
 /// Read-only port for saved Host projection in the Connection dialog.
