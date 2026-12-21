@@ -97,6 +97,7 @@ impl Actor {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn apply_reply_signal(
     live: &mut LiveTurn,
+    casual: bool,
     shown: &mut clarp_kernel::live::Hub,
     shown_events: &mut Vec<serde_json::Value>,
     batch: &mut Batch<'_>,
@@ -118,6 +119,13 @@ pub(super) fn apply_reply_signal(
         live.speak
     };
     reply.text = kept(std::mem::take(&mut reply.text), &reply.origin);
+    if casual && live.steering.separate.is_none() && reply.tools.is_empty()
+        && reply.id != live.last_row
+    {
+        conversation::casual::revise_live(
+            shown, reply.trace_id.as_deref(), &live.last_row, &reply.text, t, shown_events,
+        );
+    }
     let followed = live.said.reply(
         &reply.id,
         !reply.text.trim().is_empty(),

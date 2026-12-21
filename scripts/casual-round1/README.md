@@ -424,6 +424,11 @@ Conversation history. Keep the provisional plan and its limitations.
 A pure future announcement must not become another final answer beside
 the launch failure. Check separate turns, conditions, other operations
 and useful prior results, including a later provider failure.
+For a mixed reply, remove a leading unconditional replay promise only
+after the same request reports that the replay could not start. Keep
+the offline instruction and rollout hold in the same row. Check the
+completed live item, selected history, refresh and preceding single
+row. A generic provider failure alone cannot establish a start failure.
 
 ## Deadline in the completed S13 plan
 

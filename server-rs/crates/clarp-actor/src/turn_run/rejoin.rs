@@ -232,6 +232,14 @@ impl Actor {
                                 .as_ref()
                                 .map_or_else(|| message.origin.clone(), |one| one.reply_origin());
                             let text = kept(reply.text, &origin);
+                            if casual && steering.separate.is_none() && reply.tools.is_empty()
+                                && reply.id != last_row
+                            {
+                                conversation::casual::revise_live(
+                                    &mut self.shown, message.trace_id.as_deref(), &last_row,
+                                    &text, record.t, &mut unsent,
+                                );
+                            }
                             // What its tools made said along the way is in the log already.
                             let _ = said.reply(
                                 &reply.id,

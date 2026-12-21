@@ -675,6 +675,7 @@ impl Actor {
                         }
                         Signal::Reply(reply) => finish::apply_reply_signal(
                             live,
+                            casual,
                             &mut self.shown,
                             &mut self.shown_events,
                             &mut batch,

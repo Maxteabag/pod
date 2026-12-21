@@ -226,6 +226,21 @@ impl<'a> Reader<'a> {
                 reply.text.truncate(keep);
                 row.revision = row.revision.max(seq * REVISION_STEP);
             }
+            // A one-row read must see the same retained sentence even when
+            // the following launch failure falls outside the requested page.
+            if row.session_rows.is_some() && reply.tools.is_empty()
+                && let Some((name, keep)) = super::casual::mixed_announcement(&reply.text)
+                && let Some(next) = self.anchors(reply.turn)?.decides.iter()
+                    .find_map(|(by, earlier)| (earlier == &reply.id).then(|| by.clone()))
+                && let Some(item) = self.log.find(&next)?
+                && let Some(entry) = Entry::from_item(&item).map_err(|why| corrupt(&item, why))?
+                && let Entry::Reply(result) = &entry
+                && self.hidden(&item, &entry)?.is_none()
+                && super::casual::launch_failed_for(reply, &name, result)
+            {
+                reply.text = keep.to_owned();
+                row.revision = row.revision.max(item.seq * REVISION_STEP);
+            }
             super::casual::plain_failure(&mut reply.text);
             // A correction can arrive while a prerequisite is running. A one-row
             // read needs the same binding as a full history read.
