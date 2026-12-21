@@ -460,6 +460,7 @@ pub(super) fn agent_dialogs_check(out: String) {
             let dialogs = window.global::<AgentDialogs>();
             check(dialogs.get_rename_name() == "Rachel" && dialogs.get_rename_session() == "rachel", "F2 opens the rename with the contact's name");
             super::gallery::sheets::form("rename", "rename-field");
+            // i18n: Agent menu, button to change the agent name
             let rename = clarp_core::tr!("Rename");
             check(super::native_ui_checks::element("rename-submit")
                 .is_some_and(|b| b.accessible_label().as_deref() == Some(rename.as_str())),
@@ -587,6 +588,7 @@ pub(super) fn agent_dialogs_check(out: String) {
             check(window.get_overlay() == "assign-agent" && !dialogs.get_submitting(), &format!("a refused name stays open with the Host's reason: {}", dialogs.get_error()));
             check(window.get_error() == dialogs.get_error()
                 && super::labelled(&dialogs.get_error()).is_some()
+                // i18n: Accessibility label of the app error notification
                 && super::labelled(&clarp_core::tr!("Error banner")).is_none(),
                 "the active dialog shows the refusal without a duplicate banner");
             shot(&o3, "agent-dialogs-03-assign-refused");
@@ -598,6 +600,7 @@ pub(super) fn agent_dialogs_check(out: String) {
                 return false;
             }
             check(!window.get_error().is_empty()
+                // i18n: Accessibility label of the app error notification
                 && super::labelled(&clarp_core::tr!("Error banner")).is_some(),
                 "the outstanding error is accessible again after the dialog closes");
             headless::press(Key::Escape);
@@ -607,6 +610,7 @@ pub(super) fn agent_dialogs_check(out: String) {
             if !waited(elapsed, 200) || !window.get_error().is_empty() || !typing_ready() {
                 return false;
             }
+            // i18n: Accessibility label of the app error notification
             check(super::labelled(&clarp_core::tr!("Error banner")).is_none(),
                 "a second Escape dismisses the assignment refusal before retrying");
             headless::press_with(&[Key::Control, Key::Shift], "A");
@@ -702,10 +706,12 @@ pub(super) fn agent_dialogs_check(out: String) {
             if !window.get_switcher_open() || !waited(elapsed, 200) {
                 return false;
             }
+            // i18n: Command palette, open the shared filesystem
             headless::type_text(&clarp_core::tr!("Shared filesystem").to_lowercase());
             true
         })),
         ("setting", Box::new(|_, window, elapsed| {
+            // i18n: Command palette, open the shared filesystem
             if window.get_switcher_query() != clarp_core::tr!("Shared filesystem").to_lowercase().as_str() || !waited(elapsed, 200) {
                 return false;
             }

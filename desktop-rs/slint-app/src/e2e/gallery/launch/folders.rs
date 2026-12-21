@@ -93,6 +93,7 @@ fn chosen(out: &str, shot_name: &'static str, path: String) -> Stage {
             let place = bounds(&node);
             // At 260px the form can show both fields. Revealing the workspace
             // must not leave a slice of the Name label under the title.
+            // i18n: New workspace, name field label
             let label = clarp_core::tr!("Name");
             let mut title = None;
             if let Some(viewport) = ancestors(node.clone()).find(|a| a.downcast::<Flickable>().is_some()) {

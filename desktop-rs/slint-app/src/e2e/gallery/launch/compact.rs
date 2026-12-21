@@ -144,6 +144,7 @@ pub(super) fn focus(w: &AppWindow, label: &str) {
 // A fixed window height alone cannot establish the conflict across font sizes.
 // Use the start of the list, so a scrolled row cannot inflate the required span.
 fn shallow_search(w: &AppWindow) {
+    // i18n: New chat, search field for agent contacts
     let label = clarp_core::tr!("Search contacts");
     let search = region(w, |item| {
         item.accessible_string_property(Property::Label).as_deref() == Some(label.as_str())
@@ -190,6 +191,7 @@ fn actions(w: &AppWindow) -> Option<Rect> {
         }
     };
     let label = w.global::<LaunchHub>().get_confirm_label();
+    // i18n: New chat, close the dialog without starting a session
     let actions = button(&clarp_core::tr!("Cancel")).zip(button(&label));
     let screen = viewport_of(w);
     check(
@@ -364,10 +366,12 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
         headless::press_with(&[Key::Shift], Key::Backtab);
     }));
     stages.push(settled("return from Effort without resizing", |w| {
+        // i18n: New chat, reasoning effort selector label
         focus(w, &clarp_core::tr!("Effort"));
         headless::press(Key::Tab);
     }));
     stages.push(settled("selected contact follows focus", |w| {
+        // i18n: New chat, search field for agent contacts
         focus(w, &clarp_core::tr!("Search contacts"));
         contact(w, 3);
         headless::press_with(&[Key::Shift], Key::Backtab);
@@ -377,6 +381,7 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
             .set_size(slint::LogicalSize::new(viewport_of(w).2, 350.));
     }));
     stages.push(settled("tab back into search", |w| {
+        // i18n: New chat, reasoning effort selector label
         focus(w, &clarp_core::tr!("Effort"));
         headless::press(Key::Tab);
     }));
@@ -386,6 +391,7 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
         |_| true,
         |w| {
             error_edge(w, true);
+            // i18n: New chat, button to choose another starting directory
             let label = clarp_core::tr!("Change…");
             let action = region(w, |item| {
                 item.accessible_string_property(Property::Label).as_deref() == Some(label.as_str())
@@ -396,6 +402,7 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 }),
                 &format!("the directory action fits above Search after resizing {action:?}"),
             );
+            // i18n: New chat, search field for agent contacts
             focus(w, &clarp_core::tr!("Search contacts"));
             contact(w, 3);
             w.window()
@@ -408,6 +415,7 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
         headless::press_with(&[Key::Shift], Key::Backtab);
     }));
     stages.push(settled("focus Effort above the list", |w| {
+        // i18n: New chat, reasoning effort selector label
         focus(w, &clarp_core::tr!("Effort"));
         headless::press(Key::Tab);
     }));

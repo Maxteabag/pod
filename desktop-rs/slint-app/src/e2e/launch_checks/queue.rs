@@ -13,6 +13,7 @@ const EDIT: &str = "/turn-queue/q1";
 // The heading and editor can have identical translations. Match the
 // editor by role as well as its localized label.
 fn first_editor(w: &AppWindow) -> Option<ElementHandle> {
+    // i18n: Queue editor, single message field label
     let label = clarp_core::tr!("Queued message");
     ElementQuery::from_root(w)
         .match_predicate(move |e| {
@@ -116,6 +117,7 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
                     "the queue dialog names Rachel",
                 );
                 check(!report().composer_focused, "the queue takes the keyboard");
+                // i18n: Queue editor, title of the list of pending messages
                 let title = clarp_core::tr!("Queued messages");
                 let expected = title.clone();
                 let heading = ElementQuery::from_root(w)
