@@ -1,18 +1,14 @@
 //! `pod-admin intention ...`: the Intentions feature's command for agents, janitors, and operators.
 
-use clarp_intentions::model::{
-    IntentionEvidence, MergeIntentionsRequest, PromoteIntentionRequest, UpsertIntentionRequest,
-};
-use clarp_intentions::ops::{
-    apply_merge_records, apply_promote_record, apply_upsert_record, delete_record,
-};
+use clarp_intentions::model::{IntentionEvidence, PromoteIntentionRequest, UpsertIntentionRequest};
+use clarp_intentions::ops::{apply_promote_record, apply_upsert_record, delete_record};
 use clarp_intentions::payload::summarize_payload;
 use clarp_intentions::store::{load_tracked_records, lock_store, save_tracked_records};
 use clarp_intentions::text::{normalize_status, valid_id};
 use serde_json::{Value, json};
 
-use super::cli_history;
 use super::live::{build_intentions_payload, collect_fleet_live_state, find_intention_view};
+use super::{cli_history, cli_merge};
 use crate::artifact_tool::{Parsed, parse};
 use crate::edge::App;
 use crate::tools::{ToolAnswer, ToolCall};
@@ -573,44 +569,7 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
             };
             save_upsert(app, &root, id, req, now_ms, "complete")
         }
-        "merge" => {
-            let parsed = match parse(rest, &["--source", "--target", "--note"], &[], &[]) {
-                Ok(p) => p,
-                Err(why) => {
-                    return ToolAnswer::said(2, format!("pod-admin intention merge: {why}"));
-                }
-            };
-            let Some(source_id) = parsed.option("--source") else {
-                return ToolAnswer::said(2, "pod-admin intention merge: --source is required");
-            };
-            let Some(target_id) = parsed.option("--target") else {
-                return ToolAnswer::said(2, "pod-admin intention merge: --target is required");
-            };
-            let req = MergeIntentionsRequest {
-                source_id: source_id.to_string(),
-                target_id: target_id.to_string(),
-                actor: Some(actor),
-                note: parsed.option("--note").map(str::to_string),
-            };
-            let merged = {
-                let _guard = lock_store();
-                let mut records = load_tracked_records(&root, now_ms);
-                apply_merge_records(&mut records, &req, now_ms)
-                    .and_then(|target| save_tracked_records(&root, &records).map(|()| target))
-            };
-            match merged {
-                Ok(target) => {
-                    publish_updated(app, &[source_id, &target], now_ms);
-                    match find_intention_view(app, &target) {
-                        Some(view) => print_json(&json!(view)),
-                        None => ToolAnswer::said(1, "merged intention could not be reloaded"),
-                    }
-                }
-                Err(why) => {
-                    ToolAnswer::said(1, format!("pod-admin intention merge: {}", why.message()))
-                }
-            }
-        }
+        "merge" => cli_merge::run(app, &root, &actor, rest, now_ms),
         "promote" => {
             let parsed = match parse(
                 rest,

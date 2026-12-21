@@ -302,6 +302,11 @@ pub fn apply_merge_records(
         if target.checkpoint.is_empty() && !source_snapshot.checkpoint.is_empty() {
             target.checkpoint = source_snapshot.checkpoint.clone();
         }
+        append_merged_summary_bullet(
+            &mut target.summary,
+            &source_snapshot.title,
+            &source_snapshot.summary,
+        );
         if source_snapshot.created_at > 0
             && (target.created_at <= 0 || source_snapshot.created_at < target.created_at)
         {
@@ -334,6 +339,43 @@ pub fn apply_merge_records(
     }
 
     Ok(target_actual_id)
+}
+
+/// Preserves existing parent summary text and appends a bullet from a merged source
+/// intention (title and distinct summary) so batch merges never overwrite earlier bullets.
+fn append_merged_summary_bullet(
+    target_summary: &mut String,
+    source_title: &str,
+    source_summary: &str,
+) {
+    let title = source_title.trim();
+    let summary = source_summary.trim();
+    let bullet = match (title.is_empty(), summary.is_empty()) {
+        (true, true) => return,
+        (false, true) => format!("- {title}"),
+        (true, false) => format!("- {summary}"),
+        (false, false) => {
+            if summary.eq_ignore_ascii_case(title) {
+                format!("- {title}")
+            } else {
+                format!("- {title}: {summary}")
+            }
+        }
+    };
+    let existing = target_summary.trim();
+    if existing.to_lowercase().contains(&bullet.to_lowercase())
+        || (!title.is_empty()
+            && existing
+                .lines()
+                .any(|line| line.trim().eq_ignore_ascii_case(&format!("- {title}"))))
+    {
+        return;
+    }
+    if existing.is_empty() {
+        *target_summary = bullet;
+    } else {
+        *target_summary = format!("{existing}\n{bullet}");
+    }
 }
 
 #[derive(Debug, Clone)]
