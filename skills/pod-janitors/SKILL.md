@@ -46,20 +46,28 @@ The manual `pod-story` command remains available with Stories enabled.
 
 ## Intentions and Q&A
 
+The Intentions Janitor (`clarp-intentions-janitor`, `is_janitor: true`) runs as a
+real Pod agent with full tool access (shell, git, filesystem, `pod-status-fork`,
+`pod-sub-agent`, `pod-admin search`, `pod-admin sessions`, and `pod-admin intention`).
 With `intentions_hygiene` (Host contract 279), Desktop Modules shows
 **Intentions and Q&A hygiene**. The owner can edit it with
 `PATCH /modules/intentions/janitors/hygiene` (enabled by default,
 `hook` of `interval`, `interval_seconds` of 1800). Use `manual` to stop the timer
 while allowing owner `POST /modules/intentions/janitors/hygiene/run`.
-A 202 queues a review. Check `GET /modules/intentions` for run receipts.
-Unchanged chats skip inference even on manual runs. Reviews can clarify,
-merge duplicates, dismiss chatter and verify delivered tasks and answers
-against committed assistant quotes. They never create requests.
+A 202 queues a hygiene trigger turn (single-flight coalesced). Check
+`GET /modules/intentions` for run receipts.
 
-Capture uses up to eight prior messages as read-only reference context.
-Custom prompts may return a single action or `{"actions":[...]}` and
-include a repaired title on `refine_merge`. Quote the substantive content
-of delivered writing or research as task evidence. A promise is insufficient.
+Available `pod-admin intention` commands for agents and the Intentions Janitor:
+- `pod-admin intention list [--status S] [--owner O] [--kind task|question]`
+- `pod-admin intention get ID`
+- `pod-admin intention history SESSION [--limit N] [--before MESSAGE_ID]` (paginated full chat history, up to 500 per page)
+- `pod-admin intention create --owner SESSION --title "…" [--kind task|question] [--summary "…"] [--prompt "…"] [--status S] [--answer "…"] [--evidence-label "…"]`
+- `pod-admin intention update ID [--title "…"] [--summary "…"] [--status S] [--kind K] [--owner O] [--answer "…"] [--note "…"]`
+- `pod-admin intention verify ID --evidence-label "…" [--title "…"] [--summary "…"] [--note "…"]`
+- `pod-admin intention answer ID --answer "…" [--evidence-label "…"] [--answer-message-id MSG] [--title "…"] [--summary "…"]`
+- `pod-admin intention merge --source SRC_ID --target DST_ID [--note "…"]`
+- `pod-admin intention close ID [--note "…"]`
+- `pod-admin intention triage|checkpoint|complete|promote|delete|dismiss ...`
 
 With `decision_catcher_janitor` (Host contract 272), **Intentions → Decision
 catcher** is on by default when Intentions is installed. It waits six seconds
