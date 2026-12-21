@@ -3,6 +3,8 @@
 //! bound them, with the user's own bindings (double presses too) and a line
 //! on where to find the rest.
 
+use std::collections::HashMap;
+
 use clarp_core::tr;
 
 use crate::keymap::{self, Overrides};
@@ -29,19 +31,31 @@ pub struct Help {
 /// How many of the user's own bindings the help lists.
 const YOURS: usize = 5;
 
-/// An action's keys in `state` (the user's first, two at most).
-fn keys(state: &str, action: &str, overrides: &Overrides) -> Option<String> {
-    let keys = keymap::keys_in(state, action, overrides);
-    (!keys.is_empty()).then(|| keys.iter().take(2).map(|k| keymap::display(k)).collect::<Vec<_>>().join(" / "))
+fn display_keys(keys: &[String]) -> String {
+    keys.iter().map(|key| keymap::display(key)).collect::<Vec<_>>().join(" / ")
 }
 
 struct Builder<'a> {
-    state: &'a str,
-    overrides: &'a Overrides,
+    bindings: &'a [keymap::Binding],
+    shown: HashMap<&'static str, &'a [String]>,
     groups: Vec<Group>,
 }
 
-impl Builder<'_> {
+impl<'a> Builder<'a> {
+    fn keys(&self, action: &str) -> &'a [String] {
+        self.bindings.iter().find(|entry| entry.action == action).map_or(&[], |entry| entry.keys.as_slice())
+    }
+
+    fn show_keys(&mut self, action: &'static str) -> Option<String> {
+        let keys = self.keys(action);
+        if keys.is_empty() || self.shown.contains_key(action) {
+            return None;
+        }
+        let visible = &keys[..keys.len().min(2)];
+        self.shown.insert(action, visible);
+        Some(display_keys(visible))
+    }
+
     fn group(&mut self, title: String) {
         self.groups.push(Group { title, items: Vec::new() });
     }
@@ -52,8 +66,8 @@ impl Builder<'_> {
         }
     }
     /// An action of the keyboard map, as bound; left out when it has no key.
-    fn action(&mut self, action: &str, label: &str) {
-        if let Some(keys) = keys(self.state, action, self.overrides) {
+    fn action(&mut self, action: &'static str, label: &str) {
+        if let Some(keys) = self.show_keys(action) {
             self.fixed(&keys, label);
         }
     }
@@ -62,7 +76,8 @@ impl Builder<'_> {
 /// The help for the map's `state`; `on_card` when the keyboard is on an
 /// artifact card in the chat.
 pub fn help(state: &str, on_card: bool, overrides: &Overrides) -> Help {
-    let mut b = Builder { state, overrides, groups: Vec::new() };
+    let bindings = keymap::help_bindings(state, overrides);
+    let mut b = Builder { bindings: &bindings, shown: HashMap::new(), groups: Vec::new() };
     let title = match (state, on_card) {
         // i18n: Keys help (?), title while the keyboard is on an artifact card in the chat
         ("pane", true) => tr!("Keys on a card"),
@@ -174,11 +189,12 @@ pub fn help(state: &str, on_card: bool, overrides: &Overrides) -> Help {
             // i18n: Keys help (?), in the explorer: what a key does (noun), beside the keys of `switcher`
             b.action("switcher", &tr!("Commands"));
         }
-        (other, _) => {
+        _ => {
             // i18n: Keys help (?), elsewhere: a group heading: keys that work in the place the keyboard is (adverb)
             b.group(tr!("help group" => "Here"));
-            for binding in keymap::resolve(other, overrides, None).into_iter().filter(|x| x.hint && x.action != "help-keys").take(10) {
-                b.action(binding.action, &binding.label);
+            for binding in bindings.iter().filter(|x| x.hint && x.action != "help-keys").take(10) {
+                let label = keymap::editor_label(binding.action);
+                b.action(binding.action, label.as_deref().unwrap_or(&binding.label));
             }
             // i18n: Keys help (?), elsewhere: a group heading: keys that move the keyboard somewhere else (verb, as in "go to")
             b.group(tr!("help group" => "Go"));
@@ -192,23 +208,51 @@ pub fn help(state: &str, on_card: bool, overrides: &Overrides) -> Help {
         // i18n: Keys help (?), shortcut to show only the active chat transcript
         b.action("toggle-zen-reading", &tr!("Zen reading mode"));
     }
-    // The user's own bindings that reach here.
+    let mut footer = Vec::new();
+    if let Some(editor) = b.show_keys("edit-keymap") {
+        // i18n: Keyboard help footer, {} opens the shortcut editor.
+        footer.push(tr!("{} (key bindings)", editor));
+    }
+    let commands = b.keys("switcher");
+    // Prefer a custom chord. In the default chat map prefer Ctrl+K over Space.
+    let custom = keymap::user_keys(state, "switcher", overrides);
+    let command = commands.iter().find(|key| custom.contains(key))
+        .or_else(|| commands.iter().find(|key| key.starts_with("Ctrl+")))
+        .or_else(|| commands.first());
+    if let Some(key) = command {
+        // i18n: Keyboard help footer, {} opens the command palette.
+        footer.push(tr!("{} (commands)", keymap::display(key)));
+    }
+    // i18n: Keyboard help footer, either key closes this panel.
+    footer.push(tr!("? or Esc closes"));
+
+    // Keep additional custom chords, even when the action already has a row.
     let mut yours = Vec::new();
     for (action, label) in keymap::actions() {
-        let mine = keymap::user_keys(state, action, overrides);
-        if !mine.is_empty() && yours.len() < YOURS {
-            yours.push(Item { keys: mine.iter().take(2).map(|k| keymap::display(k)).collect::<Vec<_>>().join(" / "), label });
+        if !overrides.contains_key(action) {
+            continue;
+        }
+        let mut mine = keymap::user_keys(state, action, overrides);
+        mine.retain(|key| {
+            let in_groups = b.shown.get(action).is_some_and(|shown| shown.contains(key));
+            let in_footer = action == "switcher" && command == Some(key);
+            !in_groups && !in_footer
+        });
+        if !mine.is_empty() {
+            mine.truncate(2);
+            let label = keymap::editor_label(action).unwrap_or(label);
+            yours.push(Item { keys: display_keys(&mine), label });
+            if yours.len() == YOURS {
+                break;
+            }
         }
     }
     if !yours.is_empty() {
-        // i18n: Keys help (?), a group heading: the keys the user bound themselves (possessive, "your own")
+        // i18n: Keys help (?), a group heading for additional shortcuts assigned by the user
         b.groups.push(Group { title: tr!("help group" => "Yours"), items: yours });
     }
     b.groups.retain(|g| !g.items.is_empty());
-    let editor = keys(state, "edit-keymap", overrides).unwrap_or_default();
-    let commands = keymap::keys_in(state, "switcher", overrides).into_iter().find(|k| k.starts_with("Ctrl+")).map(|k| keymap::display(&k)).unwrap_or_default();
-    // i18n: Keys help (?), footer: where to find the rest; {0} the key of the key-binding editor, {1} the key of the command palette; ? and Esc are keys
-    let footer = tr!("Everything else: {0} (key bindings)  ·  {1} (commands)  ·  ? or Esc closes", editor, commands);
+    let footer = footer.join("  ·  ");
     Help { title, groups: b.groups, footer }
 }
 
@@ -265,6 +309,50 @@ mod tests {
         // A rebound action shows the user's key first.
         let link = keymap::add(&Overrides::new(), "link-hints", "main", "Ctrl+Shift+L").unwrap();
         assert!(has(&help("pane", false, &link), "Ctrl+Shift+L / F", "Open a link"));
+    }
+
+    #[test]
+    fn footer_only_names_reachable_shortcuts() {
+        let mut map = Overrides::new();
+        for action in ["switcher", "edit-keymap"] {
+            for key in keymap::keys_in("pane", action, &map) {
+                map = keymap::remove(&map, action, "pane", &key);
+            }
+        }
+        assert_eq!(help("pane", false, &map).footer, "? or Esc closes");
+        let remapped = keymap::add(&map, "switcher", "pane", "Alt+F8").unwrap();
+        assert_eq!(help("pane", false, &remapped).footer, "Alt+F8 (commands)  ·  ? or Esc closes");
+        let extra = keymap::add(&Overrides::new(), "switcher", "pane", "Alt+F8").unwrap();
+        let footer = help("pane", false, &extra).footer;
+        assert!(footer.contains("Alt+F8 (commands)"), "{footer}");
+        let space = keymap::remove(&Overrides::new(), "switcher", "pane", "Ctrl+K");
+        assert!(help("pane", false, &space).footer.contains("Space (commands)"));
+    }
+
+    #[test]
+    fn custom_group_only_adds_unlisted_chords_and_distinguishes_playback() {
+        let mut map = Overrides::new();
+        for key in ["Alt+F6", "Alt+F7", "Alt+F8"] {
+            map = keymap::add(&map, "stop-agent", "pane", key).unwrap();
+        }
+        map = keymap::add(&map, "artifact-stop", "pane", "Alt+F9 Alt+F9").unwrap();
+        let shown = help("pane", false, &map);
+        assert!(has(&shown, "Alt+F6 / Alt+F7", "Stop the agent"));
+        assert!(has(&shown, "Alt+F8", "Stop agent"));
+        assert!(has(&shown, "Alt+F9 ×2", "Stop audio playback"));
+        let entries = items(&shown);
+        for chord in ["Alt+F6", "Alt+F7", "Alt+F8", "Alt+F9 ×2"] {
+            assert_eq!(entries.iter().filter(|(keys, _)| keys.contains(chord)).count(), 1, "{chord}");
+        }
+    }
+
+    #[test]
+    fn help_omits_a_default_reassigned_to_another_action() {
+        let map = keymap::from_settings(&serde_json::json!({"mute": {"main": {"add": ["Ctrl+K"]}}}));
+        let shown = help("pane", false, &map);
+        assert!(shown.footer.contains("Space (commands)"));
+        assert!(has(&shown, "Space", "Commands"));
+        assert!(has(&shown, "Ctrl+K", "Mute"));
     }
 
     #[test]

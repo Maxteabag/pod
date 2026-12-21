@@ -2016,9 +2016,17 @@ msgid ""
 msgstr ""
 "बाकी सब: Space k या {0} (कीबोर्ड शॉर्टकट)  ·  Space Space या {1} (कमांड)  ·  ? या Esc से बंद करें"
 
-#. Keys help (?), footer: where to find the rest; {0} the key of the key-binding editor, {1} the key of the command palette; ? and Esc are keys
-msgid "Everything else: {0} (key bindings)  ·  {1} (commands)  ·  ? or Esc closes"
-msgstr "बाकी सब: {0} (कीबोर्ड शॉर्टकट)  ·  {1} (कमांड)  ·  ? या Esc से बंद करें"
+#. Keyboard help footer, {} opens the shortcut editor.
+msgid "{} (key bindings)"
+msgstr "{} (कीबोर्ड शॉर्टकट)"
+
+#. Keyboard help footer, {} opens the command palette.
+msgid "{} (commands)"
+msgstr "{} (कमांड)"
+
+#. Keyboard help footer, either key closes this panel.
+msgid "? or Esc closes"
+msgstr "? या Esc से बंद करें"
 
 #. Key-binding editor and Keys help, the name of a key context (where a key works): everywhere in the window (its surfaces, not dialogs)
 msgid "Everywhere"

@@ -2033,10 +2033,17 @@ msgid ""
 msgstr ""
 "Tout le reste : Space k ou {0} (raccourcis clavier)  ·  Space Space ou {1} (commandes)  ·  ? ou Esc pour fermer"
 
-#. Keys help (?), footer: where to find the rest; {0} the key of the key-binding editor, {1} the key of the command palette; ? and Esc are keys
-msgid "Everything else: {0} (key bindings)  ·  {1} (commands)  ·  ? or Esc closes"
-msgstr ""
-"Tout le reste : {0} (raccourcis clavier)  ·  {1} (commandes)  ·  ? ou Esc pour fermer"
+#. Keyboard help footer, {} opens the shortcut editor.
+msgid "{} (key bindings)"
+msgstr "{} (raccourcis clavier)"
+
+#. Keyboard help footer, {} opens the command palette.
+msgid "{} (commands)"
+msgstr "{} (commandes)"
+
+#. Keyboard help footer, either key closes this panel.
+msgid "? or Esc closes"
+msgstr "? ou Échap pour fermer"
 
 #. Key-binding editor and Keys help, the name of a key context (where a key works): everywhere in the window (its surfaces, not dialogs)
 msgid "Everywhere"

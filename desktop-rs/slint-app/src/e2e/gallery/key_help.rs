@@ -72,7 +72,35 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 check(groups.row_count() > 0, &format!("{name} contains keyboard groups"));
                 if last {
                     sheets::page(w, Key::End, false);
-                    println!("help footer {case} {}", dialog.get_help_footer());
+                    let footer = dialog.get_help_footer();
+                    println!("help footer {case} {footer}");
+                    let editor = !matches!(case, "edit-keymap" | "neither");
+                    let commands = !matches!(case, "switcher" | "neither");
+                    let editor_key = if case == "custom" { "Ctrl+Alt+Shift+F9" } else { "Ctrl+Alt+," };
+                    let command_key = if case == "custom" { "Alt+F8" } else { "Ctrl+K" };
+                    check(
+                        footer.split('·').count() == 1 + usize::from(editor) + usize::from(commands)
+                            && footer.contains(keymap::display(editor_key).as_str()) == editor
+                            && footer.contains(keymap::display(command_key).as_str()) == commands
+                            && footer.contains('?'),
+                        &format!("{case} footer follows active bindings"),
+                    );
+                    if case == "custom" {
+                        let mut keys = Vec::new();
+                        for group in groups.iter() {
+                            for item in group.items.iter() {
+                                keys.push((item.keys.to_string(), item.label.to_string()));
+                            }
+                        }
+                        let playback = keymap::editor_label("artifact-stop").expect("playback action");
+                        let double = keymap::display("Ctrl+Alt+Shift+F7 Ctrl+Alt+Shift+F7");
+                        check(
+                            keys.contains(&(double, playback))
+                                && keys.iter().filter(|(k, _)| k.contains("Alt+F8")).count() == 1
+                                && keys.iter().filter(|(k, _)| k.contains("Shift+F6")).count() == 1,
+                            "custom help distinguishes playback and avoids repeated rows",
+                        );
+                    }
                 } else {
                     println!("help title {case} {}", dialog.get_help_title());
                     for group in groups.iter() {
