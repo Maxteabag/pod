@@ -639,6 +639,16 @@ throw cannot clear the pending slot before the assignment finishes.
 
 ## Preserving checks when the edit changes
 
+Use `scripted-whole-receipt` and its `-plain`, `-claude` and `-timing`
+variants for a hard stop during a running check. The replacement must
+receive acceptance and preparation times separately. Its prompt must
+identify the open check without claiming a process exit or a refusal.
+The provider deliberately misstates the earlier command or edit timing.
+Compare live text, history, refresh and one-row pages with the original
+provider text in Session and Conversation. Keep the replacement's valid
+scope and test result. The independent child and write observations
+remain separate from the state the Host could observe at acceptance.
+
 Run `pivot-guard`, `pivot-guard-late` and `pivot-guard-silent` to sample
 real replay output and a scope-only correction sent with steering.
 Insert `-forced` after `pivot-guard` to request takeover on the correction.
