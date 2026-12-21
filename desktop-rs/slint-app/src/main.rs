@@ -22,6 +22,7 @@ mod catalogue;
 mod chat_menu;
 mod commands;
 mod composition;
+mod hubs;
 mod control;
 mod connectors;
 #[cfg(feature = "e2e")]

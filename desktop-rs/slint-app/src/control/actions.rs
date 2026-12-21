@@ -72,8 +72,7 @@ pub(super) fn apply(
         }
         Goal => {
             routes::open(app, w, "goals")?;
-            w.global::<crate::IntentionsBridge>()
-                .invoke_select(id()?.into())
+            crate::hubs::select_plan(w, id()?)
         }
         Dashboard => routes::open(app, w, &format!("dashboards/{}", id()?))?,
         Artifact | Media | Decision => {

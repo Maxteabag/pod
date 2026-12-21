@@ -186,6 +186,7 @@ pub fn context(app: &App, window: &AppWindow) -> &'static str {
         "updates" => return "updates",
         "artifacts" if window.get_artifacts_library_search_focused() => return "artifacts-search",
         "artifacts" => return "artifacts",
+        "goals" | "janitors" | "terminal" | "explorer" | "processes" => return "hub",
         "intentions" if window.get_intentions_search_focused() => return "intentions-search",
         "intentions" => return "intentions",
         "dashboards" => return "dashboards",
@@ -520,6 +521,21 @@ fn route_shortcut(app: std::rc::Rc<App>, window: AppWindow, text: &str, effectiv
         return false;
     }
     let Some(chord) = keymap::chord(text, control, alt, shift) else { return false };
+    if context(&app,&window)=="hub" && !app.switcher.borrow().open {
+        match chord.as_str(){
+            "Escape" => return run(&app,&window,"chats"),
+            "Ctrl+C" if window.get_surface()=="terminal" => {
+                window.global::<crate::HubBridge>().invoke_hub_action("interrupt".into(),"".into());
+                return true;
+            }
+            "Ctrl+R" if window.get_surface()!="terminal" => {
+                window.global::<crate::HubBridge>().invoke_hub_action("refresh".into(),"".into());
+                return true;
+            }
+            _ if !control && !alt => return false,
+            _ => {}
+        }
+    }
     // While editing a reader query the field owns movement, deletion,
     // digits, Enter and Escape. Do not open an adjacent artifact instead.
     let panel = window.global::<crate::ArtifactPanelBridge>();

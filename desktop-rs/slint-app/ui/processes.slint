@@ -287,7 +287,8 @@ export component ProcessPopover inherits Rectangle {
                         vertical-alignment: center;
                         horizontal-stretch: 1;
                     }
-                    Text { text: root.mode == "output" ? root.output-owner : root.count; color: Palette.muted; font-size: ChromeText.small; vertical-alignment: center; }
+                    if root.mode == "output": Caption { text: root.output-owner; }
+                    if root.mode != "output": Pill { value: root.count; tone: "live"; }
                     IconButton {
                         size: Grid.u13;
                         icon-size: Grid.u7;
@@ -307,7 +308,9 @@ export component ProcessPopover inherits Rectangle {
                                 process-scroll.content-y = Look.reveal(process-scroll.content-y, parent.y + self.y, self.height, process-scroll.visible-height, process-scroll.content-height);
                             }
                         }
-                        background: self.highlighted ? Palette.control : job-touch.has-hover ? Palette.hover : transparent;
+                        border-radius: Design.inner;
+                        background: self.highlighted ? Palette.accent.mix(Palette.raised, 0.85) : job-touch.has-hover ? Palette.hover : transparent;
+                        animate background { duration: Look.t-fast; }
                         border-bottom-left-radius: i + 1 == root.jobs.length && root.helpers.length == 0 ? card.row-radius : 0px;
                         border-bottom-right-radius: self.border-bottom-left-radius;
                         accessible-role: list-item;
@@ -510,6 +513,30 @@ export component ProcessPopover inherits Rectangle {
         } else {
             let end = Math.min(0px, process-scroll.visible-height - process-scroll.content-height);
             process-scroll.content-y = Math.clamp(root.before-confirm, end, 0px);
+        }
+    }
+}
+
+import { HubBridge as Hub } from "hub/models.slint";
+import { Glass, Label, Caption, Action, Pill } from "hub/kit.slint";
+
+// The workspace and the compact process inspector share the same job identity.
+export component JobDetail inherits Glass {
+    VerticalLayout {
+        padding: Grid.u10; spacing: Grid.u7;
+        HorizontalLayout {
+            spacing: Grid.u5;
+            if Hub.item.tone == "live": ProcessSpinner {}
+            Label { text: Hub.item.status; color: Palette.link; font-weight: 650; }
+            Rectangle { horizontal-stretch: 1; }
+            if Hub.item.meta != "": Pill { value: Hub.item.meta; tone: Hub.item.tone; }
+        }
+        Label { text: Hub.item.title; font-size: ChromeText.body * 1.3; font-weight: 700; wrap: word-wrap; }
+        Caption { text: Hub.item.subtitle; wrap: word-wrap; }
+        if Hub.item.summary != "": Label { text: Hub.item.summary; wrap: word-wrap; }
+        HorizontalLayout {
+            Action { label: @tr("Inspect output"); verb: "job"; chosen: true; }
+            Rectangle { horizontal-stretch: 1; }
         }
     }
 }

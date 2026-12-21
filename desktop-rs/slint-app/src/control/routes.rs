@@ -46,7 +46,7 @@ pub(super) fn known(route: &str) -> bool {
             | "meetings"
             | "dashboards"
             | "libraries"
-            | "goals"
+            | "goals" | "janitors" | "terminal" | "processes" | "explorer"
             | "decisions"
             | "artifacts"
             | "recordings" | "uploads" | "intentions"
@@ -57,7 +57,6 @@ pub(super) fn known(route: &str) -> bool {
 fn surface(route: &str) -> &str {
     match route.split('/').next().unwrap_or_default() {
         "libraries" | "decisions" | "meetings" => "artifacts",
-        "goals" => "intentions",
         "oracle" => "settings",
         other => other,
     }

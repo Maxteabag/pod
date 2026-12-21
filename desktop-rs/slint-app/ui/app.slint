@@ -1,3 +1,6 @@
+import { HubSurface } from "hubs.slint";
+import { HubBridge, HubRow, HubLine } from "hub/models.slint";
+export { HubBridge, HubRow, HubLine }
 import { Grid } from "@beauty/tokens.slint";
 import { SavedConversations } from "workspace/chat_history.slint";
 import { ChatMenuPopup } from "workspace/chat_menu_popup.slint";
@@ -149,6 +152,7 @@ export component AppWindow inherits Window {
     in property <string> roster-note;
     in property <string> roster-note-detail;
     in property <int> attention;
+    property <bool> hub-open: root.surface == "goals" || root.surface == "janitors" || root.surface == "explorer" || root.surface == "terminal" || root.surface == "processes";
     in property <int> intentions-attention;
     in property <bool> muted;
     in property <string> server-initial;
@@ -569,7 +573,7 @@ export component AppWindow inherits Window {
                         min-width: 0px;
                         clip: true;
                         workspace-view := Workspace {
-                            visible: root.surface != "settings" && root.surface != "updates" && root.surface != "artifacts" && root.surface != "uploads" && root.surface != "recordings" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization";
+                            visible: !root.hub-open && root.surface != "settings" && root.surface != "updates" && root.surface != "artifacts" && root.surface != "uploads" && root.surface != "recordings" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization";
                             width: parent.width;
                             height: parent.height;
                             panes: root.panes;
@@ -662,7 +666,7 @@ export component AppWindow inherits Window {
                             cancel-delete-artifact => { UpdatesBridge.cancel-delete-artifact(); }
                             close => { root.surface-chosen("chats"); }
                         }
-                        if !root.zen-active && HostDownBridge.full-page && !HostDownBridge.device-offline && root.surface != "settings" && root.surface != "updates" && root.surface != "artifacts" && root.surface != "uploads" && root.surface != "recordings" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization": HostDownPage {
+                        if !root.zen-active && HostDownBridge.full-page && !HostDownBridge.device-offline && !root.hub-open && root.surface != "settings" && root.surface != "updates" && root.surface != "artifacts" && root.surface != "uploads" && root.surface != "recordings" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization": HostDownPage {
                             width: parent.width;
                             height: parent.height;
                             panel: HostDownBridge.page;
@@ -678,6 +682,7 @@ export component AppWindow inherits Window {
                             refresh => { UploadsBridge.upload-action("refresh", ""); }
                         }
                         if root.surface == "recordings": Recordings { width: parent.width; height: parent.height; }
+                        if root.hub-open: HubSurface { width: parent.width; height: parent.height; }
                         intentions-surface := Intentions {
                             visible: root.surface == "intentions";
                             width: parent.width;
