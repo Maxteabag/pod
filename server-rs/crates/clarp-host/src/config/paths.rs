@@ -214,6 +214,39 @@ pub(super) fn intentions_auto_capture_in(file: Option<&toml_edit::DocumentMut>) 
         .and_then(toml_edit::Item::as_bool)
 }
 
+/// Reads the Host MCP strictness preference from a parsed TOML document (`config.toml` or
+/// `owner.toml`).
+///
+/// Accepts `claude_allow_user_mcp = true|false` (at top level, under `[server]`, `[claude]`,
+/// or `[mcp]`), `[claude] allow_user_mcp = true|false`, or legacy `[mcp] strict = true|false`.
+/// Returns `Some(true)` for strict mode and `Some(false)` when user MCP config is opted in.
+pub(super) fn mcp_strict_in(file: Option<&toml_edit::DocumentMut>) -> Option<bool> {
+    let doc = file?;
+    if let Some(allow) = doc
+        .get("claude_allow_user_mcp")
+        .and_then(toml_edit::Item::as_bool)
+    {
+        return Some(!allow);
+    }
+    for (section, key) in [
+        ("server", "claude_allow_user_mcp"),
+        ("claude", "claude_allow_user_mcp"),
+        ("claude", "allow_user_mcp"),
+        ("mcp", "claude_allow_user_mcp"),
+    ] {
+        if let Some(allow) = doc
+            .get(section)
+            .and_then(|table| table.get(key))
+            .and_then(toml_edit::Item::as_bool)
+        {
+            return Some(!allow);
+        }
+    }
+    doc.get("mcp")
+        .and_then(|table| table.get("strict"))
+        .and_then(toml_edit::Item::as_bool)
+}
+
 /// A stand-in for a provider or an engine, given in `variable`: none where nothing is given, and
 /// otherwise an address on this machine by one rule for every one of them
 /// (`clarp_kernel::address::on_this_machine`), parsed as a client parses it and kept as it was

@@ -65,8 +65,8 @@ impl Network {
                     tokio::net::lookup_host((name, port)),
                 )
                 .await
-                .map_err(|_| Error::Upstream)?
-                .map_err(|_| Error::Upstream)?
+                .map_err(|_| Error::upstream_reason("upstream DNS lookup timed out"))?
+                .map_err(|_| Error::upstream_reason("upstream DNS lookup failed"))?
                 .collect::<Vec<_>>();
                 if ips.is_empty() || ips.iter().any(|a| !public(a.ip())) {
                     return Err(Error::Invalid);
@@ -77,7 +77,7 @@ impl Network {
             Some(Host::Ipv6(ip)) if public(ip.into()) => (),
             _ => return Err(Error::Invalid),
         }
-        builder.build().map_err(|_| Error::Upstream)
+        builder.build().map_err(|_| Error::upstream())
     }
     pub async fn document(self, raw: &str) -> Result<Value> {
         let r = self.client(raw).await?.get(raw).send().await?;
@@ -86,17 +86,24 @@ impl Network {
 }
 pub async fn bytes(mut r: Response) -> Result<Vec<u8>> {
     if !r.status().is_success() {
-        return Err(Error::Upstream);
+        return Err(Error::upstream_detail(
+            Some(r.status().as_u16()),
+            None,
+            None,
+        ));
     }
     let mut buf = Vec::new();
     while let Some(chunk) = r.chunk().await? {
         if buf.len() + chunk.len() > 1_048_576 {
-            return Err(Error::Upstream);
+            return Err(Error::upstream_reason("upstream response exceeded size limit"));
         }
         buf.extend_from_slice(&chunk);
     }
     Ok(buf)
 }
 pub async fn json_response(r: Response) -> Result<Value> {
-    serde_json::from_slice(&bytes(r).await?).map_err(|_| Error::Upstream)
+    let status = r.status().as_u16();
+    serde_json::from_slice(&bytes(r).await?).map_err(|_| {
+        Error::upstream_detail(Some(status), None, Some("invalid JSON from upstream".into()))
+    })
 }

@@ -451,13 +451,21 @@ fn session_workspace_cwd(app: &App, session: Option<&str>) -> Option<PathBuf> {
     cwd.is_dir().then_some(cwd)
 }
 
-fn session_mcp_servers(app: &App, session: Option<&str>) -> Option<Vec<String>> {
-    let slug = session?.trim();
-    if slug.is_empty() {
-        return None;
-    }
-    let member = app.anyone(slug)?;
-    member.record.mcp_servers.clone()
+fn session_mcp_context(
+    app: &App,
+    session: Option<&str>,
+) -> (Option<Vec<String>>, Option<bool>, bool) {
+    let Some(slug) = session.map(str::trim).filter(|s| !s.is_empty()) else {
+        return (None, None, false);
+    };
+    let Some(member) = app.anyone(slug) else {
+        return (None, None, false);
+    };
+    (
+        member.record.mcp_servers.clone(),
+        member.record.claude_allow_user_mcp,
+        member.record.is_janitor,
+    )
 }
 
 /// `GET /skills/loaded` (optional `?session=<slug>`).
@@ -470,6 +478,17 @@ async fn skills_loaded(
         .org
         .gateway_for_bundle(&app.config.gateway, bundle.as_ref());
     let host_mode: HostMode = effective.host_mode;
+    let (_, agent_allow_user_mcp, is_janitor) =
+        session_mcp_context(&app, query.session.as_deref());
+    let org_active = app.config.org_url.is_some()
+        || bundle.is_some()
+        || host_mode == HostMode::Managed;
+    let mcp_mode = crate::mcp::effective_mode(
+        app.config.mcp_strict,
+        agent_allow_user_mcp,
+        org_active,
+        is_janitor,
+    );
     let managed_rows = crate::managed_skills::status(&app)
         .await
         .unwrap_or_default();
@@ -491,6 +510,7 @@ async fn skills_loaded(
 
     Ok(Json(json!({
         "host_mode": host_mode.as_str(),
+        "mcp_mode": mcp_mode.as_str(),
         "total": skills.len(),
         "skills": skills,
     })))
@@ -502,8 +522,21 @@ async fn mcp_loaded(
     Query(query): Query<LoadedQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let bundle = app.org.bundle();
-    let session_selection = session_mcp_servers(&app, query.session.as_deref());
-    let mcp_strict = app.config.mcp_strict;
+    let (session_selection, agent_allow_user_mcp, is_janitor) =
+        session_mcp_context(&app, query.session.as_deref());
+    let effective = app
+        .org
+        .gateway_for_bundle(&app.config.gateway, bundle.as_ref());
+    let org_active = app.config.org_url.is_some()
+        || bundle.is_some()
+        || effective.host_mode == HostMode::Managed;
+    let mcp_mode = crate::mcp::effective_mode(
+        app.config.mcp_strict,
+        agent_allow_user_mcp,
+        org_active,
+        is_janitor,
+    );
+    let mcp_strict = mcp_mode.is_strict();
     let home = crate::config::home();
 
     let servers = tokio::task::spawn_blocking(move || {
@@ -519,6 +552,7 @@ async fn mcp_loaded(
     .map_err(|err| ApiError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?;
 
     Ok(Json(json!({
+        "mcp_mode": mcp_mode.as_str(),
         "total": servers.len(),
         "servers": servers,
     })))

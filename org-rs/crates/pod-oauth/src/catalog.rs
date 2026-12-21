@@ -272,11 +272,19 @@ impl Broker {
         match (method, id, action) {
             ("GET", _, "audit") => {
                 let mut stmt = db.prepare(
-                    "SELECT at,event FROM connector_audit
+                    "SELECT at,event,detail FROM connector_audit
                      WHERE who=? AND id=? ORDER BY seq DESC LIMIT 500",
                 )?;
                 let rows = stmt.query_map((who, id), |r| {
-                    Ok(json!({"at":r.get::<_,i64>(0)?,"event":r.get::<_,String>(1)?}))
+                    let at = r.get::<_, i64>(0)?;
+                    let event = r.get::<_, String>(1)?;
+                    let detail = r.get::<_, Option<String>>(2)?;
+                    let mut entry = json!({"at":at,"event":event});
+                    if let Some(raw) = detail {
+                        let value = serde_json::from_str::<Value>(&raw).unwrap_or(json!(raw));
+                        entry["detail"] = value;
+                    }
+                    Ok(entry)
                 })?;
                 return Ok(json!({"events":rows.collect::<rusqlite::Result<Vec<_>>>()?}));
             }
