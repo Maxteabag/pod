@@ -5,7 +5,6 @@ use slint::ComponentHandle;
 pub(super) fn current(e: &clarp_engine::Engine, w: &AppWindow) -> String {
     let surface = w.get_surface();
     match surface.as_str() {
-        "settings" if w.get_settings_query() == "Oracle" => "oracle".into(),
         "chats" if !e.selected_session().is_empty() => format!("chats/{}", e.selected_session()),
         "settings" if !matches!(w.get_settings_category().as_str(), "all" | "") => {
             format!("settings/{}", w.get_settings_category())
@@ -15,9 +14,6 @@ pub(super) fn current(e: &clarp_engine::Engine, w: &AppWindow) -> String {
         }
         "artifacts" if w.global::<ArtifactsLibraryBridge>().get_filter() == "decisions" => {
             "decisions".into()
-        }
-        "artifacts" if w.global::<ArtifactsLibraryBridge>().get_query() == "meeting" => {
-            "meetings".into()
         }
         _ => surface.to_string(),
     }
@@ -42,7 +38,7 @@ pub(super) fn known(route: &str) -> bool {
         "settings"
             | "chats"
             | "updates"
-            | "oracle"
+            | "calls" | "oracle"
             | "meetings"
             | "dashboards"
             | "libraries"
@@ -56,9 +52,8 @@ pub(super) fn known(route: &str) -> bool {
 
 fn surface(route: &str) -> &str {
     match route.split('/').next().unwrap_or_default() {
-        "libraries" | "decisions" | "meetings" => "artifacts",
+        "libraries" | "decisions" => "artifacts",
         "goals" => "intentions",
-        "oracle" => "settings",
         other => other,
     }
 }
@@ -72,7 +67,7 @@ pub(super) fn validate(app: &App, route: &str) -> Result<(), String> {
     }
     if matches!(
         surface(route),
-        "updates" | "recordings" | "uploads" | "intentions" | "dashboards" | "organization"
+        "updates" | "calls" | "meetings" | "oracle" | "recordings" | "uploads" | "intentions" | "dashboards" | "organization"
     ) && !app.features.borrow().is_command_allowed(surface(route))
     {
         return Err("surface unavailable".into());
@@ -96,9 +91,6 @@ pub(crate) fn open(app: &Rc<App>, w: &AppWindow, route: &str) -> Result<(), Stri
     if let Some(id) = route.strip_prefix("dashboards/") {
         app.engine.borrow_mut().select_dashboard(id)
     }
-    if route == "oracle" {
-        settings_view::open_searched(app, w, "Oracle", &[])
-    }
     if surface(route) == "artifacts" {
         let b = w.global::<ArtifactsLibraryBridge>();
         b.invoke_set_filter(
@@ -109,7 +101,7 @@ pub(crate) fn open(app: &Rc<App>, w: &AppWindow, route: &str) -> Result<(), Stri
             }
             .into(),
         );
-        b.invoke_set_query(if route == "meetings" { "meeting" } else { "" }.into());
+        b.invoke_set_query("".into());
     }
     Ok(())
 }

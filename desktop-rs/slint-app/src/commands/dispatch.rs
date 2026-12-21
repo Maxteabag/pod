@@ -546,6 +546,19 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         }
         "uploads" => crate::uploads::open(app, window),
         "refresh" if window.get_surface() == "uploads" => crate::uploads::open(app, window),
+        "calls" | "oracle" | "meetings" => {
+            if !app.features.borrow().is_command_allowed(action) { return false; }
+            window.set_surface(action.into());
+            crate::updates_view::clear_if_hidden(window);
+            crate::artifacts_library_view::clear_if_hidden(window);
+            crate::intentions_view::clear_if_hidden(window);
+            crate::dashboards_view::clear_if_hidden(window);
+            crate::org_view::clear_if_hidden(window);
+            if action == "meetings" && app.features.borrow().is_command_allowed("recordings") {
+                app.engine.borrow_mut().search_recordings(String::new());
+            }
+            crate::motion::sync(app, window);
+        }
         "recordings" => {
             if !app.features.borrow().is_command_allowed(action) { return false; }
             crate::recordings::open(app, window);

@@ -101,9 +101,8 @@ pub(crate) fn sync(app: &App, w: &AppWindow) {
                 return crate::composition::to_rail_item(spec, false);
             }
             let icon = match id.split('/').next().unwrap_or_default() {
-                "oracle" => "voice",
                 "goals" => "intentions",
-                "libraries" | "meetings" | "decisions" => "artifacts",
+                "libraries" | "decisions" => "artifacts",
                 other => other,
             };
             RailItem {

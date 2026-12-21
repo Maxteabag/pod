@@ -35,7 +35,7 @@ impl Channel {
         self
     }
 
-    async fn send(
+    pub(crate) async fn send(
         &self,
         method: Method,
         path: &str,
@@ -76,7 +76,10 @@ impl Channel {
 
     pub async fn state(&self, device: &str, state: &Value) -> Result<(), String> {
         if self.v2 {
-            return self.send(Method::POST, "client-control/state", Some(state)).await.map(drop);
+            return self
+                .send(Method::POST, "client-control/state", Some(state))
+                .await
+                .map(drop);
         }
         self.send(
             Method::PUT,
@@ -102,6 +105,68 @@ impl Channel {
         )
         .await
         .map(drop)
+    }
+
+    pub async fn group(&self, action: &str, body: &Value) -> Result<Value, String> {
+        let path = match action {
+            "get" => return self.send(Method::GET, "calls", None).await,
+            "start" => "calls".into(),
+            "add" | "remove" | "hold" | "resume" | "switch" | "end" => format!("calls/{action}"),
+            _ => return Err("Unknown group action".into()),
+        };
+        self.send(Method::POST, &path, Some(body)).await
+    }
+
+    pub async fn return_to_oracle(&self) -> Result<(), String> {
+        self.send(
+            Method::POST,
+            "oracle/connect",
+            Some(&serde_json::json!({"agent":"oracle"})),
+        )
+        .await
+        .map(drop)
+    }
+
+    pub async fn meeting_transcript(&self, id: &str) -> Result<String, String> {
+        if id.is_empty()
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        {
+            return Err("Invalid recording".into());
+        }
+        let url = |path: &str| resolve(&self.base, path).ok_or("Invalid endpoint");
+        let audio = self
+            .client
+            .get(url(&format!("recordings/{id}/audio"))?)
+            .timeout(Duration::from_secs(180))
+            .send()
+            .await
+            .and_then(|r| r.error_for_status())
+            .map_err(|_| "Audio unavailable")?;
+        let size = audio.content_length().ok_or("Missing audio length")?;
+        let result = self
+            .client
+            .post(url("transcribe")?)
+            .timeout(Duration::from_secs(600))
+            .header("Content-Type", "audio/wav")
+            .header("Content-Length", size)
+            .header("X-Hands-Free", "0")
+            .header("X-Transcription-ID", uuid::Uuid::new_v4().to_string())
+            .body(reqwest::Body::wrap_stream(audio.bytes_stream()))
+            .send()
+            .await
+            .and_then(|r| r.error_for_status())
+            .map_err(|_| "Transcription unavailable on this Host")?
+            .bytes()
+            .await
+            .map_err(|_| "Incomplete transcript")?;
+        let data: Value = serde_json::from_slice(&result).map_err(|_| "Invalid transcript")?;
+        data["text"]
+            .as_str()
+            .filter(|t| !t.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| "No speech detected".into())
     }
 
     pub async fn call(&self, request: &Value) -> Result<Value, String> {
