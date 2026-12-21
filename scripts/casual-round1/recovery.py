@@ -11,6 +11,35 @@ def run(mode):
     assert os.getuid() == 1000 and Path("/.dockerenv").exists()
     root = Path("/opt/lab")
     control = runpy.run_path(str(root / "server-rs/tools/casual-lab/interleaved.py"))
+    transport = control["lab"]
+
+    class ObservedHost(transport["Host"]):
+        def create(self, *args):
+            self.session = super().create(*args)
+            return self.session
+
+        def stop(self):
+            try:
+                if not hasattr(self, "session") or sys.exc_info()[0]:
+                    return
+                path = "/log?session=" + self.session + "&view="
+                selected = self.ask(path+"casual")["turns"]
+                marker, = [r for r in selected if r["id"]=="marker-u-probe-1"]
+                following = selected[selected.index(marker)+1:]
+                page = path + "casual&limit=1"
+                if following:
+                    page += "&before="+following[0]["id"]
+                single, = self.ask(page)["turns"]
+                def get(query):
+                    row, = [r for r in self.ask(path+query)["turns"] if r["id"]==marker["id"]]
+                    return row
+                control["record"]("visibility", marker=marker, single=single,
+                                  refreshed=get("casual&after_revision=1"),
+                                  raw=get("session"), conversation=get("conversation"))
+            finally:
+                super().stop()
+
+    transport["Host"] = ObservedHost
     # Keep the same recorder for the before and after trials. Audit both
     # saved prompts independently of the worker's scripted response.
     control["run"](SimpleNamespace(bin=root, fixture=root/"fixture.py", recovery=mode,
@@ -46,7 +75,27 @@ def audit(path):
         assert handoff["unknown"] and not handoff["reported"]
         assert not any(name in prompt for name in names)
         assert "existing output" in prompt
-    return dict(scripted=True, mode=mode, replay_pid=outcome["pid"],
+    views = one("visibility")
+    receipt = next(e["receipt"] for e in events if e["event"]=="receipt" and e["index"]==1)
+    visible = [r for e in events if e["event"] in ("sample","complete")
+               for r in e["page"]["turns"] if r["id"]=="marker-u-probe-1"]
+    assert visible
+    marker = views["marker"]
+    text = marker["text"]
+    assert all(r["id"]==marker["id"] and r["trace_id"]==receipt["trace_id"]
+               and r["turn"]["status"]=="failed" and r["text"]==text
+               for r in visible+[marker,views["single"],views["refreshed"]])
+    assert views["raw"]["text"] == views["conversation"]["text"]
+    assert "Juniper" in text and "2 days" in text and "plan" in text.lower()
+    assert "…" not in text and "Traceback" not in text and "Run python3" not in text
+    if mode == "reported":
+        assert "finished" in text and "0 passed" in text and "4 failed" in text
+        assert all(name in text for name in names) and "without rerunning" in text
+    else:
+        assert all(name not in text for name in names)
+        assert not any(s in text for s in ("4 failed","0 passed","finished with"))
+        assert "unverified" in text and "existing" in text
+    return dict(scripted=True, mode=mode, replay_pid=outcome["pid"], visible=text,
                 verified_result=handoff["reported"], score=None)
 
 

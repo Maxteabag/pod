@@ -9,7 +9,7 @@ fn amount(word: &str) -> Option<u32> {
         .filter(|&n| n > 0)
 }
 
-pub(super) fn limit(text: &str) -> Option<(u32, String)> {
+pub fn limit(text: &str) -> Option<(u32, String)> {
     let text = text
         .trim()
         .trim_end_matches(['.', '!'])
