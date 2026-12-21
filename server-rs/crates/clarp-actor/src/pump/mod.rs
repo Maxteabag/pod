@@ -582,10 +582,10 @@ impl Actor {
                                 && let clarp_kernel::live::Glimpse::Message { id, text, .. } = &mut glimpse
                             {
                                 conversation::casual::plain_failure(text);
-                                if live.steering.separate.is_none() && text.contains("pod-admin")
+                                if live.steering.separate.is_none() && (text.contains("pod-admin") || casual_updates::observation::candidate(text))
                                     && let Some(owner) = batch.agent().live().filter(|owner| owner.id() == turn)
                                 {
-                                    casual_updates::present(batch.log(), turn.0, owner.message_seq(), live.trace_id.as_deref(), text)?;
+                                    casual_updates::present(batch.log(), turn.0, owner.message_seq(), live.trace_id.as_deref(), None, text)?;
                                 }
                                 if live.steering.separate.is_none() && let Some(check) = &live.release {
                                     check.present(text);

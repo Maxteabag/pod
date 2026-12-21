@@ -1,6 +1,7 @@
 //! Publish a requested, verified observation alongside the tool result. The
 //! original user message survives the split between a check and its repair.
 use super::*;
+pub(crate) mod observation;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Preference {
@@ -355,16 +356,18 @@ fn casual_progress_needs_affirmative_request_and_matching_test_evidence() {
     assert_eq!(counts(text, &call, path), None);
 }
 
-/// A worker may lack its notification command while the Host has already
-/// delivered results on the same trace. Reconcile only that delivery caveat.
+/// Reconcile a retrospective claim only against observations from
+/// this request. Preserve what was unknown at an earlier status check.
 pub(crate) fn present(
     log: &dyn AgentLog,
     turn: u64,
     request: Seq,
     trace: Option<&str>,
+    reply_id: Option<&str>,
     text: &mut String,
 ) -> Result<(), ActorError> {
-    if !text.contains("pod-admin") {
+    let recap = observation::candidate(text);
+    if !recap && !text.contains("pod-admin") {
         return Ok(());
     }
     let Some(trace) = trace.filter(|v| !v.is_empty()) else {
@@ -376,7 +379,19 @@ pub(crate) fn present(
         || original.in_call()
         || !original.text_chat
         || !original.origin.is_user_send()
-        || !requested(&original.text)
+    {
+        return Ok(());
+    }
+    if recap {
+        let before = match reply_id {
+            Some(id) => log.find(id)?.map_or(0, |item| item.seq),
+            None => Seq::MAX,
+        };
+        if observation::uncertain(log, turn, request, before)? {
+            observation::reconcile(text);
+        }
+    }
+    if !text.contains("pod-admin") || !requested(&original.text)
         || original.text.to_ascii_lowercase().contains("pod-admin")
     {
         return Ok(());

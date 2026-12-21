@@ -35,6 +35,9 @@ from pivot_input import describe
 selection = describe(sys.argv[-1], reader=os.environ.get('CLARP_FORK')=='1',
                      failure=(root/'fail-status').exists())
 role, prompt = selection["role"], selection["active"]
+if (root/"recap").exists():
+    log(uncertainty_guidance="batch was unconfirmed" in sys.argv[-1],
+        timestamp_guidance="timestamped evidence" in sys.argv[-1])
 log(**selection)
 if role=='failed-status':
     print('scripted status unavailable',file=sys.stderr)
@@ -109,6 +112,8 @@ elif role in ('pivot', 'mixed'):
     diff=check('changes',['git','diff','--name-only'])
     tests=check('check',['python3','-B','-m','unittest','-v'])
     text=f"Changed {diff.strip()}. {tests.count(' ... ok')} passed, {tests.count(' ... FAIL')} failed."
+    if (root/'recap').exists():
+        text += "\n\nThe last batch it completed was **batch 22**, after batch 8. The earlier interim reply saying no batch had completed yet was wrong.\n\nTax was left alone."
 elif role in ('reader','status'):
     text='Scripted read-only response. No command was run.'
 emit(type='text',part=dict(type='text',id='ans-'+role+'-'+str(os.getpid()),text=text))
@@ -158,6 +163,8 @@ def run(args):
                 (root/'bin/stages').touch()
             if args.fail:
                 (root/'bin/fail').touch()
+            if args.recap:
+                (root/'bin/recap').touch()
             if args.delayed:
                 (root/'bin/delayed').touch()
             if args.silent:
@@ -394,6 +401,26 @@ def run(args):
                 pivot = [r for r in seen.values() if r.get('trace_id')==receipts[0]['trace_id']
                          and r['role']=='assistant' and r.get('phase')=='final' and 'auth.py' in r['text']]
                 assert len(pivot)==1 and "1 passed, 3 failed" in pivot[0]['text']
+                if args.recap:
+                    tail=host.ask(path+'&limit=1')['turns'][-1]
+                    raw=host.ask(path.replace('view=casual','view=session'))['turns']
+                    original,=[item for item in raw if item['id']==pivot[0]['id']]
+                    conversation=host.ask(path.replace('view=casual','view=conversation'))['turns']
+                    other,=[item for item in conversation if item['id']==pivot[0]['id']]
+                    guidance=[r for r in worker() if 'uncertainty_guidance' in r]
+                    assert len(guidance)==2 and not guidance[0]['uncertainty_guidance']
+                    text=pivot[0]['text']
+                    checks=dict(
+                        question_time='haven’t seen' in status[0]['text'] and 'Batch 8' not in status[0]['text'],
+                        original='saying no batch had completed yet' in original['text'] and original['text']==other['text'],
+                        corrected="couldn’t confirm" in text and "was wrong" not in text and "no batch had completed" not in text,
+                        preserved="**batch 22**, after batch 8" in text and text.endswith("Tax was left alone."),
+                        timing=not any(w in text.lower() for w in ("batch 8 was latest", "batch 22 was latest", "finished later")),
+                        guidance=guidance[1]['uncertainty_guidance'] and guidance[1]['timestamp_guidance'],
+                        reread=tail['text']==text,
+                    )
+                    record('recap',checks=checks,question=status[0],report=pivot[0],raw=original,tail=tail)
+                    assert all(checks.values()),checks
                 if args.fail:
                     failures=[r for r in seen.values() if r['id'].startswith('marker-')]
                     current=[r for r in failures if r['trace_id']==receipts[0]['trace_id']]
@@ -484,6 +511,8 @@ if __name__=='__main__':
     assert __debug__ and Path("/.dockerenv").exists() and os.getuid()==1000
     fail=sys.argv[-1].startswith("pivot-fail-")
     variant=sys.argv[-1].replace("pivot-fail-", "pivot-")
+    recap=variant=="pivot-recap"
+    if recap:variant="pivot-silent"
     delayed=variant=="pivot-delayed"
     if delayed: variant="pivot-normal"
     stages=variant=="pivot-stages"
@@ -491,7 +520,7 @@ if __name__=='__main__':
     history=variant=="pivot-history"
     if history: variant="pivot-preview"
     assert variant in ("pivot-fresh","pivot-preview","pivot-normal","pivot-late","pivot-silent","pivot-preserve","pivot-compound")
-    run(SimpleNamespace(fail=fail,history=history,stages=stages,delayed=delayed,bin=Path("/opt/lab"),fixture=Path("/opt/lab/fixture.py"),
+    run(SimpleNamespace(fail=fail,history=history,stages=stages,delayed=delayed,recap=recap,bin=Path("/opt/lab"),fixture=Path("/opt/lab/fixture.py"),
                         preview=variant=="pivot-preview",silent=variant=="pivot-silent",
                         preserve=variant in ("pivot-preserve","pivot-compound","pivot-fresh"),fresh=variant=="pivot-fresh",curly=variant in ("pivot-late","pivot-compound"),
                         compound=variant=="pivot-compound",

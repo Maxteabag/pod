@@ -166,7 +166,7 @@ impl Actor {
         Ok(Some(match lines.find_map(completed) {
             Some(number) => format!("Batch {number} is the latest I’ve seen finish."),
             None => {
-                "I haven’t seen a batch finish in the output yet. I’m still waiting for the result."
+                casual_updates::observation::UNSEEN
                     .into()
             }
         }))
