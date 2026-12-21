@@ -57,20 +57,20 @@ pub(crate) async fn ensure_agent(
         let needs_backend = member.record.backend != resolved.backend;
         let needs_tune =
             member.record.model != resolved.model || member.record.effort != resolved.effort;
-        if needs_backend && super::routes::tool_can_change(app, &member.record.agent_id) {
-            if let Err(err) = app
+        if needs_backend
+            && super::routes::tool_can_change(app, &member.record.agent_id)
+            && let Err(err) = app
                 .fleet
                 .amend_any(
                     member.record.agent_id.clone(),
                     Amend::Tool(resolved.backend.clone()),
                 )
                 .await
-            {
-                eprintln!(
-                    "clarp-host: janitor {} tool amend failed: {err:?}",
-                    identity.session
-                );
-            }
+        {
+            eprintln!(
+                "clarp-host: janitor {} tool amend failed: {err:?}",
+                identity.session
+            );
         }
         if needs_tune || needs_backend {
             if let Err(err) = app
@@ -234,12 +234,24 @@ async fn fetch_turn_reply(member: &Member, turn_id: u64) -> Option<String> {
 
 fn check_finished(member: &Member, run_id: &str, start: Instant) -> Option<(u64, RunReceipt)> {
     let view = member.agent.view();
-    if view
+    if let Some(live) = view
         .status
         .live
         .as_ref()
-        .is_some_and(|live| live.trace_id.as_deref() == Some(run_id))
+        .filter(|live| live.trace_id.as_deref() == Some(run_id))
     {
+        if live.parked.is_some() {
+            return Some((
+                live.turn.0,
+                RunReceipt {
+                    outcome: "error",
+                    tokens: Some(0),
+                    latency_ms: elapsed_ms(start),
+                    reason: Some("turn_parked".to_string()),
+                    reply_text: None,
+                },
+            ));
+        }
         return None;
     }
     let Some(end) = view
