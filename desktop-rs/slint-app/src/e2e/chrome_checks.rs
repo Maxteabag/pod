@@ -205,15 +205,11 @@ pub(super) fn workspace_chrome(out: String) {
                 !spoken_drawn(&format!("header-sidebar-toggle:{}", pane.id))),
                 "the split panes have no sidebar toggle in their headers");
             let right = |r: Rect| r.0 + r.2;
-            // Glass has an inset rim. Check the title's ink against the
-            // rim too, while preserving the flat header's 8px limit.
-            let glass = window.global::<crate::Design>().get_glass();
             gallery::edges::header(window);
             let leading = name.0 - chat.0;
-            let expected = if glass { 8. ..=14. } else { 0. ..=8. };
             check(
                 (view().width - 0.15).abs() < 0.001 && chat.2 < 140.
-                    && expected.contains(&leading)
+                    && (leading - 8.).abs() < 0.51
                     && name.2 >= 10. && right(name) <= library.0
                     && right(library) + 1.99 <= menu.0 && right(menu) <= right(chat)
                     && [library, menu].iter().all(|r| r.2 >= 24.),
