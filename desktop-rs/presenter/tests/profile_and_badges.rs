@@ -126,6 +126,9 @@ struct FakeBadgePort {
 }
 
 impl BadgeSummaryPort for FakeBadgePort {
+    fn active_goal_count(&self) -> usize {
+        6
+    }
     fn artifact_library_count(&self) -> usize {
         self.artifacts
     }
@@ -439,12 +442,14 @@ fn badge_summary_presenter_enforces_module_gating_across_presets() {
     assert_eq!(full.count_for(NavBadgeKind::Artifacts), 5);
     assert_eq!(full.count_for(NavBadgeKind::Attention), 3);
     assert_eq!(full.count_for(NavBadgeKind::IntentionsAttention), 4);
+    assert_eq!(full.count_for(NavBadgeKind::Goals), 6);
     assert_eq!(full.total_attention(), 7);
 
     // Standard preset: Intentions disabled -> intentions badge must be 0.
     prefs::set_text(&mut settings, "modulespreset", "standard").unwrap();
     registry.reconcile_for_settings(&settings, None, &[]);
     let standard = project_nav_badges(&registry, &port);
+    assert_eq!(standard.count_for(NavBadgeKind::Goals), 0);
     assert_eq!(standard.artifacts, 5);
     assert_eq!(standard.attention, 3);
     assert_eq!(standard.intentions_attention, 0);
