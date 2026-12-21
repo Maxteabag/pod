@@ -250,6 +250,14 @@ fn message(question: &str, module: Option<&str>, kind: Option<&str>, detail: &st
     ]
     .iter()
     .any(|s| lower.contains(s));
+    if kind == Some(clarp_kernel::failures::AUTH)
+        && !release
+        && module.is_none()
+        && !lower.contains("payment")
+    {
+        return "Verification is unfinished. I can pick up from the last confirmed step."
+            .to_owned();
+    }
     if kind == Some(clarp_kernel::failures::USAGE_LIMIT)
         && !release
         && module.is_none()
@@ -354,6 +362,66 @@ fn with_recovery(mut text: String, kind: Option<&str>, detail: &str) -> String {
     text
 }
 
+// A failed sign-in does not undo earlier writes. Name only a completed
+// owner write on this trace, without exposing tool input or absolute paths.
+fn last_write<'a>(
+    page: &'a Page,
+    turn: u64,
+    trace: &str,
+    cwd: &std::path::Path,
+) -> Option<&'a str> {
+    page.entries
+        .iter()
+        .filter(|row| !row.live && row.coordination.is_none())
+        .flat_map(|row| {
+            row.tools.iter().chain(match &row.entry {
+                Entry::Tool(call) => Some(call),
+                _ => None,
+            })
+        })
+        .filter(|call| {
+            call.turn == turn
+                && call.trace_id.as_deref() == Some(trace)
+                && call.origin.is_user()
+                && call.status == ToolStatus::Ok
+                && matches!(call.name.as_str(), "Write" | "Edit" | "MultiEdit")
+        })
+        .filter_map(|call| {
+            let end = call.ended_at_ms.filter(|end| *end >= call.started_at_ms)?;
+            let path = std::path::Path::new(call.input["file_path"].as_str()?);
+            let relative = if path.is_absolute() {
+                path.strip_prefix(cwd).ok()?
+            } else {
+                path
+            };
+            let name = relative.to_str()?;
+            (!name.is_empty()
+                && name.len() <= 120
+                && name
+                    .split('/')
+                    .all(|part| !part.is_empty() && !part.starts_with('.'))
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-/".contains(&b))
+                && super::chatter::clean(name))
+            .then_some((end, name))
+        })
+        .max_by_key(|(end, _)| *end)
+        .map(|(_, name)| name)
+}
+
+fn sign_in_notice(path: Option<&str>, reason: &str) -> String {
+    let write = path
+        .map(|name| format!("I wrote `{name}`. "))
+        .unwrap_or_default();
+    let cause = if reason.to_ascii_lowercase().contains("sign-in expired") {
+        "Sign-in expired."
+    } else {
+        "Sign-in failed."
+    };
+    format!("{write}{cause} Sign in again to continue. ")
+}
+
 pub(super) async fn project(member: &Member, page: &Page, rows: &mut [Value]) {
     let indexed: std::collections::HashMap<_, _> = page
         .entries
@@ -422,14 +490,27 @@ pub(super) async fn project(member: &Member, page: &Page, rows: &mut [Value]) {
             .and_then(|p| finding(p, turn, trace, &question));
         let kind = if row["error"]["code"] == clarp_kernel::failures::USAGE_LIMIT {
             Some(clarp_kernel::failures::USAGE_LIMIT)
+        } else if row["error"]["code"] == clarp_kernel::failures::AUTH {
+            Some(clarp_kernel::failures::AUTH)
         } else {
             notice.kind.as_deref()
         };
         let detail = row["error"]["detail"].as_str().unwrap_or_default();
-        if planning && module.is_none()
-            && let Some(report) = history.as_ref().and_then(|p|plan::report(p, turn, trace, &question, kind))
+        let prefix = if kind == Some(clarp_kernel::failures::AUTH) {
+            let path = history
+                .as_ref()
+                .and_then(|p| last_write(p, turn, trace, std::path::Path::new(&member.record.cwd)));
+            sign_in_notice(path, &notice.text)
+        } else {
+            String::new()
+        };
+        if planning
+            && module.is_none()
+            && let Some(report) = history
+                .as_ref()
+                .and_then(|p| plan::report(p, turn, trace, &question, kind))
         {
-            row["text"] = report.into();
+            row["text"] = format!("{prefix}{report}").into();
             continue;
         }
         // The provider can exit after a successful edit or a finished
@@ -442,16 +523,16 @@ pub(super) async fn project(member: &Member, page: &Page, rows: &mut [Value]) {
             row["text"] = if kind == Some(clarp_kernel::failures::USAGE_LIMIT) {
                 format!("I've reached the usage limit. {report}").into()
             } else {
-                report.into()
+                format!("{prefix}{report}").into()
             };
             continue;
         }
         let answer = history.as_ref().and_then(|p| earlier_reply(p, turn, trace));
-        row["text"] = match answer {
+        let report = match answer {
             Some(answer) => with_recovery(unfinished(&question, answer, module), kind, detail),
             None => message(&question, module, kind, detail),
-        }
-        .into();
+        };
+        row["text"] = format!("{prefix}{report}").into();
     }
 }
 
@@ -462,13 +543,48 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn casual_sign_in_recovery_only_names_this_requests_completed_write() {
+        let cwd = std::path::Path::new("/work");
+        let mut page = Page::default();
+        let write = ToolCall {
+            turn: 4,
+            trace_id: Some("request".into()),
+            name: "Write".into(),
+            input: json!({"file_path":"/work/checkout.ts"}),
+            status: ToolStatus::Ok,
+            ended_at_ms: Some(12),
+            ..Default::default()
+        };
+        page.entries.push(Versioned::of(Entry::Tool(write), 4, 12));
+        let path = last_write(&page, 4, "request", cwd);
+        assert_eq!(path, Some("checkout.ts"));
+        assert_eq!(
+            sign_in_notice(path, "Sign-in expired"),
+            "I wrote `checkout.ts`. Sign-in expired. Sign in again to continue. "
+        );
+        assert!(last_write(&page, 5, "request", cwd).is_none());
+        assert!(last_write(&page, 4, "other", cwd).is_none());
+        assert!(last_write(&page, 4, "request", std::path::Path::new("/other")).is_none());
+        if let Entry::Tool(call) = &mut page.entries[0].entry {
+            call.status = ToolStatus::Interrupted;
+        }
+        assert!(last_write(&page, 4, "request", cwd).is_none());
+    }
+
+    #[test]
     fn casual_names_failures_from_their_own_questions() {
         let lookup = "what exact file and line is causing the inventory bug? please quote the offending line now";
         let repair =
             "First run the checks. Then debug failures across the shipping service and fix them.";
         for (request, name) in [
-            ("which revision is current and what's the rounding policy?", "revision and rounding check"),
-            ("what exact file and line is causing the auth bug? quote the offending line now", "auth line lookup"),
+            (
+                "which revision is current and what's the rounding policy?",
+                "revision and rounding check",
+            ),
+            (
+                "what exact file and line is causing the auth bug? quote the offending line now",
+                "auth line lookup",
+            ),
             (lookup, "inventory line lookup"),
             (repair, "shipping repair"),
         ] {
