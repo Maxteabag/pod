@@ -96,6 +96,12 @@ pub(crate) async fn decide(
         return Ok((Action::Work, format!("I’ll let the check finish, then switch to {target}. I’ll only edit `{file}` and verify the fix.")));
     }
     if let Some(brief) = mirror["brief"].as_str()
+        && let Some(note) = clarp_actor::ordered_scope_note(brief, text)
+        && chatter::clean(&note)
+    {
+        return Ok((Action::Work, note));
+    }
+    if let Some(brief) = mirror["brief"].as_str()
         && let Some(note) = clarp_actor::implementation_note(brief, text)
         && chatter::clean(&note)
     {

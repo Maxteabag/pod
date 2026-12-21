@@ -3,6 +3,7 @@
 use super::{Actor, ActorError, read_message_at};
 
 mod implementation;
+pub(crate) mod scope;
 pub use implementation::implementation_note;
 pub(super) use implementation::{accepted_choice, effective};
 
