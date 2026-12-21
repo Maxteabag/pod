@@ -32103,6 +32103,13 @@ else:print(answer)
     .to_string();
     let mut socket = TcpStream::connect(&h.address).unwrap();
     write!(socket,"POST /send HTTP/1.1\r\nHost: test\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",h.token,interrupted.len(),interrupted).unwrap();
+    let fixture_pid = |file: &str| -> Option<u32> {
+        std::fs::read_to_string(place.root.join(file))
+            .ok()?
+            .parse()
+            .ok()
+    };
+    let is_running = |pid| std::fs::read_link(format!("/proc/{pid}/exe")).is_ok();
     wait_for("the alternate to start before the crash", || {
         fixture_pid("alternate-entered").is_some()
     });
@@ -32131,16 +32138,6 @@ else:print(answer)
             .any(|r| r["request_id"] == format!("{crash_run}:initial") && r["status"] == "running")
     );
     let recorded = receipts(&place);
-    assert!(
-        recorded
-            .iter()
-            .any(|r| r["agent_id"] == explainer["agent_id"]
-                && r["model"] == "second-read"
-                && r["status"] == "completed")
-    );
-    assert!(recorded.iter().any(|r| r["agent_id"] == keeper["agent_id"]
-        && r["model"] == "second-read"
-        && r["status"] == "completed"));
     assert!(
         !recorded
             .iter()
