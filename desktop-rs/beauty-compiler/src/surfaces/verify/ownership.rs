@@ -284,6 +284,7 @@ fn owned(name: &str, bg: Option<&str>) -> bool {
                 "Palette.screen"
                     | "GlassPage"
                     | "Glass.page"
+                    | "Glass.enabled?Glass.page:Palette.screen"
                     | "Glass.enabled?Palette.sunken.with-alpha(Palette.light?0.80:0.76):Palette.sunken"
                     | "LiquidPrism.gpu||Design.glass?transparent:Palette.window"
                     | "LiquidPrism.gpu||Design.glass?Palette.screen:Palette.sunken"
