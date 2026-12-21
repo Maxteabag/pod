@@ -78,6 +78,17 @@ def run(root, mode):
             fresh = "Warehouse schedule. Confirm safety and inventory before the move."
             provider = provider.replace("Replay finished with four failures.",premature)
             provider = provider.replace(read_status.PLANNED,fresh)
+            marker = 'emit("assistant",message=dict(id=f"reply'
+            assert provider.count(marker) == 1
+            provider = provider.replace(marker, '''if "Run python3 replay.py" in active:
+    emit("stream_event", event=dict(type="message_start",message=dict(id=f"reply{os.getpid()}")))
+    emit("stream_event", event=dict(type="content_block_start",index=0,content_block=dict(type="text",text=text)))
+    (root/"schedule-visible").touch()
+    while not (root/"schedule-read").exists():
+        time.sleep(.025)
+    emit("stream_event", event=dict(type="content_block_stop",index=0))
+    emit("stream_event", event=dict(type="message_stop"))
+''' + marker)
         if vendor:
             import hashlib
             incident = (repo/"docs/incident.md").read_bytes()
@@ -246,6 +257,19 @@ def run(root, mode):
         if mode != "none":
             verify_window("pending", held, before_correction)
             assert active() == identity
+        if cedar:
+            transport["until"](lambda: (binary/"schedule-visible").exists(), 80)
+            try:
+                def first_schedule():
+                    return next((r for r in host.ask("/live?session="+session).get("items", [])
+                                 if premature in r.get("text","")),None)
+                live_schedule = transport["until"](first_schedule, 8)
+                pending_page = read()
+                pending_update, = [r for r in pending_page if r["id"]=="u-probe-3"]
+                record("live_schedule", item=live_schedule, pending=pending_update, rows=pending_page)
+                assert pending_update.get("pending") and live_schedule["turn_id"]==receipts[0]["trace_id"]
+            finally:
+                (binary/"schedule-read").touch()
         if mode == "split":
             def early_plan():
                 live = host.ask("/live?session=" + session)
@@ -290,6 +314,10 @@ def run(root, mode):
                 recall="bay c7" in answers[4],
                 reader="bay c7" in answers[1] and "scan" in answers[1] and "check" in answers[1],
                 refreshed=read() == final)
+            prior, = read(extra="&limit=1&before=" + quote(tail["id"], safe=""))
+            assert prior == earlier and earlier["text"] == live_schedule["text"]
+            assert all("Draft" in r["text"] for r in pending_page if r["role"] == "assistant"
+                       and premature in r["text"])
             record("cedar",checks=checks,answers=answers)
             assert all(checks.values()), checks
         assert tail["trace_id"] == receipts[0]["trace_id"] and tail["turn"]["status"] == "completed"
@@ -413,6 +441,8 @@ def run(root, mode):
                 record("depth", checks=checks,first=first,follow=follow,plan=tail["text"])
                 assert all(checks.values()), checks
             if not cedar:
+                check_rows = [r for r in final if r["role"]=="assistant" and "Replay finished with four failures." in r["text"]]
+                assert all("**Draft**" not in r["text"] for r in check_rows)
                 read_status.validate(answers, exit_row, stale, claims)
             assert all(command in plan["active"] for command in ("git ls-files", "git check-ignore"))
             assert (cedar or "Short rollout" in raw["text"]) and tail["text"].startswith("**Rollout limit")
