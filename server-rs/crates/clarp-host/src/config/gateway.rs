@@ -164,7 +164,15 @@ impl EffectiveGateway {
     }
 
     pub(crate) fn for_app(app: &crate::edge::App) -> Self {
-        app.org.gateway(&app.config.gateway)
+        let mut effective = app.org.gateway(&app.config.gateway);
+        effective.host_mode = app.managed.effective_host_mode(effective.host_mode);
+        if effective.host_mode == HostMode::Managed {
+            effective.enabled = true;
+        }
+        if let Some(runtime_token) = app.managed.gateway_bearer_token() {
+            effective.api_key = (*runtime_token).clone();
+        }
+        effective
     }
 
     pub(crate) fn profiles_only(&self) -> bool {
@@ -319,8 +327,8 @@ fn validate_gateway_url(raw: &str) -> Result<String, String> {
         return Ok(String::new());
     }
     let local = ["http://127.0.0.1:", "http://localhost:", "http://[::1]:"];
-    let safe = trimmed.starts_with("https://")
-        || local.iter().any(|prefix| trimmed.starts_with(prefix));
+    let safe =
+        trimmed.starts_with("https://") || local.iter().any(|prefix| trimmed.starts_with(prefix));
     if !safe {
         return Err(format!(
             "[gateway] base_url `{trimmed}`: must be https:// or a loopback http:// address"

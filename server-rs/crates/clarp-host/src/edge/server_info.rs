@@ -127,6 +127,7 @@ fn features(app: &App) -> impl Iterator<Item = &'static (&'static str, u64)> {
             && (*feature != "org_skill_content" || !app.org.still_verified(None))
             && (!matches!(*feature, "message_search" | "search_positions") || search)
             && (*feature != "e2e_tunnel_v1" || app.e2e_identity.is_some())
+            && (*feature != "managed_pod_v1" || app.managed.is_managed())
             && app.features.advertises(feature)
     })
 }

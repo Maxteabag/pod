@@ -91,7 +91,9 @@ pub mod loaded_skills;
 pub mod lockdown;
 #[cfg(test)]
 mod loaded_skills_tests;
+pub mod local_bridge;
 pub mod logins;
+pub mod managed;
 pub mod managed_skills;
 mod mcp;
 mod oauth_connectors;

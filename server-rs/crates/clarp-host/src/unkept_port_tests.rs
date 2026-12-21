@@ -118,6 +118,8 @@ impl Place {
         let gallery = crate::gallery::Writer::start(gallery).unwrap();
         crate::edge::App {
             e2e_identity: None,
+            managed: Arc::new(crate::managed::ManagedRuntime::disabled(&self.dir)),
+            local_bridge: Arc::default(),
             client_events: crate::client_events::Desk::new(
                 self.dir.join("client-events.sqlite"),
             ),

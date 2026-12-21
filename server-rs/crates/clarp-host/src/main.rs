@@ -4,27 +4,39 @@
 //! rejoins the turns that are running), and serves the apps. Stopping it stops none of the
 //! turns: they belong to their shims, and the next Host finds them.
 
-mod ingress;
 mod boot_support;
+mod ingress;
 mod shutdown;
 
-use std::process::ExitCode;
 use boot_support::{Steps, blob_engine, engines, host_clock, slow_disk, still_opening};
+use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 
 use clarp_host::{
     config::{Config, USAGE},
     edge::{self, App},
     fleet::{self, Works},
-    hub::Hub, ids, launcher::Launcher, owner::OwnerFile,
+    hub::Hub,
+    ids,
+    launcher::Launcher,
+    owner::OwnerFile,
     pairing::{self, SERVER_ID},
-    pusher, relay::Relay, revisions::Revisions, telling::Telling,
+    pusher,
+    relay::Relay,
+    revisions::Revisions,
+    telling::Telling,
 };
 use clarp_kernel::presence::Presence;
 
 async fn serve(mut config: Config) -> Result<(), String> {
     let e2e_identity =
         clarp_host::privacy_e2e::identity_from_environment(!config.auth_token.is_empty())?;
+    let managed = Arc::new(clarp_host::managed::ManagedRuntime::from_environment(
+        &config,
+    )?);
+    if managed.is_managed() {
+        let _ = managed.prepare_customization_paths();
+    }
     let mut steps = Steps::new();
     // Raise soft RLIMIT_NOFILE to the hard limit before opening fleet/agent SQLite stores
     // so container deployments with Docker's default 1,024 soft limit do not exhaust FDs (#914).
@@ -306,6 +318,8 @@ async fn serve(mut config: Config) -> Result<(), String> {
     client_events.age_out(clock.clone());
     let app = App {
         e2e_identity,
+        managed,
+        local_bridge: Arc::default(),
         client_events,
         capture,
         turns,
@@ -418,6 +432,7 @@ async fn serve(mut config: Config) -> Result<(), String> {
     // open, everything else once the start is done; a request is held there, never refused.
     // The edge is told who connected: the administrator's token opens the Host only from here.
     let router = edge::router(app.clone());
+    clarp_host::managed::connectors_sync::spawn_boot_sync(app.clone());
     // And where the Host is reached through a relay, what a phone asks there is asked of
     // the same routes, from now on.
     clarp_host::connector::run(&app, router.clone());
@@ -678,7 +693,8 @@ fn main() -> ExitCode {
         // on purpose is the owner's mode, and is said so (`OWNER_MODE_HEADER`); the one a
         // tool finds in the installer's file is not.
         let env_nonempty = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
-        let tools = env_nonempty("POD_TOOL_TOKEN").or_else(|| env_nonempty(clarp_host::TOOL_TOKEN_ENV));
+        let tools =
+            env_nonempty("POD_TOOL_TOKEN").or_else(|| env_nonempty(clarp_host::TOOL_TOKEN_ENV));
         let owners = env_nonempty("POD_HOST_TOKEN").or_else(|| env_nonempty("CLARP_HOST_TOKEN"));
         let owner_mode = tools.is_none() && owners.is_some();
         let token = tools.or(owners).unwrap_or_default();
