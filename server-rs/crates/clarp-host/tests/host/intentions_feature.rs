@@ -759,17 +759,21 @@ if session == "clarp-intentions-janitor":
         "text": text,
     }
     if "Trigger: hygiene" in text:
-        hist = run_admin(["intention", "history", "oak", "--limit", "100"])
+        listed = run_admin(["intention", "list", "--open-only"])
+        assert listed["exit"] == 0, f"list --open-only failed: {listed}"
+        hist = run_admin(["intention", "history", "oak", "--all"])
         record["history_exit"] = hist["exit"]
         if hist["exit"] == 0:
             record["history_count"] = json.loads(hist["stdout"])["count"]
+        searched = run_admin(["intention", "history", "oak", "--search", "number 15"])
+        assert searched["exit"] == 0 and json.loads(searched["stdout"])["count"] == 1, f"history --search failed: {searched}"
         if (root / "do_hygiene_mutations").exists():
             (root / "do_hygiene_mutations").unlink()
             for argv in [
-                ["intention", "merge", "--source", "sub-mp,sub-mp-2", "--target", "parent-mp", "--note", "Sub-requirements belong in Managed Pod"],
-                ["intention", "verify", "todo", "--evidence-label", "Verified via git log: commit abc1234 landed"],
-                ["intention", "answer", "q1", "--answer", "42 tests passed", "--evidence-label", "Confirmed via pod-status-fork"],
-                ["intention", "close", "stale", "--note", "No longer needed"],
+                ["intention", "merge", "--sources", "sub-mp,sub-mp-2", "--target", "parent-mp", "--note", "Sub-requirements belong in Managed Pod"],
+                ["intention", "verify", "todo", "--evidence", "Verified via git log: commit abc1234 landed"],
+                ["intention", "answer", "q1", "--answer", "42 tests passed", "--evidence", "Confirmed via pod-status-fork"],
+                ["intention", "close", "stale", "--reason", "No longer needed"],
             ]:
                 res = run_admin(argv)
                 assert res["exit"] == 0, f"failed {argv}: {res}"
@@ -934,13 +938,14 @@ fn intentions_janitor_runs_as_real_pod_agent_with_full_tools_and_no_vetoes() {
         "{prompt_text}"
     );
     assert!(
-        prompt_text.contains("False-Close Guardrails"),
+        prompt_text.contains("Strict false-close guard"),
         "{prompt_text}"
     );
     assert!(
-        prompt_text.contains("Fast-path for answered questions"),
+        prompt_text.contains("Fast-path answered questions"),
         "{prompt_text}"
     );
+    assert!(prompt_text.contains("authoritative"), "{prompt_text}");
 
     // Verify telemetry recorded in /modules/intentions run_log.
     let hygiene = || {

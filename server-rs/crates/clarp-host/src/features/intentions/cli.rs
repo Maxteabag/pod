@@ -24,7 +24,9 @@ fn publish_updated(app: &App, ids: &[&str], now_ms: i64) {
 
 fn evidence_from(parsed: &Parsed) -> Option<Vec<IntentionEvidence>> {
     match (
-        parsed.option("--evidence-label"),
+        parsed
+            .option("--evidence-label")
+            .or_else(|| parsed.option("--evidence")),
         parsed.option("--evidence-target"),
     ) {
         (None, None) => None,
@@ -92,7 +94,12 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
 
     match cmd.as_str() {
         "list" => {
-            let parsed = match parse(rest, &["--status", "--owner", "--kind"], &[], &[]) {
+            let parsed = match parse(
+                rest,
+                &["--status", "--owner", "--kind"],
+                &["--open-only"],
+                &[],
+            ) {
                 Ok(p) => p,
                 Err(why) => {
                     return ToolAnswer::said(2, format!("pod-admin intention list: {why}"));
@@ -101,6 +108,14 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
             let mut payload = build_intentions_payload(app);
             if let Err(why) = payload.filter_kind(parsed.option("--kind")) {
                 return ToolAnswer::said(2, format!("pod-admin intention list: {why}"));
+            }
+            if parsed.flags.contains("--open-only") {
+                payload.items.retain(|item| {
+                    !matches!(
+                        normalize_status(&item.status),
+                        "closed" | "done" | "verified_done"
+                    )
+                });
             }
             if let Some(status_filter) = parsed.option("--status") {
                 let want = normalize_status(status_filter);
@@ -147,6 +162,7 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
                     "--prompt",
                     "--answer",
                     "--answer-message-id",
+                    "--evidence",
                     "--evidence-kind",
                     "--evidence-label",
                     "--evidence-target",
@@ -217,6 +233,7 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
                     "--summary",
                     "--status",
                     "--checkpoint",
+                    "--evidence",
                     "--evidence-kind",
                     "--evidence-label",
                     "--evidence-target",
@@ -299,6 +316,7 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
                     "--summary",
                     "--answer",
                     "--answer-message-id",
+                    "--evidence",
                     "--evidence-kind",
                     "--evidence-label",
                     "--evidence-target",
@@ -359,6 +377,7 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
                     "--answer-message-id",
                     "--title",
                     "--summary",
+                    "--evidence",
                     "--evidence-kind",
                     "--evidence-label",
                     "--evidence-target",
@@ -395,7 +414,7 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
             save_upsert(app, &root, id, req, now_ms, "answer")
         }
         "close" => {
-            let parsed = match parse(rest, &["--note"], &[], &["id"]) {
+            let parsed = match parse(rest, &["--note", "--reason"], &[], &["id"]) {
                 Ok(p) => p,
                 Err(why) => {
                     return ToolAnswer::said(2, format!("pod-admin intention close: {why}"));
@@ -408,7 +427,10 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
             let req = UpsertIntentionRequest {
                 status: Some("closed".to_string()),
                 actor: Some(actor),
-                note: parsed.option("--note").map(str::to_string),
+                note: parsed
+                    .option("--note")
+                    .or_else(|| parsed.option("--reason"))
+                    .map(str::to_string),
                 ..UpsertIntentionRequest::default()
             };
             save_upsert(app, &root, id, req, now_ms, "close")
