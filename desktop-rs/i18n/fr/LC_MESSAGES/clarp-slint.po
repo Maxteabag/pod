@@ -10040,3 +10040,30 @@ msgstr "Connexion"
 #: slint-app/ui/settings.slint
 msgid "Auto-update Host"
 msgstr "Mettre à jour l’hôte automatiquement"
+
+#. Loaded skills and tools, source label
+msgid "Personal"
+msgstr "Personnel"
+
+#. Loaded skills and tools, source label, {} is the group name
+msgid "Group · {}"
+msgstr "Groupe · {}"
+
+#. Loaded skills and tools, source label
+msgid "Managed by Pod"
+msgstr "Géré par Pod"
+
+#. Loaded skills and tools, policy status
+msgctxt "skills.policy"
+msgid "Required"
+msgstr "Obligatoire"
+
+#. Loaded skills and tools, policy status
+msgctxt "skills.policy"
+msgid "Approved"
+msgstr "Approuvé"
+
+#. Loaded skills and tools, policy status
+msgctxt "skills.policy"
+msgid "Denied"
+msgstr "Refusé"

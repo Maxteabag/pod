@@ -1,6 +1,8 @@
 //! Inspect skill sources and a tool with the fake Host's five loaded entries.
 use super::*;
+use clarp_core::tr;
 use crate::SkillsInspectorBridge;
+use i_slint_core::{item_tree::ItemRc, window::WindowInner};
 
 pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push(("open loaded skills", Box::new(|_, w, _| {
@@ -40,6 +42,20 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 &format!("{name} expected source and item"),
             );
             println!("inspector row {filter} {} | {} | {} | {}", first.name, first.badge_label, first.scope_label, first.policy);
+            let badge = match filter {
+                "all" | "org" => tr!("Organization"),
+                "group" => tr!("Group · {}", "design"),
+                "managed" => tr!("Managed"),
+                "personal" | "mcp" => tr!("Personal"),
+                _ => unreachable!(),
+            };
+            let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+            let row = chrome_layout_checks::descendant(&tree, &format!("skill-row:{}", first.id));
+            check(
+                first.badge_label == badge.as_str()
+                    && row.as_ref().is_some_and(|item| errorbar::label_bounds(item, &badge).is_some()),
+                &format!("{name} localized badge fits"),
+            );
             shot(&dir, name);
             if detail.is_some() {
                 check(native_ui_checks::click(&format!("skill-row:{}", first.id)), "open entry details");
@@ -56,6 +72,18 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 let selected = b.get_selected_row();
                 check(selected.name == expected && (selected.kind == "mcp") == (filter == "mcp"),
                     &format!("{scene} selected item"));
+                let (scope, policy) = match filter {
+                    "org" => (tr!("Organization"), tr!("skills.policy" => "Required")),
+                    "group" => (tr!("Group · {}", "design"), tr!("skills.policy" => "Approved")),
+                    "managed" => (tr!("Managed by Pod"), String::new()),
+                    "mcp" => (tr!("Personal"), String::new()),
+                    _ => unreachable!(),
+                };
+                check(
+                    selected.scope_label == scope.as_str() && selected.policy == policy.as_str()
+                        && (filter != "mcp" || (selected.id == "timetable" && selected.meta == "HTTP")),
+                    &format!("{scene} localized detail metadata"),
+                );
                 shot(&dir, scene);
                 check(native_ui_checks::click("skills-back"), "return to skills list");
                 true
@@ -64,7 +92,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     }
     for (name, query) in [
         ("skills-11-missing", "no matching crossing".to_owned()),
-        ("skills-12-localized", clarp_core::tr!("Organization")),
+        ("skills-12-localized", tr!("Organization")),
         ("skills-13-english", "Organization".to_owned()),
     ] {
         let dir = out.to_owned();
@@ -87,9 +115,13 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             println!("inspector search {name} {} | {}", b.get_query(), rows.row_count());
             if name == "skills-11-missing" {
                 check(rows.row_count() == 0, "unmatched search has no results");
-            } else if name == "skills-13-english" {
+            } else {
                 check(rows.row_count() == 1 && rows.row_data(0).is_some_and(|row| row.name == "Brand style"),
-                    "English source search finds required skill");
+                    if name == "skills-13-english" {
+                        "English source search finds required skill"
+                    } else {
+                        "localized source search finds required skill"
+                    });
             }
             shot(&dir, name);
             true

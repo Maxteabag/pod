@@ -9970,7 +9970,7 @@ msgstr "Actual"
 
 #. Loaded Skills & Tools inspector filter chip for Pod-managed built-in skills; {} is the count
 msgid "Managed ({})"
-msgstr "Administrado ({})"
+msgstr "Gestionado ({})"
 
 #. Loaded Skills & Tools detail view, button returning to the full list of skills
 msgid "Back to list"
@@ -10012,3 +10012,30 @@ msgstr "Conexión"
 #: slint-app/ui/settings.slint
 msgid "Auto-update Host"
 msgstr "Actualizar el Host automáticamente"
+
+#. Loaded skills and tools, source label
+msgid "Personal"
+msgstr "Personal"
+
+#. Loaded skills and tools, source label, {} is the group name
+msgid "Group · {}"
+msgstr "Grupo · {}"
+
+#. Loaded skills and tools, source label
+msgid "Managed by Pod"
+msgstr "Gestionado por Pod"
+
+#. Loaded skills and tools, policy status
+msgctxt "skills.policy"
+msgid "Required"
+msgstr "Obligatorio"
+
+#. Loaded skills and tools, policy status
+msgctxt "skills.policy"
+msgid "Approved"
+msgstr "Aprobado"
+
+#. Loaded skills and tools, policy status
+msgctxt "skills.policy"
+msgid "Denied"
+msgstr "Denegado"

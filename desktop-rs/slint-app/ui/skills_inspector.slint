@@ -116,7 +116,7 @@ component SkillBadges inherits HorizontalLayout {
             }
             Text {
                 // i18n: Loaded Skills & Tools inspector pill indicating an organization-required locked skill or MCP tool
-                text: @tr("Required");
+                text: @tr("skills.policy" => "Required");
                 color: Palette.accent;
                 font-size: ChromeText.caption;
                 font-weight: 600;
@@ -464,7 +464,7 @@ export component SkillsInspector inherits Modal {
                                 Text {
                                     horizontal-stretch: 1;
                                     // i18n: Loaded Skills & Tools detail view policy fallback when an item is locked/required
-                                    text: SkillsInspectorBridge.selected-row.policy != "" ? SkillsInspectorBridge.selected-row.policy : @tr("Required");
+                                    text: SkillsInspectorBridge.selected-row.policy != "" ? SkillsInspectorBridge.selected-row.policy : @tr("skills.policy" => "Required");
                                     color: Palette.text;
                                     font-size: ChromeText.detail;
                                     wrap: word-wrap;

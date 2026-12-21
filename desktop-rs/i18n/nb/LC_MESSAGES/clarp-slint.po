@@ -9970,3 +9970,30 @@ msgstr "Tilkobling"
 #: slint-app/ui/settings.slint
 msgid "Auto-update Host"
 msgstr "Oppdater verten automatisk"
+
+#. Loaded skills and tools, source label
+msgid "Personal"
+msgstr "Personlig"
+
+#. Loaded skills and tools, source label, {} is the group name
+msgid "Group · {}"
+msgstr "Gruppe · {}"
+
+#. Loaded skills and tools, source label
+msgid "Managed by Pod"
+msgstr "Administrert av Pod"
+
+#. Loaded skills and tools, policy status
+msgctxt "skills.policy"
+msgid "Required"
+msgstr "Påkrevd"
+
+#. Loaded skills and tools, policy status
+msgctxt "skills.policy"
+msgid "Approved"
+msgstr "Godkjent"
+
+#. Loaded skills and tools, policy status
+msgctxt "skills.policy"
+msgid "Denied"
+msgstr "Avvist"
