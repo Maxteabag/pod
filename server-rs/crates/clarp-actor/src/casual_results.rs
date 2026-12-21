@@ -109,6 +109,9 @@ pub(super) fn checkout_guidance(request: &str) -> &'static str {
         "In JavaScript, assign Promise.resolve().then(() => pay()).finally(clearPending) ",
         "to the shared slot. Calling pay() immediately can clear the slot before assignment on a synchronous throw. ",
         "Clear the slot on either outcome. Never latch success across orders or return early success to a duplicate caller. ",
+        "Apply the same rule during service repairs and refactors. Avoid an immediately invoked async function: ",
+        "it calls pay before publication. Check both callers remain pending until the same callback settles, ",
+        "then both observe its actual success or failure. A distinct order must not share the first result. ",
         "Use a controlled local test callback only. Never make a real charge. ",
         "Test two callers and synchronous re-entry. Check for one invocation and the same rejection for both callers, ",
         "including a synchronous throw. Then retry twice together and verify one fresh invocation succeeds. ",
@@ -141,10 +144,16 @@ fn casual_checkout_service_repair_covers_synchronous_failure_before_retry() {
     let brief = "First run python3 replay.py and let it finish. Then debug all failures across the checkout service, fix the root causes per current docs, run tests and report evidence.";
     let (check, repair) = crate::casual_check::split(brief).unwrap();
     assert!(checkout_guidance(check).is_empty());
-    for request in [repair, "Clean up the checkout flow and add a theme toggle."] {
+    let extraction = format!("{repair} Extract the tax helper into a separate module.");
+    for request in [
+        repair,
+        extraction.as_str(),
+        "Clean up the checkout flow and add a theme toggle.",
+    ] {
         let guidance = checkout_guidance(request);
         assert!(guidance.contains("Promise.resolve().then(() => pay())"));
         assert!(guidance.contains("synchronous throw"));
+        assert!(guidance.contains("both callers remain pending"));
         assert!(guidance.contains("one fresh invocation"));
         assert!(guidance.contains("Never make a real charge"));
     }

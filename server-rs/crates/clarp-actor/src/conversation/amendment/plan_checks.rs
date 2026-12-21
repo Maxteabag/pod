@@ -7,6 +7,10 @@ pub(super) fn reuse_candidate(text: &str) -> bool {
     lower.contains("expir") && lower.contains("code") && lower.contains("reused")
 }
 
+fn markdown_path(file: &str) -> bool {
+    file.ends_with(".md") && !file.contains(['`', ' ', '|'])
+}
+
 fn qualify_reuse(line: &str) -> Option<String> {
     let lower = line.to_ascii_lowercase();
     let start = [
@@ -18,6 +22,7 @@ fn qualify_reuse(line: &str) -> Option<String> {
         "this is also why ",
         "this is why ",
         "this was also why ",
+        "this was the cause of ",
         "this also explains ",
         "this also fixes ",
         "this also covers ",
@@ -40,21 +45,30 @@ fn qualify_reuse(line: &str) -> Option<String> {
     let (claim, end) = statement(&lower[start..]);
     // Keep a trailing Markdown incident reference attached to the
     // reported symptom. A period in its filename is not a sentence end.
-    let (claim, reference) = claim
+    let body = claim
         .rsplit_once(" (`")
-        .filter(|(_, path)| {
-            path.strip_suffix("`)")
-                .is_some_and(|file| file.ends_with(".md") && !file.contains(['`', ' ', '|']))
+        .filter(|(_, path)| path.strip_suffix("`)").is_some_and(markdown_path))
+        .or_else(|| {
+            claim
+                .rsplit_once(" in `")
+                .filter(|(_, path)| path.strip_suffix('`').is_some_and(markdown_path))
         })
-        .map_or((claim, ""), |(body, _)| {
-            (body, &line[start + body.len()..start + claim.len()])
-        });
+        .map_or(claim, |(body, _)| body);
+    let reference = &line[start + body.len()..start + claim.len()];
     // A reference to an incident report is not a reproduction. Keep
     // conditional statements and evidence-bearing suffixes intact.
-    let assertion = claim.strip_suffix(" in the incident").unwrap_or(claim);
-    if !assertion.ends_with("reused")
-        || !claim.contains("codes ")
-        || claim.contains(['|', '`', '"', '“', '”', '?'])
+    let assertion = body.strip_suffix(" in the incident").unwrap_or(body);
+    let quoted = assertion
+        .strip_suffix(" incident")
+        .unwrap_or(assertion)
+        .split_once('"')
+        .and_then(|(_, symptom)| symptom.strip_suffix('"'))
+        .filter(|symptom| !symptom.contains('"'));
+    let symptom = quoted.unwrap_or(assertion);
+    let repeat = (symptom.ends_with("reused") && symptom.contains("codes "))
+        || (symptom.contains("reused ") && symptom.ends_with(" gift codes"));
+    if !repeat
+        || symptom.contains(['|', '`', '"', '“', '”', '?'])
         || [" not ", " never ", " might ", " possibly ", " maybe "]
             .iter()
             .any(|word| claim.contains(word))
@@ -211,6 +225,9 @@ mod tests {
         assert_eq!(text, once);
         for attribution in [
             "That's how expired gift codes could be reused.",
+            "This was the cause of reused expired gift codes.",
+            "This also covers \"expired gift codes can be reused\" in `docs/incident.md`.",
+            "This also fixes the \"expired gift codes can be reused\" incident.",
             "This also matches the incident note about expired gift codes being reused.",
             "That's also how expired gift codes were being reused (`docs/incident.md`).",
         ] {

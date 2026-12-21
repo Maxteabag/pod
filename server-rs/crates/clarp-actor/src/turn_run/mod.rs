@@ -363,6 +363,7 @@ impl Actor {
         let fork_note = self.fork_note(turn, bare || opening.is_some(), out, now_ms)?;
         let told = self.profile.told.as_ref().filter(|_| !bare);
         let mut casual_text = false;
+        let mut batches = crate::commands::progress::BatchMemory::default();
         let reminder = if !bare && self.profile.hides_coordination
             && told.is_some_and(|told| told.coordination_hidden)
             && let Ok(Some(agent_id)) = self.mark(turn.0)
@@ -387,6 +388,13 @@ impl Actor {
                 casual_text = message.text_chat && message.origin.is_user() && opening.is_none();
                 if casual_text {
                     let mut reminder = view.reminder(&self.profile.session);
+                    if !checking && writer.is_none() && attempt == 1
+                        && together.is_empty() && carried_join_messages.is_empty()
+                        && message.origin.is_user_send() && message.sender.is_none()
+                        && !message.in_call() && recovering.is_none() && !resuming && !resumed_by_transit
+                    {
+                        batches.prepare(&message.text, &mut reminder);
+                    }
                     let newest = carried_join_messages.last().or_else(|| together.last()).unwrap_or(&message);
                     if newest.origin.is_user_send() && newest.sender.is_none() && !newest.in_call() {
                         reminder.push_str(&casual_brief::guidance(&newest.text));
@@ -554,7 +562,7 @@ impl Actor {
         let in_call = opening.is_some() || message.in_call();
         let said = Unfollowed::from_log(unfollowed(self.recorder.log(), turn)?);
         self.live = Some(LiveTurn {
-            batches: Default::default(),
+            batches,
             checking,
             plan_check: if casual_text { plan_check } else { None },
             amendment,
