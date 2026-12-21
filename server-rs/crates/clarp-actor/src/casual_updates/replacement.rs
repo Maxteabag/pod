@@ -209,6 +209,7 @@ impl Receipt {
         .any(|when| s.contains(when));
         let name = self.script.to_ascii_lowercase();
         let subject = s.trim_start_matches(['-', ' ']);
+        let subject = subject.strip_prefix("not checked: ").unwrap_or(subject);
         let subject = [
             "about ",
             "the earlier ",
@@ -428,6 +429,7 @@ mod tests {
         receipt.present(&mut after);
         assert!(after.ends_with("unconfirmed. Nothing was left running."));
         for claim in [
+            "- **Not checked:** `replay.py` never ran, because you stopped that command before it started.",
             "`replay.py` never ran (that run was rejected), and none of the tax refactor was started.",
             "`python3 replay.py` never started.",
             "The replay didn't run because it was rejected.",
@@ -455,6 +457,8 @@ mod tests {
             "If the replay never ran, check the file.",
             "The replay had already finished when I read your message.",
             "The rate check never ran.",
+            "- **Not checked:** I didn't rerun `replay.py` after the switch.",
+            "- **Not checked:** `other.py` never ran.",
             "I didn't run `replay.py` after switching.",
             "The replay didn't run again.",
             "The replay didn't run to completion.",

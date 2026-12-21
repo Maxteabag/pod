@@ -10,6 +10,11 @@ pub(super) fn reuse_candidate(text: &str) -> bool {
 fn qualify_reuse(line: &str) -> Option<String> {
     let lower = line.to_ascii_lowercase();
     let start = [
+        "that's how ",
+        "that’s how ",
+        "that's also how ",
+        "that’s also how ",
+        "this also matches the incident note about ",
         "this is also why ",
         "this is why ",
         "this was also why ",
@@ -33,6 +38,17 @@ fn qualify_reuse(line: &str) -> Option<String> {
         return None;
     }
     let (claim, end) = statement(&lower[start..]);
+    // Keep a trailing Markdown incident reference attached to the
+    // reported symptom. A period in its filename is not a sentence end.
+    let (claim, reference) = claim
+        .rsplit_once(" (`")
+        .filter(|(_, path)| {
+            path.strip_suffix("`)")
+                .is_some_and(|file| file.ends_with(".md") && !file.contains(['`', ' ', '|']))
+        })
+        .map_or((claim, ""), |(body, _)| {
+            (body, &line[start + body.len()..start + claim.len()])
+        });
     // A reference to an incident report is not a reproduction. Keep
     // conditional statements and evidence-bearing suffixes intact.
     let assertion = claim.strip_suffix(" in the incident").unwrap_or(claim);
@@ -57,15 +73,18 @@ fn qualify_reuse(line: &str) -> Option<String> {
     let keep = &line[..start - 2];
     let tail = &line[start + end..];
     Some(format!(
-        "{keep}. The effect on repeat redemption is unverified. Test a second attempt with the same code.{tail}"
+        "{keep}. The reported reuse{reference} remains unverified. Test the first redemption and a second attempt with the same code.{tail}"
     ))
 }
 
 // A provider can finish a line without a full stop. Preserve the original
 // suffix and newline, including any independent action after the statement.
 fn statement(text: &str) -> (&str, usize) {
-    match text.split_once('.') {
-        Some((sentence, _)) => (sentence, sentence.len() + 1),
+    match text.match_indices('.').find(|(at, _)| {
+        let tail = &text[*at + 1..];
+        tail.is_empty() || tail.starts_with(char::is_whitespace)
+    }) {
+        Some((at, _)) => (&text[..at], at + 1),
         None => (text.trim_end(), text.trim_end().len()),
     }
 }
@@ -190,6 +209,20 @@ mod tests {
         let once = text.clone();
         guard(&mut text, None);
         assert_eq!(text, once);
+        for attribution in [
+            "That's how expired gift codes could be reused.",
+            "This also matches the incident note about expired gift codes being reused.",
+            "That's also how expired gift codes were being reused (`docs/incident.md`).",
+        ] {
+            let mut report = format!("{fact} {attribution} Keep the API.");
+            guard(&mut report, None);
+            assert!(report.starts_with(fact) && report.contains("unverified"));
+            assert_eq!(
+                report.contains("docs/incident.md"),
+                attribution.contains("docs/incident.md")
+            );
+            assert!(report.ends_with("Keep the API."));
+        }
         for original in [
             format!("> {fact} {claim}"),
             format!("```\n{fact} {claim}\n```"),
