@@ -1,5 +1,6 @@
 //! Fresh fake Host and real window per gallery walk. Set CLARP_CHECK_THEME
 //! to a catalog ID and CLARP_CHECK_SCALE to the desired UI percentage.
+mod bindings;
 mod connection;
 mod dashboard;
 pub(super) mod edges;
@@ -116,6 +117,7 @@ pub(super) fn start(name: &str, out: String) {
         "gallery-values" | "gallery-values-fit" => {
             values::stages(&mut stages, &out, name == "gallery-values-fit")
         }
+        "gallery-bindings" => bindings::stages(&mut stages, &out),
         "gallery-options" => options::stages(&mut stages, &out),
         "gallery-connection" => connection::stages(&mut stages, &out),
         "gallery-connection-scope" => connection::scope::stages(&mut stages, &out),
