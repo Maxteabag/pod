@@ -184,6 +184,9 @@ pub(in crate::artifact_panel) fn open_item(app: &App, window: &AppWindow, id: &s
                 // File previews and direct summaries still use bare-ID APIs.
                 _ if !crate::artifacts_view::can_use_id(&engine, id, &row) => None,
                 PanelRoute::Form => Some(Item::Form(row.into_owned())),
+                PanelRoute::Pdf | PanelRoute::ImageFile
+                    if clarp_presenter::artifact_panel::artifact_file_url(&row).is_none() =>
+                    Some(Item::Summary(row.into_owned())),
                 PanelRoute::Pdf => Some(Item::Pdf),
                 PanelRoute::ImageFile => Some(Item::Image),
                 PanelRoute::Media(kind) => Some(Item::Media(row.into_owned(), kind)),
@@ -195,7 +198,7 @@ pub(in crate::artifact_panel) fn open_item(app: &App, window: &AppWindow, id: &s
         Some(Item::Native) => super::super::open_native(app, window, id, session),
         Some(Item::Report) => crate::updates_view::open_report(app, window, id, session),
         Some(Item::Form(row)) => {
-            show_inline_summary(app, window, &row, false);
+            show_inline_summary(app, window, &row);
             let bridge = window.global::<ArtifactPanelBridge>();
             bridge.set_form_item(crate::ArtifactItem::default());
             bridge.set_mode("form".into());
@@ -204,13 +207,49 @@ pub(in crate::artifact_panel) fn open_item(app: &App, window: &AppWindow, id: &s
         }
         Some(Item::Pdf) => open_pdf(app, window, id),
         Some(Item::Image) => open_image_file(app, window, id),
-        Some(Item::Summary(row)) => show_inline_summary(app, window, &row, true),
+        Some(Item::Summary(row)) => show_inline_summary(app, window, &row),
         Some(Item::Media(row, kind)) => {
-            show_inline_summary(app, window, &row, !cfg!(feature = "embedded-webview"));
+            use clarp_presenter::artifact_panel::MediaKind;
+            if matches!(kind, MediaKind::Text | MediaKind::Markdown | MediaKind::Html)
+                && clarp_presenter::artifact_panel::artifact_file_url(&row).is_none()
+                && let Some(body) = row["content"].as_str().filter(|body| !body.trim().is_empty())
+            {
+                let title = ["title", "file_name"].into_iter()
+                    .find_map(|key| row[key].as_str().filter(|s| !s.is_empty())).unwrap_or(id);
+                let blocks = if kind == MediaKind::Text {
+                    vec![MessageBlock {
+                        kind: "code".into(),
+                        language: "text".into(),
+                        text: body.into(),
+                        ..MessageBlock::default()
+                    }]
+                } else {
+                    let html;
+                    let markdown = if kind == MediaKind::Html {
+                        html = crate::updates_view::html_markdown(body);
+                        html.as_str()
+                    } else {
+                        body
+                    };
+                    clarp_engine::blocks::blocks(markdown).iter()
+                        .map(|block| crate::view::message_block(block, false)).collect::<Vec<_>>()
+                };
+                if *app.overlay.borrow() != "report" {
+                    crate::commands::open_overlay(app, window, "report");
+                }
+                show_report(app, window, id, title, "", "file", false, false, 0,
+                    ModelRc::new(VecModel::from(blocks)), "");
+                let bridge = window.global::<ArtifactPanelBridge>();
+                bridge.set_read_only(true);
+                bridge.set_can_open_external(false);
+                return;
+            }
+            show_inline_summary(app, window, &row);
             #[cfg(feature = "embedded-webview")]
-            super::super::media::open(app, window, &row, kind);
-            #[cfg(not(feature = "embedded-webview"))]
-            let _ = kind;
+            if clarp_presenter::artifact_panel::artifact_file_url(&row).is_some()
+            {
+                super::super::media::open(app, window, &row, kind);
+            }
         }
         None => unavailable(app),
     }

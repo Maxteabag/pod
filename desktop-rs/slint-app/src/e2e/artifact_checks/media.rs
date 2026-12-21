@@ -21,7 +21,7 @@ pub(super) fn audio_stages(out: &str) -> Vec<Stage> {
             check(brief.label == "AUDIO" && brief.title.starts_with("This morning's stand-up") && brief.action == "Play", &format!("an audio card keeps its title and offers to play: {:?} {:?}", brief.title, brief.action));
             check(brief.media_state == "idle" && brief.media_length == "1:12", &format!("idle, with its length: {:?} {:?}", brief.media_state, brief.media_length));
             let elsewhere = card(window, "aud-elsewhere").expect("elsewhere");
-            check(elsewhere.media_text == "Audio unavailable" && elsewhere.action.is_empty(), &format!("audio not on the Host cannot play: {:?}", elsewhere.media_text));
+            check(elsewhere.media_text == "Audio unavailable" && !elsewhere.action.is_empty(), &format!("audio not on the Host cannot play: {:?}", elsewhere.media_text));
             app.focus_transcript();
             true
         })),
@@ -131,7 +131,7 @@ pub(super) fn video_stages(out: &str) -> Vec<Stage> {
             check(demo.label == "VIDEO" && demo.action == "Play video" && demo.media_length == "1:35", &format!("a video offers to play, with its length: {:?} {:?}", demo.action, demo.media_length));
             check(!demo.has_poster, "its poster is still on its way (the Host is slow)");
             let none = card(window, "vid-none").expect("none");
-            check(none.media_text == "Video unavailable" && none.action.is_empty(), &format!("no url, nothing to play: {:?}", none.media_text));
+            check(none.media_text == "Video unavailable" && !none.action.is_empty(), &format!("no url, nothing to play: {:?}", none.media_text));
             app.focus_transcript();
             true
         })),
@@ -207,7 +207,7 @@ pub(super) fn file_stages(out: &str) -> Vec<Stage> {
             check(pdf.label == "FILE" && pdf.title == "contract-2026-signed.pdf" && pdf.file_info == "PDF · 1.2 MB" && pdf.action == "Open file", &format!("a file, named, its kind and size: {:?} {:?} {:?}", pdf.title, pdf.file_info, pdf.action));
             check(card(window, "file-csv").is_some_and(|c| c.file_info == "CSV · 2.0 KB"), "a small one in KB");
             let elsewhere = card(window, "file-elsewhere").expect("elsewhere");
-            check(elsewhere.action.is_empty() && elsewhere.file_info.starts_with("File unavailable"), &format!("a file not on the Host cannot open: {:?}", elsewhere.file_info));
+            check(!elsewhere.action.is_empty() && elsewhere.file_info.starts_with("File unavailable"), &format!("an off-Host file only offers its overview: {:?}", elsewhere.file_info));
             app.focus_transcript();
             true
         })),
@@ -230,25 +230,30 @@ pub(super) fn file_stages(out: &str) -> Vec<Stage> {
             headless::press("o");
             true
         })),
-        ("file opens", Box::new(move |_, window, elapsed| {
-            let found = opened().into_iter().find(|u| u.starts_with("file://") && u.ends_with("contract-2026-signed.pdf"));
-            let Some(url) = found else {
-                return elapsed > Duration::from_secs(4) && { check(false, &format!("O opens the file with the desktop's app: {:?}", opened())); true };
-            };
+        ("file opens", Box::new(move |app, window, elapsed| {
+            let panel = window.global::<crate::ArtifactPanelBridge>();
             let fetched = crate::e2e::requests("GET", "/media/pdf1");
-            check(fetched.last().is_some_and(|r| r["authorization"] == "Bearer probe-token"), "the file comes from the Host with the app's token");
-            check(std::fs::read(url.trim_start_matches("file://")).is_ok_and(|b| b.starts_with(b"%PDF")), "saved whole under its own name");
-            check(card(window, "file-pdf").is_some_and(|c| c.status_text == "Opened"), "the card says it opened");
+            if !panel.get_open() || panel.get_mode() != "pdf" || fetched.is_empty() {
+                return elapsed > Duration::from_secs(4) && { check(false, "O previews the PDF in Canvas"); true };
+            }
+            check(fetched.last().is_some_and(|r| r["authorization"] == "Bearer probe-token"), "Canvas fetches the PDF from its Host");
             shot(&out, "artifacts-12-file");
+            crate::artifact_panel::close(app, window);
             window.global::<ArtifactBridge>().invoke_open("file-gone".into());
             true
         })),
-        ("file gone", Box::new(|_, window, elapsed| {
+        ("open original file", Box::new(|_, window, _| {
+            let panel = window.global::<crate::ArtifactPanelBridge>();
+            if !panel.get_open() || panel.get_overview_kind() != "file" { return false; }
+            super::super::native_ui_checks::click("overview-open")
+        })),
+        ("file gone", Box::new(|app, window, elapsed| {
             let gone = card(window, "file-gone").map(|c| c.status_text.to_string()).unwrap_or_default();
             if !gone.starts_with("Couldn't download") {
                 return elapsed > Duration::from_secs(3) && { check(false, &format!("an expired file says so: {gone:?}")); true };
             }
-            check(gone.contains("404"), &format!("an expired file says why, and O tries again: {gone:?}"));
+            check(gone.contains("404"), &format!("an expired file says why: {gone:?}"));
+            crate::artifact_panel::close(app, window);
             true
         })),
     ]);
