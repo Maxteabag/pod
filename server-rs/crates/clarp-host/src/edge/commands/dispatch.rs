@@ -512,6 +512,12 @@ pub(in crate::edge) async fn send_as_with(
             });
         }
     }
+    if plain
+        && guard.is_none()
+        && let Some(handled) = crate::casual_director::on_user_message(app, &member, &message).await
+    {
+        return Ok(handled);
+    }
     let marks = clarp_actor::Marks {
         coordination,
         trace_named: made.trace_named,

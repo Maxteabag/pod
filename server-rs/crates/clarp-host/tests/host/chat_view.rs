@@ -321,3 +321,58 @@ fn only_new_user_text_turns_get_the_enabled_instruction() {
         assert!(host.turns(session).iter().any(|row| row["text"] == text));
     }
 }
+
+#[test]
+fn casual_view_persists_and_projects_without_tell_user_reminder() {
+    let place = Place::new("chat-view-casual");
+    let claude = place.root.join("claude");
+    program(&claude, CLAUDE);
+    std::fs::write(place.root.join("finish"), []).unwrap();
+    let world = [("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())];
+    let start = || place.start_in("", &[], &world);
+    let host = start();
+    let made = host.post("/agents", json!({"name": "Shop", "backend": "claude"}));
+    let session = made["session"].as_str().unwrap();
+
+    assert_eq!(
+        host.post(
+            "/agent-chat-view",
+            json!({"session": session, "chat_view": "casual"})
+        ),
+        json!({"ok": true, "session": session, "chat_view": "casual"})
+    );
+    let snapshot_view = host.get("/agents/snapshot")["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["session"] == session)
+        .unwrap()["chat_view"]
+        .clone();
+    assert_eq!(snapshot_view, "casual");
+
+    host.send(session, "Check the repo.", "casual-view");
+    wait_for("casual turn completion", || host.state(session) == "done");
+
+    let casual_log = host.get(&format!("/log?session={session}&view=casual&limit=10"));
+    assert_eq!(casual_log["view"], "casual");
+    let rows = casual_log["turns"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|row| row["view"] == "casual"));
+    assert_eq!(rows[0]["text"], "Check the repo.");
+    assert_eq!(rows[1]["text"], "One file.");
+
+    let prompts = std::fs::read_to_string(place.root.join("prompts.jsonl")).unwrap();
+    let prompt: String = serde_json::from_str(prompts.lines().next().unwrap()).unwrap();
+    assert!(!prompt.contains("pod-admin tell-user"));
+
+    host.kill();
+    let restarted = start();
+    let persisted = restarted.get("/agents/snapshot")["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["session"] == session)
+        .unwrap()["chat_view"]
+        .clone();
+    assert_eq!(persisted, "casual");
+}
