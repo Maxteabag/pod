@@ -2017,6 +2017,8 @@ class Handler(BaseHTTPRequestHandler):
         failure = failures.get(url.path)
         if failure and failure[1] > 0:
             failure[1] -= 1
+            if len(failure) > 2 and failure[2] is not None:
+                return self.reply(failure[0], failure[2])
             return self.reply(failure[0], {"error": "Gateway Timeout"})
         if url.path.startswith("/terminal/"):
             return serve_terminal(self, unquote(url.path[len("/terminal/"):]))
