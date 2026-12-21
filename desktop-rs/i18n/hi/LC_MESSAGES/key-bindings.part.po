@@ -25,3 +25,143 @@ msgstr "प्रोफ़ाइल JSON (इंपोर्ट या एक्
 #. Key bindings editor
 msgid "Intentions search"
 msgstr "इरादों की खोज"
+
+#. Keyboard shortcut action
+msgid "Stop audio playback"
+msgstr "ऑडियो चलाना रोकें"
+
+#. Keyboard shortcut action
+msgid "Next artifact card"
+msgstr "अगला आर्टिफ़ैक्ट कार्ड"
+
+#. Keyboard shortcut action
+msgid "Previous artifact card"
+msgstr "पिछला आर्टिफ़ैक्ट कार्ड"
+
+#. Keyboard shortcut action
+msgid "Open selected artifact"
+msgstr "चुना हुआ आर्टिफ़ैक्ट खोलें"
+
+#. Keyboard shortcut action
+msgid "Select next chat in sidebar"
+msgstr "साइडबार में अगली चैट चुनें"
+
+#. Keyboard shortcut action
+msgid "Select previous chat in sidebar"
+msgstr "साइडबार में पिछली चैट चुनें"
+
+#. Keyboard shortcut action
+msgid "Open selected chat"
+msgstr "चुनी हुई चैट खोलें"
+
+#. Keyboard shortcut action
+msgid "Next profile row"
+msgstr "प्रोफ़ाइल की अगली पंक्ति"
+
+#. Keyboard shortcut action
+msgid "Previous profile row"
+msgstr "प्रोफ़ाइल की पिछली पंक्ति"
+
+#. Keyboard shortcut action
+msgid "Next profile card"
+msgstr "अगला प्रोफ़ाइल कार्ड"
+
+#. Keyboard shortcut action
+msgid "Previous profile card"
+msgstr "पिछला प्रोफ़ाइल कार्ड"
+
+#. Keyboard shortcut action
+msgid "Open selected profile item"
+msgstr "प्रोफ़ाइल में चुना हुआ आइटम खोलें"
+
+#. Keyboard shortcut action
+msgid "Previous profile option"
+msgstr "प्रोफ़ाइल का पिछला विकल्प"
+
+#. Keyboard shortcut action
+msgid "Next profile option"
+msgstr "प्रोफ़ाइल का अगला विकल्प"
+
+#. Keyboard shortcut action
+msgid "Next backend"
+msgstr "अगला बैकएंड"
+
+#. Keyboard shortcut action
+msgid "Previous backend"
+msgstr "पिछला बैकएंड"
+
+#. Keyboard shortcut action
+msgid "Choose selected backend"
+msgstr "चुना हुआ बैकएंड इस्तेमाल करें"
+
+#. Keyboard shortcut action
+msgid "Update preview build"
+msgstr "प्रीव्यू संस्करण अपडेट करें"
+
+#. Keyboard shortcut action
+msgid "Focus chat pane"
+msgstr "चैट पैनल पर फ़ोकस करें"
+
+#. Keyboard shortcut action
+msgid "Zoom in on chat"
+msgstr "चैट ज़ूम इन करें"
+
+#. Keyboard shortcut action
+msgid "Zoom out of chat"
+msgstr "चैट ज़ूम आउट करें"
+
+#. Keyboard shortcut action
+msgid "Reset chat zoom"
+msgstr "चैट का ज़ूम रीसेट करें"
+
+#. Keyboard shortcut action
+msgid "Increase interface size"
+msgstr "इंटरफ़ेस का आकार बढ़ाएँ"
+
+#. Keyboard shortcut action
+msgid "Decrease interface size"
+msgstr "इंटरफ़ेस का आकार घटाएँ"
+
+#. Keyboard shortcut action
+msgid "Snooze chat until later today"
+msgstr "चैट को आज बाद तक स्नूज़ करें"
+
+#. Keyboard shortcut action
+msgid "Search chats"
+msgstr "चैट खोजें"
+
+#. Keyboard shortcut action
+msgid "Choose model"
+msgstr "मॉडल चुनें"
+
+#. Keyboard shortcut action
+msgid "Workspace menu"
+msgstr "कार्यस्थान मेन्यू"
+
+#. Keyboard shortcut action
+msgid "Move pane left"
+msgstr "पैनल बाईं ओर ले जाएँ"
+
+#. Keyboard shortcut action
+msgid "Move pane right"
+msgstr "पैनल दाईं ओर ले जाएँ"
+
+#. Keyboard shortcut action
+msgid "Move pane up"
+msgstr "पैनल ऊपर ले जाएँ"
+
+#. Keyboard shortcut action
+msgid "Move pane down"
+msgstr "पैनल नीचे ले जाएँ"
+
+#. Keyboard shortcut action
+msgid "Flip split"
+msgstr "विभाजन की दिशा बदलें"
+
+#. Keyboard shortcut action
+msgid "Chat artifacts"
+msgstr "चैट के आर्टिफ़ैक्ट"
+
+#. Keyboard shortcut action
+msgid "Open in floating player"
+msgstr "फ़्लोटिंग प्लेयर में खोलें"

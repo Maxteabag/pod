@@ -25,3 +25,143 @@ msgstr "Profil JSON (importer ou exporter)"
 #. Key bindings editor
 msgid "Intentions search"
 msgstr "Recherche d’intentions"
+
+#. Keyboard shortcut action
+msgid "Stop audio playback"
+msgstr "Arrêter la lecture audio"
+
+#. Keyboard shortcut action
+msgid "Next artifact card"
+msgstr "Carte d’artefact suivante"
+
+#. Keyboard shortcut action
+msgid "Previous artifact card"
+msgstr "Carte d’artefact précédente"
+
+#. Keyboard shortcut action
+msgid "Open selected artifact"
+msgstr "Ouvrir l’artefact sélectionné"
+
+#. Keyboard shortcut action
+msgid "Select next chat in sidebar"
+msgstr "Sélectionner la discussion suivante dans la barre latérale"
+
+#. Keyboard shortcut action
+msgid "Select previous chat in sidebar"
+msgstr "Sélectionner la discussion précédente dans la barre latérale"
+
+#. Keyboard shortcut action
+msgid "Open selected chat"
+msgstr "Ouvrir la discussion sélectionnée"
+
+#. Keyboard shortcut action
+msgid "Next profile row"
+msgstr "Ligne suivante du profil"
+
+#. Keyboard shortcut action
+msgid "Previous profile row"
+msgstr "Ligne précédente du profil"
+
+#. Keyboard shortcut action
+msgid "Next profile card"
+msgstr "Carte suivante du profil"
+
+#. Keyboard shortcut action
+msgid "Previous profile card"
+msgstr "Carte précédente du profil"
+
+#. Keyboard shortcut action
+msgid "Open selected profile item"
+msgstr "Ouvrir l’élément sélectionné du profil"
+
+#. Keyboard shortcut action
+msgid "Previous profile option"
+msgstr "Option précédente du profil"
+
+#. Keyboard shortcut action
+msgid "Next profile option"
+msgstr "Option suivante du profil"
+
+#. Keyboard shortcut action
+msgid "Next backend"
+msgstr "Backend suivant"
+
+#. Keyboard shortcut action
+msgid "Previous backend"
+msgstr "Backend précédent"
+
+#. Keyboard shortcut action
+msgid "Choose selected backend"
+msgstr "Utiliser le backend sélectionné"
+
+#. Keyboard shortcut action
+msgid "Update preview build"
+msgstr "Mettre à jour la version préliminaire"
+
+#. Keyboard shortcut action
+msgid "Focus chat pane"
+msgstr "Activer le volet de discussion"
+
+#. Keyboard shortcut action
+msgid "Zoom in on chat"
+msgstr "Agrandir la discussion"
+
+#. Keyboard shortcut action
+msgid "Zoom out of chat"
+msgstr "Réduire la discussion"
+
+#. Keyboard shortcut action
+msgid "Reset chat zoom"
+msgstr "Réinitialiser le zoom de la discussion"
+
+#. Keyboard shortcut action
+msgid "Increase interface size"
+msgstr "Agrandir l’interface"
+
+#. Keyboard shortcut action
+msgid "Decrease interface size"
+msgstr "Réduire l’interface"
+
+#. Keyboard shortcut action
+msgid "Snooze chat until later today"
+msgstr "Reporter la discussion à plus tard dans la journée"
+
+#. Keyboard shortcut action
+msgid "Search chats"
+msgstr "Rechercher des discussions"
+
+#. Keyboard shortcut action
+msgid "Choose model"
+msgstr "Choisir un modèle"
+
+#. Keyboard shortcut action
+msgid "Workspace menu"
+msgstr "Menu de l’espace de travail"
+
+#. Keyboard shortcut action
+msgid "Move pane left"
+msgstr "Déplacer le volet vers la gauche"
+
+#. Keyboard shortcut action
+msgid "Move pane right"
+msgstr "Déplacer le volet vers la droite"
+
+#. Keyboard shortcut action
+msgid "Move pane up"
+msgstr "Déplacer le volet vers le haut"
+
+#. Keyboard shortcut action
+msgid "Move pane down"
+msgstr "Déplacer le volet vers le bas"
+
+#. Keyboard shortcut action
+msgid "Flip split"
+msgstr "Changer l’orientation de la séparation"
+
+#. Keyboard shortcut action
+msgid "Chat artifacts"
+msgstr "Artefacts de la discussion"
+
+#. Keyboard shortcut action
+msgid "Open in floating player"
+msgstr "Ouvrir dans le lecteur flottant"

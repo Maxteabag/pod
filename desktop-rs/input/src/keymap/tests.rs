@@ -106,6 +106,18 @@ fn the_bar_names_stop_while_the_agent_works() {
 }
 
 #[test]
+fn editor_clashes_distinguish_short_labels_without_changing_key_hints() {
+    for (action, name) in [("profile-left", "Previous profile option"), ("profile-right", "Next profile option")] {
+        assert_eq!(definition(action).unwrap().label, "Change");
+        let clash = Refusal::Clash(vec![Clash { state: "profile", key: "J".into(), actions: [action, "profile-enter"] }]);
+        assert_eq!(clash.to_string(), format!("J is assigned to {name} (Agent profile)"));
+    }
+    assert_eq!(definition("stop-agent").unwrap().label, "Stop");
+    assert_eq!(editor_label("stop-agent").as_deref(), Some("Stop agent"));
+    assert_eq!(editor_label("artifact-stop").as_deref(), Some("Stop audio playback"));
+}
+
+#[test]
 fn conflict_names_the_parent_once_and_keeps_independent_contexts() {
     let conflict = add(&Overrides::new(), "next-agent", "main", "Ctrl+J").unwrap_err();
     let key = display("Ctrl+J");

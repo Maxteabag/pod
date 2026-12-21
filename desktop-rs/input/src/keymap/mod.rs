@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 pub use defaults::{Binding, CONTEXTS, Facts, Guard, STATES, context_name};
 #[allow(unused_imports)]
 pub use editing::{
-    Clash, KeyInput, NamedKey, Refusal, add, clashes, customised, display, export, from_settings,
+    Clash, KeyInput, NamedKey, Refusal, add, clashes, customised, display, editor_label, export, from_settings,
     import, mac_system_chord, normalize_chord, parse_key, remove, reset, take_over, to_settings,
 };
 

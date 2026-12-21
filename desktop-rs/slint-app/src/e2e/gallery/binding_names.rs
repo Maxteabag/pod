@@ -18,6 +18,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             names.entry(row.label.to_string()).or_default().push(row.action.to_string());
         }
         println!("shortcut labels {} actions {}", names.len(), rows.row_count());
+        check(names.len() == rows.row_count(), "each shortcut action has a distinct name");
         for (label, ids) in names.iter().filter(|(_, ids)| ids.len() > 1) {
             println!("shared shortcut {label} = {}", ids.join(", "));
         }
@@ -33,6 +34,10 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         ("names-07-profile", "profile-", "profile-left", "profile", false),
         ("names-08-left", "profile-", "profile-left", "profile", true),
         ("names-09-right", "profile-", "profile-right", "profile", true),
+        ("names-10-player", "artifact-expand", "artifact-expand", "main", false),
+        ("names-11-panes", "move-pane", "move-pane-down", "main", false),
+        ("names-12-zoom", "chat-zoom", "chat-zoom-in", "main", false),
+        ("names-13-interface", "ui-", "ui-larger", "main", false),
     ] {
         stages.push(("filter shortcut names", Box::new(move |_, w, _| {
             let editor = w.global::<KeymapBridge>();
@@ -40,7 +45,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 return false;
             }
             if editor.get_context() != crate::keymap::context_name(scope).as_str() {
-                headless::press(Key::LeftArrow);
+                headless::press(if scope == "main" { Key::RightArrow } else { Key::LeftArrow });
                 return false;
             }
             headless::press("/");
@@ -82,6 +87,9 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             }
             let bounds = native_ui_checks::element(&format!("keymap-action:{target}")).map(|e| rect(&e));
             check(in_window(w, bounds), &format!("{name} reaches {target} at {bounds:?}"));
+            if capture {
+                check(b.get_status().contains(row.label.as_str()), &format!("{name} prompt names the selected action"));
+            }
             check(b.get_error().is_empty() && !row.custom, &format!("{name} preserves the defaults"));
             println!("shortcut {name} {target} label={} keys={} context={} status={}",
                 row.label, row.keys, b.get_context(), b.get_status());
