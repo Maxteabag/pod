@@ -1,7 +1,7 @@
 //! Checks for painted edges, independent of palette and scale. The
 //! Slint compiler cannot infer that a focus ring is a second outline
 //! of the same surface, or that an underline needs to follow an arc.
-use super::{Node, binding, elements, kind, length};
+use super::{K, Node, binding, elements, kind, length, matches, named, visible_when};
 
 fn inset(expr: &str) -> bool {
     length(expr).is_some_and(|n| n >= 6.) || expr.starts_with("Look.inner-radius(")
@@ -25,24 +25,66 @@ fn cramped_bubble(pad: &str) -> bool {
 
 pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {
     let get = |name| binding(node, name);
-    if component == "PaneHeader"
-        && let Some(start) = get("profile-start")
-        && (!start.contains("self.glass-margin+")
-            || !get("edge-pad").is_some_and(|e| e.starts_with("self.glass-margin+")))
+    if ty == "PaneHeader"
+        && (!matches(
+            node,
+            &[
+                ("x", "0px"),
+                ("y", "0px"),
+                ("width", "parent.width"),
+                ("border-radius", "0px"),
+            ],
+        ) || get("border-width").is_some())
     {
-        report("reserve the glass margin before both header insets");
+        report("keep the square header flush with the full conversation column");
     }
-    // Three 24px slots in 88px leave 16px for the two edge insets
-    // and two gaps. The renderer also verifies the targets and the ink.
-    if component == "PaneHeader"
-        && get("glass-margin").is_some()
-        && (get("key-gap").as_deref() != Some("self.tight-glass?Space.pin:Space.tight")
-            || !get("edge-pad").is_some_and(|pad| pad.contains("self.tight-glass?Space.tight:"))
-            || !get("profile-start")
-                .is_some_and(|pad| pad.contains("self.tight-glass?Space.normal:"))
-            || get("tight-glass").as_deref() != Some("self.frosted&&self.width<Grid.u48"))
-    {
-        report("shrink the gaps before the three header targets in a minimum glass split");
+    if component == "PaneHeader" && elements(node).next().is_none() {
+        // Three 24px slots in 88px leave 16px for both insets and gaps.
+        if !matches(
+            node,
+            &[
+                ("tight", "self.width<Grid.u48"),
+                ("key-gap", "self.tight?Space.pin:Space.tight"),
+                ("edge-pad", "self.narrow?Space.tight:Space.normal"),
+                ("profile-start", "self.narrow?Space.normal:Space.medium"),
+            ],
+        ) {
+            report("shrink the gaps before the three header targets in a minimum split");
+        }
+        let mut dividers = 0;
+        for part in node
+            .children()
+            .filter_map(|n| n.child_node(K::Element))
+            .filter(|part| kind(part) == "Rectangle")
+        {
+            if named(&part, "header-policy") {
+                continue;
+            }
+            if binding(&part, "border-width").is_some()
+                || binding(&part, "drop-shadow-blur").is_some()
+                || binding(&part, "backdrop-blur").is_some()
+            {
+                report("keep the header free of nested frames");
+            }
+            if binding(&part, "width").as_deref() == Some("parent.width") {
+                dividers += 1;
+                if visible_when(&part).is_some()
+                    || !matches(
+                        &part,
+                        &[
+                            ("x", "0px"),
+                            ("y", "parent.height-Grid.pixel"),
+                            ("height", "Grid.pixel"),
+                        ],
+                    )
+                {
+                    report("pin the header divider to the bottom");
+                }
+            }
+        }
+        if dividers != 1 {
+            report("draw one full-width header divider");
+        }
     }
     if component == "Sidebar"
         && get("accessible-id").as_deref() == Some(r#""front-desk-focus""#)

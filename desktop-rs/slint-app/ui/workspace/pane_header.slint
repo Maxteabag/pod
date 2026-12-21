@@ -1,5 +1,5 @@
 import { LiquidPrism } from "../liquid_backdrop.slint";
-import { Space, Grid, Defaults } from "@beauty/tokens.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Palette, Look, ChromeText, ControlLabel } from "../theme.slint";
 import { MentionBridge, TipButton } from "../composer.slint";
@@ -96,24 +96,12 @@ export component PaneHeader inherits Rectangle {
     callback open-picker(length);
     property <bool> compact-artifacts: self.width < Grid.u215;
     property <bool> show-skills-pill: self.width >= Grid.u190;
-    // A minimum split can be about 100px across. Keep a single row
-    // with separate profile, Artifacts and menu targets. Reserve 48px
-    // for the agent initial, compact warning and the gaps between targets.
-    // Reserve the floating surface first, then place both targets
-    // inside its two strokes. In minimum splits shrink the margin
-    // before reducing any of the three 24px action slots.
+    // At 88px, two 2px gaps and 8/4px insets leave three 24px targets.
     property <bool> narrow: self.width < Grid.u90;
-    property <bool> frosted: Design.glass;
-    property <length> glass-margin: !self.frosted ? 0px
-        : self.narrow ? Math.clamp((self.width - Grid.u48) / 2, 0px, Space.tight) : Space.normal;
-    // At 88px keep three 24px slots, 8/4px insets and two 2px gaps.
-    property <bool> tight-glass: self.frosted && self.width < Grid.u48;
-    property <length> key-gap: self.tight-glass ? Space.pin : Space.tight;
-    property <length> edge-pad: self.glass-margin + (!self.narrow ? Space.normal
-        : self.tight-glass ? Space.tight : self.frosted ? Space.small : self.key-gap);
-    property <length> profile-start: self.frosted ? self.glass-margin
-        + (self.tight-glass ? Space.normal : self.narrow ? Space.room : Space.medium)
-        : self.edge-pad;
+    property <bool> tight: self.width < Grid.u48;
+    property <length> key-gap: self.tight ? Space.pin : Space.tight;
+    property <length> edge-pad: self.narrow ? Space.tight : Space.normal;
+    property <length> profile-start: self.narrow ? Space.normal : Space.medium;
     property <length> key-width: self.narrow ? Math.clamp(
         (self.width - self.profile-start - self.edge-pad - 2 * self.key-gap) / 3, 0px, Grid.u16) : Grid.u16;
     property <length> menu-width: Grid.u17 + root.edge-pad;
@@ -143,38 +131,6 @@ export component PaneHeader inherits Rectangle {
         || header-status.width < status-label.preferred-width
         ? root.full-name + (root.header-info != "" ? " · " + root.header-info : "") : "";
     property <length> info-gap: self.show-info ? Space.large : 0px;
-    // The header samples the transcript before drawing its labels.
-    if root.frosted: Rectangle {
-      x: root.glass-margin;
-      y: Space.pin;
-      width: Math.max(0px, parent.width - 2 * self.x);
-      height: Math.max(0px, parent.height - 2 * self.y);
-      background: LiquidPrism.gpu ? Palette.raised.with-alpha(0.2) : Palette.raised.transparentize(1 - Design.surface-opacity);
-      border-radius: Grid.u6;
-      border-width: root.tight-glass ? Math.min(Grid.pixel, Design.stroke) : Design.stroke;
-      border-color: Palette.chrome-text.with-alpha(0.16);
-      drop-shadow-color: Palette.shadow.with-alpha(0.14);
-      drop-shadow-offset-y: Grid.u1;
-      drop-shadow-blur: Grid.u5;
-      if !LiquidPrism.gpu: Rectangle {
-        x: Math.min(parent.width / 2, Grid.u6);
-        width: Math.max(0px, parent.width - 2 * self.x);
-        y: 0px;
-        height: Grid.device;
-        background: @linear-gradient(90deg,
-            Defaults.media-white.with-alpha(0) 0%,
-            Defaults.media-white.with-alpha(0.54) 35%,
-            Defaults.media-white.with-alpha(0.08) 100%);
-      }
-    }
-    if Design.tactile && !LiquidPrism.gpu: Rectangle {
-      background: Palette.raised;
-      Rectangle {
-        y: 0px;
-        height: Grid.device;
-        background: Palette.chrome-text.with-alpha(0.16);
-      }
-    }
     readout := ComposerReadout {
       visible: root.has-readout;
       available: root.readout-room;
@@ -190,9 +146,11 @@ export component PaneHeader inherits Rectangle {
       open-picker => { root.open-picker(self.x + self.width); }
     }
     Rectangle {
-      x: header-name.x;
+      // Keep the highlight clear of the separator and compact warning.
+      property <length> pad: root.narrow ? Space.pin : Space.small;
+      x: header-name.x - self.pad;
       y: header-name.y;
-      width: header-name.width;
+      width: header-name.width + 2 * self.pad;
       height: header-name.height;
       border-radius: Look.r-control;
       background: name-touch.pressed ? Palette.control : name-touch.has-hover ? Palette.hover : transparent;
@@ -210,8 +168,9 @@ export component PaneHeader inherits Rectangle {
       horizontal-alignment: root.compact-name ? center : left;
       color: name-touch.has-hover ? Palette.accent : Palette.chrome-text;
       animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+      font-family: Palette.chrome-family;
       font-size: Look.header-title-size;
-      font-weight: 700;
+      font-weight: 600;
       vertical-alignment: center;
       overflow: elide;
       accessible-role: button;
@@ -371,10 +330,11 @@ export component PaneHeader inherits Rectangle {
       accessible-id: "chat-menu:" + root.pane.id;
       clicked => { ChatMenu.opened(root.pane.id); }
     }
-    if !Design.glass && !Design.borderless: Rectangle {
+    header-divider := Rectangle {
+      x: 0px;
       y: parent.height - Grid.pixel;
       width: parent.width;
       height: Grid.pixel;
-      background: Palette.rule;
+      background: LiquidPrism.gpu || Design.glass ? Palette.chrome-text.with-alpha(0.12) : Palette.rule;
     }
 }

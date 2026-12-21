@@ -426,12 +426,56 @@ fn names_in_a_skill_list_can_use_another_line() {
 }
 
 #[test]
-fn painted_edges_are_separate_from_the_outer_container() {
+fn the_header_spans_the_column_with_one_bottom_divider() {
+    let pane = include_str!("../../slint-app/ui/workspace/pane.slint");
+    inspect(pane).unwrap();
+    let (_, header) = pane.split_once("PaneHeader {").unwrap();
+    for (original, wrong) in [
+        ("border-radius: 0px;", "border-radius: Grid.u6;"),
+        ("width: parent.width;", "width: transcript.width;"),
+        ("x: 0px;", "x: Space.normal;"),
+    ] {
+        let broken = pane.replace(header, &header.replacen(original, wrong, 1));
+        assert!(
+            inspect(&broken).unwrap_err().contains("square header"),
+            "{original}"
+        );
+    }
+
     let header = include_str!("../../slint-app/ui/workspace/pane_header.slint");
+    inspect(header).unwrap();
+    for (original, wrong, reason) in [
+        (
+            "header-divider :=",
+            "if Design.glass: Rectangle { border-width: Design.stroke; } header-divider :=",
+            "nested frames",
+        ),
+        (
+            "y: parent.height - Grid.pixel;",
+            "y: Space.pin;",
+            "pin the header divider",
+        ),
+        (
+            "width: parent.width;",
+            "width: parent.width - Space.normal;",
+            "one full-width header divider",
+        ),
+        (
+            "header-divider :=",
+            "Rectangle { x: 0px; y: parent.height - Grid.pixel; width: parent.width; height: Grid.pixel; } header-divider :=",
+            "one full-width header divider",
+        ),
+    ] {
+        let broken = header.replace(original, wrong);
+        assert!(inspect(&broken).unwrap_err().contains(reason), "{reason}");
+    }
+}
+
+#[test]
+fn painted_edges_are_separate_from_the_outer_container() {
     let sidebar = include_str!("../../slint-app/ui/sidebar.slint");
     let list = include_str!("../../slint-app/ui/skills_inspector.slint");
     for (source, start, old, reason) in [
-        (header, "self.glass-margin + ", "", "glass margin"),
         (
             sidebar,
             "primary: false;",
@@ -452,22 +496,13 @@ fn painted_edges_are_separate_from_the_outer_container() {
 }
 
 #[test]
-fn a_minimum_glass_split_cannot_pay_for_gutters_with_action_width() {
+fn a_minimum_split_cannot_pay_for_gutters_with_action_width() {
     let header = include_str!("../../slint-app/ui/workspace/pane_header.slint");
     inspect(header).unwrap();
     for (binding, wrong) in [
-        (
-            "self.tight-glass ? Space.pin",
-            "self.tight-glass ? Space.tight",
-        ),
-        (
-            "self.tight-glass ? Space.tight",
-            "self.tight-glass ? Space.small",
-        ),
-        (
-            "self.tight-glass ? Space.normal",
-            "self.tight-glass ? Space.room",
-        ),
+        ("self.tight ? Space.pin", "self.tight ? Space.tight"),
+        ("self.narrow ? Space.tight", "self.narrow ? Space.small"),
+        ("self.narrow ? Space.normal", "self.narrow ? Space.room"),
         ("self.width < Grid.u48", "self.width < Grid.u44"),
     ] {
         let broken = header.replace(binding, wrong);
