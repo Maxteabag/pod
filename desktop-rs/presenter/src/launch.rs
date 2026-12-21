@@ -365,7 +365,7 @@ pub fn format_model_summary(
     if effort.is_empty() {
         model_label
     } else {
-        format!("{model_label} · {}", find_label(efforts, effort))
+        format!("{model_label} · {}", crate::mentions::effort_name(efforts, effort))
     }
 }
 

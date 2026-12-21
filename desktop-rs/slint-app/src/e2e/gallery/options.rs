@@ -146,6 +146,14 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             else {
                 return false;
             };
+            let high = clarp_core::tr!("High");
+            let label = pill.accessible_label().unwrap_or_default();
+            let pane = view();
+            check(
+                pane.effort.as_str() == high.as_str() && label.contains(high.as_str())
+                    && app.engine.borrow().roster().find("rachel").is_some_and(|a| a.effort == "high"),
+                &format!("header effort {high:?} keeps the high ID in the roster: {label:?}"),
+            );
             pill.invoke_accessible_default_action();
             true
         }),
