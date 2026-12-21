@@ -498,7 +498,8 @@ fn casual_busy_non_steerable_never_kills_worker_on_director_error_or_steer() {
 
     host.send(&session, "HOLD-MIGRATION run replay", "mig-1");
     wait_for("migration worker started", || {
-        place.root.join("worker.started").exists() && host.state(&session) == "working"
+        place.root.join("worker.started").exists()
+            && matches!(host.state(&session).as_str(), "thinking" | "tool")
     });
     assert_eq!(
         host.get(&format!("/turn-queue?session={session}"))["steerable"],
@@ -559,7 +560,7 @@ fn casual_busy_non_steerable_never_kills_worker_on_director_error_or_steer() {
         !place.root.join("worker.killed").exists(),
         "live non-steerable worker must NEVER be killed when Director asks to steer"
     );
-    assert_eq!(host.state(&session), "working");
+    assert!(matches!(host.state(&session).as_str(), "thinking" | "tool"));
 
     // Verify truthful `worker_steerable: false` was passed in the Director's snapshot.
     let calls: Vec<Value> = std::fs::read_to_string(place.root.join("director_calls.jsonl"))
@@ -593,7 +594,8 @@ fn casual_busy_reply_now_and_surface_urgent_admit_user_and_emit_assistant_trace(
 
     host.send(&session, "HOLD-MIGRATION run replay", "mig-2");
     wait_for("migration worker started", || {
-        place.root.join("worker.started").exists() && host.state(&session) == "working"
+        place.root.join("worker.started").exists()
+            && matches!(host.state(&session).as_str(), "thinking" | "tool")
     });
 
     let r1 = host.send(&session, "where is the printer?", "reply-1");
@@ -669,7 +671,8 @@ fn casual_busy_send_returns_promptly_and_executes_director_in_order() {
 
     host.send(&session, "HOLD-MIGRATION run replay", "mig-3");
     wait_for("migration worker started", || {
-        place.root.join("worker.started").exists() && host.state(&session) == "working"
+        place.root.join("worker.started").exists()
+            && matches!(host.state(&session).as_str(), "thinking" | "tool")
     });
 
     // Each mocked slow Director call sleeps 700ms; `/send` must return in <500ms.
