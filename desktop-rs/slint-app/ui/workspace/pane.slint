@@ -31,6 +31,7 @@ export component Pane inherits Rectangle {
     // and an empty pane keep the frame's title.
     property <bool> instant-here: LaunchHub.instant-open && root.pane.active;
     in property <bool> zen-reading;
+    property <bool> showing-canvas: root.instant-here && !root.zen-reading;
     property <bool> agent-header: !root.zen-reading && Look.chat-header && root.pane.session != "" && !root.pane.pair && !root.instant-here;
     property <length> branch-height: root.agent-header && (root.pane.branch-links.length > 0 || root.pane.branch-detached) ? Design.target : 0px;
     property <int> related: root.pane.branch-index < root.pane.branch-links.length ? root.pane.branch-index : 0;
@@ -513,6 +514,9 @@ export component Pane inherits Rectangle {
           // rather than widening the layout past the window's edge.
           min-width: 0px;
           transcript := Transcript {
+            // Keep scroll state while the transparent New Chat canvas is open.
+            // Only the backdrop should show through it.
+            visible: !root.showing-canvas;
             // The pane's chat, found by link hints and the checks.
             accessible-role: list;
             accessible-id: "chat:" + root.pane.id;
@@ -533,7 +537,7 @@ export component Pane inherits Rectangle {
             backend: root.pane.backend;
             multi-speaker: root.pane.pair;
             agent-name: root.pane.name;
-            pane-shown: root.visible;
+            pane-shown: root.visible && !root.showing-canvas;
             pane-active: root.pane.active;
             measure: root.pane.measure;
             before: root.pane.before;
@@ -560,7 +564,7 @@ export component Pane inherits Rectangle {
           // 820px stage with compact top pill bar, greeting header, and 4
           // contextual starter chips. Cursor focuses straight into the floating
           // pill composer below; pressing Enter lazily starts the session.
-          if !root.zen-reading && root.instant-here: InstantCanvas {
+          if root.showing-canvas: InstantCanvas {
             background: root.welcome-prism ? transparent : Palette.window;
             pane-id: root.pane.id;
             open-picker(right) => { root.open-picker(right); }
@@ -614,7 +618,7 @@ export component Pane inherits Rectangle {
           }
           // Scrolled up from the end: a button back to the latest, as
           // Ctrl+End. It floats over the chat's corner and moves no row.
-          if !root.zen-reading && root.pane.session != "" && !transcript.at-end && root.pane.messages.length > 0: PaneJumpButton {
+          if !root.zen-reading && !root.instant-here && root.pane.session != "" && !transcript.at-end && root.pane.messages.length > 0: PaneJumpButton {
             x: Math.max(0px, parent.width - self.width - Math.max(Grid.u3 + Grid.u7,
                  transcript.scrollbar-space + Space.small));
             y: parent.height - Grid.u3 - self.height - Grid.u5;
