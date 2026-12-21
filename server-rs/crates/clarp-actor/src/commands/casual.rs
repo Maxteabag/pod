@@ -313,6 +313,32 @@ impl Actor {
                 .conversation_view(true)
                 .by_send(),
         )?;
+        // A direct reply closes its own question, not the work around it.
+        // Use the reader's verified message/reply pair. A generic note,
+        // failed lookup or pending answer cannot satisfy this condition.
+        let answered: std::collections::HashSet<_> = page
+            .entries
+            .iter()
+            .filter_map(|row| {
+                let Entry::Note(note) = &row.entry else {
+                    return None;
+                };
+                let end = row.turn.as_ref()?;
+                let trace = note.trace_id.as_deref()?;
+                if row.live
+                    || row.coordination.is_some()
+                    || note.turn != 0
+                    || end.turn != 0
+                    || end.status != "completed"
+                    || end.closes != note.id
+                    || end.trace_id.as_deref() != Some(trace)
+                    || trace.is_empty()
+                {
+                    return None;
+                }
+                Some((note.id.strip_prefix("casual-reply-")?, trace))
+            })
+            .collect();
         let mut lines = Vec::new();
         // Preserve where delayed inputs were sent without repeating their
         // text. The ordinal matches told::together's execution payload.
@@ -331,6 +357,13 @@ impl Actor {
                 Entry::Message(m) if m.origin.is_user() => {
                     if let Some(index) = current.iter().position(|key| *key == id) {
                         lines.push(("current", positions[index].as_str()));
+                    } else if m.trace_id
+                        .as_deref()
+                        .is_some_and(|trace| answered.contains(&(id, trace)))
+                    {
+                        // Preserve the topic without copying file excerpts
+                        // or presenting it as a later unfinished request.
+                        lines.push(("answered", m.text.as_str()));
                     } else {
                         lines.push(("user", m.text.as_str()));
                     }
