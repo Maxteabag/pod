@@ -187,6 +187,26 @@ Code, comments, tests, commit messages and docs say what Clarp does. They never 
 another product or project as the source or model for it ("like X's pattern"). Write
 the behaviour instead. Owner rule of 23 Nov 2026.
 
+## The Bitter Lesson
+
+Owner rule (21 Dec 2026): general methods that leverage capable models with real tools and
+full context beat hand-coded heuristics every time.
+
+- **Never hardcode weak or downgraded models** (`haiku`, `mini`, `flash-lite`, or pinned
+  `low`-effort overrides) for janitors, routers, or agent features. Always inherit the
+  user-configured Host Settings / Janitor Defaults (`GET`/`PATCH /janitors/defaults`) unless
+  an explicit per-janitor override is set by the user.
+- **Never add hand-crafted NLP/regex heuristics**, word-set matchers, keyword/triviality/junk
+  blocklists, or crippled single-shot truncated-history classifiers where a real Pod agent
+  with full tools and context belongs.
+- **Keep deterministic code strictly for true engineering invariants**: security/auth,
+  org-policy/DLP boundaries, wire contracts, SQLite atomicity, crash recovery, concurrency
+  and idempotency locks (`DecisionGuard`, `StoryGuard`, `GoalBook` revision fences), audio
+  VAD framing, and UI physics/accessibility.
+- **Validate every agent or janitor replacement with a multi-loop recursive eval harness**
+  (`evals/janitors/`, `>= 95%` pass gate, `0` safety/PII regressions, zero heuristic vetoes
+  added to paper over failures) before shipping.
+
 ## The web app is deprecated
 
 Owner policy (22 Nov 2026): "Web appen er egentlig deprecated." The browser web app (web/ and the
