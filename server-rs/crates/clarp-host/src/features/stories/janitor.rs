@@ -35,7 +35,7 @@ const IDENTITY: JanitorIdentity = JanitorIdentity {
     trigger_prefix: "storyteller",
 };
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 enum Failure {
     Skipped(&'static str),
     Error(&'static str, Option<u64>),
@@ -303,8 +303,10 @@ async fn run(
         .reply_text
         .as_deref()
         .ok_or(Failure::Error("empty_verdict", receipt.tokens))?;
-    let answer = clarp_kernel::router::extract_json(reply)
-        .map_err(|_| Failure::Error("invalid_story", receipt.tokens))?;
+    let answer = Value::Object(
+        clarp_kernel::router::extract_json(reply)
+            .map_err(|_| Failure::Error("invalid_story", receipt.tokens))?,
+    );
     let tokens = receipt.tokens;
     let Some((title, caption)) = copy(&answer)? else {
         return Ok("ignored");
