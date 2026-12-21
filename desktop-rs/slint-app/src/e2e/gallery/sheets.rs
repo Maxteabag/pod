@@ -55,7 +55,7 @@ fn viewport(w: &AppWindow) -> Option<ItemRc> {
 }
 
 // Inspect paging before End can mask a key that went to the draft.
-fn page(w: &AppWindow, key: Key, require_overflow: bool) {
+pub(super) fn page(w: &AppWindow, key: Key, require_overflow: bool) {
     let Some(body) = viewport(w) else {
         return check(false, "help scroll area stays visible");
     };

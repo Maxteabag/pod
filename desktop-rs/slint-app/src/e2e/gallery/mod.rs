@@ -12,6 +12,7 @@ mod feeds;
 mod field_ink;
 mod findbar;
 mod intentions;
+mod key_help;
 pub(super) mod labels;
 mod launch;
 mod library;
@@ -114,6 +115,7 @@ pub(super) fn start(name: &str, out: String) {
         "gallery-scroll-keys" => scrollbars::stages(&mut stages, &out, Scene::Keys),
         "gallery-presets" => presets::stages(&mut stages, &out),
         "gallery-settings" => settings::stages(&mut stages, &out),
+        "gallery-key-help" => key_help::stages(&mut stages, &out),
         "gallery-sheets" => sheets::stages(&mut stages, &out),
         "gallery-values" | "gallery-values-fit" => {
             values::stages(&mut stages, &out, name == "gallery-values-fit")

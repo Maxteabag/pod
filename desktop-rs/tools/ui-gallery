@@ -13,6 +13,11 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 THEMES = ["obsidian-frost-dark", "studio-light", "cyber-terminal", "hacker", "lemon-pop"]
 WALKS = {
+    "key-help": ["help-" + name for name in (
+        "01-composer", "02-composer-end", "03-chat", "04-chat-end",
+        "05-custom", "06-custom-end", "07-no-commands", "08-no-commands-end",
+        "09-no-editor", "10-no-editor-end", "11-neither", "12-neither-end",
+    )],
     "binding-names": ["names-" + name for name in (
         "01-stop", "02-open", "03-next", "04-previous", "05-choices",
         "06-backend", "07-profile", "08-left", "09-right",
