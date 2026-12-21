@@ -52,6 +52,9 @@ fn capture(out: &str, name: &'static str, ready: fn(&RecordingsBridge<'_>) -> bo
         move |w, _| ready(&w.global::<RecordingsBridge>()),
         move |w| {
             let bridge = w.global::<RecordingsBridge>();
+            if matches!(name, "recordings-library" | "recordings-empty" | "recordings-chunked") {
+                println!("recordings count {name} {:?}", bridge.get_status().as_str());
+            }
             if name == "recordings-retry" {
                 println!("recordings retry status {:?}", bridge.get_status().as_str());
             }
@@ -115,7 +118,9 @@ pub(super) fn run(out: String) {
                 Box::new(|app, _, _| {
                     let e = app.engine.borrow();
                     let r = e.recordings();
-                    r.pending == 1 && r.notice.contains("Retrying")
+                    // i18n: Recordings, prefix of the notice shown when an upload fails
+                    let retry = clarp_core::tr!("Saved locally · Retrying: {}", "");
+                    r.pending == 1 && r.notice.starts_with(&retry) && r.notice.len() > retry.len()
                 }),
             ),
             capture(&out, "recordings-retry", |b| {

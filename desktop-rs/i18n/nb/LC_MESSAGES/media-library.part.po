@@ -1,0 +1,141 @@
+#. Desktop uploads and audio recordings library
+msgid "Send to Agent"
+msgstr "Send til agent"
+
+#. Desktop uploads and audio recordings library
+msgid "Permanently delete file"
+msgstr "Slett filen permanent"
+
+#. Desktop uploads and audio recordings library
+msgid "Uploads"
+msgstr "Opplastinger"
+
+#. Desktop uploads and audio recordings library
+msgid "Search uploads"
+msgstr "Søk i opplastinger"
+
+#. Desktop uploads and audio recordings library
+msgid "Filter by agent"
+msgstr "Filtrer etter agent"
+
+#. Desktop uploads and audio recordings library
+msgid "No matching uploads"
+msgstr "Ingen treff i opplastinger"
+
+#. Desktop uploads and audio recordings library
+msgid "Loading uploads…"
+msgstr "Laster inn opplastinger …"
+
+#. Desktop uploads and audio recordings library
+msgid "Notes"
+msgstr "Notater"
+
+#. Desktop uploads and audio recordings library
+msgid "Tags"
+msgstr "Etiketter"
+
+#. Desktop uploads and audio recordings library
+msgid "Recording title"
+msgstr "Tittel på opptaket"
+
+#. Desktop uploads and audio recordings library
+msgid "Tags separated by commas"
+msgstr "Etiketter skilt med komma"
+
+#. Desktop uploads and audio recordings library
+msgid "Permanently delete recording"
+msgstr "Slett opptaket permanent"
+
+#. Desktop uploads and audio recordings library
+msgid "Recordings"
+msgstr "Opptak"
+
+#. Desktop uploads and audio recordings library
+msgid "Recording"
+msgstr "Opptak"
+
+#. Desktop uploads and audio recordings library
+msgid "Search titles, notes, tags and filenames"
+msgstr "Søk i titler, notater, etiketter og filnavn"
+
+#. Desktop uploads and audio recordings library
+msgid "Search recordings"
+msgstr "Søk i opptak"
+
+#. Desktop uploads and audio recordings library
+msgid "Record"
+msgstr "Ta opp"
+
+#. Desktop uploads and audio recordings library
+msgid "Saved recordings will appear here."
+msgstr "Lagrede opptak vises her."
+
+#. Desktop uploads and audio recordings library
+msgid "No matching recordings"
+msgstr "Ingen opptak samsvarer med søket"
+
+#. Desktop uploads and audio recordings library
+msgid "Microphone stopped"
+msgstr "Mikrofonen stoppet"
+
+#. Desktop uploads and audio recordings library
+msgid "Saved locally · Retrying: {}"
+msgstr "Lagret lokalt · Prøver igjen: {}"
+
+#. Desktop uploads and audio recordings library
+msgid "Reconnect to the Host. If Uploads is still unavailable, update the Host."
+msgstr "Koble til Hosten på nytt. Oppdater Hosten hvis Opplastinger fortsatt er utilgjengelig."
+
+#. Desktop uploads and audio recordings library
+msgid "Connect to a Host first"
+msgstr "Koble til en Host først"
+
+#. Desktop uploads and audio recordings library
+msgid "Host unavailable"
+msgstr "Hosten er utilgjengelig"
+
+#. Desktop uploads and audio recordings library
+msgid "Invalid upload filename"
+msgstr "Ugyldig filnavn"
+
+#. Desktop uploads and audio recordings library
+msgid "Cannot create download folder"
+msgstr "Kan ikke opprette nedlastingsmappen"
+
+#. Desktop uploads and audio recordings library
+msgid "Unknown upload"
+msgstr "Finner ikke den opplastede filen"
+
+#. Desktop uploads and audio recordings library
+msgid "Unknown or unconfirmed upload action"
+msgstr "Ukjent eller ubekreftet filhandling"
+
+#. Desktop uploads and audio recordings library
+msgid "Open Uploads first"
+msgstr "Åpne Opplastinger først"
+
+#. Desktop uploads and audio recordings library
+msgid "Uploads unavailable on this Host"
+msgstr "Opplastinger er ikke tilgjengelige på denne Hosten"
+
+#. Desktop uploads and audio recordings library
+msgid "Wait for uploads to finish loading"
+msgstr "Vent til opplastingene er lastet inn"
+
+#. Desktop recordings library, number of clips
+msgid "{n} recording"
+msgid_plural "{n} recordings"
+msgstr[0] "{n} opptak"
+msgstr[1] "{n} opptak"
+
+#. Desktop recordings library, number of clips
+msgid "{n} recording saved locally"
+msgid_plural "{n} recordings saved locally"
+msgstr[0] "{n} opptak lagret lokalt"
+msgstr[1] "{n} opptak lagret lokalt"
+
+#. Desktop recordings library, number of clips
+msgid "Uploading · {n} recording pending"
+msgid_plural "Uploading · {n} recordings pending"
+msgstr[0] "Laster opp · {n} opptak venter"
+msgstr[1] "Laster opp · {n} opptak venter"

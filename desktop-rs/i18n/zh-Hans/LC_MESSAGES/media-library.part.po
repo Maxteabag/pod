@@ -1,0 +1,138 @@
+#. Desktop uploads and audio recordings library
+msgid "Send to Agent"
+msgstr "发送给智能体"
+
+#. Desktop uploads and audio recordings library
+msgid "Permanently delete file"
+msgstr "永久删除文件"
+
+#. Desktop uploads and audio recordings library
+msgid "Uploads"
+msgstr "上传的文件"
+
+#. Desktop uploads and audio recordings library
+msgid "Search uploads"
+msgstr "搜索已上传的文件"
+
+#. Desktop uploads and audio recordings library
+msgid "Filter by agent"
+msgstr "按智能体筛选"
+
+#. Desktop uploads and audio recordings library
+msgid "No matching uploads"
+msgstr "没有匹配的上传文件"
+
+#. Desktop uploads and audio recordings library
+msgid "Loading uploads…"
+msgstr "正在加载上传的文件…"
+
+#. Desktop uploads and audio recordings library
+msgid "Notes"
+msgstr "备注"
+
+#. Desktop uploads and audio recordings library
+msgid "Tags"
+msgstr "标签"
+
+#. Desktop uploads and audio recordings library
+msgid "Recording title"
+msgstr "录音标题"
+
+#. Desktop uploads and audio recordings library
+msgid "Tags separated by commas"
+msgstr "用逗号分隔标签"
+
+#. Desktop uploads and audio recordings library
+msgid "Permanently delete recording"
+msgstr "永久删除录音"
+
+#. Desktop uploads and audio recordings library
+msgid "Recordings"
+msgstr "录音"
+
+#. Desktop uploads and audio recordings library
+msgid "Recording"
+msgstr "录音"
+
+#. Desktop uploads and audio recordings library
+msgid "Search titles, notes, tags and filenames"
+msgstr "搜索标题、备注、标签和文件名"
+
+#. Desktop uploads and audio recordings library
+msgid "Search recordings"
+msgstr "搜索录音"
+
+#. Desktop uploads and audio recordings library
+msgid "Record"
+msgstr "录制"
+
+#. Desktop uploads and audio recordings library
+msgid "Saved recordings will appear here."
+msgstr "保存的录音将显示在这里。"
+
+#. Desktop uploads and audio recordings library
+msgid "No matching recordings"
+msgstr "没有匹配的录音"
+
+#. Desktop uploads and audio recordings library
+msgid "Microphone stopped"
+msgstr "麦克风已停止工作"
+
+#. Desktop uploads and audio recordings library
+msgid "Saved locally · Retrying: {}"
+msgstr "已保存到本地 · 正在重试：{}"
+
+#. Desktop uploads and audio recordings library
+msgid "Reconnect to the Host. If Uploads is still unavailable, update the Host."
+msgstr "请重新连接 Host。如果仍无法查看上传的文件，请更新 Host。"
+
+#. Desktop uploads and audio recordings library
+msgid "Connect to a Host first"
+msgstr "请先连接 Host"
+
+#. Desktop uploads and audio recordings library
+msgid "Host unavailable"
+msgstr "Host 不可用"
+
+#. Desktop uploads and audio recordings library
+msgid "Invalid upload filename"
+msgstr "文件名无效"
+
+#. Desktop uploads and audio recordings library
+msgid "Cannot create download folder"
+msgstr "无法创建下载文件夹"
+
+#. Desktop uploads and audio recordings library
+msgid "Unknown upload"
+msgstr "找不到上传的文件"
+
+#. Desktop uploads and audio recordings library
+msgid "Unknown or unconfirmed upload action"
+msgstr "文件操作未知或尚未确认"
+
+#. Desktop uploads and audio recordings library
+msgid "Open Uploads first"
+msgstr "请先打开上传的文件"
+
+#. Desktop uploads and audio recordings library
+msgid "Uploads unavailable on this Host"
+msgstr "此 Host 上无法查看上传的文件"
+
+#. Desktop uploads and audio recordings library
+msgid "Wait for uploads to finish loading"
+msgstr "请等待文件列表加载完成"
+
+#. Desktop recordings library, number of clips
+msgid "{n} recording"
+msgid_plural "{n} recordings"
+msgstr[0] "{n} 条录音"
+
+#. Desktop recordings library, number of clips
+msgid "{n} recording saved locally"
+msgid_plural "{n} recordings saved locally"
+msgstr[0] "已在本地保存 {n} 条录音"
+
+#. Desktop recordings library, number of clips
+msgid "Uploading · {n} recording pending"
+msgid_plural "Uploading · {n} recordings pending"
+msgstr[0] "正在上传 · 还有 {n} 条录音待上传"

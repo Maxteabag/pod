@@ -252,7 +252,8 @@ impl Engine {
                 fs::remove_file(self.recording_directory()?.join(name)).map_err(|e| e.to_string())
             });
             if let Err(e) = removed {
-                self.recordings.notice = format!("Saved locally · Retrying: {e}");
+                // i18n: Recordings, clip kept for automatic retry. {} is the error from the Host.
+                self.recordings.notice = clarp_core::tr!("Saved locally · Retrying: {}", e);
                 if let Some((id, _)) = name.split_once('_') {
                     self.recordings
                         .retries
