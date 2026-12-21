@@ -26,11 +26,11 @@ jobs:
     if: inputs.sandbox_pair && github.ref == 'refs/heads/feat/casual-lane-build-15e25c3f'
     runs-on: ubuntu-24.04
     env:
-      SOURCE: 15e25c3fb21bcae98739c6be8f59a4018a71d313
+      SOURCE: bdcabffc7f40ec133b58f036741dbbb2c434df48
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 15e25c3fb21bcae98739c6be8f59a4018a71d313
+          ref: bdcabffc7f40ec133b58f036741dbbb2c434df48
           persist-credentials: false
       - name: Build the two sandbox programs
         run: |
@@ -47,7 +47,7 @@ jobs:
           (cd pair && sha256sum clarp-host clarp-shim | tee SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: sandbox-pair-15e25c3f
+          name: sandbox-pair-bdcabffc
           path: pair/
           retention-days: 1
           if-no-files-found: error
