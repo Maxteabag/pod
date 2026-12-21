@@ -52,11 +52,12 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
             report("shrink the gaps before the three header targets in a minimum split");
         }
         let mut dividers = 0;
-        for part in node
-            .children()
-            .filter_map(|n| n.child_node(K::Element))
-            .filter(|part| kind(part) == "Rectangle")
-        {
+        // Conditional layers wrap their element in additional syntax nodes.
+        for part in node.descendants().filter(|part| {
+            part.kind() == K::Element
+                && kind(part) == "Rectangle"
+                && elements(part).next().is_some_and(|p| p.node == node.node)
+        }) {
             if named(&part, "header-policy") {
                 continue;
             }
