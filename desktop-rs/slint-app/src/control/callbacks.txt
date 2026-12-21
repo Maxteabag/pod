@@ -509,3 +509,4 @@ RecordingsBridge recording_action void string,string,string
 UploadsBridge upload_action void string,string
 UploadsBridge open_upload void string,string
 NavBridge edit_activity void string,string
+HubBridge hub_action void string,string

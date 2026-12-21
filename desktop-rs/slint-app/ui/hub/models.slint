@@ -1,0 +1,26 @@
+export struct HubRow {
+    key: string, title: string, subtitle: string, status: string, meta: string,
+    progress: float, tone: string, kind: string, summary: string, session: string,
+    checkpoint: string, wake: string, operation: string,
+}
+export struct HubLine { label: string, note: string, marker: string }
+export global HubBridge {
+    in property <string> page;
+    in property <string> host;
+    in property <string> note;
+    in property <string> filter;
+    in property <[string]> choices;
+    in-out property <string> query;
+    in property <[HubRow]> rows;
+    in property <HubRow> item;
+    in property <[HubLine]> first;
+    in property <[HubLine]> second;
+    in property <[HubLine]> crumbs;
+    in property <string> content;
+    in property <bool> readable;
+    in property <image> preview;
+    in property <bool> connected;
+    in property <bool> busy;
+    in-out property <string> command;
+    callback hub-action(string, string);
+}

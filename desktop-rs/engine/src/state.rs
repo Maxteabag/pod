@@ -15,6 +15,28 @@ use crate::{ARCHIVED_PAGE_LIMIT, Change, Engine, HIDDEN_INACTIVE_CONVERSATIONS, 
 impl Engine {
     // ---- queries -------------------------------------------------------
 
+    /// Snapshot of the primary Host. Never use the merged chat keys on its API.
+    pub fn workspace_sessions(&self) -> impl Iterator<Item = &str> {
+        self.roster.agents().iter().map(|a| a.session.as_str())
+    }
+
+    pub fn workspace_scope(&self) -> clarp_net::ReplyScope {
+        self.api.reply_scope()
+    }
+
+    pub fn workspace_client(&self, sink: impl Fn(clarp_net::ApiReply) + Send + Sync + 'static) -> Option<clarp_net::ApiClient> {
+        let endpoint = self.base_url.parse().ok()?;
+        let client = clarp_net::ApiClient::new(self.runtime(), sink);
+        client.set_endpoint(endpoint, &self.token);
+        Some(client)
+    }
+
+    pub fn server_shell(&self) -> impl std::future::Future<Output = Result<clarp_net::terminal::Terminal, String>> + use<> {
+        let base = self.base_url.clone();
+        let token = self.token.clone();
+        async move { clarp_net::terminal::open_server(&base, &token).await }
+    }
+
     pub fn base_url(&self) -> &str {
         &self.base_url
     }

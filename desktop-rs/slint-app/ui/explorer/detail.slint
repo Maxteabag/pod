@@ -1,0 +1,21 @@
+import { Palette } from "../theme.slint";
+import { Grid } from "@beauty/tokens.slint";
+import { HubBridge as Hub } from "../hub/models.slint";
+import { Glass, Label, Caption, Action } from "../hub/kit.slint";
+
+export component ExplorerDetail inherits Glass {
+    VerticalLayout {
+        padding: Grid.u9; spacing: Grid.u6;
+        Label { text: Hub.item.title; font-weight: 700; wrap: word-wrap; }
+        Caption { text: Hub.item.subtitle + "   ·   " + Hub.item.meta; }
+        HorizontalLayout {
+            spacing: Grid.u4;
+            Action { label: @tr("Reference in chat"); verb: "reference"; chosen: true; }
+            if Hub.readable: Action { label: @tr("Save as…"); verb: "save"; }
+            if Hub.readable: Action { label: @tr("Save and reveal"); verb: "open"; }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        if Hub.preview.width > 0: Image { source: Hub.preview; height: Grid.u140; image-fit: contain; }
+        Label { text: Hub.content; font-family: Palette.code-family; wrap: char-wrap; vertical-alignment: top; }
+    }
+}

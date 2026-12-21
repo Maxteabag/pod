@@ -1,0 +1,49 @@
+import { ScrollView } from "std-widgets.slint";
+import { Grid } from "@beauty/tokens.slint";
+import { Palette, ChromeText } from "theme.slint";
+import { Field } from "fields.slint";
+import { HubBridge as Hub } from "hub/models.slint";
+import { Glass, Label, Caption, Action, Pill } from "hub/kit.slint";
+
+export component TerminalPanel inherits Glass {
+    VerticalLayout {
+        padding: Grid.u9; spacing: Grid.u7;
+        HorizontalLayout {
+            spacing: Grid.u4;
+            Pill { value: Hub.connected ? @tr("Connected") : @tr("Offline"); tone: Hub.connected ? "good" : "quiet"; }
+            Rectangle { horizontal-stretch: 1; }
+            Action { label: @tr("Clear"); verb: "clear"; }
+            Action { label: @tr("Copy output"); verb: "copy"; }
+            Action { label: @tr("Reconnect"); verb: "reconnect"; }
+        }
+        display := ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+            content-height: output.preferred-height;
+            changed content-height => { self.content-y = Math.min(0px, self.visible-height - self.content-height); }
+            output := Text {
+                width: display.visible-width;
+                color: Palette.text;
+                text: Hub.content;
+                font-family: Palette.code-family;
+                font-size: ChromeText.label;
+                wrap: char-wrap;
+                vertical-alignment: top;
+            }
+        }
+        HorizontalLayout {
+            spacing: Grid.u4;
+            Label { text: "❯"; color: Palette.link; }
+            Field {
+                placeholder-text: @tr("Enter a shell command");
+                text <=> Hub.command;
+                enabled: Hub.connected;
+                changed enabled => { if self.enabled { self.focus(); } }
+                init => { if self.enabled { self.focus(); } }
+                accepted => { Hub.hub-action("send", ""); }
+            }
+            Action { label: @tr("Send"); verb: "send"; chosen: true; available: Hub.connected; }
+            Action { label: "Ctrl+C"; verb: "interrupt"; available: Hub.connected; }
+        }
+    }
+}

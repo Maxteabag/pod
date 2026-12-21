@@ -5,8 +5,8 @@
 //! `/server-info` manifests, projects the active navigation items into
 //! `NavBridge`, and retreats from any surface that was dynamically disabled.
 
-use clarp_core::features::{DesktopFeatureRegistry, NavRailItemSpec};
-use slint::ComponentHandle;
+use clarp_core::features::{DesktopFeatureRegistry, NavPlacement, NavRailItemSpec};
+use slint::{ComponentHandle, Model};
 
 use crate::{App, AppWindow, NavBridge, RailItem};
 
@@ -88,6 +88,7 @@ pub fn reconcile(app: &App, window: &AppWindow) {
     };
 
     crate::control::menu::sync(app, window);
+    goal_badge(app, window);
     if let Some(target) = fallback {
         window.set_surface(target.into());
         crate::updates_view::clear_if_hidden(window);
@@ -95,5 +96,27 @@ pub fn reconcile(app: &App, window: &AppWindow) {
         crate::intentions_view::clear_if_hidden(window);
         crate::dashboards_view::clear_if_hidden(window);
         crate::org_view::clear_if_hidden(window);
+    }
+}
+
+/// Keep the passive rail count in sync with the Host artifact feed between visits.
+pub fn goal_badge(app: &App, window: &AppWindow) {
+    let engine = app.engine.borrow();
+    let count = engine.update_artifacts().iter()
+        .filter_map(clarp_core::artifact_summary::plan_object)
+        .filter(|p| p["goal"].is_object() && matches!(p["status"].as_str(), Some("active" | "blocked")))
+        .count();
+    set_goal_badge(window, count);
+}
+
+pub fn set_goal_badge(window: &AppWindow, count: usize) {
+    let nav = window.global::<NavBridge>();
+    for items in [nav.get_primary_items(), nav.get_workspace_menu_items()] {
+        for (index, mut item) in items.iter().enumerate() {
+            if item.badge_kind == "goals" && item.badge != count as i32 {
+                item.badge = count as i32;
+                items.set_row_data(index, item);
+            }
+        }
     }
 }
