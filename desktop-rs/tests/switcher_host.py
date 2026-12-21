@@ -29,9 +29,11 @@ class SwitcherHost(host.Handler):
                 "description": "Look up a crossing by port and date.",
             }]})
         return self.reply(200, {"skills": [
-            {"name": "Brand style", "source": "org", "locked": True, "version": "1.1"},
-            {"name": "Trip briefs", "source": "group", "group_slug": "design"},
-            {"name": "Meeting notes", "source": "managed"},
+            {"name": "Brand style", "source": "org", "scope_label": "Organization",
+             "policy": "required", "locked": True, "version": "1.1"},
+            {"name": "Trip briefs", "source": "group", "group_slug": "design",
+             "scope_label": "Group: design", "policy": "approved"},
+            {"name": "Meeting notes", "source": "managed", "scope_label": "Pod Managed"},
             {"name": "Travel receipts", "source": "personal"},
         ]})
 
