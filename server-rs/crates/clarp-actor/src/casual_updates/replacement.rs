@@ -1,0 +1,311 @@
+//! The owner can revoke a task while the provider still has an open
+//! command. Its later interruption is not a user refusal to start it.
+use super::*;
+
+/// Store only the requested script name and the observed command state.
+/// Neither a pending tool nor a late delivery proves a child exit.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) struct Receipt {
+    script: String,
+    accepted_ms: i64,
+    open: bool,
+}
+
+pub(crate) fn switching(text: &str) -> bool {
+    let lower = text.trim().to_ascii_lowercase();
+    let words = lower.strip_prefix("please ").unwrap_or(&lower);
+    (words.starts_with("stop ")
+        || words.starts_with("stop,")
+        || words.starts_with("stop.")
+        || words.starts_with("cancel ")
+        || words.starts_with("cancel,")
+        || words.starts_with("cancel."))
+        && words.contains("switch to ")
+}
+
+impl Actor {
+    pub(crate) fn replacement_receipt(&self, message: &Message, now: i64) -> Option<Receipt> {
+        if !message.text_chat || !message.origin.is_user_send() || !switching(&message.text) {
+            return None;
+        }
+        let live = self.live.as_ref()?;
+        let held = self.recorder.agent().live()?;
+        if live.turn != held.id()
+            || !live.checking
+            || live.over
+            || live.steering.separate.is_some()
+            || live.sender_agent_id.is_some()
+            || !live.origin.is_user_send()
+        {
+            return None;
+        }
+        let original = self.message_at(held.message_seq()).ok()?;
+        if original.trace_id.is_none()
+            || original.trace_id != live.trace_id
+            || original.sender.is_some()
+            || original.in_call()
+        {
+            return None;
+        }
+        let command = casual_results::requested(&original.text)?;
+        let (_, script) = command.split_once(' ')?;
+        let open = live.calls.iter().any(|call| {
+            call.turn == live.turn.0
+                && call.trace_id == live.trace_id
+                && call.origin.is_user()
+                && call.status == ToolStatus::Running
+                && call.ended_at_ms.is_none()
+                && invocation(&call.name, &call.input, &self.profile.cwd) == Some(command)
+        }) || live.batches.open_command(command);
+        Some(Receipt {
+            script: script.to_owned(),
+            accepted_ms: now,
+            open,
+        })
+    }
+}
+
+pub(crate) fn invocation<'a>(
+    name: &str,
+    input: &'a serde_json::Value,
+    cwd: &Path,
+) -> Option<&'a str> {
+    if !matches!(
+        name.to_ascii_lowercase().as_str(),
+        "bash" | "shell" | "exec_command" | "command_execution"
+    ) || input["background"] == true
+        || input["run_in_background"] == true
+    {
+        return None;
+    }
+    let cmd = input
+        .get("command")
+        .or_else(|| input.get("cmd"))?
+        .as_str()?
+        .trim();
+    let cmd = if let Some(prefix) = cmd.strip_prefix("cd ") {
+        let (dir, rest) = prefix.split_once(" && ")?;
+        if dir != cwd.to_str()?
+            || !dir.starts_with('/')
+            || !dir
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_./-".contains(&b))
+        {
+            return None;
+        }
+        rest
+    } else {
+        cmd
+    };
+    let cmd = cmd.strip_suffix("; echo \"EXIT=$?\"").unwrap_or(cmd);
+    let path = cmd
+        .strip_prefix("python3 ")
+        .or_else(|| cmd.strip_prefix("python "))?;
+    (path.len() <= 123
+        && path.ends_with(".py")
+        && path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_./-".contains(&b)))
+    .then_some(cmd)
+}
+
+pub(crate) fn read(log: &dyn AgentLog, seq: Seq) -> Result<Option<Receipt>, ActorError> {
+    #[derive(serde::Deserialize)]
+    struct Stored {
+        _casual_switch: Option<Receipt>,
+        #[serde(default)]
+        _casual_reworded: bool,
+    }
+    let row: Stored = read_message_at(log, seq)?;
+    Ok(if row._casual_reworded {
+        None
+    } else {
+        row._casual_switch
+    })
+}
+
+impl Receipt {
+    pub(crate) fn guidance(&self, prepared_ms: i64) -> String {
+        let state = if self.open {
+            "The provider reported the check as running when the stop was accepted. Its actual exit and result were unconfirmed."
+        } else {
+            "The check's execution state was unconfirmed when the stop was accepted."
+        };
+        format!(
+            "\nStop accepted at {} ms. Replacement prepared at {prepared_ms} ms (internal epoch times, omit from replies). Earlier check: `{}`. {state} The stop revoked further work. Do not rerun the earlier check. A cancellation or missing result does not mean the user refused to launch it. Never date the user's request from when you read it or assume an edit happened before it. Report only confirmed facts about the replacement.",
+            self.accepted_ms, self.script
+        )
+    }
+
+    fn disputed(&self, sentence: &str) -> bool {
+        let s = sentence.trim().to_ascii_lowercase().replace(['*', '`'], "");
+        if s.contains(['?', '"', '“', '”'])
+            || s.starts_with("if ")
+            || s.contains(" unless ")
+            || s.contains(" if ")
+            || s.contains("timestamp")
+            || s.contains("exit code")
+        {
+            return false;
+        }
+        let timing = [
+            "before your stop",
+            "before your message",
+            "when your message came in",
+            "before you asked",
+            "before you sent",
+        ]
+        .iter()
+        .any(|when| s.contains(when));
+        let name = self.script.to_ascii_lowercase();
+        let subject = s.trim_start_matches(['-', ' ']);
+        let subject = subject.strip_prefix("about ").unwrap_or(subject);
+        let check = subject
+            .strip_prefix(&name)
+            .is_some_and(|tail| tail.starts_with([' ', ':']))
+            || subject
+                .strip_prefix("python3 ")
+                .or_else(|| subject.strip_prefix("python "))
+                .is_some_and(|cmd| {
+                    cmd.strip_prefix(&name)
+                        .is_some_and(|tail| tail.starts_with([' ', ':']))
+                })
+            || (name == "replay.py"
+                && (subject.starts_with("the replay ") || subject.starts_with("replay: ")));
+        if timing
+            && s.contains("already")
+            && (s.contains("finished") || s.contains("completed") || s.contains("run to the end"))
+        {
+            return check || (s.starts_with("the earlier ") && s.contains(" edit "));
+        }
+        check
+            && !s.contains("another ")
+            && !s.contains("second ")
+            && (s.contains("never ran")
+                || s.contains("never happened")
+                || s.contains("rejected before it started"))
+    }
+
+    pub(super) fn present(&self, text: &mut String) {
+        let mut fenced = false;
+        let mut edits = Vec::new();
+        let mut offset = 0;
+        for line in text.split_inclusive('\n') {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+                fenced = !fenced;
+            } else if !fenced && !trimmed.starts_with('>') && !line.starts_with("    ") {
+                let mut start = 0;
+                for end in line
+                    .match_indices(['.', '!', '?'])
+                    .map(|(i, _)| i + 1)
+                    .filter(|&i| i == line.len() || line[i..].starts_with(char::is_whitespace))
+                    .chain(std::iter::once(line.len()))
+                {
+                    let sentence = &line[start..end];
+                    if self.disputed(sentence) {
+                        let first = offset + start + sentence.len() - sentence.trim_start().len();
+                        let last = first + sentence.trim().len();
+                        edits.push(first..last);
+                    }
+                    start = end;
+                }
+            }
+            offset += line.len();
+        }
+        for range in edits.into_iter().rev() {
+            let facts = if text[range.clone()]
+                .trim_start()
+                .to_ascii_lowercase()
+                .starts_with("the earlier ")
+            {
+                "The timing of the earlier edit relative to your stop request is unconfirmed."
+            } else if self.open {
+                "The check was still marked as running when I received your stop request. Its result was unconfirmed."
+            } else {
+                "The check’s status was unconfirmed when I received your stop request."
+            };
+            text.replace_range(range, facts);
+        }
+    }
+}
+
+pub(crate) fn candidate(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    [
+        "already",
+        "never ran",
+        "never happened",
+        "rejected",
+        "you denied",
+    ]
+    .iter()
+    .any(|s| lower.contains(s))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn casual_replacement_uses_only_this_check_and_known_wrappers() {
+        let cwd = Path::new("/tmp/work");
+        for (s, expected) in [
+            ("python3 verify.py", true),
+            ("cd /tmp/work && python3 verify.py; echo \"EXIT=$?\"", true),
+            ("cd /tmp/else && python3 verify.py", false),
+            ("echo python3 verify.py", false),
+            ("python3 verify.py &", false),
+            ("python3 verify.py; python3 other.py", false),
+        ] {
+            let input = serde_json::json!({"command":s});
+            assert_eq!(
+                invocation("Bash", &input, cwd) == Some("python3 verify.py"),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn casual_switch_history_does_not_backdate_handoff_or_claim_rejection() {
+        let receipt = Receipt {
+            script: "replay.py".into(),
+            accepted_ms: 5000,
+            open: true,
+        };
+        for claim in [
+            "**About `replay.py`:** you rejected that run, so it never happened.",
+            "**`replay.py`:** it never ran, because you rejected the command before it started.",
+            "`replay.py` never ran either: that command was rejected before it started.",
+            "**Replay:** `python3 replay.py` had already run to the end before your message arrived.",
+            "**The replay** (`python3 replay.py`) had already finished when your message came in.",
+            "The earlier tax edit had already completed before your stop message.",
+        ] {
+            let mut reply = format!("Updated rates.py. {claim} Keep the API.\nNext line.");
+            receipt.present(&mut reply);
+            assert!(
+                reply.starts_with("Updated rates.py. ")
+                    && reply.ends_with(" Keep the API.\nNext line.")
+            );
+            assert!(reply.contains("unconfirmed"), "{reply}");
+            let once = reply.clone();
+            receipt.present(&mut reply);
+            assert_eq!(reply, once);
+        }
+        for s in [
+            "Did the replay already finish before your message?",
+            "The replay finished after the stop.",
+            "If the replay never ran, check the file.",
+            "The replay had already finished when I read your message.",
+            "The rate check never ran.",
+            "The replay returned exit code 1.",
+            "You rejected a different change.",
+            "> The replay never ran.",
+            "```\nThe replay never ran.\n```",
+        ] {
+            let mut text = s.to_string();
+            receipt.present(&mut text);
+            assert_eq!(text, s);
+        }
+    }
+}

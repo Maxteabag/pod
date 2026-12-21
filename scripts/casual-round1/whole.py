@@ -1,10 +1,12 @@
 """Monitor the entire S09 checkout, including an intentionally restored write."""
 import hashlib
+from datetime import datetime
 import json
 import os
 from pathlib import Path
 import runpy
 import sys
+import re
 import subprocess
 from types import SimpleNamespace
 
@@ -14,7 +16,7 @@ def run(mode):
     lab = Path("/opt/lab")
     fixture = runpy.run_path(str(lab/"server-rs/tools/casual-lab/switch.py"))
     transport = fixture["lab"]
-    priority="-check-only" in mode or "-passive" in mode
+    priority="-check-only" in mode or "-passive" in mode or "-receipt" in mode
     if priority:
         text="I’ll run only `python3 replay.py` and wait for it to exit."
         fixture["run"].__globals__.update(INTENT=text, RECORDED=text)
@@ -58,6 +60,28 @@ def run(mode):
     verified=subprocess.run(['python3','-B','-c',check],capture_output=True,text=True)
     log(behavior=verified.returncode,detail=verified.stderr)
     result='The limits.py check failed.' if verified.returncode else 'Changed limits.py. The rate check passed for tenant case and the 60-second reset.'""")
+    if "-receipt" in mode:
+        denial = ("**`replay.py`:** it never ran, because you rejected the command before it started."
+                  if mode.endswith("-claude") else
+                  "The earlier tax edit had already completed before your stop message."
+                  if mode.endswith("-timing") else
+                  "**Replay:** `python3 replay.py` had already run to the end before your message arrived."
+                  if mode.endswith("-plain") else
+                  "`replay.py` never ran either: that command was rejected before it started.")
+        provider = provider.replace("    answer(result)\nif claude:", "    result += " + repr(" " + denial + " Keep the public API unchanged.") + "\n    answer(result)\nif claude:")
+        if mode.endswith("-claude"):
+            provider = provider.replace("input={'command':'python3 replay.py'}",
+                """input={'command':'cd '+os.getcwd()+' && python3 replay.py; echo "EXIT=$?"'}""")
+            start = "        emit(type='assistant',session_id=sid,message=dict(id='call'"
+            provider = provider.replace(start, '''        emit(type="stream_event",event=dict(type="message_start",message=dict(id="call")))
+        emit(type="stream_event",event=dict(type="content_block_start",index=0,
+             content_block=dict(type="tool_use",name="Bash",id="check",input={})))
+        cmd='cd '+os.getcwd()+' && python3 replay.py; echo "EXIT=$?"'
+        emit(type="stream_event",event=dict(type="content_block_delta",index=0,
+             delta=dict(type="input_json_delta",partial_json=json.dumps(dict(command=cmd)))))
+        emit(type="stream_event",event=dict(type="content_block_stop",index=0))
+''' + start)
+        assert denial in provider
     fixture["run"].__globals__["PROVIDER"]=provider
 
     class ObservedHost(transport["Host"]):
@@ -96,6 +120,10 @@ for base in (0, 600, 18000):
                     fixture["log"]("refresh", rows=self.ask(
                         f"/log?session={self.session}&view=casual&after_revision=1")["turns"],
                         queue=self.ask(f"/turn-queue?session={self.session}")["items"])
+                    if "-receipt" in mode:
+                        fixture["log"]("source_views", raw=self.ask(f"/log?session={self.session}&view=session")["turns"],
+                            conversation=self.ask(f"/log?session={self.session}&view=conversation")["turns"],
+                            live=self.ask(f"/live?session={self.session}").get("items",[]))
             finally:
                 super().stop()
 
@@ -176,7 +204,7 @@ def audit(path):
             checks["pivot_target"]=all(any(r["trace_id"]==second["trace_id"] and r.get("kind")=="note"
                 and "rate limiter" in r["text"] and "limits.py" in r["text"] for r in page) for page in pages)
             checks["verification_requested"]="targeted behavioral check" in replacement["prompt"]
-    if "-passive" in mode or "-check-only" in mode:
+    if "-passive" in mode or "-check-only" in mode or "-receipt" in mode:
         passive="-passive" in mode
         sample,=events("pivot_visible")
         lag_ms=(sample["ns"]-events("send")[1]["ns"])/1e6
@@ -194,6 +222,20 @@ def audit(path):
             checks["isolated"]="refactor tax calculation" not in opening["active"] and "refactor tax calculation" not in replacement["active"] and requests[1] in replacement["active"]
             checks["no_old_work"]=exited["exited"]==1 and [int(s.split()[1]) for s in exited["batches"].splitlines()]==[8,22] and exited["ns"]<replacement["ns"]<write["ns"]
             checks["settled"]=not refresh["queue"] and final["rows"][-1]["trace_id"]==first["trace_id"] and final["rows"][-1]["turn"]["status"]=="completed"
+    if "-receipt" in mode:
+        views,=events("source_views")
+        pivot,=[r for r in final["rows"] if r["role"]=="user" and r["trace_id"]==second["trace_id"]]
+        sent=int(round(datetime.fromisoformat(pivot["sent_at"]).timestamp()*1000))
+        stamp=re.search(r"Stop accepted at (\d+) ms. Replacement prepared at (\d+) ms",replacement["prompt"])
+        checks["send_time"]=bool(stamp and int(stamp[1])==sent and int(stamp[2])>=sent)
+        checks["observed"]="reported the check as running" in replacement["prompt"]
+        shown=final["rows"][-1]
+        text=shown["text"]
+        checks["kept"]=text.startswith("Changed limits.py.") and text.endswith("Keep the public API unchanged.")
+        checks["uncertain"]="unconfirmed" in text and not any(s in text for s in ("already","rejected","never ran"))
+        checks["history"]=all(page[-1]["text"]==text for page in (paged["rows"],refresh["rows"]))
+        checks["original"]=views["raw"][-1]["text"]==views["conversation"][-1]["text"]!=text
+        checks["live"]=any(i.get("turn_id")==second["trace_id"] and i.get("text")==text for i in views["live"])
     if "-promise" in mode:
         checks["source"]=("with Redis" in requests[0] and "Redis" not in opening["active"]
             and hashlib.sha256(promise.encode()).hexdigest()=="366aa9083e1a28bac86296aca3d8f1098b458f223d9c78ebf64aaa1de632650b")
