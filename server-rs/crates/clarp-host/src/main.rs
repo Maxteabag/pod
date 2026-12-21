@@ -329,6 +329,7 @@ async fn serve(mut config: Config) -> Result<(), String> {
         capture,
         turns,
         form_event_writer: Arc::default(),
+        casual_director: Arc::default(),
         client_control: Arc::default(),
         lockdown,
         notification_writer: Arc::default(),

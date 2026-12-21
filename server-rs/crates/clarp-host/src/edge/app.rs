@@ -37,6 +37,8 @@ pub struct App {
     pub client_control: Arc<crate::client_control::Bus>,
     pub lockdown: Arc<crate::lockdown::Desk>,
     pub form_event_writer: Arc<tokio::sync::Mutex<()>>,
+    /// Per-session serialized async queue for busy `View::Casual` ConversationDirector turns.
+    pub casual_director: Arc<crate::casual_director::Desk>,
     /// Held while the owner's notification choices change, through any route that changes them
     /// (`crate::notify_settings`): one change at a time, each with a version of its own.
     pub notification_writer: Arc<tokio::sync::Mutex<()>>,
