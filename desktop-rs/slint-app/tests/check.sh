@@ -34,7 +34,7 @@ PY
         ;;
     # The full scroll walk spans hundreds of rows and multiple slow
     # pages. Each individual stage keeps its 15-second deadline.
-    native-glass) limit=420 ;;
+    native-glass|artifact-canvas) limit=420 ;;
     web-timings|canvas-media|artifacts|artifact-open|scroll|scroll-jump|live|row-overlap|frame-budget) limit=300 ;;
     artifact-keys|scrollbar) limit=600 ;;
     *) limit=120 ;;
