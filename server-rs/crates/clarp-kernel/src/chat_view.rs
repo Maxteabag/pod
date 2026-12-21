@@ -310,13 +310,17 @@ pub fn context(lines: &[(&str, &str)]) -> String {
     let interleaved = lines
         .iter()
         .position(|(role, _)| *role == "current")
-        .is_some_and(|first| lines[first + 1..].iter().any(|(role, _)| *role == "user"));
+        .is_some_and(|first| {
+            lines[first + 1..]
+                .iter()
+                .any(|(role, _)| matches!(*role, "user" | "answered"))
+        });
     let mut selected: Vec<_> = lines
         .iter()
         .rev()
         .filter(|(role, _)| interleaved || *role != "current")
         .enumerate()
-        .filter(|(i, (role, _))| *i < 10 || matches!(*role, "user" | "current"))
+        .filter(|(i, (role, _))| *i < 10 || matches!(*role, "user" | "current" | "answered"))
         .take(80)
         .map(|(i, (role, s))| (*role, excerpt(s, if i < 10 { 360 } else { 96 })))
         .collect();
@@ -324,16 +328,21 @@ pub fn context(lines: &[(&str, &str)]) -> String {
         return String::new();
     }
     selected.reverse();
+    let closure = if selected.iter().any(|(role, _)| *role == "answered") {
+        "\nEach answered entry is a side question that already received its answer. It does not cancel or replace the current request. Continue the authorized work below, subject to any actual corrections or stops. Do not ask for permission again just because of an answered question."
+    } else {
+        ""
+    };
     let data = compact_history(&selected)
         .to_string()
         .replace("---", "\\u002d\\u002d\\u002d");
     if interleaved {
         return format!(
-            "\nChat in send order. Each current entry marks the position of an input supplied below, numbered from 1. Other entries are history, including later questions that may already have answers. Act on the current inputs only. Resolve corrections against the matching topic.\n{data}"
+            "\nChat in send order. Each current entry marks the position of an input supplied below, numbered from 1. Other entries are history, including later questions that may already have answers. Act on the current inputs only. Resolve corrections against the matching topic.\n{data}{closure}"
         );
     }
     format!(
-        "\nEarlier texts, for context only. Resolve short corrections against the relevant request. Do not execute past requests again or assume a promised result occurred.\n{data}"
+        "\nEarlier texts, for context only. Resolve short corrections against the relevant request. Do not execute past requests again or assume a promised result occurred.\n{data}{closure}"
     )
 }
 
@@ -353,6 +362,10 @@ fn casual_context_keeps_end_constraints_and_cannot_close_the_frame() {
 
 #[test]
 fn casual_history_orders_delayed_inputs_without_repeating_their_text() {
+    let repair = context(&[("current", "1"), ("answered", "Which line?")]);
+    assert!(repair.contains(r#"["current","1"],["answered","Which line?"]"#));
+    assert!(repair.contains("already received its answer"));
+    assert!(!context(&[("current", "1"), ("user", "Stop.")]).contains("already received"));
     let history = context(&[
         ("user", "Initial brief"),
         ("current", "1"),
