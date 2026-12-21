@@ -121,6 +121,7 @@ pub fn render(app: &App, window: &AppWindow) {
         bridge.set_context(keymap::context_name(context).into());
         // i18n: key-binding editor, the position of the current action in the list; {0} its number, {1} how many actions are listed
         bridge.set_count(tr!("{0} of {1}", (editor.current + 1).min(actions.len()), actions.len()).into());
+        bridge.set_filtering(editor.filtering);
         bridge.set_filter(editor.filter.as_str().into());
         bridge.set_status(editor.status.clone().into());
         bridge.set_error(editor.error.clone().into());
@@ -399,6 +400,7 @@ pub fn rebind(app: &App, window: &AppWindow, action: &str) {
         let list = filtered(&editor.filter);
         if let Some(index) = list.iter().position(|(a, _)| *a == action) {
             editor.current = index;
+            editor.filtering = false;
             editor.capturing = true;
             editor.captured = None;
             editor.clash = None;

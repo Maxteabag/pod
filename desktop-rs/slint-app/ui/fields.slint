@@ -18,6 +18,7 @@ export component Field inherits Rectangle {
     in property <bool> clearable: false;
     in property <bool> search-icon: false;
     in property <bool> follow-caret: false;
+    in property <length> caret-width <=> inner.text-cursor-width;
     in property <length> font-size: ChromeText.label;
     out property <bool> has-focus: inner.has-focus;
     callback accepted();

@@ -63,6 +63,7 @@ export component KeymapEditor inherits Modal {
     in property <string> context;
     in property <string> count;
     in property <string> filter;
+    in property <bool> filtering;
     in property <string> status;
     in property <string> error;
     in-out property <string> profile;
@@ -104,7 +105,7 @@ export component KeymapEditor inherits Modal {
     list := FocusScope { width: 0; height: 0; }
     VerticalLayout {
         padding: root.short-card ? Space.room : Space.wide;
-        spacing: root.short-card ? Space.small : Space.room;
+        spacing: root.short-card ? Space.tight : Space.room;
         HorizontalLayout {
             spacing: Space.medium;
             // i18n: Key bindings editor, title (noun, plural: which keys do what)
@@ -165,6 +166,12 @@ export component KeymapEditor inherits Modal {
         HorizontalLayout {
             spacing: Space.room;
             search-box := Field {
+                // Moving the selection from Rust makes Slint blink the cursor
+                // even when the list or the JSON editor has keyboard focus.
+                property <bool> editing-query: self.has-focus || (root.filtering && !json.has-focus);
+                caret-width: self.editing-query ? Grid.pixel : 0px;
+                border-color: self.editing-query ? Palette.accent : Palette.border;
+                follow-caret: true;
                 horizontal-stretch: 1;
                 height: Grid.u17;
                 search-icon: true;
@@ -222,6 +229,7 @@ export component KeymapEditor inherits Modal {
                         background: area.pressed ? Palette.control : row.current ? Palette.accent.with-alpha(0.16) : area.has-hover ? Palette.hover : transparent;
                         animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                         accessible-role: list-item;
+                        accessible-id: "keymap-action:" + row.action;
                         // i18n: Key bindings editor, accessibility label of a row; {0} is the action, {1} its keys (only the colon is text)
                         accessible-label: @tr("{0}: {1}", row.label, row.keys);
                         area := TouchArea {
@@ -333,7 +341,7 @@ export component KeymapEditor inherits Modal {
         }
         json := Editor {
             visible: root.show-json;
-            height: !root.show-json ? 0px : root.short-card ? Grid.u40 : Grid.u55;
+            height: root.show-json ? Grid.u55 : 0px;
             text <=> root.profile;
             font-family: Palette.code-family;
             // i18n: Key bindings editor, accessibility label of the text box holding the key profile as JSON (JSON left as is)
