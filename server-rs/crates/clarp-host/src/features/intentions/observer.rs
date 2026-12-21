@@ -13,7 +13,7 @@ use clarp_kernel::conversation::Entry;
 use tokio::sync::mpsc;
 
 use super::decision_catcher;
-use super::janitor::{self, Row};
+use super::janitor::{self, Capture, Row, context};
 use crate::edge::App;
 use crate::features::inbox::{self, Inbox, Signal};
 use crate::fleet::Member;
@@ -30,7 +30,43 @@ struct ObserverCursor {
     last_agent_message_was_question: bool,
     // Only Decision Catcher needs the last reply of the main turn.
     pending_decision: Option<(u64, Row)>,
+    media: MediaTurns,
     conversation: String,
+}
+
+// The transcript can advance over several pages, debounce windows and fork
+// completions before the answer arrives. Only the owning turn can release it.
+#[derive(Debug, Default)]
+struct MediaTurns(HashMap<Option<u64>, Vec<Row>>);
+
+impl MediaTurns {
+    fn push(&mut self, turn: Option<u64>, row: Row) -> Option<Capture> {
+        // Current messages always carry a journal turn. For an unnumbered
+        // legacy prompt, only bind it when an actual reply arrives.
+        if !row.user
+            && !row.is_note
+            && !row.text.trim().is_empty()
+            && let Some(turn) = turn
+            && !self.0.contains_key(&Some(turn))
+            && let Some(held) = self.0.remove(&None)
+        {
+            self.0.insert(Some(turn), held);
+        }
+        if row.user && context::has_attachment(&row.text) {
+            self.0.entry(turn).or_default().push(row);
+        } else if let Some(held) = self.0.get_mut(&turn) {
+            if !row.text.trim().is_empty() {
+                held.push(row);
+            }
+        } else {
+            return Some(Capture::Single(row));
+        }
+        None
+    }
+
+    fn settle(&mut self, turn: u64) -> Option<Capture> {
+        self.0.remove(&Some(turn)).map(Capture::Settled)
+    }
 }
 
 #[derive(Default)]
@@ -93,7 +129,7 @@ struct Observer {
     cursors: HashMap<String, ObserverCursor>,
     seen: SeenMessageIds,
     legacy: bool,
-    chats: HashMap<String, mpsc::UnboundedSender<Row>>,
+    chats: HashMap<String, mpsc::UnboundedSender<Capture>>,
 }
 
 impl Observer {
@@ -219,7 +255,7 @@ impl Observer {
                 };
                 self.process_entries(&member, &page.entries, &mut fresh, captures);
                 fresh.revision = next_cursor_revision(0, &page);
-                self.emit_settled_decision(&member, &mut fresh);
+                self.emit_settled(&member, &mut fresh);
                 self.cursors.insert(agent_id.to_string(), fresh);
                 return;
             }
@@ -253,11 +289,11 @@ impl Observer {
                 break;
             }
         }
-        self.emit_settled_decision(&member, &mut cursor);
+        self.emit_settled(&member, &mut cursor);
         self.cursors.insert(agent_id.to_string(), cursor);
     }
 
-    fn queue(&mut self, agent_id: &str, row: Row) {
+    fn queue(&mut self, agent_id: &str, row: Capture) {
         let sender = self.chats.entry(agent_id.to_owned()).or_insert_with(|| {
             let (send, receive) = mpsc::unbounded_channel();
             tokio::spawn(janitor::run_chat(
@@ -270,8 +306,16 @@ impl Observer {
         let _ = sender.send(row);
     }
 
-    fn emit_settled_decision(&mut self, member: &Member, cursor: &mut ObserverCursor) {
+    fn emit_settled(&mut self, member: &Member, cursor: &mut ObserverCursor) {
         let view = member.agent.view();
+        // If the closing row was filtered out, only trust the last settled
+        // turn once the cursor includes every committed row in this view.
+        if cursor.revision >= view.status.head_revision
+            && let Some(last) = &view.status.last
+            && let Some(batch) = cursor.media.settle(last.id.0)
+        {
+            self.queue(&member.record.agent_id, batch);
+        }
         if let Some((turn, row)) = cursor.pending_decision.take() {
             if view
                 .status
@@ -324,6 +368,7 @@ impl Observer {
                         text: reply.text.clone(),
                         at_ms: version.ts_ms,
                         user: false,
+                        is_note: false,
                     };
                     // Forks commit under their own turn number. The main turn's
                     // status.last may never name that turn. Send every committed
@@ -342,8 +387,10 @@ impl Observer {
                     {
                         cursor.pending_decision = Some((reply.turn, row.clone()));
                     }
-                    if !self.legacy {
-                        self.queue(agent, row);
+                    if !self.legacy
+                        && let Some(batch) = cursor.media.push(Some(reply.turn), row)
+                    {
+                        self.queue(agent, batch);
                     }
                 }
                 Entry::Note(note) => {
@@ -356,8 +403,12 @@ impl Observer {
                     if !self.legacy
                         && version.ts_ms >= self.started_ms
                         && self.seen.insert(format!("{agent}:note:{}", note.id))
+                        && let Some(batch) = cursor.media.push(
+                            Some(note.turn),
+                            Row::note(note, &cursor.conversation, version.ts_ms),
+                        )
                     {
-                        self.queue(agent, Row::note(note, &cursor.conversation, version.ts_ms));
+                        self.queue(agent, batch);
                     }
                 }
                 Entry::Imported(imported) if imported.row["role"] == "assistant" => {
@@ -388,16 +439,24 @@ impl Observer {
                         continue;
                     }
                     if !self.legacy {
-                        self.queue(
-                            &member.record.agent_id,
+                        let turn = version
+                            .read_into
+                            .as_ref()
+                            .map(|into| into.turn)
+                            .or(version.turn_number);
+                        if let Some(batch) = cursor.media.push(
+                            turn,
                             Row {
                                 text: message.text.clone(),
                                 id: message_id,
                                 at_ms: version.ts_ms,
                                 user: true,
+                                is_note: false,
                                 conversation: member.record.conversation_id.clone(),
                             },
-                        );
+                        ) {
+                            self.queue(&member.record.agent_id, batch);
+                        }
                         continue;
                     }
                     captures.push(IngressCapture {
@@ -413,6 +472,17 @@ impl Observer {
                 _ => {}
             }
         }
+        // The end can revise a previously seen row, including the original
+        // message on failure with no reply. Read it independently of dedup.
+        for end in entries
+            .iter()
+            .filter(|v| !v.live)
+            .filter_map(|v| v.turn.as_ref())
+        {
+            if let Some(batch) = cursor.media.settle(end.turn) {
+                self.queue(&member.record.agent_id, batch);
+            }
+        }
     }
 }
 
@@ -420,6 +490,27 @@ impl Observer {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn media_is_only_released_by_its_own_end_even_without_a_reply() {
+        let mut media = MediaTurns::default();
+        let ask = Row {
+            id: "ask".into(),
+            conversation: "chat".into(),
+            text: "What is this? [attached image]".into(),
+            user: true,
+            is_note: false,
+            at_ms: 1,
+        };
+        assert!(media.push(Some(7), ask.clone()).is_none());
+        assert!(media.settle(8).is_none());
+        let Some(Capture::Settled(rows)) = media.settle(7) else {
+            panic!("lost question")
+        };
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, ask.id);
+        assert!(media.settle(7).is_none());
+    }
 
     #[test]
     fn seen_message_ids_dedups_and_evicts_oldest_beyond_cap() {

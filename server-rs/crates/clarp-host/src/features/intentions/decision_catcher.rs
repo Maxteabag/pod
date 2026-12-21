@@ -457,6 +457,7 @@ mod tests {
             text: "Ship?".into(),
             conversation: "c".into(),
             at_ms: 10,
+            is_note: false,
             user: false,
         };
         let mut entries = vec![Versioned::of(
