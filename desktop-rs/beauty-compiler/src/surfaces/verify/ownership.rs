@@ -274,6 +274,8 @@ fn owned(name: &str, bg: Option<&str>) -> bool {
         "AppWindow" | "PreviewWindow" | "FloatingPlayer" => true,
         // The component lab renders reference specimens on a controlled canvas.
         "LabWindow" => true,
+        // Floating active-call pill overlaid over non-call surfaces, not a full-screen page.
+        "CallPill" => true,
         // Offline recovery has to obscure stale chat data. Modal pages use
         // the shared blocking scrim over their parent.
         "HostDownPage" => bg == Some("Palette.window"),

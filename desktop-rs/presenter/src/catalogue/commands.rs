@@ -632,6 +632,33 @@ pub const ENTRIES: &[Entry] = &[
         &["feed", "activity", "news", "attention", "inbox"],
     ),
     e(
+        "calls",
+        // i18n: Ctrl+K voice call workspace
+        en::tr!("Calls"),
+        "destination",
+        // i18n: description of the Calls workspace
+        en::tr!("Call an agent or join a group call."),
+        &["voice call", "group call", "phone"],
+    ),
+    e(
+        "oracle",
+        // i18n: Ctrl+K hands-free workspace
+        en::tr!("Oracle"),
+        "destination",
+        // i18n: description of the Oracle workspace
+        en::tr!("Talk hands-free with Oracle and switch to an agent."),
+        &["hands free", "voice assistant", "handoff"],
+    ),
+    e(
+        "meetings",
+        // i18n: Ctrl+K meeting workspace
+        en::tr!("Meetings"),
+        "destination",
+        // i18n: description of the Meetings workspace
+        en::tr!("Record a meeting, take notes and review recent meetings."),
+        &["meeting notes", "conference", "record meeting"],
+    ),
+    e(
         "uploads",
         // i18n: Ctrl+K destination for uploaded files
         en::tr!("Uploads"),
