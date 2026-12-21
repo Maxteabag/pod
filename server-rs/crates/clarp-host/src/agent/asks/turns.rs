@@ -556,6 +556,28 @@ impl Worker {
                 answered(reworded, answer)?
             }
             Ask::Note { id, text, answer } => answered(actor.note(&id, &text, now), answer)?,
+            Ask::AdmitCasualMessage {
+                message,
+                trace_named,
+                answer,
+            } => {
+                let admitted = actor.admit_casual_message(&message, trace_named, now).map(
+                    |outcome| match outcome {
+                        Ok((written, out)) => (Ok(written), out),
+                        Err(taken) => (Err(taken), clarp_actor::Outputs::default()),
+                    },
+                );
+                answered(admitted, answer)?
+            }
+            Ask::CasualReply {
+                id,
+                text,
+                trace_id,
+                answer,
+            } => answered(
+                actor.casual_reply(&id, &text, trace_id.as_deref(), now),
+                answer,
+            )?,
             Ask::TransitCheckpointHeld { offer, held } => {
                 let whole = held.left_ms > 0
                     && held.partial_out == 0

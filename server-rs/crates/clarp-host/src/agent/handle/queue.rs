@@ -229,7 +229,38 @@ impl AgentHandle {
     /// written now.
     pub async fn note(&self, id: String, text: String) -> Result<bool, Unavailable> {
         self.ask(|answer| Ask::Note { id, text, answer }).await
-}
+    }
+
+    /// Admits a plain user message directly into the conversation log for a busy `View::Casual`
+    /// turn, preserving its canonical `trace_id` and idempotency without disturbing the worker.
+    pub async fn admit_casual_message(
+        &self,
+        message: Message,
+        trace_named: bool,
+    ) -> Result<Result<bool, clarp_actor::TraceTaken>, Unavailable> {
+        self.ask(|answer| Ask::AdmitCasualMessage {
+            message,
+            trace_named,
+            answer,
+        })
+        .await
+    }
+
+    /// Emits an assistant-attributed casual reply row carrying the user's canonical `trace_id`.
+    pub async fn casual_reply(
+        &self,
+        id: String,
+        text: String,
+        trace_id: Option<String>,
+    ) -> Result<bool, Unavailable> {
+        self.ask(|answer| Ask::CasualReply {
+            id,
+            text,
+            trace_id,
+            answer,
+        })
+        .await
+    }
 
 
 }

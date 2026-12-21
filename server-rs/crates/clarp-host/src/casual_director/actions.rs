@@ -45,25 +45,27 @@ pub enum UrgentKind {
 }
 
 /// JSON Schema handed to `clarp_backend::Reading::schema` for strict structured output.
+/// Lists every property in `required` with nullable optional fields so OpenAI/Codex strict
+/// `--output-schema` validation accepts it without rejecting the call.
 pub const ACTION_SCHEMA: &str = r#"{
   "type": "object",
-  "required": ["action"],
+  "required": ["action", "text", "reason", "mode", "updated_brief", "user_ack", "kind"],
   "properties": {
     "action": {
       "type": "string",
       "enum": ["reply_now", "hold_silent", "steer_or_pivot", "surface_urgent"]
     },
-    "text": { "type": "string" },
-    "reason": { "type": "string" },
+    "text": { "type": ["string", "null"] },
+    "reason": { "type": ["string", "null"] },
     "mode": {
-      "type": "string",
-      "enum": ["steer", "wait_then_switch", "hard_cancel_and_restart"]
+      "type": ["string", "null"],
+      "enum": ["steer", "wait_then_switch", "hard_cancel_and_restart", null]
     },
-    "updated_brief": { "type": "string" },
+    "updated_brief": { "type": ["string", "null"] },
     "user_ack": { "type": ["string", "null"] },
     "kind": {
-      "type": "string",
-      "enum": ["milestone", "blocker", "decision", "final"]
+      "type": ["string", "null"],
+      "enum": ["milestone", "blocker", "decision", "final", null]
     }
   },
   "additionalProperties": false
@@ -279,6 +281,34 @@ mod tests {
             .is_err()
         );
         assert!(parse_director_action("not json").is_err());
+    }
+
+    #[test]
+    fn action_schema_satisfies_strict_required_properties_and_parses_null_fields() {
+        let schema: serde_json::Value = serde_json::from_str(ACTION_SCHEMA).unwrap();
+        let props = schema["properties"].as_object().unwrap();
+        let required: std::collections::HashSet<&str> = schema["required"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        for key in props.keys() {
+            assert!(
+                required.contains(key.as_str()),
+                "strict schema must include property `{key}` in `required`"
+            );
+        }
+        let strict_reply = parse_director_action(
+            r#"{"action":"reply_now","text":"On batch 8.","reason":null,"mode":null,"updated_brief":null,"user_ack":null,"kind":null}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            strict_reply,
+            DirectorAction::ReplyNow {
+                text: "On batch 8.".into()
+            }
+        );
     }
 
     #[test]
