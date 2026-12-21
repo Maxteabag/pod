@@ -157,10 +157,12 @@ pub(super) async fn snapshot(member: &Member) -> Result<Value, Unavailable> {
     {
         let subject = super::topics::anchor(&message.text, &mirror["recent"]);
         let brief = clarp_kernel::chat_view::excerpt(subject, 1800);
+        let capture_opening =
+            message.trace_id.is_some() && super::source::interface::capture_requested(subject);
         if let Some(roles) = clarp_actor::casual_brief::proposed_roles(subject) {
             mirror["proposed_roles"] = json!(roles);
         }
-        if message.trace_id.is_some() && super::source::interface::capture_requested(subject) {
+        if capture_opening {
             let key = format!("casual-{}", live.message_id);
             if let Some(note) = page.entries.iter().find_map(|row| match &row.entry {
                 Entry::Note(note)
