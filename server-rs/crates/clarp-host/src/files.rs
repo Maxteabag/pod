@@ -1,13 +1,8 @@
-//! An agent's files, read and never written: what an app shows of where an agent works.
-//!
-//! `GET /agent-files` lists a directory beneath the agent's working directory, `GET
-//! /agent-file` hands over a file of text from it. The rules are the Python Host's
-//! (`server/lib/agent_files.py`, `routes/agents.py`), and so are the words a request is
-//! refused in. Nothing is followed that is a link: each part of a path is opened beneath the
-//! directory before it, by the directory that was opened and not by its name, so that a name
-//! that is swapped for a link while it is read leads nowhere else. It is the owner looking at
-//! his own machine, which is why any directory he names can be the root; a device with
-//! limited scope is kept out before it gets here.
+//! File Explorer reads, atomic text saves and folder creation.
+//! Each path component is opened relative to its open parent without following links.
+//! The owner may choose a root by absolute path. Only paired full devices may write.
+
+mod edit;
 
 use std::fs::{File, OpenOptions};
 use std::io::Read;
@@ -17,9 +12,10 @@ use std::path::{Path, PathBuf};
 
 use axum::extract::{RawQuery, State};
 use axum::http::StatusCode;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use nix::libc;
+use rustix::fs::{Mode, OFlags, openat};
 use serde_json::{Value, json};
 
 use crate::edge::{ApiError, App};
@@ -124,7 +120,19 @@ pub(crate) fn open_beneath(
     let mut at = open(&resolved, true).map_err(failed)?;
     for (index, part) in named.iter().enumerate() {
         let last = index + 1 == named.len();
-        at = open(&beneath(&at, part), !last || directory).map_err(failed)?;
+        let kind = if !last || directory {
+            OFlags::DIRECTORY
+        } else {
+            OFlags::NONBLOCK
+        };
+        at = openat(
+            &at,
+            *part,
+            OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | kind,
+            Mode::empty(),
+        )
+        .map(File::from)
+        .map_err(|e| failed(e.into()))?;
     }
     Ok((resolved, at))
 }
@@ -303,18 +311,38 @@ fn working_dir(app: &App, session: &str) -> Result<String, ApiError> {
     Ok(member.record.cwd.clone())
 }
 
-/// The root a request reads beneath: the one it names, else the agent's own directory.
-fn root_of(cwd: String, asked: &str) -> Result<PathBuf, ApiError> {
-    let chosen = if asked.is_empty() {
-        cwd
-    } else {
-        asked.to_string()
-    };
+/// The root a request operates beneath: the one it names, else the agent's own directory.
+fn root_of(cwd: String, mut asked: String) -> Result<PathBuf, ApiError> {
+    if asked.starts_with('@') {
+        let (alias, under) = asked.split_once('/').unwrap_or((asked.as_str(), ""));
+        let base = match alias {
+            "@workspace" => PathBuf::from(&cwd),
+            "@home" => crate::config::home(),
+            _ => return Err(refused(StatusCode::BAD_REQUEST, "unknown directory root")),
+        };
+        // Where the name leads when every link and every `..` in it is taken: it has to be
+        // beneath the base as that really is.
+        let base = std::fs::canonicalize(&base).unwrap_or(base);
+        let joined = base.join(under);
+        let candidate = std::fs::canonicalize(&joined).map_err(|_| {
+            if lexical(&joined).starts_with(&base) {
+                refused(StatusCode::NOT_FOUND, "agent workspace unavailable")
+            } else {
+                refused(StatusCode::FORBIDDEN, "directory escapes root")
+            }
+        })?;
+        if !candidate.starts_with(&base) {
+            return Err(refused(StatusCode::FORBIDDEN, "directory escapes root"));
+        }
+        asked = candidate.display().to_string();
+    }
+
+    let chosen = if asked.is_empty() { &cwd } else { &asked };
     let unavailable = || refused(StatusCode::NOT_FOUND, "agent workspace unavailable");
     if chosen.is_empty() {
         return Err(unavailable());
     }
-    let root = expanded(&chosen);
+    let root = expanded(chosen);
     if !asked.is_empty() && !root.is_absolute() {
         return Err(refused(
             StatusCode::BAD_REQUEST,
@@ -332,31 +360,14 @@ fn root_of(cwd: String, asked: &str) -> Result<PathBuf, ApiError> {
 /// agent's directory and the owner's home, or any directory by its whole path.
 async fn files(State(app): State<App>, RawQuery(query): RawQuery) -> Result<Json<Value>, ApiError> {
     let query = query.unwrap_or_default();
-    let (session, relative, mut asked) = raw_query_fields(&query);
+    let (session, relative, asked) = raw_query_fields(&query);
     let session = session.trim();
     if session.is_empty() {
         return Err(refused(StatusCode::BAD_REQUEST, "session required"));
     }
     let cwd = working_dir(&app, session)?;
     let listed = tokio::task::spawn_blocking(move || {
-        if asked.starts_with('@') {
-            let (alias, under) = asked.split_once('/').unwrap_or((asked.as_str(), ""));
-            let base = match alias {
-                "@workspace" => PathBuf::from(&cwd),
-                "@home" => crate::config::home(),
-                _ => return Err(refused(StatusCode::BAD_REQUEST, "unknown directory root")),
-            };
-            // Where the name leads when every link and every `..` in it is taken: it has to be
-            // beneath the base as that really is.
-            let base = std::fs::canonicalize(&base).unwrap_or(base);
-            let joined = base.join(under);
-            let candidate = std::fs::canonicalize(&joined).unwrap_or_else(|_| lexical(&joined));
-            if !candidate.starts_with(&base) {
-                return Err(refused(StatusCode::FORBIDDEN, "directory escapes root"));
-            }
-            asked = candidate.display().to_string();
-        }
-        let root = root_of(cwd, &asked)?;
+        let root = root_of(cwd, asked)?;
         listed(&root, &relative)
     })
     .await;
@@ -395,7 +406,7 @@ async fn file(State(app): State<App>, RawQuery(query): RawQuery) -> Result<Json<
     }
     let cwd = working_dir(&app, session)?;
     let read = tokio::task::spawn_blocking(move || {
-        let root = root_of(cwd, &asked)?;
+        let root = root_of(cwd, asked)?;
         read(&root, &relative)
     })
     .await;
@@ -406,7 +417,8 @@ async fn file(State(app): State<App>, RawQuery(query): RawQuery) -> Result<Json<
 pub fn routes() -> Router<App> {
     Router::new()
         .route("/agent-files", get(files))
-        .route("/agent-file", get(file))
+        .route("/agent-file", get(file).post(edit::save))
+        .route("/agent-files/mkdir", post(edit::mkdir))
 }
 
 #[cfg(test)]
