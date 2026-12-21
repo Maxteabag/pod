@@ -135,6 +135,23 @@ pub(crate) fn invocation<'a>(
     .find_map(|suffix| cmd.strip_suffix(suffix))
     .unwrap_or(cmd);
     let cmd = cmd.strip_suffix(" 2>&1").unwrap_or(cmd);
+    // A foreground time limit leaves the same check observable while
+    // it runs. A wrapper exit alone cannot establish the script result.
+    let cmd = if let Some(timed) = cmd
+        .strip_prefix("timeout ")
+        .or_else(|| cmd.strip_prefix("/usr/bin/timeout "))
+    {
+        let (duration, inner) = timed.split_once(' ')?;
+        let digits = duration
+            .strip_suffix(['s', 'm', 'h', 'd'])
+            .unwrap_or(duration);
+        if !digits.bytes().all(|b| b.is_ascii_digit()) || digits.parse::<u32>().ok()? == 0 {
+            return None;
+        }
+        inner
+    } else {
+        cmd
+    };
     let path = cmd
         .strip_prefix("python3 ")
         .or_else(|| cmd.strip_prefix("python "))?;
@@ -377,6 +394,14 @@ mod tests {
         let cwd = Path::new("/tmp/work");
         for (s, expected) in [
             ("python3 verify.py", true),
+            (
+                r#"cd /tmp/work && timeout 600 python3 verify.py; echo "EXIT=$?""#,
+                true,
+            ),
+            ("timeout 590s python3 verify.py 2>&1", true),
+            ("timeout 2m echo python3 verify.py", false),
+            ("timeout bad python3 verify.py", false),
+            ("timeout 600 python3 verify.py &", false),
             (
                 r#"cd /tmp/work && python3 verify.py 2>&1; echo "EXIT=$?""#,
                 true,
