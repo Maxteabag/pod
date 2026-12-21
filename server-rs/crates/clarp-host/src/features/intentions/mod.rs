@@ -18,6 +18,7 @@
 
 mod cli;
 mod cli_history;
+mod cli_merge;
 mod decision_catcher;
 mod delivery;
 pub(crate) use delivery::Delivery;

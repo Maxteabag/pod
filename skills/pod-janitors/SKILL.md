@@ -47,7 +47,8 @@ The manual `pod-story` command remains available with Stories enabled.
 ## Intentions and Q&A
 
 The Intentions Janitor (`clarp-intentions-janitor`, `is_janitor: true`) runs as a
-real Pod agent with full tool access (shell, git, filesystem, `pod-status-fork`,
+real Pod agent (defaulting to Claude Haiku with a Tool-First Structured prompt)
+with full tool access (shell, git, filesystem, `pod-status-fork`,
 `pod-sub-agent`, `pod-admin search`, `pod-admin sessions`, and `pod-admin intention`).
 With `intentions_hygiene` (Host contract 279), Desktop Modules shows
 **Intentions and Q&A hygiene**. The owner can edit it with
@@ -65,7 +66,7 @@ Available `pod-admin intention` commands for agents and the Intentions Janitor:
 - `pod-admin intention update ID [--title "…"] [--summary "…"] [--status S] [--kind K] [--owner O] [--answer "…"] [--note "…"]`
 - `pod-admin intention verify ID --evidence-label "…" [--title "…"] [--summary "…"] [--note "…"]`
 - `pod-admin intention answer ID --answer "…" [--evidence-label "…"] [--answer-message-id MSG] [--title "…"] [--summary "…"]`
-- `pod-admin intention merge --source SRC_ID --target DST_ID [--note "…"]`
+- `pod-admin intention merge --target DST_ID --source SRC_ID[,SRC_ID2,...] [--summary "…"] [--note "…"]` (batch merge; preserves and appends merged bullets onto parent summary when `--summary` is omitted)
 - `pod-admin intention close ID [--note "…"]`
 - `pod-admin intention triage|checkpoint|complete|promote|delete|dismiss ...`
 

@@ -20,6 +20,8 @@ pub(super) const AGENT_ID: &str = "b8f4e2a1-7c3d-5e9f-a1b2-c3d4e5f60789";
 pub(super) const SESSION: &str = "clarp-intentions-janitor";
 /// Display name for the Host's Intentions Janitor agent.
 const PERSONA: &str = "Intentions Janitor";
+/// Default Claude model for the Intentions Janitor when the owner has not overridden it.
+const DEFAULT_CLAUDE_MODEL: &str = "haiku";
 /// Maximum time to wait for a single janitor trigger turn before recording a timeout.
 const TURN_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// Poll interval while waiting for the janitor turn to finish.
@@ -48,10 +50,25 @@ fn resolve_backend() -> String {
     {
         return "codex".to_string();
     }
+    if clarp_backend::by_id("claude").is_some() {
+        return "claude".to_string();
+    }
     if clarp_backend::by_id(clarp_janitors::OWN_TOOL).is_some() {
         return clarp_janitors::OWN_TOOL.to_string();
     }
     "claude".to_string()
+}
+
+fn default_model_for(backend: &str, model_override: &str) -> String {
+    let trimmed = model_override.trim();
+    if !trimmed.is_empty() {
+        return trimmed.to_string();
+    }
+    if backend == "claude" {
+        DEFAULT_CLAUDE_MODEL.to_string()
+    } else {
+        String::new()
+    }
 }
 
 /// Ensures the real Pod janitor agent (`clarp-intentions-janitor`, `is_janitor: true`)
@@ -59,13 +76,14 @@ fn resolve_backend() -> String {
 pub(super) async fn ensure_agent(app: &App, model_override: &str) -> Result<Arc<Member>, String> {
     let model = model_override.trim();
     if let Some(member) = find_agent(app) {
-        if !model.is_empty() && member.record.model != model {
+        let desired = default_model_for(&member.record.backend, model);
+        if !desired.is_empty() && member.record.model != desired {
             let _ = app
                 .fleet
                 .amend_any(
                     member.record.agent_id.clone(),
                     Amend::Tune {
-                        model: Some(model.to_string()),
+                        model: Some(desired),
                         effort: None,
                     },
                 )
@@ -82,9 +100,9 @@ pub(super) async fn ensure_agent(app: &App, model_override: &str) -> Result<Arc<
         agent_id: Some(AGENT_ID.to_string()),
         session: SESSION.to_string(),
         persona: PERSONA.to_string(),
+        model: default_model_for(&backend, model),
         backend,
         cwd: String::new(),
-        model: model.to_string(),
         effort: String::new(),
     };
     match app.fleet.make_janitor(seed).await {

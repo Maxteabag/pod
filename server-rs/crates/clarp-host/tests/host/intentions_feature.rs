@@ -766,7 +766,7 @@ if session == "clarp-intentions-janitor":
         if (root / "do_hygiene_mutations").exists():
             (root / "do_hygiene_mutations").unlink()
             for argv in [
-                ["intention", "merge", "--source", "sub-mp", "--target", "parent-mp", "--note", "Sub-requirement belongs in Managed Pod"],
+                ["intention", "merge", "--source", "sub-mp,sub-mp-2", "--target", "parent-mp", "--note", "Sub-requirements belong in Managed Pod"],
                 ["intention", "verify", "todo", "--evidence-label", "Verified via git log: commit abc1234 landed"],
                 ["intention", "answer", "q1", "--answer", "42 tests passed", "--evidence-label", "Confirmed via pod-status-fork"],
                 ["intention", "close", "stale", "--note", "No longer needed"],
@@ -845,11 +845,15 @@ fn intentions_janitor_runs_as_real_pod_agent_with_full_tools_and_no_vetoes() {
     for (id, body) in [
         (
             "parent-mp",
-            json!({"title": "Managed Pod enterprise rollout", "owner_session": "oak", "status": "active"}),
+            json!({"title": "Managed Pod enterprise rollout", "summary": "Core rollout plan", "owner_session": "oak", "status": "active"}),
         ),
         (
             "sub-mp",
             json!({"title": "Add OAuth token refresh", "owner_session": "oak", "status": "captured"}),
+        ),
+        (
+            "sub-mp-2",
+            json!({"title": "Enforce org residency tiers", "owner_session": "oak", "status": "captured"}),
         ),
         (
             "todo",
@@ -880,9 +884,25 @@ fn intentions_janitor_runs_as_real_pod_agent_with_full_tools_and_no_vetoes() {
             && host.get("/intentions/stale")["status"] == "closed"
     });
 
-    // Verify all mutations succeeded without brittle Rust vetoes.
+    // Verify all mutations succeeded without brittle Rust vetoes, and batch merge
+    // preserved existing parent summary while appending both merged bullets.
     assert_eq!(host.get("/intentions/sub-mp")["superseded_by"], "parent-mp");
-    assert_eq!(host.get("/intentions/parent-mp")["status"], "active");
+    assert_eq!(
+        host.get("/intentions/sub-mp-2")["superseded_by"],
+        "parent-mp"
+    );
+    let parent = host.get("/intentions/parent-mp");
+    assert_eq!(parent["status"], "active");
+    let parent_summary = parent["summary"].as_str().unwrap();
+    assert!(parent_summary.contains("Core rollout plan"), "{parent}");
+    assert!(
+        parent_summary.contains("- Add OAuth token refresh"),
+        "{parent}"
+    );
+    assert!(
+        parent_summary.contains("- Enforce org residency tiers"),
+        "{parent}"
+    );
     assert_eq!(host.get("/intentions/q1")["answer"], "42 tests passed");
     assert_eq!(
         host.get("/intentions/todo")["evidence"][0]["label"],
@@ -911,6 +931,14 @@ fn intentions_janitor_runs_as_real_pod_agent_with_full_tools_and_no_vetoes() {
     assert!(prompt_text.contains("pod-sub-agent"), "{prompt_text}");
     assert!(
         prompt_text.contains("pod-admin intention history"),
+        "{prompt_text}"
+    );
+    assert!(
+        prompt_text.contains("False-Close Guardrails"),
+        "{prompt_text}"
+    );
+    assert!(
+        prompt_text.contains("Fast-path for answered questions"),
         "{prompt_text}"
     );
 
