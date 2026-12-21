@@ -33,6 +33,53 @@ fn spec() -> TurnSpec {
 }
 
 #[test]
+fn advice_keeps_the_chosen_model_thread_and_next_work_launch() {
+    let codex = Codex::new();
+    let mut request = spec();
+    let mut first = codex.launch(&request);
+    prepare_advice(&mut first);
+    assert_eq!(first, codex.launch(&request));
+    request.backend_session = Some("existing-thread".into());
+    request.new_session = None;
+    request.model = Some("selected-model".into());
+    request.effort = Some("high".into());
+    let work = codex.launch(&request);
+    let mut answer = work.clone();
+    prepare_advice(&mut answer);
+    assert_eq!(answer.stdin, work.stdin);
+    assert_eq!(answer.env, work.env);
+    assert!(
+        answer
+            .args
+            .windows(2)
+            .any(|pair| pair == ["--model", "selected-model"])
+    );
+    assert!(
+        answer
+            .args
+            .iter()
+            .any(|v| v == r#"model_reasoning_effort="high""#)
+    );
+    assert!(
+        answer
+            .args
+            .windows(2)
+            .any(|pair| pair == ["--sandbox", "read-only"])
+    );
+    assert!(
+        answer
+            .args
+            .windows(2)
+            .any(|pair| pair == ["--disable", "code_mode_host"])
+    );
+    assert_eq!(
+        &answer.args[answer.args.len() - 3..],
+        ["resume", "existing-thread", "-"]
+    );
+    assert_eq!(work, codex.launch(&request));
+}
+
+#[test]
 fn a_turn_is_started_with_the_message_on_standard_input() {
     let codex = Codex::new();
     let fresh = codex.launch(&spec());

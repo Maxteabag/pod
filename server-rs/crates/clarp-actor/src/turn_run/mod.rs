@@ -363,6 +363,7 @@ impl Actor {
         let fork_note = self.fork_note(turn, bare || opening.is_some(), out, now_ms)?;
         let told = self.profile.told.as_ref().filter(|_| !bare);
         let mut casual_text = false;
+        let mut advice_only = false;
         let mut batches = crate::commands::progress::BatchMemory::default();
         let reminder = if !bare && self.profile.hides_coordination
             && told.is_some_and(|told| told.coordination_hidden)
@@ -394,6 +395,11 @@ impl Actor {
                         && !message.in_call() && recovering.is_none() && !resuming && !resumed_by_transit
                     {
                         batches.prepare(&message.text, &mut reminder);
+                        advice_only = backend_session.is_some()
+                            && takeover.is_none() && !lost && carried_from.is_none()
+                            && !speak && !unheard
+                            && clarp_backend::agy_acp::attached(&message.text).is_empty()
+                            && casual_brief::advice_only(&message.text);
                     }
                     let newest = carried_join_messages.last().or_else(|| together.last()).unwrap_or(&message);
                     if promised_report
@@ -431,7 +437,7 @@ impl Actor {
                         Some(conversation::amendment::Amendment::Repair)
                     ) && writer == Some(attempt)
                         && self.recorder.agent().carried_joins().is_empty();
-                    reminder.push_str(&self.casual_context(&current, repair)?);
+                    reminder.push_str(&self.casual_context(&current, repair, advice_only)?);
                     if message.sender.is_none() && !message.in_call() && self.mark(turn.0)?.is_none() {
                         reminder.push_str(&self.inventory_context(turn)?);
                     }
@@ -515,6 +521,9 @@ impl Actor {
                 include_whose,
             }),
         });
+        if advice_only && self.backend.id() == "codex" {
+            clarp_backend::codex::prepare_advice(&mut launch);
+        }
         // A goal lane sends no prompt and an opening of a call is answered by itself: neither
         // takes the user's messages while it runs.
         let streams_input = self.backend.steers() == Steers::Stdin && !bare && opening.is_none();

@@ -41,7 +41,12 @@ fn history(page: &Page, active: Option<u64>) -> Value {
         let line = match &row.entry {
             Entry::Message(m) if m.origin.is_user_send() => Some(("user", &m.text)),
             // Checkout citations stay on this Host even in follow-up prompts.
-            Entry::Note(n) if !n.id.starts_with("casual-reply-") => Some(("assistant", &n.text)),
+            Entry::Note(n)
+                if !n.id.starts_with("casual-reply-")
+                    && !clarp_actor::casual_brief::is_interface_baseline(&n.text) =>
+            {
+                Some(("assistant", &n.text))
+            }
             Entry::Reply(r) if r.origin.is_user_send() && row.session_rows.is_some() => {
                 Some(("assistant", &r.text))
             }
@@ -154,6 +159,23 @@ pub(super) async fn snapshot(member: &Member) -> Result<Value, Unavailable> {
         let brief = clarp_kernel::chat_view::excerpt(subject, 1800);
         if let Some(roles) = clarp_actor::casual_brief::proposed_roles(subject) {
             mirror["proposed_roles"] = json!(roles);
+        }
+        if message.trace_id.is_some() && super::source::interface::capture_requested(subject) {
+            let key = format!("casual-{}", live.message_id);
+            if let Some(note) = page.entries.iter().find_map(|row| match &row.entry {
+                Entry::Note(note)
+                    if !row.live
+                        && row.coordination.is_none()
+                        && note.turn == 0
+                        && note.id == key
+                        && note.trace_id == message.trace_id =>
+                {
+                    Some(note)
+                }
+                _ => None,
+            }) {
+                mirror["opening_observation"] = note.text.clone().into();
+            }
         }
         mirror["brief"] = brief.into();
         mirror["brief_turn"] = live.turn.0.into();

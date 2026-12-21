@@ -368,6 +368,7 @@ impl Actor {
         &self,
         current: &[&str],
         repair: bool,
+        advice_only: bool,
     ) -> Result<String, ActorError> {
         let page = self.tail_of(
             160,
@@ -402,6 +403,28 @@ impl Actor {
                 Some((note.id.strip_prefix("casual-reply-")?, trace))
             })
             .collect();
+        // The resumed model already has its own past recommendations.
+        // Avoid adding their requests again to every subsequent short
+        // question. Preserve constraints and Host-only answers, and use
+        // the complete mirror again for a plan, handoff or recovery.
+        let delivered: std::collections::HashSet<_> = page
+            .entries
+            .iter()
+            .filter(|row| advice_only && !row.live && row.coordination.is_none())
+            .filter_map(|row| {
+                let Entry::Reply(reply) = &row.entry else {
+                    return None;
+                };
+                let end = row.turn.as_ref()?;
+                let trace = reply.trace_id.as_deref().filter(|t| !t.is_empty())?;
+                (reply.origin.is_user()
+                    && end.turn == reply.turn
+                    && end.trace_id.as_deref() == Some(trace)
+                    && end.status == "completed"
+                    && end.closes == reply.id)
+                    .then_some(trace)
+            })
+            .collect();
         let mut lines = Vec::new();
         // Preserve where delayed inputs were sent without repeating their
         // text. The ordinal matches told::together's execution payload.
@@ -420,6 +443,16 @@ impl Actor {
                 Entry::Message(m) if m.origin.is_user() => {
                     if let Some(index) = current.iter().position(|key| *key == id) {
                         lines.push(("current", positions[index].as_str()));
+                    } else if advice_only
+                        && m.text_chat
+                        && m.sender.is_none()
+                        && !m.in_call()
+                        && m.trace_id
+                            .as_deref()
+                            .is_some_and(|trace| delivered.contains(trace))
+                        && crate::casual_brief::advice_only(&m.text)
+                    {
+                        continue;
                     } else if m
                         .trace_id
                         .as_deref()
@@ -432,7 +465,10 @@ impl Actor {
                         lines.push(("user", m.text.as_str()));
                     }
                 }
-                Entry::Note(n) if n.id.starts_with("casual-u-") => {
+                Entry::Note(n)
+                    if n.id.starts_with("casual-u-")
+                        && !crate::casual_brief::is_interface_baseline(&n.text) =>
+                {
                     lines.push(("assistant", n.text.as_str()))
                 }
                 _ => {}

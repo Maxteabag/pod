@@ -116,7 +116,10 @@ pub fn implementation_note(brief: &str, text: &str) -> Option<String> {
     let choice = choice(super::split(brief)?.1)?;
     Some(match update(&choice, text)? {
         Update::Replace(tech, Some(file)) => {
-            format!("I’ll use {tech} and store the data in `{file}`.")
+            format!(
+                "The {} plan now uses {tech} instead of {}. I’ll check that a fresh process can read the data from `{file}`.",
+                choice.subject, choice.technology
+            )
         }
         Update::Replace(tech, None) => format!("I’ll use {tech} instead."),
         Update::Withdraw => format!(
