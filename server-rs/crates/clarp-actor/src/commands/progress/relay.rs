@@ -98,7 +98,37 @@ impl Relay {
         let Some(cmd) = input["command"].as_str().or_else(|| input["cmd"].as_str()) else {
             return false;
         };
-        if !cmd.contains(&self.tag) || !cmd.contains(&format!("{} | tee -p ", self.command)) {
+        // A runner may join stderr to stdout or put a time limit on
+        // the foreground command. Match the data source, not a literal
+        // substring adjacent to the pipe or a copy in a later argument.
+        let Some((source, observer)) = cmd.split_once('|') else {
+            return false;
+        };
+        let source = source.rsplit([';', '\n']).next().unwrap_or("").trim();
+        let source = source.strip_suffix(" 2>&1").unwrap_or(source).trim_end();
+        let source = match source.strip_prefix("timeout ") {
+            Some(timed) => {
+                let Some((duration, command)) = timed.split_once(' ') else {
+                    return false;
+                };
+                if !duration
+                    .strip_suffix(['s', 'm', 'h', 'd'])
+                    .unwrap_or(duration)
+                    .parse::<u32>()
+                    .is_ok_and(|seconds| seconds > 0)
+                {
+                    return false;
+                }
+                command.trim_start()
+            }
+            None => source,
+        };
+        if source != self.command
+            || !observer.trim_start().starts_with("tee -p >(")
+            || !observer.contains(&self.tag)
+            || input["run_in_background"] == true
+            || input["background"] == true
+        {
             return false;
         }
         self.owner.get_or_insert_with(|| id.to_owned()) == id
@@ -144,6 +174,18 @@ fn observation_is_bound_to_one_foreground_call() {
     )
     .unwrap();
     let input = serde_json::json!({"command":prompt});
+    for wrong in [
+        "echo python3 audit.py",
+        "python3 other.py",
+        "python3 audit.py --preview",
+    ] {
+        let unrelated = serde_json::json!({"command":prompt.replace("python3 audit.py |", &format!("{wrong} |"))});
+        assert!(!first.bind("unrelated", &unrelated));
+    }
+    for prefix in ["python3 audit.py 2>&1", "timeout 600 python3 audit.py 2>&1"] {
+        let redirected = serde_json::json!({"command":prompt.replace("python3 audit.py |", &format!("{prefix} |"))});
+        assert!(first.bind("first", &redirected));
+    }
     assert!(first.bind("first", &input));
     assert!(!other.bind("second", &input));
     let sender = UnixDatagram::unbound().unwrap();
