@@ -1,5 +1,5 @@
 //! Keep an accepted time limit in the actionable plan.
-fn amount(word: &str) -> Option<u32> {
+pub(super) fn amount(word: &str) -> Option<u32> {
     const NUMBERS: [&str; 11] = [
         "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
     ];

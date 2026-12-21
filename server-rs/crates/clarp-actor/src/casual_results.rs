@@ -322,6 +322,19 @@ pub enum ObservedCheck<'a> {
     },
 }
 
+pub(crate) fn runs_command(c: &ToolCall, command: &str) -> bool {
+    matches!(
+        c.name.as_str(),
+        "shell" | "bash" | "Bash" | "Shell" | "command_execution" | "exec_command"
+    ) && c
+        .input
+        .get("command")
+        .or_else(|| c.input.get("cmd"))
+        .and_then(|s| s.as_str())
+        .map(str::trim)
+        == Some(command)
+}
+
 /// Both the provider prompt and the user-visible notice use the same
 /// command, turn, trace, ordering and output-completeness checks.
 pub fn observed_check<'a>(
@@ -337,16 +350,7 @@ pub fn observed_check<'a>(
             c.turn == turn
                 && c.origin.is_user()
                 && c.trace_id.as_deref() == Some(trace)
-                && matches!(
-                    c.name.as_str(),
-                    "shell" | "bash" | "Bash" | "Shell" | "command_execution" | "exec_command"
-                )
-                && c.input
-                    .get("command")
-                    .or_else(|| c.input.get("cmd"))
-                    .and_then(|s| s.as_str())
-                    .map(str::trim)
-                    == Some(command)
+                && runs_command(c, command)
         })
         .collect::<Vec<_>>();
     matching.sort_unstable_by_key(|c| c.started_at_ms);

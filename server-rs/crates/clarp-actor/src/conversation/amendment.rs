@@ -98,8 +98,8 @@ pub(super) fn bind_amendment(
     if anchors.turn_id != reply.trace_id || !reply.tools.is_empty() {
         return Ok(());
     }
-    if pending::marked(log, reply)? {
-        pending::label(&mut reply.text);
+    if let Some(marker) = pending::marked(log, reply)? {
+        pending::label(&mut reply.text, marker.counts);
         return Ok(());
     }
     if anchors.read_rows.is_empty()

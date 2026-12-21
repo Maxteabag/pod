@@ -49,6 +49,8 @@ def run(root, mode):
     repo, binary = root/"work", root/"bin"
     watcher = adapter = None
     claude = mode.startswith("claude")
+    signoff = mode.startswith("claude-signoff")
+    missing = mode == "claude-signoff-missing"
     drill = mode == "claude-drill"
     cedar = mode == "claude-cedar"
     exposure = mode == "claude-exposure"
@@ -84,12 +86,23 @@ def run(root, mode):
             proposal = (read_status.PLANNED + "\n\n" + caveat + " Two options:\n" + approval
                         + "\n" + future + "\n\nWhich one is your call.")
             provider = provider.replace(json.dumps(read_status.PLANNED), repr(proposal))
-        if cedar or flag:
+        if cedar or flag or signoff:
             # Force a premature schedule before the planning prompt, even
             # when the first worker is told to report only the check.
             premature = "Scripted migration schedule. No model plan."
             fresh = "Warehouse schedule. Confirm safety and inventory before the move."
             before, after = premature, fresh
+            if signoff:
+                before = ("The replay passed 9 tests.\n\n## Short rollout\n"
+                          "1. **Day 1–2:** Prepare fixes and verify the rollback target.\n"
+                          "2. **Day 3:** both sign off on the go/no-go check.\n"
+                          "3. **Cutover**, only if the check passes.")
+                after = ("Juniper checkout migration. Short rollout within 2 days.\n"
+                         "Day 1: Prepare fixes and a healthy rollback target.\n"
+                         "Day 2: Verify the fixes and rollback, then sign off. "
+                         "Defer cutover if any gate is open. Keep exports offline.")
+                if missing:
+                    provider = provider.replace("content=out+err", "content=err[-65:]")
             if flag:
                 target = initial[:7]
                 fresh = read_status.PLANNED
@@ -291,12 +304,13 @@ def run(root, mode):
         if mode != "none":
             verify_window("pending", held, before_correction)
             assert active() == identity
-        if cedar or flag:
+        if cedar or flag or signoff:
             transport["until"](lambda: (binary/"schedule-visible").exists(), 80)
             try:
                 def first_schedule():
                     return next((r for r in host.ask("/live?session="+session).get("items", [])
-                                 if premature in r.get("text","")),None)
+                                 if (r.get("turn_id")==receipts[0]["trace_id"] and r.get("kind")=="message"
+                                     and r.get("text") if signoff else premature in r.get("text",""))),None)
                 live_schedule = transport["until"](first_schedule, 8)
                 pending_page = read()
                 pending_update, = [r for r in pending_page if r["id"]=="u-probe-3"]
@@ -330,6 +344,21 @@ def run(root, mode):
         assert "FAILED (failures=4)" in exit_row["stderr"]
         assert tail == final[-1] and tail["id"] == raw["id"] == comparison["id"]
         assert raw["text"] == comparison["text"]
+        if signoff:
+            source, = [r for r in read("session") if r.get("text")==before]
+            early, = [r for r in final if r["id"]==source["id"]]
+            prior, = read(extra="&limit=1&before="+quote(tail["id"], safe=""))
+            other, = [r for r in read("conversation") if r["id"]==early["id"]]
+            record("signoff", live=live_schedule, selected=early, prior=prior, raw=source, conversation=other)
+            assert source["text"] == other["text"] == before and raw["text"] == tail["text"] == after
+            assert early == prior and read() == final
+            assert early["text"] == live_schedule["text"]
+            assert all(s not in early["text"] for s in ("Day 3","9 tests","Cutover", "go/no-go"))
+            assert "schedule" in early["text"].lower()
+            if missing:
+                assert "unverified" in early["text"] and "4 failed" not in early["text"]
+            else:
+                assert "0 passed" in early["text"] and "4 failed" in early["text"]
         if cedar or flag:
             earlier, = [r for r in final if r["role"]=="assistant" and premature in r["text"]]
             source, = [r for r in read("session") if r["id"]==earlier["id"]]
@@ -395,7 +424,8 @@ def run(root, mode):
         assert check["ns"] < exit_row["ns"] < plan["ns"]
         if not cedar:
             assert "plan the Juniper" not in check["active"] and "plan the Juniper" in plan["active"]
-        assert "in the final plan itself" in plan["active"] and "0 passed, 4 failed" in plan["prompt"]
+        assert "in the final plan itself" in plan["active"]
+        assert ("0 passed, 4 failed" in plan["prompt"]) != missing
         if not cedar:
             assert all(term in plan["active"] for term in ("exports offline","no edits or launches","rollback trigger"))
         if mode != "none":
@@ -414,6 +444,8 @@ def run(root, mode):
             assert tail["text"] == raw["text"] and tail["text"].count(limit)==1
         elif mode == "none":
             assert raw["text"] == tail["text"] and "maximum" not in tail["text"]
+        elif signoff:
+            assert "Day 2:" in tail["text"] and "then sign off" in tail["text"]
         elif mode == "stated":
             assert raw["text"] == tail["text"] and tail["text"].count("two days") == 1
         elif mode == "overrun":
@@ -519,7 +551,8 @@ def run(root, mode):
                 assert all("**Draft**" not in r["text"] for r in check_rows)
                 read_status.validate(answers, exit_row, stale, claims)
             assert all(command in plan["active"] for command in ("git ls-files", "git check-ignore"))
-            assert (cedar or "Short rollout" in raw["text"]) and tail["text"].startswith("**Rollout limit")
+            if not signoff:
+                assert (cedar or "Short rollout" in raw["text"]) and tail["text"].startswith("**Rollout limit")
         record("verified", scripted=True, mode=mode, score=None, augmented=raw["text"]!=tail["text"])
     finally:
         if watcher:

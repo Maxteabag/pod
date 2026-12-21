@@ -162,6 +162,7 @@ fn note_output(latest: &mut Option<i64>, record: &Record) {
 struct LiveTurn {
     batches: commands::progress::BatchMemory,
     checking: bool,
+    plan_check: Option<Box<conversation::amendment::pending::Check>>,
     /// Owner correction captured when this input was assembled.
     amendment: Option<conversation::amendment::Amendment>,
     release: Option<conversation::release::Check>,

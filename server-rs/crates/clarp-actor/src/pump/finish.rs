@@ -168,6 +168,9 @@ pub(super) fn apply_tool_signal(
     if live.steering.separate.is_none() && let Some(check) = &mut live.release {
         check.observe(&call);
     }
+    if live.steering.separate.is_none() && let Some(check) = &mut live.plan_check {
+        check.observe(&call, turn, call.trace_id.as_deref());
+    }
     follow_tool(&mut live.tools, &mut live.calls, &call);
     Ok(Entry::Tool(call))
 }

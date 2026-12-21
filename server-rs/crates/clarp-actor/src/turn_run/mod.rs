@@ -546,6 +546,7 @@ impl Actor {
         self.live = Some(LiveTurn {
             batches: Default::default(),
             checking,
+            plan_check: conversation::amendment::pending::Check::new(casual_text && checking, &message),
             amendment,
             release: casual_text.then(|| conversation::release::Check::new(&message)).flatten(),
             steering: steering::State::for_prompt(
