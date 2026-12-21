@@ -28,6 +28,12 @@ pub(super) fn change(mut menu: Value, action: &str, p: &Value) -> Result<Value, 
             let pin = action.ends_with("_dashboard");
             let key = if pin { "pinned_dashboards" } else { "tabs" };
             let id = field(p, if pin { "dashboard_id" } else { "tab" })?;
+            if pin {
+                let route = format!("dashboards/{id}");
+                if let Some(tabs) = menu["tabs"].as_array_mut() {
+                    tabs.retain(|v| v != &route);
+                }
+            }
             let list = menu[key].as_array_mut().ok_or("missing list")?;
             list.retain(|s| s != id);
             if matches!(action, "menubar.add" | "menubar.pin_dashboard") {
@@ -55,6 +61,7 @@ pub fn validate(menu: &Value) -> Result<(), String> {
             }
             if key == "tabs"
                 && !routes::known(id)
+                && !EXTRA.iter().any(|t| t.0 == id)
                 && !matches!(
                     id,
                     "toggle-artifacts"
@@ -73,69 +80,425 @@ pub fn validate(menu: &Value) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn sync(app: &App, w: &AppWindow) {
-    let Some(menu) = app.engine.borrow().settings().get(KEY).cloned() else {
-        return;
-    };
+// Stored ID, icon, localized label, explanation, required surface.
+const EXTRA: &[(&str, &str, &str, &str, &str)] = &[
+    (
+        "decisions",
+        "decisions",
+        "Decisions",
+        "Pending and snoozed decisions in Updates",
+        "updates",
+    ),
+    (
+        "questions",
+        "questions",
+        "Q&A",
+        "Open questions and answers in Intentions",
+        "intentions",
+    ),
+    (
+        "goals",
+        "goals",
+        "Goals & plans",
+        "Plans and goal history in Artifacts",
+        "artifacts",
+    ),
+    (
+        "jobs",
+        "jobs",
+        "Jobs",
+        "Background jobs in Updates",
+        "updates",
+    ),
+    (
+        "processes",
+        "processes",
+        "Processes",
+        "Inspect jobs and helpers for the open agent or all agents",
+        "updates",
+    ),
+    (
+        "list-unread",
+        "unread",
+        "Unread",
+        "Chats with unread messages",
+        "chats",
+    ),
+    (
+        "list-archive",
+        "archive",
+        "Archived",
+        "Browse and restore archived agents",
+        "chats",
+    ),
+    (
+        "summon",
+        "summon",
+        "Quick Summon",
+        "Send a prompt without leaving this page",
+        "chats",
+    ),
+    (
+        "agent-terminal",
+        "terminal",
+        "Terminal",
+        "Open the current agent’s CLI on its Host",
+        "chats",
+    ),
+    (
+        "janitors",
+        "janitors",
+        "Modules & janitors",
+        "Manage modules and their janitors on the connected Host",
+        "settings",
+    ),
+    (
+        "list-working",
+        "working",
+        "Working",
+        "Agents currently working",
+        "chats",
+    ),
+    (
+        "list-needs-you",
+        "needs",
+        "Needs you",
+        "Chats waiting for a response",
+        "chats",
+    ),
+    (
+        "list-snoozed",
+        "snoozed",
+        "Snoozed",
+        "Chats set aside for later",
+        "chats",
+    ),
+    (
+        "list-rooms",
+        "rooms",
+        "Rooms",
+        "Conversations between agents",
+        "chats",
+    ),
+    (
+        "recent-agents",
+        "recent",
+        "Recent agents",
+        "Switch to a recent conversation",
+        "chats",
+    ),
+    (
+        "switcher",
+        "switcher",
+        "Command palette",
+        "Find commands and agents",
+        "chats",
+    ),
+    (
+        "new",
+        "new",
+        "New agent",
+        "Choose a backend and start a session",
+        "chats",
+    ),
+    (
+        "meetings",
+        "meetings",
+        "Meetings",
+        "Search artifacts for meeting material",
+        "artifacts",
+    ),
+    (
+        "oracle",
+        "oracle",
+        "Oracle",
+        "Find Oracle settings",
+        "settings",
+    ),
+];
+
+fn description(action: &str) -> &'static str {
+    match action {
+        "chats" => "Return to your conversations",
+        "search-messages" => "Find messages across chats",
+        "artifacts" => "Browse reports, plans, files and media",
+        "uploads" => "Browse uploaded files",
+        "updates" => "Stories, decisions, jobs and recent artifacts",
+        "intentions" => "Track requests, answers and evidence",
+        "dashboards" => "Open custom Host dashboards",
+        "recordings" => "Browse and play captured audio",
+        "organization" => "View members and teams",
+        "mute" => "Toggle spoken replies",
+        "settings" => "Change local and Host preferences",
+        _ => "Open this feature",
+    }
+}
+
+fn order(menu: &Value, choices: &[crate::ActivityTile]) -> Vec<String> {
+    let mut ids = Vec::new();
+    for key in ["tabs", "pinned_dashboards"] {
+        for value in menu[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            let id = if key == "tabs" {
+                value.to_owned()
+            } else {
+                format!("dashboards/{value}")
+            };
+            if choices.iter().any(|tile| tile.id == id.as_str()) && !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    ids
+}
+
+// Fetch badge inputs once on connection, and discover dashboard choices when
+// the editor opens. Subsequent changes arrive on the normal subscriptions.
+pub(crate) fn prime(app: &App, editor: bool) {
     let registry = app.features.borrow();
-    let items = menu["tabs"]
+    let mut engine = app.engine.borrow_mut();
+    if !engine.connected() {
+        return;
+    }
+    let menu = engine.settings().get(KEY);
+    let pinned = menu.is_some_and(|m| {
+        m["pinned_dashboards"]
+            .as_array()
+            .is_some_and(|ids| !ids.is_empty())
+            || m["tabs"].as_array().is_some_and(|ids| {
+                ids.iter()
+                    .any(|id| id.as_str().is_some_and(|s| s.starts_with("dashboards/")))
+            })
+    });
+    if (editor || pinned)
+        && registry.is_surface_active("dashboards")
+        && !engine.dashboards_loading()
+        && engine.dashboards().is_empty()
+    {
+        engine.load_dashboards();
+    }
+    if !editor && registry.is_surface_active("intentions") && !engine.intentions_loading() {
+        engine.load_intentions();
+    }
+}
+
+pub(crate) fn sync(app: &App, w: &AppWindow) {
+    use crate::{ActivityTile, catalogue::local, model_sync::sync_model_rc};
+    use clarp_core::features::NavPlacement;
+    let registry = app.features.borrow();
+    let engine = app.engine.borrow();
+    let menu = engine.settings().get(KEY).cloned().unwrap_or_default();
+    let mut choices = Vec::new();
+    let mut items = Vec::new();
+    let mut defaults = Vec::new();
+    let mut footer = Vec::new();
+    for spec in registry.active_nav_items() {
+        let key = spec.action.target();
+        let item = crate::composition::to_rail_item(spec, false);
+        if spec.placement == NavPlacement::Footer {
+            footer.push(item.clone());
+        }
+        defaults.push(key.to_owned());
+        choices.push(ActivityTile {
+            id: key.into(),
+            icon: spec.icon.into(),
+            name: local(spec.sidebar_label).into(),
+            description: local(description(key)).into(),
+        });
+        items.push(item);
+    }
+    let mut add = |id: &str, icon: &str, name: &str, desc: &str, action: String| {
+        choices.push(ActivityTile {
+            id: id.into(),
+            icon: icon.into(),
+            name: name.into(),
+            description: desc.into(),
+        });
+        let badge = match id {
+            "decisions" => "attention",
+            "questions" => "questions",
+            "jobs" => "jobs",
+            "list-unread" => "unread",
+            "list-archive" => "archive",
+            "list-working" => "working",
+            "list-needs-you" => "needs",
+            "list-snoozed" => "snoozed",
+            _ => "",
+        };
+        items.push(RailItem {
+            id: id.into(),
+            icon_key: icon.into(),
+            tip: name.into(),
+            action: action.into(),
+            action_kind: "command".into(),
+            accessible_id: format!("rail-{id}").into(),
+            badge_kind: badge.into(),
+            ..Default::default()
+        });
+    };
+    for &(key, icon, name, desc, surface) in EXTRA {
+        if registry.is_surface_active(surface)
+            && (key != "agent-terminal" || !engine.is_managed_session(engine.selected_session()))
+        {
+            let action = match key {
+                "questions" | "decisions" | "jobs" | "summon" | "janitors" | "goals"
+                | "processes" => format!("activity/{key}"),
+                "meetings" | "oracle" => format!("nav/{key}"),
+                _ => key.to_owned(),
+            };
+            add(key, icon, &local(name), &local(desc), action);
+        }
+    }
+    if registry.is_surface_active("dashboards") {
+        for dash in engine.dashboards().iter().filter(|d| !d.id.is_empty()) {
+            let key = format!("dashboards/{}", dash.id);
+            let title = if dash.title.is_empty() {
+                &dash.id
+            } else {
+                &dash.title
+            };
+            add(
+                &key,
+                "dashboards",
+                title,
+                &local("Open this Host dashboard"),
+                format!("nav/{key}"),
+            );
+        }
+    }
+    // Existing control clients can also pin specific routes and utility commands.
+    for id in menu["tabs"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
-        .map(str::to_owned)
-        .chain(
-            menu["pinned_dashboards"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .map(|id| format!("dashboards/{id}")),
-        )
-        .map(|id| {
-            if let Some(spec) = registry
-                .active_nav_items()
-                .iter()
-                .find(|s| s.action.target() == id)
-            {
-                return crate::composition::to_rail_item(spec, false);
-            }
-            let icon = match id.split('/').next().unwrap_or_default() {
-                "oracle" => "voice",
-                "goals" => "intentions",
-                "libraries" | "meetings" | "decisions" => "artifacts",
-                other => other,
+    {
+        if matches!(
+            id,
+            "toggle-artifacts" | "sidebar" | "agent-search" | "shortcut-bar" | "libraries"
+        ) || id.starts_with("settings/")
+            || id.starts_with("chats/")
+        {
+            let action = if routes::known(id) {
+                format!("nav/{id}")
+            } else {
+                id.to_owned()
             };
-            RailItem {
-                id: id.as_str().into(),
-                action: if routes::known(&id) {
-                    format!("nav/{id}").into()
-                } else {
-                    id.as_str().into()
-                },
-                action_kind: "command".into(),
-                icon_key: icon.into(),
-                tip: id.as_str().into(),
-                accessible_id: format!("nav-{id}").into(),
-                ..Default::default()
-            }
-        })
-        .collect::<Vec<_>>();
-    let bridge = w.global::<NavBridge>();
-    crate::model_sync::sync_model_rc(&bridge.get_primary_items(), items.clone(), |m| {
-        bridge.set_primary_items(m)
-    });
-    crate::model_sync::sync_model_rc(&bridge.get_footer_items(), vec![], |m| {
-        bridge.set_footer_items(m)
-    });
-    crate::model_sync::sync_model_rc(&bridge.get_workspace_menu_items(), items.clone(), |m| {
-        bridge.set_workspace_menu_items(m)
-    });
-    crate::model_sync::sync_model_rc(&bridge.get_sidebar_footer_items(), items, |m| {
-        bridge.set_sidebar_footer_items(m)
-    });
+            add(id, "sidebar", id, &local("Navigation shortcut"), action);
+        }
+    }
+    let mut ids = order(&menu, &choices);
+    let custom = !ids.is_empty();
+    if !custom {
+        ids = defaults;
+    }
+    let mut primary = Vec::new();
+    let mut pinned = Vec::new();
+    for id in &ids {
+        let Some(i) = choices.iter().position(|t| t.id == id.as_str()) else {
+            continue;
+        };
+        pinned.push(choices.remove(i));
+        let item = items.remove(i);
+        if custom || !footer.iter().any(|f| f.id == item.id) {
+            primary.push(item);
+        }
+    }
+    if custom {
+        footer.clear();
+    }
+    let b = w.global::<NavBridge>();
+    sync_model_rc(&b.get_pinned(), pinned, |m| b.set_pinned(m));
+    sync_model_rc(&b.get_available(), choices, |m| b.set_available(m));
+    if sync_model_rc(&b.get_primary_items(), primary, |m| b.set_primary_items(m)) {
+        b.set_revision(b.get_revision().wrapping_add(1));
+    }
+    sync_model_rc(&b.get_footer_items(), footer, |m| b.set_footer_items(m));
 }
 
+pub(crate) fn edit(app: &App, w: &AppWindow, op: &str, id: &str) {
+    let bridge = w.global::<NavBridge>();
+    let mut tabs: Vec<_> = bridge
+        .get_pinned()
+        .iter()
+        .map(|t| t.id.to_string())
+        .collect();
+    match op {
+        "reset" => tabs.clear(),
+        "pin" if bridge.get_available().iter().any(|t| t.id == id) => tabs.push(id.to_owned()),
+        _ => {
+            let Some(i) = tabs.iter().position(|t| t == id) else {
+                return;
+            };
+            match op {
+                "up" if i > 0 => tabs.swap(i, i - 1),
+                "down" if i + 1 < tabs.len() => tabs.swap(i, i + 1),
+                "remove" => {
+                    tabs.remove(i);
+                }
+                _ => return,
+            }
+        }
+    }
+    {
+        let mut e = app.engine.borrow_mut();
+        if tabs.is_empty() {
+            e.settings_mut().remove(KEY);
+        } else {
+            e.settings_mut()
+                .set(KEY, json!({"tabs":tabs,"pinned_dashboards":[]}));
+        }
+        e.settings_mut().set("appearance/navRail", true);
+    }
+    w.set_nav_rail_visible(true);
+    sync(app, w);
+}
+
+pub(crate) fn activate(app: &Rc<App>, w: &AppWindow, id: &str) -> bool {
+    let Some(tile) = EXTRA.iter().find(|t| t.0 == id) else {
+        return false;
+    };
+    if !app.features.borrow().is_surface_active(tile.4) {
+        return false;
+    }
+    match id {
+        "questions" => {
+            let mut e = app.engine.borrow_mut();
+            e.set_intentions_query("");
+            e.set_intentions_filter(clarp_core::intentions::IntentionFilter::Active);
+            e.set_intentions_kind("question");
+            e.select_intention("");
+            drop(e);
+            crate::intentions_view::open(app, w);
+        }
+        "jobs" | "decisions" => crate::updates_view::open_filtered(app, w, id),
+        "goals" => {
+            crate::artifacts_library_view::open(app, w);
+            let b = w.global::<crate::ArtifactsLibraryBridge>();
+            b.invoke_set_query("".into());
+            b.invoke_set_filter("plans".into());
+        }
+        "summon" => crate::quick_summon::open(app, w, None, false),
+        "processes" => {
+            if app.engine.borrow().selected_session().is_empty() {
+                crate::updates_view::open(app, w);
+            }
+            crate::processes_view::toggle(app, w);
+        }
+        "janitors" => {
+            crate::settings_view::open(app, w);
+            crate::settings_view::scope_chosen(app, w, "host");
+            crate::settings_view::category_chosen(app, w, "modules");
+        }
+        _ => return false,
+    }
+    crate::pump_now(app);
+    true
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -149,5 +512,23 @@ mod tests {
         assert_eq!(c["pinned_dashboards"], json!(["fleet"]));
         assert!(validate(&c).is_ok());
         assert!(validate(&json!({"tabs":["chats","chats"]})).is_err());
+    }
+
+    #[test]
+    fn stored_order_keeps_known_unique_ids_and_legacy_dashboard_pins() {
+        let choices = ["chats", "questions", "dashboards/fleet"].map(|id| crate::ActivityTile {
+            id: id.into(),
+            ..Default::default()
+        });
+        let menu = json!({"tabs":["questions","unknown","questions","chats"],"pinned_dashboards":["fleet"]});
+        assert_eq!(
+            order(&menu, &choices),
+            ["questions", "chats", "dashboards/fleet"]
+        );
+        assert!(order(&json!({"tabs":["removed"]}), &choices).is_empty());
+        assert!(order(&Value::Null, &choices).is_empty());
+        for tile in EXTRA {
+            assert!(validate(&json!({"tabs":[tile.0]})).is_ok());
+        }
     }
 }

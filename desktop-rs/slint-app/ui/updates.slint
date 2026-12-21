@@ -1,5 +1,6 @@
 import { Chip } from "kit/chips.slint";
 import { LiquidPrism, LiquidBackdrop } from "liquid_backdrop.slint";
+import { NavBridge } from "features/nav_bridge.slint";
 import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -333,7 +334,7 @@ export component Updates inherits Rectangle {
                     spacing: Space.normal;
                     Text {
                         // i18n: Updates page, title at the top (noun, plural)
-                        text: @tr("Updates");
+                        text: NavBridge.update-filter == "jobs" ? @tr("Background jobs") : NavBridge.update-filter == "decisions" ? @tr("Decisions") : @tr("Updates");
                         color: Palette.text;
                         font-size: ChromeText.title;
                         font-family: Palette.chrome-family;

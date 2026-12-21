@@ -59,6 +59,8 @@ pub struct IntentionHistoryVm {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct IntentionDetailVm {
+    pub question: bool,
+    pub assigned: bool,
     pub answer: String,
     pub id: String,
     pub title: String,
@@ -87,6 +89,7 @@ pub struct IntentionsSurfaceVm {
     pub uncaptured: Vec<IntentionRowVm>,
     pub filter: String,
     pub query: String,
+    pub count_blocked: i32,
     pub count_active: i32,
     pub count_attention: i32,
     pub count_done: i32,
@@ -172,7 +175,11 @@ pub fn project_intention_row(
         question: item.question,
         actionable: item.is_tracked() && !item.status.is_finished()
             && (unrouted || item.status.needs_attention() || (item.question && item.answer.trim().is_empty())),
-        live_summary: item.live_summary.clone(),
+        live_summary: [&item.live_summary, &item.summary]
+            .into_iter()
+            .find(|s| !s.trim().is_empty() && **s != item.title && **s != item.checkpoint)
+            .map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "))
+            .unwrap_or_default(),
         active_workers: item.active_workers as i32,
         active_jobs: item.active_jobs as i32,
         id: item.id.clone(),
@@ -267,6 +274,8 @@ pub fn project_intentions_surface(
             id: sel.id.clone(),
             title: sel.title.clone(),
             summary: sel.summary.clone(),
+            question: sel.question,
+            assigned: !sel.owner_session.is_empty(),
             answer: sel.answer.clone(),
             status: sel.status.as_str().to_owned(),
             status_label: sel.status.label().to_owned(),
@@ -296,6 +305,7 @@ pub fn project_intentions_surface(
         uncaptured,
         filter: port.intentions_filter().id().to_owned(),
         query: port.intentions_query().to_owned(),
+        count_blocked: summary.blocked as i32,
         count_active: summary.active_open_count() as i32,
         count_attention: summary.attention as i32,
         count_done: summary.finished_count() as i32,

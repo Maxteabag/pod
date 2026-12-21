@@ -1,3 +1,4 @@
+import { LiquidPrism } from "../liquid_backdrop.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Palette, Look, ChromeText } from "../theme.slint";
@@ -19,13 +20,13 @@ export component TonePill inherits Rectangle {
     height: Grid.u11;
     width: pill-text.preferred-width + Grid.u8;
     border-radius: Look.r-chip;
-    background: root.tint.with-alpha(0.16);
+    background: root.tint.with-alpha(0.11);
     border-width: Grid.pixel;
     border-color: root.tint.with-alpha(0.32);
     pill-text := Text {
         font-family: Palette.chrome-family;
         text: root.label;
-        color: root.tint;
+        color: Palette.text;
         font-size: ChromeText.note;
         font-weight: 600;
         horizontal-alignment: center;
@@ -43,9 +44,10 @@ export component FilterChip inherits Rectangle {
     border-radius: Look.r-control;
     background: root.selected ? Palette.accent
         : touch.has-hover ? Palette.hover
-        : Palette.control;
+        : Palette.raised.with-alpha(0.68);
     border-width: Grid.pixel;
-    border-color: root.selected ? Palette.accent : Palette.border;
+    border-color: root.selected ? Palette.accent : Palette.rule;
+    animate background { duration: Look.t-fast; }
     accessible-role: button;
     accessible-label: root.label + " (" + root.count + ")";
     accessible-action-default => { root.clicked(); }
@@ -63,7 +65,7 @@ export component FilterChip inherits Rectangle {
         }
         Text {
             text: root.count;
-            color: root.selected ? Palette.accent-text.with-alpha(0.8) : Palette.muted;
+            color: root.selected ? Palette.accent-text : Palette.text;
             font-size: ChromeText.note;
             font-weight: 600;
             vertical-alignment: center;
@@ -127,12 +129,17 @@ export component IntentionCard inherits Rectangle {
         : root.item.tone == "accent" ? Palette.accent
         : root.item.tone == "success" ? Palette.success
         : Palette.muted;
-    background: root.item.selected ? Palette.control : touch.has-hover ? Palette.hover : Palette.raised;
+    backdrop-blur: LiquidPrism.gpu ? Grid.u5 : 0px;
+    background: root.item.selected ? Palette.control.with-alpha(0.93)
+        : touch.has-hover ? Palette.hover : LiquidPrism.enabled ? Palette.raised.with-alpha(0.82) : Palette.raised;
+    animate background { duration: Look.t-fast; }
+    animate border-color { duration: Look.t-fast; }
     border-width: root.item.selected ? Grid.optical1_5 : Grid.pixel;
-    border-color: root.item.selected ? Palette.accent : Palette.rule;
+    border-color: root.item.selected ? Palette.accent : touch.has-hover ? Palette.accent.with-alpha(0.55) : Palette.border;
     border-radius: Look.r-card;
     accessible-role: list-item;
-    accessible-label: root.item.title + ", " + root.item.status-label;
+    accessible-label: root.item.title + ", " + root.item.status-label + ", " + root.item.owner-label;
+    accessible-action-default => { root.select(root.item.id); }
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.select(root.item.id); }
@@ -142,35 +149,50 @@ export component IntentionCard inherits Rectangle {
         spacing: Space.normal;
         HorizontalLayout {
             spacing: Space.normal;
-            alignment: start;
-            TonePill { label: root.item.status-label; tone: root.item.tone; }
+            cross-axis-alignment: center;
+            TonePill { label: root.item.question ? @tr("Q&A") : @tr("Task"); tone: "accent"; }
+            TonePill { label: root.item.question && root.item.status == "done" ? @tr("Answered") : root.item.status-label; tone: root.item.tone; }
             // i18n: Intention cards, badge for a suggested item that is not being tracked yet
             if !root.item.tracked: TonePill { label: @tr("Projected"); tone: "warning"; }
             if root.item.live-working: Rectangle {
                 width: Grid.u4;
                 height: Grid.u4;
-                y: Grid.optical7;
                 border-radius: Design.chip;
                 background: Palette.success;
             }
-            Text {
-                text: root.item.owner-label;
-                color: Palette.chrome-text;
-                font-size: ChromeText.detail;
-                font-weight: 500;
-                vertical-alignment: center;
-                overflow: elide;
+            Rectangle {
                 horizontal-stretch: 1;
+                height: Grid.u11;
+                HorizontalLayout {
+                    spacing: Space.tight;
+                    cross-axis-alignment: center;
+                    Image {
+                        width: Grid.u7;
+                        height: self.width;
+                        source: @image-url("../icons/agent.svg");
+                        colorize: Palette.chrome-text;
+                    }
+                    Text {
+                        text: root.item.owner-label;
+                        color: Palette.text;
+                        font-size: ChromeText.detail;
+                        font-weight: 600;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                }
             }
             if root.item.updated-label != "": Text {
                 text: root.item.updated-label;
-                color: Palette.faint;
+                color: Palette.chrome-text;
                 font-size: ChromeText.note;
                 vertical-alignment: center;
             }
         }
         Text {
             text: root.item.title;
+            max-lines: 2;
+            overflow: elide;
             color: Palette.text;
             font-size: ChromeText.copy;
             font-weight: 600;
@@ -195,17 +217,13 @@ export component IntentionCard inherits Rectangle {
                 tone: "accent";
             }
         }
-        if root.item.live-summary != "": Text {
-            text: root.item.live-summary;
-            overflow: elide;
+        if root.item.live-summary != "" || root.item.checkpoint != "": Text {
+            text: root.item.checkpoint != "" ? root.item.checkpoint : root.item.live-summary;
             color: Palette.chrome-text;
             font-size: ChromeText.hint;
-        }
-        if root.item.checkpoint != "" && root.item.checkpoint != root.item.live-summary: Text {
-            text: root.item.checkpoint;
-            color: Palette.muted;
-            font-size: ChromeText.hint;
             wrap: word-wrap;
+            max-lines: 2;
+            overflow: elide;
         }
         if root.item.progress >= 0: HorizontalLayout {
             spacing: Space.room;
@@ -226,26 +244,19 @@ export component IntentionCard inherits Rectangle {
             }
             if root.item.progress-label != "": Text {
                 text: root.item.progress-label;
-                color: Palette.muted;
+                color: Palette.chrome-text;
                 font-size: ChromeText.note;
                 font-weight: 600;
                 vertical-alignment: center;
             }
         }
-        HorizontalLayout {
+        if !root.triage || root.item.evidence-count > 0 || root.item.prompt-count > 0: HorizontalLayout {
             spacing: Space.normal;
-            alignment: start;
-            Text {
-                text: root.item.id;
-                color: Palette.faint;
-                font-family: Palette.code-family;
-                font-size: ChromeText.caption;
-                vertical-alignment: center;
-            }
+            cross-axis-alignment: center;
             if root.item.evidence-count > 0: Text {
                 // i18n: Intention cards, count of supporting items attached to the request
                 text: @tr("{n} evidence" | "{n} evidence" % root.item.evidence-count);
-                color: Palette.success;
+                color: Palette.text;
                 font-size: ChromeText.note;
                 font-weight: 600;
                 vertical-alignment: center;
@@ -253,7 +264,7 @@ export component IntentionCard inherits Rectangle {
             if root.item.prompt-count > 0: Text {
                 // i18n: Intention cards, count of messages that led to the request
                 text: @tr("{n} prompt" | "{n} prompts" % root.item.prompt-count);
-                color: Palette.muted;
+                color: Palette.chrome-text;
                 font-size: ChromeText.note;
                 vertical-alignment: center;
             }
@@ -265,7 +276,7 @@ export component IntentionCard inherits Rectangle {
                 text: @tr("Track");
                 clicked => { root.promote(root.item.id, root.item.linked-plan-id); }
             }
-            if root.item.chat-target != "": TextButton {
+            if !root.triage && root.item.chat-target != "": TextButton {
                 accessible-id: "intention-chat:" + root.item.id;
                 height: Grid.u13;
                 // i18n: Intention cards, button returning to the related conversation
@@ -288,7 +299,7 @@ export component IntentionCard inherits Rectangle {
             selected(session) => { root.target = session; }
         }
         if root.triage: HorizontalLayout {
-            alignment: start;
+            cross-axis-alignment: center;
             spacing: Space.normal;
             TextButton {
                 primary: true;
@@ -308,6 +319,12 @@ export component IntentionCard inherits Rectangle {
                 text: @tr("Dismiss");
                 enabled: !IntentionsBridge.mutating;
                 clicked => { IntentionsBridge.triage(root.item.id, "dismiss", ""); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if root.item.chat-target != "": TextButton {
+                accessible-id: "intention-chat:" + root.item.id;
+                text: @tr("Chat");
+                clicked => { root.open-chat(root.item.chat-target); }
             }
         }
     }

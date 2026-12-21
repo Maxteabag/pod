@@ -163,6 +163,10 @@ pub fn clear_if_hidden(window: &AppWindow) {
 
 pub fn show(app: &App, window: &AppWindow) {
     let attention_count = app.engine.borrow().attention_count() as i32;
+    let jobs = app.engine.borrow().background_jobs().iter().filter(|j| {
+        clarp_presenter::processes::is_active_job(j["status"].as_str().unwrap_or_default())
+    }).count();
+    window.global::<crate::NavBridge>().set_active_jobs(jobs as i32);
     if window.get_attention() != attention_count {
         window.set_attention(attention_count);
     }
@@ -170,10 +174,21 @@ pub fn show(app: &App, window: &AppWindow) {
         clear_if_hidden(window);
         return;
     }
-    let vm = ARMED_DELETE.with_borrow_mut(|armed| {
+    let mut vm = ARMED_DELETE.with_borrow_mut(|armed| {
         let engine = app.engine.borrow();
         presenter::project_updates_surface(&*engine, DeleteTarget::armed_row(armed, &engine))
     });
+    let filter = window.global::<crate::NavBridge>().get_update_filter();
+    if !filter.is_empty() {
+        vm.stories.clear();
+        vm.artifacts.clear();
+        if filter == "jobs" {
+            vm.attention.clear();
+            vm.snoozed.clear();
+        } else {
+            vm.jobs.clear();
+        }
+    }
     let stories: Vec<StoryBubble> = vm
         .stories
         .into_iter()
@@ -269,7 +284,14 @@ pub fn show(app: &App, window: &AppWindow) {
 }
 
 pub fn open(app: &App, window: &AppWindow) {
+    open_filtered(app, window, "");
+}
+
+pub fn open_filtered(app: &App, window: &AppWindow, filter: &str) {
+    window.global::<crate::NavBridge>().set_update_filter(filter.into());
     window.set_surface("updates".into());
+    crate::intentions_view::clear_if_hidden(window);
+    crate::dashboards_view::clear_if_hidden(window);
     crate::artifacts_library_view::clear_if_hidden(window);
     crate::org_view::clear_if_hidden(window);
     app.engine.borrow_mut().load_updates();

@@ -64,6 +64,12 @@ impl App {
             look::sync_modules(self, &window);
             mention_view::sync_policy_badge(self, &window);
         }
+        if plan.server_info || changes.contains(&Change::Connection) {
+            crate::control::menu::prime(self, false);
+        }
+        if plan.selection {
+            crate::control::menu::sync(self, &window);
+        }
         if !plan.preferences && plan.send_choices {
             let engine = self.engine.borrow();
             queue_strip::fill_send_choices(&engine, &selected, &window);

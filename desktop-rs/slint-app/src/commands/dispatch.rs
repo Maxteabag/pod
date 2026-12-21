@@ -14,6 +14,12 @@ use super::{
 /// Runs `action`; false for one this app does not do yet, so the key
 /// reaches the focused control instead.
 pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
+    if let Some(tile) = action.strip_prefix("activity/") {
+        return crate::control::menu::activate(app, window, tile);
+    }
+    if action == "nav/settings/activity" {
+        crate::control::menu::prime(app, true);
+    }
     if let Some(route) = action.strip_prefix("nav/") {
         return crate::control::routes::open(app, window, route).is_ok();
     }

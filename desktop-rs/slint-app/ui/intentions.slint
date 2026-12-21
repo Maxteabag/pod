@@ -1,18 +1,21 @@
-import { Design } from "design.slint";
+import { LiquidPrism, LiquidBackdrop } from "liquid_backdrop.slint";
+import { NavBridge } from "features/nav_bridge.slint";
+import { IntentionDetail } from "intentions/detail.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ScrollView, Spinner } from "std-widgets.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
 import { Field } from "fields.slint";
-import { IconButton, TextButton, IconTextButton } from "kit/buttons.slint";
+import { IconButton, TextButton } from "kit/buttons.slint";
 
 import { IntentionRow, IntentionPromptView, IntentionEvidenceView, IntentionHistoryView, IntentionsBridge } from "intentions/models.slint";
-import { TonePill, FilterChip, StatusChoiceChip, IntentionCard } from "intentions/cards.slint";
+import { FilterChip, IntentionCard } from "intentions/cards.slint";
 
 export { IntentionRow, IntentionPromptView, IntentionEvidenceView, IntentionHistoryView, IntentionsBridge }
 
 export component Intentions inherits Rectangle {
     callback close();
     background: Palette.screen;
+    if LiquidPrism.enabled && !LiquidPrism.gpu: LiquidBackdrop { opacity: 0.32; }
     public function take-focus() { keys.focus(); }
     out property <bool> focused: keys.has-focus;
     out property <bool> search-focused: search-field.has-focus;
@@ -44,7 +47,8 @@ export component Intentions inherits Rectangle {
         y: 0;
         // Unified top header bar matching Look.header-height (44px Standard / 32px Keyboard).
         Rectangle {
-            height: Look.header-height;
+            height: Math.max(Grid.u24, Look.header-height);
+            background: Palette.window.with-alpha(0.82);
             vertical-stretch: 0;
             HorizontalLayout {
                 padding-left: Space.large;
@@ -55,16 +59,16 @@ export component Intentions inherits Rectangle {
                     // i18n: Intentions list, page heading for tracked requests, uppercase and regular styles
                     text: @tr("Intentions");
                     color: Palette.text;
-                    font-size: ChromeText.body;
+                    font-size: ChromeText.heading;
                     font-weight: 600;
                     letter-spacing: 0px;
                     vertical-alignment: center;
                 }
-                Text {
+                if root.width > Grid.u320: Text {
                     font-family: Palette.chrome-family;
                     // i18n: Intentions list, total number of requests being tracked
                     text: @tr("{n} tracked" | "{n} tracked" % IntentionsBridge.count-all);
-                    color: Palette.muted;
+                    color: Palette.chrome-text;
                     font-size: ChromeText.small;
                     vertical-alignment: center;
                 }
@@ -72,7 +76,7 @@ export component Intentions inherits Rectangle {
                 search-field := Field {
                     y: (parent.height - self.height) / 2;
                     height: Grid.u15;
-                    width: Grid.u120;
+                    width: Math.clamp(root.width / 3, Grid.u40, Grid.u160);
                     horizontal-stretch: 0;
                     search-icon: true;
                     clearable: true;
@@ -150,54 +154,75 @@ export component Intentions inherits Rectangle {
         // Filter bar
         Rectangle {
             height: Grid.u23;
-            background: Palette.sunken;
-            HorizontalLayout {
-                padding-left: Space.large;
-                padding-right: Space.large;
-                spacing: Space.normal;
-                alignment: start;
-                FilterChip {
-                    y: Grid.u4;
-                    // i18n: Intentions list, filter showing all unfinished requests
-                    label: @tr("Open");
-                    count: IntentionsBridge.count-active;
-                    selected: IntentionsBridge.filter == "active";
-                    clicked => { IntentionsBridge.set-filter("active"); }
-                }
-                FilterChip {
-                    y: Grid.u4;
-                    // i18n: Intentions list, filter showing requests that require review
-                    label: @tr("Needs check");
-                    count: IntentionsBridge.count-attention;
-                    selected: IntentionsBridge.filter == "attention";
-                    clicked => { IntentionsBridge.set-filter("attention"); }
-                }
-                FilterChip {
-                    y: Grid.u4;
-                    // i18n: Intentions list, filter showing completed requests
-                    label: @tr("Done");
-                    count: IntentionsBridge.count-done;
-                    selected: IntentionsBridge.filter == "done";
-                    clicked => { IntentionsBridge.set-filter("done"); }
-                }
-                FilterChip {
-                    y: Grid.u4;
-                    // i18n: Intentions list, filter showing every status
-                    label: @tr("All");
-                    count: IntentionsBridge.count-all;
-                    selected: IntentionsBridge.filter == "all";
-                    clicked => { IntentionsBridge.set-filter("all"); }
-                }
-                Rectangle { horizontal-stretch: 1; }
-                if IntentionsBridge.count-uncaptured > 0: TextButton {
-                    y: Grid.optical7;
-                    height: Grid.u15;
-                    text: IntentionsBridge.show-uncaptured
-                        // i18n: Intentions list, button hiding activity without a linked intention, the value is the item count
-                        ? @tr("Hide unlinked ({})", IntentionsBridge.count-uncaptured)
-                        // i18n: Intentions list, button showing activity without a linked intention, the value is the item count
-                        : @tr("Unlinked activity ({})", IntentionsBridge.count-uncaptured);
-                    clicked => { IntentionsBridge.toggle-uncaptured(); }
+            background: Palette.sunken.with-alpha(0.55);
+            Flickable {
+                content-width: Math.max(self.width, statuses.preferred-width);
+                content-height: self.height;
+                statuses := HorizontalLayout {
+                    x: 0px;
+                    height: Grid.u23;
+                    width: self.preferred-width;
+                    padding-left: Space.large;
+                    padding-right: Space.large;
+                    spacing: Space.normal;
+                    alignment: start;
+                    FilterChip {
+                        y: Grid.u4;
+                        // i18n: Intentions list, filter showing all unfinished requests
+                        label: @tr("Open");
+                        count: IntentionsBridge.count-active;
+                        selected: IntentionsBridge.filter == "active";
+                        clicked => { IntentionsBridge.set-filter("active"); }
+                    }
+                    if IntentionsBridge.kind == "question": FilterChip {
+                        y: Grid.u4;
+                        label: @tr("Unanswered");
+                        count: NavBridge.unanswered;
+                        selected: IntentionsBridge.filter == "unanswered";
+                        clicked => { IntentionsBridge.set-filter("unanswered"); }
+                    }
+                    if IntentionsBridge.kind != "question": FilterChip {
+                        y: Grid.u4;
+                        // i18n: Intentions list, filter showing requests that require review
+                        label: @tr("Needs check");
+                        count: IntentionsBridge.count-attention;
+                        selected: IntentionsBridge.filter == "attention";
+                        clicked => { IntentionsBridge.set-filter("attention"); }
+                    }
+                    FilterChip {
+                        y: Grid.u4;
+                        label: @tr("Blocked");
+                        count: IntentionsBridge.count-blocked;
+                        selected: IntentionsBridge.filter == "blocked";
+                        clicked => { IntentionsBridge.set-filter("blocked"); }
+                    }
+                    FilterChip {
+                        y: Grid.u4;
+                        // i18n: Intentions list, filter showing completed requests
+                        label: @tr("Done");
+                        count: IntentionsBridge.count-done;
+                        selected: IntentionsBridge.filter == "done";
+                        clicked => { IntentionsBridge.set-filter("done"); }
+                    }
+                    FilterChip {
+                        y: Grid.u4;
+                        // i18n: Intentions list, filter showing every status
+                        label: @tr("All");
+                        count: IntentionsBridge.count-all;
+                        selected: IntentionsBridge.filter == "all";
+                        clicked => { IntentionsBridge.set-filter("all"); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    if IntentionsBridge.count-uncaptured > 0: TextButton {
+                        y: Grid.optical7;
+                        height: Grid.u15;
+                        text: IntentionsBridge.show-uncaptured
+                            // i18n: Intentions list, button hiding activity without a linked intention, the value is the item count
+                            ? @tr("Hide unlinked ({})", IntentionsBridge.count-uncaptured)
+                            // i18n: Intentions list, button showing activity without a linked intention, the value is the item count
+                            : @tr("Unlinked activity ({})", IntentionsBridge.count-uncaptured);
+                        clicked => { IntentionsBridge.toggle-uncaptured(); }
+                    }
                 }
             }
         }
@@ -289,7 +314,7 @@ export component Intentions inherits Rectangle {
                 horizontal-stretch: root.detail-only ? 0 : 1;
                 min-width: root.detail-only ? 0px : Grid.u160;
                 max-width: root.detail-only ? 0px : Grid.unbounded;
-                background: Palette.window;
+                background: transparent;
                 ScrollView {
                     width: parent.width;
                     height: parent.height;
@@ -306,7 +331,7 @@ export component Intentions inherits Rectangle {
                                 Text {
                                     // i18n: Intentions list, progress message while retrieving the list
                                     text: @tr("Loading intentions…");
-                                    color: Palette.muted;
+                                    color: Palette.chrome-text;
                                     font-size: ChromeText.label;
                                     horizontal-alignment: center;
                                 }
@@ -340,7 +365,7 @@ export component Intentions inherits Rectangle {
                                         ? @tr("Actionable requests sent to your agents are captured here automatically with source prompts, checkpoints, and completion evidence.")
                                         // i18n: Intentions list, empty state suggesting changes to filters or search
                                         : @tr("Try switching filter tabs or clearing your search text.");
-                                    color: Palette.muted;
+                                    color: Palette.chrome-text;
                                     font-size: ChromeText.hint;
                                     wrap: word-wrap;
                                     horizontal-alignment: center;
@@ -373,7 +398,7 @@ export component Intentions inherits Rectangle {
                             Text {
                                 // i18n: Intentions list, uppercase heading for recent activity without a linked intention
                                 text: @tr("UNLINKED LIVE ACTIVITY");
-                                color: Palette.muted;
+                                color: Palette.chrome-text;
                                 font-size: ChromeText.note;
                                 font-weight: 600;
                                 letter-spacing: Grid.pixel;
@@ -390,349 +415,8 @@ export component Intentions inherits Rectangle {
                 }
             }
 
-            // Detail drawer
-            if IntentionsBridge.has-selected && !root.detail-only: Rectangle { width: Grid.pixel; background: Palette.rule; }
-            if IntentionsBridge.has-selected: Rectangle {
-                width: root.detail-only ? root.content-width : Grid.u210;
-                background: Palette.raised;
-                VerticalLayout {
-                    // Drawer header
-                    Rectangle {
-                        height: Grid.u24;
-                        background: Palette.control;
-                        HorizontalLayout {
-                            padding-left: Space.gutter;
-                            padding-right: Space.room;
-                            spacing: Space.normal;
-                            Text {
-                                text: IntentionsBridge.sel-id;
-                                color: Palette.muted;
-                                font-family: Palette.code-family;
-                                font-size: ChromeText.small;
-                                font-weight: 600;
-                                vertical-alignment: center;
-                                overflow: elide;
-                                horizontal-stretch: 1;
-                            }
-                            TonePill {
-                                y: Grid.optical13;
-                                label: IntentionsBridge.sel-status-label;
-                                tone: IntentionsBridge.sel-tone;
-                            }
-                            IconButton {
-                                y: Grid.u5;
-                                icon: @image-url("icons/rail-close.svg");
-                                // i18n: Intention details, accessible name for closing the detail panel
-                                label: @tr("Close details");
-                                clicked => { IntentionsBridge.close-detail(); }
-                            }
-                        }
-                    }
-                    Rectangle { height: Grid.pixel; background: Palette.border; }
-
-                    ScrollView {
-                        vertical-stretch: 1;
-                        VerticalLayout {
-                            padding: Space.large;
-                            spacing: Space.gutter;
-                            alignment: start;
-
-                            // Title + Summary + Timestamp
-                            VerticalLayout {
-                                spacing: Space.small;
-                                Text {
-                                    font-family: Palette.chrome-family;
-                                    text: IntentionsBridge.sel-title;
-                                    color: Palette.text;
-                                    font-size: ChromeText.heading;
-                                    font-weight: 600;
-                                    wrap: word-wrap;
-                                }
-                                if IntentionsBridge.sel-summary != "" && IntentionsBridge.sel-summary != IntentionsBridge.sel-checkpoint: Text {
-                                    text: IntentionsBridge.sel-summary;
-                                    color: Palette.chrome-text;
-                                    font-size: ChromeText.label;
-                                    wrap: word-wrap;
-                                }
-                                if IntentionsBridge.sel-updated-label != "": Text {
-                                    // i18n: Intention details, timestamp label for the latest update
-                                    text: @tr("Updated {}", IntentionsBridge.sel-updated-label);
-                                    color: Palette.faint;
-                                    font-size: ChromeText.note;
-                                }
-                            }
-
-                            // Action bar
-                            HorizontalLayout {
-                                spacing: Space.normal;
-                                alignment: start;
-                                if IntentionsBridge.sel-chat-target != "": IconTextButton {
-                                    accessible-id: "intention-detail-chat";
-                                    icon: @image-url("icons/rail-chats.svg");
-                                    // i18n: Intention details, button opening the associated conversation
-                                    text: @tr("Open chat");
-                                    primary: true;
-                                    clicked => { IntentionsBridge.open-owner-chat(IntentionsBridge.sel-chat-target); }
-                                }
-                                if !IntentionsBridge.sel-tracked: TextButton {
-                                    primary: true;
-                                    // i18n: Intention details, button saving an item as a tracked request
-                                    text: @tr("Track as Intention");
-                                    enabled: !IntentionsBridge.mutating;
-                                    clicked => { IntentionsBridge.promote-item(IntentionsBridge.sel-id, IntentionsBridge.sel-linked-plan-id); }
-                                }
-                                if IntentionsBridge.sel-tracked && IntentionsBridge.sel-status != "closed" && IntentionsBridge.sel-status != "dismissed": TextButton {
-                                    // i18n: Intention details, button hiding the selected suggestion
-                                    text: @tr("Dismiss");
-                                    enabled: !IntentionsBridge.mutating;
-                                    clicked => { IntentionsBridge.dismiss-item(IntentionsBridge.sel-id); }
-                                }
-                                if IntentionsBridge.sel-tracked: TextButton {
-                                    danger: true;
-                                    // i18n: Intention details, button removing the saved request
-                                    text: @tr("Delete");
-                                    enabled: !IntentionsBridge.mutating;
-                                    clicked => { IntentionsBridge.delete-item(IntentionsBridge.sel-id); }
-                                }
-                            }
-
-                            // Status transitions
-                            if IntentionsBridge.sel-tracked: VerticalLayout {
-                                spacing: Space.small;
-                                Text {
-                                    // i18n: Intention details, heading for the available workflow states
-                                    text: @tr("LIFECYCLE STATUS");
-                                    color: Palette.muted;
-                                    font-size: ChromeText.caption;
-                                    font-weight: 600;
-                                    letter-spacing: Grid.optical0_9;
-                                }
-                                HorizontalLayout {
-                                    spacing: Space.small;
-                                    alignment: start;
-                                    // i18n: Intention details, state option for a newly recorded request
-                                    StatusChoiceChip { label: @tr("Captured"); status-code: "captured"; active: IntentionsBridge.sel-status == "captured"; enabled: !IntentionsBridge.mutating; picked(s) => { IntentionsBridge.set-status(IntentionsBridge.sel-id, s); } }
-                                    // i18n: Intention details, state option for an assessed request awaiting work
-                                    StatusChoiceChip { label: @tr("Triaged"); status-code: "triaged"; active: IntentionsBridge.sel-status == "triaged"; enabled: !IntentionsBridge.mutating; picked(s) => { IntentionsBridge.set-status(IntentionsBridge.sel-id, s); } }
-                                    // i18n: Intention details, state option for work in progress
-                                    StatusChoiceChip { label: @tr("Active"); status-code: "active"; active: IntentionsBridge.sel-status == "active"; enabled: !IntentionsBridge.mutating; picked(s) => { IntentionsBridge.set-status(IntentionsBridge.sel-id, s); } }
-                                    // i18n: Intention details, state option for work awaiting verification
-                                    StatusChoiceChip { label: @tr("Verify"); status-code: "verify"; active: IntentionsBridge.sel-status == "verify"; enabled: !IntentionsBridge.mutating; picked(s) => { IntentionsBridge.set-status(IntentionsBridge.sel-id, s); } }
-                                }
-                                HorizontalLayout {
-                                    spacing: Space.small;
-                                    alignment: start;
-                                    // i18n: Intention details, state option for work unable to proceed
-                                    StatusChoiceChip { label: @tr("Blocked"); status-code: "blocked"; active: IntentionsBridge.sel-status == "blocked"; enabled: !IntentionsBridge.mutating; picked(s) => { IntentionsBridge.set-status(IntentionsBridge.sel-id, s); } }
-                                    // i18n: Intention details, state option for accomplished work
-                                    StatusChoiceChip { label: @tr("Done"); status-code: "done"; active: IntentionsBridge.sel-status == "done"; enabled: !IntentionsBridge.mutating; picked(s) => { IntentionsBridge.set-status(IntentionsBridge.sel-id, s); } }
-                                    // i18n: Intention details, state option for a request that is no longer open
-                                    StatusChoiceChip { label: @tr("Closed"); status-code: "closed"; active: IntentionsBridge.sel-status == "closed"; enabled: !IntentionsBridge.mutating; picked(s) => { IntentionsBridge.set-status(IntentionsBridge.sel-id, s); } }
-                                }
-                            }
-
-                            if IntentionsBridge.sel-answer != "": VerticalLayout {
-                                spacing: Space.small;
-                                // i18n: Intentions detail, saved answer to the user's question
-                                Text { text: @tr("Answer"); color: Palette.muted; font-size: ChromeText.small; }
-                                Text { text: IntentionsBridge.sel-answer; color: Palette.text; font-size: ChromeText.hint; wrap: word-wrap; }
-                            }
-
-                            // Owner & Checkpoint
-                            Rectangle {
-                                background: Palette.window;
-                                border-width: Grid.pixel;
-                                border-color: Palette.rule;
-                                border-radius: Look.r-control;
-                                VerticalLayout {
-                                    padding: Space.medium;
-                                    spacing: Space.normal;
-                                    HorizontalLayout {
-                                        spacing: Space.normal;
-                                        // i18n: Intention details, label for the agent responsible for the request
-                                        Text { text: @tr("Owner"); color: Palette.muted; font-size: ChromeText.small; width: Grid.u38; }
-                                        Text { text: IntentionsBridge.sel-owner-label; color: Palette.text; font-size: ChromeText.hint; font-weight: 600; horizontal-stretch: 1; overflow: elide; }
-                                        if IntentionsBridge.sel-live-state != "": Text {
-                                            text: IntentionsBridge.sel-live-state;
-                                            color: Palette.success;
-                                            font-size: ChromeText.note;
-                                            font-weight: 600;
-                                        }
-                                    }
-                                    if IntentionsBridge.sel-workers != "": HorizontalLayout {
-                                        spacing: Space.normal;
-                                        // i18n: Intention details, label for agents carrying out the work
-                                        Text { text: @tr("Workers"); color: Palette.muted; font-size: ChromeText.small; width: Grid.u38; }
-                                        Text { text: IntentionsBridge.sel-workers; color: Palette.chrome-text; font-size: ChromeText.detail; wrap: word-wrap; horizontal-stretch: 1; }
-                                    }
-                                    if IntentionsBridge.sel-linked-plan-id != "": HorizontalLayout {
-                                        spacing: Space.normal;
-                                        // i18n: Intention details, label for the intended steps
-                                        Text { text: @tr("Plan"); color: Palette.muted; font-size: ChromeText.small; width: Grid.u38; }
-                                        Text { text: IntentionsBridge.sel-linked-plan-id; color: Palette.chrome-text; font-family: Palette.code-family; font-size: ChromeText.small; overflow: elide; horizontal-stretch: 1; }
-                                    }
-                                    if IntentionsBridge.sel-progress >= 0: VerticalLayout {
-                                        spacing: Space.tight;
-                                        HorizontalLayout {
-                                            // i18n: Intention details, label for the current progress report
-                                            Text { text: @tr("Progress"); color: Palette.muted; font-size: ChromeText.small; horizontal-stretch: 1; }
-                                            Text { text: IntentionsBridge.sel-progress-label; color: Palette.text; font-size: ChromeText.small; font-weight: 600; }
-                                        }
-                                        Rectangle {
-                                            height: Grid.u3;
-                                            border-radius: Design.fine;
-                                            background: Palette.sunken;
-                                            Rectangle {
-                                                x: 0;
-                                                y: 0;
-                                                width: parent.width * Math.clamp(IntentionsBridge.sel-progress, 0, 1);
-                                                height: parent.height;
-                                                border-radius: Design.fine;
-                                                background: Palette.accent;
-                                            }
-                                        }
-                                    }
-                                    if IntentionsBridge.sel-checkpoint != "": VerticalLayout {
-                                        spacing: Space.tight;
-                                        // i18n: Intention details, heading for the most recent saved update
-                                        Text { text: @tr("Latest checkpoint"); color: Palette.muted; font-size: ChromeText.note; font-weight: 600; }
-                                        Text { text: IntentionsBridge.sel-checkpoint; color: Palette.text; font-size: ChromeText.hint; wrap: word-wrap; }
-                                    }
-                                }
-                            }
-
-                            // Immutable Source Prompts
-                            VerticalLayout {
-                                spacing: Space.small;
-                                Text {
-                                    // i18n: Intention details, heading with the number of source messages
-                                    text: @tr("SOURCE PROMPTS ({})", IntentionsBridge.sel-prompts.length);
-                                    color: Palette.muted;
-                                    font-size: ChromeText.caption;
-                                    font-weight: 600;
-                                    letter-spacing: Grid.optical0_9;
-                                }
-                                if IntentionsBridge.sel-prompts.length == 0: Text {
-                                    // i18n: Intention details, empty state when no source messages are recorded
-                                    text: @tr("No captured source prompts recorded.");
-                                    color: Palette.faint;
-                                    font-size: ChromeText.detail;
-                                }
-                                for prompt in IntentionsBridge.sel-prompts: Rectangle {
-                                    background: Palette.window;
-                                    border-width: Grid.pixel;
-                                    border-color: Palette.rule;
-                                    border-radius: Look.r-control;
-                                    VerticalLayout {
-                                        padding: Space.room;
-                                        spacing: Space.small;
-                                        Text {
-                                            text: prompt.text;
-                                            color: Palette.text;
-                                            font-size: ChromeText.hint;
-                                            wrap: word-wrap;
-                                        }
-                                        HorizontalLayout {
-                                            spacing: Space.normal;
-                                            Text { text: prompt.session; color: Palette.muted; font-size: ChromeText.caption; horizontal-stretch: 1; overflow: elide; }
-                                            Text { text: prompt.time-label; color: Palette.faint; font-size: ChromeText.caption; }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Evidence
-                            VerticalLayout {
-                                spacing: Space.small;
-                                Text {
-                                    // i18n: Intention details, heading with the number of supporting items
-                                    text: @tr("EVIDENCE ({})", IntentionsBridge.sel-evidence.length);
-                                    color: Palette.muted;
-                                    font-size: ChromeText.caption;
-                                    font-weight: 600;
-                                    letter-spacing: Grid.optical0_9;
-                                }
-                                if IntentionsBridge.sel-evidence.length == 0: Text {
-                                    // i18n: Intention details, empty state explaining what evidence is needed to mark the work done
-                                    text: @tr("No evidence attached yet. Completion requires at least one commit, PR, build, screenshot, or note.");
-                                    color: Palette.faint;
-                                    font-size: ChromeText.detail;
-                                    wrap: word-wrap;
-                                }
-                                for ev in IntentionsBridge.sel-evidence: Rectangle {
-                                    background: ev-touch.has-hover && ev.clickable ? Palette.hover : Palette.window;
-                                    border-width: Grid.pixel;
-                                    border-color: Palette.rule;
-                                    border-radius: Look.r-control;
-                                    ev-touch := TouchArea {
-                                        enabled: ev.clickable;
-                                        mouse-cursor: ev.clickable ? pointer : default;
-                                        clicked => { IntentionsBridge.open-evidence(ev.target); }
-                                    }
-                                    VerticalLayout {
-                                        padding: Space.room;
-                                        spacing: Space.tight;
-                                        HorizontalLayout {
-                                            spacing: Space.small;
-                                            TonePill { label: ev.kind; tone: "success"; }
-                                            Text {
-                                                text: ev.label;
-                                                color: ev.clickable ? Palette.link : Palette.text;
-                                                font-size: ChromeText.hint;
-                                                font-weight: 600;
-                                                vertical-alignment: center;
-                                                overflow: elide;
-                                                horizontal-stretch: 1;
-                                            }
-                                        }
-                                        if ev.target != "" && ev.target != ev.label: Text {
-                                            text: ev.target;
-                                            color: Palette.muted;
-                                            font-family: Palette.code-family;
-                                            font-size: ChromeText.note;
-                                            wrap: word-wrap;
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Status History
-                            if IntentionsBridge.sel-history.length > 0: VerticalLayout {
-                                spacing: Space.small;
-                                Text {
-                                    // i18n: Intention details, section heading for earlier workflow transitions
-                                    text: @tr("STATUS HISTORY");
-                                    color: Palette.muted;
-                                    font-size: ChromeText.caption;
-                                    font-weight: 600;
-                                    letter-spacing: Grid.optical0_9;
-                                }
-                                for h in IntentionsBridge.sel-history: Rectangle {
-                                    background: Palette.window;
-                                    border-width: Grid.pixel;
-                                    border-color: Palette.rule;
-                                    border-radius: Look.r-control;
-                                    VerticalLayout {
-                                        padding: Space.room;
-                                        spacing: Space.tight;
-                                        HorizontalLayout {
-                                            spacing: Space.normal;
-                                            TonePill { label: h.status-label; tone: h.tone; }
-                                            Text { text: h.actor; color: Palette.muted; font-size: ChromeText.note; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                                            Text { text: h.time-label; color: Palette.faint; font-size: ChromeText.caption; vertical-alignment: center; }
-                                        }
-                                        if h.note != "": Text {
-                                            text: h.note;
-                                            color: Palette.chrome-text;
-                                            font-size: ChromeText.detail;
-                                            wrap: word-wrap;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+            if IntentionsBridge.has-selected: IntentionDetail {
+                width: root.detail-only ? root.content-width : root.content-width * 0.53;
             }
         }
     }

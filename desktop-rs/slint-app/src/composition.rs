@@ -5,7 +5,7 @@
 //! `/server-info` manifests, projects the active navigation items into
 //! `NavBridge`, and retreats from any surface that was dynamically disabled.
 
-use clarp_core::features::{DesktopFeatureRegistry, NavPlacement, NavRailItemSpec};
+use clarp_core::features::{DesktopFeatureRegistry, NavRailItemSpec};
 use slint::ComponentHandle;
 
 use crate::{App, AppWindow, NavBridge, RailItem};
@@ -45,24 +45,6 @@ pub fn sync_nav_models(registry: &DesktopFeatureRegistry, window: &AppWindow) {
     let bridge = window.global::<NavBridge>();
     window.global::<crate::VoiceBridge>().set_input_enabled(registry.is_command_allowed("talk"));
     window.global::<crate::HostDownBridge>().set_invite_enabled(registry.is_command_allowed("organization"));
-
-    let primary: Vec<RailItem> = registry
-        .active_nav_items_for(NavPlacement::Primary)
-        .into_iter()
-        .map(|spec| to_rail_item(spec, false))
-        .collect();
-    crate::model_sync::sync_model_rc(&bridge.get_primary_items(), primary, |m| {
-        bridge.set_primary_items(m)
-    });
-
-    let footer: Vec<RailItem> = registry
-        .active_nav_items_for(NavPlacement::Footer)
-        .into_iter()
-        .map(|spec| to_rail_item(spec, false))
-        .collect();
-    crate::model_sync::sync_model_rc(&bridge.get_footer_items(), footer, |m| {
-        bridge.set_footer_items(m)
-    });
 
     let sidebar_footer: Vec<RailItem> = registry
         .active_sidebar_footer_items()
