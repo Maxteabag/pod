@@ -161,14 +161,6 @@ pub(super) const ORACLE: Package = package(
     )],
     &["pod-oracle-contact"],
 );
-pub(super) const PODCASTS: Package = package(
-    &[surface(
-        "library",
-        "Podcasts",
-        "Browse published podcast audio.",
-    )],
-    &[],
-);
 pub(super) const RECORDINGS: Package = package(
     &[surface("library", "Recordings", "Record audio, sync automatically to the Host, play and search recordings, and give agents access to audio files with pod-recordings.")],
     &["pod-recordings"],

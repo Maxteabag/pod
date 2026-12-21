@@ -2,7 +2,7 @@
 
 mod mutations;
 
-pub(crate) use mutations::{change, create, label_document, posted, posted_with_library};
+pub(crate) use mutations::{change, create, posted, posted_with_library};
 pub(super) use mutations::{create_artifact, post_artifact};
 
 use super::*;

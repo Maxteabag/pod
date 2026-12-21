@@ -180,9 +180,6 @@ pub(super) async fn tick(app: &App) {
     // After every look, what was seen of clips is written down: the bookkeeper asks no
     // model and has no turn of its own.
     crate::audio::keep(app).await;
-    // And the Quota keeper looks where its look is due, beside the runner.
-    crate::quota_keeper::look(app);
-    crate::label_checker::look(app);
 }
 
 /// Only bound runtimes enter the rotation. A live turn shares its own
@@ -310,18 +307,7 @@ async fn next_wait(app: &App, every: Duration) -> Duration {
                 deadlines.push(next_at);
             }
             let has_audio_bookkeeper = !book.eligible("audio-bookkeeper", world).is_empty();
-            let has_label_auditor = book
-                .resolve("label-auditor", None, world)
-                .ok()
-                .flatten()
-                .is_some();
-            (
-                now_ms,
-                has_in_flight,
-                deadlines,
-                has_audio_bookkeeper,
-                has_label_auditor,
-            )
+            (now_ms, has_in_flight, deadlines, has_audio_bookkeeper)
         })
         .await;
     let Ok((
@@ -329,18 +315,11 @@ async fn next_wait(app: &App, every: Duration) -> Duration {
         has_in_flight_scheduled_run,
         scheduled_deadlines_ms,
         has_audio_bookkeeper,
-        has_label_auditor,
     )) = book_snapshot
     else {
-        let every_ms = u64::try_from(every.as_millis()).unwrap_or(u64::MAX);
-        let fallback_ms = match app.quota_keeper.next_due_ms(app.janitors.changes()) {
-            Some(at) => {
-                let rem_ms = u64::try_from((at - app.clock.now_ms()).max(0)).unwrap_or(0);
-                clarp_janitors::IDLE_CAP_MS.min(rem_ms.max(every_ms))
-            }
-            None => clarp_janitors::IDLE_CAP_MS,
-        };
-        return Duration::from_millis(fallback_ms.max(clarp_janitors::MIN_SLEEP_MS));
+        return Duration::from_millis(
+            clarp_janitors::IDLE_CAP_MS.max(clarp_janitors::MIN_SLEEP_MS),
+        );
     };
     let snapshot = clarp_janitors::RunnerScheduleSnapshot {
         checked_every_ms: app.config.janitors_checked_every_ms,
@@ -349,8 +328,8 @@ async fn next_wait(app: &App, every: Duration) -> Duration {
         has_in_flight_scheduled_run,
         scheduled_deadlines_ms,
         has_audio_bookkeeper,
-        has_label_auditor,
-        quota_due_ms: app.quota_keeper.next_due_ms(app.janitors.changes()),
+        has_label_auditor: false,
+        quota_due_ms: None,
     };
     Duration::from_millis(clarp_janitors::compute_runner_wait_ms(&snapshot))
 }

@@ -14,7 +14,7 @@ pub use audio::{
 };
 pub use judge::{
     ANTHROPIC_MESSAGES_URL, ChatRequestSpec, DEFAULT_TIMEOUT_MS, GEMINI_BASE_URL,
-    JUNK_SYSTEM_PROMPT, Judge, LABELS_SYSTEM_PROMPT, MAX_MODEL_LEN, MAX_TIMEOUT_MS, MIN_TIMEOUT_MS,
+    JUNK_SYSTEM_PROMPT, Judge, MAX_MODEL_LEN, MAX_TIMEOUT_MS, MIN_TIMEOUT_MS,
     OPENAI_CHAT_URL, Provider, ProviderAvailability, Resolved, SITES, SettingsSnapshot,
     TYPESAFE_URL, available_providers, build_chat_request, build_settings_response, build_status,
     clamp_timeout_ms, normalize_batch_response, normalize_model_override, normalize_provider,

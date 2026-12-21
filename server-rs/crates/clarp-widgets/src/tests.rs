@@ -38,8 +38,8 @@ fn vocabulary_and_layout_resolution_round_trip() {
     let source = json!({
         "version":1,"theme":{"background":"#ffdd99","border_style":"retro","font":"mono"},
         "medium":{"type":"text","text":"medium"},
-        "body":{"type":"vstack","padding":4,"max_width":"fill","children":[
-            {"type":"hstack","align":"bottom","children":[]},
+        "body":{"type":"vstack","padding":4,"max_width":"fill","max_height":"fill","children":[
+            {"type":"hstack","align":"bottom","max_height":"fill","children":[]},
             {"type":"zstack","align":"topLeading","children":[]},
             {"type":"spacer","min_length":3},
             {"type":"divider","color":"#ffee33"},
@@ -51,7 +51,7 @@ fn vocabulary_and_layout_resolution_round_trip() {
             {"type":"progress","value":0.72,"style":"ring","color":"accent"},
             {"type":"bars","values":[12,18],"labels":["M","T"]},
             {"type":"dot_grid","columns":7,"items":[{"state":"today","label":"14"}]},
-            {"type":"button","label":"Open","action_kind":"open_url","url":"https://example.com"},
+            {"type":"button","label":"Open","size":16,"height":44,"max_width":"fill","max_height":"fill","action_kind":"open_url","url":"https://example.com"},
             {"type":"toggle","label":"Done","checked":false,"action":"state_toggle","payload":{"key":"done"}}
         ]}
     });

@@ -117,14 +117,6 @@ async fn hotseat_switch(
         .into_response()
 }
 
-async fn podcasts() -> Json<Value> {
-    Json(json!({ "conversations": [], "next_cursor": null }))
-}
-
-async fn podcast_sources() -> Json<Value> {
-    Json(json!({ "next_offset": null, "sources": [] }))
-}
-
 // ---- the Oracle --------------------------------------------------------------------------------
 
 async fn oracle_calls() -> Json<Value> {
@@ -153,8 +145,6 @@ pub fn routes() -> Router<App> {
         .route("/hotseat/desk", get(hotseat_desk))
         .route("/hotseat/resume", post(hotseat_resume))
         .route("/hotseat/switch", post(hotseat_switch))
-        .route("/podcast-history", get(podcasts))
-        .route("/podcast-history/sources", get(podcast_sources))
         .route("/oracle/calls/status", get(oracle_calls))
         .route("/oracle/{*rest}", post(no_oracle))
 }

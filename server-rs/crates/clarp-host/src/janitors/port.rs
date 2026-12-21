@@ -21,18 +21,13 @@ impl JanitorsPort for App {
 
     fn list_janitors(&self) -> BoxFuture<'_, Result<Vec<Value>, Unavailable>> {
         Box::pin(async move {
-            let mut janitors = self
-                .janitors
+            self.janitors
                 .read(self, |book, world, now_ms| {
                     let shown = book.listed(world).into_iter();
                     let shown = shown.filter_map(|id| book.shown(&id, world, now_ms).ok());
                     shown.map(as_sent).collect::<Vec<Value>>()
                 })
-                .await?;
-            for janitor in &mut janitors {
-                crate::label_checker::show_cadence(self, janitor).await;
-            }
-            Ok(janitors)
+                .await
         })
     }
 
@@ -46,10 +41,7 @@ impl JanitorsPort for App {
                 .read(self, |book, world, now_ms| book.shown(&key, world, now_ms))
                 .await?;
             match shown {
-                Ok(mut janitor) => {
-                    crate::label_checker::show_cadence(self, &mut janitor).await;
-                    Ok(Ok(as_sent(janitor)))
-                }
+                Ok(janitor) => Ok(Ok(as_sent(janitor))),
                 Err(refused) => Ok(Err(refused)),
             }
         })
