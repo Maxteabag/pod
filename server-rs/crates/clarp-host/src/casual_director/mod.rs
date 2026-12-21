@@ -16,7 +16,7 @@ use clarp_kernel::chat_view::View;
 use clarp_kernel::conversation::{Entry, Message};
 use clarp_kernel::turn::{Admission, Origin};
 use clarp_kernel::while_busy::WhileBusy;
-use clarp_protocol::SendResponse;
+use clarp_protocol::responses::SendResponse;
 use serde::Serialize;
 
 use crate::agent::Busy;
