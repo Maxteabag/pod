@@ -467,7 +467,10 @@ fn the_header_spans_the_column_with_one_bottom_divider() {
         ),
     ] {
         let broken = header.replace(original, wrong);
-        assert!(inspect(&broken).unwrap_err().contains(reason), "{reason}");
+        assert!(
+            inspect(&broken).is_err_and(|error| error.contains(reason)),
+            "{wrong}: {reason}"
+        );
     }
 }
 
