@@ -5,9 +5,7 @@ use std::sync::PoisonError;
 
 use serde_json::{Value, json};
 
-use super::{CLAUDE, CODEX, Looked, Pooled, Told, UsedUp, With, seat_failover};
-#[cfg(test)]
-pub(crate) use clarp_quota::{POOL_NOT_KNOWN, POOL_TAKES_IT};
+use super::{CLAUDE, CODEX, Looked, Pooled, Told, UsedUp, With};
 
 /// What the agents' rows say of their tools' accounts (`backend_quota`): used up, and else
 /// near a limit, where no other seat of the tool would take the agent's turn.
@@ -143,89 +141,6 @@ fn read_for(app: &crate::edge::App, tool: &str) {
         let fresh = clarp_kernel::quota_near::fresh_until(&tool, &desk).is_some();
         app.limits.read_done(fresh);
     });
-}
-
-/// Why a receipt of the Quota keeper is not delivered on a Host that switches the seats itself
-/// (`quota_keeper`), by the rule of the agents' rows: of a tool with a pool only (`verdicts`
-/// holds those), where another seat would take the turn, or, of a window that runs low, where
-/// that cannot be known. `None`: it is told. A tool the Host keeps no pool of (Antigravity) is
-/// told as before.
-pub(crate) fn pool_cancels(
-    verdicts: &BTreeMap<String, Vec<Verdicts>>,
-    provider: &str,
-    spent: bool,
-) -> Option<&'static str> {
-    let mapped: BTreeMap<String, Vec<clarp_quota::VerdictPair>> = verdicts
-        .iter()
-        .map(|(k, list)| {
-            (
-                k.clone(),
-                list.iter()
-                    .map(|v| clarp_quota::VerdictPair {
-                        near: seat_failover(v.near),
-                        used_up: seat_failover(v.used_up),
-                    })
-                    .collect(),
-            )
-        })
-        .collect();
-    clarp_quota::pool_cancels(&mapped, provider, spent)
-}
-
-/// Whether another seat of a tool's pool would take a turn of one model, judged now as the
-/// agents' rows judge it: from an account near a limit, and from one used up.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Verdicts {
-    pub near: clarp_kernel::quota_near::Failover,
-    pub used_up: clarp_kernel::quota_near::Failover,
-}
-
-/// Whether another seat of a tool's pool would take a turn, for each model the tool runs for an
-/// agent (its own, else the tool's default), judged now on the desk as it is kept; where the
-/// reading is old, the seats are read too ([`ask_reading`]), for the next look.
-pub(crate) async fn verdicts(app: &crate::edge::App, tool: &str) -> Vec<Verdicts> {
-    let desk = crate::seats::judged(app).await;
-    let default = crate::models::default_for(app, tool)
-        .await
-        .unwrap_or_default();
-    // The models the tool runs for its agents: each one's own, else the tool's default.
-    let directory = app.fleet.directory();
-    let agents = directory.members.iter().chain(&directory.janitors);
-    let mut models: std::collections::BTreeSet<String> = agents
-        .filter(|member| member.record.archived_at_ms.is_none() && member.record.backend == tool)
-        .map(|member| {
-            let own = &member.record.model;
-            if own.is_empty() {
-                default.clone()
-            } else {
-                own.clone()
-            }
-        })
-        .collect();
-    if models.is_empty() {
-        models.insert(default);
-    }
-    let accounts = app.config.accounts;
-    // As the agents' rows: a selector counts only where the Host can read the seats.
-    let selector = app.seats.told()
-        && app
-            .pools
-            .iter()
-            .any(|pool| pool.tool() == tool && pool.has_selector());
-    let old = clarp_kernel::quota_near::needs_reading(accounts, tool, selector, &desk);
-    if old && app.seats.told() && app.limits.may_read(app.clock.now_ms()) {
-        read_for(app, tool);
-    }
-    models
-        .iter()
-        .map(|model| Verdicts {
-            near: clarp_kernel::quota_near::failover(accounts, tool, model, selector, &desk),
-            used_up: clarp_kernel::quota_near::used_up_failover(
-                accounts, tool, model, selector, &desk,
-            )
-            .0,
-        })
-        .collect()
 }
 
 /// A tool's account is near a limit or used up, and whether another seat would take the turn

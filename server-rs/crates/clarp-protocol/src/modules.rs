@@ -5,8 +5,8 @@
 //! `modules` serialization live in one canonical wire crate without drift:
 //! - Always-on core (3): `chats`, `settings`, `core`
 //! - Standard baseline (+2): `updates`, `notifications`
-//! - Optional (+15): `calls`, `car_mode`, `dashboards`, `flic`, `goals`, `intentions`,
-//!   `janitors`, `meetings`, `oracle`, `podcasts`, `recordings`, `stories`, `voice`, `watch`, `widgets`
+//! - Optional (+14): `calls`, `car_mode`, `dashboards`, `flic`, `goals`, `intentions`,
+//!   `janitors`, `meetings`, `oracle`, `recordings`, `stories`, `voice`, `watch`, `widgets`
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -34,7 +34,6 @@ pub enum Module {
     Meetings,
     Notifications,
     Oracle,
-    Podcasts,
     /// Audio library with automatic Host sync, playback, metadata search and agent file access.
     Recordings,
     Settings,
@@ -46,8 +45,8 @@ pub enum Module {
 }
 
 impl Module {
-    /// All 20 canonical modules in alphabetical order by key.
-    pub const ALL: [Self; 20] = [
+    /// All 19 canonical modules in alphabetical order by key.
+    pub const ALL: [Self; 19] = [
         Self::Calls,
         Self::CarMode,
         Self::Chats,
@@ -60,7 +59,6 @@ impl Module {
         Self::Meetings,
         Self::Notifications,
         Self::Oracle,
-        Self::Podcasts,
         Self::Recordings,
         Self::Settings,
         Self::Stories,
@@ -82,8 +80,8 @@ impl Module {
         Self::Updates,
     ];
 
-    /// All 15 optional product modules outside [`Self::STANDARD`], in alphabetical order by key.
-    pub const OPTIONAL: [Self; 15] = [
+    /// All 14 optional product modules outside [`Self::STANDARD`], in alphabetical order by key.
+    pub const OPTIONAL: [Self; 14] = [
         Self::Calls,
         Self::CarMode,
         Self::Dashboards,
@@ -93,7 +91,6 @@ impl Module {
         Self::Janitors,
         Self::Meetings,
         Self::Oracle,
-        Self::Podcasts,
         Self::Recordings,
         Self::Stories,
         Self::Voice,
@@ -116,7 +113,6 @@ impl Module {
             Self::Meetings => "meetings",
             Self::Notifications => "notifications",
             Self::Oracle => "oracle",
-            Self::Podcasts => "podcasts",
             Self::Recordings => "recordings",
             Self::Settings => "settings",
             Self::Stories => "stories",
@@ -147,7 +143,6 @@ impl Module {
             "meetings" | "meeting" => Some(Self::Meetings),
             "notifications" => Some(Self::Notifications),
             "oracle" => Some(Self::Oracle),
-            "podcasts" => Some(Self::Podcasts),
             "recordings" => Some(Self::Recordings),
             "settings" => Some(Self::Settings),
             "stories" => Some(Self::Stories),

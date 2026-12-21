@@ -1,123 +1,6 @@
 {
  "templates": [
   {
-   "id": "heartbeat-decider",
-   "name": "Heartbeat keeper",
-   "description": "Decide whether, when and how an idle agent should continue current commitments.",
-   "recommended_backend": "codex",
-   "recommended_model": "gpt-6-sol",
-   "recommended_effort": "low",
-   "allowed_effects": [
-    "heartbeat_decision"
-   ],
-   "creatable": true,
-   "supported_trigger_ids": [
-    "heartbeat-decision-requested"
-   ],
-   "default_trigger_id": "heartbeat-decision-requested",
-   "supported_providers": [
-    "openai",
-    "claude",
-    "codex",
-    "agy",
-    "grok",
-    "opencode",
-    "deepseek",
-    "muse"
-   ],
-   "options": [
-    {
-     "key": "review_interval_seconds",
-     "label": "Minimum review interval (seconds)",
-     "type": "integer",
-     "default": 300,
-     "min": 60,
-     "max": 86400
-    },
-    {
-     "key": "timeout_ms",
-     "label": "Decision timeout (milliseconds)",
-     "type": "integer",
-     "default": 30000,
-     "min": 1000,
-     "max": 120000
-    }
-   ]
-  },
-  {
-   "id": "quota-monitor",
-   "name": "Quota keeper",
-   "description": "Monitor provider quota, notify and coordinate authorized runtime account recovery.",
-   "recommended_backend": "codex",
-   "recommended_model": "gpt-6-sol",
-   "recommended_effort": "low",
-   "allowed_effects": [
-    "quota_monitor"
-   ],
-   "creatable": true,
-   "supported_trigger_ids": [
-    "quota-check-requested"
-   ],
-   "default_trigger_id": "quota-check-requested",
-   "supported_providers": [
-    "openai",
-    "claude",
-    "codex",
-    "agy",
-    "grok",
-    "opencode",
-    "deepseek",
-    "muse"
-   ],
-   "options": [
-    {
-     "key": "interval_seconds",
-     "label": "Check interval (seconds)",
-     "type": "integer",
-     "default": 300,
-     "min": 60,
-     "max": 86400
-    },
-    {
-     "key": "remaining_threshold",
-     "label": "Notify at remaining percent",
-     "type": "integer",
-     "default": 25,
-     "min": 0,
-     "max": 100
-    },
-    {
-     "key": "recovery_mode",
-     "label": "Account recovery",
-     "type": "choice",
-     "default": "notify",
-     "choices": [
-      {
-       "value": "notify",
-       "label": "Notify only"
-      },
-      {
-       "value": "ask",
-       "label": "Ask before recovery"
-      },
-      {
-       "value": "automatic",
-       "label": "Use configured runtime account selector"
-      }
-     ]
-    },
-    {
-     "key": "max_interval_seconds",
-     "label": "Longest interval when idle (seconds)",
-     "type": "integer",
-     "default": 0,
-     "min": 0,
-     "max": 604800,
-     "description": "Each run that finds nothing to do doubles the wait, up to this; a run that does something returns to the configured interval. 0 keeps the interval fixed."
-    }
-   ]
-  },
-  {
    "id": "account-hotseat",
    "name": "Hotseat switcher",
    "description": "Switch the default Claude or Codex account through Hotseat before its quota window runs out.",
@@ -367,51 +250,6 @@
    "options": []
   },
   {
-   "id": "label-auditor",
-   "name": "Label checker",
-   "description": "Hourly, ask Jev whether each working agent's label still describes what it is doing, and list the ones that do not in Updates. Report only; needs the labels judgment site.",
-   "recommended_backend": "codex",
-   "recommended_model": null,
-   "recommended_effort": null,
-   "allowed_effects": [
-    "label_report"
-   ],
-   "creatable": true,
-   "supported_trigger_ids": [
-    "label-audit-requested"
-   ],
-   "default_trigger_id": "label-audit-requested",
-   "supported_providers": [
-    "codex"
-   ],
-   "options": [
-    {
-     "key": "interval_seconds",
-     "label": "Check interval (seconds)",
-     "type": "integer",
-     "default": 3600,
-     "min": 900,
-     "max": 86400
-    },
-    {
-     "key": "autocorrect",
-     "label": "Correct labels automatically",
-     "type": "boolean",
-     "default": false,
-     "description": "Reserved. Mismatches are only reported today; nothing is changed."
-    },
-    {
-     "key": "max_interval_seconds",
-     "label": "Longest interval when idle (seconds)",
-     "type": "integer",
-     "default": 86400,
-     "min": 0,
-     "max": 604800,
-     "description": "Each run that finds nothing to do doubles the wait, up to this; a run that does something returns to the configured interval. 0 keeps the interval fixed."
-    }
-   ]
-  },
-  {
    "id": "goal-keeper",
    "name": "Goal keeper",
    "description": "Keep agents' durable goals current beside them: after a turn, a helper's report, a job or a pause, restate the goal's steps and write a short checkpoint. The agents are never prompted; it cannot complete, pause or cancel a goal or record evidence.",
@@ -470,77 +308,6 @@
      "description": "One run updates up to this many goals in parallel; each is one model call."
     }
    ]
-  },
-  {
-   "id": "tool-explainer",
-   "name": "Tool explainer",
-   "description": "Explain requested tool activity using bounded read-only input.",
-   "recommended_backend": "codex",
-   "recommended_model": "gpt-6-sol",
-   "recommended_effort": "low",
-   "allowed_effects": [
-    "tool_explanation"
-   ],
-   "creatable": true,
-   "supported_trigger_ids": [
-    "tool-explanation-requested"
-   ],
-   "default_trigger_id": "tool-explanation-requested",
-   "supported_providers": [
-    "codex"
-   ],
-   "options": [
-    {
-     "key": "detail_level",
-     "label": "Tool detail",
-     "type": "choice",
-     "default": 0,
-     "description": "Choose how requested tool activity is explained. Developer keeps the original activity.",
-     "choices": [
-      {
-       "value": 0,
-       "label": "Developer"
-      },
-      {
-       "value": 1,
-       "label": "Technical"
-      },
-      {
-       "value": 2,
-       "label": "Balanced"
-      },
-      {
-       "value": 3,
-       "label": "Plain English"
-      },
-      {
-       "value": 4,
-       "label": "Grandma"
-      }
-     ]
-    },
-    {
-     "key": "explanation_sources",
-     "label": "Explanation sources",
-     "type": "choice",
-     "default": 0,
-     "description": "Known tool calls use scripted templates; Jev can pick a known template for unfamiliar ones when its judgment site is on; the configured model explains the rest.",
-     "choices": [
-      {
-       "value": 0,
-       "label": "Scripted, Jev, then model"
-      },
-      {
-       "value": 1,
-       "label": "Scripted, then model"
-      },
-      {
-       "value": 2,
-       "label": "Model only"
-      }
-     ]
-    }
-   ]
   }
  ],
  "triggers": [
@@ -589,27 +356,6 @@
    "defaults": {}
   },
   {
-   "trigger_id": "heartbeat-decision-requested",
-   "version": 1,
-   "name": "When continuity needs review",
-   "kind": "demand",
-   "defaults": {}
-  },
-  {
-   "trigger_id": "label-audit-requested",
-   "version": 1,
-   "name": "When working labels need checking",
-   "kind": "demand",
-   "defaults": {}
-  },
-  {
-   "trigger_id": "quota-check-requested",
-   "version": 1,
-   "name": "When provider quota needs checking",
-   "kind": "demand",
-   "defaults": {}
-  },
-  {
    "trigger_id": "routing-requested",
    "version": 1,
    "name": "When a message needs a recipient",
@@ -626,13 +372,6 @@
     "timezone": "UTC",
     "max_targets": 3
    }
-  },
-  {
-   "trigger_id": "tool-explanation-requested",
-   "version": 1,
-   "name": "When a tool explanation is requested",
-   "kind": "demand",
-   "defaults": {}
   }
  ],
  "turn_templates": [
@@ -692,11 +431,7 @@
  },
  "roles": [
   "message-delegator",
-  "tool-explainer",
   "audio-bookkeeper",
-  "heartbeat-decider",
-  "quota-monitor",
-  "label-auditor",
   "goal-keeper"
  ],
  "optional_roles": [
@@ -705,15 +440,10 @@
  "own_ids": {
   "audio-bookkeeper": "64ec70b5-eab5-5d21-b961-4997e204d74e",
   "goal-keeper": "e24442f7-0e1e-57fb-9fce-ff579e87a2cf",
-  "heartbeat-decider": "a358bf56-f11e-5b19-a860-5531843fe013",
-  "label-auditor": "6a65e11f-224e-563c-9786-798679e93d4d",
-  "message-delegator": "6e6bf19b-68ea-5f3e-8ac4-07c7acd78f5c",
-  "quota-monitor": "79a5cb05-dc07-5cf5-b788-5e008a25c968",
-  "tool-explainer": "e72df736-82de-59a6-9afe-8f6c08b89e73"
+  "message-delegator": "6e6bf19b-68ea-5f3e-8ac4-07c7acd78f5c"
  },
  "portraits": {
   "task-labels": "rivet-task-label-keeper.jpg",
-  "message-delegator": "delegator-message-dispatcher.jpg",
-  "tool-explainer": "explainer-tool-guide.jpg"
+  "message-delegator": "delegator-message-dispatcher.jpg"
  }
 }

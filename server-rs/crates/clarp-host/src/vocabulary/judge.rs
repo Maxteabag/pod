@@ -1,10 +1,9 @@
-//! Optional small-decision judgment service (junk transcript filtering and working-label checks).
+//! Optional transcript junk filtering service for voice transcription.
 //! Delegates provider resolution, circuit breaking, request/response framing, and settings
 //! validation to [`clarp_vocabulary::judge`] while keeping only HTTP transport here.
 use crate::edge::App;
 use clarp_vocabulary::judge::{
-    self as domain, JUNK_SYSTEM_PROMPT, LABELS_SYSTEM_PROMPT, ProviderAvailability, SITES,
-    SettingsSnapshot,
+    self as domain, JUNK_SYSTEM_PROMPT, ProviderAvailability, SITES, SettingsSnapshot,
 };
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -97,40 +96,6 @@ async fn call_chat_json(
         .ok_or(false)?;
     let raw = post_headers(url, spec.headers, spec.body, timeout).await?;
     domain::parse_chat_response(provider, &raw).ok_or(false)
-}
-
-/// Evaluate a batch of label-audit questions through the configured decision-model provider,
-/// returning a normalized response shape `{"answers": ..., "usage": {"input_tokens", "output_tokens"}}`.
-pub(crate) async fn evaluate_batch(
-    app: &App,
-    resolved: &Resolved,
-    mut body: Value,
-    timeout: u64,
-) -> Result<Value, bool> {
-    let url = provider_endpoint(app, resolved.provider, &resolved.model);
-    if resolved.provider == Provider::TypeSafe {
-        body["model"] = json!(resolved.model);
-        return post(url, resolved.key.clone(), body, timeout).await;
-    }
-    let payload = json!({
-        "state": body["state"],
-        "questions": body["questions"]
-    });
-    let (parsed, input_tokens, output_tokens) = call_chat_json(
-        url,
-        resolved.provider,
-        resolved.key.clone(),
-        resolved.model.clone(),
-        LABELS_SYSTEM_PROMPT,
-        payload,
-        timeout,
-    )
-    .await?;
-    Ok(domain::normalize_batch_response(
-        parsed,
-        input_tokens,
-        output_tokens,
-    ))
 }
 
 pub async fn kept(app: &App, text: String) -> String {
@@ -229,7 +194,7 @@ mod tests {
 
     #[test]
     fn advertised_sites_only_include_implemented_ones() {
-        assert_eq!(SITES, ["junk", "labels"]);
+        assert_eq!(SITES, ["junk"]);
     }
 
     #[test]

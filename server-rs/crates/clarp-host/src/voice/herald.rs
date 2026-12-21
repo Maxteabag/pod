@@ -57,6 +57,9 @@ impl Mouth {
         for play in plays {
             match play {
                 Play::Herald { session } => {
+                    if open_session(directory) == session {
+                        continue;
+                    }
                     if let Some(name) = herald_file {
                         self.hub
                             .publish(wire::herald(&session, name), self.now_ms());

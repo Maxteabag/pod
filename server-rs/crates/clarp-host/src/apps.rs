@@ -397,11 +397,7 @@ async fn status(
     }))
 }
 
-/// Where the owner's choice of how much a tool's use is explained is kept, and whether it
-/// is explained at all.
-const DETAIL_LEVEL_KEY: &str = "tool_explanations.detail_level";
-const EXPLAINED_KEY: &str = "tool_explanations.enabled";
-/// What the level is where nobody chose: balanced.
+/// Static disabled payload retained in agent/turn snapshots for client compatibility.
 const DETAIL_LEVEL: i64 = 2;
 
 #[path = "apps_settings.rs"]

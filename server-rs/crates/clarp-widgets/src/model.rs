@@ -242,6 +242,8 @@ pub struct WidgetNode {
     pub border_color: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_width: Option<MaxWidth>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_height: Option<MaxWidth>,
     #[serde(flatten)]
     pub content: Node,
 }
@@ -365,6 +367,10 @@ pub enum Node {
         icon: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         style: Option<ButtonStyle>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        size: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        height: Option<f64>,
         #[serde(skip_serializing_if = "Option::is_none")]
         color: Option<String>,
         action_kind: ActionKind,

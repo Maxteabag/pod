@@ -12,11 +12,11 @@ async fn a_refused_janitor_book_still_gives_each_keeper_its_pass() {
     let app = place.app().await;
     place.refuse_reads("janitors");
     tick(&app).await;
-    // Quota and labels do their work beside the tick. Wait for their actual reports.
+    // Audio bookkeeper and janitors each report the refusal.
     let lines = tokio::time::timeout(Duration::from_secs(3), async {
         loop {
             let lines = place.said.lock().unwrap().clone();
-            if lines.len() >= 4 {
+            if lines.len() >= 2 {
                 break lines;
             }
             place.notice.notified().await;
@@ -35,10 +35,7 @@ async fn a_refused_janitor_book_still_gives_each_keeper_its_pass() {
         kinds.push(kind);
     }
     kinds.sort_unstable();
-    assert_eq!(
-        kinds,
-        ["audio-facts", "janitors", "label-auditor", "quota-monitor"]
-    );
+    assert_eq!(kinds, ["audio-facts", "janitors"]);
 }
 
 #[test]

@@ -1,4 +1,4 @@
-//! Lightweight events-only Host features (`podcasts`, `car_mode`, `watch`, `flic`).
+//! Lightweight events-only Host features (`car_mode`, `watch`, `flic`).
 //!
 //! Each owns no HTTP routes, background workers, or `FEATURES` capabilities yet, and declares the
 //! hub event kinds `/events` filters when the module is disabled.
@@ -10,14 +10,6 @@ use crate::modules::Module;
 
 /// None of these events-only features claims a `FEATURES` capability yet.
 pub const CAPABILITIES: &[&str] = &[];
-
-/// The hub events that belong to Podcasts.
-pub const PODCASTS_EVENTS: EventKinds = EventKinds {
-    exact: &[],
-    prefixes: &["podcast-", "podcasts-", "podcast_"],
-    roster_prefixes: &[],
-    artifact_types: &["podcast"],
-};
 
 /// The hub events that belong to Car Mode.
 pub const CAR_MODE_EVENTS: EventKinds = EventKinds {
@@ -70,10 +62,6 @@ fn build(
         module,
         event_kinds,
     }))
-}
-
-pub fn build_podcasts(_: &FeatureBuild<'_>) -> Result<Arc<dyn PodHostFeature>, String> {
-    build(Module::Podcasts, &PODCASTS_EVENTS)
 }
 
 pub fn build_car_mode(_: &FeatureBuild<'_>) -> Result<Arc<dyn PodHostFeature>, String> {

@@ -29,8 +29,6 @@ pub mod book;
 pub mod creation;
 pub mod demand;
 pub mod fallbacks;
-pub mod label_audit;
-pub mod label_evidence;
 pub mod quota;
 pub mod routing_input;
 pub mod runs;
@@ -168,17 +166,13 @@ pub fn demand_roles() -> impl Iterator<Item = &'static String> {
 }
 
 /// The jobs whose janitor runs on every Rust Host when it is turned on: a scheduled task, the
-/// router of spoken messages, the explainer of tools, the Goal keeper, the audio bookkeeper
-/// and the Quota keeper. Every other janitor is made, set, paused, removed and shown, and nothing
-/// starts it.
-pub const RUN_HERE: [&str; 7] = [
+/// router of spoken messages, the Goal keeper, and the audio bookkeeper. Every other janitor
+/// is made, set, paused, removed and shown, and nothing starts it.
+pub const RUN_HERE: [&str; 4] = [
     runs::SCHEDULED_TASK,
     crate::router::JOB,
-    "tool-explainer",
     crate::goals::keeper::ROLE,
     audio::ROLE,
-    "label-auditor",
-    quota::ROLE,
 ];
 
 /// The job whose janitor runs only on a Host that keeps the machine's logins itself

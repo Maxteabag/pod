@@ -1,4 +1,4 @@
-//! Calls, Voice, Meetings, and the 4 events-only features (Podcasts, CarMode, Watch, Flic):
+//! Calls, Voice, Meetings, and the 3 events-only features (CarMode, Watch, Flic):
 //! all 14 optional modules are `PodHostFeature`s in `features::CATALOG` with zero legacy
 //! fallback. Disabling them removes them from `/server-info`'s `modules` manifest, skips
 //! listen-first speech generation (`data/backups`), and leaves core chats and `/events` healthy.
@@ -10,9 +10,7 @@ const TOKEN: &str = "wave4-owner-token";
 #[test]
 fn disabled_calls_voice_meetings_and_events_only_modules_leave_manifest_and_skip_generation() {
     let place = Place::new("wave4-features-off");
-    let off = [
-        "calls", "voice", "meetings", "podcasts", "car_mode", "watch", "flic",
-    ];
+    let off = ["calls", "voice", "meetings", "car_mode", "watch", "flic"];
     let host = place.start_in(TOKEN, &[], &[("CLARP_MODULES_DISABLE", &off.join(","))]);
 
     let info = host.get("/server-info");
@@ -44,9 +42,7 @@ fn full_host_publishes_all_19_modules_including_events_only_features() {
 
     let info = host.get("/server-info");
     let modules = info["modules"].as_array().unwrap();
-    for key in [
-        "calls", "voice", "meetings", "podcasts", "car_mode", "watch", "flic",
-    ] {
+    for key in ["calls", "voice", "meetings", "car_mode", "watch", "flic"] {
         assert!(modules.contains(&json!(key)), "{key}: {info}");
     }
     assert_eq!(modules.len(), clarp_host::modules::Module::ALL.len());
