@@ -1,4 +1,5 @@
 //! Bind a pending decision to the latest explicit owner correction.
+pub(crate) mod pending;
 mod vendor;
 
 use super::{Entry, ReadAt, Reply, anchors::TurnAnchors};
@@ -93,6 +94,10 @@ pub(super) fn bind_amendment(
     reply: &mut Reply,
 ) -> Result<(), ActorError> {
     if anchors.turn_id != reply.trace_id || !reply.tools.is_empty() {
+        return Ok(());
+    }
+    if pending::marked(log, reply)? {
+        pending::label(&mut reply.text);
         return Ok(());
     }
     if anchors.read_rows.is_empty()

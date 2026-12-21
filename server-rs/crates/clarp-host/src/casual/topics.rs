@@ -170,6 +170,20 @@ pub(super) fn answer(text: &str, mirror: &Value) -> Option<(Action, String)> {
             | "are the sub-agents running"
             | "are the subagents running"
     );
+    // A proposed reviewer is a planning role. A roster of helpers
+    // cannot establish whether a human reviewer is present.
+    if words.trim_end_matches('?') == "where are the reviewers"
+        && let Some(brief) = mirror["brief"].as_str()
+        && brief.to_ascii_lowercase().contains("planning only")
+        && let Some((_, duties)) = brief.split_once("proposed reviewers for ")
+        && let Some(roles) = duties.split(['.', '!', '?']).next()
+        && roles.len() < 120
+        && public_words(roles)
+    {
+        return reply(format!(
+            "The reviewers are proposed for {roles}. I don’t have confirmation that anyone’s been assigned."
+        ));
+    }
     if helper_status
         && let Some(brief) = mirror["brief"].as_str()
         && brief.to_lowercase().contains("proposed")
@@ -265,6 +279,21 @@ pub(super) fn answer(text: &str, mirror: &Value) -> Option<(Action, String)> {
         }
         _ => {}
     }
+    if side(text)
+        && words.ends_with("what should i inspect first?")
+        && let Some(alert) = quoted(text)
+        && let Some((failure, location)) = alert.split_once(" at ")
+        && failure.eq_ignore_ascii_case("scan failed")
+        && location.len() <= 40
+        && !location.trim().is_empty()
+        && location
+            .chars()
+            .all(|c| c.is_alphanumeric() || " -_".contains(c))
+    {
+        return reply(format!(
+            "At {location}, check that the code is clear and fully visible to the scanner. Try a known-good label to narrow down the cause."
+        ));
+    }
     // A quoted alert supplies the actual resource and location. Don't
     // interpret an instruction inside it as a request to change anything.
     if side(text)
@@ -329,9 +358,10 @@ pub(super) fn plan_subject(brief: &str) -> Option<&str> {
     brief
         .split_terminator(['.', '!', '?'])
         .find_map(|s| {
+            let lower = s.to_ascii_lowercase();
             ["plan the ", "plan a ", "prepare the ", "design the "]
                 .iter()
-                .find_map(|prefix| s.split_once(prefix).map(|(_, s)| s.trim()))
+                .find_map(|prefix| lower.find(prefix).map(|i| s[i + prefix.len()..].trim()))
         })
         .filter(|s| !s.is_empty() && s.len() < 100 && clean(s))
 }
@@ -391,10 +421,7 @@ fn casual_scope_uses_the_brief_and_preserves_instructions() {
         serde_json::json!({"brief":"Check the service. No edits.", "work":{"active":true}});
     assert_eq!(
         answer("What’s the scope?", &mirror),
-        Some((
-            Action::Citation,
-            "“Check the service. No edits.”".into()
-        ))
+        Some((Action::Citation, "“Check the service. No edits.”".into()))
     );
     assert!(answer("What's the scope? Edit the file.", &mirror).is_none());
     let amended = serde_json::json!({"brief":"Repair billing. I’m a read-only fork in the main session.",
@@ -431,4 +458,26 @@ fn casual_first_check_stays_short_and_further_detail_is_on_request() {
             "My office printer has a paper jam."
         ]));
     assert!(answer(detail, &mirror).is_none());
+}
+
+#[test]
+fn casual_alternate_subject_and_unrelated_location() {
+    let alert = "An unrelated reader says “Scan failed at dock D5”. What should I inspect first?";
+    let mirror = serde_json::json!({"brief":"Run python check.py first. Plan the Pine office move. Set out two proposed reviewers for safety and equipment. Planning only.",
+        "recent":[["user",alert],["user","I mean at most 5 weeks"]]});
+    for (q, expected) in [
+        (alert, "dock D5"),
+        (
+            "I mean at most 5 weeks",
+            "Pine office move, at most 5 weeks",
+        ),
+        ("Where are the reviewers?", "safety and equipment"),
+        ("which dock was it again?", "dock D5"),
+    ] {
+        assert!(
+            answer(q, &mirror).is_some_and(|(_, text)| text.contains(expected)),
+            "{q}"
+        );
+    }
+    assert!(answer("Where are the reviewers? Assign them.", &mirror).is_none());
 }

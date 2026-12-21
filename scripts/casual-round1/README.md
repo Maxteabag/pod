@@ -642,3 +642,14 @@ checks stable IDs and trace ownership, and measures delays from each test
 result to the first selected sample containing its update. Re-audit a saved
 capture with `python3 -B scripts/casual-round1/preferences.py --audit <transcript.jsonl>`.
 All results are scripted and unscored.
+
+## Pending corrections on a differently worded plan
+
+Run `scripts/casual-round1/probe <sha> scripted-plan-claude-cedar`.
+The first provider deliberately returns a premature schedule during a
+check-only step. The pending owner deadline must qualify that reply as
+a draft even when the request and schedule use different nouns. The later
+planning input must receive the correction once. Check the response to
+the unrelated scan alert, the proposed reviewer duties, location recall,
+the unchanged raw views, and the corrected schedule on refresh. This
+scripted control cannot assess the quality of a live model’s plan.

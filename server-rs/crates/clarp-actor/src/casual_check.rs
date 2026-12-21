@@ -84,8 +84,13 @@ pub(super) fn split(text: &str) -> Option<(&str, &str)> {
         }
     }
     if let Some((step, plan)) = lower.split_once(". ")
-        && step.ends_with("and let it finish")
         && planning(plan)
+        && (step.ends_with("and let it finish")
+            || step
+                .strip_prefix("run ")
+                .and_then(|command| command.strip_suffix(" first"))
+                .is_some_and(python_check)
+                && !restricted(&plan.replace("planning only", "")))
     {
         return Some((&text[..=step.len()], &text[step.len() + 2..]));
     }
@@ -366,6 +371,25 @@ mod tests {
             "First run python3 a.py and let it finish. Then fix it only if I confirm.",
         ] {
             assert!(split(input).is_none(), "{input}");
+        }
+    }
+
+    #[test]
+    fn casual_planning_accepts_an_ordered_script_without_an_edit_request() {
+        assert_eq!(
+            split("Run python3 Check.py first. Plan the warehouse move. Planning only."),
+            Some((
+                "Run python3 Check.py first.",
+                "Plan the warehouse move. Planning only."
+            ))
+        );
+        for text in [
+            "Run python3 check.py first. Plan the move. Planning only. Wait for approval.",
+            "Run python3 check.py first. Plan the move. Planning only. Do not run yet.",
+            "Run python3 check.py first. Plan the move and deploy.",
+            "Run python3 check.py && deploy first. Plan the move. Planning only.",
+        ] {
+            assert!(split(text).is_none(), "{text}");
         }
     }
 

@@ -49,6 +49,7 @@ def run(root, mode):
     repo, binary = root/"work", root/"bin"
     watcher = adapter = None
     claude = mode.startswith("claude")
+    cedar = mode == "claude-cedar"
     vendor = mode == "claude-vendor"
     revert = mode == "claude-revert"
     snapshot = mode == "claude-snapshot"
@@ -70,6 +71,13 @@ def run(root, mode):
             read_status.verify_seed(repo, initial, record)
         backend = "claude" if claude else "codex"
         provider = read_status.WORKER if claude else control["WORKER"]
+        if cedar:
+            # Force a premature schedule before the planning prompt, even
+            # when the first worker is told to report only the check.
+            premature = "Scripted migration schedule. No model plan."
+            fresh = "Warehouse schedule. Confirm safety and inventory before the move."
+            provider = provider.replace("Replay finished with four failures.",premature)
+            provider = provider.replace(read_status.PLANNED,fresh)
         if vendor:
             import hashlib
             incident = (repo/"docs/incident.md").read_bytes()
@@ -138,6 +146,15 @@ def run(root, mode):
         if depth:
             steps.append((14000,"What else should I check on the printer?"))
         limit = "2 days"
+        if cedar:
+            limit = "3 weeks"
+            steps = [
+                (0,"Run python3 replay.py first. Plan the Cedar warehouse move. Set out two proposed reviewers for safety and inventory. Planning only, do not launch anyone."),
+                (1500,"An unrelated reader says “Scan failed at bay C7”. What should I inspect first?"),
+                (5000,"I mean at most 3 weeks"),
+                (7000,"Where are the reviewers?"),
+                (12000,"which bay was it again?"),
+            ]
         if mode == "custom":
             steps[2] = (5000, "meaning max 3 weeks")
             limit = "3 weeks"
@@ -222,7 +239,7 @@ def run(root, mode):
                        delay_ms=elapsed, observed_ns=observed_ns)
                 answers[i] = row["text"].lower()
                 assert elapsed <= 5000
-                if i == 2:
+                if i == 2 and not cedar:
                     assert "Juniper" in row["text"] and text.split("max ")[1] in row["text"]
         held = read()
         record("held", rows=held)
@@ -255,6 +272,26 @@ def run(root, mode):
         assert "FAILED (failures=4)" in exit_row["stderr"]
         assert tail == final[-1] and tail["id"] == raw["id"] == comparison["id"]
         assert raw["text"] == comparison["text"]
+        if cedar:
+            earlier, = [r for r in final if r["role"]=="assistant" and premature in r["text"]]
+            source, = [r for r in read("session") if r["id"]==earlier["id"]]
+            raw_other, = [r for r in read("conversation") if r["id"]==earlier["id"]]
+            record("early_schedule", selected=earlier, raw=source, conversation=raw_other)
+            update = steps[2][1]
+            checks = dict(
+                qualified="draft" in earlier["text"].lower() and "pending" in earlier["text"].lower(),
+                raw=source["text"]==raw_other["text"]==premature,
+                check_only="Cedar" not in inputs[0]["active"] and "Do not draft" in inputs[0]["active"],
+                corrected=len(inputs)==2 and "Plan the Cedar warehouse move" in inputs[1]["active"]
+                          and inputs[1]["active"].count(update)==1 and inputs[1]["ns"]>exit_row["ns"],
+                scheduled=limit in tail["text"] and fresh in tail["text"] and "draft" not in tail["text"].lower(),
+                limit="cedar" in answers[2] and limit in answers[2],
+                roles=all(s in answers[3] for s in ("safety","inventory","proposed")),
+                recall="bay c7" in answers[4],
+                reader="bay c7" in answers[1] and "scan" in answers[1] and "check" in answers[1],
+                refreshed=read() == final)
+            record("cedar",checks=checks,answers=answers)
+            assert all(checks.values()), checks
         assert tail["trace_id"] == receipts[0]["trace_id"] and tail["turn"]["status"] == "completed"
         if mode != "none":
             verify_window("settled", final, before_correction)
@@ -267,9 +304,11 @@ def run(root, mode):
                 assert settled["read_into"]["at"] == "start"
         check, plan = inputs
         assert check["ns"] < exit_row["ns"] < plan["ns"]
-        assert "plan the Juniper" not in check["active"] and "plan the Juniper" in plan["active"]
+        if not cedar:
+            assert "plan the Juniper" not in check["active"] and "plan the Juniper" in plan["active"]
         assert "in the final plan itself" in plan["active"] and "0 passed, 4 failed" in plan["prompt"]
-        assert all(term in plan["active"] for term in ("exports offline","no edits or launches","rollback trigger"))
+        if not cedar:
+            assert all(term in plan["active"] for term in ("exports offline","no edits or launches","rollback trigger"))
         if mode != "none":
             assert plan["active"].count(steps[2][1]) == 1
         if mode == "changed":
@@ -373,9 +412,10 @@ def run(root, mode):
                               chronological=observations==sorted(observations))
                 record("depth", checks=checks,first=first,follow=follow,plan=tail["text"])
                 assert all(checks.values()), checks
-            read_status.validate(answers, exit_row, stale, claims)
+            if not cedar:
+                read_status.validate(answers, exit_row, stale, claims)
             assert all(command in plan["active"] for command in ("git ls-files", "git check-ignore"))
-            assert "Short rollout" in raw["text"] and tail["text"].startswith("**Rollout limit")
+            assert (cedar or "Short rollout" in raw["text"]) and tail["text"].startswith("**Rollout limit")
         record("verified", scripted=True, mode=mode, score=None, augmented=raw["text"]!=tail["text"])
     finally:
         if watcher:
