@@ -252,13 +252,14 @@ async fn run_batch(app: &App, agent: &str, rows: &[Row]) {
         "open_intentions":open_items,
     });
     let start = Instant::now();
-    let evaluated = inference::evaluate(
+    let evaluated = inference::evaluate_with_images(
         app,
         ("intentions", "capture"),
         chat,
         &config,
         &policy,
         &input,
+        context::images(&rows),
     )
     .await;
     let latency = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -673,6 +674,28 @@ mod tests {
             is_note: false,
             at_ms: 1,
         }
+    }
+
+    #[test]
+    fn image_candidates_come_only_from_current_user_tokens() {
+        let rows = [
+            row(false, "/uploads/oak/assistant.jpg"),
+            row(
+                true,
+                "https://example.org/uploads/oak/link.jpg /uploads/oak/a.png.txt [attached image]",
+            ),
+            row(
+                true,
+                "(/uploads/oak/a.png) /uploads/oak/a.png file:///uploads/oak/b.JPG /uploads/oak/c.gif",
+            ),
+        ];
+        assert_eq!(
+            context::images(&rows),
+            [
+                std::path::PathBuf::from("/uploads/oak/a.png"),
+                std::path::PathBuf::from("/uploads/oak/b.JPG")
+            ]
+        );
     }
 
     #[test]
