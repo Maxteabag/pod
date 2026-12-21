@@ -134,6 +134,7 @@ pub(crate) fn invocation<'a>(
     .iter()
     .find_map(|suffix| cmd.strip_suffix(suffix))
     .unwrap_or(cmd);
+    let cmd = cmd.strip_suffix(" 2>&1").unwrap_or(cmd);
     let path = cmd
         .strip_prefix("python3 ")
         .or_else(|| cmd.strip_prefix("python "))?;
@@ -376,6 +377,11 @@ mod tests {
         let cwd = Path::new("/tmp/work");
         for (s, expected) in [
             ("python3 verify.py", true),
+            (
+                r#"cd /tmp/work && python3 verify.py 2>&1; echo "EXIT=$?""#,
+                true,
+            ),
+            ("python3 verify.py 2>&1 &", false),
             ("/bin/bash -lc 'python3 verify.py'", true),
             (r#"/usr/bin/zsh -c "python3 verify.py""#, true),
             ("sh -lc 'python3 verify.py' extra", false),
