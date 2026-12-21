@@ -254,6 +254,9 @@ impl Actor {
                 Vec::new()
             };
         let amendment = self.accepted_amendment(turn, &message)?;
+        // The check-only prompt below intentionally omits the planning
+        // request. Bind its evidence to the original owner message first.
+        let plan_check = conversation::amendment::pending::Check::new(checking, &message);
         let promised_report = self.turn_settings.as_ref().is_some_and(|read|
             read().chat_view == clarp_kernel::chat_view::View::Casual)
             && clarp_kernel::chat_view::promises_test_report(&message.text);
@@ -546,7 +549,7 @@ impl Actor {
         self.live = Some(LiveTurn {
             batches: Default::default(),
             checking,
-            plan_check: conversation::amendment::pending::Check::new(casual_text && checking, &message),
+            plan_check: if casual_text { plan_check } else { None },
             amendment,
             release: casual_text.then(|| conversation::release::Check::new(&message)).flatten(),
             steering: steering::State::for_prompt(

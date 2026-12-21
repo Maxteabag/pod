@@ -308,9 +308,13 @@ def run(root, mode):
             transport["until"](lambda: (binary/"schedule-visible").exists(), 80)
             try:
                 def first_schedule():
-                    return next((r for r in host.ask("/live?session="+session).get("items", [])
-                                 if (r.get("turn_id")==receipts[0]["trace_id"] and r.get("kind")=="message"
-                                     and r.get("text") if signoff else premature in r.get("text",""))),None)
+                    for item in host.ask("/live?session="+session).get("items", []):
+                        if signoff:
+                            if (item.get("turn_id") == receipts[0]["trace_id"]
+                                    and item.get("kind") == "message" and item.get("text")):
+                                return item
+                        elif premature in item.get("text", ""):
+                            return item
                 live_schedule = transport["until"](first_schedule, 8)
                 pending_page = read()
                 pending_update, = [r for r in pending_page if r["id"]=="u-probe-3"]
@@ -353,6 +357,10 @@ def run(root, mode):
             assert source["text"] == other["text"] == before and raw["text"] == tail["text"] == after
             assert early == prior and read() == final
             assert early["text"] == live_schedule["text"]
+            assert early["id"] == live_schedule["row_id"]
+            assert early["trace_id"] == receipts[0]["trace_id"]
+            assert all("Day 3" not in r["text"] and "9 tests" not in r["text"]
+                       for r in pending_page + final if r["role"] == "assistant")
             assert all(s not in early["text"] for s in ("Day 3","9 tests","Cutover", "go/no-go"))
             assert "schedule" in early["text"].lower()
             if missing:
@@ -432,7 +440,8 @@ def run(root, mode):
             assert plan["active"].count(steps[2][1]) == 1
         if mode == "changed":
             assert plan["active"].count(steps[5][1]) == 1 and plan["active"].index(steps[2][1]) < plan["active"].index(steps[5][1])
-            assert "2 days" not in tail["text"]
+            assert plan["active"].count(steps[6][1]) == 1
+            assert "2 days" not in tail["text"] and read()[-1] == tail
         if mode == "split":
             prior = read(extra="&limit=1&before=" + tail["id"])[-1]
             source = read("session", "&limit=1&before=" + tail["id"])[-1]

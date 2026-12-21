@@ -141,13 +141,16 @@ pub(super) fn bind_amendment(
         if !owner(&m) || original_seq.is_none_or(|seq| item.seq >= seq) {
             return Ok(());
         }
+        // A formatting request is compatible with the preceding time
+        // limit. Resolve history in the same order as accepted_amendment.
+        if style_only(&m.text) {
+            continue;
+        }
         if let Some(amendment) = Amendment::from_input(&original.text, &m.text) {
             amendment.present(&mut reply.text);
             return Ok(());
         }
-        if !style_only(&m.text) {
-            break;
-        }
+        break;
     }
     if let Some(plan @ Amendment::Plan(_)) = Amendment::from_input(&original.text, "") {
         plan.present(&mut reply.text);
