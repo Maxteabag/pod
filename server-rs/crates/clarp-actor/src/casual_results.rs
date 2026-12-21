@@ -116,7 +116,11 @@ pub(super) fn checkout_guidance(request: &str) -> &'static str {
         "Test two callers and synchronous re-entry. Check for one invocation and the same rejection for both callers, ",
         "including a synchronous throw. Then retry twice together and verify one fresh invocation succeeds. ",
         "Verify a second independent order through the existing submit API without any reset call. ",
-        "If changing theme behavior, check restoration in a browser when available and disclose unverified behavior."
+        "If changing theme behavior, guard access to localStorage, getItem during initialization, and setItem independently. ",
+        "A readable storage object can still throw on either operation. Keep the current theme in memory so a failed ",
+        "write cannot make the next toggle reuse a stale saved value. Check module loading and two successive toggles ",
+        "with throwing reads and with throwing writes. Verify restoration after reload when storage works. ",
+        "Use a browser when available and disclose unverified behavior."
     )
 }
 
@@ -154,6 +158,9 @@ fn casual_checkout_service_repair_covers_synchronous_failure_before_retry() {
         assert!(guidance.contains("Promise.resolve().then(() => pay())"));
         assert!(guidance.contains("synchronous throw"));
         assert!(guidance.contains("both callers remain pending"));
+        assert!(guidance.contains("getItem during initialization"));
+        assert!(guidance.contains("setItem independently"));
+        assert!(guidance.contains("two successive toggles"));
         assert!(guidance.contains("one fresh invocation"));
         assert!(guidance.contains("Never make a real charge"));
     }
