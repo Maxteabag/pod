@@ -1,5 +1,8 @@
 use super::*;
-use std::path::{Path, PathBuf};
+use std::{
+    io::Read,
+    path::{Path, PathBuf},
+};
 
 // The Host preserves '+' literally when parsing file queries.
 fn request(endpoint: &str, session: &str, root: &str, path: &str) -> String {
@@ -137,7 +140,23 @@ impl Visit {
                     };
                     let result = result.map_err(|e| e.to_string()).and_then(|_| {
                         if open {
-                            crate::platform::opener::open_path(path.parent().unwrap_or(&path))
+                            // As in Uploads, reveal code or unfamiliar formats in the
+                            // file manager instead of executing a downloaded file.
+                            let mut prefix = Vec::new();
+                            std::fs::File::open(&path)
+                                .and_then(|f| f.take(4096).read_to_end(&mut prefix))
+                                .map_err(|err| err.to_string())?;
+                            let file = path
+                                .file_name()
+                                .and_then(|s| s.to_str())
+                                .unwrap_or_default();
+                            let target =
+                                if clarp_core::links::is_safe_openable_artifact(file, &prefix) {
+                                    path.as_path()
+                                } else {
+                                    path.parent().unwrap_or(&path)
+                                };
+                            crate::platform::opener::open_path(target)
                         } else {
                             Ok(())
                         }

@@ -306,7 +306,7 @@ export component ProcessPopover inherits Rectangle {
                             }
                         }
                         border-radius: Design.inner;
-                        background: self.highlighted ? Palette.accent.mix(Palette.raised, 0.85) : job-touch.has-hover ? Palette.hover : transparent;
+                        background: self.highlighted ? Palette.accent.mix(Palette.raised, 0.14) : job-touch.has-hover ? Palette.hover : transparent;
                         animate background { duration: Look.t-fast; }
                         border-bottom-left-radius: i + 1 == root.jobs.length && root.helpers.length == 0 ? card.row-radius : 0px;
                         border-bottom-right-radius: self.border-bottom-left-radius;

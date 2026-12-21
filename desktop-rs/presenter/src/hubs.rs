@@ -162,12 +162,21 @@ pub fn goal(session: &str, v: &Value) -> Option<Row> {
                 };
                 (
                     field(x, "title").into(),
-                    join(&[field(x, "status"), field(x, "detail")]),
+                    join(&[&field(x, "status").replace('_', " "), field(x, "detail")]),
                     marker,
                 )
             })
             .collect(),
     })
+}
+
+fn cadence(seconds: u64) -> String {
+    match seconds {
+        0 => String::new(),
+        n if n.is_multiple_of(3600) => format!("Every {} h", n / 3600),
+        n if n.is_multiple_of(60) => format!("Every {} min", n / 60),
+        n => format!("Every {n} s"),
+    }
 }
 
 /// Module-owned workers have no chat identity. Only the hygiene worker offers
@@ -188,7 +197,7 @@ pub fn workers(module: &Value) -> Vec<Row> {
             let active = cfg["enabled"] == true;
             let hook = field(cfg, "hook").replace('_', " ");
             let cadence = if hook == "interval" {
-                format!("Every {} seconds", cfg["interval_seconds"])
+                cadence(cfg["interval_seconds"].as_u64().unwrap_or_default())
             } else {
                 hook
             };
@@ -237,7 +246,7 @@ pub fn janitor(v: &Value) -> Row {
             let cfg = &a["config"];
             let cadence = cfg["interval_seconds"]
                 .as_u64()
-                .map(|n| format!("Every {n}s"))
+                .map(cadence)
                 .unwrap_or_default();
             let next = a["next_run_at"]
                 .as_i64()
@@ -389,6 +398,7 @@ mod tests {
         let worker = workers(&data).remove(0);
         assert_eq!(worker.key, "module/intentions/hygiene");
         assert_eq!(worker.operation, "Pause");
+        assert_eq!(worker.subtitle, "Intentions · Every 30 min");
         assert!(worker.change().is_none() && worker.session.is_empty());
         assert!(worker.second[0].1.contains("unchanged"));
         let mut locked = data;
