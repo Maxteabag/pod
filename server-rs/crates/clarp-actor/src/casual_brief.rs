@@ -65,6 +65,111 @@ fn limit(text: &str) -> Option<usize> {
     Some(limit)
 }
 
+// This acknowledgment can contain signature information from a local
+// source file. Keep it out of both model contexts.
+const INTERFACE_PREFIX: &str = "I’ll preserve the current signature, `";
+pub fn interface_baseline(signature: &str) -> String {
+    format!("{INTERFACE_PREFIX}{signature}`, and check an existing caller.")
+}
+
+pub fn is_interface_baseline(note: &str) -> bool {
+    note.starts_with(INTERFACE_PREFIX)
+}
+
+/// Narrow admission for a single bounded recommendation. Any additional
+/// action, reference to files, deliverable or open-ended review keeps
+/// the full implementation path.
+pub fn advice_only(text: &str) -> bool {
+    if !limit(text).is_some_and(|n| n <= 60) {
+        return false;
+    }
+    let lower = text.trim().trim_end_matches('.').to_ascii_lowercase();
+    let Some((body, budget)) = lower.rsplit_once(", ") else {
+        return false;
+    };
+    if !["under ", "at most ", "fewer than ", "less than "]
+        .iter()
+        .any(|prefix| {
+            budget
+                .strip_prefix(*prefix)
+                .and_then(|tail| tail.strip_suffix(" words"))
+                .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+        })
+    {
+        return false;
+    }
+    let subject = if let Some((context, ask)) = body.split_once(". ") {
+        if !matches!(
+            ask,
+            "give one concrete mitigation"
+                | "give one mitigation"
+                | "give one recommendation"
+                | "give one suggestion"
+                | "suggest one safeguard"
+        ) {
+            return false;
+        }
+        let Some(context) = context.strip_prefix("review ") else {
+            return false;
+        };
+        if !context.contains(" for ") {
+            return false;
+        }
+        context
+    } else {
+        let Some(topic) = [
+            "suggest one mitigation for ",
+            "give one recommendation for ",
+            "give one concrete mitigation for ",
+            "suggest one safeguard for ",
+            "give one suggestion for ",
+        ]
+        .iter()
+        .find_map(|prefix| body.strip_prefix(*prefix)) else {
+            return false;
+        };
+        topic
+    };
+    !subject.is_empty()
+        && subject
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b" -".contains(&b))
+        && !subject.split_whitespace().any(|word| {
+            matches!(
+                word,
+                "and"
+                    | "then"
+                    | "also"
+                    | "now"
+                    | "my"
+                    | "our"
+                    | "this"
+                    | "these"
+                    | "file"
+                    | "files"
+                    | "code"
+                    | "repo"
+                    | "repository"
+                    | "diff"
+                    | "logs"
+                    | "run"
+                    | "test"
+                    | "change"
+                    | "apply"
+                    | "fix"
+                    | "implement"
+                    | "edit"
+                    | "inspect"
+                    | "verify"
+                    | "search"
+                    | "read"
+                    | "write"
+                    | "commit"
+                    | "deploy"
+            )
+        })
+}
+
 pub fn prefers_short(text: &str) -> bool {
     text.trim()
         .to_ascii_lowercase()
@@ -268,6 +373,26 @@ pub fn guidance(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_single_advice_uses_the_short_path() {
+        for question in [
+            "Review backups for stale inputs. Give one concrete mitigation, under 30 words.",
+            "Suggest one safeguard for interrupted exports, at most 18 words.",
+        ] {
+            assert!(advice_only(question), "{question}");
+        }
+        for work in [
+            "Review my diff for mistakes. Give one concrete mitigation, under 30 words.",
+            "Review backups for timeouts and edit. Give one suggestion, under 30 words.",
+            "Review pricing for stale inputs. Update the tests. Give one mitigation, under 30 words.",
+            "Review storage.py for races. Give one mitigation, under 30 words.",
+            "Give me the final plan, under 30 words.",
+            "Suggest one safeguard for outages, then deploy it.",
+        ] {
+            assert!(!advice_only(work), "{work}");
+        }
+    }
 
     #[test]
     fn casual_plan_carries_user_roles_across_a_deadline_change() {

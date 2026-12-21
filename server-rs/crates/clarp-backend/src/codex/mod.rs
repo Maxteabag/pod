@@ -68,6 +68,46 @@ const NOTHING_TO_ACT_WITH: [&str; 18] = [
     "goals",
     "sleep_tool",
 ];
+/// Prepare just this resumed conversation's advice reply. Keep the same
+/// thread, model, effort, instructions, login, spool and usage accounting.
+/// Never edit the owner's configuration or the next turn's launch.
+pub fn prepare_advice(launch: &mut Launch) {
+    let args = &mut launch.args;
+    let Some(resume) = args.len().checked_sub(3) else {
+        return;
+    };
+    if args.first().map(String::as_str) != Some("exec")
+        || args[resume] != "resume"
+        || args[resume + 1].is_empty()
+        || args[resume + 2] != "-"
+    {
+        return;
+    }
+    let Some(at) = args[..resume]
+        .iter()
+        .position(|arg| arg == "--dangerously-bypass-approvals-and-sandbox")
+    else {
+        return;
+    };
+    let mut options = vec![
+        "--sandbox".into(),
+        "read-only".into(),
+        "-c".into(),
+        setting("approval_policy", "never"),
+        "-c".into(),
+        setting("web_search", "disabled"),
+        "-c".into(),
+        "mcp_servers={}".into(),
+    ];
+    for feature in NOTHING_TO_ACT_WITH {
+        // The agent retains its instructions, memory and owner hooks.
+        if !matches!(feature, "hooks" | "memories" | "goals") {
+            options.extend(["--disable".into(), feature.to_string()]);
+        }
+    }
+    options.extend(["--enable".into(), "skip_host_skill_discovery".into()]);
+    args.splice(at..=at, options);
+}
 /// What of the Host's environment Codex is left with then: where it is, who it runs as,
 /// where its login lies, and how it reaches its provider.
 const KEPT_APART: [&str; 22] = [

@@ -88,6 +88,15 @@ pub(crate) async fn decide(
         .as_ref()
         .filter(|l| l.origin.is_user())
         .map(|l| l.turn.0);
+    // The actor builds the owner's history for the answer. Do not
+    // materialize a second full history just to dispatch a short question.
+    // Preserve an explicitly configured independent responder.
+    if observed.is_none()
+        && std::env::var_os("CLARP_CASUAL_PORT").is_none()
+        && clarp_actor::casual_brief::advice_only(text)
+    {
+        return Ok((Action::Work, String::new()));
+    }
     let mut mirror = mirror::snapshot(member).await?;
     if let Some(brief) = mirror["brief"].as_str()
         && let Some((target, file)) = clarp_actor::after_check_switch(brief, text)
@@ -165,6 +174,21 @@ pub(crate) async fn decide(
     {
         return Ok((Action::ReportReminder, String::new()));
     }
+    let local_project = !member.record.bound()
+        && !crate::features::package_control::managed(app)
+        && app.config.default_cwd == std::path::Path::new(&member.record.cwd);
+    // Capture a declaration before dispatch, so the later compatibility
+    // question can compare two observations without waiting for tests.
+    if local_project && observed.is_none() && source::interface::capture_requested(text) {
+        let cwd = app.config.default_cwd.clone();
+        let request = text.to_owned();
+        if let Ok(Some(signature)) = tokio::task::spawn_blocking(move ||
+            source::interface::declaration(&cwd, &request)).await
+            && member.agent.view().status.live.is_none()
+        {
+            return Ok((Action::Work, clarp_actor::casual_brief::interface_baseline(&signature)));
+        }
+    }
     if source::needs_worker(text) {
         return Ok((
             Action::Work,
@@ -172,12 +196,9 @@ pub(crate) async fn decide(
         ));
     }
     let observation = source::observation(text);
-    // Only a typed owner request on a live, owner-visible repair can
-    // consult local evidence. Never send checkout contents to a provider.
-    let can_read = mirror["brief"].is_string()
-        && !member.record.bound()
-        && !crate::features::package_control::managed(app)
-        && app.config.default_cwd == std::path::Path::new(&member.record.cwd);
+    // Only this owner's active request can consult the remaining evidence.
+    // Never send checkout contents to a provider.
+    let can_read = local_project && mirror["brief"].is_string();
     if source::interface::question(text)
         && let Some(turn) = observed
         && mirror["brief_turn"].as_u64() == Some(turn)
@@ -187,8 +208,9 @@ pub(crate) async fn decide(
     {
         let cwd = can_read.then(|| app.config.default_cwd.clone());
         let brief = brief.to_owned();
+        let opening = mirror["opening_observation"].as_str().map(str::to_owned);
         if let Ok(Some(answer)) = tokio::task::spawn_blocking(move ||
-            source::interface::commitment(cwd.as_deref(), &brief)).await
+            source::interface::commitment(cwd.as_deref(), &brief, opening.as_deref())).await
             && member.agent.view().status.live.as_ref().map(|l|l.turn.0) == Some(turn)
         {
             return Ok((Action::Citation, answer));
@@ -261,6 +283,9 @@ pub(crate) async fn decide(
             }
         }
         return Ok(decision);
+    }
+    if let Some(fields) = mirror.as_object_mut() {
+        fields.remove("opening_observation");
     }
     if !member.record.bound()
         && !crate::features::package_control::managed(app)
