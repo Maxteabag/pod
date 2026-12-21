@@ -71,7 +71,13 @@ pub fn wire(window: &AppWindow) {
     });
     bridge.bind_choose_kind(|kind| {
         if let Some(app) = crate::app() {
-            app.engine.borrow_mut().set_intentions_kind(&kind);
+            {
+                let mut engine = app.engine.borrow_mut();
+                if engine.intentions_filter() == IntentionFilter::Unanswered && kind != "question" {
+                    engine.set_intentions_filter(IntentionFilter::Active);
+                }
+                engine.set_intentions_kind(&kind);
+            }
             pump_now(&app);
         }
     });
@@ -209,6 +215,9 @@ pub fn clear_if_hidden(window: &AppWindow) {
 pub fn show(app: &App, window: &AppWindow) {
     let attention = app.engine.borrow().intentions_attention_count() as i32;
     window.set_intentions_attention(attention);
+    let unanswered = app.engine.borrow().intentions().iter()
+        .filter(|i| IntentionFilter::Unanswered.matches(i)).count();
+    window.global::<crate::NavBridge>().set_unanswered(unanswered as i32);
     if window.get_surface() != "intentions" {
         clear_if_hidden(window);
         return;
@@ -247,6 +256,7 @@ pub fn show(app: &App, window: &AppWindow) {
     if bridge.get_query().as_str() != vm.query.as_str() {
         bridge.set_query(vm.query.into());
     }
+    bridge.set_count_blocked(vm.count_blocked);
     bridge.set_count_active(vm.count_active);
     bridge.set_count_attention(vm.count_attention);
     bridge.set_count_done(vm.count_done);
@@ -294,6 +304,8 @@ pub fn show(app: &App, window: &AppWindow) {
         bridge.set_has_selected(true);
         bridge.set_sel_id(sel.id.into());
         bridge.set_sel_title(sel.title.into());
+        bridge.set_sel_question(sel.question);
+        bridge.set_sel_assigned(sel.assigned);
         bridge.set_sel_answer(sel.answer.into());
         bridge.set_sel_summary(sel.summary.into());
         bridge.set_sel_status(sel.status.into());

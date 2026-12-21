@@ -535,6 +535,7 @@ fn wire_settings_and_switcher(window: &AppWindow) {
     });
     window.bind_settings_category_chosen(|cat| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            if cat == "activity" { crate::control::menu::prime(&app, true); }
             settings_view::category_chosen(&app, &window, &cat);
         }
     });
@@ -542,6 +543,12 @@ fn wire_settings_and_switcher(window: &AppWindow) {
         with_window(|app, window| settings_view::reset(app, window, &id, section))
     });
     window.bind_desktop_update_open(|| with_window(|app, window| settings_view::open_desktop_update(app, window)));
+    window.global::<crate::NavBridge>().on_pinned_action(|items, action, _| {
+        if items.iter().any(|t| t.action == action) { action } else { SharedString::default() }
+    });
+    window.global::<crate::NavBridge>().bind_edit_activity(|op, id| {
+        with_window(|app, window| crate::control::menu::edit(app, window, &op, &id));
+    });
     window.bind_surface_chosen(|surface| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window())
             && !commands::run(&app, &window, &surface)

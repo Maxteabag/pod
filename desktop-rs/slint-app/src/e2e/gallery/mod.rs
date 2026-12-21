@@ -94,7 +94,7 @@ pub(super) fn start(name: &str, out: String) {
             Box::new(|app, window, elapsed| {
                 elapsed >= Duration::from_millis(400)
                     && window.global::<crate::Look>().get_zoom_note().is_empty()
-                    && report().composer_focused
+                    && (report().composer_focused || std::env::var("CLARP_NATIVE_RAIL").as_deref() == Ok("1"))
                     && app
                         .engine
                         .borrow()

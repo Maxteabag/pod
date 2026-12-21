@@ -12,22 +12,10 @@ import { Field } from "fields.slint";
 import { ToggleRow } from "agent_controls.slint";
 import { IconButton, TextButton } from "kit/buttons.slint";
 
-export struct SoftwareUpdateCardData {
-    current: string,
-    release: string,
-    message: string,
-    command: string,
-    available: bool,
-    checking: bool,
-    updating: bool,
-    can-check: bool,
-    show-update: bool,
-    can-update: bool,
-    restart-ready: bool,
-    show-auto-update: bool,
-    auto-update: bool,
-    can-auto-update: bool,
-}
+import { SoftwareUpdateCard, SoftwareUpdateCardData } from "settings/update.slint";
+import { ActivityEditor } from "settings/activity.slint";
+import { ScopeBar } from "settings/scope.slint";
+export { SoftwareUpdateCardData }
 
 // One line of the settings surface: a section title, a switch, a choice
 // that steps through values, an action, or read-only information.
@@ -58,125 +46,6 @@ export struct SettingRow {
     software-update: SoftwareUpdateCardData,
 }
 
-component SoftwareUpdateCard inherits Rectangle {
-    in property <SoftwareUpdateCardData> update;
-    in property <string> title;
-    in property <bool> keyboard-current;
-    in property <bool> auto-selected;
-    in property <bool> desktop;
-    out property <string> update-id: root.desktop ? "desktop-software-update" : "host-software-update";
-    property <string> install-id: root.desktop
-        ? (root.update.restart-ready ? "desktop-update-restart" : "desktop-update-download") : "host-update-start";
-    out property <string> auto-id: root.desktop ? "desktop-update-auto" : "host-update-auto";
-    callback action(string);
-    preferred-height: body.preferred-height;
-    border-radius: Look.r-card;
-    border-width: Grid.pixel;
-    border-color: Palette.border;
-    background: Palette.control;
-
-    body := VerticalLayout {
-        padding: Space.gutter;
-        spacing: Space.normal;
-        Text {
-            text: root.title;
-            accessible-role: text;
-            accessible-id: root.update-id;
-            accessible-label: self.text;
-            color: Palette.chrome-text;
-            font-size: ChromeText.heading;
-            font-weight: 600;
-        }
-        HorizontalLayout {
-            spacing: Space.normal;
-            alignment: start;
-            Text {
-                text: root.update.current;
-                min-width: 0;
-                overflow: elide;
-                vertical-alignment: center;
-                color: Palette.muted;
-                font-size: ChromeText.detail;
-            }
-            if root.update.release != "": Rectangle {
-                height: Grid.u10;
-                min-width: 0;
-                preferred-width: release-label.preferred-width + 2 * Space.normal;
-                border-radius: self.height / 2;
-                background: root.update.available ? Palette.accent.with-alpha(0.17) : Palette.sunken;
-                release-label := Text {
-                    x: Space.normal;
-                    width: parent.width - 2 * Space.normal;
-                    text: root.update.release;
-                    overflow: elide;
-                    vertical-alignment: center;
-                    color: root.update.available ? Palette.accent : Palette.muted;
-                    font-size: ChromeText.detail;
-                    font-weight: 600;
-                }
-            }
-        }
-        if root.update.message != "": Text {
-            text: root.update.message;
-            wrap: word-wrap;
-            color: Palette.chrome-text;
-            font-size: ChromeText.detail;
-        }
-        if root.update.command != "": Text {
-            text: @tr("Run this command on the Host to install the update.");
-            wrap: word-wrap;
-            color: Palette.muted;
-            font-size: ChromeText.detail;
-        }
-        if root.update.command != "": Text {
-            text: root.update.command;
-            wrap: char-wrap;
-            color: Palette.chrome-text;
-            font-family: Palette.code-family;
-            font-size: ChromeText.detail;
-        }
-        if root.update.show-auto-update: HorizontalLayout {
-            alignment: start;
-            ToggleRow {
-                // i18n: Settings > About, toggle for automatically downloading desktop updates.
-                label: root.desktop ? @tr("Auto-download updates") : @tr("Auto-update Host");
-                control-id: root.auto-id;
-                checked: root.update.auto-update;
-                enabled: root.update.can-auto-update;
-                keyboard-selected: root.keyboard-current && root.auto-selected;
-                toggled => { root.action(root.auto-id); }
-            }
-        }
-        HorizontalLayout {
-            spacing: Space.normal;
-            alignment: start;
-            TextButton {
-                // i18n: Settings software update card, action to check for updates or indicate a check is in progress.
-                text: root.update.checking ? @tr("Checking…") : @tr("Check for updates");
-                accessible-id: root.desktop ? "desktop-update-check" : "host-update-check";
-                enabled: root.update.can-check;
-                clicked => { root.action(root.update-id); }
-            }
-            if root.update.show-update: TextButton {
-                // i18n: Settings > About, action to restart Pod Desktop and install the verified update.
-                text: root.desktop ? (root.update.restart-ready ? @tr("Restart to update")
-                    // i18n: Settings > About, action to download an available desktop update.
-                    : @tr("Download update")) : root.update.updating ? @tr("Updating…") : @tr("Update Pod Host");
-                accessible-id: root.install-id;
-                primary: true;
-                enabled: root.update.can-update;
-                clicked => { root.action(root.install-id); }
-            }
-            if root.update.command != "": TextButton {
-                // i18n: Host software update card, action to copy the command that installs the update.
-                text: @tr("Copy command");
-                accessible-id: "host-update-copy";
-                clicked => { root.action("host-update-copy"); }
-            }
-        }
-    }
-}
-
 // Search filters the model in Rust. Tab and arrows move between actions.
 export component Settings inherits Rectangle {
     in property <[SettingRow]> rows;
@@ -195,6 +64,7 @@ export component Settings inherits Rectangle {
     in property <string> host-url;
     in property <bool> host-update-available;
     in property <string> category: "all";
+    property <bool> editing-activity: root.scope != "host" && root.category == "activity" && root.query == "";
     property <bool> modules-open: root.scope == "host" && root.category == "modules" && root.query == "";
     // Backspace: this row's setting; Shift+Backspace: its section.
     callback reset(string, bool);
@@ -297,7 +167,7 @@ export component Settings inherits Rectangle {
             if (self.has-focus) { root.reflow(); } else { root.requested = -1; }
         }
         key-pressed(event) => {
-            if (root.modules-open) { return reject; }
+            if (root.modules-open || root.editing-activity) { return reject; }
             if (event.text == Key.DownArrow || (event.text == Key.Tab && !event.modifiers.shift)) {
                 root.navigate(root.next(root.current, 1));
                 return accept;
@@ -419,200 +289,14 @@ export component Settings inherits Rectangle {
                     padding-bottom: Space.large;
                     spacing: Space.room;
             // Segmented 2-tab scope switcher: This Computer (client) vs Connected Host (server).
-            scope-bar := Rectangle {
-                // Measure both full labels at their selected weight. Changing
-                // scope must not move a target from under the pointer.
-                client-full := Text {
-                    visible: false;
-                    text: client-tab.accessible-label;
-                    font-size: ChromeText.hint;
-                    font-weight: 600;
-                }
-                host-full := Text {
-                    visible: false;
-                    text: host-tab.accessible-label;
-                    font-size: ChromeText.hint;
-                    font-weight: 600;
-                }
-                property <length> room: Math.max(0px, self.width - 3 * Space.tight);
-                property <length> badge-size: Math.max(Grid.u9, ChromeText.micro + Space.normal);
-                property <length> indicators: Grid.u3 + Space.small
-                    + (root.host-update-available ? self.badge-size + Space.small : 0px);
-                property <length> client-fit: client-full.preferred-width + Grid.u10;
-                property <length> host-fit: host-full.preferred-width + self.indicators + 2 * Space.room;
-                property <bool> compact: self.client-fit + self.host-fit > self.room;
-                property <length> host-limit: Math.min(Math.max(Grid.u160, self.host-fit),
-                    Math.max(0px, self.room - self.client-fit));
-                property <bool> show-name: root.host-label != "" && !self.compact
-                    && self.host-limit >= self.host-fit + Space.gutter + 3 * ChromeText.small;
-                note-measure := Text {
-                    visible: false;
-                    text: scope-note.text;
-                    font-size: ChromeText.detail;
-                }
-                property <bool> stacked: scope-frame.width + Space.medium + note-measure.preferred-width > self.width;
-                // In short windows preserve enough space for a complete keyboard result.
-                property <bool> show-note: !self.stacked || root.height >= Grid.u160;
-                height: scope-frame.height + (self.show-note && self.stacked ? Space.small + scope-note.preferred-height : 0px);
-                scope-frame := Rectangle {
-                    x: 0;
-                    y: 0;
-                    height: Math.max(Grid.u18, Math.max(client-full.preferred-height, host-full.preferred-height) + 2 * Space.small);
-                    width: scope-track.preferred-width;
-                    border-radius: Math.min(self.height / 2, Design.control);
-                    border-width: Grid.pixel;
-                    border-color: Palette.border;
-                    background: Palette.sunken;
-                    scope-track := HorizontalLayout {
-                        padding: Space.tight;
-                        spacing: Space.tight;
-                        // Tab 1: This Computer (client-local settings.json)
-                        client-tab := Rectangle {
-                            accessible-id: "settings-this-computer";
-                            property <bool> selected: root.scope != "host";
-                            height: scope-frame.height - 2 * Space.tight;
-                            width: scope-bar.compact
-                                ? Math.min(scope-bar.room / 2, Math.max(client-seg.preferred-width,
-                                    (scope-bar.room - scope-bar.indicators) / 2))
-                                : scope-bar.client-fit;
-                            border-radius: Look.inner-radius(scope-frame.border-radius, scope-frame.height, Space.tight);
-                            border-width: Grid.pixel;
-                            border-color: self.selected ? Palette.accent : transparent;
-                            background: self.selected ? Palette.accent.with-alpha(0.16)
-                                : client-touch.pressed ? Palette.control.darker(0.12)
-                                : client-touch.has-hover ? Palette.hover : transparent;
-                            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                            animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                            accessible-role: tab;
-                            // i18n: Settings page, scope tab label (noun phrase): settings saved locally on this desktop computer
-                            accessible-label: @tr("This Computer");
-                            accessible-item-selected: self.selected;
-                            accessible-action-default => { root.scope-chosen("client"); keys.focus(); }
-                            client-seg := HorizontalLayout {
-                                padding-left: Space.tight;
-                                padding-right: Space.tight;
-                                spacing: Space.small;
-                                alignment: center;
-                                Text {
-                                    // i18n: Short scope tab label for settings on this computer
-                                    text: scope-bar.compact ? @tr("Local") : client-tab.accessible-label;
-                                    min-width: 0px;
-                                    overflow: elide;
-                                    color: client-tab.selected ? Palette.accent : Palette.chrome-text;
-                                    font-size: ChromeText.hint;
-                                    font-weight: client-tab.selected ? 600 : 500;
-                                    vertical-alignment: center;
-                                }
-                            }
-                            client-touch := TooltipArea {
-                                tip: scope-bar.compact ? client-tab.accessible-label : "";
-                                tip-below: true;
-                                mouse-cursor: pointer;
-                                clicked => { root.scope-chosen("client"); keys.focus(); }
-                            }
-                        }
-                        // Tab 2: Connected Host (server-wide settings & status)
-                        host-tab := Rectangle {
-                            property <bool> selected: root.scope == "host";
-                            height: scope-frame.height - 2 * Space.tight;
-                            width: scope-bar.compact ? scope-bar.room - client-tab.width
-                                : Math.min(scope-bar.host-limit, Math.max(scope-bar.host-fit, host-seg.preferred-width));
-                            border-radius: Look.inner-radius(scope-frame.border-radius, scope-frame.height, Space.tight);
-                            border-width: Grid.pixel;
-                            border-color: self.selected ? Palette.accent : transparent;
-                            background: self.selected ? Palette.accent.with-alpha(0.16)
-                                : host-touch.pressed ? Palette.control.darker(0.12)
-                                : host-touch.has-hover ? Palette.hover : transparent;
-                            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                            animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                            accessible-role: tab;
-                            // i18n: Settings page, scope tab label (noun phrase): settings synced on the connected Pod Host server
-                            accessible-id: "settings-connected-host";
-                            accessible-label: @tr("Connected Host");
-                            accessible-description: ConnectionLabels.describe(root.host-state);
-                            accessible-value: root.host-update-available ? @tr("Host update available") : "";
-                            accessible-item-selected: self.selected;
-                            accessible-action-default => { root.scope-chosen("host"); keys.focus(); }
-                            host-seg := HorizontalLayout {
-                                padding-left: scope-bar.compact ? Space.tight : scope-bar.show-name ? Space.gutter : Space.room;
-                                padding-right: self.padding-left;
-                                spacing: Space.small;
-                                alignment: center;
-                                Rectangle {
-                                    width: Grid.u3;
-                                    height: Grid.u3;
-                                    y: (parent.height - self.height) / 2;
-                                    border-radius: self.height / 2;
-                                    background: root.host-state == "live" ? Palette.success : Palette.warning;
-                                }
-                                Text {
-                                    // i18n: Short scope tab label for settings on the connected Host
-                                    text: scope-bar.compact ? @tr("Host") : host-tab.accessible-label;
-                                    // The optional machine name yields before the navigation label.
-                                    min-width: scope-bar.compact ? 0px : host-full.preferred-width;
-                                    overflow: elide;
-                                    color: host-tab.selected ? Palette.accent : Palette.chrome-text;
-                                    font-size: ChromeText.hint;
-                                    font-weight: host-tab.selected ? 600 : 500;
-                                    vertical-alignment: center;
-                                }
-                                if scope-bar.show-name: Text {
-                                    min-width: 0;
-                                    text: "· " + root.host-label;
-                                    color: host-tab.selected ? Palette.accent.with-alpha(0.8) : Palette.muted;
-                                    font-size: ChromeText.small;
-                                    font-weight: 500;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                }
-                                if root.host-update-available: Rectangle {
-                                    width: scope-bar.badge-size;
-                                    height: self.width;
-                                    y: (parent.height - self.height) / 2;
-                                    border-radius: self.height / 2;
-                                    background: Palette.accent;
-                                    Text {
-                                        text: "1";
-                                        color: Palette.accent-text;
-                                        font-size: ChromeText.micro;
-                                        font-weight: 600;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
-                                    }
-                                }
-                            }
-                            host-touch := TooltipArea {
-                                tip: host-tab.accessible-label + (root.host-label != "" ? " · " + root.host-label : "")
-                                    + "\n" + host-tab.accessible-description;
-                                tip-below: true;
-                                mouse-cursor: pointer;
-                                clicked => { root.scope-chosen("host"); keys.focus(); }
-                            }
-                        }
-                    }
-                }
-                scope-note := Text {
-                    visible: scope-bar.show-note;
-                    accessible-id: "settings-scope-note";
-                    wrap: word-wrap;
-                    x: scope-bar.stacked ? 0px : scope-frame.width + Space.medium;
-                    y: scope-bar.stacked ? scope-frame.height + Space.small : 0px;
-                    width: Math.max(0px, parent.width - self.x);
-                    height: scope-bar.stacked ? self.preferred-height : scope-frame.height;
-                    text: root.query != ""
-                        // i18n: Settings page, subtitle beside the scope tabs while searching across both scopes
-                        ? @tr("Searching this computer & connected Host")
-                        : root.scope == "host"
-                            // i18n: Settings page, subtitle beside the scope tabs when viewing Connected Host settings
-                            ? @tr("Synced on the connected Host across all devices")
-                            // i18n: Settings page, subtitle beside the scope tabs when viewing This Computer settings
-                            : @tr("Saved locally on this computer");
-                    color: Palette.muted;
-                    font-size: ChromeText.detail;
-                    horizontal-alignment: scope-bar.stacked ? left : right;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
+            ScopeBar {
+                scope: root.scope;
+                host-label: root.host-label;
+                host-state: root.host-state;
+                host-update-available: root.host-update-available;
+                query: root.query;
+                page-height: root.height;
+                choose(value) => { root.scope-chosen(value); keys.focus(); }
             }
             search := Field {
                 height: Grid.u18;
@@ -632,6 +316,7 @@ export component Settings inherits Rectangle {
                     { id: "chats", label: @tr("Chats") },
                     // i18n: Settings page, category tab under This Computer for theme and visual appearance
                     { id: "appearance", label: @tr("Appearance") },
+                    { id: "activity", label: @tr("Activity Bar") },
                     // i18n: Settings page, category tab under This Computer for typography and reading layout
                     { id: "reading", label: @tr("Reading") },
                     // i18n: Settings page, category tab under This Computer for local audio and desktop notifications
@@ -669,12 +354,13 @@ export component Settings inherits Rectangle {
             }
             Rectangle {
                 vertical-stretch: 1;
+                if root.editing-activity: ActivityEditor { }
                 if root.modules-open: ModulesPanel {
                     width: parent.width;
                     height: parent.height;
                 }
                 list := ListView {
-                    visible: !root.modules-open;
+                    visible: !root.modules-open && !root.editing-activity;
                     width: parent.width;
                     height: parent.height;
                     accessible-id: "settings-list";
