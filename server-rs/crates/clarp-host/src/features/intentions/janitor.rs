@@ -1,9 +1,9 @@
 //! Chat-scoped debounce and serialized application of structured janitor actions.
 
-pub(super) mod context;
+mod context;
 mod evidence;
 pub(super) mod hygiene;
-use evidence::{concrete, supporting_reply};
+use evidence::concrete;
 use std::time::{Duration, Instant};
 
 use clarp_intentions::model::{
@@ -11,7 +11,7 @@ use clarp_intentions::model::{
 };
 use clarp_intentions::ops::apply_upsert_record;
 use clarp_intentions::store::{load_tracked_records, lock_store, save_tracked_records};
-use clarp_intentions::text::{is_trivial_prompt, normalize_status};
+use clarp_intentions::text::normalize_status;
 use clarp_kernel::conversation::Note;
 use clarp_protocol::module_policy::Hook;
 use serde::{Deserialize, Serialize};
@@ -95,13 +95,7 @@ enum State {
     WaitingOnYou,
 }
 
-pub(super) enum Capture {
-    Single(Row),
-    // Delivered atomically, even with zero debounce or interleaved fork traffic.
-    Settled(Vec<Row>),
-}
-
-pub(super) async fn run_chat(app: App, agent: String, mut inbox: mpsc::UnboundedReceiver<Capture>) {
+pub(super) async fn run_chat(app: App, agent: String, mut inbox: mpsc::UnboundedReceiver<Row>) {
     while let Some(first) = inbox.recv().await {
         let Some((config, _)) = runtime_config(&app, "intentions", "capture") else {
             continue;
@@ -109,29 +103,9 @@ pub(super) async fn run_chat(app: App, agent: String, mut inbox: mpsc::Unbounded
         let mut rows = Vec::new();
         let quiet = Duration::from_secs(config.debounce_seconds);
         // Keep draining in arrival order, with no lock held while waiting for a model.
-        let mut next = Some(first);
-        while let Some(capture) = next {
-            match capture {
-                Capture::Single(row) => accept(&app, config.hook, &mut rows, row),
-                Capture::Settled(turn) => {
-                    for exchange in exchanges(&rows) {
-                        run_batch(&app, &agent, exchange).await;
-                    }
-                    rows.clear();
-                    // A deferred user trigger needs its reply as grounding too.
-                    let hook = match config.hook {
-                        Hook::OnUserMessage => Hook::OnMessageOrTurnSettled,
-                        hook => hook,
-                    };
-                    for row in turn {
-                        accept(&app, hook, &mut rows, row);
-                    }
-                    run_batch(&app, &agent, &rows).await;
-                    rows.clear();
-                    break;
-                }
-            }
-            next = if quiet.is_zero() || rows.is_empty() {
+        accept(config.hook, &mut rows, first);
+        loop {
+            let next = if quiet.is_zero() || rows.is_empty() {
                 inbox.try_recv().ok()
             } else {
                 tokio::time::timeout(quiet, inbox.recv())
@@ -139,6 +113,10 @@ pub(super) async fn run_chat(app: App, agent: String, mut inbox: mpsc::Unbounded
                     .ok()
                     .flatten()
             };
+            let Some(row) = next else {
+                break;
+            };
+            accept(config.hook, &mut rows, row);
         }
         for exchange in exchanges(&rows) {
             run_batch(&app, &agent, exchange).await;
@@ -152,27 +130,14 @@ fn exchanges(rows: &[Row]) -> impl Iterator<Item = &[Row]> {
     rows.split_inclusive(|row| !row.user)
 }
 
-fn accept(app: &App, hook: Hook, rows: &mut Vec<Row>, row: Row) {
+fn accept(hook: Hook, rows: &mut Vec<Row>, row: Row) {
     let matches_hook = match hook {
         Hook::OnUserMessage => row.user,
         Hook::OnTurnFinished => !row.user,
         Hook::OnMessageOrTurnSettled => true,
         _ => false,
     };
-    if !matches_hook {
-        return;
-    }
-    if row.user && !context::has_attachment(&row.text) && is_trivial_prompt(&row.text) {
-        record(
-            app,
-            "intentions",
-            "capture",
-            "skipped",
-            Some(0),
-            0,
-            Some("trivial_user_message"),
-        );
-    } else if !row.text.trim().is_empty() {
+    if matches_hook && !row.text.trim().is_empty() {
         rows.push(row);
     }
 }
@@ -370,7 +335,13 @@ fn answer_question(
     if answer.trim().is_empty() || evidence.is_empty() || evidence.len() > 2000 {
         return false;
     }
-    let Some(reply) = supporting_reply(evidence, rows) else {
+    // The model decides whether the text answers the question. Verify
+    // provenance without applying task receipt or promise heuristics.
+    let Some(reply) = rows
+        .iter()
+        .rev()
+        .find(|r| !r.user && r.text.contains(evidence))
+    else {
         return false;
     };
     request.kind = Some("question".into());
@@ -677,44 +648,33 @@ mod tests {
     }
 
     #[test]
-    fn image_candidates_come_only_from_current_user_tokens() {
+    fn upload_candidates_come_only_from_current_user_tokens_regardless_of_suffix() {
         let rows = [
             row(false, "/uploads/oak/assistant.jpg"),
             row(
                 true,
-                "https://example.org/uploads/oak/link.jpg /uploads/oak/a.png.txt [attached image]",
+                "https://example.org/uploads/oak/link.jpg /src/icons/logo.png",
             ),
             row(
                 true,
-                "(/uploads/oak/a.png) /uploads/oak/a.png file:///uploads/oak/b.JPG /uploads/oak/c.gif",
+                "(/uploads/oak/a) /uploads/oak/a file:///uploads/oak/b.data",
             ),
         ];
         assert_eq!(
             context::images(&rows),
             [
-                std::path::PathBuf::from("/uploads/oak/a.png"),
-                std::path::PathBuf::from("/uploads/oak/b.JPG")
+                std::path::PathBuf::from("/uploads/oak/a"),
+                std::path::PathBuf::from("/uploads/oak/b.data"),
             ]
         );
-    }
-
-    #[test]
-    fn upload_markers_preserve_the_question_and_leave_normal_paths_alone() {
-        for ext in ["jpg", "JPEG", "png", "webp", "heic", "heif", "gif"] {
-            let text = format!("Why? /home/p/data/uploads/chat/u-42.{ext}");
-            assert!(context::has_attachment(&text));
-            assert_eq!(
-                context::messages(&[row(true, &text)])[0]["text"],
-                "Why? [attached image]"
-            );
-        }
-        assert!(context::has_attachment("[attachment: photo.png]"));
-        assert!(context::has_attachment("[attached image]"));
         assert_eq!(
-            context::prompt("Play /uploads/clip.mp4", 60),
-            "Play [attached media]"
+            context::prompt("Why? /home/p/data/uploads/oak/a", 80),
+            "Why? [attachment]"
         );
-        assert!(!context::has_attachment("Change /src/icons/logo.png"));
+        assert_eq!(
+            context::prompt("Change /src/icons/logo.png", 80),
+            "Change /src/icons/logo.png"
+        );
     }
 
     #[test]
@@ -735,12 +695,15 @@ mod tests {
         )
         .unwrap();
         records[0].status = "active".into();
-        let expected = "This model picker makes no sense? [attached image]";
+        let expected = "This model picker makes no sense? [attachment]";
         assert_eq!(open_item(&records[0])["source_prompt"], expected);
         let mut legacy = records[0].clone();
         legacy.prompt_entries.clear();
         assert_eq!(open_item(&legacy)["source_prompt"], expected);
-        let reply = row(false, "The pill shows the Server Terminal model.");
+        let reply = row(
+            false,
+            "The Server Terminal model cannot be changed from this pill.",
+        );
         for action in ["answer_question", "verify_done"] {
             let mut saved = records.clone();
             let verdict = |quote: &str| {
