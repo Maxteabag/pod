@@ -26,6 +26,7 @@ pub struct Desk {
 
 #[derive(Debug)]
 pub(crate) struct Failure {
+    #[allow(dead_code)]
     pub code: &'static str,
     /// What a person is told. A failed tool's own words only where they hold none of its
     /// question.

@@ -248,18 +248,6 @@ pub(crate) async fn read_on(
     read(&app.config.shim, tool, reading, within).await
 }
 
-pub(crate) async fn read_on_with_usage(
-    app: &crate::edge::App,
-    tool: &str,
-    reading: &Reading,
-    within: Duration,
-) -> Result<(String, Option<(u64, u64)>), Unanswered> {
-    let _login = crate::pool::Service::use_login(app, tool)
-        .await
-        .map_err(|_| Unanswered::NotStarted("The login lock is unavailable".into()))?;
-    read_answer(&app.config.shim, tool, reading, within, true).await
-}
-
 /// Has a tool read something and answer in a shape it is given, for `within` at most:
 /// what it reads is whatever stood in somebody's work, and it must not act on it. It is
 /// started in a directory of its own, which is taken away afterwards, with nothing to act

@@ -195,7 +195,6 @@ async fn app_diagnostics(
 
 #[path = "upload_library.rs"]
 mod upload_library;
-pub(crate) use upload_library::open_chat_upload;
 #[path = "uploads.rs"]
 mod uploads;
 pub(crate) use uploads::sweep as sweep_upload_chunks;
