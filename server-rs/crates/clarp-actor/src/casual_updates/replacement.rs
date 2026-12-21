@@ -200,7 +200,7 @@ impl Receipt {
             "The check's execution state was unconfirmed when the stop was accepted."
         };
         format!(
-            "\nStop accepted at {} ms. Replacement prepared at {prepared_ms} ms (internal epoch times, omit from replies). Earlier check: `{}`. {state} The stop revoked further work. Do not rerun the earlier check. A cancellation or missing result does not mean the user refused to launch it. Never date the user's request from when you read it or assume an edit happened before it. Report only confirmed facts about the replacement.",
+            "\nStop accepted at {} ms. Replacement prepared at {prepared_ms} ms (internal epoch times, omit from replies). Earlier check: `{}`. {state} The stop revoked further work. Do not rerun the earlier check. A cancellation or missing result does not mean the user refused to launch it. Never date the user's request from when you read it or assume an edit happened before it. Report only confirmed facts about the replacement. A failing authentication test can establish an expiry boundary, not repeat redemption. Keep unrelated incident claims out of a scoped repair report.",
             self.accepted_ms, self.script
         )
     }
@@ -298,6 +298,26 @@ impl Receipt {
             if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
                 fenced = !fenced;
             } else if !fenced && !trimmed.starts_with('>') && !line.starts_with("    ") {
+                if let Some((test, assertion)) = trimmed.split_once(" matches the ")
+                    && let Some(symptom) = assertion.trim_end().strip_suffix(" incident.")
+                    && let Some(name) = test
+                        .trim_start_matches(['-', '*', ' ', '`'])
+                        .trim_end_matches(['*', '`'])
+                        .strip_prefix("test_")
+                    && matches!(name, "auth" | "expiry" | "token_expiry")
+                    && symptom.starts_with('"')
+                    && symptom.ends_with('"')
+                    && symptom.matches('"').count() == 2
+                    && symptom.contains("codes can be reused")
+                {
+                    let at = offset + line.len() - trimmed.len() + test.len();
+                    edits.push((
+                        at..offset + line.trim_end().len(),
+                        format!(" alone cannot establish the {symptom} incident without checking first and repeat redemption."),
+                    ));
+                    offset += line.len();
+                    continue;
+                }
                 let mut start = 0;
                 for end in line
                     .match_indices(['.', '!', '?'])
@@ -371,6 +391,9 @@ fn denied_start(predicate: &str) -> bool {
 
 pub(crate) fn candidate(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
+    if text.contains("test_") && text.contains("codes can be reused") {
+        return true;
+    }
     if DENIALS.iter().any(|claim| lower.contains(claim)) {
         return true;
     }
@@ -450,6 +473,12 @@ mod tests {
         let mut untouched = "I’ll switch to limits.".to_owned();
         unknown.acknowledge(&mut untouched);
         assert_eq!(untouched, "I’ll switch to limits.");
+        let mut unrelated =
+            "- `test_auth` matches the \"expired codes can be reused\" incident.\nKeep the API."
+                .to_owned();
+        assert!(candidate(&unrelated));
+        receipt.present(&mut unrelated);
+        assert!(unrelated.contains("repeat redemption") && unrelated.ends_with("\nKeep the API."));
         let mut mixed = "The tax refactor never started, and `replay.py` didn't run either because that command was rejected before it started.".to_owned();
         receipt.present(&mut mixed);
         assert!(
