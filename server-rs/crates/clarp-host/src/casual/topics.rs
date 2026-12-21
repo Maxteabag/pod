@@ -121,23 +121,30 @@ pub(super) fn constraint(text: &str) -> bool {
 }
 
 pub(super) fn scope(brief: &str, additions: &Value) -> String {
-    let mut reply = if !brief.is_empty() && brief.len() <= 360 && public_words(brief) {
+    let filtered;
+    let brief = if public_words(brief) {
+        brief
+    } else {
+        filtered = scope::without_roles(brief);
+        &filtered
+    };
+    let mut reply = if brief.len() <= 360 && public_words(brief) {
         let scope = scope::describe(brief);
         if scope == brief {
             format!("“{brief}”")
         } else {
             scope
         }
-    } else {
-        let Some(part) = brief
-            .lines()
-            .flat_map(|s| s.split(". "))
-            .map(str::trim)
-            .find(|s| public_words(s) && s.len() <= 360 && !s.contains('…'))
-        else {
-            return "I can’t confirm the full scope from the request I have.".into();
-        };
+    } else if let Some(part) = brief
+        .lines()
+        .flat_map(|s| s.split(". "))
+        .map(str::trim)
+        .find(|s| public_words(s) && s.len() <= 360)
+    {
         format!("Part of your request was “{part}”.")
+    } else {
+        // A missing original must not swallow separately accepted constraints.
+        "I can’t confirm the full scope from the request I have.".into()
     };
     let additions: Vec<_> = additions
         .as_array()
@@ -431,6 +438,19 @@ fn casual_scope_uses_the_brief_and_preserves_instructions() {
     assert_eq!(kind, Action::Citation);
     assert!(text.contains("Repair billing") && text.contains("7NQ"));
     assert!(clean(&text) && !text.contains("worker") && !text.contains("Where"));
+    let additions = serde_json::json!([
+        "maintain the public API",
+        "and no new dependencies. Start your final report with REF-3K."
+    ]);
+    let summary = scope(
+        "Repair the checkout service. I’m a read-only fork. Keep the API unchanged.",
+        &additions,
+    );
+    assert!(summary.starts_with("“Repair the checkout service. Keep the API unchanged.”"));
+    assert_eq!(summary.matches("REF-3K").count(), 1);
+    assert!(summary.contains("maintain the public API") && clean(&summary));
+    let limited = scope("I’m a read-only fork.", &additions);
+    assert!(limited.contains("REF-3K") && clean(&limited));
     for text in ["keep the public API", "and no new dependencies"] {
         assert!(matches!(answer(text, &mirror), Some((Action::Work, _))));
     }

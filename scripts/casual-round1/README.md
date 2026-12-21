@@ -751,3 +751,15 @@ authorized invoice-only edit. In `scripted-stop-withdraw`, the final
 correction withdraws all edits. Require immediate confirmation while the
 original child is alive, one withdrawal in the subsequent input and no
 write events, auth-only handoff or final changes.
+
+### Scope constraints after a disclaimer
+
+Use `scripted-unique-suffix` and `scripted-unique-suffix-plain` to
+exercise a role disclaimer between the repair and the final API
+constraint in a synthetic brief. Check the first direct reply and
+the repeated scope while both later requests are pending. Compare
+the raw answer, selected answer and refreshed row before and after
+settlement. Track A commits a direct scope answer as a single row,
+so a separate streamed item is optional. The probe checks the original
+replay identity, unique reference and generated edit name, writer input
+before the first write and actual source changes.
