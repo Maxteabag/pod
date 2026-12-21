@@ -615,6 +615,22 @@ held observations. Compare the logged first write to the stop send.
 Check the entire write set and the original child state on handoff.
 The three retry and plain-send probes use the same whole-request monitor.
 
+### Stop a running check or narrow the edit scope
+
+Use `scripts/casual-round1/probe <staged-sha> scripted-stop-please`
+and `scripted-stop-actually` for “please stop the replay now” and
+“actually stop the replay now”. Use `scripted-stop-scope` for “actually
+leave tax alone”. For each case test the base name, `-plain`, `-claude`
+and `-claude-plain`. Plain requests omit `while_busy`. The others send
+`steer`. All use scripted providers.
+
+Check the original process with a pidfd and its start ticks. Record receipt,
+exit and process disappearance separately. A cancellation must interrupt
+the original without launching a second writer or editing either file.
+A scope change must keep the same replay alive through the five-second
+observation, retain its final batch and finish before the revised writer
+starts. Neither case may change the checkout or leave a queued message.
+
 ### S10 progress preferences and recovery
 
 For a pair staged under `/build/casual-sandbox-mirror-<sha>` set
