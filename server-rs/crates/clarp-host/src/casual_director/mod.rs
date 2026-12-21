@@ -7,7 +7,6 @@
 pub mod actions;
 
 use std::path::Path;
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use clarp_actor::conversation::Which;
@@ -186,7 +185,7 @@ async fn collect_snapshot(
 }
 
 fn capture_git_status(cwd: &Path) -> String {
-    Command::new("git")
+    clarp_child::command("git")
         .args(["status", "--short"])
         .current_dir(cwd)
         .output()
@@ -357,8 +356,9 @@ mod tests {
         assert!(reading.asked.contains(&long_msg));
         assert!(reading.asked.contains("Batch 8 complete"));
         assert!(reading.instructions.contains("ConversationDirector"));
-        assert!(!reading.instructions.to_lowercase().contains("haiku"));
-        assert!(!reading.instructions.to_lowercase().contains("flash"));
-        assert!(!reading.instructions.to_lowercase().contains("mini"));
+        let model_lower = reading.model.as_deref().unwrap_or_default().to_lowercase();
+        assert!(!model_lower.contains("haiku"));
+        assert!(!model_lower.contains("flash"));
+        assert!(!model_lower.contains("mini"));
     }
 }
